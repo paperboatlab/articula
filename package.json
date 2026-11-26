@@ -33,7 +33,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@lezer/highlight": "^1.2.5",
-    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#a298adc197312b67a12f2da957d1a140b2770c06",
+    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#33f46f9babde592ce02518e09ff42c057ed03179",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

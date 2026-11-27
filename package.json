@@ -33,7 +33,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@lezer/highlight": "^1.2.5",
-    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#cc8883a2b8458613baf90aa1a163634c16f31a58",
+    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#476a440eff3b357d420fb08ad94b6430940ae847",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -41,6 +41,7 @@
     "esbuild": "^0.25.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "smol-toml": "^1.9.1",
     "typescript": "^7.0.2",
     "uplot": "^1.6.32"
   }

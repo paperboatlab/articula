@@ -16,7 +16,7 @@ import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
 import { AskOpen, baseName, fileMenu, parseRecent, parseSettings, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import type { FileEntry } from "@paperboatlab/ui/files";
-import { useAppConfig as useSqueroConfig, type ConfigStore } from "@paperboatlab/ui/editor";
+import { editorKeyCommands, useAppConfig as useSqueroConfig, type ConfigStore } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
 import { StudioDock } from "./dock/index.tsx";
 import { Library, useClassIndex } from "./library/Library.tsx";
@@ -840,6 +840,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
     // Edit menu
     { id: "undo", label: "Undo", menu: "edit", group: "history", shortcut: "Ctrl Z", enabled: actions.canUndo, run: actions.undo },
     { id: "redo", label: "Redo", menu: "edit", group: "history", shortcut: "Ctrl Shift Z", enabled: actions.canRedo, run: actions.redo },
+    ...editorKeyCommands(settings.editor, settings.setEditor),  // Editor keys: Standard, Vim, Helix (Settings › Editor › Keys)
 
     // Model menu (#68)
     {

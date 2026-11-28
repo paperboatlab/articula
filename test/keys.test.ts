@@ -65,7 +65,11 @@ test("Vim and Helix in the Text view: i inserts, :w saves the .mo, Articula's ke
     const choose = async (page: Page, keys: string) => {   // Settings › Editor › Keys
       await page.keyboard.press("Control+Comma");
       await page.getByRole("dialog").getByText("Editor", { exact: true }).click();
-      await page.getByLabel("Keys").selectOption(keys);
+      // the kit's dropdown: a well with the choice and a chevron, opening a menu (a bare <select> read as a text field)
+      const well = page.getByRole("dialog").getByRole("button", { name: "Keys", exact: true });
+      await well.click();
+      await page.getByRole("menuitemcheckbox", { name: new RegExp(`^${keys}`, "i") }).click();
+      assert.equal((await well.innerText()).toLowerCase(), keys);
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "detached" });
       await waitFor(() => fs.existsSync(file) && new RegExp(`^keymap = "${keys}"`, "m").test(fs.readFileSync(file, "utf8")));
@@ -77,6 +81,11 @@ test("Vim and Helix in the Text view: i inserts, :w saves the .mo, Articula's ke
     const page = await open(await start(path.join(work, "Tank.mo")));
     await choose(page, "vim");
     assert.match(await status(page), /NORMAL/);
+    if (process.env.PB_SHOTS) await page.screenshot({ path: path.join(process.env.PB_SHOTS, "articula-vim.png") });
+    // the Edit menu has it too (and so Ctrl K): Editor keys, Vim checked
+    await page.getByRole("menubar").getByRole("menuitem", { name: "Edit", exact: true }).click();
+    assert.equal(await page.getByRole("menuitemcheckbox", { name: "Editor keys: Vim" }).getAttribute("aria-checked"), "true");
+    await page.keyboard.press("Escape");
 
     // `i` inserts, Escape is NORMAL again, `:w` writes the .mo
     await first(page).click();

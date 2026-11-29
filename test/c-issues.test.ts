@@ -101,6 +101,8 @@ test("the opening splash says each step the first open waits on (#3)", async () 
   assert.deepEqual(openingWords(up, { step: "library" }, ""), { say: "Loading the Modelica Standard Library", detail: "omc 1.27.1 · podman" });
   assert.equal(openingWords(up, { step: "read", model: "P.DCMotor", file: "/w/P/DCMotor.mo" }, "").say, "Reading DCMotor");
   assert.equal(openingWords(up, { step: "file" }, "no class in x.mo").say, "The model didn't open");
+  assert.deepEqual(openingWords({ state: "failed", version: "" }, { step: "omc" }, "omc@1.27.1 exited with code 0: omc exited at start"),
+    { say: "OpenModelica didn't start", detail: "omc@1.27.1 exited with code 0: omc exited at start" });
 });
 
 test("Ctrl K: Open example: <name> for each example, in no menu, Enter opens it (paperboat#72)", () => {

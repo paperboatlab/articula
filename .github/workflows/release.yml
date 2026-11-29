@@ -11,7 +11,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read  # publish alone writes (the release)
 
 jobs:
   tarball:
@@ -47,12 +47,14 @@ jobs:
   # pass (paperboat-examples journeys/), so a failure stops the release here
   journeys:
     needs: tarball
-    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@dev
-    with: { app: articula, artifacts: release }
+    permissions: { contents: read }
+    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@9788774ded2cfd058a40d7bbc39dd53af2ad3a8c
+    with: { app: articula, artifacts: release, ref: 9788774ded2cfd058a40d7bbc39dd53af2ad3a8c }  # the same pin: the specs that go with the workflow
 
   publish:
     needs: journeys
     runs-on: ubuntu-24.04
+    permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4
         with: { name: release }

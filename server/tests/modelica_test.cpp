@@ -18,7 +18,13 @@
 #include <vector>
 #ifndef _WIN32
 #include <cstdio>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
+#include <unistd.h>
+#include <chrono>
+#include <thread>
 #endif
 
 #include "articula/generate.hpp"
@@ -68,6 +74,69 @@ TEST_CASE("omc answers parse into lists, strings and atoms", "[modelica]") {
   CHECK(v[2].atom == "Placement(true, -1)");
   CHECK_THROWS_AS(mo::parse_value("{a, b"), mo::OmcError);
 }
+
+#ifndef _WIN32
+// #69: an omc session that ends before it serves its socket (paperboatd says "failed") fails the call at once,
+// with paperboatd's words and the runtime's last line, instead of waiting minutes for the socket.
+TEST_CASE("an omc session that ends at start says why, at once (#69)", "[omc-start]") {
+  const fs::path dir = fs::temp_directory_path() / ("articula-pbd-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "ipc");
+  const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  std::snprintf(addr.sun_path, sizeof addr.sun_path, "%s", (dir / "control.sock").c_str());
+  REQUIRE(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+  REQUIRE(::listen(listener, 4) == 0);
+  // a fake paperboatd: the lease's runtime has already ended; after 3 s its socket answers and closes
+  std::thread daemon([&] {
+    const int c = ::accept(listener, nullptr, nullptr);
+    std::thread late([&] {
+      std::this_thread::sleep_for(std::chrono::seconds(3));
+      const int s = ::socket(AF_UNIX, SOCK_STREAM, 0);
+      sockaddr_un r{};
+      r.sun_family = AF_UNIX;
+      std::snprintf(r.sun_path, sizeof r.sun_path, "%s", (dir / "ipc" / "runtime.sock").c_str());
+      pollfd p{s, POLLIN, 0};
+      if (::bind(s, reinterpret_cast<sockaddr*>(&r), sizeof r) == 0 && ::listen(s, 1) == 0 && ::poll(&p, 1, 3000) == 1)
+        ::close(::accept(s, nullptr, nullptr));
+      ::close(s);
+    });
+    std::string line;
+    for (char ch; ::read(c, &ch, 1) == 1;) {
+      if (ch != '\n') { line += ch; continue; }
+      const json m = json::parse(line);
+      line.clear();
+      const std::string op = m["op"];
+      json result = json::object();
+      if (op == "acquire") result = {{"id", "x-2"}, {"backend", "podman"}, {"work", dir.string()}, {"deps", dir.string()}, {"ipc", (dir / "ipc").string()}};
+      if (op == "ps") result = json::array({{{"id", "x-2"}, {"state", "failed"}, {"error", "omc@1.27.1 exited with code 0"}}});
+      if (op == "logs") result = {{"text", "starting\nomc exited at start\n"}};
+      const std::string reply = json{{"id", m["id"]}, {"ok", true}, {"result", result}}.dump() + "\n";
+      if (::write(c, reply.data(), reply.size()) < 0) break;
+    }
+    ::close(c);
+    late.join();
+  });
+  setenv("PAPERBOAT_RUNTIME_DIR", dir.c_str(), 1);
+  std::string error;
+  {
+    mo::Omc omc(mo::Omc::Options{.project = dir, .writable_project = false});
+    try {
+      omc.call("getVersion()");
+    } catch (const mo::OmcError& e) {
+      error = e.what();
+    }
+    CHECK(omc.state() == mo::OmcState::Failed);
+  }
+  unsetenv("PAPERBOAT_RUNTIME_DIR");
+  ::shutdown(listener, SHUT_RDWR);
+  ::close(listener);
+  daemon.join();
+  fs::remove_all(dir);
+  CHECK(error == "omc@1.27.1 exited with code 0: omc exited at start");
+}
+#endif
 
 TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   CHECK(mo::allowed("getClassNames()"));

@@ -279,6 +279,7 @@ struct Omc::Impl {
     const fs::path sock = fs::path(lease.value("ipc", "")) / "runtime.sock";
     for (const auto until = Clock::now() + 5min; (runtime = connect_unix(sock)) < 0;) {  // the image may still be pulling
       if (Clock::now() > until) throw OmcError("omc did not start (" + sock.string() + ")");
+      if (const std::string why = ended(); !why.empty()) throw OmcError(why);
       std::this_thread::sleep_for(100ms);
     }
     json hello;
@@ -286,6 +287,21 @@ struct Omc::Impl {
     version = hello["runtime"].value("version", "");
     started_once = true;
     exchange("cd(" + quote(workdir.string()) + ")", options.timeout);  // builds and results land in the lease's work folder
+  }
+
+  // Why the lease's runtime ended before it served its socket (paperboatd's error and the runtime's last
+  // line); empty while it runs.
+  std::string ended() {
+    const std::string id = lease.value("id", "");
+    for (const auto& l : control_call("ps", json::object())) {
+      if (l.value("id", "") != id) continue;
+      if (l.value("state", "") != "exited" && l.value("state", "") != "failed") return "";
+      const std::string log = trim(control_call("logs", {{"lease", id}}).value("text", ""));
+      const std::string tail = trim(log.substr(log.find_last_of('\n') + 1));  // npos + 1: all of it
+      const std::string error = l.value("error", "");
+      return (error.empty() ? "omc ended at start" : error) + (tail.empty() ? "" : ": " + tail);
+    }
+    return "";
   }
 
   bool read_frame(json& out, Clock::time_point deadline) {

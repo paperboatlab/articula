@@ -11,7 +11,8 @@ import type { OpenStep } from "../store/index.tsx";
 export function openingWords(status: OmcStatus, stage: OpenStep, error: string): { say: string; detail: string } {
   const version = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
   const omc = version ? `omc ${version}${status.mode ? ` · ${status.mode}` : ""}` : "paperboatd · the omc runtime";
-  if (error) return { say: "The model didn't open", detail: error };
+  // an error before omc's first answer is its session's: paperboatd's words for how it ended (#69)
+  if (error) return { say: stage.step === "omc" ? "OpenModelica didn't start" : "The model didn't open", detail: error };
   if (status.state === "failed") return { say: "OpenModelica didn't start", detail: "the Articula server went away" };
   if (stage.step === "library") return { say: "Loading the Modelica Standard Library", detail: omc };
   if (stage.step === "file") return { say: "Opening the model", detail: omc };

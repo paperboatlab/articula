@@ -1,11 +1,6 @@
+import { parseNumber } from "@paperboatlab/ui";
 import { type Connectors, type IconPort } from "@paperboatlab/ui/canvas";
 import type { ComponentInst, StudioApi, StudioModel } from "../model/types.ts";
-
-function parseNumber(text: string): number | undefined {
-  if (text.trim() === "") return undefined;
-  const v = Number(text);
-  return Number.isFinite(v) ? v : undefined;
-}
 
 const PARAM_UNITS: Record<string, string> = {
   R: "Ohm",

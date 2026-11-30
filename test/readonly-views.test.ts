@@ -41,7 +41,7 @@ test("an example's icon editor: only Select, every field read-only, nothing to a
   assert.ok(tags(example, "icon-tool", "disabled").length >= 3, "every drawing tool but Select");
   assert.deepEqual(tags(example, 'aria-label="select"', "disabled"), []);
   assert.equal(tags(example, 'aria-label="Size"', 'aria-readonly="true"').length, 1, "the plate's size shows but doesn't change");
-  assert.equal(tags(example, "<select", "read-only", "disabled").length, 1);
+  assert.equal(tags(example, 'aria-label="p side"', "read-only", 'aria-readonly="true"').length, 1, "the pin's side: the kit Select, read-only");
   assert.equal(tags(example, 'aria-label="p at"', "readOnly").length, 1);
   assert.equal(tags(example, 'aria-label="New connector name"', "readOnly").length, 1);
   assert.equal(tags(example, 'aria-label="Add the connector', "disabled").length, 1);
@@ -50,7 +50,7 @@ test("an example's icon editor: only Select, every field read-only, nothing to a
 
 test("an example's Paperboat block: the pins show, read-only", () => {
   const example = render(PaperboatBlock, WORDS);
-  assert.equal(tags(example, "<select", "read-only", "disabled").length, 1);
+  assert.equal(tags(example, 'aria-label="p side"', "read-only", 'aria-readonly="true"').length, 1);
   assert.equal(tags(example, "studio-look-at-input read-only", "readOnly").length, 1);
   assert.deepEqual(tags(render(PaperboatBlock), "readOnly"), []);
 });

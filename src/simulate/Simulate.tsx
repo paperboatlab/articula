@@ -3,7 +3,7 @@
 // with a filter, grouped by component, each with its final value).
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Icon, Key, NumberField, Spinner, readStored, writeStored, type Toast } from "@paperboatlab/ui";
+import { Icon, Key, NumberField, Select, Spinner, readStored, writeStored, type Toast } from "@paperboatlab/ui";
 import { Plot2D, type PlotAxes } from "@paperboatlab/ui/plot";
 import { SolverSettings } from "./SolverSettings.tsx";
 import { DEFAULTS, loadSolver, OPTIONS, saveSolver, SOLVERS, summary, type SolverChoice } from "./solver.ts";
@@ -45,11 +45,8 @@ function Stimuli({ inputs, value, onChange }: { inputs: string[]; value: Record<
         return (
           <div key={name} className="stimulus">
             <span className="lbl mono">{name}</span>
-            <select className="well" aria-label={`Stimulus for ${name}`} value={s.kind} onChange={(e) => set({ kind: e.target.value as Stimulus["kind"], ...(s.k === 0 && e.target.value !== "constant" ? { k: 1 } : {}) })}>
-              {KINDS.map((k) => (
-                <option key={k}>{k}</option>
-              ))}
-            </select>
+            <Select label={`Stimulus for ${name}`} size="sm" value={s.kind} options={KINDS.map((k) => ({ value: k, label: k }))}
+              onChange={(kind) => set({ kind, ...(s.k === 0 && kind !== "constant" ? { k: 1 } : {}) })} />
             <span className="lbl">{K_LABEL[s.kind]}</span>
             <NumberField className="well" aria-label={`${name} ${K_LABEL[s.kind]}`} value={s.k} onChange={(k) => set({ k })} />
             {(s.kind === "step" || s.kind === "ramp") && (

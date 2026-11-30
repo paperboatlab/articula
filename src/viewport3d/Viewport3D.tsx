@@ -2,7 +2,7 @@
 // against the run's time with a scrubber. Orbit with the left button, pan with the right, zoom on wheel.
 
 import { useEffect, useMemo, useState } from "react";
-import { Key } from "@paperboatlab/ui";
+import { Key, Select } from "@paperboatlab/ui";
 import { AXIS_COLORS, SceneView, type Entity, type View } from "@paperboatlab/ui/stage";
 import { bounds, entityMatrix, KIT_SIZE, kitShape, sampleAt, type Shape, type Value } from "./shapes.ts";
 
@@ -93,11 +93,7 @@ export function Viewport3D({ run, theme }: { run: ShapeRun; theme: string }) {
         <Key size="sm" round icon="debug-step-over" label="Step forward" onClick={() => (setPlaying(false), setTime((t) => Math.min(end, t + step)))} />
         <input type="range" className="viewport3d-scrub" aria-label="Time" min={0} max={end} step={step || 0.001} value={time} onChange={(e) => (setPlaying(false), setTime(Number(e.target.value)))} />
         <span className="lbl mono">{time.toFixed(2)} s</span>
-        <select className="well" aria-label="Speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
-          {SPEEDS.map((s) => (
-            <option key={s} value={s}>{s}×</option>
-          ))}
-        </select>
+        <Select label="Speed" size="sm" value={speed} options={SPEEDS.map((s) => ({ value: s, label: `${s}×` }))} onChange={setSpeed} />
         <label className="lbl">
           <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} /> loop
         </label>

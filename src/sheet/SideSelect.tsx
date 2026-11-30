@@ -1,16 +1,9 @@
-// A compact side picker for a pin: four words in a select, not a wide switch row.
+// A compact side picker for a pin: four words in the kit's dropdown, not a wide switch row.
+import { Select } from "@paperboatlab/ui";
 import { type IconPort } from "@paperboatlab/ui/canvas";
 import { SIDE_OPTIONS } from "./look.ts";
 
-/** `readOnly` (an example): why it can't change; the select is disabled, drawn as read-only (a select has no readonly). */
+/** `readOnly` (an example): why it can't change; the side shows, out of its well, and doesn't open. */
 export function SideSelect({ value, onChange, label, readOnly }: { value: IconPort["side"]; onChange: (side: IconPort["side"]) => void; label: string; readOnly?: string }) {
-  return (
-    <select className={`icon-side-select${readOnly ? " read-only" : ""}`} aria-label={label} disabled={!!readOnly} title={readOnly} value={value} onChange={(e) => onChange(e.target.value as IconPort["side"])}>
-      {SIDE_OPTIONS.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
-  );
+  return <Select label={label} size="sm" className="icon-side-select" readOnly={!!readOnly} title={readOnly} value={value} options={SIDE_OPTIONS} onChange={onChange} />;
 }

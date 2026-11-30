@@ -104,7 +104,8 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .icon-colours.read-only .icon-swatch:not(.on) { opacity: 0.4; }
 .icon-add-connector { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .icon-add-connector input { flex: 1 1 92px; min-width: 0; height: 24px; padding: 0 5px; border: 0; background: var(--surface-well); box-shadow: var(--well-shadow); border-radius: var(--radius-sm); font: 400 var(--size-3xs) var(--font-mono); color: var(--text); }
-.icon-side-select { flex: none; width: 68px; height: 22px; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface-well); color: var(--text); font: 400 var(--size-3xs) var(--font-mono); }
+.icon-side-select { flex: none; width: 84px; }
+.icon-side-select .well.select { width: 100%; }
 .icon-geometry { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .icon-geometry label { display: flex; align-items: center; gap: 4px; font: 400 var(--size-3xs) var(--font-mono); color: var(--text-muted); }
 .icon-geometry input { width: 100%; }
@@ -131,7 +132,8 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .new-class-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 18px; padding: 16px; overflow: auto; }
 .new-class-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
 .new-class-field > label { font: 500 var(--size-2xs) var(--font-mono); color: var(--text-muted); }
-.new-class-field input, .new-class-field select {
+.new-class-field .well.select { flex: 1; }
+.new-class-field input {
   height: 30px; padding: 0 9px; border: 0; background: var(--surface-well); box-shadow: var(--well-shadow);
   border-radius: var(--radius-md); color: var(--text); font: 400 var(--size-xs) var(--font-mono);
 }
@@ -489,6 +491,7 @@ body.dragging-card .library {
 .viewport3d:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .viewport3d-scene { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .viewport3d-bar { display: flex; align-items: center; gap: 6px; padding: 4px var(--space-2); border-bottom: 1px solid var(--line); }
+.viewport3d-bar .select-wrap { flex: none; }  /* the Speed well keeps its value in a narrow bar */
 .viewport3d-scrub { flex: 1; min-width: 60px; }
 
 
@@ -511,7 +514,7 @@ body.dragging-card .library {
 .stimulus { display: flex; align-items: center; gap: 6px; font-size: var(--size-2xs); }
 .stimulus .lbl.mono { min-width: 32px; font-family: var(--font-mono); }
 .stimulus .well { width: 72px; height: 26px; }
-.stimulus select.well { width: 96px; }
+.stimulus .select-wrap, .stimulus .well.select { width: 112px; }
 .sim-plot { flex: 1 1 55%; min-height: 160px; display: flex; padding: 0 10px; }
 .sim-plot > * { flex: 1; min-width: 0; }
 .vars { flex: 1 1 45%; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--line); }

@@ -3,7 +3,7 @@
 // workspace, and `articula export` is the same from a terminal. An import runs here, as edits to the open model
 // (one component and its modifiers), so it undoes like any other edit.
 import { useEffect, useState } from "react";
-import { Dialog, Key, Segmented, SettingRow, SettingsSection, TransferDialog, TransferPreview, pickKind, shellLine, type TransferKind, type TransferMode } from "@paperboatlab/ui";
+import { Dialog, Key, Segmented, Select, SettingRow, SettingsSection, TransferDialog, TransferPreview, pickKind, shellLine, type TransferKind, type TransferMode } from "@paperboatlab/ui";
 import { parse as parseToml } from "smol-toml";
 import type { OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
@@ -256,9 +256,8 @@ export function ArticulaTransfer({ mode, kind, omc, api, model, root, hub, expor
   );
   const filePick = (k: string, types: string[]) => (
     <SettingRow label="File" hint={data.error ?? (data.text === undefined && want ? "reading…" : `In the workspace: ${types.map((t) => "." + t).join(" ")}`)}>
-      <select className="well" aria-label="File" value={pick(k, types)} onChange={(e) => up({ file: { ...o.file, [k]: e.target.value } })}>
-        {files.filter((f) => types.some((t) => f.endsWith("." + t))).map((f) => <option key={f}>{f}</option>)}
-      </select>
+      <Select label="File" value={pick(k, types)} options={files.filter((f) => types.some((t) => f.endsWith("." + t))).map((f) => ({ value: f, label: f }))}
+        onChange={(f) => up({ file: { ...o.file, [k]: f } })} />
     </SettingRow>
   );
 
@@ -270,10 +269,8 @@ export function ArticulaTransfer({ mode, kind, omc, api, model, root, hub, expor
           <SettingsSection title="Parameters">
             {filePick(k, ["toml", "json"])}
             <SettingRow label="Into" hint="A component's modifiers, or the model's own parameters">
-              <select className="well" aria-label="Into" value={o.into} onChange={(e) => up({ into: e.target.value })}>
-                <option value="">{name} (the model)</option>
-                {model?.components.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-              </select>
+              <Select label="Into" value={o.into} options={[{ value: "", label: `${name} (the model)` }, ...(model?.components ?? []).map((c) => ({ value: c.name, label: c.name }))]}
+                onChange={(into) => up({ into })} />
             </SettingRow>
             <TransferPreview>{rows.length ? rows.map((r) => `${r.name.padEnd(10)}${(r.was || "–").padEnd(14)}→ ${r.value}${r.changes ? "" : "   (the same)"}`).join("\n") : "Nothing in the file matches its parameters"}</TransferPreview>
           </SettingsSection>

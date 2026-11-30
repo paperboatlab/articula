@@ -3,6 +3,7 @@
 // asks the app to create it; the app opens it next.
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Select } from "@paperboatlab/ui";
 import type { StudioModel } from "../model/types.ts";
 import type { Workspace } from "./workspace.ts";
 import { KINDS, defaultWithin as modelWithin, fileFor, packageOptions, skeleton, type ClassKind, type NewClassSpec } from "./newClass.ts";
@@ -92,14 +93,8 @@ export function NewClassSheet({
                 </div>
               </div>
               <div className="new-class-field">
-                <label htmlFor="new-class-package">package</label>
-                <select id="new-class-package" value={within} onChange={(e) => setWithin(e.target.value)}>
-                  {options.map((option) => (
-                    <option key={option.value || "root"} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                <label>package</label>
+                <Select label="package" value={within} options={options} onChange={setWithin} />
               </div>
               <div className="new-class-field">
                 <label htmlFor="new-class-base">base class (optional)</label>

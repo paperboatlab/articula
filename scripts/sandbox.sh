@@ -65,6 +65,8 @@ tmp_dir = "$run/libpod"
 cgroup_manager = "cgroupfs"
 events_logger = "file"
 CONF
+# the desktop's Wayland socket, in your runtime dir, by its full path: an e2e's Electron still finds its display
+case ${WAYLAND_DISPLAY:-/} in /*) ;; *) [ -z "${XDG_RUNTIME_DIR:-}" ] || export WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ;; esac
 export PAPERBOAT_SANDBOX=$dir CONTAINERS_STORAGE_CONF=$dir/storage.conf CONTAINERS_CONF_OVERRIDE=$dir/containers.conf
 export PAPERBOAT_RUNTIME_DIR=$dir/paperboat PAPERBOAT_HOME=$dir/home TMPDIR=$dir/tmp XDG_RUNTIME_DIR=$run
 export XDG_DATA_HOME=$dir/data XDG_STATE_HOME=$dir/state XDG_CONFIG_HOME=$dir/config

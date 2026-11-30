@@ -20,8 +20,8 @@
     "dev": "node scripts/build.ts --watch",
     "build:server": "cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build server/build",
     "typecheck": "tsc --noEmit",
-    "test": "scripts/sandbox.sh -- node scripts/test.ts",
-    "test:server": "scripts/sandbox.sh -- server/build/articula_tests"
+    "test": "scripts/sandbox.sh -- nice -n 15 node scripts/test.ts",
+    "test:server": "scripts/sandbox.sh -- nice -n 15 server/build/articula_tests"
   },
   "devDependencies": {
     "@codemirror/language": "^6.13.1",

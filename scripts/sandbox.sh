@@ -11,12 +11,17 @@ me=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6) || true
 me=${me:-$HOME}
 # your own places, whatever the environment says: a sandbox must be none of them and inside none of them
 owned=("$me" "$me/.local" "$me/.config" "$me/Documents" "/run/user/$(id -u)" /tmp /var/tmp /)
+# PAPERBOAT_* it doesn't set itself: only these, programs and inputs a test runs or reads; every other one is dropped
+# (a running Launcher's socket, your own data folders) and --check refuses a path in one outside the sandbox
+keep=(PAPERBOATD PAPERBOAT_BIN PAPERBOAT_EXAMPLES_DIR)
+kept() { case " ${keep[*]} PAPERBOAT_SANDBOX " in *" $1 "*) return 0 ;; esac; return 1; }
 
 inside() { case $(realpath -m "$1")/ in "$(realpath -m "$2")"/*) return 0 ;; esac; return 1; }
-private() {  # a sandbox dir: not one of yours, nor in ~/.local, ~/.config, ~/Documents or your runtime dir
+private() {  # a sandbox dir: not one of yours, nor in ~/.local, ~/.config, ~/Documents or your runtime dir, nor above your home
   local d; d=$(realpath -m "$1")
   for o in "${owned[@]}"; do [ "$d" != "$(realpath -m "$o")" ] || return 1; done
   for o in "$me/.local" "$me/.config" "$me/Documents" "/run/user/$(id -u)"; do ! inside "$d" "$o" || return 1; done
+  for o in "$me" "/run/user/$(id -u)"; do ! inside "$o" "$d" || return 1; done  # /home would hold all of yours
 }
 
 if [ "${1:-}" = --check ]; then
@@ -34,6 +39,10 @@ if [ "${1:-}" = --check ]; then
     fail "XDG_RUNTIME_DIR ($rt) is neither in the sandbox nor in /run/user/$(id -u)/pb-sandbox"
   [ -n "${CONTAINERS_STORAGE_CONF:-}" ] && inside "$CONTAINERS_STORAGE_CONF" "$sb" || fail "CONTAINERS_STORAGE_CONF is not the sandbox's"
   [ -z "${CONTAINER_HOST:-}" ] || fail "CONTAINER_HOST is set: podman would use that service's store"
+  for v in $(compgen -e | grep '^PAPERBOAT_'); do
+    kept "$v" && continue
+    case ${!v} in */*) inside "${!v}" "$sb" || fail "$v (${!v}) is not in the sandbox" ;; esac
+  done
   if command -v podman >/dev/null; then
     graph=$(podman info --format '{{.Store.GraphRoot}}')
     inside "$graph" "$sb" || fail "podman's store ($graph) is not in the sandbox"
@@ -76,9 +85,10 @@ lock_type = "file"
 CONF
 # the desktop's Wayland socket, in your runtime dir, by its full path: an e2e's Electron still finds its display
 case ${WAYLAND_DISPLAY:-/} in /*) ;; *) [ -z "${XDG_RUNTIME_DIR:-}" ] || export WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ;; esac
+for v in $(compgen -e | grep '^PAPERBOAT_'); do kept "$v" || unset "$v"; done
 export PAPERBOAT_SANDBOX=$dir CONTAINERS_STORAGE_CONF=$dir/storage.conf CONTAINERS_CONF_OVERRIDE=$dir/containers.conf
 export PAPERBOAT_RUNTIME_DIR=$dir/paperboat PAPERBOAT_HOME=$dir/home TMPDIR=$dir/tmp XDG_RUNTIME_DIR=$run
 export XDG_DATA_HOME=$dir/data XDG_STATE_HOME=$dir/state XDG_CONFIG_HOME=$dir/config
 export HOME=$dir/user XDG_DOCUMENTS_DIR=$dir/user/Documents  # a test's new hub lands in ~/Documents/paperboat
-unset CONTAINER_HOST DBUS_SESSION_BUS_ADDRESS PAPERBOAT_LAUNCHER_SOCKET  # a Launcher's socket: the user's own
+unset CONTAINER_HOST DBUS_SESSION_BUS_ADDRESS
 exec "$@"

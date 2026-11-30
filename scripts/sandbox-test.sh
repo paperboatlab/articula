@@ -20,6 +20,7 @@ fail() { echo "sandbox-test.sh: $1" >&2; exit 1; }
 ! "${bare[@]}" scripts/sandbox.sh --check 2>/dev/null || fail "--check passed outside a sandbox"
 ! "${bare[@]}" scripts/sandbox.sh "$me/.local/share" true 2>/dev/null || fail "a sandbox in ~/.local/share was let through"
 ! "${bare[@]}" scripts/sandbox.sh "$me" true 2>/dev/null || fail "a sandbox at \$HOME was let through"
+! "${bare[@]}" scripts/sandbox.sh "$(dirname "$me")" true 2>/dev/null || fail "a sandbox holding your home was let through"
 
 # -- with nothing set: a sandbox of its own, under XDG_CACHE_HOME, that --check takes
 "${bare[@]}" scripts/sandbox.sh -- bash -c 'env; basename "$XDG_RUNTIME_DIR" > "$0/id"; command -v podman >/dev/null &&
@@ -50,6 +51,14 @@ with() { "${bare[@]}" scripts/sandbox.sh -- env "$@" scripts/sandbox.sh --check 
 ! "${bare[@]}" scripts/sandbox.sh "$me/Documents/pbs" true 2>/dev/null || fail "a sandbox in ~/Documents was let through"
 ! with -u CONTAINERS_STORAGE_CONF || fail "--check took podman's default store"
 ! with CONTAINER_HOST=unix:///run/user/$uid/podman/podman.sock || fail "--check took a podman service"
+# a sandbox that holds your home: every one of your places would be "in" it
+! with PAPERBOAT_SANDBOX="$(dirname "$me")" PAPERBOAT_HOME="$me/.local/share/paperboat" || fail "--check took a sandbox holding your home"
+! with PAPERBOAT_SANDBOX=/ || fail "--check took / as a sandbox"
+# any other PAPERBOAT_* path of yours: refused by --check, and dropped by -- (a running Launcher's socket)
+! with PAPERBOAT_LAUNCHER_SOCKET="$me/.local/share/paperboat/launcher/launcher.sock" || fail "--check took your Launcher's socket"
+[ -z "$("${bare[@]}" PAPERBOAT_LAUNCHER_SOCKET=/run/user/$uid/l.sock PAPERBOAT_DATA_DIR="$me/x" scripts/sandbox.sh -- sh -c 'echo $PAPERBOAT_LAUNCHER_SOCKET$PAPERBOAT_DATA_DIR')" ] ||
+  fail "-- kept a PAPERBOAT_* variable of yours"
+[ "$("${bare[@]}" PAPERBOATD=/usr/bin/paperboatd scripts/sandbox.sh -- printenv PAPERBOATD)" = /usr/bin/paperboatd ] || fail "-- dropped PAPERBOATD"
 # a sandbox inside the sandbox is the same one: `npm test` under scripts/sandbox.sh -- stays in it
 [ "$("${bare[@]}" scripts/sandbox.sh -- scripts/sandbox.sh -- printenv PAPERBOAT_SANDBOX)" = "$sb" ] || fail "-- in a sandbox made another"
 echo "sandbox-test.sh: ok"

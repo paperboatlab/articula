@@ -286,7 +286,7 @@ function TreeNode({
   );
 }
 
-/** The component browser (squero#17): a tree of packages; choosing one, or searching, opens the
+/** The component browser: a tree of packages; choosing one, or searching, opens the
  *  cards of its parts in a second column to the right. A search lights the packages holding a hit. */
 export function Library({ omc, model, onPlace }: Props) {
   const [query, setQuery] = useState("");
@@ -348,11 +348,9 @@ export function Library({ omc, model, onPlace }: Props) {
     <nav className={`library${panel ? " with-cards" : ""}`} aria-label="Component library">
       <div className="lib-tree-col">
         <div className="lib-search-bar">
-          <span className="well search-well">
+          <span className="well">
             <Icon name="search" size={14} />
             <input
-              className="lib-filter"
-              type="search"
               placeholder="Search components, ports, domains…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}

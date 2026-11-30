@@ -1,5 +1,5 @@
 // Which wires are valid (contracts §4), in the words the canvas shows. The rule itself is
-// `connectError` in @paperboat/shared; this only finds the two ends in the model.
+// `connectError` in @paperboatlab/ui/canvas; this only finds the two ends in the model.
 
 import { connectError, iconEnd, type Connectors, type IconPort, type WireEnd } from "@paperboatlab/ui/canvas";
 import type { ComponentInst, StudioModel } from "../model/types.ts";

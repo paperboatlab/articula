@@ -1,6 +1,6 @@
 // The stage's Text view: the model's whole .mo, editable. It reads the file (not omc's list(),
 // which is the class body) so `within` and annotations are exactly what Save writes back.
-// It is the shared Studio editor (@paperboat/shared/editor) with Modelica, editable but in an example. A
+// It is the kit's editor (@paperboatlab/ui/editor) with Modelica, editable but in an example. A
 // message selects its line. The App routes Save and document switches through the
 // registered handle. Its keys: Save (Mod-s, which Vim's and Helix's `:w` runs) and the App's, ahead of the mode.
 

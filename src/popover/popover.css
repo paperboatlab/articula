@@ -1,5 +1,5 @@
 /* Component popover (contracts §8.3): glass floating next to the selected component.
-   Uses semantic tokens from @paperboat/shared/tokens.css only. */
+   Uses semantic tokens from @paperboatlab/ui/tokens.css only. */
 
 .studio-popover,
 .studio-popover * {

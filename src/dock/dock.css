@@ -1,6 +1,6 @@
 /* Studio footer (contracts §8.3): balance readout, dangling flow connector fixes,
    and Export station with a 2px signal progress line across the top.
-   Uses semantic tokens from @paperboat/shared/tokens.css only. */
+   Uses semantic tokens from @paperboatlab/ui/tokens.css only. */
 
 .studio-dock,
 .studio-dock * {

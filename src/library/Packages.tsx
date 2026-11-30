@@ -1,4 +1,4 @@
-// The Modelica libraries, in the shared package panel (@paperboat/shared/packages) that Squero MX
+// The Modelica libraries, in the kit's package panel (@paperboatlab/ui/packages) that Julix
 // shows Julia in and Paperboat its toolkits: OpenModelica is the runtime, the installed libraries
 // the environment, the OpenModelica package index the registry. The server's `packages` op runs
 // OpenModelica's own package manager (installPackage, upgradeInstalledPackages) through omc.

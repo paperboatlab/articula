@@ -79,7 +79,7 @@ export function NewClassSheet({
             <div>
               <div className="new-class-field">
                 <label htmlFor="new-class-name">name</label>
-                <input id="new-class-name" ref={input} value={name} placeholder="ExpansionValve" onChange={(e) => setName(e.target.value)} />
+                <span className="well"><input id="new-class-name" ref={input} value={name} placeholder="ExpansionValve" onChange={(e) => setName(e.target.value)} /></span>
               </div>
               <div className="new-class-field">
                 <label>kind</label>
@@ -98,7 +98,7 @@ export function NewClassSheet({
               </div>
               <div className="new-class-field">
                 <label htmlFor="new-class-base">base class (optional)</label>
-                <input id="new-class-base" value={base} placeholder="Chiller.Interfaces.PartialTwoPort" onChange={(e) => setBase(e.target.value)} />
+                <span className="well"><input id="new-class-base" value={base} placeholder="Chiller.Interfaces.PartialTwoPort" onChange={(e) => setBase(e.target.value)} /></span>
               </div>
               <div className="new-class-field" style={{ marginBottom: 0 }}>
                 <label>file</label>

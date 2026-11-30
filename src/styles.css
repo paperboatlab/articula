@@ -68,7 +68,6 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .code-editor { flex: 1; min-height: 0; background: var(--surface-screen); }
 .code-reading { margin: 0; padding: 8px 12px; font: 400 var(--size-2xs) var(--font-mono); color: var(--text-on-screen); }
 .code-error { margin: 0; border-radius: 0; }
-.studio.no-dock .dock { display: none; }
 
 /* ---- Icon view (#43): draw the look and place connectors on the stage --------------------- */
 .icon-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; background: var(--surface-panel); overflow: hidden; container-type: inline-size; }
@@ -103,7 +102,7 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .icon-colours.read-only .icon-swatch { cursor: default; }  /* an example: the chosen colour shows, the others step back (the kit's .read-only) */
 .icon-colours.read-only .icon-swatch:not(.on) { opacity: 0.4; }
 .icon-add-connector { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.icon-add-connector input { flex: 1 1 92px; min-width: 0; height: 24px; padding: 0 5px; border: 0; background: var(--surface-well); box-shadow: var(--well-shadow); border-radius: var(--radius-sm); font: 400 var(--size-3xs) var(--font-mono); color: var(--text); }
+.icon-add-connector .well { flex: 1 1 92px; min-width: 0; }
 .icon-side-select { flex: none; width: 84px; }
 .icon-side-select .well.select { width: 100%; }
 .icon-geometry { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
@@ -133,10 +132,6 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .new-class-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
 .new-class-field > label { font: 500 var(--size-2xs) var(--font-mono); color: var(--text-muted); }
 .new-class-field .well.select { flex: 1; }
-.new-class-field input {
-  height: 30px; padding: 0 9px; border: 0; background: var(--surface-well); box-shadow: var(--well-shadow);
-  border-radius: var(--radius-md); color: var(--text); font: 400 var(--size-xs) var(--font-mono);
-}
 .new-class-kinds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .new-class-kind { padding: 8px 9px; text-align: left; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
 .new-class-kind.on { border-color: var(--line-ink); box-shadow: 0 0 0 1px var(--line-ink); }
@@ -153,7 +148,7 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .new-class-foot .note { font: 400 var(--size-3xs) var(--font-mono); color: var(--text-muted); }
 .new-class-foot .spacer { flex: 1; }
 
-/* ---- Library & Component Browser (squero#12) --------------------------------------- */
+/* ---- Library & Component Browser --------------------------------------------- */
 .library {
   display: flex;
   flex-direction: column;
@@ -170,38 +165,6 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
   gap: var(--space-1);
   padding: var(--space-2) var(--space-2) var(--space-1);
   border-bottom: 1px solid var(--line);
-}
-
-.search-well {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 var(--space-2);
-  background: var(--surface-well);
-  box-shadow: var(--well-shadow);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  color: var(--text-muted);
-}
-.search-well:focus-within {
-  border-color: var(--line-ink);
-}
-
-.lib-filter {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: none;
-  background: transparent;
-  color: var(--text);
-  font: 400 var(--size-xs) var(--font-sans);
-  padding: 0;
-  box-shadow: none;
-}
-.lib-filter:focus {
-  outline: none;
-  box-shadow: none;
 }
 
 .lib-count {
@@ -476,15 +439,10 @@ body.dragging-card .library {
 .plot { padding: var(--space-2) var(--space-3) 0; min-height: 190px; }
 .plot .u-wrap, .plot .uplot { background: transparent; }
 
-/* the floating run dock (#7) */
-.run-status { font: 500 var(--size-2xs) var(--font-sans); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.status-running { color: var(--accent-text); }
-.status-failed { color: var(--danger-text); }
 
 .dock-slot:empty { display: none; }
 
 
-.lib-filter::-webkit-search-cancel-button { display: none; }
 
 /* The 3D view of a MultiBody run (#44) */
 .viewport3d { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--scene-bg); overflow: hidden; outline: none; }
@@ -505,8 +463,8 @@ body.dragging-card .library {
 .simulate { display: flex; flex-direction: column; min-height: 0; flex: 50 1 0; overflow: hidden; }
 .simside.focus-code .simulate, .simside.focus-scopes .source-pane { display: none; }
 .sim-setup { display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex: none; }
-.sim-stop { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; font: var(--size-2xs) var(--font-mono); color: var(--text-muted); }
-.sim-stop input { all: unset; width: 48px; font: var(--size-xs) var(--font-mono); color: var(--text); text-align: right; }
+.sim-stop { flex: none; color: var(--text-muted); }
+.sim-stop input { flex: none; width: 48px; color: var(--text); text-align: right; }
 .sim-setup .select-wrap { flex: 0 0 auto; max-width: 45%; }  /* the picked model keeps its name; a long one ends in … */
 .sim-status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font: var(--size-meta) var(--font-mono); color: var(--text-muted); }
 .sim-status.bad, .sim-note.bad { color: var(--danger-text); }

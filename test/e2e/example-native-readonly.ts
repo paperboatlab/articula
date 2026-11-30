@@ -19,6 +19,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+// paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- node test/e2e/example-native-readonly.ts)
+if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0) process.exit(2);
 const daemon = process.env.PAPERBOATD || "paperboatd";
 const cli = process.env.PAPERBOAT_BIN || "paperboat";
 const version = spawnSync(daemon, ["--version"], { encoding: "utf8" }).stdout ?? "";

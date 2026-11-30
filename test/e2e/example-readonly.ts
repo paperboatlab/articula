@@ -11,6 +11,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+// paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- node test/e2e/example-readonly.ts …)
+if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0) process.exit(2);
 const checkout = path.resolve(process.argv[2] ?? "");
 const id = process.argv[3] ?? "modelica/03-tank-loop";
 if (!fs.existsSync(path.join(checkout, "golden.py"))) throw new Error("give a paperboat-examples checkout");
@@ -18,7 +20,7 @@ const git = (...a: string[]) => spawnSync("git", ["-C", checkout, ...a], { encod
 assert.equal(git("status", "--porcelain", "--untracked-files=all", "--ignored"), "", "the checkout starts clean");
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "articula-e2e-"));
-// the user's own $PAPERBOAT_HOME: omc's libraries are there (a fresh one would fetch the MSL again)
+// the sandbox's $PAPERBOAT_HOME: omc's libraries are there (kept between runs: the MSL is fetched once)
 const env = { ...process.env, PAPERBOAT_EXAMPLES_DIR: checkout, ARTICULA_WORKSPACE: path.join(home, "articula") };
 const pbHome = process.env.PAPERBOAT_HOME || path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "paperboat");
 const listed = JSON.parse(spawnSync("paperboat", ["example", "list", "--json"], { env, encoding: "utf8" }).stdout) as { id: string; path: string }[];

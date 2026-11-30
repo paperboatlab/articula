@@ -15,6 +15,6 @@ await esbuild.build({
   jsx: "automatic", packages: "bundle", external: ["node:*"], loader: { ".css": "empty", ".woff2": "empty", ".woff": "empty", ".ttf": "empty" }, logLevel: "error",
   banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
 });
-const r = spawnSync(process.execPath, ["--test", ...tests.map((f) => path.join(out, f.replace(/\.ts$/, ".js")))], { stdio: "inherit", cwd: root });
+const r = spawnSync(process.execPath, ["--test", "--test-concurrency=2", ...process.argv.slice(2), ...tests.map((f) => path.join(out, f.replace(/\.ts$/, ".js")))], { stdio: "inherit", cwd: root });
 fs.rmSync(out, { recursive: true, force: true });
 process.exit(r.status ?? 1);

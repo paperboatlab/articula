@@ -23,7 +23,8 @@ fail() { echo "sandbox-test.sh: $1" >&2; exit 1; }
 
 # -- with nothing set: a sandbox of its own, under XDG_CACHE_HOME, that --check takes
 "${bare[@]}" scripts/sandbox.sh -- bash -c 'env; basename "$XDG_RUNTIME_DIR" > "$0/id"; command -v podman >/dev/null &&
-  podman info --format "GRAPHROOT={{.Store.GraphRoot}}"; scripts/sandbox.sh --check && echo CHECKED
+  podman info --format "GRAPHROOT={{.Store.GraphRoot}}" && [ -d "$XDG_RUNTIME_DIR/libpod/locks" ] && echo FILELOCKS
+  scripts/sandbox.sh --check && echo CHECKED
   p=$XDG_RUNTIME_DIR/libpod/tmp/pause.pid; [ ! -f "$p" ] || cp "$p" "$0/run.pause"' "$t" > "$t/env" ||
   fail "-- with nothing set did not run in a sandbox: $(cat "$t/env")"
 grep -qx CHECKED "$t/env" || fail "--check refused the sandbox -- made"
@@ -36,6 +37,7 @@ done
 case $(get XDG_RUNTIME_DIR) in "/run/user/$uid/pb-sandbox/"?* | "$sb"/*) ;; *) fail "XDG_RUNTIME_DIR ($(get XDG_RUNTIME_DIR)) is not the sandbox's" ;; esac
 if command -v podman >/dev/null; then
   case $(get GRAPHROOT) in "$sb"/*) ;; *) fail "podman's store ($(get GRAPHROOT)) is not in the sandbox" ;; esac
+  grep -qx FILELOCKS "$t/env" || fail "podman's locks are not the sandbox's own (lock_type file): /dev/shm's are shared"
 fi
 
 # in the sandbox, one variable back at your own default: refused

@@ -65,11 +65,14 @@ rootless_storage_path = "$dir/storage"  # shortcut: rootless only (podman 4 igno
 runroot = "$run/containers"
 CONF
 # cgroupfs and a file for events: the private XDG_RUNTIME_DIR has no session bus for systemd's
+# locks in tmp_dir, not /dev/shm/libpod_rootless_lock_<uid>: shared with your podman and every other sandbox's, two
+# starting at once fail ("failed to create 2048 locks: file exists")
 cat > "$dir/containers.conf" <<CONF
 [engine]
 tmp_dir = "$run/libpod"
 cgroup_manager = "cgroupfs"
 events_logger = "file"
+lock_type = "file"
 CONF
 # the desktop's Wayland socket, in your runtime dir, by its full path: an e2e's Electron still finds its display
 case ${WAYLAND_DISPLAY:-/} in /*) ;; *) [ -z "${XDG_RUNTIME_DIR:-}" ] || export WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ;; esac

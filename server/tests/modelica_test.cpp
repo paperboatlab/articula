@@ -727,15 +727,51 @@ json op(mo::Omc& omc, json request, const mo::Session& session = {}) {
 }
 
 #ifndef _WIN32
+// One control request to the paperboatd on `sock` (control.md), its answer; null when nobody answers.
+static json control(const fs::path& sock, const std::string& op) {
+  const int s = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  sockaddr_un a{};
+  a.sun_family = AF_UNIX;
+  std::snprintf(a.sun_path, sizeof a.sun_path, "%s", sock.c_str());
+  std::string line;
+  const std::string m = "{\"id\": 1, \"op\": \"" + op + "\"}\n";
+  if (::connect(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::write(s, m.data(), m.size()) == static_cast<ssize_t>(m.size())) {
+    char c;
+    pollfd p{s, POLLIN, 0};
+    while (::poll(&p, 1, 10000) > 0 && ::read(s, &c, 1) == 1 && c != '\n') line += c;
+  }
+  ::close(s);
+  return json::parse(line, nullptr, false);
+}
+
+// The pid of the paperboatd on `sock`, or 0.
+static pid_t daemon_pid(const fs::path& sock) {
+  const json hello = control(sock, "hello");
+  return hello.is_object() && hello.contains("result") ? hello["result"].value("pid", 0) : 0;
+}
+
+// Stops the paperboatd on `sock`, if one answers, and waits until it has exited (its runtimes stopped first).
+static void stop_daemon(const fs::path& sock) {
+  const pid_t pid = daemon_pid(sock);
+  if (pid <= 0) return;
+  control(sock, "shutdown");
+  // started by this process (omc.cpp forks it), it stays a zombie until reaped: waitpid, harmless on another's
+  for (int i = 0; i < 600 && (::waitpid(pid, nullptr, WNOHANG), ::kill(pid, 0) == 0); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+}
+
 // A Paperboat home of the test's own ($PAPERBOAT_HOME), and a paperboat ($PAPERBOAT_BIN) that knows one
-// hub, tank-lab, as `paperboat hub list --json` lists it. The workspace starts empty again.
+// hub, tank-lab, as `paperboat hub list --json` lists it. The workspace starts empty again. Its own paperboatd socket
+// ($PAPERBOAT_RUNTIME_DIR) too, its daemon stopped after: one a Store test starts (omc) has this home in its environment,
+// so on the shared socket it would serve every later test, and the next run, from a deleted folder.
 struct Store {
   fs::path home = fs::temp_directory_path() / "articula-store-test" / "home";
+  fs::path socket = home.parent_path() / "run" / "control.sock";
   fs::path hub = fs::temp_directory_path() / "articula-store-test" / "hubs" / "tank-lab";
   // a paperboat-examples checkout: an Articula example, and a Malachite one that is a hub
   fs::path example = fs::temp_directory_path() / "articula-store-test" / "paperboat-examples" / "modelica" / "01-decay";
   fs::path example_hub = fs::temp_directory_path() / "articula-store-test" / "paperboat-examples" / "hubs" / "lab";
-  std::optional<SetEnv> paperboat_home;
+  std::optional<SetEnv> runtime_dir, paperboat_home;
   Store() {
     fs::remove_all(home.parent_path());
     fs::create_directories(hub);
@@ -759,16 +795,41 @@ struct Store {
                        << "mkdir \"$5/01-decay\" && printf '{\"id\": \"%s\", \"path\": \"%s/01-decay\", \"cache\": false}\\n' \"$3\" \"$5\"; }\n"
                        << "[ \"$1\" = launcher ] && echo \"$*\" > " << (home.parent_path() / "launcher-args").string() << "\n";
     fs::permissions(bin, fs::perms::owner_all);
+    fs::create_directories(socket.parent_path());
+    runtime_dir.emplace("PAPERBOAT_RUNTIME_DIR", socket.parent_path().string());
     paperboat_home.emplace("PAPERBOAT_HOME", home.string());
     setenv("PAPERBOAT_BIN", bin.c_str(), 1);
     mo::Omc omc;
     mo::handle(omc, R"({"op": "close_workspace"})");
   }
   ~Store() {
+    stop_daemon(socket);  // its runtimes end with it
     unsetenv("PAPERBOAT_BIN");
     fs::remove_all(home.parent_path());
   }
 };
+#endif
+
+#ifndef _WIN32
+// A paperboatd started in a Store test is the Store's: on its own socket, with its home, and gone after it; the
+// sandbox's socket and environment are as they were (a daemon left on them failed later tests and the next run).
+TEST_CASE("a Store's paperboatd is its own and stops with it", "[omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const std::string outer_dir = std::getenv("PAPERBOAT_RUNTIME_DIR") ? std::getenv("PAPERBOAT_RUNTIME_DIR") : "";
+  const std::string outer_home = std::getenv("PAPERBOAT_HOME") ? std::getenv("PAPERBOAT_HOME") : "";
+  pid_t daemon = 0;
+  {
+    const Store store;
+    CHECK(fs::path(std::getenv("PAPERBOAT_RUNTIME_DIR")) == store.socket.parent_path());
+    mo::Omc omc(in_tmp());
+    CHECK(!omc.call("getVersion()").empty());  // starts paperboatd, here on the Store's socket
+    daemon = daemon_pid(store.socket);  // from its hello (control.md)
+    REQUIRE(daemon > 0);
+  }
+  CHECK(::kill(daemon, 0) != 0);  // gone with the Store, not serving the next test from its deleted home
+  CHECK((std::getenv("PAPERBOAT_RUNTIME_DIR") ? std::getenv("PAPERBOAT_RUNTIME_DIR") : "") == outer_dir);
+  CHECK((std::getenv("PAPERBOAT_HOME") ? std::getenv("PAPERBOAT_HOME") : "") == outer_home);
+}
 #endif
 
 }  // namespace

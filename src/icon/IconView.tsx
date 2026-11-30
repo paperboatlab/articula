@@ -587,8 +587,8 @@ export function IconView() {
               ))
             )}
             <div className="icon-add-connector">
-              <input className={ro ? "read-only" : undefined} readOnly={!!ro} title={ro} value={connName} placeholder="name" aria-label="New connector name" onChange={(e) => setConnName(e.target.value)} />
-              <input className={ro ? "read-only" : undefined} readOnly={!!ro} title={ro} value={connClass} placeholder="class" aria-label="New connector class" onChange={(e) => setConnClass(e.target.value)} />
+              <span className="well sm"><input className={ro ? "read-only" : undefined} readOnly={!!ro} title={ro} value={connName} placeholder="name" aria-label="New connector name" onChange={(e) => setConnName(e.target.value)} /></span>
+              <span className="well sm"><input className={ro ? "read-only" : undefined} readOnly={!!ro} title={ro} value={connClass} placeholder="class" aria-label="New connector class" onChange={(e) => setConnClass(e.target.value)} /></span>
               <Key size="sm" round icon="add" busy={connBusy} disabled={connBusy || !!ro} title={ro} label="Add the connector to the model, then place its pin" onClick={() => void addConnector()} />
             </div>
           </section>

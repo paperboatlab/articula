@@ -16,7 +16,7 @@ import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
 import { AskOpen, baseName, fileMenu, parseRecent, parseSettings, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import type { FileEntry } from "@paperboatlab/ui/files";
-import { editorKeyCommands, useAppConfig as useSqueroConfig, type ConfigStore } from "@paperboatlab/ui/editor";
+import { editorKeyCommands, useAppConfig, type ConfigStore } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
 import { StudioDock } from "./dock/index.tsx";
 import { Library, useClassIndex } from "./library/Library.tsx";
@@ -170,7 +170,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
   };
   // The editor settings, from the user's articula.toml; the theme is every app's, in $PAPERBOAT_HOME/settings.json
   // (read again when the window comes back: another app may have changed it), cached here against a flash.
-  const settings = useSqueroConfig(config, { editor: "articula.editor", theme: "paperboat.theme" });
+  const settings = useAppConfig(config, { editor: "articula.editor", theme: "paperboat.theme" });
   const [theme, setThemeNow] = useState<Theme>(() => parseSettings({ theme: readStored("articula.theme", (v): v is string => typeof v === "string") }).theme);
   const setTheme = useCallback((t: Theme) => {
     setThemeNow(t);

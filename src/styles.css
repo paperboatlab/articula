@@ -507,6 +507,7 @@ body.dragging-card .library {
 .sim-setup { display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex: none; }
 .sim-stop { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; font: var(--size-2xs) var(--font-mono); color: var(--text-muted); }
 .sim-stop input { all: unset; width: 48px; font: var(--size-xs) var(--font-mono); color: var(--text); text-align: right; }
+.sim-setup .select-wrap { flex: 0 0 auto; max-width: 45%; }  /* the picked model keeps its name; a long one ends in … */
 .sim-status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font: var(--size-meta) var(--font-mono); color: var(--text-muted); }
 .sim-status.bad, .sim-note.bad { color: var(--danger-text); }
 .sim-note { margin: 0; padding: 2px 12px 6px; font-size: var(--size-2xs); color: var(--text-muted); white-space: pre-wrap; }

@@ -1065,7 +1065,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
                 { value: "scopes", label: "Plots", hint: "The plots fill the card" },
               ]} />}>
               <Split model={model} actions={actions} view={view} onView={setView} settings={settings.editor} appTheme={shown} />
-              <Simulate actions={actions} model={model} onToast={show} onRunningChange={setRunning} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
+              <Simulate actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={setRunning} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
             </Panel>
             </Gutter>
             {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}

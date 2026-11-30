@@ -1,5 +1,5 @@
 // Simulate: a run with omc in the workspace's session (Ctrl R, or the bar's Simulate), its setup in one
-// row (stop time, the solver), a plot of the variables checked, and the variables browser (OMEdit's,
+// row (which open model, stop time, the solver), a plot of the variables checked, and the variables browser (OMEdit's,
 // with a filter, grouped by component, each with its final value).
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -126,24 +126,32 @@ type Phase = { state: "idle" } | { state: "running"; since: number; stage: strin
 export function Simulate({
   actions,
   model,
+  models = [],
   onRunningChange,
   onRun,
   onToast,
 }: {
   actions: Actions;
   model: StudioModel;
+  /** The open tabs' models (#73): more than one, and a Select picks which runs. Only open
+   *  ones, as omc has a class only once its file is opened. */
+  models?: string[];
   /** A run is background work: it toasts its start and its end (the kit's useToasts().show). */
   onToast?: (t: Omit<Toast, "id"> & { id?: number }) => number;
   onRunningChange?: (running: boolean) => void;
   onRun?: (run: Run) => void;
 }) {
+  // which model runs: the current tab's, until another is picked; again when the tabs change
+  const [target, setTarget] = useState(model.name);
+  useEffect(() => setTarget(model.name), [model.name, models.join("\n")]);
+  const own = target === model.name;
   // the model's experiment(StopTime), until the field is edited; again when the model or its annotation changes
   const [stop, setStop] = useState(String(model.stopTime ?? 1));
   useEffect(() => setStop(String(model.stopTime ?? 1)), [model.name, model.stopTime]);
   const [stimuli, setStimuli] = useState<Record<string, Stimulus>>({});
-  const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(model.name));
-  useEffect(() => setSolverState(loadSolver(model.name)), [model.name]);
-  const setSolver = (v: SolverChoice) => (setSolverState(v), saveSolver(model.name, v));
+  const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(target));
+  useEffect(() => setSolverState(loadSolver(target)), [target]);
+  const setSolver = (v: SolverChoice) => (setSolverState(v), saveSolver(target, v));
   const [solverOpen, setSolverOpen] = useState(false);
   // Run ▸ Solver settings… opens it from the menu bar
   useEffect(() => {
@@ -151,8 +159,9 @@ export function Simulate({
     window.addEventListener("articula:solver", open);
     return () => window.removeEventListener("articula:solver", open);
   }, []);
-  const inputs = model.entries.filter((e) => e.kind === "input").map((e) => e.name);
-  const warnings = outputWarnings(model);
+  // stimuli and warnings read the current model; another one runs with its inputs at 0
+  const inputs = own ? model.entries.filter((e) => e.kind === "input").map((e) => e.name) : [];
+  const warnings = own ? outputWarnings(model) : [];
   const [run, setRun] = useState<Run | null>(null);
   const [runVersion, setRunVersion] = useState(0);
   const [phase, setPhase] = useState<Phase>({ state: "idle" });
@@ -161,7 +170,7 @@ export function Simulate({
   const ticket = useRef(0);
   const toastId = useRef<number | undefined>(undefined);
   // what is plotted, kept per model
-  const key = `articula.plot:${model.name}`;
+  const key = `articula.plot:${target}`;
   const [picks, setPicksState] = useState<string[]>(() => readStored(key, isList) ?? []);
   useEffect(() => setPicksState(readStored(key, isList) ?? []), [key]);
   const setPicks = (p: string[]) => (setPicksState(p), writeStored(key, p));
@@ -185,16 +194,16 @@ export function Simulate({
     setNow(since);
     setPhase({ state: "running", since, stage: "starting" });
     setError("");
-    const id = (toastId.current = onToast?.({ title: `Simulating ${model.name}`, detail: `to ${t} s`, state: "working" }));
+    const id = (toastId.current = onToast?.({ title: `Simulating ${target}`, detail: `to ${t} s`, state: "working" }));
     const onStage = (stage: string) => mine === ticket.current && setPhase((p) => (p.state === "running" ? { ...p, stage } : p));
     try {
-      const result = await actions.simulate(t, Object.fromEntries(Object.entries(stimuli).filter(([n]) => inputs.includes(n))), solver, onStage);
+      const result = await actions.simulate(t, Object.fromEntries(Object.entries(stimuli).filter(([n]) => inputs.includes(n))), solver, onStage, target);
       if (mine !== ticket.current) return;
       setRun(result);
       setRunVersion((v) => v + 1);
       onRun?.(result);
       setPhase({ state: "done", ms: Date.now() - since });
-      onToast?.({ id, title: `Simulated ${model.name}`, detail: `${result.names.length - 1} variables in ${Date.now() - since} ms`, state: "done" });
+      onToast?.({ id, title: `Simulated ${target}`, detail: `${result.names.length - 1} variables in ${Date.now() - since} ms`, state: "done" });
       // a first run plots a few variables, so there is something to look at
       if (!picks.some((n) => result.names.includes(n))) setPicks(defaultPicks(result.names));
     } catch (e) {
@@ -202,7 +211,7 @@ export function Simulate({
       const why = explainOmcError((e as Error).message);
       setError(why);
       setPhase({ state: "failed" });
-      onToast?.({ id, title: `Simulating ${model.name} failed`, detail: why || "the Console has omc's messages", state: "failed" });
+      onToast?.({ id, title: `Simulating ${target} failed`, detail: why || "the Console has omc's messages", state: "failed" });
     }
   };
   /** Stop omc's compile or the model's executable; the run's reply is then dropped. */
@@ -246,6 +255,7 @@ export function Simulate({
   return (
     <section className="simulate" aria-label="Simulate">
       <div className="sim-setup" role="toolbar" aria-label="Simulation setup">
+        {models.length > 1 && <Select label="Model to simulate" size="sm" value={target} options={models.map((m) => ({ value: m, label: m }))} onChange={setTarget} />}
         <label className="well sim-stop" title="Stop time"><span>stop</span><input value={stop} inputMode="decimal" aria-label="Stop time" onChange={(e) => setStop(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} /><span>s</span></label>
         <Key size="sm" title="Solver settings" aria-haspopup="dialog" onClick={() => setSolverOpen(true)}>{summary(solver)}</Key>
           {solverOpen && (

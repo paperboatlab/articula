@@ -67,8 +67,9 @@ streams omc's own log as it works.
 Simulating
 ----------
 
-**Simulate** (:kbd:`Ctrl R`) runs the model in omc. Its setup is one row: the stop time and the
-solver (method, tolerance, intervals, start; kept per model). A top-level input gets a stimulus
+**Simulate** (:kbd:`Ctrl R`) runs the model in omc. Its setup is one row: the model (the current tab's, or
+another open one when more than one is open), the stop time and the solver (method, tolerance, intervals,
+start; kept per model). A top-level input gets a stimulus
 (constant, step, ramp, sine). The **variables browser** lists every result variable grouped by its
 component, with its final value, and a filter; a check plots it, and the plot keeps the checked
 variables per model. **Cancel** stops the build or the run.

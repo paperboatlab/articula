@@ -70,6 +70,7 @@ if(ARTICULA_BUILD_TESTS)
   target_compile_definitions(articula_tests PRIVATE
     ARTICULA_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
     PAPERBOAT_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+    ARTICULA_SANDBOX="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/sandbox.sh"
     ARTICULA_SERVER_BIN="$<TARGET_FILE:articula-server>")
   add_dependencies(articula_tests articula-server)
   target_link_libraries(articula_tests PRIVATE articula_lib tomlplusplus::tomlplusplus Catch2::Catch2WithMain articula_warnings)

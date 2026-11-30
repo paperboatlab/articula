@@ -18,6 +18,8 @@ const { chromium } = requireFrom(path.join(root, "package.json"))("playwright-co
 // the browser itself, not a wrapper script that outlives close() (Fedora's /usr/bin/chromium-browser)
 const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
 const serverBin = path.join(root, "server/build/articula-server");
+// paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- npm test)
+if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0) throw new Error("keys.test.ts: not in a sandbox: npm test runs in one");
 const omc = spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
 const skip = process.platform !== "linux" ? "Linux only"
   : !fs.existsSync(path.join(root, "dist/main.js")) ? "no dist/ (npm run build)"

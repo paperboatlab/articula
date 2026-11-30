@@ -8,10 +8,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <map>
 #include <set>
 #include <string>
@@ -44,13 +46,36 @@ static std::string read_text(const fs::path& file) {
   return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
-// omc comes from paperboatd (the omc runtime): $PAPERBOATD, or paperboatd on PATH.
+// omc comes from paperboatd (the omc runtime): $PAPERBOATD, or paperboatd on PATH. A sandbox's own only, never the
+// user's daemon, home or podman: with one there, the tests refuse to run outside scripts/sandbox.sh (npm run test:server).
 static bool have_omc() {
-  return std::getenv("PAPERBOATD") || std::system("command -v paperboatd >/dev/null 2>&1") == 0;
+  static const bool have = [] {
+    if (!std::getenv("PAPERBOATD") && std::system("command -v paperboatd >/dev/null 2>&1") != 0) return false;
+#ifndef _WIN32
+    if (std::system("'" ARTICULA_SANDBOX "' --check") != 0) {
+      std::fputs("articula_tests: paperboatd is here but this is not a sandbox: npm run test:server\n", stderr);
+      std::exit(2);
+    }
+#endif
+    return true;
+  }();
+  return have;
 }
 
 // The tests write their models under the temp folder: that is the project omc sees.
 static mo::Omc::Options in_tmp() { return {.project = fs::temp_directory_path()}; }
+
+// A variable set for a scope, then back as it was: unset, it would leave paperboatd's socket and home at their
+// defaults, the user's own, for every test after.
+struct SetEnv {
+  std::string name;
+  std::optional<std::string> was;
+  SetEnv(std::string n, const std::string& v) : name(std::move(n)) {
+    if (const char* p = std::getenv(name.c_str())) was = p;
+    setenv(name.c_str(), v.c_str(), 1);
+  }
+  ~SetEnv() { was ? setenv(name.c_str(), was->c_str(), 1) : unsetenv(name.c_str()); }
+};
 
 #ifndef PAPERBOAT_TEST_DATA
 #ifdef ARTICULA_TEST_DATA
@@ -118,7 +143,7 @@ TEST_CASE("an omc session that ends at start says why, at once (#69)", "[omc-sta
     ::close(c);
     late.join();
   });
-  setenv("PAPERBOAT_RUNTIME_DIR", dir.c_str(), 1);
+  std::optional<SetEnv> runtime_dir(std::in_place, "PAPERBOAT_RUNTIME_DIR", dir.string());
   std::string error;
   {
     mo::Omc omc(mo::Omc::Options{.project = dir, .writable_project = false});
@@ -129,7 +154,7 @@ TEST_CASE("an omc session that ends at start says why, at once (#69)", "[omc-sta
     }
     CHECK(omc.state() == mo::OmcState::Failed);
   }
-  unsetenv("PAPERBOAT_RUNTIME_DIR");
+  runtime_dir.reset();
   ::shutdown(listener, SHUT_RDWR);
   ::close(listener);
   daemon.join();
@@ -710,6 +735,7 @@ struct Store {
   // a paperboat-examples checkout: an Articula example, and a Malachite one that is a hub
   fs::path example = fs::temp_directory_path() / "articula-store-test" / "paperboat-examples" / "modelica" / "01-decay";
   fs::path example_hub = fs::temp_directory_path() / "articula-store-test" / "paperboat-examples" / "hubs" / "lab";
+  std::optional<SetEnv> paperboat_home;
   Store() {
     fs::remove_all(home.parent_path());
     fs::create_directories(hub);
@@ -733,13 +759,12 @@ struct Store {
                        << "mkdir \"$5/01-decay\" && printf '{\"id\": \"%s\", \"path\": \"%s/01-decay\", \"cache\": false}\\n' \"$3\" \"$5\"; }\n"
                        << "[ \"$1\" = launcher ] && echo \"$*\" > " << (home.parent_path() / "launcher-args").string() << "\n";
     fs::permissions(bin, fs::perms::owner_all);
-    setenv("PAPERBOAT_HOME", home.c_str(), 1);
+    paperboat_home.emplace("PAPERBOAT_HOME", home.string());
     setenv("PAPERBOAT_BIN", bin.c_str(), 1);
     mo::Omc omc;
     mo::handle(omc, R"({"op": "close_workspace"})");
   }
   ~Store() {
-    unsetenv("PAPERBOAT_HOME");
     unsetenv("PAPERBOAT_BIN");
     fs::remove_all(home.parent_path());
   }

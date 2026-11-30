@@ -530,7 +530,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
   /** Our picker's preview of a hub file: when it changed, its size (the server's `at`, `size`). */
   const describeFile = (e: FileEntry) => {
     const { at, size } = e as FileEntry & { at?: number; size?: number };
-    return <dl className="open-facts">
+    return <dl className="facts">
       {at !== undefined && <><dt>changed</dt><dd>{when(at, Date.now() / 1000)}</dd></>}
       {size !== undefined && <><dt>size</dt><dd>{size < 1024 ? `${size} B` : `${(size / 1024).toFixed(1)} KB`}</dd></>}
     </dl>;

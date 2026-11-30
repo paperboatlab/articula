@@ -55,6 +55,8 @@ npm run typecheck && npm test && npm run build
 npm run build:server && npm run test:server   # the [omc] tests need paperboatd
 ```
 
+What CI runs besides npm, and when to run it: [scripts/README.md](scripts/README.md).
+
 ## Licence
 
 GNU General Public License version 3 (see [LICENSE](LICENSE)).

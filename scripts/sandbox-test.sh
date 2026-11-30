@@ -4,8 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 uid=$(id -u)
+# your home from the user database, as sandbox.sh takes it: run in a sandbox (npm test), HOME is the sandbox's
+me=$(getent passwd "$uid" 2>/dev/null | cut -d: -f6) || true
+me=${me:-$HOME}
 t=$(mktemp -d)
-bare=(env -i "HOME=$HOME" "PATH=$PATH" "XDG_CACHE_HOME=$t/cache")  # no sandbox, as a fresh shell has it
+bare=(env -i "HOME=$me" "PATH=$PATH" "XDG_CACHE_HOME=$t/cache")  # no sandbox, as a fresh shell has it
 cleanup() {
   for p in "$t"/run.*; do [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null || true; done  # podman info's pause process
   rm -rf "/run/user/$uid/pb-sandbox/$(cat "$t/id" 2>/dev/null || echo none)"
@@ -15,8 +18,8 @@ trap cleanup EXIT
 fail() { echo "sandbox-test.sh: $1" >&2; exit 1; }
 
 ! "${bare[@]}" scripts/sandbox.sh --check 2>/dev/null || fail "--check passed outside a sandbox"
-! "${bare[@]}" scripts/sandbox.sh "$HOME/.local/share" true 2>/dev/null || fail "a sandbox in ~/.local/share was let through"
-! "${bare[@]}" scripts/sandbox.sh "$HOME" true 2>/dev/null || fail "a sandbox at \$HOME was let through"
+! "${bare[@]}" scripts/sandbox.sh "$me/.local/share" true 2>/dev/null || fail "a sandbox in ~/.local/share was let through"
+! "${bare[@]}" scripts/sandbox.sh "$me" true 2>/dev/null || fail "a sandbox at \$HOME was let through"
 
 # -- with nothing set: a sandbox of its own, under XDG_CACHE_HOME, that --check takes
 "${bare[@]}" scripts/sandbox.sh -- bash -c 'env; basename "$XDG_RUNTIME_DIR" > "$0/id"; command -v podman >/dev/null &&
@@ -27,7 +30,7 @@ grep -qx CHECKED "$t/env" || fail "--check refused the sandbox -- made"
 get() { sed -n "s/^$1=//p" "$t/env"; }
 sb=$(get PAPERBOAT_SANDBOX)
 case $sb in "$t/cache/pbs/"?*) ;; *) fail "the sandbox ($sb) is not in XDG_CACHE_HOME/pbs" ;; esac
-for v in PAPERBOAT_HOME PAPERBOAT_RUNTIME_DIR XDG_DATA_HOME XDG_STATE_HOME XDG_CONFIG_HOME TMPDIR CONTAINERS_STORAGE_CONF; do
+for v in PAPERBOAT_HOME PAPERBOAT_RUNTIME_DIR XDG_DATA_HOME XDG_STATE_HOME XDG_CONFIG_HOME TMPDIR CONTAINERS_STORAGE_CONF HOME XDG_DOCUMENTS_DIR; do
   case $(get $v) in "$sb"/*) ;; *) fail "$v ($(get $v)) is not in the sandbox $sb" ;; esac
 done
 case $(get XDG_RUNTIME_DIR) in "/run/user/$uid/pb-sandbox/"?* | "$sb"/*) ;; *) fail "XDG_RUNTIME_DIR ($(get XDG_RUNTIME_DIR)) is not the sandbox's" ;; esac
@@ -38,8 +41,11 @@ fi
 # in the sandbox, one variable back at your own default: refused
 with() { "${bare[@]}" scripts/sandbox.sh -- env "$@" scripts/sandbox.sh --check 2>/dev/null; }
 ! with XDG_RUNTIME_DIR="/run/user/$uid" || fail "--check took your own XDG_RUNTIME_DIR"
-! with PAPERBOAT_HOME="$HOME/.local/share/paperboat" || fail "--check took your own PAPERBOAT_HOME"
+! with PAPERBOAT_HOME="$me/.local/share/paperboat" || fail "--check took your own PAPERBOAT_HOME"
 ! with PAPERBOAT_RUNTIME_DIR="/run/user/$uid/paperboat" || fail "--check took your own paperboatd socket"
+! with HOME="$me" || fail "--check took your own HOME (new hubs in your ~/Documents/paperboat)"
+! with XDG_DOCUMENTS_DIR="$me/Documents" || fail "--check took your own Documents"
+! "${bare[@]}" scripts/sandbox.sh "$me/Documents/pbs" true 2>/dev/null || fail "a sandbox in ~/Documents was let through"
 ! with -u CONTAINERS_STORAGE_CONF || fail "--check took podman's default store"
 ! with CONTAINER_HOST=unix:///run/user/$uid/podman/podman.sock || fail "--check took a podman service"
 # a sandbox inside the sandbox is the same one: `npm test` under scripts/sandbox.sh -- stays in it

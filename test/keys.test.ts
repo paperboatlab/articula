@@ -40,7 +40,18 @@ test("Vim and Helix in the Text view: i inserts, :w saves the .mo, Articula's ke
   fs.writeFileSync(path.join(tmp, "examples", "golden.py"), "");
   fs.writeFileSync(path.join(ex, "example.toml"), 'app = "articula"\nname = "Tank"\n');
   fs.writeFileSync(path.join(ex, "Tank.mo"), MODEL);
-  const env = { ...process.env, XDG_CONFIG_HOME: conf, PAPERBOAT_EXAMPLES_DIR: path.join(tmp, "examples"), ARTICULA_WORKSPACE: path.join(tmp, "articula") };
+  // `paperboat settings set` (paperboat#229) as the CLI does it, the rest the installed one's (omc, the examples)
+  const real = spawnSync("sh", ["-c", "command -v paperboat"], { encoding: "utf8" }).stdout.trim(), cli = path.join(tmp, "paperboat");
+  const home = process.env.PAPERBOAT_HOME!, settingsFile = path.join(home, "settings.json");
+  fs.writeFileSync(cli, `#!/bin/sh
+if [ "$1 $2" = "settings set" ]; then exec node -e '
+const fs = require("node:fs"), f = ${JSON.stringify(settingsFile)};
+let s = {}; try { s = JSON.parse(fs.readFileSync(f, "utf8")); } catch {}
+Object.assign(s, JSON.parse(fs.readFileSync(0, "utf8"))); s.rev = (s.rev || 0) + 1;
+fs.writeFileSync(f + ".t", JSON.stringify(s)); fs.renameSync(f + ".t", f); console.log(JSON.stringify(s));'; fi
+exec ${JSON.stringify(real)} "$@"
+`, { mode: 0o755 });
+  const env = { ...process.env, XDG_CONFIG_HOME: conf, PAPERBOAT_EXAMPLES_DIR: path.join(tmp, "examples"), ARTICULA_WORKSPACE: path.join(tmp, "articula"), PAPERBOAT_BIN: cli };
 
   const servers: ChildProcess[] = [];
   const start = async (target: string, more: Record<string, string> = {}) => {
@@ -63,7 +74,7 @@ test("Vim and Helix in the Text view: i inserts, :w saves the .mo, Articula's ke
       await page.locator(".stage-text .cm-content").waitFor();
       return page;
     };
-    const file = path.join(conf, "paperboat", "articula.toml");
+    const keymap = () => { try { return JSON.parse(fs.readFileSync(settingsFile, "utf8"))["editor.keymap"]; } catch { return undefined; } };
     const choose = async (page: Page, keys: string) => {   // Settings › Editor › Keys
       await page.keyboard.press("Control+Comma");
       await page.getByRole("dialog").getByText("Editor", { exact: true }).click();
@@ -74,7 +85,7 @@ test("Vim and Helix in the Text view: i inserts, :w saves the .mo, Articula's ke
       assert.equal((await well.innerText()).toLowerCase(), keys);
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "detached" });
-      await waitFor(() => fs.existsSync(file) && new RegExp(`^keymap = "${keys}"`, "m").test(fs.readFileSync(file, "utf8")));
+      await waitFor(() => keymap() === keys);   // settings.json's: every app's and window's
     };
     const status = (page: Page) => page.locator(".stage-text .cm-vim-panel").innerText().catch(() => "");
     const first = (page: Page) => page.locator(".stage-text .cm-line").first();
@@ -150,6 +161,14 @@ test("Vim and Helix in the Text view: i inserts, :w saves the .mo, Articula's ke
     await four.keyboard.press("Enter");
     await four.getByText("Not saved: the example is read-only").waitFor({ timeout: 5000 });
     assert.equal(fs.readFileSync(path.join(elsewhere, "Tank.mo"), "utf8"), MODEL);
+
+    // a change made elsewhere (another app, a hand edit) reaches an open window at once: Standard keys again
+    await choose(four, "vim");
+    await four.locator(".stage-text .cm-vim-panel").waitFor();
+    const now = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    fs.writeFileSync(`${settingsFile}.t`, JSON.stringify({ ...now, "editor.keymap": "standard", rev: now.rev + 1 }));
+    fs.renameSync(`${settingsFile}.t`, settingsFile);
+    await four.locator(".stage-text .cm-vim-panel").waitFor({ state: "detached", timeout: 5000 });
   } finally {
     await browser?.close();
     for (const s of servers) s.kill();

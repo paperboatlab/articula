@@ -793,6 +793,10 @@ struct Store {
                        << "[ \"$1 $2 $4 $6\" = \"example open --to --json\" ] && printf '{\"id\": \"%s\", \"path\": \"/ex/modelica/01-decay\"}\\n' \"$3\"\n"
                        << "[ \"$1 $2 $4 $6 $7\" = \"example copy --to --open --json\" ] && { [ -e \"$5/01-decay\" ] && echo \"{\\\"error\\\": \\\"$5/01-decay is there already; copy it to another folder\\\"}\" && exit 2; "
                        << "mkdir \"$5/01-decay\" && printf '{\"id\": \"%s\", \"path\": \"%s/01-decay\", \"cache\": false}\\n' \"$3\" \"$5\"; }\n"
+                       // settings set: the patch from stdin written down, the next file put in place (the real one merges it under a lock)
+                       << "[ \"$1 $2\" = \"settings set\" ] && { cat > " << (home.parent_path() / "settings-patch").string() << "; echo \"$*\" > "
+                       << (home.parent_path() / "settings-args").string() << "; grep -q refuse " << (home.parent_path() / "settings-patch").string()
+                       << " && echo '{\"error\": \"refused\"}' && exit 2; cp " << (home.parent_path() / "settings-next").string() << " \"$PAPERBOAT_HOME/settings.json\"; echo '{}'; exit 0; }\n"
                        << "[ \"$1\" = launcher ] && echo \"$*\" > " << (home.parent_path() / "launcher-args").string() << "\n";
     fs::permissions(bin, fs::perms::owner_all);
     fs::create_directories(socket.parent_path());
@@ -1607,30 +1611,25 @@ TEST_CASE("running an example in place (check, flatten, generate, simulate, expo
   unsetenv("ARTICULA_WORKSPACE");
 }
 
-TEST_CASE("settings.json holds the theme every app starts in", "[articula]") {
+TEST_CASE("settings: the file as it is; a patch written by paperboat settings set, on its stdin", "[articula]") {
   const Store store;
   mo::Omc omc;
-  CHECK(op(omc, {{"op", "settings"}})["result"] == json{{"version", 1}, {"theme", "system"}, {"scale", 1}});
+  CHECK(op(omc, {{"op", "settings"}})["result"] == json::object());
   fs::create_directories(store.home);
-  std::ofstream(store.home / "settings.json") << R"({"version": 1, "theme": "light", "font": "big"})";
-  CHECK(op(omc, {{"op", "settings"}})["result"]["theme"] == "light");
-  CHECK(op(omc, {{"op", "settings_write"}, {"theme", "dark"}})["result"]["theme"] == "dark");
-  CHECK(op(omc, {{"op", "settings_write"}, {"theme", "pink"}})["ok"] == false);
-  const json written = json::parse(read_text(store.home / "settings.json"));
-  CHECK(written["theme"] == "dark");
-  CHECK(written["font"] == "big");  // another app's key stays
-  // the interface scale beside it: 1 when unset, one of three
-  CHECK(op(omc, {{"op", "settings_write"}, {"scale", 0.75}})["result"]["scale"] == 0.75);
-  CHECK(op(omc, {{"op", "settings_write"}, {"scale", 2}})["ok"] == false);
-  CHECK(json::parse(read_text(store.home / "settings.json"))["theme"] == "dark");  // a scale alone leaves the theme
-  // morph mode's (paperboat-ui#116): how another app's file opens, how long the app left keeps running
-  const json morph = op(omc, {{"op", "settings_write"}, {"open", "window"}, {"keepMinutes", 5}})["result"];
-  CHECK(morph["open"] == "window");
-  CHECK(morph["keepMinutes"] == 5);
-  CHECK(op(omc, {{"op", "settings_write"}, {"open", "tab"}})["ok"] == false);
-  CHECK(op(omc, {{"op", "settings_write"}, {"keepMinutes", 99999}})["ok"] == false);
-  CHECK(json::parse(read_text(store.home / "settings.json"))["keepMinutes"] == 5);
-  for (const auto& e : fs::directory_iterator(store.home)) CHECK(e.path().extension() != ".tmp");
+  std::ofstream(store.home / "settings.json") << R"({"version": 1, "theme": "light", "editor.keymap": "vim"})";
+  CHECK(op(omc, {{"op", "settings"}})["result"]["editor.keymap"] == "vim");   // as it is: the kit's schema reads it
+  std::ofstream(store.home.parent_path() / "settings-next") << R"({"version": 1, "rev": 2, "theme": "dark", "editor.keymap": "vim"})";
+  const json r = op(omc, {{"op", "settings_write"}, {"patch", {{"theme", "dark"}}}});
+  CHECK(r["ok"] == true);
+  CHECK(r["result"]["theme"] == "dark");   // the file as the CLI left it
+  CHECK(read_text(store.home.parent_path() / "settings-args") == "settings set --json\n");
+  CHECK(json::parse(read_text(store.home.parent_path() / "settings-patch")) == json{{"theme", "dark"}});
+  // the CLI refuses: said, the file as it was
+  const json no = op(omc, {{"op", "settings_write"}, {"patch", {{"refuse", true}}}});
+  CHECK(no["ok"] == false);
+  CHECK_THAT(no.value("error", ""), Catch::Matchers::ContainsSubstring("refused"));
+  CHECK(op(omc, {{"op", "settings_write"}, {"theme", "dark"}})["ok"] == false);   // no patch
+  CHECK(op(omc, {{"op", "config_write"}, {"text", "x"}})["ok"] == false);        // gone: the editor's are settings.json's
 }
 
 TEST_CASE("a model from outside the workspace switches to its folder or its hub", "[articula][omc]") {

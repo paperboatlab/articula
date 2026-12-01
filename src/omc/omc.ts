@@ -26,6 +26,7 @@ export class OmcClient {
 
   private readonly onStatus: (status: OmcStatus) => void;
   private logListener: ((message: OmcLog) => void) | undefined;
+  private readonly settingsListeners = new Set<(raw: unknown) => void>();
   private logBuffer: OmcLog[] = [];
   private logHistory: OmcLog[] = [];
 
@@ -43,6 +44,12 @@ export class OmcClient {
       this.waiting.clear();
       if (!this.closing) this.setStatus({state: 'failed', version: this.status.version});
     });
+  }
+
+  /** `fn` with settings.json as it is, each time it changes; returns stop. */
+  onSettings(fn: (raw: unknown) => void): () => void {
+    this.settingsListeners.add(fn);
+    return () => void this.settingsListeners.delete(fn);
   }
 
   // omc's answer as text (`true`, `"…"`, `{…}`); rejects with omc's or the server's words.
@@ -106,6 +113,10 @@ export class OmcClient {
     }
     if (msg.op === 'status' && msg.state) {
       this.setStatus({state: msg.state, version: msg.version ?? '', mode: msg.mode ?? ''});
+      return;
+    }
+    if (msg.op === 'settings' && msg.id === undefined) {   // settings.json changed (any app, the Launcher, a hand edit)
+      for (const l of this.settingsListeners) l((msg as {settings?: unknown}).settings);
       return;
     }
     if (msg.op === 'log' && msg.text !== undefined) {

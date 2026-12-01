@@ -1945,6 +1945,7 @@ json op_settings_write(const json& in) {
   if (in.contains("scale") && !(in["scale"].is_number() && is_scale(in["scale"].get<double>())))
     throw std::runtime_error("scale is 0.75, 1 or 1.25");
   if (in.contains("open") && !(in["open"] == "morph" || in["open"] == "window")) throw std::runtime_error("open is morph or window");
+  // the kit's isKeepMinutes and KEEP_MINUTES_MAX (paperboat-ui src/workspace/morph.ts), copied: the server is C++
   if (in.contains("keepMinutes") && !(in["keepMinutes"].is_number() && in["keepMinutes"].get<double>() >= 0 && in["keepMinutes"].get<double>() <= 24 * 60))
     throw std::runtime_error("keepMinutes is 0 to 1440");
   {

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useStudio, type ExportMode, type ExportProgress } from "../model/types.ts";
+import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
 import {
   checkModelBalance,
   findDanglingFlowPorts,
   fixDanglingPort,
+  openAfterSave,
   runStationExport,
   undrawnNote,
   type BalanceResult,
@@ -18,8 +20,11 @@ export function StudioDock({
   beforeExport,
   onExport,
   onLog,
+  openMode,
 }: {
   canExport?: boolean;
+  /** How Simplicial opens on a started station: a morph of this window or a new one (Settings › General). */
+  openMode?: OpenMode;
   /** Export station…: the export dialog on Station, writing into the workspace. */
   onExport?: () => void;
   why?: string;
@@ -165,8 +170,11 @@ export function StudioDock({
     };
   }, [probePort]);
   // Ready: Simplicial opens on it (its starter), and again from the key.
-  const openSimplicial = (port: number) =>
-    void omc.op<{ url: string }>("open_simplicial", { port }).then((r) => window.open(r.url, "Simplicial"), (e: Error) => onLog?.(e.message, "error"));
+  // a click opens it as the setting says; the open on its own when the station is ready always takes a new window
+  // (a morph leaves this page, which only the user's own click may do)
+  const openSimplicial = (port: number, mode: OpenMode = "window") =>
+    void openAfterSave(mode, beforeExport, () => omc.op<{ url: string }>("open_simplicial", { port }).then((r) => openElsewhere(r.url, { app: "simplicial", label: "Simplicial" }, mode)))
+      .catch((e: Error) => onLog?.(e.message, "error"));
   const readyPort = running?.ready ? running.port : null;
   useEffect(() => {
     if (readyPort) openSimplicial(readyPort);
@@ -264,7 +272,7 @@ export function StudioDock({
             {running ? "Restart" : "Start in Simplicial"}
           </button>
           {running?.ready && (
-            <button type="button" className="studio-dock-export-key" disabled={busy} title="Open the running station in Simplicial again" onClick={() => openSimplicial(running.port)}>
+            <button type="button" className="studio-dock-export-key" disabled={busy} title="Open the running station in Simplicial again" onClick={() => openSimplicial(running.port, openMode)}>
               Open
             </button>
           )}

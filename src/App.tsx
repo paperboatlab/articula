@@ -5,7 +5,7 @@
 // a component click, the interface sheet on Alt V, the export dock under the stage.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, Segmented, ScaleSetting, SettingRow, Settings, SettingsSection, ShortcutList, Split as Gutter, ThemeSetting, Toasts, WindowKeys, isScale, readStored, useScale, useToasts, writeStored, type PaneRect, type Scale, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, Segmented, ScaleSetting, OpenSetting, SettingRow, Settings, SettingsSection, ShortcutList, Split as Gutter, ThemeSetting, Toasts, WindowKeys, isScale, readStored, useScale, useToasts, writeStored, type PaneRect, type Scale, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { afterClose, EditorSettingsPane, EditorTabs, orderTabs, tabMenu } from "@paperboatlab/ui/editor";
 import { ExampleBanner, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
@@ -14,7 +14,7 @@ import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
-import { AskOpen, baseName, fileMenu, parseRecent, parseSettings, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
+import { AskOpen, Morph, baseName, fileMenu, parseRecent, parseSettings, type SharedSettings, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import type { FileEntry } from "@paperboatlab/ui/files";
 import { editorKeyCommands, useAppConfig, type ConfigStore } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
@@ -184,9 +184,16 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
     void omc.op("settings_write", { scale: s }).catch(() => undefined);
   }, [omc]);
   useScale(scale);
+  // morph mode (paperboat-ui#116): how another app's file opens, and how long the app left keeps running
+  const [shared, setSharedNow] = useState<SharedSettings>(() => parseSettings(null));
+  const setShared = useCallback((c: Partial<Pick<SharedSettings, "open" | "keepMinutes">>) => {
+    setSharedNow((s) => ({ ...s, ...c }));
+    void omc.op("settings_write", c).catch(() => undefined);
+  }, [omc]);
   useEffect(() => {
     const read = () => void omc.op("settings").then((v) => {
       const { theme: t, scale: s } = parseSettings(v);
+      setSharedNow(parseSettings(v));
       setThemeNow(t); writeStored("articula.theme", t);
       setScaleNow(s); writeStored("articula.scale", s);
     }, () => undefined);
@@ -348,6 +355,13 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
   const savedState = `${actions.dirty}|${textDirty}`;
   const workingFile = model?.file ? model.file.slice(model.file.lastIndexOf("/") + 1) : model?.name;
   const fileDirty = actions.dirty || textDirty;
+  // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
+  useEffect(() => {
+    if (!fileDirty) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [fileDirty]);
   useEffect(() => {
     document.title = workingFile ? `${fileDirty ? "● " : ""}${workingFile} · Articula` : "Articula";
   }, [workingFile, fileDirty]);
@@ -514,6 +528,14 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
         if (made) connect(made.id);
       }, (e) => fail(e, "Couldn't make the hub")),
     });
+  // a deep link opens a file (another app's Open in Articula, a morph): ?open=<path in the workspace>, or a whole path
+  const deepOpen = useRef(new URLSearchParams(location.search).get("open"));
+  useEffect(() => {
+    const p = deepOpen.current;
+    if (!p || place === undefined) return;
+    deepOpen.current = null;
+    void openDocument(/^(\/|~|[A-Za-z]:[\\/])/.test(p) || !place ? p : `${place.root}/${p}`);
+  }, [place]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the workspace is known
   const openInMalachite = () => place && void omc.op("hub_open_malachite", { root: place.root }).catch((e) => fail(e, "Couldn't open Malachite"));
   /** A recent entry: a folder opens, a hub connects, a file opens (in its folder or hub). A folder that is
    *  gone leaves the list. */
@@ -922,6 +944,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
   return (
     <StudioContext.Provider value={api}>
       <div className={`win studio frame${stageView === "text" || stageView === "icon" ? " no-dock" : ""}`}>
+        <Morph app="articula" label="Articula" />
         <header className="bar">
           <span className="lk"><AppMark app="articula" size={26} idle={!live} label="Articula" /><span className="wm">Articula</span></span>
           <MenuBar commands={commands} menus={MENUS} />
@@ -985,7 +1008,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
             {!api || !model ? (
               <div className="mid bay empty-bay">
                 {banner}
-                <main className="panel stage" aria-label="No model open">
+                <main className="panel stage" aria-label="No model open" data-focus>
                   <p className="stage-empty"><span>No model open: pick one in Files, or New model (Ctrl N).</span></p>
                 </main>
               </div>
@@ -994,7 +1017,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
               onSize={(w) => (setSimWidth(w), hidden.r && toggle("r", false))} onHidden={() => toggle("r", true)}>
             <div className="mid bay">
               {banner}
-              <main className="panel stage" aria-label={model.name}>
+              <main className="panel stage" aria-label={model.name} data-focus>
                 <EditorTabs label="Open models" current={model.file} menu={docMenu}
                   tabs={shownDocs.map((d) => ({ id: d.file, label: d.name, icon: <span className="ck ck-model">M</span>, dirty: d.file === model.file && (actions.dirty || textDirty), pinned: pinned.has(d.file), closable: shownDocs.length > 1 }))}
                   onShow={(f) => void openDocument(f)} onClose={(f) => void closeDocuments([f])}>
@@ -1031,6 +1054,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
                   {stageView === "icon" && <IconView />}
                   <div className="dock-slot">
                     <StudioDock
+                      openMode={shared.open}
                       canExport={exportReady}
                       why={exportWhy}
                       beforeExport={saveCurrent}
@@ -1155,7 +1179,8 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
           repo="paperboatlab/articula" credits={CREDITS} onClose={() => setAboutOpen(false)} />}
         {settingsPage && (
           <Settings app="Articula" page={settingsPage} onClose={() => setSettingsPage(null)} pages={[
-            { id: "general", label: "General", icon: "a-settings", body: <><ThemeSetting theme={theme} onTheme={setTheme} /><ScaleSetting scale={scale} onScale={setScale} /></> },
+            { id: "general", label: "General", icon: "a-settings", body: <><ThemeSetting theme={theme} onTheme={setTheme} /><ScaleSetting scale={scale} onScale={setScale} />
+              <OpenSetting open={shared.open} keepMinutes={shared.keepMinutes} onOpen={(open) => setShared({ open })} onKeep={(keepMinutes) => setShared({ keepMinutes })} /></> },
             { id: "articula", label: "Articula", icon: "mark-articula", body: <>
               <SettingsSection title="OpenModelica">
                 <SettingRow label="omc" hint={`${status.state === "ready" ? "Running" : status.state === "failed" ? "Stopped: the next call starts a new session" : "Starting"}${status.mode ? `, ${status.mode === "native" ? "on this computer" : `in ${status.mode}`}` : ""}; one session per workspace`}>

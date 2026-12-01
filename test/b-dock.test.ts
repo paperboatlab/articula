@@ -5,6 +5,7 @@ import {
   defaultExportFolder,
   findDanglingFlowPorts,
   fixDanglingPort,
+  openAfterSave,
   parseBalance,
   runStationExport,
   undrawnNote,
@@ -213,4 +214,16 @@ test("omc's type-incompatible connect is explained in plain words", async () => 
   assert.match(explainOmcError("The connectors in connect(R1.n, n) are not type compatible."), /^R1\.n and n can't be wired: .*sensor/);
   assert.match(explainOmcError("simulation failed: The connectors in connect(m.R1.n, m.n) are not type compatible."), /^R1\.n and n can't/);
   assert.equal(explainOmcError("something else"), "something else");
+});
+
+test("dock: Simplicial by a morph waits for the save, and a failed save stays (paperboat-ui#116)", async () => {
+  const done: string[] = [];
+  const open = async () => void done.push("open");
+  await openAfterSave("morph", async () => void done.push("save"), open);
+  assert.deepEqual(done, ["save", "open"]);
+  done.length = 0;
+  await assert.rejects(openAfterSave("morph", async () => { throw new Error("disk full"); }, open), /disk full/);
+  assert.deepEqual(done, [], "no Simplicial while what is typed isn't saved");
+  await openAfterSave("window", async () => { throw new Error("not asked"); }, open);   // a new window leaves nothing
+  assert.deepEqual(done, ["open"]);
 });

@@ -1002,7 +1002,7 @@ pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log,
   std::vector<char*> argv{const_cast<char*>(bin.c_str())};
   for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
   argv.push_back(nullptr);
-  const int fd = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  const int fd = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
   if (fd < 0) throw std::runtime_error("cannot write " + log.string());
   const pid_t pid = fork();
   if (pid == 0) {
@@ -1948,13 +1948,32 @@ json op_recent_forget(const json& in) {
 }
 
 
+// A file of this server's own for a CLI's input or answer that holds the user's settings: in the user's runtime
+// directory, made new (never one that is there, nor a link) and readable by the user alone. The caller removes it.
+fs::path private_file(const std::string& what) {
+  const char* run = std::getenv("PAPERBOAT_RUNTIME_DIR");
+  const char* xdg = std::getenv("XDG_RUNTIME_DIR");
+  const fs::path dir = run && *run ? fs::path(run) : xdg && *xdg ? fs::path(xdg) / "paperboat" : fs::temp_directory_path();
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+#ifdef _WIN32
+  static std::atomic<int> n{0};
+  return dir / ("articula-" + what + "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(++n));
+#else
+  std::string tmpl = (dir / ("articula-" + what + "-XXXXXX")).string();
+  const int fd = mkstemp(tmpl.data());  // O_EXCL, 0600
+  if (fd < 0) throw std::runtime_error("can't make a file in " + dir.string() + ": " + std::strerror(errno));
+  close(fd);
+  return tmpl;
+#endif
+}
+
 // settings.json as it is: every app's and the Launcher's settings, which the page reads through the kit's schema
 // (paperboat-ui#124).
 json op_settings() {
   // read by `paperboat settings` too, the one reader as it is the one writer: its checks (a file nested past any
   // setting's depth is none) are every app's. {} when it can't be read or run.
-  static std::atomic<int> n{0};
-  const fs::path log = fs::temp_directory_path() / ("articula-settings-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(++n) + ".log");
+  const fs::path log = private_file("settings");
   const int code = run_paperboat({"settings", "--json"}, log, {}, std::chrono::seconds(10));
   std::ifstream said(log);
   const json s = code == 0 ? json::parse(said, nullptr, false) : json();
@@ -1968,11 +1987,12 @@ json op_settings() {
 // its lock, the other keys as they are, last writer wins per key. The file as it is after.
 json op_settings_write(const json& in) {
   if (!in.contains("patch") || !in["patch"].is_object()) throw std::runtime_error("settings_write takes a patch: the settings that changed");
-  static std::atomic<int> n{0};
-  const fs::path dir = fs::temp_directory_path();
-  const std::string stem = "articula-settings-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(++n);
-  const fs::path input = dir / (stem + ".json"), log = dir / (stem + ".log");
-  { std::ofstream(input, std::ios::binary) << in["patch"].dump(); }
+  const fs::path input = private_file("patch"), log = private_file("set");
+  { std::ofstream(input, std::ios::binary | std::ios::trunc) << in["patch"].dump(); }
+  // what changed, by name only: the values are the user's
+  std::string keys;
+  for (const auto& [k, v] : in["patch"].items()) keys += (keys.empty() ? "" : ", ") + k;
+  std::cerr << "settings: " << keys << '\n';
   const int code = run_paperboat({"settings", "set", "--json"}, log, input, std::chrono::seconds(10));
   std::ifstream said(log);
   const std::string out((std::istreambuf_iterator<char>(said)), std::istreambuf_iterator<char>());

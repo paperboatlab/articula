@@ -48,7 +48,9 @@ if [ "$*" = "settings --json" ]; then cat ${JSON.stringify(settingsFile)} 2>/dev
 if [ "$1 $2" = "settings set" ]; then exec node -e '
 const fs = require("node:fs"), f = ${JSON.stringify(settingsFile)};
 let s = {}; try { s = JSON.parse(fs.readFileSync(f, "utf8")); } catch {}
-Object.assign(s, JSON.parse(fs.readFileSync(0, "utf8"))); s.rev = (s.rev || 0) + 1;
+const p = JSON.parse(fs.readFileSync(0, "utf8")), fill = p.$fill; delete p.$fill;
+for (const [k, v] of Object.entries(p)) if (!fill || !(k in s)) s[k] = v;   // as the CLI does ($fill: only what is missing)
+s.rev = (s.rev || 0) + 1;
 fs.writeFileSync(f + ".t", JSON.stringify(s)); fs.renameSync(f + ".t", f); console.log(JSON.stringify(s));'; fi
 exec ${JSON.stringify(real)} "$@"
 `, { mode: 0o755 });

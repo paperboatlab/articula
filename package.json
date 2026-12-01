@@ -28,7 +28,7 @@
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
-    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#c3a991922e8f1bdf1e746c451dce45e685138c21",
+    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#b39a8a2b735a9d1423be620977d40d8508b76b8b",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

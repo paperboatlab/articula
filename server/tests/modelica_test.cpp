@@ -796,7 +796,7 @@ struct Store {
                        // settings: the file as it is (the real one reads it with its checks)
                        << "[ \"$*\" = \"settings --json\" ] && { cat \"$PAPERBOAT_HOME/settings.json\" 2>/dev/null || echo '{}'; exit 0; }\n"
                        // settings set: the patch from stdin written down, the next file put in place (the real one merges it under a lock)
-                       << "[ \"$1 $2\" = \"settings set\" ] && { cat > " << (home.parent_path() / "settings-patch").string() << "; echo \"$*\" > "
+                       << "[ \"$1 $2\" = \"settings set\" ] && { stat -L -c %a /proc/self/fd/0 > " << (home.parent_path() / "settings-mode").string() << "; cat > " << (home.parent_path() / "settings-patch").string() << "; echo \"$*\" > "
                        << (home.parent_path() / "settings-args").string() << "; grep -q refuse " << (home.parent_path() / "settings-patch").string()
                        << " && echo '{\"error\": \"refused\"}' && exit 2; grep -q hang " << (home.parent_path() / "settings-patch").string() << " && exec sleep 60; cp " << (home.parent_path() / "settings-next").string() << " \"$PAPERBOAT_HOME/settings.json\"; echo '{}'; exit 0; }\n"
                        << "[ \"$1\" = launcher ] && echo \"$*\" > " << (home.parent_path() / "launcher-args").string() << "\n";
@@ -1626,6 +1626,9 @@ TEST_CASE("settings: the file as it is; a patch written by paperboat settings se
   CHECK(r["result"]["theme"] == "dark");   // the file as the CLI left it
   CHECK(read_text(store.home.parent_path() / "settings-args") == "settings set --json\n");
   CHECK(json::parse(read_text(store.home.parent_path() / "settings-patch")) == json{{"theme", "dark"}});
+  CHECK(read_text(store.home.parent_path() / "settings-mode") == "600\n");   // the patch: the user's alone
+  for (const auto& e : fs::directory_iterator(store.socket.parent_path()))   // in the runtime dir, and gone after
+    CHECK_FALSE(e.path().filename().string().starts_with("articula-"));
   // the CLI refuses: said, the file as it was
   const json no = op(omc, {{"op", "settings_write"}, {"patch", {{"refuse", true}}}});
   CHECK(no["ok"] == false);

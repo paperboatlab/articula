@@ -79,6 +79,7 @@ const settingsIO = (omc: OmcClient): SettingsIO => ({
   watch: (on) => omc.onSettings(on),
   // articula.toml's [editor] and [themes.*], what the user set there: moved into settings.json once
   legacy: () => omc.op<{ text: string | null }>("config").then((c) => editorFromToml(c.text)),
+  legacyName: "articula.toml",   // moved once, then never read again
 });
 
 export function App() {

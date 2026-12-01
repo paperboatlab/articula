@@ -213,6 +213,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [sourceLine, setSourceLine] = useState(0);
   const [textDirty, setTextDirty] = useState(false);
   const editorHandle = useRef<TextEditorHandle | null>(null);
+  /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
+  const leaving = useRef(false);
   const say = (text: string, level: Log["level"] = "info") => setLogs((l) => [...l, { level, text }]);
   // omc's own messages stream into the Console while it works; the server pushes them.
   useEffect(() => {
@@ -343,7 +345,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
   useEffect(() => {
     if (!fileDirty) return;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    const ask = (e: BeforeUnloadEvent) => { if (!leaving.current) e.preventDefault(); };
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
   }, [fileDirty]);
@@ -418,6 +420,23 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     else if (!after.current) actions.close();
   };
 
+  /** Before the window goes to another app (Switch app…, another app's file, Back through a morph): Unsaved asks
+   *  first; Save saves (a save that fails stays here, its toast says why), Don't save leaves without the page asking
+   *  again (paperboat-ui#129). Cancel stays. */
+  const settle = () => new Promise<boolean>((ok) => guard(undefined, async (autosave) => {
+    try {
+      const editor = editorHandle.current;
+      if (autosave && editor?.dirty) await editor.save();
+      else if (autosave && actions.dirty) await actions.save();
+      leaving.current = true;
+      ok(true);
+    } catch (err) {
+      fail(err as Error, "Couldn't save");
+      ok(false);
+    }
+  }));
+  /** A morph that didn't go (the other app's page didn't answer): the page asks again on leaving. */
+  const stay = (err: unknown, why: string) => { leaving.current = false; fail(err as Error, why); };
   /** Unsaved changes ask first (Save, Don't save, Cancel) before `then` lets the shown model go. */
   const guard = (closing: string | undefined, then: (autosave: boolean) => Promise<void> | void) =>
     model && fileDirty ? setUnsaved({ closing, then }) : void then(true);
@@ -522,8 +541,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     void openDocument(/^(\/|~|[A-Za-z]:[\\/])/.test(p) || !place ? p : `${place.root}/${p}`);
   }, [place]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the workspace is known
   const openInMalachite = () => place && void omc.op("hub_open_malachite", { root: place.root }).catch((e) => fail(e, "Couldn't open Malachite"));
-  /** A recent entry: a folder opens, a hub connects, a file opens (in its folder or hub). A folder that is
-   *  gone leaves the list. */
   // the well's Files key (Show files): the rail on Files, shown, its tree focused; Switch app… (Alt A): this
   // workspace's running apps and recent files, a file opening here or in its app (paperboat-ui#129)
   const showFiles = () => { setRail("files"); toggle("l", false); focusFiles(); };
@@ -537,9 +554,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     });
   };
   const switchFile = (p: string) => place && void openAnywhere(p, {
-    apps, self: "articula", mode: shared.open, here: (x) => void openDocument(`${place.root}/${x}`),
+    apps, self: "articula", mode: shared.open, here: (x) => void openDocument(`${place.root}/${x}`), before: settle,
     openIn: (app, path) => omc.op<{ url: string }>("app_open", { app, root: place.root, path }),
-  }).catch((e) => fail(e, `Couldn't open ${baseName(p)}`));
+  }).catch((e) => stay(e, `Couldn't open ${baseName(p)}`));
+  /** A recent entry: a folder opens, a hub connects, a file opens (in its folder or hub). A folder that is
+   *  gone leaves the list. */
   const openRecent = (e: RecentEntry) => {
     if (e.kind === "file") return void openDocument(e.path);
     const go = e.kind === "hub" && e.hub ? () => omc.op<Place>("connect", { hub: e.hub }) : () => omc.op<Place>("open_folder", { path: e.path });
@@ -946,7 +965,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   return (
     <StudioContext.Provider value={api}>
       <div className={`win studio frame${stageView === "text" || stageView === "icon" ? " no-dock" : ""}`}>
-        <Morph app="articula" label="Articula" />
+        <Morph app="articula" label="Articula" before={settle} />
         <header className="bar">
           <span className="lk"><AppMark app="articula" size={26} idle={!live} label="Articula" /><span className="wm">Articula</span></span>
           <MenuBar commands={commands} menus={MENUS} />
@@ -1226,7 +1245,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         <Toasts toasts={notes.toasts} onDismiss={notes.dismiss} />
         {switcher && <AppSwitcher items={switcher} labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))} onClose={() => setSwitcher(null)}
           onFile={(p) => { setSwitcher(null); switchFile(p); }}
-          onApp={(it) => { setSwitcher(null); void openElsewhere(it.url, { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file }, shared.open).catch((e) => fail(e, "Couldn't switch")); }} />}
+          onApp={(it) => { setSwitcher(null); void settle().then(async (ok) => { if (ok) await openElsewhere(it.url, { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file }, shared.open); }).catch((e) => stay(e, "Couldn't switch")); }} />}
         {searchOpen && <Search items={searchItems} scopes={["All", "Commands", "Files"]} placeholder={`Search ${place ? place.name : "the commands"}, or run a command`} onClose={() => setSearchOpen(false)} />}
 
       </div>

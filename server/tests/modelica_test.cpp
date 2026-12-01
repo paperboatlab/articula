@@ -796,7 +796,7 @@ struct Store {
                        // settings set: the patch from stdin written down, the next file put in place (the real one merges it under a lock)
                        << "[ \"$1 $2\" = \"settings set\" ] && { cat > " << (home.parent_path() / "settings-patch").string() << "; echo \"$*\" > "
                        << (home.parent_path() / "settings-args").string() << "; grep -q refuse " << (home.parent_path() / "settings-patch").string()
-                       << " && echo '{\"error\": \"refused\"}' && exit 2; cp " << (home.parent_path() / "settings-next").string() << " \"$PAPERBOAT_HOME/settings.json\"; echo '{}'; exit 0; }\n"
+                       << " && echo '{\"error\": \"refused\"}' && exit 2; grep -q hang " << (home.parent_path() / "settings-patch").string() << " && exec sleep 60; cp " << (home.parent_path() / "settings-next").string() << " \"$PAPERBOAT_HOME/settings.json\"; echo '{}'; exit 0; }\n"
                        << "[ \"$1\" = launcher ] && echo \"$*\" > " << (home.parent_path() / "launcher-args").string() << "\n";
     fs::permissions(bin, fs::perms::owner_all);
     fs::create_directories(socket.parent_path());
@@ -1629,6 +1629,12 @@ TEST_CASE("settings: the file as it is; a patch written by paperboat settings se
   CHECK(no["ok"] == false);
   CHECK_THAT(no.value("error", ""), Catch::Matchers::ContainsSubstring("refused"));
   CHECK(op(omc, {{"op", "settings_write"}, {"theme", "dark"}})["ok"] == false);   // no patch
+  // a CLI that never answers (a lock held for ever): the write fails in 10 s, and says why; the page isn't held
+  const auto t0 = std::chrono::steady_clock::now();
+  const json hung = op(omc, {{"op", "settings_write"}, {"patch", {{"hang", true}}}});
+  CHECK(hung["ok"] == false);
+  CHECK_THAT(hung.value("error", ""), Catch::Matchers::ContainsSubstring("no answer in 10 s"));
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(15));
   CHECK(op(omc, {{"op", "config_write"}, {"text", "x"}})["ok"] == false);        // gone: the editor's are settings.json's
 }
 

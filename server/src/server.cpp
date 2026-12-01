@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -1024,13 +1025,29 @@ pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log,
 }
 
 // Runs paperboat to the end; its exit code (127: it could not be started).
-int run_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {}) {
+// `timeout` (0: none): past it, it and what it started are ended and the answer is -2 (a lock its holder never lets go).
+int run_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {},
+                  std::chrono::milliseconds timeout = std::chrono::milliseconds(0)) {
   const pid_t pid = spawn_paperboat(args, log, input);
 #ifdef _WIN32
-  return win32::wait(pid);
+  if (timeout.count() == 0) return win32::wait(pid);
+  auto done = std::async(std::launch::async, [pid] { return win32::wait(pid); });
+  if (done.wait_for(timeout) == std::future_status::ready) return done.get();
+  win32::kill_tree(pid);
+  done.get();
+  return -2;
 #else
   int st = 0;
-  waitpid(pid, &st, 0);
+  const auto end = std::chrono::steady_clock::now() + timeout;
+  while (timeout.count() > 0 && waitpid(pid, &st, WNOHANG) == 0) {
+    if (std::chrono::steady_clock::now() >= end) {
+      kill(-pid, SIGKILL);  // its own session (setsid): it and what it started
+      waitpid(pid, &st, 0);
+      return -2;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  if (timeout.count() == 0) waitpid(pid, &st, 0);
   return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 #endif
 }
@@ -1944,11 +1961,12 @@ json op_settings_write(const json& in) {
   const std::string stem = "articula-settings-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(++n);
   const fs::path input = dir / (stem + ".json"), log = dir / (stem + ".log");
   { std::ofstream(input, std::ios::binary) << in["patch"].dump(); }
-  const int code = run_paperboat({"settings", "set", "--json"}, log, input);
+  const int code = run_paperboat({"settings", "set", "--json"}, log, input, std::chrono::seconds(10));
   std::ifstream said(log);
   const std::string out((std::istreambuf_iterator<char>(said)), std::istreambuf_iterator<char>());
   std::error_code ec;
   fs::remove(input, ec), fs::remove(log, ec);
+  if (code == -2) throw std::runtime_error("paperboat settings set: no answer in 10 s (another app may hold its lock)");
   if (code != 0) {
     const json j = json::parse(out, nullptr, false);
     throw std::runtime_error(j.is_object() && j.contains("error") ? j["error"].get<std::string>() : "paperboat settings set: " + (out.empty() ? "exit " + std::to_string(code) : out));
@@ -2530,10 +2548,12 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   }
   server.start();
   // settings.json changed (any app, the Launcher, a hand edit): every page hears it as it is now
-  std::thread([&] {
+  // the server's own thread: it uses this scope's clients and lock, so it is joined before they go
+  std::atomic<bool> stop_watch{false};
+  std::thread watch([&] {
     fs::file_time_type seen{};
     std::uintmax_t size = 0;
-    for (bool first = true;; first = false, std::this_thread::sleep_for(std::chrono::milliseconds(250))) {
+    for (bool first = true; !stop_watch.load(); first = false, std::this_thread::sleep_for(std::chrono::milliseconds(250))) {
       std::error_code ec;
       const fs::path f = paperboat_home() / "settings.json";
       const auto t = fs::last_write_time(f, ec);
@@ -2545,7 +2565,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       std::lock_guard lock(mutex);
       for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
     }
-  }).detach();
+  });
   std::cout << "Articula server (articula/0) on ws://localhost:" << port
             << (app.empty() ? std::string() : "  app: http://localhost:" + std::to_string(port) + "/") << '\n'
             << "opens " << (file.empty() ? given.empty() ? std::string("the Start page") : given.string() : file.string()) << std::endl;
@@ -2557,6 +2577,8 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   }
   // Wait for a stop signal (or forever), polling so the handler's flag is seen.
   while (!stop_requested.load(std::memory_order_relaxed)) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  stop_watch = true;
+  watch.join();
   omc.shutdown();
   server.stop();
   return 0;

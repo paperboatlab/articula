@@ -121,7 +121,7 @@ ix::HttpResponsePtr respond(int code, const std::string& type, std::string body)
                                             std::move(body));
 }
 
-json read_store(const std::string& name);  // $PAPERBOAT_HOME's shared files (below)
+json op_settings();  // settings.json, as `paperboat settings` reads it (below)
 
 // The built app's files, only from inside `app`; `/` is index.html.
 ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request) {
@@ -145,7 +145,7 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
   std::string text = body.str();
   // the page's first frame in the user's theme (a picked light or dark; system: the browser's own), before its script
   if (path == "/index.html") {
-    const json s = read_store("settings.json");
+    const json s = op_settings();
     const std::string theme = s.contains("theme") && s["theme"].is_string() ? s["theme"].get<std::string>() : "";
     if (const auto at = text.find("<html"); (theme == "light" || theme == "dark") && at != std::string::npos)
       text.insert(at + 5, " data-theme=\"" + theme + "\"");
@@ -1950,7 +1950,19 @@ json op_recent_forget(const json& in) {
 
 // settings.json as it is: every app's and the Launcher's settings, which the page reads through the kit's schema
 // (paperboat-ui#124).
-json op_settings() { return read_store("settings.json"); }
+json op_settings() {
+  // read by `paperboat settings` too, the one reader as it is the one writer: its checks (a file nested past any
+  // setting's depth is none) are every app's. {} when it can't be read or run.
+  static std::atomic<int> n{0};
+  const fs::path log = fs::temp_directory_path() / ("articula-settings-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(++n) + ".log");
+  const int code = run_paperboat({"settings", "--json"}, log, {}, std::chrono::seconds(10));
+  std::ifstream said(log);
+  const json s = code == 0 ? json::parse(said, nullptr, false) : json();
+  said.close();
+  std::error_code ec;
+  fs::remove(log, ec);
+  return s.is_object() ? s : json::object();
+}
 
 // A change: the page's patch, written by `paperboat settings set` (its stdin), the one writer every app shares: under
 // its lock, the other keys as they are, last writer wins per key. The file as it is after.
@@ -2561,7 +2573,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       if (ec || (t == seen && z == size)) continue;
       seen = t, size = z;
       if (first) continue;
-      const std::string text = wire({{"op", "settings"}, {"settings", read_store("settings.json")}});
+      const std::string text = wire({{"op", "settings"}, {"settings", op_settings()}});
       std::lock_guard lock(mutex);
       for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
     }

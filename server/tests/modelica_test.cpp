@@ -793,6 +793,8 @@ struct Store {
                        << "[ \"$1 $2 $4 $6\" = \"example open --to --json\" ] && printf '{\"id\": \"%s\", \"path\": \"/ex/modelica/01-decay\"}\\n' \"$3\"\n"
                        << "[ \"$1 $2 $4 $6 $7\" = \"example copy --to --open --json\" ] && { [ -e \"$5/01-decay\" ] && echo \"{\\\"error\\\": \\\"$5/01-decay is there already; copy it to another folder\\\"}\" && exit 2; "
                        << "mkdir \"$5/01-decay\" && printf '{\"id\": \"%s\", \"path\": \"%s/01-decay\", \"cache\": false}\\n' \"$3\" \"$5\"; }\n"
+                       // settings: the file as it is (the real one reads it with its checks)
+                       << "[ \"$*\" = \"settings --json\" ] && { cat \"$PAPERBOAT_HOME/settings.json\" 2>/dev/null || echo '{}'; exit 0; }\n"
                        // settings set: the patch from stdin written down, the next file put in place (the real one merges it under a lock)
                        << "[ \"$1 $2\" = \"settings set\" ] && { cat > " << (home.parent_path() / "settings-patch").string() << "; echo \"$*\" > "
                        << (home.parent_path() / "settings-args").string() << "; grep -q refuse " << (home.parent_path() / "settings-patch").string()

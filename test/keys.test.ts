@@ -44,6 +44,7 @@ test("Vim and Helix in the Text view: i inserts, :w saves the .mo, Articula's ke
   const real = spawnSync("sh", ["-c", "command -v paperboat"], { encoding: "utf8" }).stdout.trim(), cli = path.join(tmp, "paperboat");
   const home = process.env.PAPERBOAT_HOME!, settingsFile = path.join(home, "settings.json");
   fs.writeFileSync(cli, `#!/bin/sh
+if [ "$*" = "settings --json" ]; then cat ${JSON.stringify(settingsFile)} 2>/dev/null || echo '{}'; exit 0; fi
 if [ "$1 $2" = "settings set" ]; then exec node -e '
 const fs = require("node:fs"), f = ${JSON.stringify(settingsFile)};
 let s = {}; try { s = JSON.parse(fs.readFileSync(f, "utf8")); } catch {}

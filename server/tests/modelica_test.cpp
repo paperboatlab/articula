@@ -1623,6 +1623,13 @@ TEST_CASE("settings.json holds the theme every app starts in", "[articula]") {
   CHECK(op(omc, {{"op", "settings_write"}, {"scale", 0.75}})["result"]["scale"] == 0.75);
   CHECK(op(omc, {{"op", "settings_write"}, {"scale", 2}})["ok"] == false);
   CHECK(json::parse(read_text(store.home / "settings.json"))["theme"] == "dark");  // a scale alone leaves the theme
+  // morph mode's (paperboat-ui#116): how another app's file opens, how long the app left keeps running
+  const json morph = op(omc, {{"op", "settings_write"}, {"open", "window"}, {"keepMinutes", 5}})["result"];
+  CHECK(morph["open"] == "window");
+  CHECK(morph["keepMinutes"] == 5);
+  CHECK(op(omc, {{"op", "settings_write"}, {"open", "tab"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "settings_write"}, {"keepMinutes", 99999}})["ok"] == false);
+  CHECK(json::parse(read_text(store.home / "settings.json"))["keepMinutes"] == 5);
   for (const auto& e : fs::directory_iterator(store.home)) CHECK(e.path().extension() != ".tmp");
 }
 

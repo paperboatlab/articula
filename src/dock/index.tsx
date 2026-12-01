@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useStudio, type ExportMode, type ExportProgress } from "../model/types.ts";
+import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
 import {
   checkModelBalance,
   findDanglingFlowPorts,
@@ -18,8 +19,11 @@ export function StudioDock({
   beforeExport,
   onExport,
   onLog,
+  openMode,
 }: {
   canExport?: boolean;
+  /** How Simplicial opens on a started station: a morph of this window or a new one (Settings › General). */
+  openMode?: OpenMode;
   /** Export station…: the export dialog on Station, writing into the workspace. */
   onExport?: () => void;
   why?: string;
@@ -166,7 +170,8 @@ export function StudioDock({
   }, [probePort]);
   // Ready: Simplicial opens on it (its starter), and again from the key.
   const openSimplicial = (port: number) =>
-    void omc.op<{ url: string }>("open_simplicial", { port }).then((r) => window.open(r.url, "Simplicial"), (e: Error) => onLog?.(e.message, "error"));
+    void omc.op<{ url: string }>("open_simplicial", { port }).then((r) => openElsewhere(r.url, { app: "simplicial", label: "Simplicial" }, openMode))
+      .catch((e: Error) => onLog?.(e.message, "error"));
   const readyPort = running?.ready ? running.port : null;
   useEffect(() => {
     if (readyPort) openSimplicial(readyPort);

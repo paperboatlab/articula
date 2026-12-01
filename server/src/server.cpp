@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -120,6 +121,8 @@ ix::HttpResponsePtr respond(int code, const std::string& type, std::string body)
                                             std::move(body));
 }
 
+json op_settings();  // settings.json, as `paperboat settings` reads it (below)
+
 // The built app's files, only from inside `app`; `/` is index.html.
 ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request) {
   if (app.empty()) return respond(404, "text/plain", "articula/0: connect over WebSocket\n");
@@ -139,7 +142,15 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
   std::ifstream in(file, std::ios::binary);
   std::stringstream body;
   body << in.rdbuf();
-  return respond(200, type == types.end() ? "application/octet-stream" : type->second, body.str());
+  std::string text = body.str();
+  // the page's first frame in the user's theme (a picked light or dark; system: the browser's own), before its script
+  if (path == "/index.html") {
+    const json s = op_settings();
+    const std::string theme = s.contains("theme") && s["theme"].is_string() ? s["theme"].get<std::string>() : "";
+    if (const auto at = text.find("<html"); (theme == "light" || theme == "dark") && at != std::string::npos)
+      text.insert(at + 5, " data-theme=\"" + theme + "\"");
+  }
+  return respond(200, type == types.end() ? "application/octet-stream" : type->second, text);
 }
 
 
@@ -750,15 +761,7 @@ json op_config() {
   return {{"path", config_path()}, {"text", std::string((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>())}};
 }
 
-json op_config_write(const json& in) {
-  if (!in.contains("text") || !in["text"].is_string()) throw std::runtime_error("config_write needs text");
-  const fs::path file = config_file();
-  fs::create_directories(file.parent_path());
-  std::ofstream out(file, std::ios::binary);
-  out << in["text"].get<std::string>();
-  if (!out) throw std::runtime_error("cannot write " + file.string());
-  return {{"path", config_path()}};
-}
+
 
 json op_read_file(const json& in) {
   const std::string file_name = in.value("file", "");
@@ -981,12 +984,17 @@ std::string paperboat_version() {
 }
 
 // Spawns paperboat in its own session, stdout and stderr to `log`; returns its pid.
-pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log) {
+// `input`: a file its stdin reads (else nothing; on Windows its text goes as the last argument).
+pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {}) {
   const std::string bin = paperboat_bin();
 #ifdef _WIN32
   // its own job (setsid's session): serve_stop ends it and what it started
   std::vector<std::string> argv{bin};
   argv.insert(argv.end(), args.begin(), args.end());
+  if (!input.empty()) {
+    std::ifstream in(input, std::ios::binary);
+    argv.push_back(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+  }
   const int pid = win32::spawn(argv, {}, log, win32::Err::Same, false);
   if (pid < 0) throw std::runtime_error("cannot run " + bin + " (writing " + log.string() + ")");
   return pid;
@@ -994,12 +1002,12 @@ pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log)
   std::vector<char*> argv{const_cast<char*>(bin.c_str())};
   for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
   argv.push_back(nullptr);
-  const int fd = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  const int fd = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
   if (fd < 0) throw std::runtime_error("cannot write " + log.string());
   const pid_t pid = fork();
   if (pid == 0) {
     setsid();
-    const int null = open("/dev/null", O_RDONLY);
+    const int null = open(input.empty() ? "/dev/null" : input.c_str(), O_RDONLY);
     dup2(null, 0);
     dup2(fd, 1);
     dup2(fd, 2);
@@ -1017,13 +1025,29 @@ pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log)
 }
 
 // Runs paperboat to the end; its exit code (127: it could not be started).
-int run_paperboat(const std::vector<std::string>& args, const fs::path& log) {
-  const pid_t pid = spawn_paperboat(args, log);
+// `timeout` (0: none): past it, it and what it started are ended and the answer is -2 (a lock its holder never lets go).
+int run_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {},
+                  std::chrono::milliseconds timeout = std::chrono::milliseconds(0)) {
+  const pid_t pid = spawn_paperboat(args, log, input);
 #ifdef _WIN32
-  return win32::wait(pid);
+  if (timeout.count() == 0) return win32::wait(pid);
+  auto done = std::async(std::launch::async, [pid] { return win32::wait(pid); });
+  if (done.wait_for(timeout) == std::future_status::ready) return done.get();
+  win32::kill_tree(pid);
+  done.get();
+  return -2;
 #else
   int st = 0;
-  waitpid(pid, &st, 0);
+  const auto end = std::chrono::steady_clock::now() + timeout;
+  while (timeout.count() > 0 && waitpid(pid, &st, WNOHANG) == 0) {
+    if (std::chrono::steady_clock::now() >= end) {
+      kill(-pid, SIGKILL);  // its own session (setsid): it and what it started
+      waitpid(pid, &st, 0);
+      return -2;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  if (timeout.count() == 0) waitpid(pid, &st, 0);
   return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 #endif
 }
@@ -1923,38 +1947,61 @@ json op_recent_forget(const json& in) {
   return op_recent();
 }
 
-bool is_scale(double s) { return s == 0.75 || s == 1 || s == 1.25; }
 
-json op_settings() {
-  const json s = read_store("settings.json");
-  const std::string theme = s.contains("theme") && s["theme"].is_string() ? s["theme"].get<std::string>() : "";
-  const double scale = s.contains("scale") && s["scale"].is_number() ? s["scale"].get<double>() : 1;
-  json out = {{"version", 1}, {"theme", theme == "light" || theme == "dark" ? theme : "system"}, {"scale", is_scale(scale) ? scale : 1}};
-  // morph mode's two (paperboat-ui#116), as written: the page reads them with the kit's parseSettings
-  for (const char* k : {"open", "keepMinutes"})
-    if (s.contains(k)) out[k] = s[k];
-  return out;
+// A file of this server's own for a CLI's input or answer that holds the user's settings: in the user's runtime
+// directory, made new (never one that is there, nor a link) and readable by the user alone. The caller removes it.
+fs::path private_file(const std::string& what) {
+  const char* run = std::getenv("PAPERBOAT_RUNTIME_DIR");
+  const char* xdg = std::getenv("XDG_RUNTIME_DIR");
+  const fs::path dir = run && *run ? fs::path(run) : xdg && *xdg ? fs::path(xdg) / "paperboat" : fs::temp_directory_path();
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+#ifdef _WIN32
+  static std::atomic<int> n{0};
+  return dir / ("articula-" + what + "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(++n));
+#else
+  std::string tmpl = (dir / ("articula-" + what + "-XXXXXX")).string();
+  const int fd = mkstemp(tmpl.data());  // O_EXCL, 0600
+  if (fd < 0) throw std::runtime_error("can't make a file in " + dir.string() + ": " + std::strerror(errno));
+  close(fd);
+  return tmpl;
+#endif
 }
 
-// The theme and the interface scale every app starts in, either or both; the other keys another app wrote stay.
+// settings.json as it is: every app's and the Launcher's settings, which the page reads through the kit's schema
+// (paperboat-ui#124).
+json op_settings() {
+  // read by `paperboat settings` too, the one reader as it is the one writer: its checks (a file nested past any
+  // setting's depth is none) are every app's. {} when it can't be read or run.
+  const fs::path log = private_file("settings");
+  const int code = run_paperboat({"settings", "--json"}, log, {}, std::chrono::seconds(10));
+  std::ifstream said(log);
+  const json s = code == 0 ? json::parse(said, nullptr, false) : json();
+  said.close();
+  std::error_code ec;
+  fs::remove(log, ec);
+  return s.is_object() ? s : json::object();
+}
+
+// A change: the page's patch, written by `paperboat settings set` (its stdin), the one writer every app shares: under
+// its lock, the other keys as they are, last writer wins per key. The file as it is after.
 json op_settings_write(const json& in) {
-  if (in.contains("theme")) {
-    const std::string theme = in["theme"].is_string() ? in["theme"].get<std::string>() : "";
-    if (theme != "light" && theme != "dark" && theme != "system") throw std::runtime_error("theme is light, dark or system");
-  }
-  if (in.contains("scale") && !(in["scale"].is_number() && is_scale(in["scale"].get<double>())))
-    throw std::runtime_error("scale is 0.75, 1 or 1.25");
-  if (in.contains("open") && !(in["open"] == "morph" || in["open"] == "window")) throw std::runtime_error("open is morph or window");
-  // the kit's isKeepMinutes and KEEP_MINUTES_MAX (paperboat-ui src/workspace/morph.ts), copied: the server is C++
-  if (in.contains("keepMinutes") && !(in["keepMinutes"].is_number() && in["keepMinutes"].get<double>() >= 0 && in["keepMinutes"].get<double>() <= 24 * 60))
-    throw std::runtime_error("keepMinutes is 0 to 1440");
-  {
-    std::lock_guard lock(store_mutex);
-    json s = read_store("settings.json");
-    s["version"] = 1;
-    for (const char* k : {"theme", "scale", "open", "keepMinutes"})
-      if (in.contains(k)) s[k] = in[k];
-    write_store("settings.json", s);
+  if (!in.contains("patch") || !in["patch"].is_object()) throw std::runtime_error("settings_write takes a patch: the settings that changed");
+  const fs::path input = private_file("patch"), log = private_file("set");
+  { std::ofstream(input, std::ios::binary | std::ios::trunc) << in["patch"].dump(); }
+  // what changed, by name only: the values are the user's
+  std::string keys;
+  for (const auto& [k, v] : in["patch"].items()) keys += (keys.empty() ? "" : ", ") + k;
+  std::cerr << "settings: " << keys << '\n';
+  const int code = run_paperboat({"settings", "set", "--json"}, log, input, std::chrono::seconds(10));
+  std::ifstream said(log);
+  const std::string out((std::istreambuf_iterator<char>(said)), std::istreambuf_iterator<char>());
+  std::error_code ec;
+  fs::remove(input, ec), fs::remove(log, ec);
+  if (code == -2) throw std::runtime_error("paperboat settings set: no answer in 10 s (another app may hold its lock)");
+  if (code != 0) {
+    const json j = json::parse(out, nullptr, false);
+    throw std::runtime_error(j.is_object() && j.contains("error") ? j["error"].get<std::string>() : "paperboat settings set: " + (out.empty() ? "exit " + std::to_string(code) : out));
   }
   return op_settings();
 }
@@ -2352,8 +2399,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_git(in);
     } else if (op == "config") {
       out["result"] = op_config();
-    } else if (op == "config_write") {
-      out["result"] = op_config_write(in);
+
     } else if (op == "about") {
       const std::string version = paperboat_version();
       out["result"] = json{{"paperboat", version.empty() ? json(nullptr) : json(version)}};
@@ -2415,7 +2461,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_simulate(omc, in, session);
     } else {
       out["ok"] = false;
-      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, config_write, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, move_class, read_file, save, check_model, instantiate_model, get_messages, icon, set_icon, generate, export, simulate, cancel";
+      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, move_class, read_file, save, check_model, instantiate_model, get_messages, icon, set_icon, generate, export, simulate, cancel";
       return wire(out);
     }
     out["ok"] = true;
@@ -2427,7 +2473,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   // If an op already read the messages (errors() or its own drain), keep that read. The ops that only
   // read or write files never start omc for it (the Start page needs none), nor does `open` with nothing to open.
   static const std::set<std::string> disk_only = {"workspace", "open_folder", "connect", "close_workspace", "tree", "recent",
-                                                  "recent_forget", "settings", "settings_write", "config", "config_write", "about",
+                                                  "recent_forget", "settings", "settings_write", "config", "about",
                                                   "git", "hubs", "hub_files", "hub_new", "hub_open_malachite", "open_simplicial", "read_data",
                                                   "manage_runtimes", "examples", "example_open", "example_copy"};
   if (!errors_read && !disk_only.contains(op) && !omc.version().empty()) {  // a never-started omc has said nothing
@@ -2533,6 +2579,25 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     return 1;
   }
   server.start();
+  // settings.json changed (any app, the Launcher, a hand edit): every page hears it as it is now
+  // the server's own thread: it uses this scope's clients and lock, so it is joined before they go
+  std::atomic<bool> stop_watch{false};
+  std::thread watch([&] {
+    fs::file_time_type seen{};
+    std::uintmax_t size = 0;
+    for (bool first = true; !stop_watch.load(); first = false, std::this_thread::sleep_for(std::chrono::milliseconds(250))) {
+      std::error_code ec;
+      const fs::path f = paperboat_home() / "settings.json";
+      const auto t = fs::last_write_time(f, ec);
+      const auto z = ec ? 0 : fs::file_size(f, ec);
+      if (ec || (t == seen && z == size)) continue;
+      seen = t, size = z;
+      if (first) continue;
+      const std::string text = wire({{"op", "settings"}, {"settings", op_settings()}});
+      std::lock_guard lock(mutex);
+      for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
+    }
+  });
   std::cout << "Articula server (articula/0) on ws://localhost:" << port
             << (app.empty() ? std::string() : "  app: http://localhost:" + std::to_string(port) + "/") << '\n'
             << "opens " << (file.empty() ? given.empty() ? std::string("the Start page") : given.string() : file.string()) << std::endl;
@@ -2544,6 +2609,8 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   }
   // Wait for a stop signal (or forever), polling so the handler's flag is seen.
   while (!stop_requested.load(std::memory_order_relaxed)) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  stop_watch = true;
+  watch.join();
   omc.shutdown();
   server.stop();
   return 0;

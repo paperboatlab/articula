@@ -5,7 +5,7 @@
 // a component click, the interface sheet on Alt V, the export dock under the stage.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, Segmented, ScaleSetting, OpenSetting, SettingRow, Settings, SettingsSection, ShortcutList, Split as Gutter, ThemeSetting, Toasts, WindowKeys, isScale, readStored, useScale, useToasts, writeStored, type PaneRect, type Scale, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { afterClose, EditorSettingsPane, EditorTabs, orderTabs, tabMenu } from "@paperboatlab/ui/editor";
 import { ExampleBanner, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
@@ -14,9 +14,9 @@ import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
-import { AskOpen, Morph, baseName, fileMenu, parseRecent, parseSettings, type SharedSettings, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
+import { AskOpen, Morph, baseName, fileMenu, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import type { FileEntry } from "@paperboatlab/ui/files";
-import { editorKeyCommands, useAppConfig, type ConfigStore } from "@paperboatlab/ui/editor";
+import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
 import { StudioDock } from "./dock/index.tsx";
 import { Library, useClassIndex } from "./library/Library.tsx";
@@ -71,17 +71,31 @@ const LAYOUT: Record<string, PaneRect> = { l: [4, 4, 12, 36], m: [18, 4, 26, 26]
 const isHidden = (v: unknown): v is Record<Side, boolean> => !!v && typeof v === "object" && PANELS.every((p) => typeof (v as Record<string, unknown>)[p.side] === "boolean");
 
 
+/** settings.json (every app's settings, the kit's schema) through the server: `paperboat settings set` writes it,
+ *  and the server pushes it ({op: "settings"}) as it changes anywhere. */
+const settingsIO = (omc: OmcClient): SettingsIO => ({
+  get: () => omc.op("settings"),
+  put: (patch) => omc.op("settings_write", { patch }),
+  watch: (on) => omc.onSettings(on),
+  // articula.toml's [editor] and [themes.*], what the user set there: moved into settings.json once
+  legacy: () => omc.op<{ text: string | null }>("config").then((c) => editorFromToml(c.text)),
+  legacyName: "articula.toml",   // moved once, then never read again
+});
+
 export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
-  const [omc, setOmc] = useState<OmcClient | null>(null);
+  const [omc, setOmc] = useState<{ client: OmcClient; settings: LoadedSettings } | null>(null);
   useEffect(() => {
     const client = new OmcClient(serverUrl(), setStatus);
-    setOmc(client);
-    return () => client.close();
+    let live = true;
+    // the settings first (theme, size: the first frame has them), then the studio; the editor's old copy here goes
+    writeStored("articula.editor", null);
+    void loadSettings(settingsIO(client)).then((settings) => { if (live) setOmc({ client, settings }); });
+    return () => { live = false; client.close(); };
   }, []);
   return omc ? (
     <ReactFlowProvider>
-      <Studio omc={omc} status={status} />
+      <Studio omc={omc.client} status={status} loaded={omc.settings} />
     </ReactFlowProvider>
   ) : null;
 }
@@ -115,12 +129,16 @@ const CREDITS: Credit[] = [
   ["three.js", "the 3D view", "MIT", "https://threejs.org"],
 ];
 
-function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
-  // The user's squero.toml (editor settings and themes, shared with MX), through the server's config ops.
-  const config = useMemo<ConfigStore>(() => ({
-    read: () => omc.op<{ path: string; text: string | null }>("config"),
-    write: (text) => omc.op("config_write", { text }).then(() => undefined),
-  }), [omc]);
+function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; loaded: LoadedSettings }) {
+  // every app's settings ($PAPERBOAT_HOME/settings.json through the kit's schema), live: a change anywhere shows here
+  const io = useMemo(() => settingsIO(omc), [omc]);
+  const [shared, set] = useSettings(io, loaded);
+  const theme = shared.theme;
+  const setTheme = useCallback((t: Theme) => set("theme", t), [set]);
+  useScale(shared.scale);
+  // the editor settings (theme, font, keys: Standard, Vim or Helix): settings.json's, every app's and window's
+  const editor = useMemo(() => editorOf(shared), [shared]);
+  const setEditor = useCallback((next: EditorSettings) => { for (const [k, v] of Object.entries(editorPatch(next, editor))) set(k, v); }, [editor, set]);
   // An example opened in place (paperboat#75) is read-only: the server's word on the workspace (`example`), the
   // URL's until the workspace is read. The store refuses every edit with these words; the views lock.
   const [example, setExample] = useState<PlaceExample | null>(opened ? { id: opened.id, name: opened.name, cache: opened.cache } : null);
@@ -168,39 +186,6 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
     if (!sh || !place) return Promise.resolve(null);
     return sh.pickSave(name, types, "Export as").then((p) => (p && p.startsWith(`${place.root}/`) ? p.slice(place.root.length + 1) : p));
   };
-  // The editor settings, from the user's articula.toml; the theme is every app's, in $PAPERBOAT_HOME/settings.json
-  // (read again when the window comes back: another app may have changed it), cached here against a flash.
-  const settings = useAppConfig(config, { editor: "articula.editor", theme: "paperboat.theme" });
-  const [theme, setThemeNow] = useState<Theme>(() => parseSettings({ theme: readStored("articula.theme", (v): v is string => typeof v === "string") }).theme);
-  const setTheme = useCallback((t: Theme) => {
-    setThemeNow(t);
-    writeStored("articula.theme", t);
-    void omc.op("settings_write", { theme: t }).catch(() => undefined);
-  }, [omc]);
-  const [scale, setScaleNow] = useState<Scale>(() => readStored("articula.scale", isScale) ?? 1);
-  const setScale = useCallback((s: Scale) => {
-    setScaleNow(s);
-    writeStored("articula.scale", s);
-    void omc.op("settings_write", { scale: s }).catch(() => undefined);
-  }, [omc]);
-  useScale(scale);
-  // morph mode (paperboat-ui#116): how another app's file opens, and how long the app left keeps running
-  const [shared, setSharedNow] = useState<SharedSettings>(() => parseSettings(null));
-  const setShared = useCallback((c: Partial<Pick<SharedSettings, "open" | "keepMinutes">>) => {
-    setSharedNow((s) => ({ ...s, ...c }));
-    void omc.op("settings_write", c).catch(() => undefined);
-  }, [omc]);
-  useEffect(() => {
-    const read = () => void omc.op("settings").then((v) => {
-      const { theme: t, scale: s } = parseSettings(v);
-      setSharedNow(parseSettings(v));
-      setThemeNow(t); writeStored("articula.theme", t);
-      setScaleNow(s); writeStored("articula.scale", s);
-    }, () => undefined);
-    read();
-    window.addEventListener("focus", read);
-    return () => window.removeEventListener("focus", read);
-  }, [omc]);
   const shown = useTheme(theme);
   const [promptModal, setPromptModal] = useState<PromptSpec | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmSpec | null>(null);
@@ -862,7 +847,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
     // Edit menu
     { id: "undo", label: "Undo", menu: "edit", group: "history", shortcut: "Ctrl Z", enabled: actions.canUndo, run: actions.undo },
     { id: "redo", label: "Redo", menu: "edit", group: "history", shortcut: "Ctrl Shift Z", enabled: actions.canRedo, run: actions.redo },
-    ...editorKeyCommands(settings.editor, settings.setEditor),  // Editor keys: Standard, Vim, Helix (Settings › Editor › Keys)
+    ...editorKeyCommands(editor, setEditor),  // Editor keys: Standard, Vim, Helix (Settings › Editor › Keys)
 
     // Model menu (#68)
     {
@@ -1043,7 +1028,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
                       actions={actions}
                       line={sourceLine}
                       theme={shown}
-                      settings={settings.editor}
+                      settings={editor}
                       base={model.file ? git?.head[model.file] ?? null : null}
                       onEditor={(handle) => {
                         editorHandle.current = handle;
@@ -1088,7 +1073,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
                 { value: "split", label: "Both", hint: "Source above, plots below" },
                 { value: "scopes", label: "Plots", hint: "The plots fill the card" },
               ]} />}>
-              <Split model={model} actions={actions} view={view} onView={setView} settings={settings.editor} appTheme={shown} />
+              <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
               <Simulate actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={setRunning} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
             </Panel>
             </Gutter>
@@ -1179,8 +1164,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
           repo="paperboatlab/articula" credits={CREDITS} onClose={() => setAboutOpen(false)} />}
         {settingsPage && (
           <Settings app="Articula" page={settingsPage} onClose={() => setSettingsPage(null)} pages={[
-            { id: "general", label: "General", icon: "a-settings", body: <><ThemeSetting theme={theme} onTheme={setTheme} /><ScaleSetting scale={scale} onScale={setScale} />
-              <OpenSetting open={shared.open} keepMinutes={shared.keepMinutes} onOpen={(open) => setShared({ open })} onKeep={(keepMinutes) => setShared({ keepMinutes })} /></> },
+            { id: "general", label: "General", icon: "a-settings", body: <GeneralSettings settings={shared} set={set} /> },
             { id: "articula", label: "Articula", icon: "mark-articula", body: <>
               <SettingsSection title="OpenModelica">
                 <SettingRow label="omc" hint={`${status.state === "ready" ? "Running" : status.state === "failed" ? "Stopped: the next call starts a new session" : "Starting"}${status.mode ? `, ${status.mode === "native" ? "on this computer" : `in ${status.mode}`}` : ""}; one session per workspace`}>
@@ -1201,7 +1185,7 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
                 </SettingRow>
               </SettingsSection>
             </> },
-            { id: "editor", label: "Editor", icon: "file-code", body: <EditorSettingsPane settings={settings.editor} onSettings={settings.setEditor} file={settings.file} /> },
+            { id: "editor", label: "Editor", icon: "file-code", body: <EditorSettingsPane settings={editor} onSettings={setEditor} /> },
             ...(place?.kind === "hub" ? [{ id: "hub", label: "Hub", icon: "mark-malachite" as const, body: <div className="hub-settings">
               <SettingsSection title="The hub">
                 <SettingRow label="Name"><span className="well">{place.name}</span></SettingRow>

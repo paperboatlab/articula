@@ -324,3 +324,11 @@ export async function runStationExport(
     return { ok: false, line: explainOmcError(msg) || "export failed" };
   }
 }
+
+/** Simplicial on a started station (morph mode, paperboat-ui#116): a morph leaves this page, so what is typed is
+ *  saved first, and a save that fails stops it there (the window stays, the error goes to the log); a new window
+ *  leaves nothing behind. `open` fetches Simplicial's address and opens it. */
+export async function openAfterSave(mode: "morph" | "window", save: (() => Promise<void>) | undefined, open: () => Promise<void>) {
+  if (mode === "morph") await save?.();
+  await open();
+}

@@ -355,6 +355,13 @@ function Studio({ omc, status }: { omc: OmcClient; status: OmcStatus }) {
   const savedState = `${actions.dirty}|${textDirty}`;
   const workingFile = model?.file ? model.file.slice(model.file.lastIndexOf("/") + 1) : model?.name;
   const fileDirty = actions.dirty || textDirty;
+  // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
+  useEffect(() => {
+    if (!fileDirty) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [fileDirty]);
   useEffect(() => {
     document.title = workingFile ? `${fileDirty ? "● " : ""}${workingFile} · Articula` : "Articula";
   }, [workingFile, fileDirty]);

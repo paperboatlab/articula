@@ -13,6 +13,7 @@ import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
 import type { Actions } from "../store/index.tsx";
 
+/** `save` rejects when the text didn't reach the file (what leaves the page waits for it: a morph). */
 export type TextEditorHandle = { dirty: boolean; save: () => Promise<void> };
 
 // The kit makes a read-only editor unfocusable; an example's takes the focus while its state stays read-only, so
@@ -83,14 +84,16 @@ export function TextStage({
   const dirty = text !== null && text !== saved;
   const save = useCallback(async () => {
     if (readOnly) return void refused.current?.(readOnly);
-    if (text === null || text === saved || busy) return;
+    if (text === null || text === saved || busy) return true;
     setBusy(true);
     setError("");
     try {
       await write.current(text);
       setSaved(text);
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -99,7 +102,7 @@ export function TextStage({
   saveRef.current = save;
 
   useEffect(() => {
-    editorCb.current?.({ dirty, save: () => saveRef.current() });
+    editorCb.current?.({ dirty, save: async () => { if (!(await saveRef.current())) throw new Error("Not saved: what you typed is still here"); } });
   }, [dirty]);
   useEffect(
     () => () => {

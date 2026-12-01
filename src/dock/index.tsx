@@ -5,6 +5,7 @@ import {
   checkModelBalance,
   findDanglingFlowPorts,
   fixDanglingPort,
+  openAfterSave,
   runStationExport,
   undrawnNote,
   type BalanceResult,
@@ -172,7 +173,7 @@ export function StudioDock({
   // a click opens it as the setting says; the open on its own when the station is ready always takes a new window
   // (a morph leaves this page, which only the user's own click may do)
   const openSimplicial = (port: number, mode: OpenMode = "window") =>
-    void omc.op<{ url: string }>("open_simplicial", { port }).then((r) => openElsewhere(r.url, { app: "simplicial", label: "Simplicial" }, mode))
+    void openAfterSave(mode, beforeExport, () => omc.op<{ url: string }>("open_simplicial", { port }).then((r) => openElsewhere(r.url, { app: "simplicial", label: "Simplicial" }, mode)))
       .catch((e: Error) => onLog?.(e.message, "error"));
   const readyPort = running?.ready ? running.port : null;
   useEffect(() => {

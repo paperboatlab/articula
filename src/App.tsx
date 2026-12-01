@@ -14,7 +14,7 @@ import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
-import { AskOpen, Morph, baseName, fileMenu, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
+import { AppSwitcher, AskOpen, Morph, baseName, focusFiles, hubCommands, openAnywhere, openElsewhere, switchItems, type AppEntry, type AppSession, type SwitchItem, fileMenu, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import type { FileEntry } from "@paperboatlab/ui/files";
 import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
@@ -524,6 +524,22 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const openInMalachite = () => place && void omc.op("hub_open_malachite", { root: place.root }).catch((e) => fail(e, "Couldn't open Malachite"));
   /** A recent entry: a folder opens, a hub connects, a file opens (in its folder or hub). A folder that is
    *  gone leaves the list. */
+  // the well's Files key (Show files): the rail on Files, shown, its tree focused; Switch app… (Alt A): this
+  // workspace's running apps and recent files, a file opening here or in its app (paperboat-ui#129)
+  const showFiles = () => { setRail("files"); toggle("l", false); focusFiles(); };
+  const [switcher, setSwitcher] = useState<SwitchItem[] | null>(null);
+  const [apps, setApps] = useState<AppEntry[]>([]);
+  const openSwitcher = () => {
+    if (!place) return;
+    void Promise.all([omc.op<AppSession[]>("sessions").catch(() => []), omc.op<(AppEntry & { installed?: unknown })[]>("apps").catch(() => [])]).then(([s, a]) => {
+      setApps(a.filter((x) => x.installed));
+      setSwitcher(switchItems(s, recent, place.root, "articula"));
+    });
+  };
+  const switchFile = (p: string) => place && void openAnywhere(p, {
+    apps, self: "articula", mode: shared.open, here: (x) => void openDocument(`${place.root}/${x}`),
+    openIn: (app, path) => omc.op<{ url: string }>("app_open", { app, root: place.root, path }),
+  }).catch((e) => fail(e, `Couldn't open ${baseName(p)}`));
   const openRecent = (e: RecentEntry) => {
     if (e.kind === "file") return void openDocument(e.path);
     const go = e.kind === "hub" && e.hub ? () => omc.op<Place>("connect", { hub: e.hub }) : () => omc.op<Place>("open_folder", { path: e.path });
@@ -906,6 +922,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     { id: "about", label: "About Articula", menu: "help", group: "about", run: () => setAboutOpen(true) },
     ...exampleCommands(examples, (id) => void omc.op("example_open", copyTo ? { id, to: copyTo } : { id }).catch((e) => fail(e, "Couldn't open the example"))),
   ];
+  commands.push(...hubCommands({ onFiles: showFiles, onSwitch: openSwitcher }).map((c) => ({ ...c, enabled: !!place, why: "no folder open" })));
   // an example's window: nothing that would write into it runs (Save as still goes elsewhere: a copy the user keeps)
   if (readOnly) for (const c of commands) if (WRITES.has(c.id)) Object.assign(c, { enabled: false, why: readOnly });
   useShortcuts(commands);
@@ -935,7 +952,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           <MenuBar commands={commands} menus={MENUS} />
           {place && (
             <WorkspaceWell workspace={place} home={home} recent={recentItems} hubs={hubs ?? []} opening={opener.opening} onOpenFolder={pickFolder} onConnect={openConnect}
-              onClose={closePlace} onSwitchHub={connect} onNewHub={newHub} onOpenInMalachite={openInMalachite} onUseFolder={pickFolder} />
+              onClose={closePlace} onSwitchHub={connect} onNewHub={newHub} onOpenInMalachite={openInMalachite} onUseFolder={pickFolder} onFiles={showFiles} />
           )}
           <span className="bend">
             {model && <Key size="sm" kind="quiet" icon="check" disabled={checking} onClick={() => void runCheck()} title="Check the model (Ctrl Shift C)">{checking ? "Checking…" : "Check"}</Key>}
@@ -1207,6 +1224,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         {helpQuery !== null && <HelpWindow app="Articula" provider={helpProvider} commands={commands} query={helpQuery} onClose={() => setHelpQuery(null)} />}
 
         <Toasts toasts={notes.toasts} onDismiss={notes.dismiss} />
+        {switcher && <AppSwitcher items={switcher} labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))} onClose={() => setSwitcher(null)}
+          onFile={(p) => { setSwitcher(null); switchFile(p); }}
+          onApp={(it) => { setSwitcher(null); void openElsewhere(it.url, { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file }, shared.open).catch((e) => fail(e, "Couldn't switch")); }} />}
         {searchOpen && <Search items={searchItems} scopes={["All", "Commands", "Files"]} placeholder={`Search ${place ? place.name : "the commands"}, or run a command`} onClose={() => setSearchOpen(false)} />}
 
       </div>

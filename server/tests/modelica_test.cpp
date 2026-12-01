@@ -786,6 +786,10 @@ struct Store {
                        << "[ \"$*\" = \"example list --json\" ] && echo '[{\"id\": \"modelica/01-decay\", \"app\": \"articula\", \"name\": \"01 Decay\", \"path\": \""
                        << example.string() << "\"}, {\"id\": \"hubs/lab\", \"app\": \"malachite\", \"name\": \"Lab\", \"path\": \"" << example_hub.string() << "\"}]'\n"
                        << "[ \"$1 $2 $3\" = \"app open simplicial\" ] && echo '{\"app\": \"simplicial\", \"url\": \"http://127.0.0.1:30471/\"}'\n"
+                       // the hub's other apps (paperboat-ui#129): the apps, what runs, and Malachite's page on a workspace
+                       << "[ \"$*\" = \"app list --json\" ] && echo '[{\"name\": \"malachite\", \"label\": \"Malachite\", \"opens\": [\"md\"], \"installed\": {}}]'\n"
+                       << "[ \"$*\" = \"session list --json\" ] && echo '[{\"id\": \"malachite-1\", \"app\": \"malachite\", \"url\": \"http://127.0.0.1:30474/\", \"project\": \"/w\"}]'\n"
+                       << "[ \"$1 $2 $3 $5 $6\" = \"app open malachite --no-open --json\" ] && echo \"$4\" > " << (home.parent_path() / "app-open-root").string() << " && echo '{\"url\": \"http://127.0.0.1:30474\"}'\n"
                        << "[ \"$*\" = \"example list --app articula --json\" ] && echo '[{\"id\": \"modelica/01-decay\", \"app\": \"articula\", "
                        << "\"kind\": \"modelica\", \"name\": \"01 Decay\", \"description\": \"exponential decay\", \"path\": \"/ex/modelica/01-decay\"}]'\n"
                        << "[ \"$*\" = \"example open modelica/01-decay --json\" ] && echo '{\"id\": \"modelica/01-decay\", \"path\": \"/home/modelica/01-decay\", \"session\": \"s1\"}'\n"
@@ -1346,6 +1350,27 @@ TEST_CASE("open_simplicial: Simplicial's page on a started station, or why not",
   CHECK(op(omc, {{"op", "open_simplicial"}})["ok"] == false);  // no port
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
   CHECK_THAT(op(omc, {{"op", "open_simplicial"}, {"port", 52431}})["error"].get<std::string>(), Catch::Matchers::ContainsSubstring("paperboat app install simplicial"));
+}
+
+TEST_CASE("the hub's other apps: the CLI's apps and sessions, another app's page at a file, [] without paperboat", "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  CHECK(op(omc, {{"op", "apps"}})["result"][0]["name"] == "malachite");
+  CHECK(op(omc, {{"op", "sessions"}})["result"][0]["project"] == "/w");
+  fs::create_directories(store.hub / "notes");
+  std::ofstream(store.hub / "notes" / "step 1.md") << "# Step\n";
+  const std::string root = store.hub.string();
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "notes/step 1.md"}})["result"]["url"] == "http://127.0.0.1:30474/?open=notes/step%201.md");
+  std::string asked;
+  std::getline(std::ifstream(store.home.parent_path() / "app-open-root"), asked);
+  CHECK(asked == root);
+  // a name that isn't an app's, a file outside the workspace or not there: refused
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "x; rm"}, {"root", root}, {"path", "notes/step 1.md"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "../x.md"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "gone.md"}})["ok"] == false);
+  setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
+  CHECK(op(omc, {{"op", "apps"}})["result"] == json::array());
+  CHECK(op(omc, {{"op", "sessions"}})["result"] == json::array());
 }
 
 TEST_CASE("manage_runtimes: the Launcher on Runtimes › omc, or why not", "[articula]") {

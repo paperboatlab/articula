@@ -33,6 +33,8 @@
 //   settings  {}                                → {version, theme, scale}   $PAPERBOAT_HOME/settings.json
 //   settings_write {theme?, scale?}             → settings
 //   hubs, hub_files {root}, hub_new {name}, hub_open_malachite {root}: the hubs (`paperboat hub list --json`)
+//   apps, sessions                              → [...]              `paperboat app list`, `session list` ([] without the CLI)
+//   app_open {app, root, path}                  → {url}              another app's page on the workspace at that file
 //   create_class {file, name, kind, within?, base?}
 //                                              → {file, model}      write a class file; append package.order
 //                                                  when it lands in a package

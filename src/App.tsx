@@ -14,7 +14,7 @@ import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
-import { AskOpen, Morph, baseName, fileMenu, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
+import { AppSwitcher, AskOpen, Morph, baseName, focusFiles, hubCommands, openAnywhere, openElsewhere, switchItems, type AppEntry, type AppSession, type SwitchItem, fileMenu, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import type { FileEntry } from "@paperboatlab/ui/files";
 import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
@@ -61,6 +61,9 @@ const opened = exampleFromUrl(location.search);
 
 /** What writes into the workspace: off in an example's window (paperboat#75). */
 const WRITES = new Set(["file.new", "file.save", "file.new-class", "file.new-package"]);
+/** How long a settled page waits to be gone before it warns on leaving again: past the kit Morph's own wait for a
+ *  navigation that never comes (4 s), for a Back whose page is down (the kit says nothing back). */
+const LEAVE_MS = 6000;
 
 type Side = "l" | "r" | "b";
 const PANELS: { side: Side; name: string; keys: string }[] = [
@@ -213,6 +216,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [sourceLine, setSourceLine] = useState(0);
   const [textDirty, setTextDirty] = useState(false);
   const editorHandle = useRef<TextEditorHandle | null>(null);
+  /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
+  const leaving = useRef(false);
+  const leftAt = useRef(0);
   const say = (text: string, level: Log["level"] = "info") => setLogs((l) => [...l, { level, text }]);
   // omc's own messages stream into the Console while it works; the server pushes them.
   useEffect(() => {
@@ -343,7 +349,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
   useEffect(() => {
     if (!fileDirty) return;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    const ask = (e: BeforeUnloadEvent) => { if (!leaving.current) e.preventDefault(); };
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
   }, [fileDirty]);
@@ -418,6 +424,29 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     else if (!after.current) actions.close();
   };
 
+  /** Before the window goes to another app (Switch app…, another app's file, Back through a morph): Unsaved asks
+   *  first; Save saves (a save that fails stays here, its toast says why), Don't save leaves without the page asking
+   *  again (paperboat-ui#129). Cancel stays. */
+  const settle = () => new Promise<boolean>((ok) => guard(undefined, async (autosave) => {
+    try {
+      const editor = editorHandle.current;
+      if (autosave && editor?.dirty) await editor.save();
+      else if (autosave && actions.dirty) await actions.save();
+      // until the page goes; a morph that doesn't (its page down, Back's too, or a New window) gives the warning back
+      leaving.current = true;
+      clearTimeout(leftAt.current);
+      leftAt.current = window.setTimeout(() => { leaving.current = false; }, LEAVE_MS);
+      ok(true);
+    } catch (err) {
+      fail(err as Error, "Couldn't save");
+      ok(false);
+    }
+  }));
+  /** The window stays here (a New window opened, or the other app's page didn't answer): the page asks again on leaving. */
+  const stayed = () => { clearTimeout(leftAt.current); leaving.current = false; };
+  const stay = (err: unknown, why: string) => { stayed(); fail(err as Error, why); };
+  /** After a morph that goes: here only when it went elsewhere (New window) or not at all. */
+  const went = () => { if (shared.open === "window") stayed(); };
   /** Unsaved changes ask first (Save, Don't save, Cancel) before `then` lets the shown model go. */
   const guard = (closing: string | undefined, then: (autosave: boolean) => Promise<void> | void) =>
     model && fileDirty ? setUnsaved({ closing, then }) : void then(true);
@@ -522,6 +551,22 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     void openDocument(/^(\/|~|[A-Za-z]:[\\/])/.test(p) || !place ? p : `${place.root}/${p}`);
   }, [place]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the workspace is known
   const openInMalachite = () => place && void omc.op("hub_open_malachite", { root: place.root }).catch((e) => fail(e, "Couldn't open Malachite"));
+  // the well's Files key (Show files): the rail on Files, shown, its tree focused; Switch app… (Alt A): this
+  // workspace's running apps and recent files, a file opening here or in its app (paperboat-ui#129)
+  const showFiles = () => { setRail("files"); toggle("l", false); focusFiles(); };
+  const [switcher, setSwitcher] = useState<SwitchItem[] | null>(null);
+  const [apps, setApps] = useState<AppEntry[]>([]);
+  const openSwitcher = () => {
+    if (!place) return;
+    void Promise.all([omc.op<AppSession[]>("sessions").catch(() => []), omc.op<(AppEntry & { installed?: unknown })[]>("apps").catch(() => [])]).then(([s, a]) => {
+      setApps(a.filter((x) => x.installed));
+      setSwitcher(switchItems(s, recent, place.root, "articula"));
+    });
+  };
+  const switchFile = (p: string) => place && void openAnywhere(p, {
+    apps, self: "articula", mode: shared.open, here: (x) => void openDocument(`${place.root}/${x}`), before: settle,
+    openIn: (app, path) => omc.op<{ url: string }>("app_open", { app, root: place.root, path }),
+  }).then(went, (e) => stay(e, `Couldn't open ${baseName(p)}`));
   /** A recent entry: a folder opens, a hub connects, a file opens (in its folder or hub). A folder that is
    *  gone leaves the list. */
   const openRecent = (e: RecentEntry) => {
@@ -906,6 +951,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     { id: "about", label: "About Articula", menu: "help", group: "about", run: () => setAboutOpen(true) },
     ...exampleCommands(examples, (id) => void omc.op("example_open", copyTo ? { id, to: copyTo } : { id }).catch((e) => fail(e, "Couldn't open the example"))),
   ];
+  commands.push(...hubCommands({ onFiles: showFiles, onSwitch: openSwitcher }).map((c) => ({ ...c, enabled: !!place, why: "no folder open" })));
   // an example's window: nothing that would write into it runs (Save as still goes elsewhere: a copy the user keeps)
   if (readOnly) for (const c of commands) if (WRITES.has(c.id)) Object.assign(c, { enabled: false, why: readOnly });
   useShortcuts(commands);
@@ -929,13 +975,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   return (
     <StudioContext.Provider value={api}>
       <div className={`win studio frame${stageView === "text" || stageView === "icon" ? " no-dock" : ""}`}>
-        <Morph app="articula" label="Articula" />
+        <Morph app="articula" label="Articula" before={settle} />
         <header className="bar">
           <span className="lk"><AppMark app="articula" size={26} idle={!live} label="Articula" /><span className="wm">Articula</span></span>
           <MenuBar commands={commands} menus={MENUS} />
           {place && (
             <WorkspaceWell workspace={place} home={home} recent={recentItems} hubs={hubs ?? []} opening={opener.opening} onOpenFolder={pickFolder} onConnect={openConnect}
-              onClose={closePlace} onSwitchHub={connect} onNewHub={newHub} onOpenInMalachite={openInMalachite} onUseFolder={pickFolder} />
+              onClose={closePlace} onSwitchHub={connect} onNewHub={newHub} onOpenInMalachite={openInMalachite} onUseFolder={pickFolder} onFiles={showFiles} />
           )}
           <span className="bend">
             {model && <Key size="sm" kind="quiet" icon="check" disabled={checking} onClick={() => void runCheck()} title="Check the model (Ctrl Shift C)">{checking ? "Checking…" : "Check"}</Key>}
@@ -1207,6 +1253,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         {helpQuery !== null && <HelpWindow app="Articula" provider={helpProvider} commands={commands} query={helpQuery} onClose={() => setHelpQuery(null)} />}
 
         <Toasts toasts={notes.toasts} onDismiss={notes.dismiss} />
+        {switcher && <AppSwitcher items={switcher} labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))} onClose={() => setSwitcher(null)}
+          onFile={(p) => { setSwitcher(null); switchFile(p); }}
+          onApp={(it) => { setSwitcher(null); void settle().then(async (ok) => { if (ok) await openElsewhere(it.url, { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file }, shared.open); went(); }).catch((e) => stay(e, "Couldn't switch")); }} />}
         {searchOpen && <Search items={searchItems} scopes={["All", "Commands", "Files"]} placeholder={`Search ${place ? place.name : "the commands"}, or run a command`} onClose={() => setSearchOpen(false)} />}
 
       </div>

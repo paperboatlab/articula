@@ -9,6 +9,9 @@ The bar holds the menus, the workspace (a folder or a hub, its menu under the ch
 window's own keys end it. Below it, three cards: **Files** and **Library** at the left (:kbd:`Ctrl B`),
 the model in the middle with the **Console** under it (:kbd:`Ctrl J`), the source and **Simulate** at
 the right (:kbd:`Ctrl Alt B`). Each card hides to a slim bar. The tab above the model names its file.
+The folder key in the bar's well (:kbd:`Ctrl Shift E`) shows **Files** and puts the focus in it;
+**Switch app…** (:kbd:`Alt A`) lists the apps running on this folder or hub and its recent files, and
+:kbd:`Alt Left` (or the mouse's back button) goes back to the app a morph came from.
 Without a workspace the **Start** page takes the middle.
 
 Files and Library

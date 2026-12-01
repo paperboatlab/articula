@@ -1770,6 +1770,36 @@ json paperboat_json(const std::string& args, const std::string& what) {
   return out;
 }
 
+// The hub's other apps (paperboat-ui#129): the installed ones and the types each opens (`paperboat app list`, apps.toml
+// `opens`), what runs now (`paperboat session list`, Switch app…), [] without the CLI; and another app's page on the
+// workspace at one of its files (`paperboat app open <app> <root> --no-open`, `?open=<path in it>`).
+json cli_list(const std::string& args) {
+  try {
+    const json list = json::parse(paperboat_output(args + " --json"));
+    return list.is_array() ? list : json::array();
+  } catch (const std::exception&) {
+    return json::array();
+  }
+}
+json op_app_open(const json& in) {
+  const std::string app = in.value("app", ""), root = in.value("root", ""), path = in.value("path", "");
+  if (app.empty() || !std::all_of(app.begin(), app.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; }))
+    throw std::runtime_error("app_open: an app's name");
+  std::error_code ec;
+  const fs::path base = fs::weakly_canonical(root, ec), file = fs::weakly_canonical(fs::path(root) / path, ec);
+  const fs::path rel = file.lexically_relative(base);
+  if (root.empty() || path.empty() || rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(file, ec))
+    throw std::runtime_error("app_open: a file in the workspace");
+  const std::string url = paperboat_json("app open " + app + " " + quoted_folder(root) + " --no-open", "app open").value("url", "");
+  if (url.empty()) throw std::runtime_error(app + " gave no page");
+  std::string open;  // the path, percent-encoded but for what a path keeps
+  for (const unsigned char c : rel.generic_string()) {
+    if (std::isalnum(c) || std::strchr("-._~/", c)) open += static_cast<char>(c);
+    else open += "%" + std::string(1, "0123456789ABCDEF"[c >> 4]) + "0123456789ABCDEF"[c & 15];
+  }
+  return {{"url", (url.back() == '/' ? url : url + "/") + "?open=" + open}};
+}
+
 // Open example (paperboat#75): `paperboat example open <id> [--to <folder>]` opens it where it is (its
 // examples checkout or GitHub's cached copy) in a new window, whose banner offers to copy it into `to`,
 // the folder it was opened from; its entry, or why not.
@@ -2413,6 +2443,12 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_open_simplicial(in);
     } else if (op == "hub_open_malachite") {
       out["result"] = op_hub_open_malachite(in);
+    } else if (op == "apps") {
+      out["result"] = cli_list("app list");
+    } else if (op == "sessions") {
+      out["result"] = cli_list("session list");
+    } else if (op == "app_open") {
+      out["result"] = op_app_open(in);
     } else if (op == "manage_runtimes") {
       out["result"] = op_manage_runtimes();
     } else if (op == "examples") {

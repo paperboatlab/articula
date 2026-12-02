@@ -1137,7 +1137,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 { value: "scopes", label: "Plots", hint: "The plots fill the card" },
               ]} />}>
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
-              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged}
+              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly}
                 onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
             </Panel>
             </Gutter>

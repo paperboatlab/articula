@@ -229,8 +229,11 @@ export function Simulate({
   onToast,
   onChanged,
   onKeep,
+  readOnly,
   slot,
 }: {
+  /** An example opened in place: the words why its setup isn't kept in it. */
+  readOnly?: string;
   /** How many overrides Re-simulate would change, for the notch's key (articula#109); 0 when none or no run yet. */
   onChanged?: (n: number) => void;
   /** Keep in model: write a parameter's override as its value (setParameterValue). */
@@ -257,17 +260,18 @@ export function Simulate({
   useEffect(() => setStop(String(model.stopTime ?? 1)), [model.name, model.stopTime]);
   const [stimuli, setStimuli] = useState<Record<string, Stimulus>>({});
   const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(target));
-  // kept in the model (articula#111): its experiment(…) and simulation flags, read back when it opens; else this browser's
-  const [keep, setKeep] = useState(false);
+  // kept in the model (articula#111): its experiment(…) and simulation flags, read back when it opens; on unless the
+  // model is an example's (else this browser's)
+  const [keep, setKeep] = useState(!readOnly);
   const acts = useRef(actions);
   acts.current = actions;
   useEffect(() => {
     let live = true;
-    setSolverState(loadSolver(target)), setKeep(false);
+    setSolverState(loadSolver(target)), setKeep(!readOnly);
     void acts.current.readSetup?.(target).then((read) => {
       const got = live && fromAnnotations(loadSolver(target), read);
       if (!got) return;
-      setSolverState(got.solver), setKeep(true);
+      setSolverState(got.solver);
       if (got.stop) setStop(String(got.stop));
     }, () => undefined);
     return () => void (live = false);
@@ -279,7 +283,7 @@ export function Simulate({
   useEffect(() => { if (solverOpen) opened.current = keep ? JSON.stringify(setupAnnotations(solver, Number(stop))) : ""; }, [solverOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeSetup = () => {
     setSolverOpen(false);
-    if (!keep || !own) return;
+    if (!keep || !own || readOnly) return;
     const now = setupAnnotations(solver, Number(stop));
     if (JSON.stringify(now) !== opened.current) void actions.keepSetup(now).catch((e: Error) => setError(e.message));
   };
@@ -437,7 +441,7 @@ export function Simulate({
             { value: "flags", label: "Simulation flags", content: <FlagsPane v={solver} set={(p) => setSolver({ ...solver, ...p })} /> },
           ]}
           foot={<div className="setup-keep">
-            <label><Switch label="Keep in the model" checked={keep} disabled={!own} onChange={setKeep} /><span><b>Keep in the model</b>: read back from it when it opens, so OMEdit and another machine see the same</span></label>
+            <label><Switch label="Keep in the model" checked={keep && !readOnly} disabled={!own || !!readOnly} onChange={setKeep} /><span><b>Keep in the model</b>: read back from it when it opens, so OMEdit and another machine see the same</span></label>
             {keep ? <pre className="setup-ann">{(({ experiment, flags }) => `annotation(${experiment},\n  ${flags});`)(setupAnnotations(solver, Number(stop)))}</pre>
               : <p className="setup-note">Kept in this browser; the model isn't changed.</p>}
           </div>}

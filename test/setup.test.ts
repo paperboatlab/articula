@@ -70,28 +70,26 @@ test("Simulation setup (#111): Output and Simulation flags beside the solver, ke
     await page.goto(`http://127.0.0.1:${port}/`);
     let dlg = await open();
     assert.deepEqual(await dlg.getByRole("tab").allInnerTexts(), ["General", "Output", "Simulation flags"]);
-    assert.equal(await dlg.getByRole("switch", { name: "Keep in the model" }).getAttribute("aria-checked"), "false", "a model without them: this browser's");
+    assert.equal(await dlg.getByRole("switch", { name: "Keep in the model" }).getAttribute("aria-checked"), "true", "on from the start, as the mockup has it");
     await dlg.getByRole("tab", { name: "Output" }).click();
     await dlg.getByRole("switch", { name: "Protected variables" }).waitFor();
     await dlg.getByRole("tab", { name: "Simulation flags" }).click();
     await dlg.getByRole("switch", { name: "Initialization" }).click();
     await dlg.getByRole("textbox", { name: "Override" }).fill("k=1");
-    await dlg.getByRole("switch", { name: "Keep in the model" }).click();
     assert.match(await dlg.locator(".setup-ann").innerText(), /experiment\(StartTime=0, StopTime=1, Tolerance=1e-6, Interval=0\.002\),\s*__OpenModelica_simulationFlags\(s="dassl", lv="LOG_INIT", override="k=1"\)/);
     await shot(page, "setup-flags");
     await dlg.getByRole("button", { name: "Done" }).click();
     await dlg.waitFor({ state: "detached" });
 
     // written into the model (an edit, so the model is unsaved), and Save writes the file
-    await page.getByRole("menubar").getByRole("menuitem", { name: "File", exact: true }).click();
-    await page.getByRole("menuitem", { name: /^Save\b/ }).first().click();
+    await page.keyboard.press("Control+s");  // the app's Save: the hidden Text view's buffer has no changes (it took the key)
     await (async () => { for (let i = 0; i < 100 && !/experiment\(/.test(fs.readFileSync(file, "utf8")); i++) await new Promise((r) => setTimeout(r, 100)); })();
     const saved = fs.readFileSync(file, "utf8");
     assert.match(saved, /experiment\(StartTime = 0, StopTime = 1, Tolerance = 1e-0?6, Interval = 0\.002\)/);
     assert.match(saved, /__OpenModelica_simulationFlags\(s = "dassl", lv = "LOG_INIT", override = "k=1"\)/);
 
-    // the run takes the setup's override: x(1) = e^-1, not e^-2
-    await page.keyboard.press("Control+.");
+    // the run takes the setup's override: x(1) = e^-1, not e^-2 (the notch is open still: the focus went back to its key)
+    if (!(await page.locator(".notch[data-open]").count())) await page.keyboard.press("Control+.");
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
     await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, { timeout: 300_000 });
     const x = Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());

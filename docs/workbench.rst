@@ -80,9 +80,10 @@ model (the current tab's, or another open one when more than one is open), the s
 The solver's key (or **Model › Simulation setup…**) opens **Simulation setup**. **General** holds the solver
 (method, tolerance, intervals, start). **Output** holds the result's format (mat keeps the parameters; csv doesn't),
 a variable filter, protected variables, an equidistant grid and values at events. **Simulation flags** holds the
-initialization, the log streams (``-lv``), overrides for every run and any other flag. With **Keep in the
-model** on, Done writes them into the model as ``experiment(…)`` and ``__OpenModelica_simulationFlags(…)``,
-as OMEdit does, and they are read back when the model opens. Otherwise they are kept per model in this browser. A top-level input gets a stimulus
+initialization, the log streams (``-lv``), overrides for every run and any other flag. **Keep in the
+model** is on from the start: Done writes what changed into the model as ``experiment(…)`` and
+``__OpenModelica_simulationFlags(…)``, as OMEdit does, and they are read back when the model opens. Turned off
+(and always for an example), the setup is kept per model in this browser. A top-level input gets a stimulus
 (constant, step, ramp, sine). The **variables browser** lists every result variable grouped by its
 component, with its final value, and a filter; a check plots it, and the plot keeps the checked
 variables per model. **Cancel** stops the build or the run.

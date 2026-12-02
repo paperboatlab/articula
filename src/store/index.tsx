@@ -96,7 +96,7 @@ export type Actions = {
 };
 
 const asGraph = (m: StudioModel): Graph => ({
-  parts: Object.fromEntries(m.components.map((c) => [c.name, { class: c.class, params: c.params, placement: c.placement }])),
+  parts: Object.fromEntries(m.components.map((c) => [c.name, { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) }])),
   wires: m.connections.map((c) => ({ a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) })),
 });
 
@@ -198,7 +198,7 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
 
   // --- undo over the model's parts and wires ---
   const nodes = useMemo<PartNode[]>(
-    () => (model?.components ?? []).map((c) => ({ id: c.name, position: { x: c.placement.x, y: c.placement.y }, data: { part: { class: c.class, params: c.params, placement: c.placement } } })),
+    () => (model?.components ?? []).map((c) => ({ id: c.name, position: { x: c.placement.x, y: c.placement.y }, data: { part: { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) } } })),
     [model],
   );
   const edges = useMemo<WireEdge[]>(

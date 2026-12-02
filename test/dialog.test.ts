@@ -153,6 +153,20 @@ test("the component dialog: start and fixed by OMEdit's rule: Body a tab, Inerti
   await body.waitFor({ state: "detached" });
   assert.match(await omc("list(Pendulum)"), /r_0\(start = \{0, 0\.1, 0\}, each fixed = true\)/);
   assert.match(await omc("checkModel(Pendulum)"), /completed successfully/);
+  // undo takes both away; redo writes them back as they were: `each fixed`, not a fixed omc refuses for an array
+  const r0 = async () => /r_0\([^)]*\)/.exec(await omc("list(Pendulum)"))?.[0] ?? "";
+  const until = async (want: string) => {
+    for (let i = 0; i < 40 && (await r0()) !== want; i++) await page.waitForTimeout(250);
+    assert.equal(await r0(), want);
+    await page.waitForTimeout(1000);  // an undo step is the canvas once it settles (300 ms)
+  };
+  await page.waitForTimeout(1000);
+  await page.locator(".canvas").focus();
+  await page.keyboard.press("Control+z");
+  await until("");
+  await page.keyboard.press("Control+Shift+z");
+  await until("r_0(start = {0, 0.1, 0}, each fixed = true)");
+  assert.match(await omc("checkModel(Pendulum)"), /completed successfully/);
 
   // Inertia: an Initialization group on General, Modelica's 0 and fixed = false greyed
   await node("hub").dblclick();
@@ -170,6 +184,6 @@ test("the component dialog: start and fixed by OMEdit's rule: Body a tab, Inerti
   const pivot = page.getByRole("dialog", { name: "pivot" });
   await pivot.getByRole("tab", { name: /^Advanced/ }).waitFor({ timeout: 60_000 });
   assert.equal(await pivot.getByRole("tab", { name: /^Initialization/ }).count(), 0);
-  assert.match(await pivot.locator(".cd-inline").innerText(), /No Initialization tab, as in OMEdit: Revolute marks none of phi/);
+  assert.match(await pivot.locator(".cd-inline").innerText(), /No Initialization tab, as in OMEdit: Revolute doesn't mark phi showStartAttribute/);
   assert.match(await pivot.getByLabel("The declaration after OK").innerText(), /phi\(fixed = true, start = alpha0\)/);
 }));

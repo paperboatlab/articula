@@ -195,6 +195,14 @@ test("undo replays the difference: wires out, parts, wires in; a splice undoes a
   assert.deepEqual(restoreExprs("M", before, before), []);
 });
 
+test("undo and redo write an array variable's fixed back as `each fixed` (gap 02)", () => {
+  const at = { x: 0, y: 0, rotation: 0 as const };
+  const fixed: Graph = { parts: { b: { class: "A.Body", params: { "r_0.fixed": "true" }, placement: at, each: ["r_0.fixed"] } }, wires: [] };
+  const none: Graph = { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [] };
+  assert.deepEqual(restoreExprs("M", none, fixed), ["setElementModifierValue(M, b.r_0, $Code((each fixed = true)))"]);
+  assert.deepEqual(restoreExprs("M", fixed, none), ["setComponentModifierValue(M, b.r_0.fixed, $Code(()))"]);
+});
+
 test("omc's answers read as data, and a placement as the plate's centre", () => {
   assert.deepEqual(parseValue('{{A.B, R1, "c, d", "public", false}, {}}'), [["A.B", "R1", "c, d", "public", "false"], []]);
   assert.deepEqual(parseValue("{Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)}"), ["Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)"]);
@@ -360,7 +368,8 @@ for (const [fx, most] of [[oddRead, 8], [chuaRead, 2], [brokenRead, 5]] as const
     calls = 0;
     const said: [number, number][] = [];
     const read = await readModel(omc, fx.model, file, new Map(), (done, of) => said.push([done, of]));
-    assert.deepEqual(read, byCalls);
+    // the calls can't see a modifier's `each`; the instance can (gap 05)
+    assert.deepEqual({ ...read, components: read.components.map(({ each: _, ...c }) => c) }, byCalls);
     // the open's progress streams from the one read too: each component, in order
     assert.deepEqual(said, said.map((_, i) => [i, said.length]));
     assert.ok(said.length >= read.components.length && (read.components.length === 0 || said.length > 0));

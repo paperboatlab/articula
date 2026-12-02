@@ -145,7 +145,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
         {!rows && !failed && <p className="settings-note">Reading {short}…</p>}
         {rows && !tabs.length && <p className="settings-note">{short} has no parameters</p>}
         {unshown.length > 0 && shown?.tab === "General" && (
-          <p className="settings-note cd-inline">No Initialization tab, as in OMEdit: {short} marks none of {unshown.join(", ")} <code>showStartAttribute</code>. What the text sets for them stays as written.</p>
+          <p className="settings-note cd-inline">No Initialization tab, as in OMEdit: {short} {unshown.length > 1 ? `marks none of ${unshown.join(", ")}` : `doesn't mark ${unshown[0]}`} <code>showStartAttribute</code>. What the text sets for them stays as written.</p>
         )}
         {shown?.groups.map((g) => {
           const en = g.rows.find((r) => r.enable)?.enable;

@@ -92,6 +92,8 @@ export type Actions = {
   moveClass(spec: { file: string; targetDir: string; within: string }): Promise<{ file: string; model: string }>;
   /** The .mo file itself, for the text editor (list() is the class body only). */
   fileText(): Promise<string>;
+  /** What omc says of a text, parsed and never loaded (the Text view's marks on a pause). */
+  parseText(text: string): Promise<Message[]>;
   /** Write the whole file, reload it through omc and re-read the canvas. */
   saveText(text: string): Promise<void>;
   loadLibrary(lib: string): Promise<void>;
@@ -476,6 +478,10 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
         return enqueue(() => omc.op<{ text: string }>("read_file", { file: m.file }).then((r) => r.text));
+      },
+      parseText(text) {
+        const m = current.current;
+        return omc.op<{ messages: Message[] }>("parse_text", { text, file: m?.file ?? `${m?.name ?? "model"}.mo` }).then((r) => r.messages);
       },
       saveText(text) {
         const m = current.current;

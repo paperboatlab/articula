@@ -903,6 +903,14 @@ json op_instantiate_model(Omc& omc, const json& in) {
   return {{"model", model}, {"text", text}, {"messages", messages_json(omc.messages())}};
 }
 
+// The Text view's check on a pause (gap 09): the text parsed, never loaded (parseString), and what omc said about it,
+// by line. `file` names it in omc's words (the model's .mo), so a message points at the right place.
+json op_parse_text(Omc& omc, const json& in) {
+  if (!in.contains("text") || !in["text"].is_string()) throw std::runtime_error("parse_text needs the text");
+  omc.call("parseString(" + quote(in["text"].get<std::string>()) + ", " + quote(in.value("file", "<text>")) + ")");
+  return {{"messages", messages_json(omc.messages())}};
+}
+
 json op_get_messages(Omc& omc) {
   std::vector<OmcMessage> messages = omc.last_messages();
   if (messages.empty()) messages = omc.messages();
@@ -2770,6 +2778,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_instantiate_model(omc, in);
     } else if (op == "get_messages") {
       out["result"] = op_get_messages(omc);
+    } else if (op == "parse_text") {
+      out["result"] = op_parse_text(omc, in);
     } else if (op == "icon") {
       out["result"] = op_icon(omc, in);
     } else if (op == "diagram") {
@@ -2792,7 +2802,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_simulate(omc, in, session);
     } else {
       out["ok"] = false;
-      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, move_class, read_file, save, check_model, instantiate_model, get_messages, icon, diagram, add_graphic, set_icon, generate, export, simulate, cancel";
+      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, add_graphic, set_icon, generate, export, simulate, cancel";
       return wire(out);
     }
     out["ok"] = true;

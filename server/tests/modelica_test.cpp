@@ -195,6 +195,7 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   const std::string system_call = R"j({"id": 7, "op": "omc", "expr": "system(\"ls\")"})j";
   CHECK(mo::handle(omc, system_call).find(R"("ok":false)") != std::string::npos);
   CHECK(mo::handle(omc, R"({"id": 7, "op": "nope"})").find("unknown op") != std::string::npos);
+  CHECK(mo::handle(omc, R"({"id": 7, "op": "parse_text"})").find("parse_text needs the text") != std::string::npos);  // the Text view's marks
 }
 
 TEST_CASE("the text editor reads a .mo as UTF-8; a Latin-1 one shows, and never ends the server", "[server]") {

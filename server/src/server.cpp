@@ -1573,6 +1573,7 @@ json simulate_run(Omc& omc, const json& in) {
 
 std::map<std::string, json> read_icon_cache(const fs::path& file, const std::string& key) {
   std::map<std::string, json> out;
+  std::error_code ec;
   std::ifstream in(file);
   std::string line;
   if (in && std::getline(in, line)) {
@@ -1580,11 +1581,11 @@ std::map<std::string, json> read_icon_cache(const fs::path& file, const std::str
       while (std::getline(in, line))
         if (const json e = json::parse(line, nullptr, false); e.is_object() && e.contains("class") && e["class"].is_string() && e.contains("icon"))
           out[e["class"].get<std::string>()] = e["icon"];
+      fs::last_write_time(file, fs::file_time_type::clock::now(), ec);  // used: what the pruning below goes by
       return out;
     }
   }
   in.close();
-  std::error_code ec;
   fs::create_directories(file.parent_path(), ec);
   std::ofstream(file, std::ios::binary | std::ios::trunc) << json{{"key", key}}.dump() << '\n';
   // a new file: the ones beside it unused for 30 days (an old MSL's, an old build's) go

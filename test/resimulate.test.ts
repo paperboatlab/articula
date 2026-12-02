@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +26,14 @@ const skip = process.platform !== "linux" ? "Linux only"
   : !omc ? "no omc (paperboat's omc runtime)"
   : !chrome && "no Chrome (set CHROME)";
 
+/** A port no one listens on now: the OS's pick, not a range other test runs on this machine share. */
+const freePort = () => new Promise<number>((ok, no) => {
+  const srv = net.createServer().once("error", no).listen(0, "127.0.0.1", () => {
+    const { port } = srv.address() as net.AddressInfo;
+    srv.close(() => ok(port));
+  });
+});
+
 const MODEL = `model Decay
   parameter Real k = 2 "the rate";
   Real x(start = 1, fixed = true);
@@ -42,7 +51,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
   let server: ChildProcess | undefined, browser: Browser | undefined;
   const shot = async (page: Page, name: string) => process.env.PB_SHOTS && page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
   try {
-    const port = 30700 + Math.floor(Math.random() * 90);
+    const port = await freePort();
     server = spawn(serverBin, [path.join(work, "Decay.mo"), "--port", String(port), "--app", path.join(root, "dist")], { env, stdio: ["ignore", "pipe", "inherit"] });
     await new Promise<void>((ok, no) => {
       server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());

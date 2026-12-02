@@ -12,6 +12,8 @@ export type ComponentInst = {
   name: string; // "R1"
   class: string; // "Modelica.Electrical.Analog.Basic.Resistor"
   comment?: string; // the declaration's own: "Pendulum pivot, along the arm"
+  dims?: string[]; // an array of parts: R[3] is ["3"]
+  condition?: { text: string; on: boolean }; // a conditional part: `if useGround`, and whether it holds now
   each?: string[]; // its modifiers written `each`: "R" for R[3](each R = 10), "r_0.fixed" for r_0(each fixed = true)
   params: Record<string, string>; // modifiers as Modelica text: { R: "10" }
   defaults?: Record<string, string>; // the class's numeric parameters when unset: { C: "1" }
@@ -45,9 +47,8 @@ export type ModelVar = {
 /** A top-level causal entry point (+ Input on a port, + Probe on a variable). */
 export type EntryPoint = { name: string; kind: "input" | "output"; target: string; unit?: string };
 
-/** Declarations the canvas doesn't draw as written: `protected` parts are hidden, arrays are drawn
- * as one block, and a conditional part is drawn without its condition. */
-export type Undrawn = { total: number; hidden: number; arrays: number; conditionals: number };
+/** Declarations the canvas doesn't draw: `protected` parts are hidden. */
+export type Undrawn = { hidden: number };
 
 export type StudioModel = {
   name: string; // qualified class name being edited

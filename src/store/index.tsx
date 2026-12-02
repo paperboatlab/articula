@@ -64,7 +64,8 @@ export type Actions = {
   saveAs(file: string): Promise<void>;
   /** A fresh model; a bare name lands in the workspace (none: Articula's own folder). */
   newModel(name: string, file?: string): Promise<void>;
-  openFile(file: string, content?: string): Promise<void>;
+  /** `onStep`: what the open waits on (omc's session, the MSL, the file, the parts read so far), for the page to say. */
+  openFile(file: string, content?: string, onStep?: (step: OpenStep) => void): Promise<void>;
   /** Show a model already read this session, without another omc round trip. */
   restore(shown: StudioModel): void;
   /** No model shown (the last file closed, the workspace closed); what wasn't saved is dropped. */
@@ -92,7 +93,7 @@ const asGraph = (m: StudioModel): Graph => ({
 });
 
 /** What the first open waits on (the splash): omc's session, the MSL, the file, then reading the model. */
-export type OpenStep = { step: "omc" | "library" | "file" } | { step: "read"; model: string; file: string };
+export type OpenStep = { step: "omc" | "library" | "file" } | { step: "read"; model: string; file: string; part?: [done: number, of: number] };
 
 /** Why an example takes no edit (the server says the same, and refuses them too). */
 export const exampleWords = (name: string) => `${name} is an example: it opens read-only. Copy it to a folder to change it`;
@@ -172,7 +173,8 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
       async (opened) => {
         if (opened.file && opened.model) {
           setStage({ step: "read", model: opened.model, file: opened.file });
-          const m = await readModel(omc, opened.model, opened.file, looks.current);
+          const m = await readModel(omc, opened.model, opened.file, looks.current,
+            (done, of) => live && setStage({ step: "read", model: opened.model!, file: opened.file!, part: [done, of] }));
           if (!live) return;
           setModel(m);
           setDirty(false);
@@ -458,12 +460,15 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
           say(`Saved ${opened.model}`);
         }));
       },
-      async openFile(file: string, content?: string) {
+      async openFile(file: string, content?: string, onStep?: (step: OpenStep) => void) {
         const target = file.trim();
         if (!target) return;
         await enqueue(async () => {
-          const opened = await omc.op<{ file: string; model: string }>("open", { file: target, ...(content ? { content } : {}) });
-        const m = await readModel(omc, opened.model, opened.file, looks.current);
+          const opened = await omc.op<{ file: string; model: string }>("open", { file: target, ...(content ? { content } : {}) },
+            (step) => (step === "omc" || step === "library" || step === "file") && onStep?.({ step }));
+          const read = (part?: [number, number]) => onStep?.({ step: "read", model: opened.model, file: opened.file, ...(part ? { part } : {}) });
+          read();
+          const m = await readModel(omc, opened.model, opened.file, looks.current, (done, of) => read([done, of]));
           setModel(m);
           setDirty(false);
           setSelection([]);

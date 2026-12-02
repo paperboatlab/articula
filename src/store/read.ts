@@ -72,7 +72,8 @@ export function classDefaults(omc: OmcCalls, cls: string): Promise<Record<string
   return got;
 }
 
-export async function readModel(omc: OmcCalls, name: string, file: string | undefined, looks: IconCache): Promise<StudioModel> {
+/** `onPart`: how many of the components are read, as each one is (an open says so while it waits). */
+export async function readModel(omc: OmcCalls, name: string, file: string | undefined, looks: IconCache, onPart?: (done: number, of: number) => void): Promise<StudioModel> {
   const comps = list(parseValue(await omc.call(`getComponents(${name})`)));
   const notes = list(parseValue(await omc.call(`getComponentAnnotations(${name})`)));
   const components: ComponentInst[] = [];
@@ -91,6 +92,7 @@ export async function readModel(omc: OmcCalls, name: string, file: string | unde
   const vars: ModelVar[] = [];
   let index = 0;
   for (let i = 0; i < comps.length; i++) {
+    onPart?.(i, comps.length);
     const c = list(comps[i]);
     const cls = atom(c[0]);
     const id = atom(c[1]);

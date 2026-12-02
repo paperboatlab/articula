@@ -16,7 +16,7 @@ export function openingWords(status: OmcStatus, stage: OpenStep, error: string):
   if (status.state === "failed") return { say: "OpenModelica didn't start", detail: "the Articula server went away" };
   if (stage.step === "library") return { say: "Loading the Modelica Standard Library", detail: omc };
   if (stage.step === "file") return { say: "Opening the model", detail: omc };
-  if (stage.step === "read") return { say: `Reading ${stage.model.split(".").pop()}`, detail: `${stage.file.split("/").pop()} · parts, icons and wires` };
+  if (stage.step === "read") return { say: `Reading ${stage.model.split(".").pop()}`, detail: `${stage.file.split("/").pop()} · ${stage.part ? `part ${stage.part[0] + 1} of ${stage.part[1]}` : "parts, icons and wires"}` };
   return { say: "Starting OpenModelica", detail: omc };
 }
 

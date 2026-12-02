@@ -466,6 +466,9 @@ body.dragging-card .library {
 .plot-bar { display: flex; align-items: center; gap: 6px; padding: 0 10px; flex: none; }
 .plot-bar .tabs { --panel-pad: 0; height: 32px; border-bottom: 0; gap: 12px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .plot-bar .grow { flex: 1; }
+.plot-axes { display: flex; gap: 10px; padding: 0 10px 6px; flex: none; }
+.plot-axes label { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; font: var(--size-2xs) var(--font-mono); color: var(--text-muted); }
+.plot-axes .select-wrap { flex: 1; min-width: 0; }
 .plot-runs { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 4px 10px 6px; flex: none; }
 .run-chip { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: var(--radius-round); border: 1px solid var(--line); font: var(--size-2xs) var(--font-mono); color: var(--text-muted); }
 .run-chip[aria-pressed="true"] { color: var(--text); border-color: var(--line-strong); background: var(--surface-raised); }

@@ -23,12 +23,20 @@ export const isPlots = (v: unknown): v is Plot[] =>
 /** A run's words on its chip and in a legend: "run 2 · alpha0=0.3". */
 export const runLabel = (r: Kept) => [`run ${r.id}`, ...Object.entries(r.over).map(([k, v]) => `${k}=${v}`)].join(" · ");
 
+/** An x–y plot's x or y, picked (its pickers): the other one stays. */
+export function setAxis(plot: Plot, axis: "x" | "y", name: string): Plot {
+  const [x, y] = plot.picks;
+  const next = axis === "x" ? [name, y] : [x ?? "", name];
+  return { ...plot, picks: next[0] ? next.filter((v): v is string => !!v) : ["", name] };
+}
+
 /** A check in the variables browser: time plots toggle it; x–y keeps two, x then y (a third replaces y). */
 export function pick(plot: Plot, name: string): Plot {
   const has = plot.picks.includes(name);
   if (plot.kind === "time") return { ...plot, picks: has ? plot.picks.filter((x) => x !== name) : [...plot.picks, name] };
-  if (has) return { ...plot, picks: plot.picks.filter((x) => x !== name) };
-  return { ...plot, picks: plot.picks.length < 2 ? [...plot.picks, name] : [plot.picks[0], name] };
+  if (has) return { ...plot, picks: plot.picks.filter((x) => x && x !== name) };
+  const [x] = plot.picks;
+  return { ...plot, picks: x ? [x, name] : [name, ...plot.picks.slice(1)].filter(Boolean) };
 }
 
 /** The runs shown when a new one comes: it, and the one before when it ran with other overrides (dashed); older ones hidden. */
@@ -42,7 +50,8 @@ export function shownAfter(runs: Kept[]): Set<number> {
 const values = (v: (number | null)[]) => v.map((x) => x ?? Number.NaN);
 
 /** What a plot draws over the shown runs. A time plot: a colour per variable, the latest run solid, older ones dashed
- *  (the one just before is "the run before"). x–y: a colour per run. `color(k)`: the k-th series colour. */
+ *  (the one just before is "the run before"). x–y: a colour per run, older ones dashed too (as their chips are).
+ *  `color(k)`: the k-th series colour. */
 export function plotSeries(plot: Plot, runs: Kept[], shown: Set<number>, color: (k: number) => string | undefined): PlotSeries[] {
   const visible = runs.filter((r) => shown.has(r.id));
   const latest = runs.at(-1)?.id;
@@ -50,7 +59,7 @@ export function plotSeries(plot: Plot, runs: Kept[], shown: Set<number>, color: 
     const [x, y] = plot.picks;
     if (!x || !y) return [];
     return visible.filter((r) => r.series[x] && r.series[y]).map((r) => ({
-      x: values(r.series[x]), y: values(r.series[y]), label: runLabel(r), color: color(runs.indexOf(r)), ...(r.id === latest ? {} : { lineWidth: 1 }),
+      x: values(r.series[x]), y: values(r.series[y]), label: runLabel(r), color: color(runs.indexOf(r)), ...(r.id === latest ? {} : { lineStyle: "dashed" as const, lineWidth: 1 }),
     }));
   }
   const names = plot.picks.filter((n) => runs.some((r) => r.series[n]));

@@ -83,7 +83,12 @@ test("Plotting (#119): plot tabs, an x–y plot, the runs as chips, CSV", { skip
     await bar.getByRole("button", { name: "New plot" }).click();
     await bar.getByRole("radio", { name: "x–y" }).click();
     await page.getByText("Check two variables below").waitFor();
-    for (const n of ["x", "der(x)"]) await page.locator(".vars-list .var", { hasText: new RegExp(`^${n.replace(/[()]/g, "\\$&")}`) }).first().locator("input").check();
+    // x by a check (the first check is x), y by its picker
+    await page.locator('.vars-list .var[title="x"] input').check();
+    const axes = page.getByRole("group", { name: "x and y" });
+    await axes.getByRole("button", { name: "y", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: /^der\(x\)/ }).click();
+    assert.equal(await axes.getByRole("button", { name: "x", exact: true }).innerText(), "x");
     await plot.getByText("run 2 · k=1").waitFor();
     await plot.getByText("run 1", { exact: true }).waitFor();
     assert.deepEqual((await bar.getByRole("tab").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()), ["Plot 1", "Plot 2 x–y"]);

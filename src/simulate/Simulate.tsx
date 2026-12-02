@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { createPortal } from "react-dom";
 import { Icon, Key, NumberField, Segmented, Select, SettingRow, SettingsSection, Spinner, Switch, Tabs, VariableGroup, VariableRow, readStored, writeStored, type Toast } from "@paperboatlab/ui";
 import { Plot2D, type Plot2DLayer, type PlotAxes } from "@paperboatlab/ui/plot";
-import { isPlots, KEEP, pick, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "./plots.ts";
+import { isPlots, KEEP, pick, setAxis, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "./plots.ts";
 import { SolverSettings } from "./SolverSettings.tsx";
 import { DEFAULTS, fromAnnotations, loadSolver, LOGS, OPTIONS, overridesOf, saveSolver, setupAnnotations, SOLVERS, summary, type SolverChoice } from "./solver.ts";
 import type { Param, StudioModel } from "../model/types.ts";
@@ -439,7 +439,7 @@ export function Simulate({
   );
   const series = plotSeries(plot, runs, shown, seriesColor);
   // an x–y curve goes where its points lead (x falls as well as rises): a line layer, not a series on a shared x
-  const layers: Plot2DLayer[] = plot.kind === "xy" ? series.map((s) => ({ kind: "lines", x: s.x ?? [], y: s.y ?? [], label: s.label, color: s.color, linewidth: s.lineWidth ?? 1.5 })) : [];
+  const layers: Plot2DLayer[] = plot.kind === "xy" ? series.map((s) => ({ kind: "lines", x: s.x ?? [], y: s.y ?? [], label: s.label, color: s.color, linewidth: s.lineWidth ?? 1.5, linestyle: s.lineStyle === "dashed" ? "dashed" : "solid" })) : [];
   const axes: PlotAxes = plot.kind === "xy" ? { xlabel: { text: plot.picks[0] ?? "x" }, ylabel: { text: plot.picks[1] ?? "y" }, grid: true, legend: { show: true } } : PLOT_AXES;
   const exportCsv = () => {
     const a = document.createElement("a");
@@ -481,6 +481,16 @@ export function Simulate({
         <Key size="sm" kind="quiet" icon="desktop-download" title="The plotted series of the shown runs, as CSV" disabled={!series.length} onClick={exportCsv}>CSV</Key>
         {plots.length > 1 && <Key size="sm" kind="quiet" icon="chrome-close" aria-label="Close this plot" title="Close this plot" onClick={() => (setPlots(plots.filter((p) => p !== plot)), setCur(Math.max(0, cur - 1)))} />}
       </div>
+      {plot.kind === "xy" && run && (
+        <div className="plot-axes" role="group" aria-label="x and y">
+          {(["x", "y"] as const).map((axis, i) => (
+            <label key={axis}><span>{axis}</span>
+              <Select<string> label={axis} size="sm" value={plot.picks[i] ?? ""} onChange={(v) => setPlot(setAxis(plot, axis, v))}
+                options={[...(plot.picks[i] ? [] : [{ value: "", label: "pick one" }]), ...run.names.filter((n) => n !== "time").map((n) => ({ value: n, label: n }))]} />
+            </label>
+          ))}
+        </div>
+      )}
       <div className="sim-plot">
         {series.length
           ? <Plot2D key={`${runVersion} ${plots.indexOf(plot)} ${plot.kind}`} series={plot.kind === "xy" ? [] : series} layers={layers} axes={axes} />

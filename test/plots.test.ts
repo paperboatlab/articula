@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pick, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "../src/simulate/plots.ts";
+import { pick, setAxis, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "../src/simulate/plots.ts";
 
 const run = (id: number, over: Record<string, number> = {}, k = 1): Kept => ({ id, over, t: [0, 1], names: ["x", "v"], series: { x: [1, k], v: [0, -k] } });
 const color = (k: number) => `c${k}`;
@@ -32,7 +32,8 @@ test("what a plot draws: a colour per variable and the latest run solid in time;
     ["x", "c0", "solid"], ["v", "c1", "solid"],
   ]);
   const xy = plotSeries({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, runs, new Set([1, 3]), color);
-  assert.deepEqual(xy.map((s) => [s.label, s.color, s.x, s.y]), [["run 1", "c0", [1, 1], [0, -1]], ["run 3 · k=3", "c2", [1, 3], [0, -3]]]);
+  assert.deepEqual(xy.map((s) => [s.label, s.color, s.lineStyle ?? "solid", s.x, s.y]), [["run 1", "c0", "dashed", [1, 1], [0, -1]], ["run 3 · k=3", "c2", "solid", [1, 3], [0, -3]]],
+    "an older run dashed, as its chip");
   assert.deepEqual(plotSeries({ name: "P", kind: "xy", picks: ["x"] }, runs, new Set([3]), color), [], "x–y needs two");
 });
 
@@ -41,4 +42,11 @@ test("a plot's CSV: per shown run its time and variables, side by side", () => {
   assert.equal(plotCsv({ name: "Plot 1", kind: "time", picks: ["x"] }, runs, new Set([1, 2])),
     "time (run 1),x (run 1),time (run 2 · k=1),x (run 2 · k=1)\n0,1,0,1\n1,1,0.5,1.5\n,,1,2\n");
   assert.equal(plotCsv({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, runs, new Set([2])), "x (run 2 · k=1),v (run 2 · k=1)\n1,0\n1.5,\n2,-2\n");
+});
+
+test("an x–y plot's pickers set x or y, the other stays", () => {
+  const xy: Plot = { name: "P", kind: "xy", picks: ["x", "v"] };
+  assert.deepEqual(setAxis(xy, "x", "w").picks, ["w", "v"]);
+  assert.deepEqual(setAxis(xy, "y", "w").picks, ["x", "w"]);
+  assert.deepEqual(setAxis({ ...xy, picks: [] }, "x", "w").picks, ["w"]);
 });

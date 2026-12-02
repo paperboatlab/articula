@@ -203,6 +203,20 @@ test("undo and redo write an array variable's fixed back as `each fixed` (gap 02
   assert.deepEqual(restoreExprs("M", fixed, none), ["setComponentModifierValue(M, b.r_0.fixed, $Code(()))"]);
 });
 
+test("an array's parameters: each, or per element; undo writes `each` back as it was (gap 05)", () => {
+  const m = { name: "Mixer", components: [{ name: "R", class: "A.Res", dims: ["3"], params: {}, placement: { x: 0, y: 0, rotation: 0 }, ports: [] }], connections: [], params: [], entries: [], connectors: {} } as unknown as StudioModel;
+  assert.deepEqual(setParamExprs(m, "R.R", "5"), ["setElementModifierValue(Mixer, R, $Code((each R = 5)))"]);
+  assert.deepEqual(setParamExprs(m, "R.R", "{10, 10, 22}"), ["setElementModifierValue(Mixer, R, $Code((R = {10, 10, 22})))"]);
+  const at = { x: 0, y: 0, rotation: 0 as const };
+  const each: Graph = { parts: { R: { class: "A.Res", params: { R: "10" }, placement: at, each: ["R"] } }, wires: [] };
+  const per: Graph = { parts: { R: { class: "A.Res", params: { R: "{10, 10, 22}" }, placement: at } }, wires: [] };
+  assert.deepEqual(restoreExprs("Mixer", per, each), ["setElementModifierValue(Mixer, R, $Code((each R = 10)))"]);
+  assert.deepEqual(restoreExprs("Mixer", each, per), ["setElementModifierValue(Mixer, R, $Code((R = {10, 10, 22})))"]);
+  // an array variable's fixed (gap 02): each, at its parent
+  const fixed: Graph = { parts: { b: { class: "A.Body", params: { "r_0.fixed": "true" }, placement: at, each: ["r_0.fixed"] } }, wires: [] };
+  assert.deepEqual(restoreExprs("M", { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [] }, fixed), ["setElementModifierValue(M, b.r_0, $Code((each fixed = true)))"]);
+});
+
 test("omc's answers read as data, and a placement as the plate's centre", () => {
   assert.deepEqual(parseValue('{{A.B, R1, "c, d", "public", false}, {}}'), [["A.B", "R1", "c, d", "public", "false"], []]);
   assert.deepEqual(parseValue("{Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)}"), ["Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)"]);

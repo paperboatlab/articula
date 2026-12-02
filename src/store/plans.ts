@@ -8,6 +8,10 @@ import { endOf, hasWire, split, wireError } from "./wires.ts";
 
 /** "R1.R" sets a part's modifier; "J" a top-level parameter's default, made (public) first when it isn't there. */
 export function setParamExprs(model: StudioModel, path: string, value: string): string[] {
+  // an array's parameter: `each R = 10`, or per element `R = {10, 10, 22}` (merged at the part, which drops the `each`)
+  const [part, param, deeper] = path.split(".");
+  if (param && !deeper && model.components.find((c) => c.name === part)?.dims)
+    return [x.setElementModifier(model.name, part, `(${value.trim().startsWith("{") ? "" : "each "}${param} = ${value.trim() || "0"})`)];
   if (path.includes(".")) return [x.setModifier(model.name, path, value)];
   return model.params.some((p) => p.id === path) ? [x.setParameter(model.name, path, value)] : addVariableExprs(model, path, value, false);
 }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
-import { NumberField } from "@paperboatlab/ui";
+import { NumberField, Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import {
   bindParamToTopLevel,
@@ -27,6 +27,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
   const [bindPrivate, setBindPrivate] = useState(false);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [, setTick] = useState(0);
+  const [per, setPer] = useState<boolean | null>(null);  // an array's: per element, or each (null: as the text has it)
 
   const comp = api.model.components.find((c) => c.name === component);
 
@@ -79,6 +80,13 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
   const shortClass = comp.class.split(".").pop() ?? comp.class;
   // every numeric parameter of the class, set or not; a set one (a modifier) shows over the default
   const paramEntries = Object.entries({ ...comp.defaults, ...comp.params });
+  // an array (R[3]): its parameters each, or per element; per element needs a size the popover can count
+  const size = comp.dims?.length === 1 && /^\d+$/.test(comp.dims[0]) ? Number(comp.dims[0]) : 0;
+  const perElement = !!size && (per ?? paramEntries.some(([, v]) => v.trim().startsWith("{")));
+  const elements = (raw: string) => {
+    const v = raw.trim().startsWith("{") ? raw.trim().slice(1, -1).split(",").map((x) => Number(x)) : [];
+    return Array.from({ length: size }, (_, i) => (Number.isFinite(v[i]) ? v[i] : resolveParamNumber("", raw, api.model)));
+  };
 
   const startBind = (paramId: string) => {
     setBindingParam(paramId);
@@ -103,18 +111,38 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
       data-own-keys
     >
       <header className="studio-popover-head">
-        <span className="studio-popover-name">{comp.name}</span>
+        <span className="studio-popover-name">{comp.name}{comp.dims && `[${comp.dims.join(", ")}]`}</span>
         <span className="studio-popover-class" title={comp.class}>
-          {shortClass}
+          {shortClass}{comp.dims && " · an array"}
         </span>
       </header>
+      {size > 0 && paramEntries.length > 0 && (
+        <Segmented<"each" | "per"> label="Each or per element" size="sm" readOnly={!!ro} value={perElement ? "per" : "each"} onChange={(v) => setPer(v === "per")}
+          options={[{ value: "each", label: "each" }, { value: "per", label: "per element" }]} />
+      )}
 
       <div className="studio-popover-section">
         <span className="studio-popover-label">Parameters</span>
         {paramEntries.length === 0 ? (
           <span className="studio-popover-class">No parameters</span>
+        ) : perElement ? (
+          // per element: what the part sets (R), else its first; a row per element of each
+          (paramEntries.some(([k]) => k in comp.params) ? paramEntries.filter(([k]) => k in comp.params) : paramEntries.slice(0, 1)).map(([paramId, rawVal]) => {
+            const vals = elements(rawVal);
+            return vals.map((v, i) => (
+              <div key={`${paramId}${i}`} className="studio-param-row">
+                <span className="studio-param-id">{comp.name}[{i + 1}].{paramId}</span>
+                <div className="studio-param-controls">
+                  <NumberField className="studio-well-input" aria-label={`${comp.name}[${i + 1}].${paramId}`} readOnly={!!ro} title={ro} value={v}
+                    onChange={(n) => n !== v && void api.setParam(`${comp.name}.${paramId}`, `{${vals.map((x, j) => (j === i ? n : x)).join(", ")}}`).then(() => setTick((t) => t + 1))} />
+                  {paramUnit(paramId, api.model) && <span className="studio-unit">{paramUnit(paramId, api.model)}</span>}
+                </div>
+              </div>
+            ));
+          })
         ) : (
-          paramEntries.map(([paramId, rawVal]) => {
+          // each: a per-element value shows its first element, until one is typed
+          paramEntries.map(([paramId, raw]) => [paramId, size && raw.trim().startsWith("{") ? String(elements(raw)[0]) : raw]).map(([paramId, rawVal]) => {
             const parsed = parseParamBinding(paramId, rawVal);
             const numVal = resolveParamNumber(paramId, rawVal, api.model);
             const unit = paramUnit(paramId, api.model, parsed.bound);
@@ -138,7 +166,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                     void api.setParam(`${comp.name}.${paramId}`, name).then(() => setTick((t) => t + 1));
                   }}
                 >
-                  <span className={`studio-param-id${paramId in comp.params ? "" : " unset"}`} title={paramId in comp.params ? undefined : "Not set: the class default"}>{paramId}</span>
+                  <span className={`studio-param-id${paramId in comp.params ? "" : " unset"}`} title={paramId in comp.params ? undefined : "Not set: the class default"}>{size ? `each ${paramId}` : paramId}</span>
                   <div className="studio-param-controls">
                     {parsed.bound ? (
                       <span className="studio-bound-chip">

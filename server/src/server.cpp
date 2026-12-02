@@ -2631,7 +2631,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       // an example's models take no edits (paperboat#75): omc would only change them in memory, but the page
       // offers Copy instead, and a save would be refused anyway
       static const std::set<std::string> edits = {"addComponent", "deleteComponent", "addConnection", "deleteConnection",
-                                                  "setComponentModifierValue", "setParameterValue", "setComponentProperties",
+                                                  "setComponentModifierValue", "setElementModifierValue", "setParameterValue", "setComponentProperties",
                                                   "updateComponent", "updateConnection", "addClassAnnotation"};
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw std::runtime_error(example_words(*now.example));

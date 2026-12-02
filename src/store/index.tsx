@@ -34,8 +34,9 @@ export type Actions = {
   notice: Notice;
   say(words: string, failed?: boolean): void;
   move(name: string, to: Placement): Promise<void>;
-  /** The component dialog's OK: each changed modifier of `part` ("" back to the class's), one edit and one undo step. */
-  modify(part: string, edits: Record<string, string>): Promise<void>;
+  /** The component dialog's OK: each changed modifier of `part` ("" back to the class's), one edit and one undo step;
+   *  `each`: its arrays, whose `fixed` is `each fixed`; `items`: the Modifiers field's (gap 07). */
+  modify(part: string, edits: Record<string, string>, each?: string[], items?: { head: string; code: string }[]): Promise<void>;
   /** Redraws a wire through `points` (its bends, a end first). */
   bend(wire: Connection, points: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[]): Promise<void>;
@@ -99,7 +100,7 @@ export type Actions = {
 };
 
 const asGraph = (m: StudioModel): Graph => ({
-  parts: Object.fromEntries(m.components.map((c) => [c.name, { class: c.class, params: c.params, placement: c.placement }])),
+  parts: Object.fromEntries(m.components.map((c) => [c.name, { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) }])),
   wires: m.connections.map((c) => ({ a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) })),
 });
 
@@ -201,7 +202,7 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
 
   // --- undo over the model's parts and wires ---
   const nodes = useMemo<PartNode[]>(
-    () => (model?.components ?? []).map((c) => ({ id: c.name, position: { x: c.placement.x, y: c.placement.y }, data: { part: { class: c.class, params: c.params, placement: c.placement } } })),
+    () => (model?.components ?? []).map((c) => ({ id: c.name, position: { x: c.placement.x, y: c.placement.y }, data: { part: { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) } } })),
     [model],
   );
   const edges = useMemo<WireEdge[]>(
@@ -314,11 +315,11 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         if (!m || !part || same(part.placement, to)) return;
         await edit([x.updateComponent(m.name, part.class, partName, to)]).catch(() => undefined);
       },
-      async modify(partName, edits) {
+      async modify(partName, edits, each, items) {
         const m = current.current;
         const part = m?.components.find((c) => c.name === partName);
         if (!m || !part) return;
-        const exprs = modifierExprs(m.name, partName, part.params, edits);
+        const exprs = modifierExprs(m.name, partName, part.params, edits, each, items);
         if (exprs.length) await edit(exprs);
       },
       async bend(wire, points) {

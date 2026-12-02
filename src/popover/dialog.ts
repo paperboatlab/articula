@@ -134,7 +134,8 @@ export function rgb(v: string | undefined): string | undefined {
   return n ? `rgb(${n[1]} ${n[2]} ${n[3]})` : undefined;
 }
 
-// a class doesn't change under the dialog while a session lasts; one read each (MultiBody's take a second or two)
+// the MSL doesn't change while a session lasts: one read a class (MultiBody's take a second or two); a class of the
+// workspace (an Arm the user is writing) is read each time the dialog opens, so a parameter it gains shows
 const instances = new Map<string, Promise<Row[]>>();
 
 export function classRows(omc: OmcCalls, cls: string): Promise<Row[]> {
@@ -151,8 +152,10 @@ export function classRows(omc: OmcCalls, cls: string): Promise<Row[]> {
       }
       return rows;
     });
-    got.catch(() => instances.delete(cls));
-    instances.set(cls, got);
+    if (cls.startsWith("Modelica.")) {
+      got.catch(() => instances.delete(cls));
+      instances.set(cls, got);
+    }
   }
   return got;
 }

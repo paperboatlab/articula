@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dialogRows, enabled, layout, modifierParts, type Inst } from "../src/popover/dialog.ts";
+import { classRows, dialogRows, enabled, layout, modifierParts, type Inst } from "../src/popover/dialog.ts";
 import { modifierExprs } from "../src/store/plans.ts";
 
 // The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads
@@ -56,4 +56,15 @@ test("the component dialog: OK writes each changed modifier, × goes back to the
     { text: "phi(fixed = true, start = 0.1)", changed: true },
     { text: "animation = false", changed: true },
   ]);
+});
+
+test("the component dialog reads an MSL class once a session, a class of the workspace each time it opens", async () => {
+  let reads = 0;
+  const omc = { call: async () => (reads++, JSON.stringify(JSON.stringify({ name: "X", elements: [] }))), op: async () => ({}) } as never;
+  await classRows(omc, "Modelica.Blocks.Math.Gain");
+  await classRows(omc, "Modelica.Blocks.Math.Gain");
+  assert.equal(reads, 1);
+  await classRows(omc, "Arm");
+  await classRows(omc, "Arm");  // the user gave Arm a parameter in between: it shows
+  assert.equal(reads, 3);
 });

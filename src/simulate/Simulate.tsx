@@ -1,8 +1,9 @@
-// Simulate: a run with omc in the workspace's session (Ctrl R, or the bar's Simulate), its setup in one
-// row (which open model, stop time, the solver), a plot of the variables checked, and the variables browser (OMEdit's,
-// with a filter, grouped by component, each with its final value).
+// Simulate: a run with omc in the workspace's session (Ctrl R, or Simulate in the run notch), a plot of the variables
+// checked, and the variables browser (OMEdit's, with a filter, grouped by component, each with its final value). Its
+// setup (Simulate or Stop, which open model, the stop time, the solver) sits in the run notch (articula#100): `slot`.
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { Icon, Key, NumberField, Select, Spinner, readStored, writeStored, type Toast } from "@paperboatlab/ui";
 import { Plot2D, type PlotAxes } from "@paperboatlab/ui/plot";
 import { SolverSettings } from "./SolverSettings.tsx";
@@ -130,7 +131,11 @@ export function Simulate({
   onRunningChange,
   onRun,
   onToast,
+  slot,
 }: {
+  /** The run notch's place for Simulate or Stop, the model, the stop time and the solver (articula#100); null: not
+   *  there yet; none given: in a row of its own. */
+  slot?: HTMLElement | null;
   actions: Actions;
   model: StudioModel;
   /** The open tabs' models (#73): more than one, and a Select picks which runs. Only open
@@ -251,21 +256,28 @@ export function Simulate({
     : phase.state === "cancelled" ? "cancelled"
     : "";
 
+  // Simulate or Stop, the model, the stop time and the solver: in the run notch (`slot`)
+  const setup = (
+    <>
+      {phase.state === "running"
+        ? <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}><span className="run-word">Stop</span></Key>
+        : <Key kind="primary" icon="play" aria-label="Simulate" title="Simulate (Ctrl R)" onClick={() => void go()}><span className="run-word">Simulate</span></Key>}
+      {models.length > 1 && <Select label="Model to simulate" size="sm" value={target} options={models.map((m) => ({ value: m, label: m }))} onChange={setTarget} />}
+      <label className="well sm sim-stop" title="Stop time"><span>stop</span><input value={stop} inputMode="decimal" aria-label="Stop time" onChange={(e) => setStop(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} /><span>s</span></label>
+      <button type="button" className="run-solver" title="Solver settings" aria-haspopup="dialog" onClick={() => setSolverOpen(true)}>{summary(solver)}</button>
+    </>
+  );
   const plotted = run ? picks.filter((n) => run.names.includes(n)) : [];
   return (
     <section className="simulate" aria-label="Simulate">
-      <div className="sim-setup" role="toolbar" aria-label="Simulation setup">
-        {models.length > 1 && <Select label="Model to simulate" size="sm" value={target} options={models.map((m) => ({ value: m, label: m }))} onChange={setTarget} />}
-        <label className="well sm sim-stop" title="Stop time"><span>stop</span><input value={stop} inputMode="decimal" aria-label="Stop time" onChange={(e) => setStop(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} /><span>s</span></label>
-        <Key size="sm" title="Solver settings" aria-haspopup="dialog" onClick={() => setSolverOpen(true)}>{summary(solver)}</Key>
-          {solverOpen && (
-            <SolverSettings intro="omc's integrator for this model; kept with the model." solvers={SOLVERS} options={OPTIONS} solver={solver.method}
-              values={{ tolerance: solver.tolerance, intervals: solver.intervals, start: solver.start }} defaults={DEFAULTS}
-              onSolver={(method) => setSolver({ ...solver, method })} onOption={(k, v) => setSolver({ ...solver, [k]: v })}
-              onReset={() => setSolver({ method: "dassl" })} onClose={() => setSolverOpen(false)} />
-          )}
-        <span className={`sim-status${phase.state === "failed" ? " bad" : ""}`} role="status">{phase.state === "running" && <Spinner size={12} />}{status}</span>
-      </div>
+      {slot ? createPortal(setup, slot) : slot === undefined && <div className="sim-setup" role="toolbar" aria-label="Simulation setup">{setup}</div>}
+      {solverOpen && (
+        <SolverSettings intro="omc's integrator for this model; kept with the model." solvers={SOLVERS} options={OPTIONS} solver={solver.method}
+          values={{ tolerance: solver.tolerance, intervals: solver.intervals, start: solver.start }} defaults={DEFAULTS}
+          onSolver={(method) => setSolver({ ...solver, method })} onOption={(k, v) => setSolver({ ...solver, [k]: v })}
+          onReset={() => setSolver({ method: "dassl" })} onClose={() => setSolverOpen(false)} />
+      )}
+      {status && <p className={`sim-status${phase.state === "failed" ? " bad" : ""}`} role="status">{phase.state === "running" && <Spinner size={12} />}{status}</p>}
       <Stimuli inputs={inputs} value={stimuli} onChange={setStimuli} />
       {warnings.map((w) => <p key={w} className="sim-note" role="status">{w}</p>)}
       {error && <p className="sim-note bad" role="alert">{error}</p>}

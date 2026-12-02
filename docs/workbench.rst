@@ -4,11 +4,12 @@ The workbench
 The window
 ----------
 
-The bar holds the menus, the workspace (a folder or a hub, its menu under the chevron), **Check**,
-**Simulate**, the runtimes key (omc's state) and the Panels key; in a Paperboat window the
-window's own keys end it. Below it, three cards: **Files** and **Library** at the left (:kbd:`Ctrl B`),
-the model in the middle with the **Console** under it (:kbd:`Ctrl J`), the source and **Simulate** at
-the right (:kbd:`Ctrl Alt B`). Each card hides to a slim bar. The tab above the model names its file.
+The bar holds the menus, the workspace (a folder or a hub, its menu under the chevron), **Check**, the
+**Console** key (:kbd:`Ctrl \``, its count of errors on it), the runtimes key (omc's state) and the Panels key;
+in a Paperboat window the window's own keys end it. Below it, three cards: **Files** and **Library** at the
+left (:kbd:`Ctrl B`), the model in the middle, the source and **Simulate**'s plots at the right
+(:kbd:`Ctrl Alt B`). Each card hides to a slim bar. The **run notch** sits in the middle card's foot, as in
+Simplicial (see Simulating); the Console is a window over the page, closed by :kbd:`Esc`. The tab above the model names its file.
 The folder key in the bar's well (:kbd:`Ctrl Shift E`) shows **Files** and puts the focus in it;
 **Switch app…** (:kbd:`Alt A`) lists the apps running on this folder or hub and its recent files, and
 :kbd:`Alt Left` (or the mouse's back button) goes back to the app a morph came from.
@@ -63,15 +64,19 @@ against the run's time. Try :kbd:`Ctrl K`, **Open example: 05 Double pendulum**.
 Checking a model
 ----------------
 
+The run notch counts equations and unknowns as you edit: at rest it says **balanced**, or how many errors
+there are (an unbalanced model, a flow connector left unconnected). Open, it shows the balance, or the
+unconnected connector with its **Fix** (a Ground, a Fixed: two or more are in a list behind their key).
 **Model › Check** runs ``checkModel`` and shows its messages as cards in the Console's **Messages**
 tab; **Show the flat model** opens ``instantiateModel`` in the source card. The Console's **Log** tab
-streams omc's own log as it works.
+streams omc's own log as it works; **Copy all** copies the tab shown.
 
 Simulating
 ----------
 
-**Simulate** (:kbd:`Ctrl R`) runs the model in omc. Its setup is one row: the model (the current tab's, or
-another open one when more than one is open), the stop time and the solver (method, tolerance, intervals,
+**Simulate** (:kbd:`Ctrl R`) runs the model in omc. Its setup is in the run notch at the foot of the
+model's card, which opens on hover, on its key or on :kbd:`Ctrl .`: **Simulate** (**Stop** while it runs), the
+model (the current tab's, or another open one when more than one is open), the stop time and the solver (method, tolerance, intervals,
 start; kept per model). A top-level input gets a stimulus
 (constant, step, ramp, sine). The **variables browser** lists every result variable grouped by its
 component, with its final value, and a filter; a check plots it, and the plot keeps the checked

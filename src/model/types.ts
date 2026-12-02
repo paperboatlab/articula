@@ -92,7 +92,8 @@ export interface StudioApi {
   select(names: string[]): void;
   /** "R1.R" sets a component modifier; "J" (no dot) sets a top-level parameter's default. */
   setParam(path: string, value: string): Promise<void>;
-  addComponent(cls: string, name: string, at: Placement): Promise<void>;
+  /** `wires`: joined in the same edit (a new part's ports aren't known until omc reads it back: the run notch's Fix). */
+  addComponent(cls: string, name: string, at: Placement, wires?: [string, string][]): Promise<void>;
   /** A new top-level parameter `name = value`, public (a Station prop) or private (protected). */
   addVariable(name: string, value: string, isPrivate: boolean): Promise<void>;
   setPrivate(name: string, isPrivate: boolean): Promise<void>;

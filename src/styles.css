@@ -28,19 +28,13 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 
 /* the middle card: the open models' tabs and the view switch, over the active view */
 .panel.stage { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
-.stage-view { position: relative; flex: 1; min-height: 0; display: flex; }
+.stage-view { position: relative; flex: 1; min-height: 0; display: flex; container: stage / inline-size; }
+/* a narrow stage (a 960 px window) stacks the canvas tools over the run notch's band, so it has the stage's width (articula#100) */
+@container stage (max-width: 420px) { .react-flow__panel.canvas-tools { flex-direction: column; margin-bottom: calc(var(--notch-rise, 40px) + 8px); } }
 .stage-pane { flex: 1; min-width: 0; display: flex; }
 .stage-pane[hidden] { display: none; }
 .stage-pane > .canvas { flex: 1; }
 .stage-empty { flex: 1; display: grid; place-items: center; margin: 0; color: var(--text-muted); }
-/* the dock centres beside the canvas tools (four 24 px round keys bottom-left), never over them */
-.stage-view > .dock-slot { position: absolute; left: 136px; right: 0; bottom: 12px; display: flex; justify-content: center; pointer-events: none; }
-.stage-view > .dock-slot > * { pointer-events: auto; }
-.studio.no-dock .dock-slot { display: none; }
-
-/* the bottom card: Console | Messages */
-.cons .cons-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.cons .cons-body > * { flex: 1; min-height: 0; }
 
 /* dialogs: a labelled well */
 .well.ask { display: flex; flex-direction: column-reverse; gap: 4px; padding: 8px 10px; }
@@ -434,7 +428,6 @@ body.dragging-card .library {
 .plot .u-wrap, .plot .uplot { background: transparent; }
 
 
-.dock-slot:empty { display: none; }
 
 
 
@@ -459,8 +452,7 @@ body.dragging-card .library {
 .sim-setup { display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex: none; }
 .sim-stop { flex: none; color: var(--text-muted); }
 .sim-stop input { flex: none; width: 48px; color: var(--text); text-align: right; }
-.sim-setup .select-wrap { flex: 0 0 auto; max-width: 45%; }  /* the picked model keeps its name; a long one ends in … */
-.sim-status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font: var(--size-meta) var(--font-mono); color: var(--text-muted); }
+.sim-status { margin: 0; padding: 8px 10px; flex: none; display: flex; align-items: center; gap: 6px; font: var(--size-meta) var(--font-mono); color: var(--text-muted); }
 .sim-status.bad, .sim-note.bad { color: var(--danger-text); }
 .sim-note { margin: 0; padding: 2px 12px 6px; font-size: var(--size-2xs); color: var(--text-muted); white-space: pre-wrap; }
 .stimuli { display: flex; flex-direction: column; gap: 4px; padding: 0 10px 8px; }

@@ -353,20 +353,22 @@ async function read(omc: OmcCalls, pkg: string): Promise<Entry[]> {
   return out.filter((e): e is Entry => e !== null);
 }
 
-const flats = new Map<string, Promise<string[]>>();
+const flats = new WeakMap<OmcCalls, Promise<string[]>>();  // the MSL's, per omc connection
 
 /**
  * Every part under `pkg`, qualified, for searching. A name that other names are inside of is a
  * package, so it is left out without asking omc about each of thousands; so are demos and guides.
- * Read once for the page (#97): the whole MSL takes omc ~0.35 s, and a second read landed in the
- * middle of an open; a read that fails or finds nothing (the MSL not loaded yet) is asked again.
+ * The MSL's is read once for the page (#97): it takes omc ~0.35 s, and a second read landed in the
+ * middle of an open; a read that fails or finds nothing (the MSL not loaded yet) is asked again. A
+ * package of the user's changes under them (New class), so it is read each time.
  */
 export function flat(omc: OmcCalls, pkg: string): Promise<string[]> {
-  let got = flats.get(pkg);
+  if (pkg !== "Modelica") return readFlat(omc, pkg);
+  let got = flats.get(omc);
   if (!got) {
     got = readFlat(omc, pkg);
-    flats.set(pkg, got);
-    got.then((names) => names.length || flats.delete(pkg), () => flats.delete(pkg));
+    flats.set(omc, got);
+    got.then((names) => names.length || flats.delete(omc), () => flats.delete(omc));
   }
   return got;
 }

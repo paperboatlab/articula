@@ -874,25 +874,32 @@ json op_get_messages(Omc& omc) {
   return {{"messages", messages_json(messages)}};
 }
 
+// Each workspace opened (work_in): its MSL may be another version, so the icon cache asks again.
+std::atomic<unsigned> places_opened{0};
+
 json op_icon(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
   if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos) throw std::runtime_error("icon needs a class name");
   static std::mutex cache_mutex;
-  static std::map<std::string, json> cache;  // library classes never change under Studio
+  static std::map<std::string, json> cache;  // this MSL's classes: they never change under Studio
   static fs::path disk;                       // the file `cache` was read from, and is kept in (#97)
+  static unsigned seen = ~0u;                 // the places_opened `cache` was chosen at
   if (is_msl(cls)) {
     std::lock_guard lock(cache_mutex);
-    if (const auto it = cache.find(cls); it != cache.end()) return it->second;
+    if (seen == places_opened)
+      if (const auto it = cache.find(cls); it != cache.end()) return it->second;
   }
   ensure_library(omc, cls);
-  if (is_msl(cls)) {
-    const fs::path file = paperboat_home() / "cache" / "articula" / "icons.jsonl";
+  if (const fs::path dir = paperboat_home() / "cache" / "articula"; is_msl(cls)) {
     std::lock_guard lock(cache_mutex);
-    if (file != disk) {  // once per paperboat home; omc never waits on this lock, so asking it here is safe
+    if (seen != places_opened || disk.parent_path() != dir) {  // omc never waits on this lock, so asking it here is safe
+      seen = places_opened;
       // shortcut: the build's date and time stand for the importer's version; a dev build of icon.cpp alone keeps the old file
       const std::string key = parse_value(omc.call("getVersion(Modelica)")).atom + " · " + __DATE__ + " " + __TIME__;
-      cache = read_icon_cache(file, key);
-      disk = file;
+      std::string name = "icons-" + key + ".jsonl";  // a file per MSL and build: two of either never write one file
+      for (char& c : name)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-') c = '_';
+      if (dir / name != disk) cache = read_icon_cache(dir / name, key), disk = dir / name;
       if (const auto it = cache.find(cls); it != cache.end()) return it->second;
     }
   }
@@ -1569,7 +1576,7 @@ std::map<std::string, json> read_icon_cache(const fs::path& file, const std::str
   std::ifstream in(file);
   std::string line;
   if (in && std::getline(in, line)) {
-    if (const json head = json::parse(line, nullptr, false); head.is_object() && head.value("key", "") == key) {
+    if (const json head = json::parse(line, nullptr, false); head.is_object() && head.value("key", json()) == key) {
       while (std::getline(in, line))
         if (const json e = json::parse(line, nullptr, false); e.is_object() && e.contains("class") && e["class"].is_string() && e.contains("icon"))
           out[e["class"].get<std::string>()] = e["icon"];
@@ -1580,6 +1587,13 @@ std::map<std::string, json> read_icon_cache(const fs::path& file, const std::str
   std::error_code ec;
   fs::create_directories(file.parent_path(), ec);
   std::ofstream(file, std::ios::binary | std::ios::trunc) << json{{"key", key}}.dump() << '\n';
+  // a new file: the ones beside it unused for 30 days (an old MSL's, an old build's) go
+  for (const auto& e : fs::directory_iterator(file.parent_path(), ec)) {
+    const std::string n = e.path().filename().string();
+    if (e.path() != file && n.starts_with("icons-") && n.ends_with(".jsonl") &&
+        fs::last_write_time(e.path(), ec) < fs::file_time_type::clock::now() - std::chrono::hours(24 * 30))
+      fs::remove(e.path(), ec);
+  }
   return out;
 }
 
@@ -2087,6 +2101,7 @@ json work_in(Omc& omc, const Place& given) {
     place = next;
   }
   omc.set_project(next.root, !next.example);
+  ++places_opened;
   if (!next.kind.empty() && !next.example) remember(next.kind, next.root, next.hub);
   return place_json(next);
 }

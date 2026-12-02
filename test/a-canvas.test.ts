@@ -87,18 +87,21 @@ test("the flat index drops packages, guides, demos and interfaces, and lowercase
   assert.deepEqual(await flat(tree(), "Modelica"), ["Modelica.Electrical.Analog.Basic.Resistor"]);
 });
 
-test("the flat index is read once for the page; an empty one (the library not loaded yet) is asked again (#97)", async () => {
-  let asked = 0, loaded = false;
+test("the MSL's flat index is read once for the page; an empty one (not loaded yet) is asked again; the user's each time (#97)", async () => {
+  const asked: Record<string, number> = {};
+  let loaded = false;
   const omc = {
     async call(expr: string) {
-      assert.equal(expr, "getClassNames(Lib, recursive=true)");
-      asked++;
-      return loaded ? "{Lib.Part}" : "{}";
+      const pkg = /^getClassNames\((\w+), recursive=true\)$/.exec(expr)![1];
+      asked[pkg] = (asked[pkg] ?? 0) + 1;
+      return loaded ? `{${pkg}.Part}` : "{}";
     },
   } as unknown as OmcCalls;
-  assert.deepEqual(await flat(omc, "Lib"), []);
+  assert.deepEqual(await flat(omc, "Modelica"), []);
   loaded = true;
-  const [a, b] = await Promise.all([flat(omc, "Lib"), flat(omc, "Lib")]);  // the App's index and the Library's
-  assert.deepEqual([a, b, await flat(omc, "Lib")], [["Lib.Part"], ["Lib.Part"], ["Lib.Part"]]);
-  assert.equal(asked, 2);
+  const [a, b] = await Promise.all([flat(omc, "Modelica"), flat(omc, "Modelica")]);  // the App's index and the Library's
+  assert.deepEqual([a, b, await flat(omc, "Modelica")], [["Modelica.Part"], ["Modelica.Part"], ["Modelica.Part"]]);
+  await flat(omc, "Mine");
+  await flat(omc, "Mine");  // after a New class: read again
+  assert.deepEqual(asked, { Modelica: 2, Mine: 2 });
 });

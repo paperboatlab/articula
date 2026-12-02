@@ -52,8 +52,8 @@ flowchart LR
   renamed); `workspace_of` is a folder, or the folder holding a file's top package.
 - `server/src/icon.cpp`, `connectors.cpp`, `seticon.cpp`: the importer (`Icon(graphics)` → the kit's
   `IconDef`, connectors and their domains; and `icon_art`, the same graphics kept whole, which the `icon`
-  op returns as `art`; an MSL class's answer is kept in memory and in `$PAPERBOAT_HOME/cache/articula/icons.jsonl`,
-  one class a line under the MSL's version and the server's build, since a fresh omc takes 130–330 ms a class) and its inverse; `generate.cpp`: the station generator
+  op returns as `art`; an MSL class's answer is kept in memory and in `$PAPERBOAT_HOME/cache/articula/icons-<MSL version>-<build>.jsonl`,
+  one class a line, since a fresh omc takes 130–330 ms a class; chosen again in each workspace opened) and its inverse; `generate.cpp`: the station generator
   (a C++ station for Simplicial's engine; MultiBody shapes become its `scene` and `scene.patch`).
 - `server/src/main.cpp`: the `articula-server` binary: the server, and `check`, `generate`, `icon`.
 - `src/App.tsx`: the window (REBRAND: the kit's `.win > .bar`, the frame (the bar, Files/Library and Simulate one surface, the stage and the console in the kit's `.bay`), the kit's `EditorTabs` for the

@@ -27,6 +27,22 @@ import "./dock.css";
  *  separator and the balance (the notch's key at rest says it). */
 export const DROPS = ["wide", "solver", "inline", "words", "stop", "tight"];
 
+/** The notch's key at rest; a run's clock ticks here, so the open row isn't drawn and measured again every 100 ms. */
+function Peek({ simulating, ...rest }: Omit<Parameters<typeof peekOf>[0], "simulating"> & { simulating: boolean }) {
+  const [since, setSince] = useState(0);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (!simulating) return;
+    const t0 = Date.now();
+    setSince(t0), setNow(t0);
+    const timer = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(timer);
+  }, [simulating]);
+  const look = peekOf({ ...rest, simulating: simulating ? (now - since) / 1000 : null });
+  const key = <NotchKey icon={look.icon} tone={look.tone} ring={look.spin ? 0.3 : undefined} progress={look.progress}>{look.text}{look.unit && <i> {look.unit}</i>}</NotchKey>;
+  return look.spin ? <span className="run-spin">{key}</span> : key;
+}
+
 const AVOID: NotchAvoid[] = [".hub-fly", ".canvas-tools", { selector: ".react-flow__minimap", yieldTo: true }];
 
 export function RunNotch({
@@ -234,25 +250,9 @@ export function RunNotch({
         : `running in Simplicial on :${running.port}`;
 
   // the key visual at rest, the busiest state first
-  const [since, setSince] = useState(0);
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    if (!simulating) return;
-    const t0 = Date.now();
-    setSince(t0), setNow(t0);
-    const timer = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(timer);
-  }, [simulating]);
   const errors = dangling.length + (isBalanced ? 0 : 1);
-  const look = peekOf({
-    simulating: simulating ? (now - since) / 1000 : null,
-    exporting: progress ? progress.fraction : null,
-    building: running && !running.up && !running.error ? { elapsed: running.elapsed } : null,
-    checking: balancing || checking,
-    errors,
-  });
-  const key = <NotchKey icon={look.icon} tone={look.tone} ring={look.spin ? 0.3 : undefined} progress={look.progress}>{look.text}{look.unit && <i> {look.unit}</i>}</NotchKey>;
-  const peek = look.spin ? <span className="run-spin">{key}</span> : key;
+  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking}
+    building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null} />;
 
   // ⋯ and the errors' list float over the page (portals, fixed, as Simplicial's ⋯): the notch's content may scroll and clip them
   const [pop, setPop] = useState<null | "more" | "errors">(null);

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { NumberField, Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
+import { atom, list, parseValue } from "../omc/parse.ts";
 import {
   bindParamToTopLevel,
   commitParamValue,
@@ -83,9 +84,10 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
   // an array (R[3]): its parameters each, or per element; per element needs a size the popover can count
   const size = comp.dims?.length === 1 && /^\d+$/.test(comp.dims[0]) ? Number(comp.dims[0]) : 0;
   const perElement = !!size && (per ?? paramEntries.some(([, v]) => v.trim().startsWith("{")));
-  const elements = (raw: string) => {
-    const v = raw.trim().startsWith("{") ? raw.trim().slice(1, -1).split(",").map((x) => Number(x)) : [];
-    return Array.from({ length: size }, (_, i) => (Number.isFinite(v[i]) ? v[i] : resolveParamNumber("", raw, api.model)));
+  // each element as written ({R0, 2*R0, 22}): an edit replaces only its own, so an expression isn't lost to a number
+  const elements = (raw: string): string[] => {
+    const v = raw.trim().startsWith("{") ? list(parseValue(raw.trim())).map(atom) : [];
+    return Array.from({ length: size }, (_, i) => v[i] ?? (raw.trim().startsWith("{") ? "" : raw.trim()));
   };
 
   const startBind = (paramId: string) => {
@@ -133,8 +135,13 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
               <div key={`${paramId}${i}`} className="studio-param-row">
                 <span className="studio-param-id">{comp.name}[{i + 1}].{paramId}</span>
                 <div className="studio-param-controls">
-                  <NumberField className="studio-well-input" aria-label={`${comp.name}[${i + 1}].${paramId}`} readOnly={!!ro} title={ro} value={v}
-                    onChange={(n) => n !== v && void api.setParam(`${comp.name}.${paramId}`, `{${vals.map((x, j) => (j === i ? n : x)).join(", ")}}`).then(() => setTick((t) => t + 1))} />
+                  {/* a number edits; an expression (2*R0) shows as written, to change in Text */}
+                  {v === "" || Number.isFinite(Number(v)) ? (
+                    <NumberField className="studio-well-input" aria-label={`${comp.name}[${i + 1}].${paramId}`} readOnly={!!ro} title={ro} value={v === "" ? resolveParamNumber(paramId, "", api.model) : Number(v)}
+                      onChange={(n) => String(n) !== v && void api.setParam(`${comp.name}.${paramId}`, `{${vals.map((x, j) => (j === i ? String(n) : x || "0")).join(", ")}}`).then(() => setTick((t) => t + 1))} />
+                  ) : (
+                    <span className="studio-bound-chip" aria-label={`${comp.name}[${i + 1}].${paramId}`} title={`${v}: an expression, changed in Text`}><span className="studio-bound-ref">{v}</span></span>
+                  )}
                   {paramUnit(paramId, api.model) && <span className="studio-unit">{paramUnit(paramId, api.model)}</span>}
                 </div>
               </div>
@@ -142,7 +149,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
           })
         ) : (
           // each: a per-element value shows its first element, until one is typed
-          paramEntries.map(([paramId, raw]) => [paramId, size && raw.trim().startsWith("{") ? String(elements(raw)[0]) : raw]).map(([paramId, rawVal]) => {
+          paramEntries.map(([paramId, raw]) => [paramId, size && raw.trim().startsWith("{") ? elements(raw)[0] : raw]).map(([paramId, rawVal]) => {
             const parsed = parseParamBinding(paramId, rawVal);
             const numVal = resolveParamNumber(paramId, rawVal, api.model);
             const unit = paramUnit(paramId, api.model, parsed.bound);

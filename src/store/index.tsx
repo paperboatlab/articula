@@ -56,9 +56,14 @@ export type Actions = {
   /** A local check run: every variable over [0, stop]; each top-level input fed its stimulus (0 when not given). */
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
   /** `onStage`: compiling, then simulating, as the server sees them. `model`: an open model by name (#73), else the current one. */
-  simulate(stop: number, inputs?: Record<string, Stimulus>, solver?: SolverChoice, onStage?: (stage: string) => void, model?: string): Promise<{ t: number[]; series: Record<string, (number | null)[]>; names: string[]; shapes?: Shape[] }>;
+  /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
+   *  still fits (articula#109). `rebuilt`: whether omc compiled. */
+  simulate(stop: number, inputs?: Record<string, Stimulus>, solver?: SolverChoice, onStage?: (stage: string) => void, model?: string,
+    more?: { overrides?: Record<string, number>; rerun?: boolean }): Promise<{ t: number[]; series: Record<string, (number | null)[]>; names: string[]; shapes?: Shape[]; rebuilt?: boolean }>;
   /** Stop the running simulation; its simulate() rejects with "cancelled". */
   cancelSimulate(): Promise<void>;
+  /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
+  buildFresh(model: string): Promise<boolean>;
   dirty: boolean;
   save(file?: string): Promise<void>;
   saveAs(file: string): Promise<void>;
@@ -360,11 +365,14 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
           return r.text;
         });
       },
-      simulate(stop, inputs = {}, solver, onStage, model = current.current?.name) {
+      simulate(stop, inputs = {}, solver, onStage, model = current.current?.name, more = {}) {
         if (!model) return Promise.reject(new Error("no model"));
-        return omc.op("simulate", { model, stop, inputs, ...solver }, onStage && ((stage) => onStage(stage)));
+        const { overrides = {}, rerun = false } = more;
+        return omc.op("simulate", { model, stop, inputs, ...solver, ...(Object.keys(overrides).length ? { overrides } : {}), ...(rerun ? { rerun } : {}) },
+          onStage && ((stage) => onStage(stage)));
       },
       cancelSimulate: () => omc.cancel(),
+      buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
       async source() {
         const m = current.current;
         if (!m) return "";

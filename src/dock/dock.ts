@@ -339,7 +339,7 @@ export async function openAfterSave(mode: "morph" | "window", save: (() => Promi
 }
 
 /** The run notch's key visual at rest (articula#100), the busiest state first: a run, an export, a station's build, a check, errors. */
-export type Peek = { text: string; unit?: string; icon?: "check" | "warning" | "package"; tone?: "danger"; spin?: boolean; progress?: number };
+export type Peek = { text: string; unit?: string; icon?: "check" | "warning" | "package" | "debug-restart"; tone?: "danger"; spin?: boolean; progress?: number };
 export function peekOf(s: {
   /** Seconds since the simulation started, while it runs. */
   simulating?: number | null;
@@ -349,11 +349,14 @@ export function peekOf(s: {
   building?: { elapsed?: number } | null;
   checking?: boolean;
   errors: number;
+  /** Parameters changed since the last run (articula#109): Re-simulate would run them. */
+  changed?: number;
 }): Peek {
   if (s.simulating != null) return { spin: true, text: s.simulating.toFixed(1), unit: "s" };
   if (s.exporting != null) return { icon: "package", progress: s.exporting, text: String(Math.round(s.exporting * 100)), unit: "%" };
   if (s.building) return s.building.elapsed !== undefined ? { spin: true, text: String(Math.floor(s.building.elapsed)), unit: "s" } : { spin: true, text: "building" };
   if (s.checking) return { spin: true, text: "checking" };
   if (s.errors) return { icon: "warning", tone: "danger", text: `${s.errors} ${s.errors === 1 ? "error" : "errors"}` };
+  if (s.changed) return { icon: "debug-restart", text: `Re-simulate · ${s.changed} changed` };
   return { icon: "check", text: "balanced" };
 }

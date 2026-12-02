@@ -230,6 +230,8 @@ test("dock: Simplicial by a morph waits for the save, and a failed save stays (p
 test("the run notch at rest (articula#100): a run, then an export, a station's build, a check, errors, balanced", () => {
   assert.deepEqual(peekOf({ errors: 0 }), { icon: "check", text: "balanced" });
   assert.deepEqual(peekOf({ errors: 1 }), { icon: "warning", tone: "danger", text: "1 error" });
+  assert.deepEqual(peekOf({ errors: 0, changed: 2 }), { icon: "debug-restart", text: "Re-simulate · 2 changed" });  // #109
+  assert.deepEqual(peekOf({ errors: 1, changed: 2 }), { icon: "warning", tone: "danger", text: "1 error" });
   assert.equal(peekOf({ errors: 3 }).text, "3 errors");
   assert.deepEqual(peekOf({ errors: 2, checking: true }), { spin: true, text: "checking" });
   assert.deepEqual(peekOf({ errors: 0, building: { elapsed: 12.7 } }), { spin: true, text: "12", unit: "s" });

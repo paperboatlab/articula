@@ -27,8 +27,9 @@
 .run-mid > * { flex: none; }
 .run-err-narrow { display: none; }
 .run-notch[data-drop~="wide"] .run-wide, .run-notch[data-drop~="solver"] .run-solver, .run-notch[data-drop~="inline"] .run-err.one,
+.run-notch[data-drop~="minor"] .run-minor .run-word,
 .run-notch[data-drop~="words"] :is(.run-word, .run-stage, .select-wrap), .run-notch[data-drop~="stop"] .sim-stop,
-.run-notch[data-drop~="tight"] :is(.sep, .run-balance) { display: none; }
+.run-notch[data-drop~="tight"] :is(.sep, .run-balance), .run-notch[data-drop~="bare"] .run-word-main { display: none; }
 .run-notch[data-drop~="inline"] .run-err-narrow { display: contents; }
 .run-stage { font: 500 var(--size-2xs) var(--font-mono); color: var(--accent-text); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .run-stage.station-failed { color: var(--danger-text); }

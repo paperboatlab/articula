@@ -23,9 +23,10 @@ import {
 import "./dock.css";
 
 /** What the open notch drops, in turn, when its room is short: the word in an error, the solver, the error inline
- *  (behind its key, the popover has it whole), the words (Simulate's, the model, the station's), the stop time, then the
- *  separator and the balance (the notch's key at rest says it). */
-export const DROPS = ["wide", "solver", "inline", "words", "stop", "tight"];
+ *  (behind its key, the popover has it whole), the minor keys' words (Simulate and Revert beside Re-simulate), the words
+ *  (Simulate's, the model, the station's), the stop time, then the separator and the balance (the notch's key at rest says it),
+ *  and last the main key's word (Re-simulate's: the change it runs is what the notch is open for). */
+export const DROPS = ["wide", "solver", "inline", "minor", "words", "stop", "tight", "bare"];
 
 /** The notch's key at rest; a run's clock ticks here, so the open row isn't drawn and measured again every 100 ms. */
 function Peek({ simulating, ...rest }: Omit<Parameters<typeof peekOf>[0], "simulating"> & { simulating: boolean }) {
@@ -57,7 +58,10 @@ export function RunNotch({
   onCheck,
   onSlot,
   handle,
+  changed = 0,
 }: {
+  /** Parameters changed since the last run (Simulate's, articula#109): the key at rest says Re-simulate. */
+  changed?: number;
   /** A simulation is running (Simulate's): the key visual is its ring and time. */
   running?: boolean;
   /** Model › Check is running. */
@@ -251,7 +255,7 @@ export function RunNotch({
 
   // the key visual at rest, the busiest state first
   const errors = dangling.length + (isBalanced ? 0 : 1);
-  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking}
+  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed}
     building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null} />;
 
   // ⋯ and the errors' list float over the page (portals, fixed, as Simplicial's ⋯): the notch's content may scroll and clip them
@@ -324,7 +328,7 @@ export function RunNotch({
   return (
     <>
       <span className="run-said" role="status" aria-live="polite">{simulating ? "simulating" : progress ? progress.stage : `${balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}</span>
-      <Notch label="Simulate and check" shortcut={null} keys="Ctrl ." handle={handle} openOn={progress ? "export" : simulating || undefined} avoid={AVOID} peek={peek}>
+      <Notch label="Simulate and check" shortcut={null} keys="Ctrl ." handle={handle} openOn={progress ? "export" : simulating || (changed ? `changed ${changed}` : undefined)} avoid={AVOID} peek={peek}>
         <span ref={row} className="run-notch" data-own-keys>
           <span ref={onSlot} className="run-sim" />
           <i className="sep" />

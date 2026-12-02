@@ -26,6 +26,7 @@ import { StudioContext, type StudioModel } from "./model/types.ts";
 import { OmcClient, type OmcStatus } from "./omc/omc.ts";
 import { Console, ConsoleWindow, MessageList, logText, messageCounts, type Credit, type Log, type Message, type NotchHandle } from "@paperboatlab/ui";
 import { ComponentPopover } from "./popover/index.tsx";
+import { ComponentDialog } from "./popover/ComponentDialog.tsx";
 import { InterfaceSheet } from "./sheet/index.tsx";
 import { IconView } from "./icon/IconView.tsx";
 import { ConfirmModal, LibraryModal, PromptModal } from "./shell/Dialogs.tsx";
@@ -152,6 +153,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const readOnly = example ? exampleWords(example.name) : undefined;
   const { api, actions, error, stage } = useStudioStore(omc, status, readOnly);
   const [popover, setPopover] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);  // the component dialog's part
   const [sheet, setSheet] = useState(false);
   // which cards are hidden (the Panels key, Ctrl B / Ctrl Alt B), kept between visits
   const [hidden, setHidden] = useState<Record<Side, boolean>>(() => readStored("articula.panels", isHidden) ?? { l: false, r: false });
@@ -323,7 +325,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   }, [stageOptions, stageView]);
   useEffect(() => {
     if (popover && model && !model.components.some((c) => c.name === popover)) setPopover(null);
-  }, [popover, model]);
+    if (editing && model && !model.components.some((c) => c.name === editing)) setEditing(null);
+  }, [popover, editing, model]);
 
   // A new document starts with no messages and no highlighted line.
   useEffect(() => {
@@ -1084,7 +1087,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 </EditorTabs>
                 <div className="stage-view">
                   <div className="stage-pane" hidden={stageView !== "diagram"}>
-                    <Canvas api={api} actions={actions} classes={classes} onOpen={setPopover} />
+                    <Canvas api={api} actions={actions} classes={classes} onOpen={setPopover} onEdit={(n) => (setPopover(null), setEditing(n))} />
                   </div>
                   {stageView === "3d" &&
                     (shapeRun?.shapes?.length ? (
@@ -1139,6 +1142,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             </Panel>
             </Gutter>
             {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}
+            {editing && <ComponentDialog component={editing} onApply={(e) => actions.modify(editing, e)} onClose={() => setEditing(null)} />}
             <InterfaceSheet open={sheet} onOpen={() => setSheet(true)} onClose={() => setSheet(false)} canExport={canExport} />
             </>}
             {newClassOpen && <NewClassSheet workspace={workspace} model={model} defaultWithin={newClassWithin} onClose={() => setNewClassOpen(false)} onCreate={createNewClass} />}

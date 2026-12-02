@@ -11,6 +11,7 @@ export type Placement = { x: number; y: number; rotation: 0 | 90 | 180 | 270; mi
 export type ComponentInst = {
   name: string; // "R1"
   class: string; // "Modelica.Electrical.Analog.Basic.Resistor"
+  comment?: string; // the declaration's own: "Pendulum pivot, along the arm"
   params: Record<string, string>; // modifiers as Modelica text: { R: "10" }
   defaults?: Record<string, string>; // the class's numeric parameters when unset: { C: "1" }
   placement: Placement;

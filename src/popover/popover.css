@@ -240,3 +240,40 @@
   background: var(--surface-well);
 }
 .studio-param-id.unset { color: var(--text-muted); }
+
+/* The component dialog: the kit's Dialog .tall, Tabs, settings sections and wells (gap 01). */
+.cdlg .cd-sub { padding: 8px 16px 0; font-size: var(--size-xs); color: var(--text-muted); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.cdlg .cd-sub .m { font: var(--size-2xs) var(--font-mono); }
+.cdlg .tabs { --panel-pad: 16px; margin-top: 4px; }
+.cdlg .cd-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 4px; background: var(--surface-panel); }
+.cdlg .settings-section h3 { display: flex; gap: 8px; align-items: baseline; }
+.cdlg .settings-section h3 small { font: 400 var(--size-2xs) var(--font-mono); color: var(--text-muted); }
+.cdlg .set-row { padding: 8px 0; gap: 12px; }
+.cdlg .set-row.off { opacity: .45; }
+.cdlg .sl { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cdlg .sl b { font: 500 var(--size-xs) var(--font-mono); }
+.cdlg .sl small { font-size: var(--size-2xs); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cdlg .sctl { display: flex; align-items: center; gap: 8px; flex: none; }
+.cdlg .well.sm, .cdlg .cd-select { width: 168px; }
+.cdlg .well.sm.short { width: 150px; }
+.cdlg .well input::placeholder { color: var(--text-muted); opacity: .75; }
+.cdlg .well.set, .cdlg .cd-select.set .well { box-shadow: var(--well-shadow), inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.cdlg .cd-unit { font: var(--size-2xs) var(--font-mono); color: var(--text-muted); width: 52px; }
+.cdlg .cd-from { font: var(--size-3xs) var(--font-mono); color: var(--text-muted); width: 74px; text-align: right; white-space: nowrap; }
+.cdlg .cd-from.set { color: var(--accent-text); }
+.cdlg .cd-reset { width: 22px; height: 22px; padding: 0; visibility: hidden; }
+.cdlg .set-row.isset .cd-reset { visibility: visible; }
+/* shortcut: a native checkbox in the accent, the kit has no Check yet; move to the kit's when it has one */
+.cdlg .cd-check { display: inline-flex; align-items: center; gap: 6px; width: 168px; font: var(--size-2xs) var(--font-mono); color: var(--text); cursor: pointer; white-space: nowrap; }
+.cdlg .cd-check input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer; }
+.cdlg .cd-check.dflt { color: var(--text-muted); }
+.cdlg .cd-check.dflt input { opacity: .55; }
+.cdlg .cd-swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--line-strong); flex: none; }
+.cdlg .cd-livecap { margin: 6px 16px 0; font: var(--size-3xs) var(--font-mono); color: var(--text-muted); }
+.cdlg .cd-live { margin: 4px 16px 8px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--syn-bg); border: 1px solid var(--line); font: 11.5px/1.55 var(--font-mono); color: var(--syn-text); white-space: pre-wrap; word-break: break-word; max-height: 96px; overflow: auto; }
+.cdlg .cd-live .ty { color: var(--syn-type); }
+.cdlg .cd-live .st { color: var(--syn-string); }
+.cdlg .cd-live mark { background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.cdlg .cd-error { margin: 0 16px 8px; font: var(--size-2xs) var(--font-mono); color: var(--danger-text); white-space: pre-wrap; }
+.cdlg .dialog-actions { align-items: center; }
+.cdlg .cd-count { margin-right: auto; font: var(--size-3xs) var(--font-mono); color: var(--text-muted); }

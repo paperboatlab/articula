@@ -168,7 +168,7 @@ export async function readByCalls(omc: OmcCalls, name: string, file: string | un
     const placement = placementOf(list(notes[i])[0]) ?? auto(index);
     index++;
     const defaults = await classDefaults(omc, cls);
-    components.push({ name: id, class: cls, params, ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
+    components.push({ name: id, class: cls, ...(atom(c[2]) ? { comment: atom(c[2]) } : {}), params, ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
 
     const causal = CAUSAL.exec(shortName(cls));
     if (causal && look.connector) {
@@ -305,7 +305,7 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
     index++;
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));
     const defaults = await classDefaults(omc, cls);
-    components_.push({ name: e.name, class: cls, params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}), ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
+    components_.push({ name: e.name, class: cls, ...(e.comment ? { comment: e.comment } : {}), params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}), ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
     const causal = CAUSAL.exec(shortName(cls));
     if (causal && look.connector) {
       const other = wires.find((w) => w.a === e.name || w.b === e.name);

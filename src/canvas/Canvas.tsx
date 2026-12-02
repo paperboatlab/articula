@@ -82,9 +82,9 @@ function WireView({ id, data, selected, markerEnd, sourceX, sourceY, targetX, ta
 const nodeTypes = { part: PartView };
 const edgeTypes = { wire: WireView };
 
-type Props = { api: StudioApi; actions: Actions; classes: string[]; onOpen(name: string): void };
+type Props = { api: StudioApi; actions: Actions; classes: string[]; onOpen(name: string): void; /** A double-click: the component dialog. */ onEdit(name: string): void };
 
-export function Canvas({ api, actions, classes, onOpen }: Props) {
+export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const { model, selection } = api;
   const locked = !!api.readOnly;  // rotate, flip, delete and the rest go through the store, which refuses them
   const flow = useReactFlow();
@@ -113,10 +113,12 @@ export function Canvas({ api, actions, classes, onOpen }: Props) {
 
   const [nodes, setNodes] = useState<PartNode[]>([]);
   useEffect(() => {
-    setNodes(
+    // a node keeps its size: one without `measured` is hidden until measured again, and a double-click's second press
+    // (a click selects) would land on the pane
+    setNodes((prev) =>
       model.components.map((part) => {
         const [x, y] = topLeft(part);
-        return { id: part.name, type: "part", position: { x, y }, style: { "--ink": domainColor(domainOf(part.class)) } as CSSProperties, selected: selection.includes(part.name), data: { part, icon: placedIcon(part), connectors: isConnector(part) ? inside(model.connectors, part) : model.connectors, wires: counts[part.name] ?? {} } };
+        return { id: part.name, type: "part", position: { x, y }, measured: prev.find((n) => n.id === part.name)?.measured, style: { "--ink": domainColor(domainOf(part.class)) } as CSSProperties, selected: selection.includes(part.name), data: { part, icon: placedIcon(part), connectors: isConnector(part) ? inside(model.connectors, part) : model.connectors, wires: counts[part.name] ?? {} } };
       }),
     );
   }, [model, counts, selection]);
@@ -281,6 +283,7 @@ export function Canvas({ api, actions, classes, onOpen }: Props) {
             api.select(e.ctrlKey || e.metaKey ? (selection.includes(n.id) ? selection.filter((s) => s !== n.id) : [...selection, n.id]) : [n.id]);
             onOpen(n.id);
           }}
+          onNodeDoubleClick={(_, n) => onEdit(n.id)}
           onEdgeClick={(_, e) => {
             const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
             setWire(c ?? null);

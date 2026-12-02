@@ -128,7 +128,7 @@ export function RunNotch({
   }, [omc, modelName, modelSignature]);
 
   const dangling = findDanglingFlowPorts(api.model);
-  const undrawn = undrawnNote(api.model.undrawn);
+  const undrawn = undrawnNote(api.model);
   const isBalanced = balance.kind === "balanced";
 
   const handleFix = async (item: DanglingPort) => {
@@ -286,7 +286,7 @@ export function RunNotch({
     ...(running ? [{ id: "stop", label: `Stop the station :${running.port}`, disabled: busy, run: () => void handleStop() }] : []),
     "-",
     { id: "check", label: "Check model", shortcut: "Ctrl Shift C", disabled: checking || !onCheck, run: () => onCheck?.() },
-    ...(undrawn ? [{ note: `${undrawn.label}: ${undrawn.title}` }] : []),
+    ...(undrawn ? [{ note: `${undrawn.label} · ${undrawn.title}` }] : []),
   ];
 
   const pill = (

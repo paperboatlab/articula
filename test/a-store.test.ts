@@ -271,7 +271,7 @@ test("reading a model says how many of its components are read, as it goes (#97)
   assert.deepEqual(said, [[0, 4], [1, 4], [2, 4], [3, 4]]);
 });
 
-test("undrawn: protected parts, arrays and conditionals are counted, each part once", async () => {
+test("drawn as declared: an array keeps its size, a conditional its condition; a protected part is counted hidden", async () => {
   const answers: [RegExp, string][] = [
     [
       /^getComponents\(/,
@@ -301,8 +301,9 @@ test("undrawn: protected parts, arrays and conditionals are counted, each part o
   } as OmcCalls;
   const m = await readModel(omc, "X", undefined, new Map());
   assert.deepEqual(m.components.map((c) => c.name), ["R1", "G"]);
-  // R1 is both an array and conditional: one part, counted once in the total
-  assert.deepEqual(m.undrawn, { total: 2, hidden: 1, arrays: 1, conditionals: 1 });
+  assert.deepEqual([m.components[0].dims, m.components[0].condition], [["3"], { text: "useR", on: true }]);
+  assert.deepEqual([m.components[1].dims, m.components[1].condition], [undefined, undefined]);
+  assert.deepEqual(m.undrawn, { hidden: 1 });
 });
 
 test("the top bar's chip says the omc version and state", () => {
@@ -349,7 +350,8 @@ import oddRead from "./fixtures/read/Odd.json";
 import chuaRead from "./fixtures/read/Chua.json";
 import brokenRead from "./fixtures/read/Broken.json";
 
-for (const [fx, most] of [[oddRead, 8], [chuaRead, 2], [brokenRead, 5]] as const) {
+// Odd: 9, one getNthComponentCondition for G's condition's text (gap 05: drawn with it)
+for (const [fx, most] of [[oddRead, 9], [chuaRead, 2], [brokenRead, 5]] as const) {
   test(`one getModelInstance reads ${fx.model} as the calls did, in ${most} calls at most (#97)`, async () => {
     const answers = fx.answers as Record<string, unknown>;
     let calls = 0;

@@ -535,6 +535,7 @@ const std::vector<std::string>& allowed_calls() {
       "deleteConnection", "setComponentModifierValue", "list", "dumpXMLDAE", "buildModelFMU", "getVersion",
       "getErrorString",  // read-only, how a client words a failed call
       "isPartial", "getSourceFile", "getClassComment", "getDocumentationAnnotation",  // read-only: the library tree, open and Help
+      "getModelInstance",  // read-only: a model whole in one call (its parts, wires and values), what an open reads
       "uriToFilename",  // read-only: where a modelica:// URI points (an import writes a file as one)
       "getComponentModifierNames", "getNthConnectionAnnotation", "getParameterNames", "getParameterValue",  // read-only: the canvas
       "setParameterValue", "setComponentProperties", "updateComponent", "updateConnection"};  // edits, like the rest, of the class named

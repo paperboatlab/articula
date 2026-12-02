@@ -11,7 +11,7 @@ import { parseValue } from "../src/omc/parse.ts";
 import { restoreExprs, type Graph } from "../src/store/diff.ts";
 import * as x from "../src/store/exprs.ts";
 import { addVariableExprs, removeVariableExprs, renameVariableExprs, usesOf, connectExprs, entryExprs, freeSpot, iconPortExprs, removeEntryExprs, removeExprs, setParamExprs } from "../src/store/plans.ts";
-import { bendsOf, placementOf, readModel } from "../src/store/read.ts";
+import { bendsOf, forgetClasses, placementOf, readByCalls, readModel } from "../src/store/read.ts";
 import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
 import { wireError } from "../src/store/wires.ts";
 
@@ -334,3 +334,41 @@ test("class defaults: a parameter's value, else its start; non-numeric ones drop
   const omc = { call: async (e: string) => answers[e] ?? '""', op: async () => ({}) } as never;
   assert.deepEqual(await classDefaults(omc, "X.Cap"), { C: "1", T: "300.15" });
 });
+
+// omc's own answers (1.27.1, MSL 4.1.0) for three models, recorded both ways: getModelInstance's (documentation and
+// graphics trimmed: nothing reads them) and every call the old reader made (#97).
+import oddRead from "./fixtures/read/Odd.json";
+import chuaRead from "./fixtures/read/Chua.json";
+import brokenRead from "./fixtures/read/Broken.json";
+
+for (const [fx, most] of [[oddRead, 8], [chuaRead, 2], [brokenRead, 5]] as const) {
+  test(`one getModelInstance reads ${fx.model} as the calls did, in ${most} calls at most (#97)`, async () => {
+    const answers = fx.answers as Record<string, unknown>;
+    let calls = 0;
+    const answer = (key: string) => {
+      calls++;
+      if (!(key in answers)) throw new Error(`not recorded: ${key}`);
+      const a = answers[key] as { error?: string };
+      if (a && typeof a === "object" && "error" in a) throw new Error(a.error);
+      return a;
+    };
+    const omc = { call: async (expr: string) => answer(`omc ${expr}`), op: async (op: string, args = {}) => answer(`${op} ${JSON.stringify(args)}`) } as unknown as OmcCalls;
+    const file = (fx.read as { file: string }).file;
+    forgetClasses();
+    const byCalls = await readByCalls(omc, fx.model, file, new Map());
+    forgetClasses();
+    calls = 0;
+    const said: [number, number][] = [];
+    const read = await readModel(omc, fx.model, file, new Map(), (done, of) => said.push([done, of]));
+    assert.deepEqual(read, byCalls);
+    // the open's progress streams from the one read too: each component, in order
+    assert.deepEqual(said, said.map((_, i) => [i, said.length]));
+    assert.ok(said.length >= read.components.length && (read.components.length === 0 || said.length > 0));
+    assert.deepEqual(read, fx.read);
+    assert.ok(calls <= most, `${calls} calls`);
+    // an omc that can't instantiate it: read call by call, the same
+    forgetClasses();
+    const refusing = { ...omc, call: (expr: string) => (expr.startsWith("getModelInstance(") ? Promise.reject(new Error("no")) : omc.call(expr)) } as OmcCalls;
+    assert.deepEqual(await readModel(refusing, fx.model, file, new Map()), byCalls);
+  });
+}

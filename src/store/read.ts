@@ -16,14 +16,21 @@ export const quoted = (s: string) => `"${s}"`;
 /** `Placement(true,40.0,-20.0,-10,-10,10,10,90.0,…)` → where the plate's centre sits, in px. */
 export function placementOf(text: Val | undefined): Placement | null {
   const call = parseCall(text);
-  if (!call || call.name !== "Placement") return null;
+  if (!call || call.name !== "Placement" || call.args.length < 8) return null;
   const n = (i: number) => Number(call.args[i]);
-  // an MSL-style `extent` with no `origin` (`-`) sits at the extent's centre
-  const at = (i: number) => (Number.isFinite(n(i)) ? n(i) : 0) + (n(i + 2) + n(i + 4)) / 2;
-  if (call.args.length < 8 || !Number.isFinite(at(1)) || !Number.isFinite(at(2))) return null;
-  const [x, y] = toPx(at(1), at(2));
-  const rot = Number.isFinite(n(7)) ? ((Math.round(n(7) / 90) * 90) % 360 + 360) % 360 : 0;
-  return { x: snap(x), y: snap(y), rotation: rot as Placement["rotation"], ...(n(3) > n(5) ? { mirror: true } : {}) };
+  return placed([n(1), n(2)], [[n(3), n(4)], [n(5), n(6)]], n(7));
+}
+
+/** A transformation's origin, extent and rotation (any may be missing) → the plate's centre in px; an MSL-style
+ *  `extent` with no `origin` sits at the extent's centre, and an extent drawn right to left is a mirror. */
+function placed(origin: number[] | undefined, extent: number[][] | undefined, rotation: number | undefined): Placement | null {
+  const [[x1, y1] = [], [x2, y2] = []] = extent ?? [];
+  const at = (o: number | undefined, a: number | undefined, b: number | undefined) => (Number.isFinite(o) ? o! : 0) + (Number(a) + Number(b)) / 2;
+  const cx = at(origin?.[0], x1, x2), cy = at(origin?.[1], y1, y2);
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+  const [x, y] = toPx(cx, cy);
+  const rot = Number.isFinite(rotation) ? ((Math.round(rotation! / 90) * 90) % 360 + 360) % 360 : 0;
+  return { x: snap(x), y: snap(y), rotation: rot as Placement["rotation"], ...(Number(x1) > Number(x2) ? { mirror: true } : {}) };
 }
 
 /** A wire's bends from `getNthConnectionAnnotation`: `{Line(true, {0,0}, 0, {{x,y},…}, …)}`, ends dropped. */
@@ -36,11 +43,12 @@ export function bendsOf(answer: string): [number, number][] | undefined {
   }
   const call = parseCall(list(v)[0]);
   if (!call || call.name !== "Line") return undefined;
-  const pts = list(parseValue(call.args[3] ?? "{}"));
-  const out = pts.slice(1, -1).map((p): [number, number] => {
-    const [x, y] = list(p).map((c) => Number(atom(c)));
-    return toPx(x, y);
-  });
+  return bent(list(parseValue(call.args[3] ?? "{}")).map((p) => list(p).map((c) => Number(atom(c)))));
+}
+
+/** A Line's points, its ends dropped, in px on the grid; none between the ends: undefined. */
+function bent(points: number[][]): [number, number][] | undefined {
+  const out = points.slice(1, -1).map(([x, y]) => toPx(x, y));
   return out.length ? out.map(([x, y]) => [snap(x), snap(y)]) : undefined;
 }
 
@@ -52,6 +60,9 @@ export type Read = { model: StudioModel; looks: IconCache };
 const defaultsOf = new Map<string, Promise<Record<string, string>>>();
 // A class's restriction never changes under Studio; one lookup per class for the session.
 const typeCache = new Map<string, boolean>();
+
+/** The per-class caches above, emptied (a test reads the same classes two ways). */
+export const forgetClasses = () => (defaultsOf.clear(), typeCache.clear());
 
 /** A class's numeric parameters and what they are when not set (`C`: its `start`, 1), so an unset C still shows and edits. */
 export function classDefaults(omc: OmcCalls, cls: string): Promise<Record<string, string>> {
@@ -72,8 +83,22 @@ export function classDefaults(omc: OmcCalls, cls: string): Promise<Record<string
   return got;
 }
 
-/** `onPart`: how many of the components are read, as each one is (an open says so while it waits). */
+/** The model as the canvas shows it. One `getModelInstance` gives its parts, wires, values and their classes'
+ *  defaults (#97: an open was ~180 calls, ~10 ms each through the runtime); a model omc can't instantiate (a
+ *  part whose class is missing, a typo the user is about to fix) is read call by call, as before. `onPart`: how
+ *  many of the components are read, as each one is (an open says so while it waits). */
 export async function readModel(omc: OmcCalls, name: string, file: string | undefined, looks: IconCache, onPart?: (done: number, of: number) => void): Promise<StudioModel> {
+  let inst: Inst | undefined;
+  try {
+    const got = JSON.parse(JSON.parse(await omc.call(`getModelInstance(${name})`))) as Inst;
+    if (got?.name === name) inst = got;
+  } catch {
+    // not instantiable, or an omc without getModelInstance: the calls below
+  }
+  return inst ? fromInstance(omc, inst, file, looks, onPart) : readByCalls(omc, name, file, looks, onPart);
+}
+
+export async function readByCalls(omc: OmcCalls, name: string, file: string | undefined, looks: IconCache, onPart?: (done: number, of: number) => void): Promise<StudioModel> {
   const comps = list(parseValue(await omc.call(`getComponents(${name})`)));
   const notes = list(parseValue(await omc.call(`getComponentAnnotations(${name})`)));
   const components: ComponentInst[] = [];
@@ -186,6 +211,134 @@ async function readParams(omc: OmcCalls, model: string, decl: Map<string, { cls:
     else out.push({ id, type: "text", default: raw, ...more });
   }
   return out;
+}
+
+// getModelInstance's JSON (omc 1.27): what the reader below takes from it.
+type Mods = string | { [key: string]: Mods | boolean };
+type Element = {
+  $kind?: string; name: string; baseClass?: Inst; type: string | Inst; modifiers?: Mods; comment?: string; condition?: unknown;
+  prefixes?: { variability?: string; direction?: string; public?: boolean }; dims?: { absyn?: string[] };
+  annotation?: { Placement?: { transformation?: { origin?: number[]; extent?: number[][]; rotation?: number } } };
+};
+type Cref = { parts: { name: string; subscripts?: unknown[] }[] };
+type Inst = {
+  name: string; restriction?: string; elements?: Element[]; annotation?: { experiment?: { StopTime?: number } };
+  connections?: { lhs: Cref; rhs: Cref; annotation?: { Line?: { points?: number[][] } } }[];
+};
+
+const crefText = (c: Cref) => c.parts.map((p) => p.name + (p.subscripts?.length ? `[${p.subscripts.join(",")}]` : "")).join(".");
+/** A declaration's own binding as written (`= 300.15`), "" without one. */
+const declared = (m: Mods | boolean | undefined) => (typeof m === "string" ? m : typeof m === "object" && typeof m.$value === "string" ? m.$value : "");
+/** A part's modifiers as getComponentModifierNames/Value name them: `J(phi(start = 0))` → {"phi.start": "0"}. */
+function flatMods(m: Mods | undefined, at: string, out: Record<string, string>): Record<string, string> {
+  if (typeof m === "string") {
+    if (at) out[at] = m;
+  } else if (m) {
+    if (at && typeof m.$value === "string") out[at] = m.$value;
+    for (const [k, v] of Object.entries(m)) if (k !== "$value" && k !== "each" && k !== "final" && typeof v !== "boolean") flatMods(v, at ? `${at}.${k}` : k, out);
+  }
+  return out;
+}
+/** The experiment's StopTime, the model's own or the nearest base class's (getSimulationOptions: 1 without one). */
+function stopTimeOf(i: Inst): number | undefined {
+  if (i.annotation?.experiment?.StopTime !== undefined) return Number(i.annotation.experiment.StopTime);
+  for (const e of i.elements ?? []) {
+    const t = e.$kind === "extends" && e.baseClass ? stopTimeOf(e.baseClass) : undefined;
+    if (t !== undefined) return t;
+  }
+  return undefined;
+}
+const components = (i: Inst) => (i.elements ?? []).filter((e) => e.$kind === "component");
+const variabilityOf = (e: Element) => e.prefixes?.variability ?? "unspecified";
+
+/** classDefaults from a class as the instance has it: its parameters' own bindings, else their `start`. */
+function defaultsIn(cls: Inst): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of components(cls)) {
+    if (e.prefixes?.variability !== "parameter") continue;
+    let v = declared(e.modifiers);
+    if (v === "" && typeof e.modifiers === "object") v = declared(e.modifiers.start);
+    if (v !== "" && Number.isFinite(Number(v))) out[e.name] = v;
+  }
+  return out;
+}
+
+async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined, looks: IconCache, onPart?: (done: number, of: number) => void): Promise<StudioModel> {
+  const name = inst.name;
+  const wires: Connection[] = (inst.connections ?? []).map((c) => {
+    const bends = c.annotation?.Line?.points && bent(c.annotation.Line.points);
+    return { a: crefText(c.lhs), b: crefText(c.rhs), ...(bends ? { points: bends } : {}) };
+  });
+  const comps = components(inst);
+  const components_: ComponentInst[] = [];
+  const entries: EntryPoint[] = [];
+  const connectors: StudioModel["connectors"] = {};
+  const undrawn: Undrawn = { total: 0, hidden: 0, arrays: 0, conditionals: 0 };
+  const vars: ModelVar[] = [];
+  let index = 0;
+  for (const [i, e] of comps.entries()) {
+    onPart?.(i, comps.length);
+    const cls = typeof e.type === "string" ? e.type : e.type.name;
+    const restriction = typeof e.type === "string" ? "" : e.type.restriction ?? "";
+    const variability = variabilityOf(e);
+    if (PRIMITIVE.has(cls) || variability === "parameter" || variability === "constant" || restriction === "type") {
+      vars.push({ name: e.name, type: shortName(cls), variability, causality: e.prefixes?.direction ?? "unspecified",
+        visibility: e.prefixes?.public === false ? "protected" : "public", ...(e.comment ? { comment: e.comment } : {}) });
+      continue;
+    }
+    typeCache.set(cls, false);
+    if (e.prefixes?.public === false) {
+      undrawn.hidden++;
+      undrawn.total++;
+      continue;
+    }
+    const array = !!e.dims?.absyn?.length, conditional = e.condition !== undefined;
+    if (array || conditional) {
+      undrawn.total++;
+      if (array) undrawn.arrays++;
+      if (conditional) undrawn.conditionals++;
+    }
+    const look = await classLook(omc, looks, cls, e.name, restriction);
+    Object.assign(connectors, look.connectors);
+    const t = e.annotation?.Placement?.transformation;
+    const placement = (t && placed(t.origin, t.extent, t.rotation)) ?? auto(index);
+    index++;
+    if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));
+    const defaults = await classDefaults(omc, cls);
+    components_.push({ name: e.name, class: cls, params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}), ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
+    const causal = CAUSAL.exec(shortName(cls));
+    if (causal && look.connector) {
+      const other = wires.find((w) => w.a === e.name || w.b === e.name);
+      entries.push({ name: e.name, kind: causal[2] === "Input" ? "input" : "output", target: other ? (other.a === e.name ? other.b : other.a) : "" });
+    }
+  }
+  const params: StudioModel["params"] = [];
+  for (const e of comps) {
+    if (e.prefixes?.variability !== "parameter") continue;
+    const raw = declared(e.modifiers);
+    const v = Number(raw);
+    const more = { modelica: typeof e.type === "string" ? e.type : e.type.name, ...(e.prefixes?.public === false ? { private: true } : {}) };
+    if (raw === "true" || raw === "false") params.push({ id: e.name, type: "boolean", default: raw === "true", ...more });
+    else if (raw !== "" && Number.isFinite(v)) params.push({ id: e.name, type: "number", default: v, ...more });
+    else params.push({ id: e.name, type: "text", default: raw, ...more });
+  }
+  const values = new Map(params.map((p) => [p.id, String(p.default)]));
+  for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
+  const stopTime = stopTimeOf(inst) ?? 1;
+  const own = await omc.op<{ icon?: StudioModel["icon"] }>("icon", { class: name }).catch(() => ({}) as { icon?: StudioModel["icon"] });
+  return {
+    name,
+    ...(file ? { file } : {}),
+    components: components_,
+    connections: wires,
+    params,
+    ...(vars.length ? { vars } : {}),
+    entries,
+    ...(own.icon ? { icon: own.icon } : {}),
+    connectors,
+    ...(undrawn.total ? { undrawn } : {}),
+    ...(stopTime > 0 ? { stopTime } : {}),
+  };
 }
 
 export { GRID };

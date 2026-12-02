@@ -229,13 +229,15 @@ type Inst = {
 const crefText = (c: Cref) => c.parts.map((p) => p.name + (p.subscripts?.length ? `[${p.subscripts.join(",")}]` : "")).join(".");
 /** A declaration's own binding as written (`= 300.15`), "" without one. */
 const declared = (m: Mods | boolean | undefined) => (typeof m === "string" ? m : typeof m === "object" && typeof m.$value === "string" ? m.$value : "");
-/** A part's modifiers as getComponentModifierNames/Value name them: `J(phi(start = 0))` → {"phi.start": "0"}. */
-function flatMods(m: Mods | undefined, at: string, out: Record<string, string>): Record<string, string> {
+/** A part's modifiers as getComponentModifierNames/Value name them: `J(phi(start = 0))` → {"phi.start": "0"}; `each`
+ *  gets the ones written `each` (`R[3](each R = 10)`: "R"), which undo writes back as they were. */
+function flatMods(m: Mods | undefined, at: string, out: Record<string, string>, each: string[] = []): Record<string, string> {
   if (typeof m === "string") {
     if (at) out[at] = m;
   } else if (m) {
     if (at && typeof m.$value === "string") out[at] = m.$value;
-    for (const [k, v] of Object.entries(m)) if (k !== "$value" && k !== "each" && k !== "final" && typeof v !== "boolean") flatMods(v, at ? `${at}.${k}` : k, out);
+    if (at && m.each === true) each.push(at);
+    for (const [k, v] of Object.entries(m)) if (k !== "$value" && k !== "each" && k !== "final" && typeof v !== "boolean") flatMods(v, at ? `${at}.${k}` : k, out, each);
   }
   return out;
 }
@@ -303,9 +305,10 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
     const t = e.annotation?.Placement?.transformation;
     const placement = (t && placed(t.origin, t.extent, t.rotation)) ?? auto(index);
     index++;
+    const each: string[] = [];
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));
     const defaults = await classDefaults(omc, cls);
-    components_.push({ name: e.name, class: cls, ...(e.comment ? { comment: e.comment } : {}), params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}), ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
+    components_.push({ name: e.name, class: cls, ...(e.comment ? { comment: e.comment } : {}), params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}, each), ...(each.length ? { each } : {}), ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
     const causal = CAUSAL.exec(shortName(cls));
     if (causal && look.connector) {
       const other = wires.find((w) => w.a === e.name || w.b === e.name);

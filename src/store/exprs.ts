@@ -65,6 +65,11 @@ export const setModifier = (model: string, path: string, value: string) =>
 export const setParameter = (model: string, name: string, value: string) =>
   `setParameterValue(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", name)}, ${value.trim() || "0"})`;
 
+/** Merges `code` into the part's modifier for an element: `(each fixed = true)` into `r_0(start = …)`, `(nominal = 0.1)`
+ *  into `phi(…)`, `= 2` its binding. `code` is Modelica the user wrote: omc parses it, and the allow-list vets any call in it. */
+export const setElementModifier = (model: string, path: string, code: string) =>
+  `setElementModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code(${code}))`;
+
 /** Removes it: `$Code(())`, an empty modification (omc 1.27 can't parse `$Code()`). */
 export const clearModifier = (model: string, path: string) =>
   `setComponentModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code(()))`;

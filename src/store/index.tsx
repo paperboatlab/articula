@@ -37,6 +37,8 @@ export type Actions = {
   /** The component dialog's OK: each changed modifier of `part` ("" back to the class's), one edit and one undo step;
    *  `each`: its arrays, whose `fixed` is `each fixed`; `items`: the Modifiers field's (gap 07). */
   modify(part: string, edits: Record<string, string>, each?: string[], items?: { head: string; code: string }[]): Promise<void>;
+  /** A wire to an array port's element (sum.u[2]); `grow` sets its size in the same edit (+ u[3]: nu = 3). */
+  wire(a: string, b: string, grow?: { part: string; param: string; n: number }): Promise<void>;
   /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. */
   draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<void>;
   /** Redraws a wire through `points` (its bends, a end first). */
@@ -319,6 +321,13 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         if (!m || !part) return;
         const exprs = modifierExprs(m.name, partName, part.params, edits, each, items);
         if (exprs.length) await edit(exprs);
+      },
+      async wire(a, b, grow) {
+        const m = current.current;
+        if (!m) return;
+        const plan = connectExprs(m, a, b, grow);
+        if ("error" in plan) return say(plan.error, true);
+        await edit(plan.exprs).catch(() => undefined);
       },
       async draw(tool, at, y) {
         const m = current.current;

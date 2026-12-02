@@ -406,6 +406,7 @@ body.dragging-card .library {
 .canvas .part-tag { position: absolute; top: -8px; left: calc(100% + 6px); white-space: nowrap; font: var(--size-3xs) var(--font-mono); padding: 1px 5px; border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); background: var(--surface-raised); color: var(--text-muted); pointer-events: none; }
 .canvas .part-tag.part-dims { top: -14px; left: auto; right: -14px; color: var(--text); }
 .canvas .part-tag.part-if { top: 18px; color: var(--accent-text); }
+.canvas .port-pick { position: absolute; z-index: 40; min-width: 220px; }
 /* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
 .canvas .react-flow__viewport-portal { z-index: -1; }
 .canvas .diagram-art { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }

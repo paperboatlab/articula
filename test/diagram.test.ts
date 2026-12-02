@@ -27,6 +27,9 @@ const MIXER = `model Mixer "Arrays, a conditional part and a note"
   Modelica.Blocks.Sources.Sine sine ${at(-80, 20)};
   Modelica.Blocks.Sources.Step step(startTime = 0.5) ${at(-80, -20)};
   Modelica.Blocks.Math.MultiSum sum(nu = 2) ${at(-40)};
+  Modelica.Blocks.Sources.Constant const ${at(-80, -60)};
+  parameter Integer nIn = 2;
+  Modelica.Blocks.Math.MultiSum sum2(nu = nIn) ${at(-40, -60)};
   Modelica.Electrical.Analog.Sources.SignalCurrent source ${at(0)};
   parameter Real R0 = 10;
   Modelica.Electrical.Analog.Basic.Resistor R[3](R = {10, 2*R0, 22}) ${at(40)};
@@ -34,6 +37,8 @@ const MIXER = `model Mixer "Arrays, a conditional part and a note"
 equation
   connect(sine.y, sum.u[1]);
   connect(step.y, sum.u[2]);
+  connect(sine.y, sum2.u[1]);
+  connect(step.y, sum2.u[2]);
   connect(sum.y, source.i);
   connect(source.n, R[1].p);
   connect(R[1].n, R[2].p);
@@ -89,6 +94,40 @@ test("the diagram draws an array as a stack and a conditional with its condition
       ws.onopen = () => ws.send(JSON.stringify({ id: 1, op: "omc", expr }));
       ws.onmessage = (m) => { const r = JSON.parse(String(m.data)); if (r.id === 1) { ws.close(); if (r.ok) ok(r.result); else no(new Error(r.error)); } };
     }), { port, expr });
+    // a wire dropped on sum.u, an array port: which element (two taken), or + u[3], which sets nu = 3 too
+    const centre = async (loc: ReturnType<typeof page.locator>) => { const b = (await loc.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+    const [fx, fy] = await centre(node("const").locator('.react-flow__handle[data-handleid="y"]'));
+    const [tx, ty] = await centre(node("sum").locator('.react-flow__handle[data-handleid="u"]'));
+    await page.mouse.move(fx, fy);
+    await page.mouse.down();
+    await page.mouse.move((fx + tx) / 2, (fy + ty) / 2, { steps: 5 });
+    await page.mouse.move(tx, ty, { steps: 5 });
+    await page.mouse.up();
+    const picker = page.getByRole("menu", { name: "Element of sum.u" });
+    await picker.waitFor();
+    assert.match(await picker.innerText(), /Connect const\.y to sum\.u\[ \]/);
+    assert.deepEqual(await picker.getByRole("menuitem").evaluateAll((els) => els.map((e) => [(e as HTMLElement).innerText.replace(/\s+/g, " ").trim(), e.getAttribute("aria-disabled")])),
+      [["u[1] sine.y", "true"], ["u[2] step.y", "true"], ["+ u[3] nu = 3", null]]);
+    await shot(page, "diagram-port-pick");
+    await picker.getByRole("menuitem", { name: /\+ u\[3\]/ }).click();
+    await page.locator('.react-flow__edge[data-id="const.y|sum.u[3]"]').waitFor({ timeout: 30_000 });
+    // sum2(nu = nIn): the size is the model's, so its taken elements show and nothing grows it over nIn
+    const [sx, sy] = await centre(node("sum2").locator('.react-flow__handle[data-handleid="u"]'));
+    const [gx, gy] = await centre(node("const").locator('.react-flow__handle[data-handleid="y"]'));
+    await page.mouse.move(gx, gy);
+    await page.mouse.down();
+    await page.mouse.move((gx + sx) / 2, (gy + sy) / 2, { steps: 5 });
+    await page.mouse.move(sx, sy, { steps: 5 });
+    await page.mouse.up();
+    const picker2 = page.getByRole("menu", { name: "Element of sum2.u" });
+    await picker2.waitFor();
+    assert.deepEqual(await picker2.getByRole("menuitem").evaluateAll((els) => els.map((e) => [(e as HTMLElement).innerText.replace(/\s+/g, " ").trim(), e.getAttribute("aria-disabled")])),
+      [["u[1] sine.y", "true"], ["u[2] step.y", "true"], ["+ u[3] nu = nIn: change nIn", "true"]]);
+    await page.keyboard.press("Escape");
+    assert.match(await omc("list(Mixer)"), /MultiSum sum2\(nu = nIn\)/);
+    // the elements' wires are drawn to the port (sum.u[1] wasn't: no handle is named u[1])
+    assert.equal(await page.locator('.react-flow__edge[data-id="sine.y|sum.u[1]"], .react-flow__edge[data-id="step.y|sum.u[2]"]').count(), 2);
+    assert.match(await omc("list(Mixer)"), /MultiSum sum\(nu = 3\)[\s\S]*connect\(const\.y, sum\.u\[3\]\)/);
     // the model's own Diagram(graphics): its Text and dashed Rectangle, under the parts
     assert.ok((await page.locator(".diagram-art text").evaluateAll((t) => t.map((e) => e.textContent))).includes("Mixer: two signals drive a resistor chain"));
     assert.equal(await page.locator(".diagram-art rect").count(), 1);

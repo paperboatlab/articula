@@ -1978,6 +1978,7 @@ end Mixer;)mo";
   CHECK(mo::new_graphic("text", 1, 2) == R"(Text(extent = {{1, 2}, {61, -8}}, textString = "A note"))");
   CHECK(mo::new_graphic("rect", 10.4, -20) == "Rectangle(extent = {{10, -20}, {70, -55}})");
   CHECK_THROWS(mo::new_graphic("system", 0, 0));
+  CHECK(mo::new_graphic("line", 1e300, -1e300) == "Line(points = {{10000, -10000}, {10070, -10000}})");  // held, not LONG_MIN
   // the page names a tool and a place, never Modelica: anything else is refused before omc
   mo::Omc never;
   CHECK(mo::handle(never, R"({"id": 1, "op": "add_graphic", "model": "M", "tool": "system", "x": 0, "y": 0})").find("a text, a rect or a line") != std::string::npos);

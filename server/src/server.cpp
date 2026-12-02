@@ -1777,7 +1777,10 @@ json simulate_run(Omc& omc, const json& in) {
 }  // namespace
 
 std::string new_graphic(const std::string& tool, double x, double y) {
-  const long a = std::lround(x), b = std::lround(y);
+  // a place on the diagram, held to a hundred times the default coordinate system ({-100, 100}): 1e300 would round
+  // to LONG_MIN; nobody draws that far out
+  constexpr double far = 10000;
+  const long a = std::lround(std::clamp(x, -far, far)), b = std::lround(std::clamp(y, -far, far));
   const auto n = [](long v) { return std::to_string(v); };
   if (tool == "text") return "Text(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 10) + "}}, textString = \"A note\")";
   if (tool == "rect") return "Rectangle(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 35) + "}})";

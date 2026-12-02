@@ -27,7 +27,8 @@ const MIXER = `model Mixer "Arrays, a conditional part and a note"
   Modelica.Blocks.Sources.Step step(startTime = 0.5) ${at(-80, -20)};
   Modelica.Blocks.Math.MultiSum sum(nu = 2) ${at(-40)};
   Modelica.Electrical.Analog.Sources.SignalCurrent source ${at(0)};
-  Modelica.Electrical.Analog.Basic.Resistor R[3](each R = 10) ${at(40)};
+  parameter Real R0 = 10;
+  Modelica.Electrical.Analog.Basic.Resistor R[3](R = {10, 2*R0, 22}) ${at(40)};
   Modelica.Electrical.Analog.Basic.Ground ground if useGround ${at(0, -40)};
 equation
   connect(sine.y, sum.u[1]);
@@ -81,6 +82,40 @@ test("the diagram draws an array as a stack and a conditional with its condition
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+.");
     await shot(page, "diagram-arrays");
+
+    // its popover: each, or per element. Per element edits one element and keeps the others as written (2*R0 too);
+    // each writes each R; undo puts back what was there, each or not
+    const omc = (expr: string) => page.evaluate(({ port, expr }) => new Promise<string>((ok, no) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, op: "omc", expr }));
+      ws.onmessage = (m) => { const r = JSON.parse(String(m.data)); if (r.id === 1) { ws.close(); if (r.ok) ok(r.result); else no(new Error(r.error)); } };
+    }), { port, expr });
+    const decl = async () => /Resistor R\[3\]\(([^)]*)\)/.exec(await omc("list(Mixer)"))?.[1];
+    // omc has it, and the canvas settled on it (an undo step is the canvas once it settles, 300 ms)
+    const until = async (want: string) => {
+      for (let i = 0; i < 40 && (await decl()) !== want; i++) await page.waitForTimeout(250);
+      assert.equal(await decl(), want);
+      await page.waitForTimeout(1000);
+    };
+    await node("R").click();
+    const pop = page.getByRole("dialog", { name: "R parameters" });
+    assert.match(await pop.locator(".studio-popover-head").innerText(), /R\[3\][\s\S]*Resistor · an array/);
+    assert.equal(await pop.getByRole("radio", { name: "per element" }).getAttribute("aria-checked"), "true", "as the text has it");
+    assert.equal(await pop.getByLabel("R[1].R", { exact: true }).inputValue(), "10");
+    assert.equal(await pop.getByLabel("R[2].R", { exact: true }).innerText(), "2*R0", "an expression shows as written");
+    await pop.getByLabel("R[3].R", { exact: true }).fill("33");
+    await until("R = {10, 2*R0, 33}");
+    await shot(page, "diagram-array-popover");
+    await pop.getByRole("radio", { name: "each" }).click();
+    assert.match(await pop.innerText(), /each R/);
+    await pop.getByLabel("R.R", { exact: true }).fill("5");
+    await until("each R = 5");
+    await page.keyboard.press("Escape");
+    await page.locator(".canvas").focus();
+    await page.keyboard.press("Control+z");
+    await until("R = {10, 2*R0, 33}");
+    await page.keyboard.press("Control+z");
+    await until("R = {10, 2*R0, 22}");
   } finally {
     await browser?.close();
     server?.kill();

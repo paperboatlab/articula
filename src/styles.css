@@ -479,6 +479,19 @@ body.dragging-card .library {
 .stimulus .lbl.mono { min-width: 32px; font-family: var(--font-mono); }
 .stimulus .well { width: 72px; height: 26px; }
 .stimulus .select-wrap, .stimulus .well.select { width: 112px; }
+/* the plots (articula#119): their tabs, time or x–y, CSV; the runs kept under them, each a chip */
+.plot-bar { display: flex; align-items: center; gap: 6px; padding: 0 10px; flex: none; }
+.plot-bar .tabs { --panel-pad: 0; height: 32px; border-bottom: 0; gap: 12px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.plot-bar .grow { flex: 1; }
+.plot-axes { display: flex; gap: 10px; padding: 0 10px 6px; flex: none; }
+.plot-axes label { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; font: var(--size-2xs) var(--font-mono); color: var(--text-muted); }
+.plot-axes .select-wrap { flex: 1; min-width: 0; }
+.plot-runs { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 4px 10px 6px; flex: none; }
+.run-chip { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: var(--radius-round); border: 1px solid var(--line); font: var(--size-2xs) var(--font-mono); color: var(--text-muted); }
+.run-chip[aria-pressed="true"] { color: var(--text); border-color: var(--line-strong); background: var(--surface-raised); }
+.run-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.run-chip i { width: 14px; height: 0; border-top: 2px solid var(--trace, var(--text-muted)); }
+.run-chip i.dash { border-top-style: dashed; }
 .sim-plot { flex: 1 1 55%; min-height: 160px; display: flex; padding: 0 10px; }
 .sim-plot > * { flex: 1; min-width: 0; }
 .vars { flex: 1 1 45%; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--line); }

@@ -1563,6 +1563,45 @@ json simulate_run(Omc& omc, const json& in) {
   if (!(tolerance > 0.0) || !(tolerance < 1.0)) throw std::runtime_error("the tolerance is between 0 and 1");
   if (intervals < 1 || intervals > 1000000) throw std::runtime_error("intervals are 1 to 1000000");
   if (!(start < stop) || !std::isfinite(start)) throw std::runtime_error("the start time is before the stop time");
+  // Simulation setup ▸ Output and Simulation flags (articula#111): the result's format and filter, and the run's flags
+  const std::string format = in.value("format", "mat"), wanted = in.value("filter", "");
+  if (format != "mat" && format != "csv") throw std::runtime_error("the result is mat or csv");
+  std::vector<std::string> run_flags;
+  if (in.value("protected", false)) run_flags.push_back("-emit_protected");
+  if (!in.value("equidistant", true)) run_flags.push_back("-noEquidistantTimeGrid");
+  if (!in.value("events", true)) run_flags.push_back("-noEventEmit");
+  if (const std::string iim = in.value("iim", ""); !iim.empty()) {
+    if (iim != "symbolic" && iim != "none") throw std::runtime_error("the initialization is symbolic or none");
+    run_flags.push_back("-iim=" + iim);
+  }
+  if (const json lv = in.value("lv", json::array()); !lv.empty()) {
+    std::string list;
+    for (const auto& l : lv) {
+      const std::string name = l.is_string() ? l.get<std::string>() : "";
+      if (name.size() < 5 || !name.starts_with("LOG_") || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ_") != std::string::npos)
+        throw std::runtime_error("not a log stream: " + name);
+      list += (list.empty() ? "" : ",") + name;
+    }
+    run_flags.push_back("-lv=" + list);
+  }
+  // any other flag, as -name or -name=value: a word omc's shell can't take for anything else
+  for (std::istringstream more(in.value("flags", "")); !more.eof();) {
+    std::string flag;
+    more >> flag;
+    if (flag.empty()) continue;
+    const auto eq = flag.find('=');
+    const std::string name = flag.substr(1, eq == std::string::npos ? std::string::npos : eq - 1);
+    if (name == "r" || name == "override" || name == "s") throw std::runtime_error(flag + " is the setup's own: set it there");
+    if (flag[0] != '-' || name.empty() || !std::isalpha(static_cast<unsigned char>(name[0])) ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos ||
+        (eq != std::string::npos && flag.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.,:+-=", eq) != std::string::npos))
+      throw std::runtime_error("not a simulation flag: " + flag);
+    run_flags.push_back(flag);
+  }
+  const auto joined = [&](std::string first) {
+    for (const auto& f : run_flags) first += (first.empty() ? "" : " ") + f;
+    return first;
+  };
 
   // Top-level inputs have nothing driving them on their own: simulate a harness that holds the
   // model as `m` and feeds each input its stimulus (0 unless given), then name things as the model does.
@@ -1607,7 +1646,7 @@ json simulate_run(Omc& omc, const json& in) {
     return o.str();
   };
   // what a build depends on beyond the parameters, the times and the solver (which -override and -s set)
-  const std::string signature = given.dump() + "\n" + filter;
+  const std::string signature = given.dump() + "\n" + filter + "\n" + format + "\n" + wanted;
   std::string mat, answer;
   bool rebuilt = true;
   if (in.value("rerun", false)) {
@@ -1623,8 +1662,9 @@ json simulate_run(Omc& omc, const json& in) {
       // the built executable again, in its folder, with the run's own settings and the overrides
       const std::string flags = override_flag(overrides, last.prefix, {{"startTime", start}, {"stopTime", stop}, {"tolerance", tolerance}, {"stepSize", (stop - start) / intervals}});
       const std::string log = exe.string() + ".rerun.log";
-      const std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) + " " + sh_word("-s=" + method) + " " + sh_word(flags) +
-                              " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
+      std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) + " " + sh_word("-s=" + method) + " " + sh_word(flags);
+      for (const auto& f : run_flags) cmd += " " + sh_word(f);
+      cmd += " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
       const std::string code = text_of(omc.call("system(" + quote(cmd) + ")", std::chrono::minutes(5)));
       if (code != "0") {
         std::ifstream f(log);
@@ -1642,14 +1682,16 @@ json simulate_run(Omc& omc, const json& in) {
                        ", numberOfIntervals=" + std::to_string(intervals) + ", method=\"" + method + "\", tolerance=" + num(tolerance);
     // a filtered run is plain CSV: just those variables, no shapes
     if (!filter.empty()) expr += ", outputFormat=\"csv\", variableFilter=" + quote(filter);
-    if (const std::string flags = override_flag(overrides, prefix); !flags.empty()) expr += ", simflags=" + quote(flags);
+    else if (format == "csv" || !wanted.empty()) expr += ", outputFormat=" + quote(format) + (wanted.empty() ? "" : ", variableFilter=" + quote(wanted));
+    if (const std::string flags = joined(override_flag(overrides, prefix)); !flags.empty()) expr += ", simflags=" + quote(flags);
     answer = omc.call(expr + ")", std::chrono::minutes(5));
     const auto at = answer.find("resultFile = \"");
     if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
   }
   // the scopes read CSV: the run's variables (parameters can't be CSV columns)
-  const std::string file = mat.empty() || !filter.empty() ? mat : mat.substr(0, mat.size() - 4) + ".csv";
-  if (!mat.empty() && filter.empty() && omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" + quote(mat) +
+  const bool csv_out = mat.ends_with(".csv");
+  const std::string file = mat.empty() || csv_out ? mat : mat.substr(0, mat.size() - 4) + ".csv";
+  if (!mat.empty() && !csv_out && omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" + quote(mat) +
                                ", readParameters=false, openmodelicaStyle=true))", std::chrono::minutes(1)) != "true")
     throw std::runtime_error("cannot read the result: " + omc.errors());
   std::ifstream csv(file);
@@ -1690,7 +1732,7 @@ json simulate_run(Omc& omc, const json& in) {
     g_built[model] = {mat, prefix, signature, fingerprint};
   }
   // A filtered run lacks what the shapes read: shapes only for a full one.
-  if (filter.empty()) {
+  if (filter.empty() && wanted.empty() && !csv_out) {
     std::ifstream xml(mat.substr(0, mat.size() - 8) + "_visual.xml");
     std::stringstream text;
     text << xml.rdbuf();
@@ -2590,7 +2632,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       // offers Copy instead, and a save would be refused anyway
       static const std::set<std::string> edits = {"addComponent", "deleteComponent", "addConnection", "deleteConnection",
                                                   "setComponentModifierValue", "setParameterValue", "setComponentProperties",
-                                                  "updateComponent", "updateConnection"};
+                                                  "updateComponent", "updateConnection", "addClassAnnotation"};
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw std::runtime_error(example_words(*now.example));
       out["result"] = omc.call(expr);

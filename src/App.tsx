@@ -955,7 +955,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     // Model menu: Simulate and its settings (Check and the flat model are above)
     { id: "simulate", label: "Simulate", menu: "model", group: "simulate", shortcut: "Ctrl R", chord: { key: "r", ctrl: true }, enabled: !!model && !running, why: running ? "a simulation is running" : "open a model first", run: () => (setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))) },
     { id: "cancel-simulate", label: "Cancel simulation", menu: "model", group: "simulate", enabled: running, why: "no simulation is running", run: () => window.dispatchEvent(new Event("articula:cancel")) },
-    { id: "solver", label: "Solver settings…", menu: "model", group: "solver", run: () => window.dispatchEvent(new Event("articula:solver")) },
+    { id: "solver", label: "Simulation setup…", menu: "model", group: "solver", run: () => window.dispatchEvent(new Event("articula:solver")) },
     { id: "libraries", label: "Libraries…", menu: "model", group: "libraries", run: () => setPackagesOpen(true) },
     { id: "runtimes", label: "Manage runtimes…", menu: "model", group: "libraries", icon: "a-runtimes", run: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "Couldn't open the Launcher")) },
 
@@ -1241,7 +1241,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               </SettingsSection>
               <SettingsSection title="Simulation">
                 <SettingRow label="Solver" hint="omc's integrator, kept per model">
-                  <Key size="sm" disabled={!model} title={model ? undefined : "open a model first"} onClick={() => (setSettingsPage(null), commands.find((c) => c.id === "solver")?.run())}>Solver settings…</Key>
+                  <Key size="sm" disabled={!model} title={model ? undefined : "open a model first"} onClick={() => (setSettingsPage(null), commands.find((c) => c.id === "solver")?.run())}>Simulation setup…</Key>
                 </SettingRow>
               </SettingsSection>
               <SettingsSection title="Export">

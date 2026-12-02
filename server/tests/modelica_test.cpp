@@ -174,6 +174,15 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   CHECK(mo::allowed("getClassNames(recursive=true)"));
   CHECK(mo::allowed(R"(loadFile("/tmp/a b;c.mo"))"));
   CHECK(mo::allowed("getSimulationOptions(M)"));  // Simulate starts from experiment(StopTime)
+  // the model's setup (#111): read its annotations, write experiment(…) and the simulation flags, nothing else inside
+  CHECK(mo::allowed(R"(getAnnotationNamedModifiers(M, "__OpenModelica_simulationFlags"))"));
+  CHECK(mo::allowed(R"(getAnnotationModifierValue(M, "experiment", "Interval"))"));
+  CHECK(mo::allowed(R"(addClassAnnotation(M, annotate=experiment(StartTime=0, StopTime=2, Tolerance=1e-06, Interval=0.004)))"));
+  CHECK(mo::allowed(R"(addClassAnnotation(M, annotate=__OpenModelica_simulationFlags(s="dassl", lv="LOG_STATS")))"));
+  CHECK_FALSE(mo::allowed(R"(addClassAnnotation(M, annotate=experiment(StopTime=system("ls"))))"));
+  CHECK_FALSE(mo::allowed(R"(experiment(StopTime=1))"));
+  CHECK_FALSE(mo::allowed(R"(addClassAnnotation(M, annotate=Documentation(info="x")))"));
+  CHECK_FALSE(mo::allowed(R"(setComponentModifierValue(M, k, $Code(=experiment(StopTime=1))))"));
   CHECK(mo::allowed("addComponent(r1, Modelica.Electrical.Analog.Basic.Resistor, M, "
                     "annotate=Placement(transformation(extent={{-10,-10},{10,10}})))"));
   // Import ▸ Data table writes its file as a modelica:// URI through loadResource, nested in the modifier
@@ -1200,6 +1209,21 @@ end Decay;"))") == "true");
   CHECK(built["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-3.0)).epsilon(0.02));
   CHECK(op(omc, {{"id", 54}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k;rm", 1.0}}}}, session)["error"].get<std::string>().find("not a parameter name") != std::string::npos);
   CHECK(op(omc, {{"id", 55}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k", "x"}}}}, session)["error"].get<std::string>().find("needs a number") != std::string::npos);
+
+  // Simulation setup (#111): a csv result with the user's filter, the run's flags; a word that isn't a flag is refused
+  const json setup = op(omc, {{"id", 56}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"format", "csv"}, {"filter", "x"},
+                              {"protected", true}, {"equidistant", false}, {"iim", "symbolic"}, {"lv", {"LOG_STATS"}}, {"flags", "-noEventEmit"}}, session);
+  INFO(setup.dump());
+  REQUIRE(setup["ok"] == true);
+  CHECK(setup["result"]["names"] == json::array({"x"}));
+  CHECK(setup["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-2.0)).epsilon(0.01));
+  for (const auto& [bad, why] : std::vector<std::pair<json, std::string>>{
+           {{{"flags", "-lv=LOG_STATS;rm"}}, "not a simulation flag"}, {{{"flags", "-r=/etc/x"}}, "the setup's own"},
+           {{{"lv", {"LOG_STATS,rm"}}}, "not a log stream"}, {{{"iim", "x"}}, "symbolic or none"}, {{{"format", "plt"}}, "mat or csv"}}) {
+    json in = {{"id", 57}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}};
+    in.update(bad);
+    CHECK(op(omc, in, session)["error"].get<std::string>().find(why) != std::string::npos);
+  }
 
   // A top-level input is driven by its stimulus (0 unless given); names stay the model's own.
   std::ofstream(dir / "Lag.mo") << R"(model Lag

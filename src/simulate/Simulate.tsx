@@ -6,10 +6,10 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Icon, Key, NumberField, Select, Spinner, VariableGroup, VariableRow, readStored, writeStored, type Toast } from "@paperboatlab/ui";
+import { Icon, Key, NumberField, Select, SettingRow, SettingsSection, Spinner, Switch, VariableGroup, VariableRow, readStored, writeStored, type Toast } from "@paperboatlab/ui";
 import { Plot2D, type PlotAxes } from "@paperboatlab/ui/plot";
 import { SolverSettings } from "./SolverSettings.tsx";
-import { DEFAULTS, loadSolver, OPTIONS, saveSolver, SOLVERS, summary, type SolverChoice } from "./solver.ts";
+import { DEFAULTS, fromAnnotations, loadSolver, LOGS, OPTIONS, overridesOf, saveSolver, setupAnnotations, SOLVERS, summary, type SolverChoice } from "./solver.ts";
 import type { Param, StudioModel } from "../model/types.ts";
 import type { Actions, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../dock/dock.ts";
@@ -94,6 +94,47 @@ export function leafOf(n: string): string {
   return i === n ? rest : `der(${rest})`;
 }
 const fmt = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "–" : Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(3) : String(+v.toPrecision(5)));
+
+/** Simulation setup ▸ Output (articula#111): the result's format and filter, and what it keeps. */
+function OutputPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>) => void }) {
+  return (
+    <SettingsSection title="Result file">
+      <SettingRow label="Format" hint="mat keeps the parameters (the variables list needs them); csv doesn't">
+        <Select label="Format" value={v.format ?? "mat"} options={[{ value: "mat", label: "mat" }, { value: "csv", label: "csv" }]} onChange={(format) => set({ format })} />
+      </SettingRow>
+      <SettingRow label="Variable filter" hint="A regular expression of the variables kept; empty: all">
+        <label className="well"><input aria-label="Variable filter" spellCheck={false} value={v.filter ?? ""} placeholder=".*" onChange={(e) => set({ filter: e.target.value || undefined })} /></label>
+      </SettingRow>
+      <SettingRow label="Protected variables" hint="Keep them too (-emit_protected)"><Switch label="Protected variables" checked={!!v.protected} onChange={(on) => set({ protected: on || undefined })} /></SettingRow>
+      <SettingRow label="Equidistant grid" hint="Only the output intervals; off, every solver step too"><Switch label="Equidistant grid" checked={v.equidistant !== false} onChange={(on) => set({ equidistant: on ? undefined : false })} /></SettingRow>
+      <SettingRow label="Values at events" hint="A point before and after each event"><Switch label="Values at events" checked={v.events !== false} onChange={(on) => set({ events: on ? undefined : false })} /></SettingRow>
+    </SettingsSection>
+  );
+}
+
+/** Simulation setup ▸ Simulation flags (articula#111): the initialization, the log, overrides, any other flag. */
+function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>) => void }) {
+  const lv = v.lv ?? [];
+  const badOverride = !!v.override?.trim() && v.override.split(",").some((part) => part.trim() && !Object.keys(overridesOf(part)).length);
+  return (
+    <>
+      <SettingsSection title="Runtime flags">
+        <SettingRow label="Initialization" hint="-iim"><Select label="Initialization" value={v.iim ?? "symbolic"} options={[{ value: "symbolic", label: "symbolic" }, { value: "none", label: "none" }]} onChange={(iim) => set({ iim: iim === "symbolic" ? undefined : iim })} /></SettingRow>
+        <SettingRow label="Override" hint={badOverride ? "name = number, comma-separated: a part isn't" : "-override, for every run of this setup: alpha0=0.1, k=2"}>
+          <label className={`well${badOverride ? " error" : ""}`}><input aria-label="Override" spellCheck={false} value={v.override ?? ""} placeholder="alpha0=0.1" onChange={(e) => set({ override: e.target.value || undefined })} /></label>
+        </SettingRow>
+        <SettingRow label="More flags" hint="-name or -name=value, space-separated"><label className="well"><input aria-label="More flags" spellCheck={false} value={v.flags ?? ""} placeholder="-noRestart" onChange={(e) => set({ flags: e.target.value || undefined })} /></label></SettingRow>
+      </SettingsSection>
+      <SettingsSection title="Log (-lv)">
+        {LOGS.map(([id, label]) => (
+          <SettingRow key={id} label={label} hint={id}>
+            <Switch label={label} checked={lv.includes(id)} onChange={(on) => { const next = on ? [...lv, id] : lv.filter((x) => x !== id); set({ lv: next.length ? next : undefined }); }} />
+          </SettingRow>
+        ))}
+      </SettingsSection>
+    </>
+  );
+}
 
 /** The model's parameters after a run (articula#109), each a row that opens to a number: a change overrides the next run
  *  only (its old value struck through); Keep in model writes it (setParameterValue). */
@@ -216,10 +257,33 @@ export function Simulate({
   useEffect(() => setStop(String(model.stopTime ?? 1)), [model.name, model.stopTime]);
   const [stimuli, setStimuli] = useState<Record<string, Stimulus>>({});
   const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(target));
-  useEffect(() => setSolverState(loadSolver(target)), [target]);
+  // kept in the model (articula#111): its experiment(…) and simulation flags, read back when it opens; else this browser's
+  const [keep, setKeep] = useState(false);
+  const acts = useRef(actions);
+  acts.current = actions;
+  useEffect(() => {
+    let live = true;
+    setSolverState(loadSolver(target)), setKeep(false);
+    void acts.current.readSetup?.(target).then((read) => {
+      const got = live && fromAnnotations(loadSolver(target), read);
+      if (!got) return;
+      setSolverState(got.solver), setKeep(true);
+      if (got.stop) setStop(String(got.stop));
+    }, () => undefined);
+    return () => void (live = false);
+  }, [target]);
   const setSolver = (v: SolverChoice) => (setSolverState(v), saveSolver(target, v));
   const [solverOpen, setSolverOpen] = useState(false);
-  // Run ▸ Solver settings… opens it from the menu bar
+  // what the model had when the setup opened: Done writes it back only when it changed
+  const opened = useRef("");
+  useEffect(() => { if (solverOpen) opened.current = keep ? JSON.stringify(setupAnnotations(solver, Number(stop))) : ""; }, [solverOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeSetup = () => {
+    setSolverOpen(false);
+    if (!keep || !own) return;
+    const now = setupAnnotations(solver, Number(stop));
+    if (JSON.stringify(now) !== opened.current) void actions.keepSetup(now).catch((e: Error) => setError(e.message));
+  };
+  // Model ▸ Simulation setup… opens it from the menu bar
   useEffect(() => {
     const open = () => setSolverOpen(true);
     window.addEventListener("articula:solver", open);
@@ -239,8 +303,6 @@ export function Simulate({
   const shape = useMemo(() => JSON.stringify([model.components, model.connections, model.params]), [model.components, model.connections, model.params]);
   const [builtShape, setBuiltShape] = useState("");
   const [runVersion, setRunVersion] = useState(0);
-  const acts = useRef(actions);
-  acts.current = actions;
   const changes = run && own && builtShape === shape ? changedOf(over, ran) : [];
   // the server says whether the build still is the model (an equation edited and saved since makes it stale): asked when
   // there are changes to run, and again whenever the model is read again
@@ -289,7 +351,7 @@ export function Simulate({
     const onStage = (stage: string) => mine === ticket.current && setPhase((p) => (p.state === "running" ? { ...p, stage } : p));
     try {
       const result = await actions.simulate(t, Object.fromEntries(Object.entries(stimuli).filter(([n]) => inputs.includes(n))), solver, onStage, target,
-        { overrides: using, rerun });
+        { overrides: { ...overridesOf(solver.override), ...using }, rerun });
       if (mine !== ticket.current) return;
       setPrev(run && changedOf(using, ran).length ? run : null);
       if (result.rebuilt !== false && own) setBuiltShape(shape);
@@ -358,7 +420,7 @@ export function Simulate({
         </>}
       {models.length > 1 && <Select label="Model to simulate" size="sm" value={target} options={models.map((m) => ({ value: m, label: m }))} onChange={setTarget} />}
       <label className="well sm sim-stop" title="Stop time"><span>stop</span><input value={stop} inputMode="decimal" aria-label="Stop time" onChange={(e) => setStop(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} /><span>s</span></label>
-      <button type="button" className="run-solver" title="Solver settings" aria-haspopup="dialog" onClick={() => setSolverOpen(true)}>{summary(solver)}</button>
+      <button type="button" className="run-solver" title="Simulation setup" aria-haspopup="dialog" onClick={() => setSolverOpen(true)}>{summary(solver)}</button>
     </>
   );
   const plotted = run ? picks.filter((n) => run.names.includes(n)) : [];
@@ -366,10 +428,20 @@ export function Simulate({
     <section className="simulate" aria-label="Simulate">
       {slot ? createPortal(setup, slot) : slot === undefined && <div className="sim-setup" role="toolbar" aria-label="Simulation setup">{setup}</div>}
       {solverOpen && (
-        <SolverSettings intro="omc's integrator for this model; kept with the model." solvers={SOLVERS} options={OPTIONS} solver={solver.method}
+        <SolverSettings title="Simulation setup" intro={`omc's integrator for ${target}.`} solvers={SOLVERS} options={OPTIONS} solver={solver.method}
           values={{ tolerance: solver.tolerance, intervals: solver.intervals, start: solver.start }} defaults={DEFAULTS}
           onSolver={(method) => setSolver({ ...solver, method })} onOption={(k, v) => setSolver({ ...solver, [k]: v })}
-          onReset={() => setSolver({ method: "dassl" })} onClose={() => setSolverOpen(false)} />
+          onReset={() => setSolver({ method: "dassl" })} onClose={closeSetup}
+          tabs={[
+            { value: "output", label: "Output", content: <OutputPane v={solver} set={(p) => setSolver({ ...solver, ...p })} /> },
+            { value: "flags", label: "Simulation flags", content: <FlagsPane v={solver} set={(p) => setSolver({ ...solver, ...p })} /> },
+          ]}
+          foot={<div className="setup-keep">
+            <label><Switch label="Keep in the model" checked={keep} disabled={!own} onChange={setKeep} /><span><b>Keep in the model</b>: read back from it when it opens, so OMEdit and another machine see the same</span></label>
+            {keep ? <pre className="setup-ann">{(({ experiment, flags }) => `annotation(${experiment},\n  ${flags});`)(setupAnnotations(solver, Number(stop)))}</pre>
+              : <p className="setup-note">Kept in this browser; the model isn't changed.</p>}
+          </div>}
+          more={<Key icon="play" onClick={() => (closeSetup(), void go())}>Simulate</Key>} />
       )}
       {status && <p className={`sim-status${phase.state === "failed" ? " bad" : ""}`} role="status">{phase.state === "running" && <Spinner size={12} />}{status}</p>}
       <Stimuli inputs={inputs} value={stimuli} onChange={setStimuli} />

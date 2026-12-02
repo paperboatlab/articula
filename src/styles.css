@@ -493,6 +493,17 @@ body.dragging-card .library {
 .side-files .lib-tree-col { width: auto; flex: 1 1 50%; min-height: 0; }
 .side-files .lib-cards-col { width: auto; flex: 1 1 50%; min-height: 0; border-left: 0; border-top: 1px solid var(--line); }
 
+/* Simulation setup (articula#111): General is the solver's own; Output and Simulation flags the kit's settings rows; Keep in the model under them */
+.dialog.solver-settings.setup { height: min(700px, 86vh); overflow: hidden; }
+.solver-settings.setup .tabs { --panel-pad: 0; margin: 0; flex: none; }
+.solver-settings.setup .solver-body, .setup-pane { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.setup-keep, .solver-settings.setup .dialog-actions { flex: none; }
+.setup-pane .well { min-width: 200px; }
+.setup-keep { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; display: grid; gap: 6px; }
+.setup-keep label { display: flex; gap: 10px; align-items: center; font-size: var(--size-xs); color: var(--text-muted); }
+.setup-keep label b { color: var(--text); font-weight: 500; }
+.setup-ann { margin: 0; padding: 6px 8px; border-radius: var(--radius-md); background: var(--surface-sunken); font: var(--size-2xs)/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
+.setup-note { margin: 0; font-size: var(--size-2xs); color: var(--text-muted); }
 /* Solver settings (SolverSettings.tsx): solvers by family on the left, the chosen one's options right */
 .dialog.solver-settings { width: min(780px, 94vw); }
 .solver-body { display: grid; grid-template-columns: minmax(220px, 270px) 1fr; gap: 18px; min-height: 0; }

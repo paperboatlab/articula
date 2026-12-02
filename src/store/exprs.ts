@@ -72,3 +72,10 @@ export const clearModifier = (model: string, path: string) =>
 /** Makes a top-level component a `parameter`, public or `protected` (private). */
 export const setVariable = (model: string, name: string, isPrivate: boolean) =>
   `setComponentProperties(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", name)}, {false, false, false, ${isPrivate}, false}, {"parameter"}, {false, false}, {""})`;
+
+/** A class annotation that Simulation setup keeps in the model (articula#111): `experiment(…)` or
+ *  `__OpenModelica_simulationFlags(…)`, built by solver.ts from checked values. omc merges it into the class's annotation. */
+export const classAnnotation = (model: string, annotation: string) => {
+  if (!/^(experiment|__OpenModelica_simulationFlags)\(/.test(annotation)) throw new Error(`not a setup annotation: ${annotation}`);
+  return `addClassAnnotation(${check(CLASS, "a model name", model)}, annotate=${annotation})`;
+};

@@ -1172,6 +1172,16 @@ end Decay;
   CHECK(again["result"]["rebuilt"] == false);
   CHECK(again["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-1.0)).epsilon(0.01));
   CHECK(mo::parse_value(op(omc, {{"id", 52}, {"op", "omc"}, {"expr", "getParameterValue(Decay, \"k\")"}}, session)["result"].get<std::string>()).atom == "2");
+  // the stop time (start, intervals, tolerance) can't be overridden at run time (#130): a rerun with another one builds again
+  const json longer = op(omc, {{"id", 58}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 2.0}, {"vars", {"x"}}, {"rerun", true}}, session);
+  INFO(longer.dump());
+  REQUIRE(longer["ok"] == true);
+  CHECK(longer["result"]["rebuilt"] == true);
+  CHECK(longer["result"]["t"].back().get<double>() == Catch::Approx(2.0));
+  CHECK(longer["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-4.0)).epsilon(0.02));
+  const json again2 = op(omc, {{"id", 59}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 2.0}, {"vars", {"x"}}, {"rerun", true}}, session);
+  CHECK(again2["result"]["rebuilt"] == false);  // the same setup: the build again
+  CHECK(again2["result"]["t"].back().get<double>() == Catch::Approx(2.0));
   // an equation edited since the build (#109's review): not fresh, and a rerun builds again, never the old executable
   CHECK(op(omc, {{"id", 60}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == true);
   REQUIRE(omc.call(R"(loadString("model Decay

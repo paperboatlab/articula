@@ -26,6 +26,7 @@ const MIXER = `model Mixer "Arrays, a conditional part and a note"
   Modelica.Blocks.Sources.Sine sine ${at(-80, 20)};
   Modelica.Blocks.Sources.Step step(startTime = 0.5) ${at(-80, -20)};
   Modelica.Blocks.Math.MultiSum sum(nu = 2) ${at(-40)};
+  Modelica.Blocks.Sources.Constant const ${at(-80, -60)};
   Modelica.Electrical.Analog.Sources.SignalCurrent source ${at(0)};
   Modelica.Electrical.Analog.Basic.Resistor R[3](each R = 10) ${at(40)};
   Modelica.Electrical.Analog.Basic.Ground ground if useGround ${at(0, -40)};
@@ -81,6 +82,32 @@ test("the diagram draws an array as a stack and a conditional with its condition
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+.");
     await shot(page, "diagram-arrays");
+
+    const omc = (expr: string) => page.evaluate(({ port, expr }) => new Promise<string>((ok, no) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, op: "omc", expr }));
+      ws.onmessage = (m) => { const r = JSON.parse(String(m.data)); if (r.id === 1) { ws.close(); if (r.ok) ok(r.result); else no(new Error(r.error)); } };
+    }), { port, expr });
+    // a wire dropped on sum.u, an array port: which element (two taken), or + u[3], which sets nu = 3 too
+    const centre = async (loc: ReturnType<typeof page.locator>) => { const b = (await loc.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+    const [fx, fy] = await centre(node("const").locator('.react-flow__handle[data-handleid="y"]'));
+    const [tx, ty] = await centre(node("sum").locator('.react-flow__handle[data-handleid="u"]'));
+    await page.mouse.move(fx, fy);
+    await page.mouse.down();
+    await page.mouse.move((fx + tx) / 2, (fy + ty) / 2, { steps: 5 });
+    await page.mouse.move(tx, ty, { steps: 5 });
+    await page.mouse.up();
+    const picker = page.getByRole("menu", { name: "Element of sum.u" });
+    await picker.waitFor();
+    assert.match(await picker.innerText(), /Connect const\.y to sum\.u\[ \]/);
+    assert.deepEqual(await picker.getByRole("menuitem").evaluateAll((els) => els.map((e) => [(e as HTMLElement).innerText.replace(/\s+/g, " ").trim(), e.getAttribute("aria-disabled")])),
+      [["u[1] sine.y", "true"], ["u[2] step.y", "true"], ["+ u[3] nu = 3", null]]);
+    await shot(page, "diagram-port-pick");
+    await picker.getByRole("menuitem", { name: /\+ u\[3\]/ }).click();
+    await page.locator('.react-flow__edge[data-id="const.y|sum.u[3]"]').waitFor({ timeout: 30_000 });
+    // the elements' wires are drawn to the port (sum.u[1] wasn't: no handle is named u[1])
+    assert.equal(await page.locator('.react-flow__edge[data-id="sine.y|sum.u[1]"], .react-flow__edge[data-id="step.y|sum.u[2]"]').count(), 2);
+    assert.match(await omc("list(Mixer)"), /MultiSum sum\(nu = 3\)[\s\S]*connect\(const\.y, sum\.u\[3\]\)/);
   } finally {
     await browser?.close();
     server?.kill();

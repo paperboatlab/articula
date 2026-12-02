@@ -4,7 +4,7 @@
 import { type IconDef } from "@paperboatlab/ui/canvas";
 import type { Connection, StudioModel } from "../model/types.ts";
 import * as x from "./exprs.ts";
-import { endOf, hasWire, split, wireError } from "./wires.ts";
+import { endOf, hasWire, portOf, split, wireError } from "./wires.ts";
 
 /** "R1.R" sets a part's modifier; "J" a top-level parameter's default, made (public) first when it isn't there. */
 export function setParamExprs(model: StudioModel, path: string, value: string): string[] {
@@ -51,11 +51,29 @@ export function removeVariableExprs(model: StudioModel, name: string): string[] 
 }
 
 /** One wire a-b: refused in words (the §4 rules, a wire that is already there), or the one expression. */
-export function connectExprs(model: StudioModel, a: string, b: string): { error: string } | { exprs: string[] } {
+/** `grow`: the wire goes to a new element of an array port (+ u[3]), so its size (nu = 3) is set in the same edit. */
+export function connectExprs(model: StudioModel, a: string, b: string, grow?: { part: string; param: string; n: number }): { error: string } | { exprs: string[] } {
   const why = wireError(model, a, b);
   if (why) return { error: why };
   if (hasWire(model, a, b)) return { error: "those two are already wired" };
-  return { exprs: [x.addConnection(model.name, a, b)] };
+  return { exprs: [...(grow ? [x.setModifier(model.name, `${grow.part}.${grow.param}`, String(grow.n))] : []), x.addConnection(model.name, a, b)] };
+}
+
+/** A wire's end on an array port with no element named (`sum.u`, MultiSum's u[nu]): its size's parameter, the size, and
+ *  what each element taken is wired to. Null for any other end. */
+export function arrayEnd(model: StudioModel, path: string): { part: string; param: string; n: number; taken: Record<number, string> } | null {
+  const found = path.endsWith("]") ? null : portOf(model, path);
+  if (!found?.port.array) return null;
+  const param = found.port.array;
+  const n = Number(found.part.params[param] ?? found.part.defaults?.[param] ?? 0);
+  const taken: Record<number, string> = {};
+  const element = new RegExp(`^${path.replace(/[.[\]]/g, "\\$&")}\\[(\\d+)\\]$`);
+  for (const c of model.connections) {
+    const ia = element.exec(c.a), ib = element.exec(c.b);
+    if (ia) taken[Number(ia[1])] = c.b;
+    if (ib) taken[Number(ib[1])] = c.a;
+  }
+  return { part: found.part.name, param, n: Number.isFinite(n) ? n : 0, taken };
 }
 
 /** `+ Input` / `+ Probe`: a RealInput or RealOutput on the model, wired to the port `target`. */

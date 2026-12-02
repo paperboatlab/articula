@@ -578,6 +578,10 @@ json op_create_class(const json& in) {
   if (!qualified_name(within)) throw std::runtime_error("not a package name: " + within);
   if (!base.empty() && !qualified_name(base)) throw std::runtime_error("not a base class: " + base);
   if (target.empty()) throw std::runtime_error("create_class needs a file");
+  // Extend… on a library class (gap 08): its own comment, and the extends alone (no placeholder equations)
+  std::string comment = in.value("comment", "A new " + kind + ".");
+  std::erase_if(comment, [](char c) { return c == '"' || c == '\\' || c == '\n' || c == '\r'; });
+  const bool bare = in.value("bare", false) && !base.empty();
   const fs::path file = fs::absolute(target);
   refuse_in_example(file);
   if (fs::exists(file)) throw std::runtime_error(file.string() + " already exists");
@@ -585,9 +589,11 @@ json op_create_class(const json& in) {
 
   std::string text;
   if (!within.empty()) text += "within " + within + ";\n\n";
-  text += kind + " " + name + "\n  \"A new " + kind + ".\"\n";
+  text += kind + " " + name + "\n  \"" + comment + "\"\n";
   if (!base.empty()) text += "  extends " + base + ";\n";
-  if (kind == "model") text += "  Real x;\nequation\n  der(x) = -x;\n";
+  if (bare) {
+    // the extends alone
+  } else if (kind == "model") text += "  Real x;\nequation\n  der(x) = -x;\n";
   else if (kind == "block") text += "  Modelica.Blocks.Interfaces.RealInput u;\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n  y = u;\n";
   else if (kind == "connector") text += "  Real v;\n  flow Real i;\n";
   else if (kind == "record") text += "  Real x;\n";

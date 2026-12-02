@@ -1323,6 +1323,12 @@ TEST_CASE("create_class writes a class and keeps package.order in step", "[artic
   CHECK_THAT(text, Catch::Matchers::ContainsSubstring("extends Modelica.Blocks.Icons.Block;"));
   CHECK(read_text(dir / "Pkg" / "package.order") == "A\nB\n");
 
+  // Extend… on a library class (gap 08): the class's comment, the extends alone, a quote in the comment dropped
+  const json ext = op(omc, {{"op", "create_class"}, {"file", (dir / "MyRevolute.mo").string()}, {"name", "MyRevolute"}, {"kind", "model"},
+                            {"base", "Modelica.Mechanics.MultiBody.Joints.Revolute"}, {"comment", "Revolute \"joint\", extended"}, {"bare", true}});
+  REQUIRE(ext["ok"] == true);
+  CHECK(read_text(dir / "MyRevolute.mo") == "model MyRevolute\n  \"Revolute joint, extended\"\n  extends Modelica.Mechanics.MultiBody.Joints.Revolute;\nend MyRevolute;\n");
+
   // A name that is taken, a bad name, and a bad kind are refused without touching the disk.
   CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "Pkg" / "A.mo").string()}, {"name", "A"}, {"kind", "model"}, {"within", "Pkg"}})["ok"] == false);
   CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "Pkg" / "1B.mo").string()}, {"name", "1B"}, {"kind", "model"}})["ok"] == false);

@@ -20,20 +20,23 @@
 .run-fix:hover { background: var(--surface-panel); }
 .run-fix:focus-visible, .run-errors:focus-visible { outline: 2px solid var(--focus); }
 .run-errors { all: unset; flex: none; height: 24px; padding: 0 9px; border-radius: var(--radius-round); border: 1px solid var(--danger); font: 500 var(--size-2xs) var(--font-mono); color: var(--danger-text); cursor: pointer; white-space: nowrap; }
-/* the room the notch leaves (its container) decides what shows, as Simplicial's player: first the solver goes (Model ›
-   Solver settings…) and the error keeps its port and Fix; then the error goes behind its key; at last (a 960 px window)
-   Simulate is its icon and the stop time and the station's words go */
+/* what fits its room (index.tsx measures it): Simulate, the stop time, the solver and ⋯ keep their size, the check in
+   the middle shrinks last; data-drop says what is dropped */
+.run-notch .key, .run-notch .sim-stop, .run-notch .select-wrap, .run-solver, .run-more, .run-notch .sep { flex: none; }
+.run-mid { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.run-mid > * { flex: none; }
 .run-err-narrow { display: none; }
-@container (max-width: 640px) { .run-notch .run-solver, .run-notch .run-wide { display: none; } }
-@container (max-width: 460px) { .run-notch .run-err.one { display: none; } .run-err-narrow { display: contents; } }
-@container (max-width: 300px) { .run-notch .run-word, .run-notch .sim-stop, .run-notch .run-stage, .run-notch .sep, .run-notch .select-wrap { display: none; } }
+.run-notch[data-drop~="wide"] .run-wide, .run-notch[data-drop~="solver"] .run-solver, .run-notch[data-drop~="inline"] .run-err.one,
+.run-notch[data-drop~="words"] :is(.run-word, .run-stage, .select-wrap), .run-notch[data-drop~="stop"] .sim-stop,
+.run-notch[data-drop~="tight"] :is(.sep, .run-balance) { display: none; }
+.run-notch[data-drop~="inline"] .run-err-narrow { display: contents; }
 .run-stage { font: 500 var(--size-2xs) var(--font-mono); color: var(--accent-text); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .run-stage.station-failed { color: var(--danger-text); }
 .run-stage .wave { margin-right: var(--space-2); }
 .run-more { display: inline-flex; flex: none; }
 
 /* ⋯ and the errors float over the page above their key (portals, fixed): the notch's content may scroll and clip them */
-.run-pop, .popover.run-pop { position: fixed; right: auto; z-index: 50; transform: translate(-100%, calc(-100% - 12px)); }
+.run-pop, .popover.run-pop { position: fixed; right: auto; z-index: 50; transform: translateY(calc(-100% - 12px)); }
 .run-errs { display: grid; gap: 6px; padding: 8px 10px; }
 
 /* at rest: a ring that turns while it checks, simulates or builds; still with reduced motion */
@@ -43,3 +46,7 @@
 
 /* what it says to a screen reader, as the state changes */
 .run-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the last step in a narrow room (a 960 px window): closer keys, so Simulate, the errors' key and ⋯ stay whole */
+.notch-content:has(> .run-notch[data-drop~="tight"]) { gap: 4px; }
+.run-notch[data-drop~="tight"] .run-errors { padding: 0 7px; }

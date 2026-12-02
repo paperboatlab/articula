@@ -25,6 +25,7 @@ const skip = process.platform !== "linux" ? "Linux only"
   : !omc ? "no omc (paperboat's omc runtime)"
   : !chrome && "no Chrome (set CHROME)";
 
+const SIMULATE = ".notch-full .run-sim .key", MORE = ".notch-full .run-more .key";
 const at = (x: number) => `annotation(Placement(transformation(origin = {${x}, 0}, extent = {{-10, -10}, {10, 10}})))`;
 // r2.n and r3.n are left unconnected: two errors, each fixed by a Ground
 const MODEL = `model Divider
@@ -71,6 +72,19 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     assert.equal(await page.locator(".studio-dock").count(), 0);
     assert.equal(await page.locator("header.bar").getByRole("button", { name: "Simulate" }).count(), 0);
     await shot(page, "notch-errors");
+    // what fits its room (articula#100): at 1440 the errors' key says what they are; at 960 Simulate, the key and ⋯ stay whole
+    const inside = (sel: string) => page.evaluate((sel) => {
+      const f = document.querySelector(".notch-full")!.getBoundingClientRect(), e = document.querySelector(sel);
+      const r = e?.getBoundingClientRect();
+      return !!r && r.width > 0 && r.left >= f.left - 1 && r.right <= f.right + 1;
+    }, sel);
+    const whole = async (...sels: string[]) => { for (const sel of sels) assert.ok(await inside(sel), `${sel} whole in the notch at ${page.viewportSize()!.width}`); };
+    const size = async (width: number, height: number) => { await page.setViewportSize({ width, height }); await page.waitForTimeout(500); };
+    await whole(SIMULATE, ".run-errors", MORE);
+    assert.match(await page.locator(".run-errors").innerText(), /2 unconnected/);
+    await size(960, 600);
+    await whole(SIMULATE, ".run-errors", MORE);
+    await size(1440, 900);
 
     // Ctrl . opens it and closes it again
     await page.mouse.move(2, 400);
@@ -96,6 +110,18 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     await page.waitForFunction(() => /^\d+ \/ \d+$/.test(document.querySelector(".notch-full .run-balance")?.textContent ?? ""), null, { timeout: 60_000 });
     await away();
     await shot(page, "notch-balanced");
+    // balanced, at 1440 the solver's summary shows; at 960 ⋯ is whole and has the station's items
+    await whole(SIMULATE, ".run-solver", ".run-balance", MORE);
+    await size(960, 600);
+    await whole(SIMULATE, MORE);
+    await page.keyboard.press("Control+.");
+    await page.locator(MORE).click();
+    await page.getByRole("menuitem", { name: /^Export station/ }).waitFor();
+    await page.getByRole("menuitem", { name: /^Start in Simplicial/ }).waitFor();
+    await shot(page, "notch-960-more");
+    await page.keyboard.press("Escape");
+    await away();
+    await size(1440, 900);
 
     // Simulate from the notch: it opens on the run, Stop takes Simulate's place, the ring turns and the time counts
     await page.keyboard.press("Control+.");

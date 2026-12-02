@@ -111,6 +111,61 @@ export function dialogRows(inst: Inst): Row[] {
   return [...new Map(rows.map((r) => [r.name, r])).values()];
 }
 
+/** The public, non-final elements a part's modifier may name, inherited ones too: parameters and variables, then connectors. */
+export function elementNames(inst: Inst): string[] {
+  const out = new Set<string>(), ports = new Set<string>();
+  const walk = (cls: Inst) => {
+    for (const e of cls.elements ?? []) {
+      if (e.$kind === "extends" && typeof e.baseClass === "object") walk(e.baseClass);
+      else if (e.$kind === "component" && e.name && e.prefixes?.public !== false && !e.prefixes?.outer && !e.prefixes?.final)
+        (typeof e.type === "object" && e.type.restriction === "connector" ? ports : out).add(e.name);
+    }
+  };
+  walk(inst);
+  return [...out, ...ports];
+}
+
+/** Splits at the commas outside brackets and strings; null when a bracket or a string doesn't close. */
+function topLevel(text: string): string[] | null {
+  const out: string[] = [];
+  let depth = 0, at = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+    if (c === '"') quoted = true;
+    else if ("({[".includes(c)) depth++;
+    else if (")}]".includes(c) && --depth < 0) return null;
+    else if (c === "," && depth === 0) { out.push(text.slice(at, i).trim()); at = i + 1; }
+  }
+  if (depth || quoted) return null;
+  out.push(text.slice(at).trim());
+  return out.filter(Boolean);
+}
+
+/** The Modifiers field (gap 07): `phi(nominal = 0.1), k = 2` as the calls that merge each item into the part's
+ *  modifier (`head`, and `code` for `$Code(…)`), what the live line shows for them, or omc's words for why not. */
+export function parseModifiers(text: string, names: string[], cls: string): { items: { head: string; code: string }[]; shown: Record<string, string>; error?: string } {
+  const parts = topLevel(text);
+  if (!parts) return { items: [], shown: {}, error: "Error: Parser error: Unexpected end of modifier (unbalanced brackets)." };
+  const items: { head: string; code: string }[] = [], shown: Record<string, string> = {};
+  for (const p of parts) {
+    const m = /^([A-Za-z_]\w*)\s*(\(([\s\S]*)\))?\s*(?:=\s*([\s\S]+))?$/.exec(p);
+    if (!m || (!m[2] && !m[4])) return { items: [], shown: {}, error: `Error: “${p}” is not name(…) or name = value.` };
+    const [, head, paren, inner, value] = m;
+    if (!names.includes(head)) return { items: [], shown: {}, error: `Error: Modified element ${head} not found in class ${cls}.` };
+    // `phi()` is an empty modification: omc would drop phi's modifier, not add to it
+    if (paren && !inner!.trim() && value === undefined) return { items: [], shown: {}, error: `${head}(…) is empty: give it a modifier, such as ${head}(nominal = 1).` };
+    for (const sub of topLevel(inner ?? "") ?? []) {
+      const kv = /^((?:(?:each|final)\s+)*[A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(sub);
+      if (!kv) return { items: [], shown: {}, error: `Error: Parser error: “${sub}” in ${head}(…) is not name = value.` };
+      shown[`${head}.${kv[1]}`] = kv[2].trim();
+    }
+    if (value !== undefined) shown[head] = value.trim();
+    items.push({ head, code: `${paren ?? ""}${value !== undefined ? `${paren ? " " : ""}= ${value.trim()}` : ""}` });
+  }
+  return { items, shown };
+}
+
 /** Tabs in the order their rows come, General first; a tab's groups in theirs, start rows first in each. */
 export function layout(rows: Row[]): { tab: string; groups: { group: string; rows: Row[] }[] }[] {
   const tabs: { tab: string; groups: { group: string; rows: Row[] }[] }[] = [];
@@ -143,13 +198,17 @@ export function rgb(v: string | undefined): string | undefined {
 
 // the MSL doesn't change while a session lasts: one read a class (MultiBody's take a second or two); a class of the
 // workspace (an Arm the user is writing) is read each time the dialog opens, so a parameter it gains shows
-const instances = new Map<string, Promise<Row[]>>();
+const instances = new Map<string, Promise<ClassDialog>>();
 
-export function classRows(omc: OmcCalls, cls: string): Promise<Row[]> {
+/** A class's rows, and the names of all its public elements (what the Modifiers field may name). */
+export type ClassDialog = { rows: Row[]; names: string[] };
+
+export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
   let got = instances.get(cls);
   if (!got) {
     got = omc.call(`getModelInstance(${cls})`).then(async (a) => {
-      const rows = dialogRows(JSON.parse(atom(parseValue(a))) as Inst);
+      const inst = JSON.parse(atom(parseValue(a))) as Inst;
+      const rows = dialogRows(inst);
       // a colour's default is a package constant (Types.Defaults.JointColor) omc leaves unevaluated: its value, for the swatch
       for (const r of rows) {
         const dot = r.dflt.lastIndexOf(".");
@@ -157,7 +216,7 @@ export function classRows(omc: OmcCalls, cls: string): Promise<Row[]> {
         const v = atom(parseValue(await omc.call(`getParameterValue(${r.dflt.slice(0, dot)}, "${r.dflt.slice(dot + 1)}")`).catch(() => '""')));
         if (rgb(v)) r.value = v;
       }
-      return rows;
+      return { rows, names: elementNames(inst) };
     });
     if (cls.startsWith("Modelica.")) {
       got.catch(() => instances.delete(cls));

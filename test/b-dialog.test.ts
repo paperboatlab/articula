@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classRows, dialogRows, enabled, layout, modifierParts, type Inst } from "../src/popover/dialog.ts";
+import { classRows, dialogRows, elementNames, enabled, layout, modifierParts, parseModifiers, type Inst } from "../src/popover/dialog.ts";
 import { modifierExprs } from "../src/store/plans.ts";
 
 // The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads
@@ -107,4 +107,25 @@ test("the component dialog: start and fixed rows by OMEdit's rule, showStartAttr
   ]);
   assert.deepEqual(modifierExprs("Pendulum", "hub", {}, { "phi.fixed": "true" }), ["setComponentModifierValue(Pendulum, hub.phi.fixed, $Code(=true))"]);
   assert.deepEqual(modifierParts({ m: "mp" }, edits, ["r_0"]).map((p) => p.text), ["m = mp", "r_0(start = {0, 0.1, 0}, each fixed = true)"]);
+});
+
+test("the component dialog's Modifiers field: merged as written, checked before anything is written (gap 07)", () => {
+  const names = elementNames(REVOLUTE);
+  assert.deepEqual(names, ["useAxisFlange", "animation", "n", "cylinderLength", "cylinderColor", "stateSelect", "phi", "frame_a"], "public, not final, connectors last");
+  const m = parseModifiers("phi(nominal = 0.1), useAxisFlange = false", names, "Revolute");
+  assert.equal(m.error, undefined);
+  assert.deepEqual(m.items, [{ head: "phi", code: "(nominal = 0.1)" }, { head: "useAxisFlange", code: "= false" }]);
+  // merged into the phi(…) the text has, not a second phi(…)
+  assert.deepEqual(modifierParts({ "phi.fixed": "true", "phi.start": "alpha0" }, m.shown).map((p) => p.text), ["phi(fixed = true, start = alpha0, nominal = 0.1)", "useAxisFlange = false"]);
+  // the field's items go first: a line omc can't parse fails before a field's edit is written
+  assert.deepEqual(modifierExprs("Pendulum", "pivot", {}, { animation: "false" }, [], m.items), [
+    "setElementModifierValue(Pendulum, pivot.phi, $Code((nominal = 0.1)))",
+    "setElementModifierValue(Pendulum, pivot.useAxisFlange, $Code(= false))",
+    "setComponentModifierValue(Pendulum, pivot.animation, $Code(=false))",
+  ]);
+  assert.deepEqual(parseModifiers("", names, "Revolute"), { items: [], shown: {} });
+  assert.equal(parseModifiers("foo(nominal = 1)", names, "Revolute").error, "Error: Modified element foo not found in class Revolute.");
+  assert.match(parseModifiers("phi(nominal = 0.1", names, "Revolute").error!, /unbalanced brackets/);
+  assert.match(parseModifiers("phi()", names, "Revolute").error!, /phi\(…\) is empty/, "an empty phi() would drop phi's modifier");
+  assert.match(parseModifiers("phi + 1", names, "Revolute").error!, /not name\(…\) or name = value/);
 });

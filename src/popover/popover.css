@@ -273,6 +273,14 @@
 .cdlg .settings-note.cd-flush { margin: 0; }
 .cdlg .settings-note.cd-inline { margin: 0 0 10px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--surface-sunken); }
 .cdlg .cd-swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--line-strong); flex: none; }
+.cdlg .cd-mods { padding: 10px 16px 0; background: var(--surface-panel); border-top: 1px solid var(--line); }
+.cdlg .cd-mods .cd-lab { display: flex; justify-content: space-between; font: 600 var(--size-2xs) var(--font-sans); color: var(--text-muted); margin-bottom: 4px; }
+.cdlg .cd-mods .cd-lab .m { font: 400 var(--size-2xs) var(--font-mono); }
+.cdlg .cd-mods .well { width: auto; }
+.cdlg .cd-moderr { margin: 4px 0 0; font: var(--size-2xs) var(--font-mono); color: var(--danger-text); }
+.cdlg .cd-sugg { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+.cdlg .cd-sugg button { all: unset; cursor: pointer; font: var(--size-3xs) var(--font-mono); padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-muted); }
+.cdlg .cd-sugg button:hover, .cdlg .cd-sugg button:focus-visible { color: var(--text); border-color: var(--line-strong); }
 .cdlg .cd-livecap { margin: 6px 16px 0; font: var(--size-3xs) var(--font-mono); color: var(--text-muted); }
 .cdlg .cd-live { margin: 4px 16px 8px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--syn-bg); border: 1px solid var(--line); font: 11.5px/1.55 var(--font-mono); color: var(--syn-text); white-space: pre-wrap; word-break: break-word; max-height: 96px; overflow: auto; }
 .cdlg .cd-live .ty { color: var(--syn-type); }

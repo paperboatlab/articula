@@ -187,3 +187,30 @@ test("the component dialog: start and fixed by OMEdit's rule: Body a tab, Inerti
   assert.match(await pivot.locator(".cd-inline").innerText(), /No Initialization tab, as in OMEdit: Revolute doesn't mark phi showStartAttribute/);
   assert.match(await pivot.getByLabel("The declaration after OK").innerText(), /phi\(fixed = true, start = alpha0\)/);
 }));
+
+test("the component dialog's Modifiers field: merged into the part's modifier; an unknown name or an open bracket writes nothing (gap 07)", { skip, timeout: 600_000 }, () => withPendulum(async (page, omc, shot) => {
+  await page.locator('.react-flow__node[data-id="pivot"]').dblclick();
+  const dlg = page.getByRole("dialog", { name: "pivot" });
+  await dlg.getByRole("tab", { name: /^Advanced/ }).waitFor({ timeout: 60_000 });
+  // what no tab shows: kept as written, and offered under the field
+  assert.match(await dlg.locator(".cd-livecap").first().innerText(), /On no tab, kept as written: phi\(fixed = true, start = alpha0\)/);
+  const field = dlg.getByLabel("Modifiers", { exact: true });
+  await field.focus();
+  await dlg.getByRole("button", { name: "phi(…)" }).click();
+  assert.equal(await field.inputValue(), "phi()");
+  assert.match(await dlg.getByRole("alert").innerText(), /phi\(…\) is empty/);
+  // an unknown name: omc's words, OK off
+  await field.fill("phi(nominal = 0.1), foo = 1");
+  assert.match(await dlg.getByRole("alert").innerText(), /Modified element foo not found in class Revolute\. Nothing is written\./);
+  assert.equal(await dlg.getByRole("button", { name: "OK" }).isDisabled(), true);
+  await field.fill("phi(nominal = 0.1");
+  assert.match(await dlg.getByRole("alert").innerText(), /unbalanced brackets/);
+  // a good one merges live, into the phi(…) the text has
+  await field.fill("phi(nominal = 0.1)");
+  assert.equal(await dlg.getByRole("alert").count(), 0);
+  assert.match(await dlg.getByLabel("The declaration after OK").innerText(), /phi\(fixed = true, start = alpha0, nominal = 0\.1\)/);
+  await shot("dialog-modifiers");
+  await dlg.getByRole("button", { name: "OK" }).click();
+  await dlg.waitFor({ state: "detached" });
+  assert.match(await omc("list(Pendulum)"), /phi\(fixed = true, start = alpha0, nominal = 0\.1\)/);
+}));

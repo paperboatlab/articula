@@ -1,9 +1,9 @@
 // The component dialog: a double-click on a part opens its parameters as the class lays them out (OMEdit's), the kit's
 // Dialog with Tabs and settings sections. Nothing is written until OK: then every change is one edit, one undo step.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, Key, Select, Tabs } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
-import { classRows, enabled, layout, modifierParts, rgb, type Row } from "./dialog.ts";
+import { classRows, enabled, layout, modifierParts, parseModifiers, rgb, type ClassDialog, type Row } from "./dialog.ts";
 import "./popover.css";
 
 /** StateSelect.prefer, Init.NoInit: an enumeration's value without its package. */
@@ -11,14 +11,18 @@ const lastTwo = (s: string) => s.split(".").slice(-2).join(".");
 
 export function ComponentDialog({ component, onApply, onClose }: {
   component: string;
-  /** Writes the edits ("" back to the class's value); rejects with omc's words. */
-  onApply: (edits: Record<string, string>, each: string[]) => Promise<void>;
+  /** Writes the edits ("" back to the class's value) and the Modifiers field's items; rejects with omc's words. */
+  onApply: (edits: Record<string, string>, each: string[], items: { head: string; code: string }[]) => Promise<void>;
   onClose: () => void;
 }) {
   const api = useStudio();
   const ro = api.readOnly;
   const comp = api.model.components.find((c) => c.name === component);
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [got, setGot] = useState<ClassDialog | null>(null);
+  const rows = got?.rows ?? null;
+  const [extra, setExtra] = useState("");  // the Modifiers field
+  const [typing, setTyping] = useState(false);
+  const modsField = useRef<HTMLInputElement>(null);
   const [failed, setFailed] = useState("");
   const [tab, setTab] = useState("General");
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -27,7 +31,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
 
   useEffect(() => {
     let live = true;
-    if (cls) classRows(api.omc, cls).then((r) => live && setRows(r), (e: Error) => live && setFailed(e.message));
+    if (cls) classRows(api.omc, cls).then((r) => live && setGot(r), (e: Error) => live && setFailed(e.message));
     return () => { live = false; };
   }, [api.omc, cls]);
 
@@ -37,22 +41,32 @@ export function ComponentDialog({ component, onApply, onClose }: {
   const own = (name: string) => edits[name] ?? params[name] ?? "";
   const set = (name: string, v: string) => setEdits((e) => ({ ...e, [name]: v }));
   const each = (rows ?? []).filter((r) => r.vec).map((r) => r.name);
-  const parts = modifierParts(params, edits, each);
+  const mods = parseModifiers(extra, got?.names ?? [], cls.slice(cls.lastIndexOf(".") + 1));
+  const parts = modifierParts(params, { ...edits, ...mods.shown }, each);
+  const onTab = (h: string) => rows?.some((r) => r.name === h);
+  // what the part sets that no tab shows (Revolute's phi(…)): the Modifiers field is its place
+  const kept = modifierParts(Object.fromEntries(Object.entries(params).filter(([k]) => !onTab(k.split(".")[0]))), {}, each).map((p) => p.text);
+  const offTab = (got?.names ?? []).filter((n) => !onTab(n));
+  const suggest = (n: string) => {
+    const before = extra.trim() ? `${extra.trim().replace(/,$/, "")}, ${n}(` : `${n}(`;
+    setExtra(`${before})`);
+    requestAnimationFrame(() => modsField.current?.setSelectionRange(before.length, before.length));
+  };
   // a start row is set by its start or its fixed
   const setIn = (r: Row) => (r.kind === "start" ? [`${r.name}.start`, `${r.name}.fixed`] : [r.name]).filter((k) => own(k) !== "").length;
   // OMEdit's rule: a variable's start shows only when its class says showStartAttribute; what the part sets for one that
   // doesn't stays as written
   const unshown = rows && !rows.some((r) => r.kind === "start")
     ? [...new Set(Object.keys(params).filter((k) => /\.(start|fixed)$/.test(k)).map((k) => k.split(".")[0]))].filter((h) => !rows.some((r) => r.name === h)) : [];
-  const changes = Object.entries(edits).filter(([k, v]) => (v.trim() === "" ? k in params : params[k] !== v.trim())).length;
+  const changes = Object.entries(edits).filter(([k, v]) => (v.trim() === "" ? k in params : params[k] !== v.trim())).length + mods.items.length;
   const shown = tabs.find((t) => t.tab === tab) ?? tabs[0];
   const short = cls.slice(cls.lastIndexOf(".") + 1);
 
   const ok = async () => {
-    if (ro || busy) return;
+    if (ro || busy || mods.error) return;
     setBusy(true);
     try {
-      await onApply(edits, each);
+      await onApply(edits, each, mods.items);
       onClose();
     } catch (e) {
       setFailed((e as Error).message);
@@ -130,7 +144,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
     <Dialog title={comp.name} tags={[short]} className="tall cdlg" onClose={onClose}
       actions={<>
         <span className="cd-count">{changes} change{changes === 1 ? "" : "s"} · one undo step</span>
-        <Key kind="primary" disabled={!!ro || busy || !changes} title={ro} busy={busy} onClick={() => void ok()}>OK</Key>
+        <Key kind="primary" disabled={!!ro || busy || !changes || !!mods.error} title={ro} busy={busy} onClick={() => void ok()}>OK</Key>
         <Key onClick={onClose}>Cancel</Key>
       </>}>
       <div className="cd-sub">{comp.comment && <span>{comp.comment}</span>}<span className="m">{cls}</span></div>
@@ -145,7 +159,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
         {!rows && !failed && <p className="settings-note">Reading {short}…</p>}
         {rows && !tabs.length && <p className="settings-note">{short} has no parameters</p>}
         {unshown.length > 0 && shown?.tab === "General" && (
-          <p className="settings-note cd-inline">No Initialization tab, as in OMEdit: {short} {unshown.length > 1 ? `marks none of ${unshown.join(", ")}` : `doesn't mark ${unshown[0]}`} <code>showStartAttribute</code>. What the text sets for them stays as written.</p>
+          <p className="settings-note cd-inline">No Initialization tab, as in OMEdit: {short} {unshown.length > 1 ? `marks none of ${unshown.join(", ")}` : `doesn't mark ${unshown[0]}`} <code>showStartAttribute</code>. What the text sets for them stays as written (see Modifiers).</p>
         )}
         {shown?.groups.map((g) => {
           const en = g.rows.find((r) => r.enable)?.enable;
@@ -158,6 +172,21 @@ export function ComponentDialog({ component, onApply, onClose }: {
           );
         })}
       </div>
+      <div className={`cd-mods${typing ? " focus" : ""}`}>
+        <label className="cd-lab" htmlFor={`${comp.name}-mods`}><span>Modifiers</span><span className="m">Modelica, merged into {comp.name}(…)</span></label>
+        <span className={`well sm${mods.error ? " error" : ""}`}>
+          <input ref={modsField} id={`${comp.name}-mods`} aria-label="Modifiers" aria-invalid={!!mods.error} readOnly={!!ro} title={ro} spellCheck={false} value={extra}
+            placeholder={`e.g. ${offTab[0] ?? "x"}(nominal = 0.1)`} onChange={(e) => setExtra(e.target.value)}
+            onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} onKeyDown={(e) => e.key === "Enter" && void ok()} />
+        </span>
+        {mods.error && <p className="cd-moderr" role="alert">{mods.error} Nothing is written.</p>}
+        {typing && !ro && offTab.length > 0 && (
+          <div className="cd-sugg" aria-label="Elements on no tab">
+            {offTab.map((n) => <button key={n} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => suggest(n)}>{n}(…)</button>)}
+          </div>
+        )}
+      </div>
+      {kept.length > 0 && <div className="cd-livecap">On no tab, kept as written: {kept.join(", ")}</div>}
       <div className="cd-livecap">In {api.model.name}{api.model.file ? ".mo" : ""}, live</div>
       <div className="cd-live" aria-label="The declaration after OK">
         <span className="ty">{cls}</span> {comp.name}(

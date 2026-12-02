@@ -124,9 +124,11 @@ export function freeSpot(model: StudioModel, from: { x: number; y: number } = { 
 }
 
 /** The edits as omc calls, one per changed row: "" goes back to the class's value (the modifier removed). `each`:
- *  arrays, whose `fixed` is written `each fixed` (undo and redo write it back so: PartSnap.each). */
-export function modifierExprs(model: string, part: string, now: Record<string, string>, edits: Record<string, string>, each: string[] = []): string[] {
-  const out: string[] = [];
+ *  arrays, whose `fixed` is written `each fixed` (undo and redo write it back so: PartSnap.each); `items`: the Modifiers
+ *  field's, merged as written. */
+export function modifierExprs(model: string, part: string, now: Record<string, string>, edits: Record<string, string>, each: string[] = [], items: { head: string; code: string }[] = []): string[] {
+  // the Modifiers field first: a line omc can't parse fails before anything else is written
+  const out = items.map((i) => x.setElementModifier(model, `${part}.${i.head}`, i.code));
   for (const [name, raw] of Object.entries(edits)) {
     const v = raw.trim();
     if (v === "" ? !(name in now) : now[name] === v) continue;

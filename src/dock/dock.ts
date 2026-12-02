@@ -283,8 +283,13 @@ export async function fixDanglingPort(api: StudioApi, item: DanglingPort): Promi
   const comp = api.model.components.find((c) => c.name === item.component);
   const newName = nextFixComponentName(api.model, item.fix.prefix);
   const at = placementNearPort(comp, item.side);
-  await api.addComponent(item.fix.className, newName, at);
-  return await api.connect(item.portPath, `${newName}.${item.fix.port}`);
+  // one edit: the api's connect checks ports against the model before the part was added, and finds none (articula#100)
+  try {
+    await api.addComponent(item.fix.className, newName, at, [[item.portPath, `${newName}.${item.fix.port}`]]);
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
 }
 
 export function defaultExportFolder(modelName: string): string {
@@ -331,4 +336,24 @@ export async function runStationExport(
 export async function openAfterSave(mode: "morph" | "window", save: (() => Promise<void>) | undefined, open: () => Promise<void>) {
   if (mode === "morph") await save?.();
   await open();
+}
+
+/** The run notch's key visual at rest (articula#100), the busiest state first: a run, an export, a station's build, a check, errors. */
+export type Peek = { text: string; unit?: string; icon?: "check" | "warning" | "package"; tone?: "danger"; spin?: boolean; progress?: number };
+export function peekOf(s: {
+  /** Seconds since the simulation started, while it runs. */
+  simulating?: number | null;
+  /** An export's fraction, 0 to 1, while it runs. */
+  exporting?: number | null;
+  /** A started station still building: its seconds, if paperboat says. */
+  building?: { elapsed?: number } | null;
+  checking?: boolean;
+  errors: number;
+}): Peek {
+  if (s.simulating != null) return { spin: true, text: s.simulating.toFixed(1), unit: "s" };
+  if (s.exporting != null) return { icon: "package", progress: s.exporting, text: String(Math.round(s.exporting * 100)), unit: "%" };
+  if (s.building) return s.building.elapsed !== undefined ? { spin: true, text: String(Math.floor(s.building.elapsed)), unit: "s" } : { spin: true, text: "building" };
+  if (s.checking) return { spin: true, text: "checking" };
+  if (s.errors) return { icon: "warning", tone: "danger", text: `${s.errors} ${s.errors === 1 ? "error" : "errors"}` };
+  return { icon: "check", text: "balanced" };
 }

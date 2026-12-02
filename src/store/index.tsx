@@ -240,8 +240,8 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
       async setParam(path, value) {
         return edit(setParamExprs(model, path, value));
       },
-      async addComponent(cls, partName, at) {
-        await edit([x.addComponent(name, cls, partName, at)]);
+      async addComponent(cls, partName, at, wires = []) {
+        await edit([x.addComponent(name, cls, partName, at), ...wires.map(([a, b]) => x.addConnection(name, a, b))]);
       },
       async addVariable(id, value, isPrivate) {
         await edit(addVariableExprs(model, id, value, isPrivate));

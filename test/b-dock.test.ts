@@ -7,6 +7,7 @@ import {
   fixDanglingPort,
   openAfterSave,
   parseBalance,
+  peekOf,
   runStationExport,
   undrawnNote,
 } from "../src/dock/dock.ts";
@@ -89,9 +90,9 @@ test("dock: dangling flow connector detection and fix choice per domain", async 
   // Fixing L1.n adds Ground G1 and connects L1.n -> G1.p
   const fixErr = await fixDanglingPort(api, initialDangling[0]);
   assert.equal(fixErr, null);
-  assert.deepEqual(api.calls.slice(-2).map((c) => [c.method, c.args[0], c.args[1]]), [
-    ["addComponent", "Modelica.Electrical.Analog.Basic.Ground", "G1"],
-    ["connect", "L1.n", "G1.p"],
+  // one edit: the Ground and its wire (a connect after it would check the model from before it, and find no G1.p)
+  assert.deepEqual(api.calls.slice(-1).map((c) => [c.method, c.args[0], c.args[1], c.args[3]]), [
+    ["addComponent", "Modelica.Electrical.Analog.Basic.Ground", "G1", [["L1.n", "G1.p"]]],
   ]);
   assert.equal(findDanglingFlowPorts(api.model).length, 0, "no dangling ports after Fix: Ground");
 
@@ -146,9 +147,8 @@ test("dock: dangling flow connector detection and fix choice per domain", async 
   assert.equal(trans.fix?.className, "Modelica.Mechanics.Translational.Components.Fixed");
   assert.equal(trans.fix?.buttonLabel, "Fix: Fixed");
   await fixDanglingPort(api2, trans);
-  assert.deepEqual(api2.calls.slice(-2).map((c) => [c.method, c.args[0], c.args[1]]), [
-    ["addComponent", "Modelica.Mechanics.Translational.Components.Fixed", "fixed1"],
-    ["connect", "M1.flange_a", "fixed1.flange"],
+  assert.deepEqual(api2.calls.slice(-1).map((c) => [c.method, c.args[0], c.args[1], c.args[3]]), [
+    ["addComponent", "Modelica.Mechanics.Translational.Components.Fixed", "fixed1", [["M1.flange_a", "fixed1.flange"]]],
   ]);
 
   const rot = list.find((d) => d.component === "J1")!;
@@ -156,9 +156,8 @@ test("dock: dangling flow connector detection and fix choice per domain", async 
   assert.equal(rot.fix?.className, "Modelica.Mechanics.Rotational.Components.Fixed");
   assert.equal(rot.fix?.buttonLabel, "Fix: Fixed");
   await fixDanglingPort(api2, rot);
-  assert.deepEqual(api2.calls.slice(-2).map((c) => [c.method, c.args[0], c.args[1]]), [
-    ["addComponent", "Modelica.Mechanics.Rotational.Components.Fixed", "fixed2"],
-    ["connect", "J1.flange_b", "fixed2.flange"],
+  assert.deepEqual(api2.calls.slice(-1).map((c) => [c.method, c.args[0], c.args[1], c.args[3]]), [
+    ["addComponent", "Modelica.Mechanics.Rotational.Components.Fixed", "fixed2", [["J1.flange_b", "fixed2.flange"]]],
   ]);
 
   const thermal = list.find((d) => d.component === "H1")!;
@@ -226,4 +225,16 @@ test("dock: Simplicial by a morph waits for the save, and a failed save stays (p
   assert.deepEqual(done, [], "no Simplicial while what is typed isn't saved");
   await openAfterSave("window", async () => { throw new Error("not asked"); }, open);   // a new window leaves nothing
   assert.deepEqual(done, ["open"]);
+});
+
+test("the run notch at rest (articula#100): a run, then an export, a station's build, a check, errors, balanced", () => {
+  assert.deepEqual(peekOf({ errors: 0 }), { icon: "check", text: "balanced" });
+  assert.deepEqual(peekOf({ errors: 1 }), { icon: "warning", tone: "danger", text: "1 error" });
+  assert.equal(peekOf({ errors: 3 }).text, "3 errors");
+  assert.deepEqual(peekOf({ errors: 2, checking: true }), { spin: true, text: "checking" });
+  assert.deepEqual(peekOf({ errors: 0, building: { elapsed: 12.7 } }), { spin: true, text: "12", unit: "s" });
+  assert.deepEqual(peekOf({ errors: 0, building: {} }), { spin: true, text: "building" });
+  assert.deepEqual(peekOf({ errors: 0, exporting: 0.436, building: {} }), { icon: "package", progress: 0.436, text: "44", unit: "%" });
+  assert.deepEqual(peekOf({ errors: 1, checking: true, exporting: 0.5, simulating: 1.25 }), { spin: true, text: "1.3", unit: "s" });
+  assert.deepEqual(peekOf({ errors: 0, simulating: 0 }), { spin: true, text: "0.0", unit: "s" });
 });

@@ -1,8 +1,8 @@
 // Articula: an OpenModelica editor (agent-docs/rebrand; the window of Julix and Malachite): the bar (mark,
-// menus, the workspace well, Check and Simulate, the runtimes key, the Panels key, the window keys); Files and Library at the left; the model's views in the middle (diagram, icon, 3D, text) over the
-// Console; the source and Simulate at the right. Without a workspace, the Start page in the bay (the one
+// menus, the workspace well, Check, the Console key, the runtimes key, the Panels key, the window keys); Files and Library at the left; the model's views in the middle (diagram, icon, 3D, text) with
+// the run notch in their foot (Simulate, the check, the station: articula#100); the source and Simulate's plots at the right; the Console a window (Ctrl `). Without a workspace, the Start page in the bay (the one
 // file workflow: plans/2026-11-26_11-05_one_file_workflow.md). Provides StudioContext; the popover opens on
-// a component click, the interface sheet on Alt V, the export dock under the stage.
+// a component click, the interface sheet on Alt V.
 
 import { ReactFlowProvider } from "@xyflow/react";
 import { About, AppMark, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
@@ -18,13 +18,13 @@ import { AppSwitcher, AskOpen, Morph, baseName, focusFiles, hubCommands, openAny
 import type { FileEntry } from "@paperboatlab/ui/files";
 import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
-import { StudioDock } from "./dock/index.tsx";
+import { RunNotch } from "./dock/index.tsx";
 import { Library, useClassIndex } from "./library/Library.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
 import { Packages } from "./library/Packages.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
 import { OmcClient, type OmcStatus } from "./omc/omc.ts";
-import { type Credit, type Log, type Message } from "@paperboatlab/ui";
+import { Console, ConsoleWindow, MessageList, logText, messageCounts, type Credit, type Log, type Message, type NotchHandle } from "@paperboatlab/ui";
 import { ComponentPopover } from "./popover/index.tsx";
 import { InterfaceSheet } from "./sheet/index.tsx";
 import { IconView } from "./icon/IconView.tsx";
@@ -36,7 +36,6 @@ import { Opening } from "./shell/Opening.tsx";
 import { Simulate } from "./simulate/Simulate.tsx";
 import { Viewport3D, type ShapeRun } from "./viewport3d/Viewport3D.tsx";
 import { Split, type View } from "./split/Split.tsx";
-import { StudioConsole, type ConsoleTab } from "./shell/StudioConsole.tsx";
 import { Rail, type RailTab } from "./shell/Rail.tsx";
 import { TextStage, type TextEditorHandle } from "./shell/TextStage.tsx";
 import { NewClassSheet } from "./shell/NewClassSheet.tsx";
@@ -65,12 +64,14 @@ const WRITES = new Set(["file.new", "file.save", "file.new-class", "file.new-pac
  *  navigation that never comes (4 s), for a Back whose page is down (the kit says nothing back). */
 const LEAVE_MS = 6000;
 
-type Side = "l" | "r" | "b";
+type Side = "l" | "r";
+/** The Console window's tabs (articula#100): the log and the last check's messages. */
+type ConsoleTab = "log" | "messages";
 const PANELS: { side: Side; name: string; keys: string }[] = [
-  { side: "l", name: "Files and library", keys: "Ctrl B" }, { side: "b", name: "Console", keys: "Ctrl J" }, { side: "r", name: "Source and Simulate", keys: "Ctrl Alt B" },
+  { side: "l", name: "Files and library", keys: "Ctrl B" }, { side: "r", name: "Source and Simulate", keys: "Ctrl Alt B" },
 ];
-/** The window as the Panels key sketches it: files, the model, the console, source and simulate. */
-const LAYOUT: Record<string, PaneRect> = { l: [4, 4, 12, 36], m: [18, 4, 26, 26], b: [18, 32, 26, 8], r: [46, 4, 14, 36] };
+/** The window as the Panels key sketches it: files, the model, source and simulate. */
+const LAYOUT: Record<string, PaneRect> = { l: [4, 4, 12, 36], m: [18, 4, 26, 36], r: [46, 4, 14, 36] };
 const isHidden = (v: unknown): v is Record<Side, boolean> => !!v && typeof v === "object" && PANELS.every((p) => typeof (v as Record<string, unknown>)[p.side] === "boolean");
 
 
@@ -149,8 +150,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const { api, actions, error, stage } = useStudioStore(omc, status, readOnly);
   const [popover, setPopover] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
-  // which cards are hidden (the Panels key, Ctrl B / Ctrl J / Ctrl Alt B), kept between visits
-  const [hidden, setHidden] = useState<Record<Side, boolean>>(() => readStored("articula.panels", isHidden) ?? { l: false, r: false, b: true });
+  // which cards are hidden (the Panels key, Ctrl B / Ctrl Alt B), kept between visits
+  const [hidden, setHidden] = useState<Record<Side, boolean>>(() => readStored("articula.panels", isHidden) ?? { l: false, r: false });
   useEffect(() => writeStored("articula.panels", hidden), [hidden]);
   // The right card's width, dragged on the gutter beside it (double-click: back to 420).
   const [simWidth, setSimWidth] = useState(() => readStored("articula.simWidth", (v): v is number => typeof v === "number") ?? 420);
@@ -207,9 +208,17 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [helpQuery, setHelpQuery] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false); // the command search (Ctrl K)
   const [logs, setLogs] = useState<Log[]>([]);
-  const consoleShown = !hidden.b;
-  const setConsoleShown = (shown: boolean) => toggle("b", !shown);
-  const [consoleTab, setConsoleTab] = useState<ConsoleTab>("console");
+  // the Console: a window from the bar's key (Ctrl `), as Simplicial's, never a docked panel
+  const [consoleShown, setConsoleShown] = useState(false);
+  const conKey = useRef<HTMLButtonElement>(null);
+  const [consoleTab, setConsoleTab] = useState<ConsoleTab>("log");
+  const notch = useRef<NotchHandle>(null);
+  const [simSlot, setSimSlot] = useState<HTMLElement | null>(null);
+  // a run started from the notch shows its plots: the Simulate panel comes out
+  const onRunning = useCallback((r: boolean) => {
+    setRunning(r);
+    if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
+  }, []);
   const [messages, setMessages] = useState<Message[]>([]);
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   const [checking, setChecking] = useState(false);
@@ -768,16 +777,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     });
   };
 
+  const logErrors = logs.filter((l) => l.level === "error").length;
+  const msgCounts = messageCounts(messages);
   const openConsole = (tab: ConsoleTab) => {
     setConsoleTab(tab);
     setConsoleShown(true);
   };
 
-  const toggleConsole = () => {
-    if (!consoleShown) openConsole("console");
-    else if (consoleTab === "messages") setConsoleTab("console");
-    else setConsoleShown(false);
-  };
+  const toggleConsole = () => setConsoleShown((o) => !o);
 
   const runCheck = async () => {
     if (!api) return;
@@ -794,7 +801,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       );
     } catch (err) {
       say((err as Error).message, "error");
-      openConsole("console");
+      openConsole("log");
     } finally {
       setChecking(false);
     }
@@ -929,7 +936,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     // Model menu: Simulate and its settings (Check and the flat model are above)
     { id: "simulate", label: "Simulate", menu: "model", group: "simulate", shortcut: "Ctrl R", chord: { key: "r", ctrl: true }, enabled: !!model && !running, why: running ? "a simulation is running" : "open a model first", run: () => (setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))) },
     { id: "cancel-simulate", label: "Cancel simulation", menu: "model", group: "simulate", enabled: running, why: "no simulation is running", run: () => window.dispatchEvent(new Event("articula:cancel")) },
-    { id: "solver", label: "Solver settings…", menu: "model", group: "solver", run: () => (setSide(() => true), window.dispatchEvent(new Event("articula:solver"))) },
+    { id: "solver", label: "Solver settings…", menu: "model", group: "solver", run: () => window.dispatchEvent(new Event("articula:solver")) },
     { id: "libraries", label: "Libraries…", menu: "model", group: "libraries", run: () => setPackagesOpen(true) },
     { id: "runtimes", label: "Manage runtimes…", menu: "model", group: "libraries", icon: "a-runtimes", run: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "Couldn't open the Launcher")) },
 
@@ -937,7 +944,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     { id: "view.search", label: "Command search…", menu: "view", group: "search", shortcut: "Ctrl K", chord: SEARCH_CHORD, quiet: true, run: () => setSearchOpen(true) },
     { id: "rail", label: "Files and library", menu: "view", group: "panes", shortcut: "Ctrl B", chord: { key: "b", ctrl: true }, checked: !railHidden, run: () => toggle("l") },
     { id: "side", label: "Source and Simulate", menu: "view", group: "panes", shortcut: "Ctrl Alt B", chord: { key: "b", ctrl: true, alt: true }, checked: side, run: () => toggle("r") },
-    { id: "console", label: "Console", menu: "view", group: "panes", shortcut: "Ctrl J", chord: { key: "j", ctrl: true }, checked: consoleShown, run: toggleConsole },
+    { id: "console", label: "Console", menu: "view", group: "panes", shortcut: "Ctrl `", chord: { key: "`", ctrl: true }, checked: consoleShown, run: toggleConsole },
+    { id: "notch", label: "Simulate and check", menu: "view", group: "panes", shortcut: "Ctrl .", chord: { key: ".", ctrl: true }, enabled: !!model, why: "open a model first", run: () => notch.current?.toggle() },
     ...stageOptions.map((option): Command => ({ id: `stage-${option.value}`, label: option.label, menu: "view", group: "stage", checked: stageView === option.value, run: () => setStageView(option.value) })),
     { id: "flat", label: "Flat model", menu: "view", group: "source", checked: view === "flat", run: () => (setView("flat"), setSide(() => true)) },
     { id: "cpp", label: "Causal ODE (C++)", menu: "view", group: "source", checked: view === "cpp", run: () => (setView("cpp"), setSide(() => true)) },
@@ -974,7 +982,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   return (
     <StudioContext.Provider value={api}>
-      <div className={`win studio frame${stageView === "text" || stageView === "icon" ? " no-dock" : ""}`}>
+      <div className="win studio frame">
         <Morph app="articula" label="Articula" before={settle} />
         <header className="bar">
           <span className="lk"><AppMark app="articula" size={26} idle={!live} label="Articula" /><span className="wm">Articula</span></span>
@@ -985,9 +993,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           )}
           <span className="bend">
             {model && <Key size="sm" kind="quiet" icon="check" disabled={checking} onClick={() => void runCheck()} title="Check the model (Ctrl Shift C)">{checking ? "Checking…" : "Check"}</Key>}
-            {running
-              ? <Key busy onClick={() => window.dispatchEvent(new Event("articula:cancel"))} title="Cancel the simulation">Cancel</Key>
-              : model && <Key kind="primary" icon="play" onClick={() => (toggle("r", false), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate"))))} title="Simulate (Ctrl R)">Simulate</Key>}
+            <button ref={conKey} type="button" className="key round" aria-label="Console (Ctrl `)" title="Console (Ctrl `)" aria-pressed={consoleShown} onClick={toggleConsole}>
+              <Icon name="a-console" />{logErrors + msgCounts.error > 0 && <b className="badge bad">{logErrors + msgCounts.error}</b>}
+            </button>
             <RuntimesKey scope="this workspace" runtimes={[{
               id: "omc", name: `OpenModelica${omcVersion ? ` ${omcVersion}` : ""}`, lang: "omc", via: status.mode,
               state: running ? "busy" : status.state === "checking" ? "starting" : status.state === "failed" ? "failed" : "idle",
@@ -1083,34 +1091,20 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     />
                   </div>
                   {stageView === "icon" && <IconView />}
-                  <div className="dock-slot">
-                    <StudioDock
-                      openMode={shared.open}
-                      canExport={exportReady}
-                      why={exportWhy}
-                      beforeExport={saveCurrent}
-                      onExport={place ? () => openTransfer("export", "station") : undefined}
-                      onLog={(text, level) => {
-                        setConsoleTab("console");
-                        setConsoleShown(true);
-                        say(text, level);
-                      }}
-                    />
-                  </div>
                 </div>
               </main>
-              <StudioConsole
-                logs={logs}
-                messages={messages}
-                tab={consoleTab}
-                selected={selectedMessage}
+              <RunNotch
+                openMode={shared.open}
+                canExport={exportReady}
+                why={exportWhy}
+                beforeExport={saveCurrent}
+                onExport={place ? () => openTransfer("export", "station") : undefined}
+                onLog={say}
+                running={running}
                 checking={checking}
-                hidden={hidden.b}
-                onHidden={(h) => toggle("b", h)}
-                onTab={setConsoleTab}
-                onSelect={setSelectedMessage}
-                onOpen={openMessage}
                 onCheck={() => void runCheck()}
+                onSlot={setSimSlot}
+                handle={notch}
               />
             </div>
             <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={hidden.r} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
@@ -1120,7 +1114,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 { value: "scopes", label: "Plots", hint: "The plots fill the card" },
               ]} />}>
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
-              <Simulate actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={setRunning} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
+              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
             </Panel>
             </Gutter>
             {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}
@@ -1250,6 +1244,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             { id: "shortcuts", label: "Shortcuts", icon: "keys", body: <ShortcutList commands={commands} menus={MENUS} /> },
           ]} />
         )}
+        {consoleShown && <ConsoleWindow onClose={() => setConsoleShown(false)} triggerRef={conKey} tab={consoleTab} onTab={(t) => setConsoleTab(t as ConsoleTab)} tabs={[
+          { value: "log", label: "Log", count: logErrors, content: <Console logs={logs} />, meta: `${logs.length} ${logs.length === 1 ? "line" : "lines"}`, text: logs.length ? () => logs.map(logText).join("\n") : undefined },
+          { value: "messages", label: "Messages", count: messages.length, meta: `${msgCounts.error} ${msgCounts.error === 1 ? "error" : "errors"} · ${msgCounts.warning} ${msgCounts.warning === 1 ? "warning" : "warnings"}`,
+            content: <MessageList messages={messages} selected={selectedMessage} onSelect={setSelectedMessage} onOpen={openMessage} empty="No messages. Model › Check (Ctrl Shift C)." />,
+            tools: <Key size="sm" kind="quiet" icon="check" disabled={checking || !model} onClick={() => void runCheck()}>{checking ? "Checking…" : "Check model"}</Key> },
+        ]} />}
         {helpQuery !== null && <HelpWindow app="Articula" provider={helpProvider} commands={commands} query={helpQuery} onClose={() => setHelpQuery(null)} />}
 
         <Toasts toasts={notes.toasts} onDismiss={notes.dismiss} />

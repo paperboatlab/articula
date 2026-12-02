@@ -95,13 +95,13 @@ It reads a file in the workspace.
    * - FMU
      - Not yet (`articula#40 <https://github.com/paperboatlab/articula/issues/40>`_).
 
-The dock: a station for Simplicial
-----------------------------------
+The run notch: a station for Simplicial
+---------------------------------------
 
-The dock has the station's two keys: **Export station…** opens this dialog on Station (the ``.pst`` goes
+The run notch's **⋯** has the station's two items: **Export station…** opens this dialog on Station (the ``.pst`` goes
 into the workspace, as any export), and **Start in Simplicial** builds the station, starts it on a free
-port and opens Simplicial on it, on the station's starter flow (**Open** opens it again, **Restart**
-rebuilds, **Stop** ends it), writing no file of yours. Both generate into ``<tmp>/articula_<model>`` and
+port and opens Simplicial on it, on the station's starter flow (**Open in Simplicial** opens it again,
+**Restart the station** rebuilds, **Stop the station** ends it), writing no file of yours. Both generate into ``<tmp>/articula_<model>`` and
 run Simplicial's ``paperboat pack`` or ``paperboat run`` there, through ``$PAPERBOAT_BIN`` or
 ``paperboat`` on PATH, so Simplicial must be installed (``paperboat app install simplicial``). The first
 build of a station compiles it, which takes a minute or so; a model with MultiBody shapes builds an FMU

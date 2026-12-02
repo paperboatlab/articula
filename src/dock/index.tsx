@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+// The run notch (articula#100): Simulate, the model's check and the station in the stage bay's foot, on the kit's Notch as
+// Simplicial's run player, so the canvas keeps its full height. At rest its key visual: ✓ balanced, ⚠ N errors, checking, a
+// run's ring and time, an export's progress. Open (hover, focus, its key, Ctrl . or a run's start): Simulate or Stop with the
+// stop time and the solver (Simulate's own, in `onSlot`), the check (the balance, or an error with its Fix; 2 or more in a
+// popover), and ⋯ (Export station…, Start in Simplicial, Check). It never covers the canvas tools; the minimap steps aside.
+import { useEffect, useRef, useState, type CSSProperties, type Ref } from "react";
+import { createPortal } from "react-dom";
+import { Key, Menu, Notch, NotchKey, pageZoom, useDismiss, type MenuEntry, type NotchAvoid, type NotchHandle } from "@paperboatlab/ui";
 import { useStudio, type ExportMode, type ExportProgress } from "../model/types.ts";
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
 import {
@@ -6,6 +13,7 @@ import {
   findDanglingFlowPorts,
   fixDanglingPort,
   openAfterSave,
+  peekOf,
   runStationExport,
   undrawnNote,
   type BalanceResult,
@@ -14,14 +22,31 @@ import {
 } from "./dock.ts";
 import "./dock.css";
 
-export function StudioDock({
+const AVOID: NotchAvoid[] = [".hub-fly", ".canvas-tools", { selector: ".react-flow__minimap", yieldTo: true }];
+
+export function RunNotch({
   canExport = true,
   why = "",
   beforeExport,
   onExport,
   onLog,
   openMode,
+  running: simulating = false,
+  checking = false,
+  onCheck,
+  onSlot,
+  handle,
 }: {
+  /** A simulation is running (Simulate's): the key visual is its ring and time. */
+  running?: boolean;
+  /** Model › Check is running. */
+  checking?: boolean;
+  /** Model › Check (⋯). */
+  onCheck?: () => void;
+  /** Where Simulate puts its Simulate or Stop key, the stop time and the solver. */
+  onSlot?: (el: HTMLElement | null) => void;
+  /** For View › Simulate and check (Ctrl ., the page's registry). */
+  handle?: Ref<NotchHandle>;
   canExport?: boolean;
   /** How Simplicial opens on a started station: a morph of this window or a new one (Settings › General). */
   openMode?: OpenMode;
@@ -32,6 +57,7 @@ export function StudioDock({
   onLog?: (text: string, level?: "info" | "warn" | "error") => void;
 }) {
   const api = useStudio();
+  const [balancing, setBalancing] = useState(true);
   const [balance, setBalance] = useState<BalanceResult>({
     kind: "balanced",
     equations: 0,
@@ -42,8 +68,8 @@ export function StudioDock({
   const [running, setRunning] = useState<{ port: number; up: boolean; ready?: boolean; line?: string; stage?: string; elapsed?: number; error?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
-  const [outcome, setOutcome] = useState<ExportOutcome | null>(null);
-  const [fixError, setFixError] = useState<string | null>(null);
+  // an export's or a station's last word goes to the Console
+  const report = (res: ExportOutcome) => onLog?.(res.line, res.ok ? "info" : "error");
   const [revision, setRevision] = useState(0);
   // The station build writes a log; follow it from this byte and send each new line to the console.
   const logOffset = useRef(0);
@@ -64,9 +90,10 @@ export function StudioDock({
   const modelName = api.model.name;
   useEffect(() => {
     let cancelled = false;
+    setBalancing(true);
     const timer = setTimeout(() => {
       void checkModelBalance({ omc, model: { name: modelName } }).then((res) => {
-        if (!cancelled) setBalance(res);
+        if (!cancelled) (setBalance(res), setBalancing(false));
       });
     }, 300);
     return () => {
@@ -80,9 +107,8 @@ export function StudioDock({
   const isBalanced = balance.kind === "balanced";
 
   const handleFix = async (item: DanglingPort) => {
-    setFixError(null);
     const err = await fixDanglingPort(api, item);
-    if (err) setFixError(err);
+    if (err) onLog?.(err, "error");
     setRevision((r) => r + 1);
   };
 
@@ -90,7 +116,6 @@ export function StudioDock({
     if (!isBalanced || busy || !canExport) return;
     setBusy(true);
     await beforeExport?.();
-    setOutcome(null);
     logOffset.current = 0;
     logPending.current = "";
     onLog?.("starting the station: building…", "info");
@@ -102,7 +127,7 @@ export function StudioDock({
       setProgress({ ...p });
     }, again);
     setProgress(null);
-    if (!(mode === "serve" && res.ok)) setOutcome(res); // a started station reports below as it comes up
+    if (!(mode === "serve" && res.ok)) report(res); // a started station reports in the notch as it comes up
     if (mode === "serve" && res.ok && res.result.port) {
       logOffset.current = 0;
       setRunning({ port: res.result.port, up: false });
@@ -136,7 +161,7 @@ export function StudioDock({
         }
         if (!res.ok) {
           if (res.result?.tail && !chunk.includes(res.result.tail)) onLog?.(res.result.tail.trimEnd(), "error");
-          setOutcome(res); // it exited: the log says why
+          report(res); // it exited: the log says why
         }
         setRunning(res.ok ? { port: pollPort, up: true } : null);
       });
@@ -184,7 +209,7 @@ export function StudioDock({
     if (!running || busy) return;
     setBusy(true);
     const res = await runStationExport(api, "stop", () => {}, running.port);
-    setOutcome(res);
+    report(res);
     if (res.ok) setRunning(null);
     setBusy(false);
   };
@@ -203,104 +228,93 @@ export function StudioDock({
         ? `started on :${running.port}, waiting for it to answer…`
         : `running in Simplicial on :${running.port}`;
 
+  // the key visual at rest, the busiest state first
+  const [since, setSince] = useState(0);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (!simulating) return;
+    const t0 = Date.now();
+    setSince(t0), setNow(t0);
+    const timer = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(timer);
+  }, [simulating]);
+  const errors = dangling.length + (isBalanced ? 0 : 1);
+  const look = peekOf({
+    simulating: simulating ? (now - since) / 1000 : null,
+    exporting: progress ? progress.fraction : null,
+    building: running && !running.up && !running.error ? { elapsed: running.elapsed } : null,
+    checking: balancing || checking,
+    errors,
+  });
+  const key = <NotchKey icon={look.icon} tone={look.tone} ring={look.spin ? 0.3 : undefined} progress={look.progress}>{look.text}{look.unit && <i> {look.unit}</i>}</NotchKey>;
+  const peek = look.spin ? <span className="run-spin">{key}</span> : key;
+
+  // ⋯ and the errors' list float over the page (portals, fixed, as Simplicial's ⋯): the notch's content may scroll and clip them
+  const [pop, setPop] = useState<null | "more" | "errors">(null);
+  const [popAt, setPopAt] = useState<CSSProperties>({});
+  const popRef = useRef<HTMLDivElement>(null), errKey = useRef<HTMLButtonElement>(null), moreKey = useRef<HTMLSpanElement>(null);
+  useDismiss(popRef, () => setPop(null), { enabled: pop === "errors", triggerRef: errKey });
+  const openPop = (which: "more" | "errors", key: HTMLElement | null) => {
+    if (pop === which) return setPop(null);
+    const r = key?.getBoundingClientRect(), z = pageZoom();
+    if (r) setPopAt({ left: r.right / z, top: r.top / z });
+    setPop(which);
+  };
+  const fixKey = (item: DanglingPort) => item.fix && (
+    <button type="button" className="run-fix" onClick={() => void handleFix(item)}>Fix: {item.fix.buttonLabel.replace(/^Fix:\s*/, "")}</button>
+  );
+  const blocked = !isBalanced || busy || !canExport;
+  const more: MenuEntry[] = [
+    { id: "export", label: "Export station…", disabled: blocked || !onExport, why: !canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words, run: () => onExport?.() },
+    { id: "start", label: running ? "Restart the station" : "Start in Simplicial", disabled: blocked, why: !canExport ? why : balance.words, run: () => void handleExport("serve") },
+    ...(running?.ready ? [{ id: "open", label: "Open in Simplicial", disabled: busy, run: () => openSimplicial(running.port, openMode) }] : []),
+    ...(running ? [{ id: "stop", label: `Stop the station :${running.port}`, disabled: busy, run: () => void handleStop() }] : []),
+    "-",
+    { id: "check", label: "Check model", shortcut: "Ctrl Shift C", disabled: checking || !onCheck, run: () => onCheck?.() },
+    ...(undrawn ? [{ note: `${undrawn.label}: ${undrawn.title}` }] : []),
+  ];
+
+  const pill = (
+    <output className={`run-balance${isBalanced ? "" : " unbalanced"}${balancing ? " wait" : ""}`} aria-label="Equation and unknown balance" title={balance.words}>
+      <span className="dot" aria-hidden="true" />
+      <span>{balancing ? "checking…" : isBalanced ? `${balance.equations} / ${balance.unknowns}` : balance.words}</span>
+    </output>
+  );
+  const errorsKey = (
+    <button ref={errKey} type="button" className="run-errors" aria-expanded={pop === "errors"} aria-label={`${dangling.length} unconnected: Fix them`} onClick={() => openPop("errors", errKey.current)}>
+      {dangling.length}<span className="run-word"> unconnected</span> ▾
+    </button>
+  );
   return (
-    <div className="studio-dock" role="region" aria-label="Model balance and export" data-own-keys>
-      {progress && (
-        <div className="studio-dock-progress-track" aria-hidden="true">
-          <div
-            className="studio-dock-progress-bar"
-            style={{ width: `${Math.max(0, Math.min(100, Math.round(progress.fraction * 100)))}%` }}
-          />
-        </div>
-      )}
-
-      <div className="studio-dock-row">
-        <output
-          className={`studio-dock-balance${isBalanced ? "" : " unbalanced"}`}
-          aria-label="Equation and unknown balance"
-        >
-          <span className="studio-dock-dot" aria-hidden="true" />
-          <span title={balance.words}>{balance.words}</span>
-        </output>
-
-        {undrawn && (
-          <output
-            className="studio-dock-undrawn"
-            aria-label="Constructs not drawn as declared"
-            title={undrawn.title}
-          >
-            {undrawn.label}
-          </output>
-        )}
-
-        {dangling.length > 0 && (
-          <div className="studio-dock-dangling" aria-label="Dangling flow connectors">
-            {dangling.map((item) => (
-              <span key={item.portPath} className="studio-dock-dangling-item">
-                <span>{item.label}</span>
-                {item.fix && (
-                  <button
-                    type="button"
-                    className="studio-dock-fix-key"
-                    onClick={() => void handleFix(item)}
-                  >
-                    [ {item.fix.buttonLabel} ]
-                  </button>
-                )}
-              </span>
-            ))}
-          </div>
-        )}
-
-        <div className="studio-dock-export">
-          <button
-            type="button"
-            className="studio-dock-export-key"
-            disabled={!isBalanced || busy || !canExport || !onExport}
-            title={!canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : isBalanced ? "Export the station (.pst) into the workspace" : balance.words}
-            onClick={onExport}
-          >
-            Export station…
-          </button>
-          <button
-            type="button"
-            className="studio-dock-export-key"
-            disabled={!isBalanced || busy || !canExport}
-            title={!canExport ? why : isBalanced ? "Build the station, start it and open it in Simplicial" : balance.words}
-            onClick={() => void handleExport("serve")}
-          >
-            {running ? "Restart" : "Start in Simplicial"}
-          </button>
-          {running?.ready && (
-            <button type="button" className="studio-dock-export-key" disabled={busy} title="Open the running station in Simplicial again" onClick={() => openSimplicial(running.port, openMode)}>
-              Open
-            </button>
-          )}
-          {running && (
-            <button type="button" className="studio-dock-export-key" disabled={busy} title="Stop the station" onClick={() => void handleStop()}>
-              Stop :{running.port}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {(progress || outcome || fixError || stationWords) && (
-        <div className="studio-dock-row">
-          {progress && <span className="studio-dock-stage">{progress.stage}</span>}
+    <>
+      <span className="run-said" role="status" aria-live="polite">{simulating ? "simulating" : progress ? progress.stage : `${balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}</span>
+      <Notch label="Simulate and check" shortcut={null} keys="Ctrl ." handle={handle} openOn={progress ? "export" : simulating || undefined} avoid={AVOID} peek={peek}>
+        <span className="run-notch" data-own-keys>
+          <span ref={onSlot} className="run-sim" />
+          <i className="sep" />
+          {(!dangling.length || !isBalanced) && pill}
+          {dangling.length === 1 && <span className="run-err one" title={dangling[0].label}><span>{dangling[0].portPath}<span className="run-wide"> unconnected</span></span>{fixKey(dangling[0])}</span>}
+          {dangling.length > 0 && <span className={dangling.length === 1 ? "run-err-narrow" : ""}>{errorsKey}</span>}
+          {progress && <span className="run-stage">{progress.stage}</span>}
           {stationWords && !progress && (
-            <span className={`studio-dock-stage station-${running?.error ? "failed" : running?.ready ? "ready" : "wait"}`}>
+            <span className={`run-stage station-${running?.error ? "failed" : running?.ready ? "ready" : "wait"}`} title={stationWords}>
               {running && !running.up && !running.error && <span className="wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>}
               {stationWords}
             </span>
           )}
-          {outcome && (
-            <span className={`studio-dock-result${outcome.ok ? "" : " error"}`}>
-              {outcome.line}
-            </span>
-          )}
-          {fixError && <span className="studio-dock-result error">{fixError}</span>}
-        </div>
+          <span ref={moreKey} className="run-more">
+            <Key kind="quiet" round icon="kebab-vertical" label="More: Export station…, Start in Simplicial, Check" aria-expanded={pop === "more"} onClick={() => openPop("more", moreKey.current)} />
+          </span>
+        </span>
+      </Notch>
+      {pop === "more" && createPortal(
+        <div className="run-pop" style={popAt}><Menu label="Station and check" items={more} triggerRef={moreKey} onClose={() => setPop(null)} /></div>, document.body,
       )}
-    </div>
+      {pop === "errors" && createPortal(
+        <div ref={popRef} className="popover run-pop run-errs" role="group" aria-label="Unconnected connectors" style={popAt}>
+          {dangling.map((item) => <span key={item.portPath} className="run-err"><span>{item.label}</span>{fixKey(item)}</span>)}
+        </div>, document.body,
+      )}
+    </>
   );
 }

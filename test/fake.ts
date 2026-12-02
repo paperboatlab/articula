@@ -394,8 +394,8 @@ export function createFakeStudio(options: FakeStudioOptions = {}): FakeStudio {
       notify();
     },
 
-    async addComponent(cls: string, name: string, at: Placement): Promise<void> {
-      calls.push({ method: "addComponent", args: [cls, name, at] });
+    async addComponent(cls: string, name: string, at: Placement, wires: [string, string][] = []): Promise<void> {
+      calls.push({ method: "addComponent", args: [cls, name, at, wires] });
       const defaultPorts: ComponentInst["ports"] = cls.endsWith(".Ground")
         ? [{ id: "p", class: "Pin", side: "top", at: 50 }]
         : cls.endsWith(".Fixed")
@@ -411,6 +411,7 @@ export function createFakeStudio(options: FakeStudioOptions = {}): FakeStudio {
           ports: defaultPorts,
         },
       ];
+      model.connections = [...model.connections, ...wires.map(([a, b]): Connection => ({ a, b }))];
       notify();
     },
 

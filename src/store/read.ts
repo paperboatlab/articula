@@ -6,6 +6,7 @@ import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
 import { GRID, snap, toPx } from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
+import type { ArtLayer } from "../icon/art.tsx";
 
 const CAUSAL = /^(Real|Integer|Boolean)(Input|Output)$/;
 const PRIMITIVE = new Set(["Real", "Integer", "Boolean", "String"]);
@@ -216,7 +217,7 @@ type Element = {
 };
 type Cref = { parts: { name: string; subscripts?: unknown[] }[] };
 type Inst = {
-  name: string; restriction?: string; elements?: Element[]; annotation?: { experiment?: { StopTime?: number } };
+  name: string; restriction?: string; elements?: Element[]; annotation?: { experiment?: { StopTime?: number }; Diagram?: { graphics?: unknown[] } };
   connections?: { lhs: Cref; rhs: Cref; annotation?: { Line?: { points?: number[][] } } }[];
 };
 
@@ -323,6 +324,9 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
   const stopTime = stopTimeOf(inst) ?? 1;
   const own = await omc.op<{ icon?: StudioModel["icon"] }>("icon", { class: name }).catch(() => ({}) as { icon?: StudioModel["icon"] });
+  // its own Diagram(graphics), when it has any: the server's `diagram` reads them as it reads a class's Icon
+  const diagram = inst.annotation?.Diagram?.graphics?.length
+    ? (await omc.op<{ art: ArtLayer[] }>("diagram", { class: name }).catch(() => ({ art: [] }))).art : [];
   return {
     name,
     ...(file ? { file } : {}),
@@ -333,6 +337,7 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
     entries,
     ...(own.icon ? { icon: own.icon } : {}),
     connectors,
+    ...(diagram.length ? { diagram } : {}),
     ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
   };

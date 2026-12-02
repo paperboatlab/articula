@@ -406,7 +406,7 @@ namespace {
 
 // The status line the server answers `method path` with, asked as `host` (and from `origin`, when given).
 std::string status_of(int port, const std::string& method, const std::string& path, const std::string& host,
-                      const std::string& origin = "") {
+                      const std::string& origin = "", const std::string& body = "") {
   const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
@@ -415,7 +415,8 @@ std::string status_of(int port, const std::string& method, const std::string& pa
   std::string out;
   if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) {
     const std::string req = method + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\n" +
-                            (origin.empty() ? "" : "Origin: " + origin + "\r\n") + "Content-Length: 0\r\nConnection: close\r\n\r\n";
+                            (origin.empty() ? "" : "Origin: " + origin + "\r\n") + "Content-Length: " + std::to_string(body.size()) +
+                            "\r\nConnection: close\r\n\r\n" + body;
     (void)::send(fd, req.data(), req.size(), 0);
     char buf[512];
     for (ssize_t n; (n = ::recv(fd, buf, sizeof buf, 0)) > 0;) out.append(buf, static_cast<std::size_t>(n));
@@ -577,6 +578,15 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
       CHECK(status_of(port, method, path, "").starts_with("HTTP/1.1 403"));
       CHECK(status_of(port, method, path, here, "http://evil.example").starts_with("HTTP/1.1 403"));
     }
+  // a page's flush (POST /api/settings, a patch) is written from this server's own page, and from a rebound name
+  // never: settings.json is written only by the CLI's settings set, which never runs
+  const std::string patch = R"({"theme": "dark"})";
+  CHECK(refused_write([&] { CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch) == "HTTP/1.1 200 OK"); }));
+  for (const auto& [host, origin] : std::vector<std::pair<std::string, std::string>>{
+           {evil, "http://" + evil}, {evil, ""}, {here, "http://" + evil}, {here, "http://evil.example"}}) {
+    INFO("POST /api/settings, Host " << host << ", Origin " << origin);
+    CHECK_FALSE(refused_write([&] { CHECK(status_of(port, "POST", "/api/settings", host, origin, patch).starts_with("HTTP/1.1 403")); }));
+  }
 
   ::kill(pid, SIGTERM);
   int status = 0;

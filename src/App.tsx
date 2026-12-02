@@ -80,6 +80,9 @@ const isHidden = (v: unknown): v is Record<Side, boolean> => !!v && typeof v ===
 const settingsIO = (omc: OmcClient): SettingsIO => ({
   get: () => omc.op("settings"),
   put: (patch) => omc.op("settings_write", { patch }),
+  // the page going (a morph, a close): what is picked and not yet written, in a request that outlives the page (the
+  // socket's ops wait in turn and go with it)
+  flush: (patch) => void fetch("/api/settings", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(patch) }).catch(() => {}),
   watch: (on) => omc.onSettings(on),
   // articula.toml's [editor] and [themes.*], what the user set there: moved into settings.json once
   legacy: () => omc.op<{ text: string | null }>("config").then((c) => editorFromToml(c.text)),

@@ -16,7 +16,7 @@ import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
-import { addVariableExprs, entryExprs, connectExprs, iconPortExprs, removeEntryExprs, removeExprs, removeVariableExprs, renameVariableExprs, setParamExprs } from "./plans.ts";
+import { addVariableExprs, entryExprs, connectExprs, iconPortExprs, modifierExprs, removeEntryExprs, removeExprs, removeVariableExprs, renameVariableExprs, setParamExprs } from "./plans.ts";
 import { endOf, split } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
@@ -34,6 +34,8 @@ export type Actions = {
   notice: Notice;
   say(words: string, failed?: boolean): void;
   move(name: string, to: Placement): Promise<void>;
+  /** The component dialog's OK: each changed modifier of `part` ("" back to the class's), one edit and one undo step. */
+  modify(part: string, edits: Record<string, string>): Promise<void>;
   /** Redraws a wire through `points` (its bends, a end first). */
   bend(wire: Connection, points: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[]): Promise<void>;
@@ -302,6 +304,13 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const part = m?.components.find((c) => c.name === partName);
         if (!m || !part || same(part.placement, to)) return;
         await edit([x.updateComponent(m.name, part.class, partName, to)]).catch(() => undefined);
+      },
+      async modify(partName, edits) {
+        const m = current.current;
+        const part = m?.components.find((c) => c.name === partName);
+        if (!m || !part) return;
+        const exprs = modifierExprs(m.name, partName, part.params, edits);
+        if (exprs.length) await edit(exprs);
       },
       async bend(wire, points) {
         const m = current.current;

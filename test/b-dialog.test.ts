@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { dialogRows, enabled, layout, modifierParts, type Inst } from "../src/popover/dialog.ts";
+import { modifierExprs } from "../src/store/plans.ts";
+
+// The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads
+const SI = (name: string, unit: string) => ({ name, restriction: "type", elements: [{ $kind: "extends", modifiers: { unit: { final: true, $value: `"${unit}"` } }, baseClass: "Real" }] });
+const animated = { tab: "Animation", group: "if animation = true", enable: { $kind: "cref", parts: [{ name: "animation" }] } };
+const REVOLUTE = {
+  name: "Modelica.Mechanics.MultiBody.Joints.Revolute",
+  elements: [
+    { $kind: "component", name: "frame_a", type: { name: "Modelica.Mechanics.MultiBody.Interfaces.Frame_a", restriction: "connector" } },
+    { $kind: "component", name: "useAxisFlange", type: "Boolean", modifiers: "false", prefixes: { variability: "parameter" }, comment: "= true, if axis flange is enabled" },
+    { $kind: "component", name: "animation", type: "Boolean", modifiers: "true", prefixes: { variability: "parameter" } },
+    { $kind: "component", name: "n", type: { name: "Modelica.Mechanics.MultiBody.Types.Axis", restriction: "type", elements: [{ $kind: "extends", modifiers: { unit: '"1"' }, baseClass: "Real" }] }, modifiers: "{0, 0, 1}", prefixes: { variability: "parameter" } },
+    { $kind: "component", name: "cylinderLength", type: SI("Modelica.Units.SI.Distance", "m"), modifiers: "world.defaultJointLength", value: { binding: {}, value: 0.1 }, prefixes: { variability: "parameter" }, annotation: { Dialog: animated } },
+    { $kind: "component", name: "cylinderColor", type: { name: "Modelica.Mechanics.MultiBody.Types.Color", restriction: "type" }, modifiers: "Modelica.Mechanics.MultiBody.Types.Defaults.JointColor", value: { binding: {}, value: [255, 0, 0] }, prefixes: { direction: "input" }, annotation: { Dialog: { ...animated, colorSelector: true } } },
+    { $kind: "component", name: "stateSelect", type: { name: "StateSelect", restriction: "type", elements: [{ $kind: "extends", baseClass: "enumeration" }, { $kind: "component", name: "never" }, { $kind: "component", name: "prefer" }] }, modifiers: "StateSelect.prefer", prefixes: { variability: "parameter" }, annotation: { Dialog: { tab: "Advanced" } } },
+    { $kind: "component", name: "phi", type: SI("Modelica.Units.SI.Angle", "rad"), modifiers: { start: "0" } },
+    { $kind: "component", name: "e", type: "Real", prefixes: { public: false, variability: "parameter" } },
+    { $kind: "component", name: "I", type: "Real", prefixes: { final: true, variability: "parameter" } },
+    { $kind: "component", name: "world", type: "Modelica.Mechanics.MultiBody.World", prefixes: { outer: true } },
+  ],
+} as Inst;
+
+test("the component dialog: a class's rows as its Dialog annotations lay them out (gap 01)", () => {
+  const rows = dialogRows(REVOLUTE);
+  // no connector, no plain variable, nothing protected, final or outer
+  assert.deepEqual(rows.map((r) => r.name), ["useAxisFlange", "animation", "n", "cylinderLength", "cylinderColor", "stateSelect"]);
+  const at = (n: string) => rows.find((r) => r.name === n)!;
+  assert.deepEqual([at("useAxisFlange").kind, at("n").kind, at("cylinderColor").kind, at("stateSelect").kind], ["bool", "expr", "color", "enum"]);
+  assert.deepEqual(at("stateSelect").options, ["StateSelect.never", "StateSelect.prefer"]);
+  assert.deepEqual([at("cylinderLength").tab, at("cylinderLength").group, at("cylinderLength").unit, at("cylinderLength").dflt, at("cylinderLength").value],
+    ["Animation", "if animation = true", "m", "world.defaultJointLength", "0.1"]);
+  assert.equal(at("cylinderColor").value, "{255, 0, 0}");
+  assert.deepEqual([at("n").tab, at("n").group, at("n").unit], ["General", "Parameters", "1"]);
+  assert.deepEqual(layout(rows).map((t) => t.tab), ["General", "Animation", "Advanced"]);
+
+  // untick animation: the Animation group greys (enable = animation)
+  const value = (part: Record<string, string>) => (n: string) => part[n] ?? "";
+  assert.equal(enabled(at("cylinderLength"), rows, value({})), true, "the class's animation = true");
+  assert.equal(enabled(at("cylinderLength"), rows, value({ animation: "false" })), false);
+  assert.equal(enabled({ ...at("n"), enable: { name: "animation", not: true } }, rows, value({ animation: "false" })), true);
+});
+
+test("the component dialog: OK writes each changed modifier, × goes back to the class's, the live line merges", () => {
+  const now = { n: "{-1, 0, 0}", useAxisFlange: "true", "phi.fixed": "true", "phi.start": "alpha0" };
+  const edits = { animation: "false", n: "", useAxisFlange: "true", "phi.start": "0.1" };
+  assert.deepEqual(modifierExprs("Pendulum", "pivot", now, edits), [
+    "setComponentModifierValue(Pendulum, pivot.animation, $Code(=false))",
+    "setComponentModifierValue(Pendulum, pivot.n, $Code())",
+    "setComponentModifierValue(Pendulum, pivot.phi.start, $Code(=0.1))",
+  ]);
+  assert.deepEqual(modifierParts(now, edits), [  // n is gone: the class's again
+    { text: "useAxisFlange = true", changed: false },
+    { text: "phi(fixed = true, start = 0.1)", changed: true },
+    { text: "animation = false", changed: true },
+  ]);
+});

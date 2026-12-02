@@ -122,3 +122,14 @@ export function freeSpot(model: StudioModel, from: { x: number; y: number } = { 
   }
   return { ...start, rotation: 0 };
 }
+
+/** The edits as omc calls, one per changed row: "" goes back to the class's value (the modifier removed). */
+export function modifierExprs(model: string, part: string, now: Record<string, string>, edits: Record<string, string>): string[] {
+  const out: string[] = [];
+  for (const [name, raw] of Object.entries(edits)) {
+    const v = raw.trim();
+    if (v === "" ? !(name in now) : now[name] === v) continue;
+    out.push(v === "" ? x.clearModifier(model, `${part}.${name}`) : x.setModifier(model, `${part}.${name}`, v));
+  }
+  return out;
+}

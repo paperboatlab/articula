@@ -72,6 +72,7 @@
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 
 #include <filesystem>
+#include <map>
 #include <functional>
 #include <string>
 
@@ -90,6 +91,13 @@ struct Session {
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).
 std::string handle(Omc& omc, const std::string& message, const Session& session = {});
+
+// The MSL icons the `icon` op imported, kept between launches (#97): getIconAnnotation up a class's bases takes
+// omc 130–330 ms on a fresh session, every launch. One class a line, under a first line naming `key` (the MSL's
+// version and this server's build): another key starts the file afresh. A line cut short is skipped; neither
+// throws (no cache is only slower).
+std::map<std::string, nlohmann::json> read_icon_cache(const std::filesystem::path& file, const std::string& key);
+void add_icon_cache(const std::filesystem::path& file, const std::string& cls, const nlohmann::json& icon);
 
 // Export as ▸ one kind of the loaded `model` to `out`: relative to `root` (the workspace; the CLI: the current
 // folder), or an absolute path or ~/… unless `confined` (a hub: its exports stay in it). The op

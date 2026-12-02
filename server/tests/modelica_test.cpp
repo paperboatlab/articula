@@ -930,6 +930,14 @@ end Decay;
   CHECK(icon["result"]["connectors"].contains("PositivePin"));
   CHECK(op(omc, {{"id", 3}, {"op", "icon"}, {"class", "Modelica.Electrical.Analog.Basic.Resistor"}}, session) ==
         json{{"id", 3}, {"ok", true}, {"result", icon["result"]}});  // the cached answer is the same
+  // and kept on disk for the next launch (#97)
+  if (const char* home = std::getenv("PAPERBOAT_HOME")) {
+    bool kept = false;  // in its MSL's and build's file
+    for (const auto& e : fs::directory_iterator(fs::path(home) / "cache" / "articula"))
+      kept = kept || (e.path().filename().string().starts_with("icons-4.") &&
+                      read_text(e.path()).find(R"("class":"Modelica.Electrical.Analog.Basic.Resistor")") != std::string::npos);
+    CHECK(kept);
+  }
 
   const json dry = op(omc, {{"id", 4}, {"op", "generate"}, {"source", file.string()}, {"model", "Decay"}, {"dry", true}}, session);
   INFO(dry.dump());
@@ -990,6 +998,25 @@ end Lag;
   CHECK(live["result"]["files"]["modelica/Decay.mo"].get<std::string>().find("k = 5") != std::string::npos);
   CHECK(op(omc, {{"id", 12}, {"op", "omc"}, {"expr", "list(Decay)"}}, session)["result"].get<std::string>().find("k = 5") != std::string::npos);
 
+  fs::remove_all(dir);
+}
+
+TEST_CASE("the MSL icon cache keeps its classes under its key, and starts afresh under another (#97)", "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-icon-cache-test";
+  fs::remove_all(dir);
+  const fs::path file = dir / "cache" / "icons.jsonl";
+  CHECK(mo::read_icon_cache(file, "4.0.0 · a").empty());  // none yet: made, with its key
+  mo::add_icon_cache(file, "Modelica.A", json{{"icon", {{"g", json::array()}}}});
+  mo::add_icon_cache(file, "Modelica.B", json{{"icon", 2}});
+  std::ofstream(file, std::ios::app) << R"({"class":"Modelica.C","ic)";  // a write cut short
+  const auto kept = mo::read_icon_cache(file, "4.0.0 · a");
+  CHECK(kept.size() == 2);
+  CHECK(kept.at("Modelica.A") == json{{"icon", {{"g", json::array()}}}});
+  CHECK(mo::read_icon_cache(file, "4.1.0 · a").empty());  // another MSL (or another build): afresh
+  CHECK(mo::read_icon_cache(file, "4.0.0 · a").empty());
+  std::ofstream(file, std::ios::trunc) << R"({"key":5})" << '\n' << R"({"class":"Modelica.A","icon":1})" << '\n';  // a header gone wrong
+  CHECK(mo::read_icon_cache(file, "4.0.0 · a").empty());  // no cache, not a failure
+  CHECK(read_text(file) == "{\"key\":\"4.0.0 · a\"}\n");  // and made afresh
   fs::remove_all(dir);
 }
 

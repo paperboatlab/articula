@@ -27,12 +27,17 @@ const MIXER = `model Mixer "Arrays, a conditional part and a note"
   Modelica.Blocks.Sources.Step step(startTime = 0.5) ${at(-80, -20)};
   Modelica.Blocks.Math.MultiSum sum(nu = 2) ${at(-40)};
   Modelica.Blocks.Sources.Constant const ${at(-80, -60)};
+  parameter Integer nIn = 2;
+  Modelica.Blocks.Math.MultiSum sum2(nu = nIn) ${at(-40, -60)};
   Modelica.Electrical.Analog.Sources.SignalCurrent source ${at(0)};
-  Modelica.Electrical.Analog.Basic.Resistor R[3](each R = 10) ${at(40)};
+  parameter Real R0 = 10;
+  Modelica.Electrical.Analog.Basic.Resistor R[3](R = {10, 2*R0, 22}) ${at(40)};
   Modelica.Electrical.Analog.Basic.Ground ground if useGround ${at(0, -40)};
 equation
   connect(sine.y, sum.u[1]);
   connect(step.y, sum.u[2]);
+  connect(sine.y, sum2.u[1]);
+  connect(step.y, sum2.u[2]);
   connect(sum.y, source.i);
   connect(source.n, R[1].p);
   connect(R[1].n, R[2].p);
@@ -105,9 +110,52 @@ test("the diagram draws an array as a stack and a conditional with its condition
     await shot(page, "diagram-port-pick");
     await picker.getByRole("menuitem", { name: /\+ u\[3\]/ }).click();
     await page.locator('.react-flow__edge[data-id="const.y|sum.u[3]"]').waitFor({ timeout: 30_000 });
+    // sum2(nu = nIn): the size is the model's, so its taken elements show and nothing grows it over nIn
+    const [sx, sy] = await centre(node("sum2").locator('.react-flow__handle[data-handleid="u"]'));
+    const [gx, gy] = await centre(node("const").locator('.react-flow__handle[data-handleid="y"]'));
+    await page.mouse.move(gx, gy);
+    await page.mouse.down();
+    await page.mouse.move((gx + sx) / 2, (gy + sy) / 2, { steps: 5 });
+    await page.mouse.move(sx, sy, { steps: 5 });
+    await page.mouse.up();
+    const picker2 = page.getByRole("menu", { name: "Element of sum2.u" });
+    await picker2.waitFor();
+    assert.deepEqual(await picker2.getByRole("menuitem").evaluateAll((els) => els.map((e) => [(e as HTMLElement).innerText.replace(/\s+/g, " ").trim(), e.getAttribute("aria-disabled")])),
+      [["u[1] sine.y", "true"], ["u[2] step.y", "true"], ["+ u[3] nu = nIn: change nIn", "true"]]);
+    await page.keyboard.press("Escape");
+    assert.match(await omc("list(Mixer)"), /MultiSum sum2\(nu = nIn\)/);
     // the elements' wires are drawn to the port (sum.u[1] wasn't: no handle is named u[1])
     assert.equal(await page.locator('.react-flow__edge[data-id="sine.y|sum.u[1]"], .react-flow__edge[data-id="step.y|sum.u[2]"]').count(), 2);
     assert.match(await omc("list(Mixer)"), /MultiSum sum\(nu = 3\)[\s\S]*connect\(const\.y, sum\.u\[3\]\)/);
+
+    // its popover: each, or per element. Per element edits one element and keeps the others as written (2*R0 too);
+    // each writes each R; undo puts back what was there, each or not
+    const decl = async () => /Resistor R\[3\]\(([^)]*)\)/.exec(await omc("list(Mixer)"))?.[1];
+    // omc has it, and the canvas settled on it (an undo step is the canvas once it settles, 300 ms)
+    const until = async (want: string) => {
+      for (let i = 0; i < 40 && (await decl()) !== want; i++) await page.waitForTimeout(250);
+      assert.equal(await decl(), want);
+      await page.waitForTimeout(1000);
+    };
+    await node("R").click();
+    const pop = page.getByRole("dialog", { name: "R parameters" });
+    assert.match(await pop.locator(".studio-popover-head").innerText(), /R\[3\][\s\S]*Resistor · an array/);
+    assert.equal(await pop.getByRole("radio", { name: "per element" }).getAttribute("aria-checked"), "true", "as the text has it");
+    assert.equal(await pop.getByLabel("R[1].R", { exact: true }).inputValue(), "10");
+    assert.equal(await pop.getByLabel("R[2].R", { exact: true }).innerText(), "2*R0", "an expression shows as written");
+    await pop.getByLabel("R[3].R", { exact: true }).fill("33");
+    await until("R = {10, 2*R0, 33}");
+    await shot(page, "diagram-array-popover");
+    await pop.getByRole("radio", { name: "each" }).click();
+    assert.match(await pop.innerText(), /each R/);
+    await pop.getByLabel("R.R", { exact: true }).fill("5");
+    await until("each R = 5");
+    await page.keyboard.press("Escape");
+    await page.locator(".canvas").focus();
+    await page.keyboard.press("Control+z");
+    await until("R = {10, 2*R0, 33}");
+    await page.keyboard.press("Control+z");
+    await until("R = {10, 2*R0, 22}");
   } finally {
     await browser?.close();
     server?.kill();

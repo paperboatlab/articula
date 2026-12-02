@@ -358,7 +358,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                 return { id: `e${i}`, label: `${split(pick[pick.end]).port}[${i}]`, disabled: !!other, why: other, meta: other ? undefined : "free",
                   run: () => void actions.wire(pick.end === "a" ? `${pick.a}[${i}]` : pick.a, pick.end === "b" ? `${pick.b}[${i}]` : pick.b) };
               }),
-              { id: "grow", label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`, meta: `${pick.param} = ${pick.n + 1}`,
+              // a size that is an expression (nu = nIn) is the model's: no grow over it
+              { id: "grow", label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`, meta: pick.sizedBy ? undefined : `${pick.param} = ${pick.n + 1}`,
+                disabled: !!pick.sizedBy, why: pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
                 run: () => void actions.wire(pick.end === "a" ? `${pick.a}[${pick.n + 1}]` : pick.a, pick.end === "b" ? `${pick.b}[${pick.n + 1}]` : pick.b, { part: pick.part, param: pick.param, n: pick.n + 1 }) },
             ]} />
         </div>

@@ -1,0 +1,80 @@
+// Simulate's plots (articula#119): tabs of plots, each a time plot of the variables checked or an x–y plot of two of them
+// (OMEdit's parametric plot), over the runs kept for the model, each run a chip that shows or hides it in every plot.
+// Pure: the series a plot draws and its CSV, for Simulate.tsx and the tests.
+
+import type { PlotSeries } from "@paperboatlab/ui/plot";
+
+export type Plot = {
+  name: string;
+  kind: "time" | "xy";
+  /** time: the variables plotted; x–y: the first two are x and y. */
+  picks: string[];
+};
+
+/** A run kept for the plots: its number, its result, and the overrides it ran with. */
+export type Kept = { id: number; t: number[]; series: Record<string, (number | null)[]>; names: string[]; over: Record<string, number> };
+
+/** How many runs a model keeps: the oldest goes. */
+export const KEEP = 6;
+
+export const isPlots = (v: unknown): v is Plot[] =>
+  Array.isArray(v) && v.length > 0 && v.every((p) => p && typeof p.name === "string" && (p.kind === "time" || p.kind === "xy") && Array.isArray(p.picks) && p.picks.every((x: unknown) => typeof x === "string"));
+
+/** A run's words on its chip and in a legend: "run 2 · alpha0=0.3". */
+export const runLabel = (r: Kept) => [`run ${r.id}`, ...Object.entries(r.over).map(([k, v]) => `${k}=${v}`)].join(" · ");
+
+/** A check in the variables browser: time plots toggle it; x–y keeps two, x then y (a third replaces y). */
+export function pick(plot: Plot, name: string): Plot {
+  const has = plot.picks.includes(name);
+  if (plot.kind === "time") return { ...plot, picks: has ? plot.picks.filter((x) => x !== name) : [...plot.picks, name] };
+  if (has) return { ...plot, picks: plot.picks.filter((x) => x !== name) };
+  return { ...plot, picks: plot.picks.length < 2 ? [...plot.picks, name] : [plot.picks[0], name] };
+}
+
+/** The runs shown when a new one comes: it, and the one before when it ran with other overrides (dashed); older ones hidden. */
+export function shownAfter(runs: Kept[]): Set<number> {
+  const [last, before] = [runs.at(-1), runs.at(-2)];
+  const shown = new Set<number>(last ? [last.id] : []);
+  if (last && before && JSON.stringify(before.over) !== JSON.stringify(last.over)) shown.add(before.id);
+  return shown;
+}
+
+const values = (v: (number | null)[]) => v.map((x) => x ?? Number.NaN);
+
+/** What a plot draws over the shown runs. A time plot: a colour per variable, the latest run solid, older ones dashed
+ *  (the one just before is "the run before"). x–y: a colour per run. `color(k)`: the k-th series colour. */
+export function plotSeries(plot: Plot, runs: Kept[], shown: Set<number>, color: (k: number) => string | undefined): PlotSeries[] {
+  const visible = runs.filter((r) => shown.has(r.id));
+  const latest = runs.at(-1)?.id;
+  if (plot.kind === "xy") {
+    const [x, y] = plot.picks;
+    if (!x || !y) return [];
+    return visible.filter((r) => r.series[x] && r.series[y]).map((r) => ({
+      x: values(r.series[x]), y: values(r.series[y]), label: runLabel(r), color: color(runs.indexOf(r)), ...(r.id === latest ? {} : { lineWidth: 1 }),
+    }));
+  }
+  const names = plot.picks.filter((n) => runs.some((r) => r.series[n]));
+  return visible.flatMap((r) => names.filter((n) => r.series[n]).map((n) => ({
+    x: r.t, y: values(r.series[n]), color: color(names.indexOf(n)),
+    label: r.id === latest ? n : `${n} · ${runs.at(-2)?.id === r.id ? "the run before" : `run ${r.id}`}`,
+    ...(r.id === latest ? {} : { lineStyle: "dashed" as const, lineWidth: 1 }),
+  })));
+}
+
+/** The plot's series as CSV: per shown run its time (or x) column and its variables', side by side. */
+export function plotCsv(plot: Plot, runs: Kept[], shown: Set<number>): string {
+  const cols: { head: string; v: (number | null)[] }[] = [];
+  for (const r of runs.filter((x) => shown.has(x.id))) {
+    const tag = runLabel(r);
+    if (plot.kind === "xy") {
+      const [x, y] = plot.picks;
+      if (x && y && r.series[x] && r.series[y]) cols.push({ head: `${x} (${tag})`, v: r.series[x] }, { head: `${y} (${tag})`, v: r.series[y] });
+    } else {
+      const names = plot.picks.filter((n) => r.series[n]);
+      if (names.length) cols.push({ head: `time (${tag})`, v: r.t }, ...names.map((n) => ({ head: `${n} (${tag})`, v: r.series[n] })));
+    }
+  }
+  const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const rows = Math.max(0, ...cols.map((c) => c.v.length));
+  return [cols.map((c) => q(c.head)).join(","), ...Array.from({ length: rows }, (_, i) => cols.map((c) => (c.v[i] ?? "")).join(","))].join("\n") + "\n";
+}

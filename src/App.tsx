@@ -214,6 +214,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>("log");
   const notch = useRef<NotchHandle>(null);
   const [simSlot, setSimSlot] = useState<HTMLElement | null>(null);
+  // parameters changed since the last run (articula#109): the notch's key says Re-simulate
+  const [changed, setChanged] = useState(0);
   // a run started from the notch shows its plots: the Simulate panel comes out
   const onRunning = useCallback((r: boolean) => {
     setRunning(r);
@@ -1119,6 +1121,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 onCheck={() => void runCheck()}
                 onSlot={setSimSlot}
                 handle={notch}
+                changed={changed}
               />
             </div>
             <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={hidden.r} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
@@ -1128,7 +1131,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 { value: "scopes", label: "Plots", hint: "The plots fill the card" },
               ]} />}>
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
-              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
+              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged}
+                onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
             </Panel>
             </Gutter>
             {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}

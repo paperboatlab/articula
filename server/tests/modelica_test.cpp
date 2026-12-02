@@ -962,6 +962,22 @@ end Decay;
   CHECK(x.front().get<double>() == Catch::Approx(1.0));
   CHECK(x.back().get<double>() == Catch::Approx(std::exp(-2.0)).epsilon(0.01));  // x' = -2x
   CHECK(sim["result"]["series"].size() == 1);
+  CHECK(sim["result"]["rebuilt"] == true);
+
+  // Re-simulate (#109): the built executable again with -override, no compile; the model's k stays 2
+  const json again = op(omc, {{"id", 51}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}, {"rerun", true}, {"overrides", {{"k", 1.0}}}}, session);
+  INFO(again.dump());
+  REQUIRE(again["ok"] == true);
+  CHECK(again["result"]["rebuilt"] == false);
+  CHECK(again["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-1.0)).epsilon(0.01));
+  CHECK(mo::parse_value(op(omc, {{"id", 52}, {"op", "omc"}, {"expr", "getParameterValue(Decay, \"k\")"}}, session)["result"].get<std::string>()).atom == "2");
+  // a rebuild takes the overrides too; a bad name or value is refused before omc
+  const json built = op(omc, {{"id", 53}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}, {"overrides", {{"k", 3.0}}}}, session);
+  REQUIRE(built["ok"] == true);
+  CHECK(built["result"]["rebuilt"] == true);
+  CHECK(built["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-3.0)).epsilon(0.02));
+  CHECK(op(omc, {{"id", 54}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k;rm", 1.0}}}}, session)["error"].get<std::string>().find("not a parameter name") != std::string::npos);
+  CHECK(op(omc, {{"id", 55}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k", "x"}}}}, session)["error"].get<std::string>().find("needs a number") != std::string::npos);
 
   // A top-level input is driven by its stimulus (0 unless given); names stay the model's own.
   std::ofstream(dir / "Lag.mo") << R"(model Lag

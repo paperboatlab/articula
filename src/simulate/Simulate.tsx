@@ -1,14 +1,16 @@
 // Simulate: a run with omc in the workspace's session (Ctrl R, or Simulate in the run notch), a plot of the variables
 // checked, and the variables browser (OMEdit's, with a filter, grouped by component, each with its final value). Its
 // setup (Simulate or Stop, which open model, the stop time, the solver) sits in the run notch (articula#100): `slot`.
+// After a run the model's parameters head the list (articula#109): one changed there overrides the next run only, and
+// Re-simulate (in the notch) runs the built model again with it (-override), no rebuild; the run before stays, dashed.
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Icon, Key, NumberField, Select, Spinner, readStored, writeStored, type Toast } from "@paperboatlab/ui";
+import { Icon, Key, NumberField, Select, Spinner, VariableGroup, VariableRow, readStored, writeStored, type Toast } from "@paperboatlab/ui";
 import { Plot2D, type PlotAxes } from "@paperboatlab/ui/plot";
 import { SolverSettings } from "./SolverSettings.tsx";
 import { DEFAULTS, loadSolver, OPTIONS, saveSolver, SOLVERS, summary, type SolverChoice } from "./solver.ts";
-import type { StudioModel } from "../model/types.ts";
+import type { Param, StudioModel } from "../model/types.ts";
 import type { Actions, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../dock/dock.ts";
 
@@ -16,6 +18,18 @@ const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: 
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
 type Run = Awaited<ReturnType<Actions["simulate"]>>;
+type Overrides = Record<string, number>;
+
+/** The parameters a run can override: the model's numeric top-level ones. */
+export const overridable = (model: StudioModel) => model.params.filter((p): p is Extract<Param, { type: "number" }> => p.type === "number");
+
+/** The overrides that differ from those the shown run had: what Re-simulate would change. */
+export function changedOf(now: Overrides, ran: Overrides): string[] {
+  return [...new Set([...Object.keys(now), ...Object.keys(ran)])].filter((k) => now[k] !== ran[k]).sort();
+}
+
+/** A plot series' colour from the page's --series-N (the kit's palette), so a run and the one before match. */
+const seriesColor = (k: number) => (typeof document === "undefined" ? undefined : getComputedStyle(document.documentElement).getPropertyValue(`--series-${(k % 6) + 1}`).trim() || undefined);
 
 /** The variables worth plotting first: not derivatives, fewest dots, a few of them. */
 export function defaultPicks(names: string[], limit = 3): string[] {
@@ -81,9 +95,49 @@ export function leafOf(n: string): string {
 }
 const fmt = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "–" : Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(3) : String(+v.toPrecision(5)));
 
+/** The model's parameters after a run (articula#109), each a row that opens to a number: a change overrides the next run
+ *  only (its old value struck through); Keep in model writes it (setParameterValue). */
+function Parameters({ params, now, ran, onChange, onKeep }: {
+  params: ReturnType<typeof overridable>;
+  /** The overrides as set now. */
+  now: Overrides;
+  /** The overrides the shown run had. */
+  ran: Overrides;
+  onChange: (name: string, value: number | undefined) => void;
+  onKeep?: (name: string, value: number) => void;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  if (!params.length) return null;
+  const changed = changedOf(now, ran);
+  return (
+    <VariableGroup title="Parameters" detail={changed.length ? `${changed.length} changed` : params.length}>
+      {params.map((p) => {
+        const value = now[p.id] ?? p.default, was = ran[p.id] ?? p.default, diff = value !== was;
+        return (
+          <VariableRow key={p.id} name={p.id} type={["number", p.unit, now[p.id] !== undefined && "this run only"].filter(Boolean).join(" · ")}
+            value={<>{diff && <s className="was">{fmt(was)}</s>}{fmt(value)}</>} live={diff}
+            open={open === p.id} onOpen={() => setOpen((o) => (o === p.id ? null : p.id))} onDismiss={() => setOpen(null)}>
+            <label className="well sm">
+              <NumberField aria-label={p.id} value={value} autoFocus onChange={(v) => onChange(p.id, v === p.default ? undefined : v)} onKeyDown={(e) => e.key === "Enter" && setOpen(null)} />
+              {p.unit && <em>{p.unit}</em>}
+            </label>
+            {now[p.id] !== undefined && (
+              <div className="param-keys">
+                <span>-override {p.id}={now[p.id]}</span>
+                {onKeep && <Key size="sm" title={`setParameterValue: ${p.id} = ${now[p.id]} in the model`} onClick={() => onKeep(p.id, now[p.id])}>Keep in model</Key>}
+                <Key size="sm" kind="quiet" onClick={() => onChange(p.id, undefined)}>The model's {fmt(p.default)}</Key>
+              </div>
+            )}
+          </VariableRow>
+        );
+      })}
+    </VariableGroup>
+  );
+}
+
 /** The variables browser (OMEdit's, with a filter): every result variable grouped by its component,
  *  a check plots it, its final value at the end. */
-function Variables({ run, picks, onPicks }: { run: Run | null; picks: string[]; onPicks: (p: string[]) => void }) {
+function Variables({ run, picks, onPicks, children }: { run: Run | null; picks: string[]; onPicks: (p: string[]) => void; children?: ReactNode }) {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
   if (!run) return <p className="vars-none">Simulate (Ctrl R) to see the variables.</p>;
@@ -106,6 +160,7 @@ function Variables({ run, picks, onPicks }: { run: Run | null; picks: string[]; 
     <div className="vars">
       <label className="well vars-find"><input placeholder={`Filter ${run.names.length - 1} variables`} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter variables" /></label>
       <div className="vars-list" role="group" aria-label="Variables">
+        {children}
         {[...groups].map(([g, names]) => !g || names.length === 1 && names[0] === g
           ? names.map((n) => row(n, false))
           : (
@@ -131,8 +186,14 @@ export function Simulate({
   onRunningChange,
   onRun,
   onToast,
+  onChanged,
+  onKeep,
   slot,
 }: {
+  /** How many overrides Re-simulate would change, for the notch's key (articula#109); 0 when none or no run yet. */
+  onChanged?: (n: number) => void;
+  /** Keep in model: write a parameter's override as its value (setParameterValue). */
+  onKeep?: (name: string, value: number) => Promise<void>;
   /** The run notch's place for Simulate or Stop, the model, the stop time and the solver (articula#100); null: not
    *  there yet; none given: in a row of its own. */
   slot?: HTMLElement | null;
@@ -168,6 +229,17 @@ export function Simulate({
   const inputs = own ? model.entries.filter((e) => e.kind === "input").map((e) => e.name) : [];
   const warnings = own ? outputWarnings(model) : [];
   const [run, setRun] = useState<Run | null>(null);
+  // the overrides as set now, those the shown run had, and the run before it when they differed (dashed)
+  const [over, setOver] = useState<Overrides>({});
+  const [ran, setRan] = useState<Overrides>({});
+  const [prev, setPrev] = useState<Run | null>(null);
+  useEffect(() => (setOver({}), setRan({}), setPrev(null)), [target]);
+  // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
+  // only Simulate (a rebuild) runs the changes then
+  const shape = useMemo(() => JSON.stringify([model.components, model.connections, model.params]), [model.components, model.connections, model.params]);
+  const [builtShape, setBuiltShape] = useState("");
+  const pending = run && own && builtShape === shape ? changedOf(over, ran) : [];
+  useEffect(() => onChanged?.(pending.length), [pending.length, onChanged]);
   const [runVersion, setRunVersion] = useState(0);
   const [phase, setPhase] = useState<Phase>({ state: "idle" });
   const [now, setNow] = useState(0);
@@ -191,7 +263,8 @@ export function Simulate({
     return () => clearInterval(timer);
   }, [phase.state]);
 
-  const go = async () => {
+  /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
+  const go = async (rerun = false) => {
     const t = Number(stop);
     if (!(t > 0)) return setError("stop time must be above 0");
     const mine = ++ticket.current;
@@ -199,16 +272,21 @@ export function Simulate({
     setNow(since);
     setPhase({ state: "running", since, stage: "starting" });
     setError("");
-    const id = (toastId.current = onToast?.({ title: `Simulating ${target}`, detail: `to ${t} s`, state: "working" }));
+    const using = own ? over : {};
+    const id = (toastId.current = onToast?.({ title: `${rerun ? "Re-simulating" : "Simulating"} ${target}`, detail: `to ${t} s`, state: "working" }));
     const onStage = (stage: string) => mine === ticket.current && setPhase((p) => (p.state === "running" ? { ...p, stage } : p));
     try {
-      const result = await actions.simulate(t, Object.fromEntries(Object.entries(stimuli).filter(([n]) => inputs.includes(n))), solver, onStage, target);
+      const result = await actions.simulate(t, Object.fromEntries(Object.entries(stimuli).filter(([n]) => inputs.includes(n))), solver, onStage, target,
+        { overrides: using, rerun });
       if (mine !== ticket.current) return;
+      setPrev(run && changedOf(using, ran).length ? run : null);
+      if (result.rebuilt !== false && own) setBuiltShape(shape);
+      setRan(using);
       setRun(result);
       setRunVersion((v) => v + 1);
       onRun?.(result);
       setPhase({ state: "done", ms: Date.now() - since });
-      onToast?.({ id, title: `Simulated ${target}`, detail: `${result.names.length - 1} variables in ${Date.now() - since} ms`, state: "done" });
+      onToast?.({ id, title: `${result.rebuilt === false ? "Re-simulated" : "Simulated"} ${target}`, detail: `${result.names.length - 1} variables in ${Date.now() - since} ms${result.rebuilt === false ? ", no rebuild" : ""}`, state: "done" });
       // a first run plots a few variables, so there is something to look at
       if (!picks.some((n) => result.names.includes(n))) setPicks(defaultPicks(result.names));
     } catch (e) {
@@ -261,7 +339,11 @@ export function Simulate({
     <>
       {phase.state === "running"
         ? <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}><span className="run-word">Stop</span></Key>
-        : <Key kind="primary" icon="play" aria-label="Simulate" title="Simulate (Ctrl R)" onClick={() => void go()}><span className="run-word">Simulate</span></Key>}
+        : <>
+          {pending.length > 0 && <Key kind="primary" icon="debug-restart" aria-label="Re-simulate" title={`The built model again with -override ${pending.map((k) => `${k}=${over[k] ?? "the model's"}`).join(",")}, no rebuild`} onClick={() => void go(true)}><span className="run-word">Re-simulate</span></Key>}
+          <Key kind={pending.length ? undefined : "primary"} icon="play" aria-label="Simulate" title={pending.length ? "Rebuild and run, with the changes (Ctrl R)" : "Simulate (Ctrl R)"} onClick={() => void go()}><span className="run-word">Simulate</span></Key>
+          {pending.length > 0 && <Key kind="quiet" icon="rotate-left" aria-label="Revert" title="Back to the shown run's values" onClick={() => setOver(ran)}><span className="run-word">Revert</span></Key>}
+        </>}
       {models.length > 1 && <Select label="Model to simulate" size="sm" value={target} options={models.map((m) => ({ value: m, label: m }))} onChange={setTarget} />}
       <label className="well sm sim-stop" title="Stop time"><span>stop</span><input value={stop} inputMode="decimal" aria-label="Stop time" onChange={(e) => setStop(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} /><span>s</span></label>
       <button type="button" className="run-solver" title="Solver settings" aria-haspopup="dialog" onClick={() => setSolverOpen(true)}>{summary(solver)}</button>
@@ -283,10 +365,21 @@ export function Simulate({
       {error && <p className="sim-note bad" role="alert">{error}</p>}
       <div className="sim-plot">
         {plotted.length
-          ? <Plot2D key={runVersion} series={plotted.map((n) => ({ x: run!.t, y: run!.series[n].map((v) => v ?? Number.NaN), label: n }))} axes={PLOT_AXES} />
+          ? <Plot2D key={runVersion} series={[
+              ...plotted.map((n, i) => ({ x: run!.t, y: run!.series[n].map((v) => v ?? Number.NaN), label: n, color: seriesColor(i) })),
+              ...(prev ? plotted.filter((n) => prev.series[n]).map((n) => ({ x: prev.t, y: prev.series[n].map((v) => v ?? Number.NaN), label: `${n} · the run before`, color: seriesColor(plotted.indexOf(n)), lineStyle: "dashed" as const, lineWidth: 1 })) : []),
+            ]} axes={PLOT_AXES} />
           : <p className="vars-none">{run ? "Check a variable below to plot it." : "Plots appear here after a run."}</p>}
       </div>
-      <Variables run={run} picks={picks} onPicks={setPicks} />
+      <Variables run={run} picks={picks} onPicks={setPicks}>
+        {run && own && <Parameters params={overridable(model)} now={over} ran={ran}
+          onChange={(name, v) => setOver((o) => { const next = { ...o }; if (v === undefined) delete next[name]; else next[name] = v; return next; })}
+          onKeep={onKeep && ((name, v) => void onKeep(name, v).then(() => {
+            // the model has it now: no longer an override, neither set nor in the shown run
+            const drop = (o: Overrides) => { const next = { ...o }; delete next[name]; return next; };
+            setOver(drop), setRan(drop);
+          }))} />}
+      </Variables>
     </section>
   );
 }

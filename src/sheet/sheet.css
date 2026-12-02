@@ -288,8 +288,8 @@
 .var-tree-head { display: flex; align-items: center; gap: 6px; }
 .var-filter { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font: 400 var(--size-2xs) var(--font-mono); color: var(--text); }
 .var-tree-body { max-height: 330px; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
-.var-group { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 3px 2px; font: 500 var(--size-2xs) var(--font-mono); color: var(--text); text-align: left; cursor: pointer; }
-.var-group .lbl { margin-left: auto; }
+button.var-group { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 3px 2px; font: 500 var(--size-2xs) var(--font-mono); color: var(--text); text-align: left; cursor: pointer; }
+button.var-group .lbl { margin-left: auto; }
 .var-component { display: flex; flex-direction: column; }
 .var-component-head { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 2px 2px 18px; font: 400 var(--size-3xs) var(--font-mono); color: var(--text-muted); text-align: left; cursor: pointer; }
 .var-row { display: flex; align-items: center; gap: 5px; min-height: 24px; padding: 1px 2px 1px 18px; font: 400 var(--size-3xs) var(--font-mono); color: var(--text-muted); }

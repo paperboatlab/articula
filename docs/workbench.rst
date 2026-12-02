@@ -81,3 +81,10 @@ start; kept per model). A top-level input gets a stimulus
 (constant, step, ramp, sine). The **variables browser** lists every result variable grouped by its
 component, with its final value, and a filter; a check plots it, and the plot keeps the checked
 variables per model. **Cancel** stops the build or the run.
+
+After a run the model's parameters head the variables browser. Open one, type a value and press
+:kbd:`Enter`: it is changed for the next run only, its old value struck through, and the run notch says
+**Re-simulate · 1 changed**. **Re-simulate** runs the model omc built again with the new values
+(``-override``), without compiling it again, and the plot keeps the run before, dashed. **Simulate**
+builds it again, with the changes. **Revert** drops them, and **Keep in model** on a parameter writes its
+value into the model.

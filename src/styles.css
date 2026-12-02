@@ -468,6 +468,13 @@ body.dragging-card .library {
 .vars-find { margin: 8px 10px 4px; height: 28px; display: flex; align-items: center; padding: 0 8px; }
 .vars-find input { all: unset; flex: 1; font: var(--size-xs) var(--font-sans); color: var(--text); }
 .vars-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 8px; }
+/* the parameters after a run (articula#109): the kit's VariableRow; a change shows the shown run's value struck through */
+.vars-list .var-group-title { padding: 6px 6px 4px; }
+.vars-list .var-row { margin: 0; }
+.vars-list .var-row .was { margin-right: 6px; color: var(--text-muted); font-size: var(--size-3xs); }
+.vars-list .var-row-body .well { width: 100%; box-sizing: border-box; }
+.param-keys { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: var(--size-3xs) var(--font-mono); color: var(--text-muted); }
+.param-keys > span { margin-right: auto; }
 .vars-none { margin: auto; padding: 16px; color: var(--text-muted); font-size: var(--size-2xs); text-align: center; }
 .var { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; border-radius: var(--radius-sm); font: var(--size-2xs) var(--font-mono); cursor: pointer; }
 .var:hover { background: var(--surface-sunken); }

@@ -57,7 +57,10 @@ export function RunNotch({
   onCheck,
   onSlot,
   handle,
+  changed = 0,
 }: {
+  /** Parameters changed since the last run (Simulate's, articula#109): the key at rest says Re-simulate. */
+  changed?: number;
   /** A simulation is running (Simulate's): the key visual is its ring and time. */
   running?: boolean;
   /** Model › Check is running. */
@@ -251,7 +254,7 @@ export function RunNotch({
 
   // the key visual at rest, the busiest state first
   const errors = dangling.length + (isBalanced ? 0 : 1);
-  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking}
+  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed}
     building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null} />;
 
   // ⋯ and the errors' list float over the page (portals, fixed, as Simplicial's ⋯): the notch's content may scroll and clip them
@@ -324,7 +327,7 @@ export function RunNotch({
   return (
     <>
       <span className="run-said" role="status" aria-live="polite">{simulating ? "simulating" : progress ? progress.stage : `${balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}</span>
-      <Notch label="Simulate and check" shortcut={null} keys="Ctrl ." handle={handle} openOn={progress ? "export" : simulating || undefined} avoid={AVOID} peek={peek}>
+      <Notch label="Simulate and check" shortcut={null} keys="Ctrl ." handle={handle} openOn={progress ? "export" : simulating || (changed ? `changed ${changed}` : undefined)} avoid={AVOID} peek={peek}>
         <span ref={row} className="run-notch" data-own-keys>
           <span ref={onSlot} className="run-sim" />
           <i className="sep" />

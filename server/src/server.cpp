@@ -1427,6 +1427,40 @@ json op_cancel(Omc& omc) {
 
 json simulate_run(Omc& omc, const json& in);
 
+// The last build of each model (articula#109): Re-simulate runs its executable again with -override, no compile.
+struct Built {
+  std::string result, prefix, signature;
+};
+std::mutex built_mutex;
+std::map<std::string, Built> g_built;
+
+/** "-override=a=1,b=2" from {"a": 1, "b": 2}: names as Modelica writes them, finite numbers only. */
+std::string override_flag(const json& overrides, const std::string& prefix, const std::vector<std::pair<std::string, double>>& more = {}) {
+  std::string out;
+  const auto num = [](double v) {
+    std::ostringstream o;
+    o.precision(17);
+    o << v;
+    return o.str();
+  };
+  for (const auto& [name, value] : overrides.items()) {
+    if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_') ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.[]") != std::string::npos)
+      throw std::runtime_error("not a parameter name: " + name);
+    if (!value.is_number() || !std::isfinite(value.get<double>())) throw std::runtime_error(name + " needs a number");
+    out += (out.empty() ? "" : ",") + prefix + name + "=" + num(value.get<double>());
+  }
+  for (const auto& [name, value] : more) out += (out.empty() ? "" : ",") + name + "=" + num(value);
+  return out.empty() ? "" : "-override=" + out;
+}
+
+/** A shell word for omc's system(): single-quoted. */
+std::string sh_word(const std::string& s) {
+  std::string out = "'";
+  for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+  return out + "'";
+}
+
 json op_simulate(Omc& omc, const json& in, const Session& session) {
   g_cancelled = false;
   // While omc works, say whether it compiles or simulates (progress pushes for this request).
@@ -1490,6 +1524,8 @@ json simulate_run(Omc& omc, const json& in) {
   } drop{omc, inputs.empty() ? "" : harness};
 
   std::string filter;
+  const json overrides = in.value("overrides", json::object());
+  if (!overrides.is_object()) throw std::runtime_error("overrides are {name: number}");
   for (const auto& v : in.value("vars", json::array())) {
     const std::string name = prefix + v.get<std::string>();
     if (name.empty() || name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.[](),") != std::string::npos)
@@ -1507,14 +1543,45 @@ json simulate_run(Omc& omc, const json& in) {
     o << v;
     return o.str();
   };
-  std::string expr = "simulate(" + (inputs.empty() ? model : harness) + ", startTime=" + num(start) + ", stopTime=" + num(stop) +
-                     ", numberOfIntervals=" + std::to_string(intervals) + ", method=\"" + method + "\", tolerance=" + num(tolerance);
-  // a filtered run is plain CSV: just those variables, no shapes
-  if (!filter.empty()) expr += ", outputFormat=\"csv\", variableFilter=" + quote(filter);
-  const std::string answer = omc.call(expr + ")", std::chrono::minutes(5));
-  const auto at = answer.find("resultFile = \"");
-  std::string mat;
-  if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
+  // what a build depends on beyond the parameters, the times and the solver (which -override and -s set)
+  const std::string signature = given.dump() + "\n" + filter;
+  std::string mat, answer;
+  bool rebuilt = true;
+  if (in.value("rerun", false)) {
+    Built last;
+    {
+      std::lock_guard lock(built_mutex);
+      if (const auto it = g_built.find(model); it != g_built.end() && it->second.signature == signature) last = it->second;
+    }
+    const auto cut = last.result.rfind("_res.");
+    const fs::path exe = cut == std::string::npos ? fs::path() : fs::path(last.result.substr(0, cut));
+    if (!last.result.empty() && fs::exists(exe)) {
+      // the built executable again, in its folder, with the run's own settings and the overrides
+      const std::string flags = override_flag(overrides, last.prefix, {{"startTime", start}, {"stopTime", stop}, {"tolerance", tolerance}, {"stepSize", (stop - start) / intervals}});
+      const std::string log = exe.string() + ".rerun.log";
+      const std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) + " -s=" + method + " " + flags +
+                              " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
+      const std::string code = text_of(omc.call("system(" + quote(cmd) + ")", std::chrono::minutes(5)));
+      if (code != "0") {
+        std::ifstream f(log);
+        std::string text((std::istreambuf_iterator<char>(f)), {});
+        throw std::runtime_error("simulation failed: " + trim(text.empty() ? "exit " + code : text));
+      }
+      answer = "resultFile = \"" + last.result + "\"";
+      mat = last.result;
+      rebuilt = false;
+    }
+  }
+  if (rebuilt) {
+    std::string expr = "simulate(" + (inputs.empty() ? model : harness) + ", startTime=" + num(start) + ", stopTime=" + num(stop) +
+                       ", numberOfIntervals=" + std::to_string(intervals) + ", method=\"" + method + "\", tolerance=" + num(tolerance);
+    // a filtered run is plain CSV: just those variables, no shapes
+    if (!filter.empty()) expr += ", outputFormat=\"csv\", variableFilter=" + quote(filter);
+    if (const std::string flags = override_flag(overrides, prefix); !flags.empty()) expr += ", simflags=" + quote(flags);
+    answer = omc.call(expr + ")", std::chrono::minutes(5));
+    const auto at = answer.find("resultFile = \"");
+    if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
+  }
   // the scopes read CSV: the run's variables (parameters can't be CSV columns)
   const std::string file = mat.empty() || !filter.empty() ? mat : mat.substr(0, mat.size() - 4) + ".csv";
   if (!mat.empty() && filter.empty() && omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" + quote(mat) +
@@ -1551,7 +1618,11 @@ json simulate_run(Omc& omc, const json& in) {
     series[names[i].get<std::string>()] = columns[i];
     all.push_back(names[i]);
   }
-  json out{{"t", columns.empty() ? std::vector<json>{} : columns[0]}, {"series", series}, {"names", all}};
+  json out{{"t", columns.empty() ? std::vector<json>{} : columns[0]}, {"series", series}, {"names", all}, {"rebuilt", rebuilt}};
+  if (rebuilt) {
+    std::lock_guard lock(built_mutex);
+    g_built[model] = {mat, prefix, signature};
+  }
   // A filtered run lacks what the shapes read: shapes only for a full one.
   if (filter.empty()) {
     std::ifstream xml(mat.substr(0, mat.size() - 8) + "_visual.xml");

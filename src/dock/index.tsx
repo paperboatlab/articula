@@ -23,9 +23,10 @@ import {
 import "./dock.css";
 
 /** What the open notch drops, in turn, when its room is short: the word in an error, the solver, the error inline
- *  (behind its key, the popover has it whole), the words (Simulate's, the model, the station's), the stop time, then the
- *  separator and the balance (the notch's key at rest says it). */
-export const DROPS = ["wide", "solver", "inline", "words", "stop", "tight"];
+ *  (behind its key, the popover has it whole), the minor keys' words (Simulate and Revert beside Re-simulate), the words
+ *  (Simulate's, the model, the station's), the stop time, then the separator and the balance (the notch's key at rest says it),
+ *  and last the main key's word (Re-simulate's: the change it runs is what the notch is open for). */
+export const DROPS = ["wide", "solver", "inline", "minor", "words", "stop", "tight", "bare"];
 
 /** The notch's key at rest; a run's clock ticks here, so the open row isn't drawn and measured again every 100 ms. */
 function Peek({ simulating, ...rest }: Omit<Parameters<typeof peekOf>[0], "simulating"> & { simulating: boolean }) {

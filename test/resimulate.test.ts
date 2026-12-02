@@ -115,6 +115,27 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await peek.hover();  // the notch opened on the change; hovering holds it
     await full.getByRole("button", { name: "Revert" }).click();
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 10_000 });
+
+    // an equation edited and saved since the build: Re-simulate isn't offered, and Simulate runs the new equation
+    if (!(await field.isVisible())) await params.locator(".var-row-head", { hasText: "k" }).click();
+    await field.fill("7");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "Re-simulate · 1 changed", null, { timeout: 10_000 });
+    await page.getByRole("radio", { name: "Text" }).click();
+    await page.locator(".stage-text .cm-content").click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.insertText(MODEL.replace("k = 2", "k = 1").replace("-k * x", "-k * x / 10"));
+    await page.locator(".stage-text").getByRole("button", { name: "Save" }).click();
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 60_000 });
+    assert.match(fs.readFileSync(path.join(work, "Decay.mo"), "utf8"), /-k \* x \/ 10/);
+    await page.getByRole("radio", { name: "Diagram" }).click();
+    await page.locator(".notch-peek").hover();
+    assert.equal(await full.getByRole("button", { name: "Re-simulate" }).count(), 0, "a stale build: no Re-simulate");
+    await full.getByRole("button", { name: "Simulate", exact: true }).click();
+    await full.getByRole("button", { name: "Stop", exact: true }).waitFor();
+    await full.getByRole("button", { name: "Simulate", exact: true }).waitFor({ timeout: 300_000 });
+    const x = Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());
+    assert.ok(Math.abs(x - Math.exp(-0.7)) < 0.01, `x(1) = ${x}: the new equation with k = 7, not the old one`);
   } finally {
     await browser?.close();
     server?.kill();

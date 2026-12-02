@@ -62,6 +62,8 @@ export type Actions = {
     more?: { overrides?: Record<string, number>; rerun?: boolean }): Promise<{ t: number[]; series: Record<string, (number | null)[]>; names: string[]; shapes?: Shape[]; rebuilt?: boolean }>;
   /** Stop the running simulation; its simulate() rejects with "cancelled". */
   cancelSimulate(): Promise<void>;
+  /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
+  buildFresh(model: string): Promise<boolean>;
   dirty: boolean;
   save(file?: string): Promise<void>;
   saveAs(file: string): Promise<void>;
@@ -370,6 +372,7 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
           onStage && ((stage) => onStage(stage)));
       },
       cancelSimulate: () => omc.cancel(),
+      buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
       async source() {
         const m = current.current;
         if (!m) return "";

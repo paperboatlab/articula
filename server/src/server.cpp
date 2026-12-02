@@ -1429,7 +1429,7 @@ json simulate_run(Omc& omc, const json& in);
 
 // The last build of each model (articula#109): Re-simulate runs its executable again with -override, no compile.
 struct Built {
-  std::string result, prefix, signature;
+  std::string result, prefix, signature, fingerprint;
 };
 std::mutex built_mutex;
 std::map<std::string, Built> g_built;
@@ -1453,6 +1453,34 @@ std::string override_flag(const json& overrides, const std::string& prefix, cons
   for (const auto& [name, value] : more) out += (out.empty() ? "" : ",") + name + "=" + num(value);
   return out.empty() ? "" : "-override=" + out;
 }
+
+/** What a build compiled: the text of every class omc has that isn't an installed library's (the model, the
+    classes it uses from the workspace, a package of them), so an edit anywhere in them, an equation too,
+    makes the build stale (articula#109's review). A number: only compared. */
+std::string build_fingerprint(Omc& omc) {
+  const std::string libraries = text_of(omc.call("getHomeDirectoryPath()")) + "/.openmodelica/libraries/";
+  std::string all;
+  for (const auto& c : parse_value(omc.call("getClassNames()")).items) {
+    if (c.atom == "ArticulaSimHarness") continue;  // rebuilt from the run's inputs, which the signature has
+    if (text_of(omc.call("getSourceFile(" + c.atom + ")")).starts_with(libraries)) continue;
+    all += c.atom + "\n" + omc.call("list(" + c.atom + ")") + "\n";
+  }
+  return std::to_string(std::hash<std::string>{}(all));
+}
+
+/** Whether Re-simulate can run `model`'s last build: built, and nothing it compiled has changed since. */
+bool build_fresh(Omc& omc, const std::string& model) {
+  std::string fingerprint;
+  {
+    std::lock_guard lock(built_mutex);
+    const auto it = g_built.find(model);
+    if (it == g_built.end()) return false;
+    fingerprint = it->second.fingerprint;
+  }
+  return build_fingerprint(omc) == fingerprint;
+}
+
+json op_build_fresh(Omc& omc, const json& in) { return json{{"fresh", build_fresh(omc, user_model(in))}}; }
 
 /** A shell word for omc's system(): single-quoted. */
 std::string sh_word(const std::string& s) {
@@ -1555,11 +1583,12 @@ json simulate_run(Omc& omc, const json& in) {
     }
     const auto cut = last.result.rfind("_res.");
     const fs::path exe = cut == std::string::npos ? fs::path() : fs::path(last.result.substr(0, cut));
-    if (!last.result.empty() && fs::exists(exe)) {
+    // a model edited since its build (an equation, a class it uses) is built again: the old executable would run the old model
+    if (!last.result.empty() && fs::exists(exe) && build_fingerprint(omc) == last.fingerprint) {
       // the built executable again, in its folder, with the run's own settings and the overrides
       const std::string flags = override_flag(overrides, last.prefix, {{"startTime", start}, {"stopTime", stop}, {"tolerance", tolerance}, {"stepSize", (stop - start) / intervals}});
       const std::string log = exe.string() + ".rerun.log";
-      const std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) + " -s=" + method + " " + flags +
+      const std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) + " " + sh_word("-s=" + method) + " " + sh_word(flags) +
                               " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
       const std::string code = text_of(omc.call("system(" + quote(cmd) + ")", std::chrono::minutes(5)));
       if (code != "0") {
@@ -1620,8 +1649,9 @@ json simulate_run(Omc& omc, const json& in) {
   }
   json out{{"t", columns.empty() ? std::vector<json>{} : columns[0]}, {"series", series}, {"names", all}, {"rebuilt", rebuilt}};
   if (rebuilt) {
+    const std::string fingerprint = build_fingerprint(omc);
     std::lock_guard lock(built_mutex);
-    g_built[model] = {mat, prefix, signature};
+    g_built[model] = {mat, prefix, signature, fingerprint};
   }
   // A filtered run lacks what the shapes read: shapes only for a full one.
   if (filter.empty()) {
@@ -2617,6 +2647,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_transfer(omc, in, session);
     } else if (op == "read_data") {
       out["result"] = op_read_data(in);
+    } else if (op == "build_fresh") {
+      out["result"] = op_build_fresh(omc, in);
     } else if (op == "simulate") {
       out["result"] = op_simulate(omc, in, session);
     } else {

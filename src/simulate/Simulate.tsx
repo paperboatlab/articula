@@ -238,9 +238,21 @@ export function Simulate({
   // only Simulate (a rebuild) runs the changes then
   const shape = useMemo(() => JSON.stringify([model.components, model.connections, model.params]), [model.components, model.connections, model.params]);
   const [builtShape, setBuiltShape] = useState("");
-  const pending = run && own && builtShape === shape ? changedOf(over, ran) : [];
-  useEffect(() => onChanged?.(pending.length), [pending.length, onChanged]);
   const [runVersion, setRunVersion] = useState(0);
+  const acts = useRef(actions);
+  acts.current = actions;
+  const changes = run && own && builtShape === shape ? changedOf(over, ran) : [];
+  // the server says whether the build still is the model (an equation edited and saved since makes it stale): asked when
+  // there are changes to run, and again whenever the model is read again
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setFresh(false);
+    if (changes.length) void acts.current.buildFresh?.(target).then((f) => live && setFresh(f), () => undefined);
+    return () => void (live = false);
+  }, [changes.length > 0, model, runVersion, target]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pending = fresh ? changes : [];
+  useEffect(() => onChanged?.(pending.length), [pending.length, onChanged]);
   const [phase, setPhase] = useState<Phase>({ state: "idle" });
   const [now, setNow] = useState(0);
   const [error, setError] = useState("");
@@ -340,9 +352,9 @@ export function Simulate({
       {phase.state === "running"
         ? <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}><span className="run-word">Stop</span></Key>
         : <>
-          {pending.length > 0 && <Key kind="primary" icon="debug-restart" aria-label="Re-simulate" title={`The built model again with -override ${pending.map((k) => `${k}=${over[k] ?? "the model's"}`).join(",")}, no rebuild`} onClick={() => void go(true)}><span className="run-word">Re-simulate</span></Key>}
-          <Key kind={pending.length ? undefined : "primary"} icon="play" aria-label="Simulate" title={pending.length ? "Rebuild and run, with the changes (Ctrl R)" : "Simulate (Ctrl R)"} onClick={() => void go()}><span className="run-word">Simulate</span></Key>
-          {pending.length > 0 && <Key kind="quiet" icon="rotate-left" aria-label="Revert" title="Back to the shown run's values" onClick={() => setOver(ran)}><span className="run-word">Revert</span></Key>}
+          {pending.length > 0 && <Key kind="primary" icon="debug-restart" aria-label="Re-simulate" title={`The built model again with -override ${pending.map((k) => `${k}=${over[k] ?? "the model's"}`).join(",")}, no rebuild`} onClick={() => void go(true)}><span className="run-word-main">Re-simulate</span></Key>}
+          <Key kind={pending.length ? undefined : "primary"} className={pending.length ? "run-minor" : undefined} icon="play" aria-label="Simulate" title={pending.length ? "Rebuild and run, with the changes (Ctrl R)" : "Simulate (Ctrl R)"} onClick={() => void go()}><span className="run-word">Simulate</span></Key>
+          {pending.length > 0 && <Key kind="quiet" className="run-minor" icon="rotate-left" aria-label="Revert" title="Back to the shown run's values" onClick={() => setOver(ran)}><span className="run-word">Revert</span></Key>}
         </>}
       {models.length > 1 && <Select label="Model to simulate" size="sm" value={target} options={models.map((m) => ({ value: m, label: m }))} onChange={setTarget} />}
       <label className="well sm sim-stop" title="Stop time"><span>stop</span><input value={stop} inputMode="decimal" aria-label="Stop time" onChange={(e) => setStop(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} /><span>s</span></label>

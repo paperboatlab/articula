@@ -971,6 +971,28 @@ end Decay;
   CHECK(again["result"]["rebuilt"] == false);
   CHECK(again["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-1.0)).epsilon(0.01));
   CHECK(mo::parse_value(op(omc, {{"id", 52}, {"op", "omc"}, {"expr", "getParameterValue(Decay, \"k\")"}}, session)["result"].get<std::string>()).atom == "2");
+  // an equation edited since the build (#109's review): not fresh, and a rerun builds again, never the old executable
+  CHECK(op(omc, {{"id", 60}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == true);
+  REQUIRE(omc.call(R"(loadString("model Decay
+  parameter Real k = 2;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -k * x / 10;
+end Decay;"))") == "true");
+  CHECK(op(omc, {{"id", 61}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == false);
+  const json edited = op(omc, {{"id", 62}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}, {"rerun", true}, {"overrides", {{"k", 1.0}}}}, session);
+  INFO(edited.dump());
+  REQUIRE(edited["ok"] == true);
+  CHECK(edited["result"]["rebuilt"] == true);
+  CHECK(edited["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-0.1)).epsilon(0.01));
+  CHECK(op(omc, {{"id", 63}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == true);
+  REQUIRE(omc.call(R"(loadString("model Decay
+  parameter Real k = 2;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -k * x;
+end Decay;"))") == "true");
+  CHECK(op(omc, {{"id", 64}, {"op", "build_fresh"}, {"model", "Nope"}}, session)["result"]["fresh"] == false);
   // a rebuild takes the overrides too; a bad name or value is refused before omc
   const json built = op(omc, {{"id", 53}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}, {"overrides", {{"k", 3.0}}}}, session);
   REQUIRE(built["ok"] == true);

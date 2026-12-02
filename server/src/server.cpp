@@ -885,13 +885,16 @@ json op_icon(Omc& omc, const json& in) {
     if (const auto it = cache.find(cls); it != cache.end()) return it->second;
   }
   ensure_library(omc, cls);
-  if (const fs::path file = paperboat_home() / "cache" / "articula" / "icons.jsonl"; is_msl(cls) && file != disk) {
-    // shortcut: the build's date and time stand for the importer's version; a dev build of icon.cpp alone keeps the old file
-    const std::string key = parse_value(omc.call("getVersion(Modelica)")).atom + " · " + __DATE__ + " " + __TIME__;
+  if (is_msl(cls)) {
+    const fs::path file = paperboat_home() / "cache" / "articula" / "icons.jsonl";
     std::lock_guard lock(cache_mutex);
-    cache = read_icon_cache(file, key);
-    disk = file;
-    if (const auto it = cache.find(cls); it != cache.end()) return it->second;
+    if (file != disk) {  // once per paperboat home; omc never waits on this lock, so asking it here is safe
+      // shortcut: the build's date and time stand for the importer's version; a dev build of icon.cpp alone keeps the old file
+      const std::string key = parse_value(omc.call("getVersion(Modelica)")).atom + " · " + __DATE__ + " " + __TIME__;
+      cache = read_icon_cache(file, key);
+      disk = file;
+      if (const auto it = cache.find(cls); it != cache.end()) return it->second;
+    }
   }
   const ImportedModel imp = import_class(omc, cls);
   json out = imp.to_json();

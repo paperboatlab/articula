@@ -146,9 +146,22 @@ bool this_computer(const ix::WebSocketHttpHeaders& headers, int port) {
 json op_settings();  // settings.json, as `paperboat settings` reads it (below)
 
 // The built app's files, only from inside `app`; `/` is index.html.
+json op_settings_write(const json& in);  // below
+
 ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request) {
   if (app.empty()) return respond(404, "text/plain", "articula/0: connect over WebSocket\n");
   std::string path = request->uri.substr(0, request->uri.find('?'));
+  // a page's settings flush as it goes (a keepalive request outlives it; the socket's ops wait in turn and go with
+  // it); this_computer() has already turned away another site's page
+  if (request->method == "POST" && path == "/api/settings") {
+    const json patch = json::parse(request->body, nullptr, false);
+    if (!patch.is_object()) return respond(400, "text/plain", "a patch: the settings that changed\n");
+    try {
+      return respond(200, "application/json", op_settings_write({{"patch", patch}}).dump());
+    } catch (const std::exception& e) {
+      return respond(502, "text/plain", std::string(e.what()) + "\n");
+    }
+  }
   if (path == "/") path = "/index.html";
   std::error_code ec;
   const fs::path root = fs::weakly_canonical(app, ec);

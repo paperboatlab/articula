@@ -2621,7 +2621,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open && !this_computer(msg->openInfo.headers, port)) {
-          ws.close(4403, "only for this computer's own page");  // never a client: what it sends next goes nowhere
+          ws.close(4403, "only for this computer's own page");  // never a client: what it sends is never run
         } else if (msg->type == ix::WebSocketMessageType::Open) {
           {
             std::lock_guard lock(mutex);
@@ -2632,6 +2632,11 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           std::lock_guard lock(mutex);
           clients.erase(&ws);
         } else if (msg->type == ix::WebSocketMessageType::Message) {
+          {
+            // a refused socket: IXWebSocket has already answered its upgrade, so what it sends still arrives here
+            std::lock_guard lock(mutex);
+            if (!clients.contains(&ws)) return;
+          }
           // Each connection has its own callback thread; omc serialises the calls.
           const Session session{[&ws](const std::string& text) { ws.sendText(text); }, file};
           if (std::string reply = handle(omc, msg->str, session); !reply.empty()) ws.sendText(reply);

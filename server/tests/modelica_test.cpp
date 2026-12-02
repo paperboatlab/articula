@@ -424,7 +424,36 @@ std::string status_of(int port, const std::string& method, const std::string& pa
   return out.substr(0, out.find("\r\n"));
 }
 
-// A WebSocket to the server from `origin` ("": a program, IXWebSocket's own ws://127.0.0.1:<port>), asking by `host` ("": the url's), that sends an op:
+// The write the sockets below send: what a refused one sends must never run (the fake CLI records any settings set).
+const std::string kWrite = R"({"id": 7, "op": "settings_write", "patch": {"theme": "dark"}})";
+
+// The handshake and a write in one TCP send, from `origin` asking by `host`, as a page would pipeline them; then
+// whatever the server says until it closes.
+void pipelined(int port, const std::string& origin, const std::string& host) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(static_cast<uint16_t>(port));
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  REQUIRE(::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+  std::string req = "GET / HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: " + origin + "\r\n\r\n";
+  // a text frame, masked as a client's must be (with a zero key: the payload as it is)
+  req += static_cast<char>(0x81);
+  req += static_cast<char>(0x80 | 126);
+  req += static_cast<char>(kWrite.size() >> 8);
+  req += static_cast<char>(kWrite.size() & 0xff);
+  req += std::string(4, '\0') + kWrite;
+  (void)::send(fd, req.data(), req.size(), 0);
+  timeval two{2, 0};
+  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &two, sizeof two);
+  char buf[512];
+  while (::recv(fd, buf, sizeof buf, 0) > 0) {
+  }
+  ::close(fd);
+}
+
+// A WebSocket to the server from `origin` ("": a program, IXWebSocket's own ws://127.0.0.1:<port>), asking by `host` ("": the url's), that sends a write:
 // whether the server answered it (its status on open, the op's reply) and the code it closed with (0: still open).
 struct Opened {
   bool status = false, replied = false;
@@ -442,7 +471,7 @@ Opened open_from(int port, const std::string& origin, const std::string& host = 
   Opened got;
   ws.setOnMessageCallback([&](const ix::WebSocketMessagePtr& m) {
     std::lock_guard lock(mutex);
-    if (m->type == ix::WebSocketMessageType::Open) ws.sendText(R"({"id": 7, "op": "settings"})");
+    if (m->type == ix::WebSocketMessageType::Open) ws.sendText(kWrite);
     if (m->type == ix::WebSocketMessageType::Message) {
       const json j = json::parse(m->str, nullptr, false);
       if (j.value("op", "") == "status") got.status = true;
@@ -477,6 +506,10 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   fs::create_directories(tmp / "dist");
   fs::create_directories(tmp / "run");
   std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  // paperboat's CLI: settings set records that it ran
+  const fs::path written = tmp / "settings-set", cli = tmp / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\n[ \"$1 $2\" = \"settings set\" ] && cat > '" << written.string() << "'\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
   const int port = 31000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
@@ -485,6 +518,7 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
     setenv("PAPERBOATD", "/bin/false", 1);
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
     std::freopen("/dev/null", "w", stdout);
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app", (tmp / "dist").c_str(),
           static_cast<char*>(nullptr));
@@ -501,16 +535,27 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   }
   for (const std::string& ok : {std::string(), "http://127.0.0.1:" + p, "http://localhost:" + p, "http://[::1]:" + p}) {
     INFO("origin " << ok);
+    fs::remove(written);
     const auto got = open_from(port, ok);
     CHECK(got.status);
     CHECK(got.replied);
     CHECK(got.closed == 0);
+    CHECK(fs::exists(written));  // its write ran
   }
+  // what a refused socket sends never runs: sent as it opens, or in the same packet as its handshake
+  const auto refused_write = [&](const auto& send) {
+    fs::remove(written);
+    send();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    return fs::exists(written);
+  };
   // another site's page: its socket closes before it says or does anything
   for (const std::string& refused : {std::string("http://evil.example"), std::string("https://evil.example"), "http://localhost.evil.example:" + p,
                                     "http://localhost:" + std::to_string(port + 1), "ws://evil.example:" + p, std::string("null")}) {
     INFO("origin " << refused);
+    fs::remove(written);
     const auto got = open_from(port, refused);
+    CHECK_FALSE(fs::exists(written));
     CHECK_FALSE(got.status);
     CHECK_FALSE(got.replied);
     CHECK(got.closed == 4403);
@@ -521,6 +566,9 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   CHECK_FALSE(rebound.replied);
   CHECK(rebound.closed == 4403);
   CHECK(open_from(port, "", evil).closed == 4403);
+  CHECK_FALSE(refused_write([&] { open_from(port, "http://" + evil, evil); }));
+  CHECK_FALSE(refused_write([&] { pipelined(port, "http://evil.example", here); }));
+  CHECK_FALSE(refused_write([&] { pipelined(port, "http://" + evil, evil); }));
   for (const std::string method : {"GET", "POST"})
     for (const std::string path : {"/", "/index.html", "/api/settings"}) {
       INFO(method << " " << path);

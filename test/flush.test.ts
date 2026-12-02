@@ -1,4 +1,4 @@
-// A pick the page hasn't written yet when it goes (a morph, a close) is flushed over its socket as it goes
+// A pick the page hasn't written yet when it goes (a morph, a close) is flushed as it goes, a keepalive POST /api/settings
 // (paperboat-ui#131's SettingsIO.flush); the server writes it through the CLI. A stand-in CLI whose first write hangs,
 // then fails: only the flush can get the pick into settings.json.
 import assert from "node:assert/strict";

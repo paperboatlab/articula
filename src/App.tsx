@@ -1068,9 +1068,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             >
               <Library omc={omc} model={model?.name ?? ""}
                 onPlace={(cls) => model && api && void actions.place(cls, freeSpot(model)).then((name) => {
-                  // a double-click adds: it says so, and Undo takes it back
+                  // a double-click adds: it says so, and Remove takes that part back (not whatever was done last: Undo would)
                   api.select([name]);
-                  show({ title: `${name} added to ${model.name}`, detail: cls, actions: [{ label: "Undo", run: actions.undo }] });
+                  show({ title: `${name} added to ${model.name}`, detail: cls, actions: [{ label: "Remove", run: () => void actions.remove([name], []) }] });
                 })}
                 onOpenClass={(cls) => setLibClass({ cls, shown: true })} onExtend={setExtending} onHelp={(cls) => setHelpQuery(cls)} />
             </Rail>

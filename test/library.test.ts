@@ -52,7 +52,25 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
 
     // a double-click adds, and says so (it was silent)
     await card.dblclick();
-    await page.getByText("R1 added to Pendulum").first().waitFor({ timeout: 30_000 });
+    const toast = page.locator(".toast", { hasText: "R1 added to Pendulum" });
+    await toast.waitFor({ timeout: 30_000 });
+    // an edit after it (hub's J), then the toast's Remove: R1 goes, J stays (Undo would have taken back J)
+    await page.locator('.react-flow__node[data-id="R1"]').waitFor();
+    await page.locator('.react-flow__node[data-id="hub"]').click();
+    const j = page.getByLabel("hub.J", { exact: true });
+    await j.fill("0.5");
+    await j.press("Enter");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(1500);
+    await toast.getByRole("button", { name: "Remove" }).click();
+    await page.locator('.react-flow__node[data-id="R1"]').waitFor({ state: "detached", timeout: 30_000 });
+    await page.waitForTimeout(1000);
+    assert.equal(await page.locator('.react-flow__node[data-id="hub"]').count(), 1);
+    await page.getByRole("radio", { name: "Text" }).click();
+    await page.getByRole("radio", { name: "Diagram" }).click();
+    await page.locator('.react-flow__node[data-id="hub"]').click();
+    assert.equal(await page.getByLabel("hub.J", { exact: true }).inputValue(), "0.5", "J as it was set after the add");
+    await page.keyboard.press("Escape");
 
     // right-click: the menu
     await card.click({ button: "right" });

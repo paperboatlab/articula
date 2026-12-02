@@ -407,6 +407,13 @@ body.dragging-card .library {
 .canvas .part-tag.part-dims { top: -14px; left: auto; right: -14px; color: var(--text); }
 .canvas .part-tag.part-if { top: 18px; color: var(--accent-text); }
 .canvas .port-pick { position: absolute; z-index: 40; min-width: 220px; }
+/* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
+.canvas .react-flow__viewport-portal { z-index: -1; }
+.canvas .diagram-art { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.canvas .react-flow__panel.diagram-tools { display: flex; gap: 4px; margin: 12px 12px 12px 140px; }
+.canvas .diagram-tools .key { min-width: 26px; justify-content: center; padding: 0 6px; }
+.canvas .diagram-tools .key[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-text); }
+.canvas:has(.diagram-tools .key[aria-pressed="true"]) .react-flow__pane { cursor: crosshair; }
 .react-flow__node { cursor: default; }
 
 /* Domain colours, lightly after OpenModelica (domain.ts): a part's icon ink, its ports and its wires. */

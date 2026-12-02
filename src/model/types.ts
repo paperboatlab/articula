@@ -61,6 +61,7 @@ export type StudioModel = {
   entries: EntryPoint[];
   icon?: IconDef; // the model's own look (Look tab), the generated linked block's view.icon
   connectors: Connectors;
+  diagram?: ArtLayer[]; // its own Diagram(graphics): a note, a frame, drawn under the parts
   undrawn?: Undrawn; // counted from what omc says; absent when everything is drawn as written
   stopTime?: number; // the model's experiment(StopTime) (omc's getSimulationOptions; 1 without one)
 };

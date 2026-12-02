@@ -39,6 +39,8 @@ export type Actions = {
   modify(part: string, edits: Record<string, string>, each?: string[], items?: { head: string; code: string }[]): Promise<void>;
   /** A wire to an array port's element (sum.u[2]); `grow` sets its size in the same edit (+ u[3]: nu = 3). */
   wire(a: string, b: string, grow?: { part: string; param: string; n: number }): Promise<void>;
+  /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. */
+  draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<void>;
   /** Redraws a wire through `points` (its bends, a end first). */
   bend(wire: Connection, points: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[]): Promise<void>;
@@ -326,6 +328,16 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const plan = connectExprs(m, a, b, grow);
         if ("error" in plan) return say(plan.error, true);
         await edit(plan.exprs).catch(() => undefined);
+      },
+      async draw(tool, at, y) {
+        const m = current.current;
+        if (!m) return;
+        await writable().then(() => enqueue(async () => {
+          // the server writes the graphic into the Diagram as its source has it
+          await omc.op("add_graphic", { model: m.name, tool, x: at, y });
+          setDirty(true);
+          await refresh();
+        })).then(() => setNotice(QUIET), (e: Error) => setNotice({ text: e.message, failed: true }));
       },
       async bend(wire, points) {
         const m = current.current;

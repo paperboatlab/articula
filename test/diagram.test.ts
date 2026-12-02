@@ -23,6 +23,7 @@ const skip = process.platform !== "linux" ? "Linux only"
 const at = (x: number, y = 0) => `annotation(Placement(transformation(origin = {${x}, ${y}}, extent = {{-10, -10}, {10, 10}})))`;
 const MIXER = `model Mixer "Arrays, a conditional part and a note"
   parameter Boolean useGround = true "Ground the chain";
+  parameter Real g = 2;
   Modelica.Blocks.Sources.Sine sine ${at(-80, 20)};
   Modelica.Blocks.Sources.Step step(startTime = 0.5) ${at(-80, -20)};
   Modelica.Blocks.Math.MultiSum sum(nu = 2) ${at(-40)};
@@ -44,7 +45,7 @@ equation
   connect(R[2].n, R[3].p);
   connect(R[3].n, source.p);
   connect(source.p, ground.p);
-  annotation(Diagram(graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "Mixer: two signals drive a resistor chain"), Rectangle(extent = {{-96, 34}, {-56, -34}}, lineColor = {0, 0, 255}, pattern = LinePattern.Dash)}));
+  annotation(Diagram(graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "Mixer: two signals drive a resistor chain"), Rectangle(extent = {{-96, 34}, {-56, -34}}, lineColor = {0, 0, 255}, pattern = LinePattern.Dash), Text(extent = {{-100, -60}, {100, -80}}, textString = "gain " + String(g))}));
 end Mixer;
 `;
 
@@ -127,6 +128,21 @@ test("the diagram draws an array as a stack and a conditional with its condition
     // the elements' wires are drawn to the port (sum.u[1] wasn't: no handle is named u[1])
     assert.equal(await page.locator('.react-flow__edge[data-id="sine.y|sum.u[1]"], .react-flow__edge[data-id="step.y|sum.u[2]"]').count(), 2);
     assert.match(await omc("list(Mixer)"), /MultiSum sum\(nu = 3\)[\s\S]*connect\(const\.y, sum\.u\[3\]\)/);
+    // the model's own Diagram(graphics): its Text and dashed Rectangle, under the parts
+    assert.ok((await page.locator(".diagram-art text").evaluateAll((t) => t.map((e) => e.textContent))).includes("Mixer: two signals drive a resistor chain"));
+    assert.equal(await page.locator(".diagram-art rect").count(), 1);
+    // T, then a press on the diagram: a Text, and what the Diagram had stays
+    await page.getByRole("button", { name: "Text on the diagram", exact: true }).click();
+    const box = (await page.locator(".react-flow__pane").boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + 80);
+    await page.locator(".diagram-art text", { hasText: "A note" }).waitFor({ timeout: 30_000 });
+    const text = await omc("list(Mixer)");
+    assert.match(text, /textString = \\"A note\\"/);
+    assert.match(text, /Text\(extent = \{\{-100, 60\}, \{100, 40\}\}, textString = \\"Mixer: two signals drive a resistor chain\\"\)/);
+    // what the Diagram had keeps its words: its own source, not omc's values ("gain " + String(g), not "gain 2")
+    assert.match(text, /Rectangle\(extent = \{\{-96, 34\}, \{-56, -34\}\}, lineColor = \{0, 0, 255\}, pattern = LinePattern.Dash\)/);
+    assert.match(text, /textString = \\"gain \\" \+ String\(g\)/);
+    await shot(page, "diagram-graphics");
 
     // its popover: each, or per element. Per element edits one element and keeps the others as written (2*R0 too);
     // each writes each R; undo puts back what was there, each or not

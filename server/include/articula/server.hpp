@@ -9,7 +9,8 @@
 //            connect and on every change)
 //
 // Expressions pass only through allowed() (no system(), no runScript). Plain HTTP on the
-// same port serves the built Studio app from `app` when given.
+// same port serves the built Studio app from `app` when given. Both answer only this computer's name at the
+// server's port (Host) and its own page (Origin, when sent); anything else gets a 403, a WebSocket a close 4403.
 //
 // The other ops are Studio's own, written here in C++ (Wave 3). Each is {id, op, …} →
 // {id, ok: true, result: {…}} | {id, ok: false, error}:

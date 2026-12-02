@@ -17,6 +17,7 @@
 #include <regex>
 #include <set>
 #include <sstream>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -117,8 +118,29 @@ ix::HttpResponsePtr respond(int code, const std::string& type, std::string body)
   ix::WebSocketHttpHeaders headers;
   headers["Content-Type"] = type;
   headers["Cache-Control"] = "no-cache";
-  return std::make_shared<ix::HttpResponse>(code, code == 200 ? "OK" : "Not Found", ix::HttpErrorCode::Ok, headers,
-                                            std::move(body));
+  return std::make_shared<ix::HttpResponse>(code, code == 200 ? "OK" : code == 403 ? "Forbidden" : "Not Found",
+                                            ix::HttpErrorCode::Ok, headers, std::move(body));
+}
+
+// This server by this computer's name: localhost, 127.0.0.1 or [::1], at its own port.
+bool local_name(std::string_view host, int port) {
+  for (const std::string_view name : {"localhost", "127.0.0.1", "[::1]"})
+    if (host.starts_with(name) && host.substr(name.size()) == ":" + std::to_string(port)) return true;
+  return false;
+}
+
+// The check every request and WebSocket passes first, as Julix, Malachite and Simplicial do: a Host of this
+// computer's name (not another site's, which its DNS rebinds to 127.0.0.1), and an Origin, when one is sent, of
+// this server's own page, not another site's. A program sends none, or IXWebSocket's own ws://127.0.0.1:<port>.
+bool this_computer(const ix::WebSocketHttpHeaders& headers, int port) {
+  const auto host = headers.find("Host");
+  if (host == headers.end() || !local_name(host->second, port)) return false;
+  const auto origin = headers.find("Origin");
+  if (origin == headers.end()) return true;
+  const std::string_view o = origin->second;
+  for (const std::string_view scheme : {"http://", "ws://"})
+    if (o.starts_with(scheme)) return local_name(o.substr(scheme.size()), port);
+  return false;
 }
 
 json op_settings();  // settings.json, as `paperboat settings` reads it (below)
@@ -2592,10 +2614,15 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
   });
   server.setOnConnectionCallback(
-      [&app](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) { return http(app, request); });
+      [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
+        if (!this_computer(request->headers, port)) return respond(403, "text/plain", "only for this computer's own page\n");
+        return http(app, request);
+      });
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
-        if (msg->type == ix::WebSocketMessageType::Open) {
+        if (msg->type == ix::WebSocketMessageType::Open && !this_computer(msg->openInfo.headers, port)) {
+          ws.close(4403, "only for this computer's own page");  // never a client: what it sends next goes nowhere
+        } else if (msg->type == ix::WebSocketMessageType::Open) {
           {
             std::lock_guard lock(mutex);
             clients.insert(&ws);

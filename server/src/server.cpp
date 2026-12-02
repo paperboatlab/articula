@@ -1596,6 +1596,7 @@ json simulate_run(Omc& omc, const json& in) {
         std::string text((std::istreambuf_iterator<char>(f)), {});
         throw std::runtime_error("simulation failed: " + trim(text.empty() ? "exit " + code : text));
       }
+      omc.call("closeSimulationResultFile()");  // omc keeps a result it read open: the run just wrote it again
       answer = "resultFile = \"" + last.result + "\"";
       mat = last.result;
       rebuilt = false;

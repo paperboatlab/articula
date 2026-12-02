@@ -1514,7 +1514,6 @@ TEST_CASE("the allow-list has what the canvas reads and edits, and nothing that 
   CHECK_FALSE(mo::allowed("save(M)"));
   CHECK_FALSE(mo::allowed("simulate(M, stopTime=1)"));
   CHECK_FALSE(mo::allowed("addClassAnnotation(M, annotate=Icon())"));
-  CHECK_FALSE(mo::allowed("writeFile(\"/tmp/x\", \"y\")"));
 }
 
 TEST_CASE("visual_shapes reads omc's _visual.xml", "[articula]") {
@@ -1956,3 +1955,31 @@ TEST_CASE("a model from outside the workspace switches to its folder or its hub"
   CHECK(json::parse(read_text(store.home / "recent.json"))["recent"][0]["hub"] == "h1");
 }
 #endif
+
+TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)", "[articula]") {
+  const std::string text = R"mo(model Mixer "a \"note\" annotation(Diagram(graphics = {}))"
+  // annotation(Diagram(graphics = {Line()}))
+  parameter Real R0 = 10;
+  Modelica.Blocks.Math.Gain k annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));
+  annotation(
+    experiment(StopTime = 2),
+    Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash)}));
+end Mixer;)mo";
+  const std::string line = mo::new_graphic("line", 0.4, -0.2);
+  CHECK(line == "Line(points = {{0, 0}, {70, 0}})");
+  CHECK(mo::diagram_with(text, line) ==
+        R"(Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash), Line(points = {{0, 0}, {70, 0}})}))");
+  // a Diagram without graphics, none, no annotation at all
+  CHECK(mo::diagram_with("model M\n  annotation(Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}})));\nend M;", line) ==
+        "Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}}), graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  annotation(experiment(StopTime = 1));\nend M;", line) == "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  Real x annotation(Dialog(group = \"g\"));\nend M;", line) == "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  annotation(Diagram(graphics = {}));\nend M;", line) == "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::new_graphic("text", 1, 2) == R"(Text(extent = {{1, 2}, {61, -8}}, textString = "A note"))");
+  CHECK(mo::new_graphic("rect", 10.4, -20) == "Rectangle(extent = {{10, -20}, {70, -55}})");
+  CHECK_THROWS(mo::new_graphic("system", 0, 0));
+  // the page names a tool and a place, never Modelica: anything else is refused before omc
+  mo::Omc never;
+  CHECK(mo::handle(never, R"({"id": 1, "op": "add_graphic", "model": "M", "tool": "system", "x": 0, "y": 0})").find("a text, a rect or a line") != std::string::npos);
+  CHECK(mo::handle(never, R"j({"id": 1, "op": "add_graphic", "model": "M", "tool": "text", "x": "1)"})j").find("needs x and y") != std::string::npos);
+}

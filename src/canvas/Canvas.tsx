@@ -17,20 +17,23 @@ import {
   type NodeChange,
   type NodeProps,
   MiniMap,
+  Panel,
+  ViewportPortal,
 } from "@xyflow/react";
+import { Key } from "@paperboatlab/ui";
 import { flipPlacement, netWireType, orthoPoints, rotatePlacement, roundedPolyline, squareUp, useCanvasHotkeys, type BlockDef, type Connectors, type IconDef, type Point as WirePoint } from "@paperboatlab/ui/canvas";
 import { CanvasTools, CompactBlock, SNAP, useWireBends, WireDragContext, type WireDrag } from "@paperboatlab/ui/canvas";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { DRAG_TYPE } from "../library/Library.tsx";
 import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
-import { snap } from "../store/exprs.ts";
+import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
 import { freeSpot } from "../store/plans.ts";
 import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
-import { IconArt } from "../icon/art.tsx";
+import { DiagramArt, IconArt } from "../icon/art.tsx";
 
 type PartData = { part: ComponentInst; icon: IconDef; connectors: Connectors; wires: Record<string, number> };
 type PartNode = Node<PartData, "part">;
@@ -94,6 +97,7 @@ type Props = { api: StudioApi; actions: Actions; classes: string[]; onOpen(name:
 export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const { model, selection } = api;
   const locked = !!api.readOnly;  // rotate, flip, delete and the rest go through the store, which refuses them
+  const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null);  // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
   const root = useRef<HTMLDivElement>(null);
   const [wire, setWire] = useState<Connection | null>(null);
@@ -301,7 +305,13 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
             setWire(c ?? null);
             api.select([]);
           }}
-          onPaneClick={() => {
+          onPaneClick={(e) => {
+            if (tool) {  // T, ▭ or ╱ armed: the press places it
+              const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+              void actions.draw(tool, ...toUnits(at.x, at.y));
+              setTool(null);
+              return;
+            }
             setWire(null);
             api.select([]);
             actions.say("");
@@ -327,6 +337,13 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
             maskStrokeWidth={1}
           />
           <CanvasTools />
+          <ViewportPortal><DiagramArt art={model.diagram} k={PX_PER_UNIT} /></ViewportPortal>
+          <Panel position="bottom-left" className="diagram-tools nodrag nopan">
+            {([["text", "T", "Text on the diagram"], ["rect", "▭", "Rectangle"], ["line", "╱", "Line"]] as const).map(([t, glyph, what]) => (
+              <Key key={t} size="sm" aria-pressed={tool === t} disabled={locked} title={locked ? api.readOnly : `${what}: then a click on the diagram`} aria-label={what}
+                onClick={() => setTool(tool === t ? null : t)}>{glyph}</Key>
+            ))}
+          </Panel>
         </ReactFlow>
       </WireDragContext.Provider>
       </SetBends.Provider>

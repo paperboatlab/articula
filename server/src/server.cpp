@@ -949,6 +949,74 @@ json op_icon(Omc& omc, const json& in) {
   return out;
 }
 
+// The model's own Diagram(graphics), as `icon` gives a class's Icon: layers the page draws under the parts (gap 05)
+json op_diagram(Omc& omc, const json& in) {
+  const std::string cls = in.value("class", "");
+  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos) throw std::runtime_error("diagram needs a class name");
+  return json{{"art", icon_art({parse_value(omc.call("getDiagramAnnotation(" + cls + ")"))})}};
+}
+
+// A string or a comment at i: the index after it, else i.
+std::size_t skip_text(std::string_view s, std::size_t i) {
+  if (s[i] == '"') {
+    for (++i; i < s.size() && s[i] != '"'; ++i)
+      if (s[i] == '\\') ++i;
+    return std::min(i + 1, s.size());
+  }
+  if (s.compare(i, 2, "//") == 0) return std::min(s.find('\n', i), s.size());
+  if (s.compare(i, 2, "/*") == 0) return std::min(s.find("*/", i + 2), s.size() - 2) + 2;
+  return i;
+}
+
+// The bracket closing the one at `open`, or npos.
+std::size_t closing(std::string_view s, std::size_t open) {
+  int depth = 0;
+  for (std::size_t i = open; i < s.size();) {
+    if (const std::size_t j = skip_text(s, i); j != i) { i = j; continue; }
+    if (s[i] == '(' || s[i] == '{' || s[i] == '[') ++depth;
+    else if ((s[i] == ')' || s[i] == '}' || s[i] == ']') && --depth == 0) return i;
+    ++i;
+  }
+  return std::string_view::npos;
+}
+
+// Where `word` stands outside brackets in s[from, to), followed by `then` (past spaces and a `=`): {word, its bracket}.
+// `last`: the last such, else the first.
+std::pair<std::size_t, std::size_t> named(std::string_view s, std::size_t from, std::size_t to, std::string_view word, char then, bool last = false) {
+  std::pair<std::size_t, std::size_t> found{std::string_view::npos, std::string_view::npos};
+  int depth = 0;
+  for (std::size_t i = from; i < to;) {
+    if (const std::size_t j = skip_text(s, i); j != i) { i = j; continue; }
+    const char c = s[i];
+    if (c == '(' || c == '{' || c == '[') ++depth;
+    else if (c == ')' || c == '}' || c == ']') --depth;
+    else if (depth == 0 && s.compare(i, word.size(), word) == 0 && (i == 0 || !(std::isalnum(static_cast<unsigned char>(s[i - 1])) || s[i - 1] == '_'))) {
+      std::size_t k = i + word.size();
+      while (k < to && (std::isspace(static_cast<unsigned char>(s[k])) || (then == '{' && s[k] == '='))) ++k;
+      if (k < to && s[k] == then) {
+        found = {i, k};
+        if (!last) return found;
+      }
+    }
+    ++i;
+  }
+  return found;
+}
+
+// T, ▭, ╱ on the canvas (gap 05): a graphic on the model's Diagram. addClassAnnotation replaces the Diagram and keeps the
+// class's other annotations, so the Diagram goes back as its source has it (the class's text from omc) with the graphic
+// added: what it had keeps its words. The page sends a tool and a place; the Modelica is the server's.
+json op_add_graphic(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  if (!in.contains("x") || !in["x"].is_number() || !in.contains("y") || !in["y"].is_number()) throw std::runtime_error("add_graphic needs x and y");
+  const std::string graphic = new_graphic(in.value("tool", ""), in["x"].get<double>(), in["y"].get<double>());
+  refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));
+  const std::string diagram = diagram_with(text_of(omc.call("list(" + model + ")")), graphic);
+  if (omc.call("addClassAnnotation(" + model + ", annotate=" + diagram + ")") != "true")
+    throw std::runtime_error("cannot draw on the diagram: " + omc.errors());
+  return json::object();
+}
+
 json op_set_icon(Omc& omc, const json& in) {
   const std::string model = user_model(in);
   if (!in.contains("icon") || !in["icon"].is_object()) throw std::runtime_error("set_icon needs an icon");
@@ -1707,6 +1775,33 @@ json simulate_run(Omc& omc, const json& in) {
 }
 
 }  // namespace
+
+std::string new_graphic(const std::string& tool, double x, double y) {
+  const long a = std::lround(x), b = std::lround(y);
+  const auto n = [](long v) { return std::to_string(v); };
+  if (tool == "text") return "Text(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 10) + "}}, textString = \"A note\")";
+  if (tool == "rect") return "Rectangle(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 35) + "}})";
+  if (tool == "line") return "Line(points = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 70) + ", " + n(b) + "}})";
+  throw std::runtime_error("add_graphic draws a text, a rect or a line");
+}
+
+std::string diagram_with(std::string_view cls, const std::string& graphic) {
+  constexpr auto none = std::string_view::npos;
+  const auto [ann, a_open] = named(cls, 0, cls.size(), "annotation", '(', true);  // the class's own: the last outside brackets
+  const std::size_t a_close = ann == none ? none : closing(cls, a_open);
+  const auto [d, d_open] = a_close == none ? std::pair{none, none} : named(cls, a_open + 1, a_close, "Diagram", '(');
+  if (d == none) return "Diagram(graphics = {" + graphic + "})";
+  const std::size_t d_close = closing(cls, d_open);
+  if (d_close == none) throw std::runtime_error("the class's Diagram annotation doesn't close");
+  const auto [g, g_open] = named(cls, d_open + 1, d_close, "graphics", '{');
+  const auto blank = [&](std::size_t from, std::size_t to) { return cls.substr(from, to - from).find_first_not_of(" \t\r\n") == none; };
+  if (g == none)
+    return std::string(cls.substr(d, d_close - d)) + (blank(d_open + 1, d_close) ? "" : ", ") + "graphics = {" + graphic + "})";
+  const std::size_t g_close = closing(cls, g_open);
+  if (g_close == none || g_close > d_close) throw std::runtime_error("the class's Diagram graphics don't close");
+  return std::string(cls.substr(d, g_close - d)) + (blank(g_open + 1, g_close) ? "" : ", ") + graphic + std::string(cls.substr(g_close, d_close + 1 - g_close));
+}
+
 
 std::map<std::string, json> read_icon_cache(const fs::path& file, const std::string& key) {
   std::map<std::string, json> out;
@@ -2674,6 +2769,10 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_get_messages(omc);
     } else if (op == "icon") {
       out["result"] = op_icon(omc, in);
+    } else if (op == "diagram") {
+      out["result"] = op_diagram(omc, in);
+    } else if (op == "add_graphic") {
+      out["result"] = op_add_graphic(omc, in);
     } else if (op == "set_icon") {
       out["result"] = op_set_icon(omc, in);
     } else if (op == "generate") {
@@ -2690,7 +2789,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_simulate(omc, in, session);
     } else {
       out["ok"] = false;
-      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, move_class, read_file, save, check_model, instantiate_model, get_messages, icon, set_icon, generate, export, simulate, cancel";
+      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, move_class, read_file, save, check_model, instantiate_model, get_messages, icon, diagram, add_graphic, set_icon, generate, export, simulate, cancel";
       return wire(out);
     }
     out["ok"] = true;

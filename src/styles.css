@@ -35,6 +35,8 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .stage-pane[hidden] { display: none; }
 .stage-pane > .canvas { flex: 1; }
 .stage-empty { flex: 1; display: grid; place-items: center; margin: 0; color: var(--text-muted); }
+.stage-opening { display: inline-flex; align-items: center; gap: 8px; }
+.stage-opening .mono { font-family: var(--font-mono); font-size: 12px; }
 
 /* dialogs: a labelled well */
 .well.ask { display: flex; flex-direction: column-reverse; gap: 4px; padding: 8px 10px; }

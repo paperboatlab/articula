@@ -257,6 +257,12 @@ test("reading a model: parts with place, modifiers and ports, wires, top-level p
   assert.equal(m.stopTime, 3); // experiment(StopTime = 3), what Simulate starts from (#32)
 });
 
+test("reading a model says how many of its components are read, as it goes (#97)", async () => {
+  const said: [number, number][] = [];
+  await readModel(fake(), "M", "/tmp/M.mo", new Map(), (done, of) => said.push([done, of]));
+  assert.deepEqual(said, [[0, 4], [1, 4], [2, 4], [3, 4]]);
+});
+
 test("undrawn: protected parts, arrays and conditionals are counted, each part once", async () => {
   const answers: [RegExp, string][] = [
     [

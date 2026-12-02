@@ -1,7 +1,7 @@
 // The left card (REBRAND card panels): Files (the workspace's classes and packages) and Library (the
 // component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
 // FileTree; a class row shows its kind as a letter.
-import { Icon, Panel, Tabs } from "@paperboatlab/ui";
+import { Icon, Panel, Spinner, Tabs } from "@paperboatlab/ui";
 import { useRef, type ReactNode } from "react";
 import { FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { gitMark, visibleEntries, workspaceName, type GitState, type Workspace, type WorkspaceEntry } from "./workspace.ts";
@@ -21,6 +21,7 @@ export function Rail({
   workspace,
   git,
   active,
+  opening,
   onOpen,
   onNewClass,
   onNewPackage,
@@ -40,6 +41,8 @@ export function Rail({
   /** M/U marks on class rows. */
   git?: GitState | null;
   active?: string;
+  /** The file on its way (past a moment): its row shows the kit's spinner. */
+  opening?: string;
   onOpen: (file: string) => void;
   onNewClass: (entry?: WorkspaceEntry) => void;
   onNewPackage: (entry?: WorkspaceEntry) => void;
@@ -61,7 +64,7 @@ export function Rail({
     name: entry.name,
     depth: entry.depth,
     kind: entry.kind === "package" ? "folder" : "file",
-    glyph: <Glyph entry={entry} />,
+    glyph: entry.path === opening ? <Spinner size={14} label={`Opening ${entry.name}`} /> : <Glyph entry={entry} />,
     badge: entry.kind === "package" ? undefined : gitMark(git, entry.path) || undefined,
   }));
   const find = (entry?: FileEntry) => (entry ? workspace?.entries.find((one) => one.path === entry.path) : undefined);

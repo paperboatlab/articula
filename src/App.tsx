@@ -5,7 +5,7 @@
 // a component click, the interface sheet on Alt V.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { afterClose, EditorSettingsPane, EditorTabs, orderTabs, tabMenu } from "@paperboatlab/ui/editor";
 import { ExampleBanner, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
@@ -32,7 +32,7 @@ import { ConfirmModal, LibraryModal, PromptModal } from "./shell/Dialogs.tsx";
 import { commandItems, MENUS } from "./shell/menus.ts";
 import { STUDIO_VERSION } from "./version.ts";
 import { THEMES, useTheme } from "@paperboatlab/ui";
-import { Opening } from "./shell/Opening.tsx";
+import { Opening, openingWords } from "./shell/Opening.tsx";
 import { Simulate } from "./simulate/Simulate.tsx";
 import { Viewport3D, type ShapeRun } from "./viewport3d/Viewport3D.tsx";
 import { Split, type View } from "./split/Split.tsx";
@@ -43,7 +43,7 @@ import type { NewClassSpec } from "./shell/newClass.ts";
 import { closeDoc, inside, neighbour, openDoc, type Doc, type GitState, type Workspace, type WorkspaceEntry } from "./shell/workspace.ts";
 import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
-import { exampleWords, useStudioStore } from "./store/index.tsx";
+import { exampleWords, useStudioStore, type OpenStep } from "./store/index.tsx";
 
 type Focus = "code" | "split" | "scopes";
 type Stage = "diagram" | "icon" | "3d" | "text";
@@ -260,6 +260,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // Malachite, no hub words).
   const [hubs, setHubs] = useState<AppHub[] | null>(null);
   const opener = useOpening();   // a folder or hub on its way: Start, the well and Connect to a hub say so
+  // a file on its way (openDocument, #97): the well says what omc is doing (the kit's Opening), an empty stage
+  // says so too, and past a moment (the kit's 300 ms) its Files row spins (an open tab shows from memory, at once)
+  const [fileOpen, setFileOpen] = useState<{ file: string; step?: OpenStep } | null>(null);
+  const [spun, setSpun] = useState(false);
+  useEffect(() => { setSpun(false); if (!fileOpen) return; const t = setTimeout(() => setSpun(true), 300); return () => clearTimeout(t); }, [fileOpen?.file]); // eslint-disable-line react-hooks/exhaustive-deps
+  const spinning = spun ? fileOpen?.file : undefined;
+  const fileWords = fileOpen ? openingWords(status, fileOpen.step ?? { step: "file" }, "") : null;
+  const fileOpening: OpeningState | null = fileOpen && fileWords && { name: baseName(fileOpen.file), path: fileOpen.file, detail: `${fileWords.say} · ${fileWords.detail}` };
   const malachite = hubs !== null;
   const readHubs = useCallback(() => omc.op<AppHub[] | null>("hubs").then((h) => setHubs(Array.isArray(h) ? h : null), () => setHubs(null)), [omc]);
   useEffect(() => void readHubs(), [readHubs]);
@@ -406,18 +414,21 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
    *  buffer. A file from outside the workspace switches it: the server says where to. */
   const openDocument = async (file: string, content?: string, autosave = true) => {
     if (file === model?.file) return;
+    const cached = content === undefined ? modelCache.current.get(file) : undefined;
+    if (!cached) setFileOpen({ file });  // before the autosave: it waits on omc too
     try {
       const editor = editorHandle.current;
       if (autosave && editor?.dirty) await editor.save();
       else if (autosave && actions.dirty) await actions.save();
-      const cached = content === undefined ? modelCache.current.get(file) : undefined;
       if (cached) actions.restore(cached);
       else {
-        await actions.openFile(file, content);
+        await actions.openFile(file, content, (step) => setFileOpen((o) => (o?.file === file ? { file, step } : o)));
         await readPlace();
       }
     } catch (err) {
       fail(err as Error, "Couldn't open the model");
+    } finally {
+      setFileOpen((o) => (o?.file === file ? null : o));
     }
   };
 
@@ -988,7 +999,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           <span className="lk"><AppMark app="articula" size={26} idle={!live} label="Articula" /><span className="wm">Articula</span></span>
           <MenuBar commands={commands} menus={MENUS} />
           {place && (
-            <WorkspaceWell workspace={place} home={home} recent={recentItems} hubs={hubs ?? []} opening={opener.opening} onOpenFolder={pickFolder} onConnect={openConnect}
+            <WorkspaceWell workspace={place} home={home} recent={recentItems} hubs={hubs ?? []} opening={opener.opening ?? fileOpening} onOpenFolder={pickFolder} onConnect={openConnect}
               onClose={closePlace} onSwitchHub={connect} onNewHub={newHub} onOpenInMalachite={openInMalachite} onUseFolder={pickFolder} onFiles={showFiles} />
           )}
           <span className="bend">
@@ -1013,7 +1024,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           <main className="ws">
             <div className="mid bay start-bay">
               <div className="panel start-card">
-                <Start app="Articula" noun="model" nouns="models" hubs={malachite} recent={recent} home={home} opening={opener.opening}
+                <Start app="Articula" noun="model" nouns="models" hubs={malachite} recent={recent} home={home} opening={opener.opening ?? fileOpening}
                   onOpenFolder={pickFolder} onOpenFile={openFile} onNew={() => commands.find((c) => c.id === "file.new")?.run()} onConnect={openConnect}
                   onRecent={openRecent} onDrop={onDrop} />
               </div>
@@ -1030,6 +1041,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               readOnly={!!readOnly}
               git={git}
               active={model?.file}
+              opening={spinning}
               onOpen={(file) => void openDocument(file)}
               onNewClass={openNewClass}
               onNewPackage={newPackage}
@@ -1048,7 +1060,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               <div className="mid bay empty-bay">
                 {banner}
                 <main className="panel stage" aria-label="No model open" data-focus>
-                  <p className="stage-empty"><span>No model open: pick one in Files, or New model (Ctrl N).</span></p>
+                  <p className="stage-empty" role="status">{fileWords
+                    ? <span className="stage-opening"><Spinner size={16} />{fileWords.say}<span className="mono">{fileWords.detail}</span></span>
+                    : <span>No model open: pick one in Files, or New model (Ctrl N).</span>}</p>
                 </main>
               </div>
             ) : <>

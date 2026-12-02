@@ -7,17 +7,20 @@ import { atom, parseValue } from "../omc/parse.ts";
 export type Row = {
   name: string;
   comment: string;
-  kind: "bool" | "enum" | "color" | "expr";
+  /** "start": a variable's start value and fixed flag, for Dialog(showStartAttribute = true), OMEdit's rule. */
+  kind: "bool" | "enum" | "color" | "expr" | "start";
   tab: string;
   group: string;
   unit: string;
-  /** The class's binding as written ("world.defaultJointLength"), "" when it has none. */
+  /** The class's binding as written ("world.defaultJointLength"), "" when it has none; a start row's: its start. */
   dflt: string;
   /** omc's value of that binding, when it is a literal ({255, 0, 0}, 0.1). */
   value?: string;
   options?: string[];
   /** Dialog(enable = b) or (enable = not b): the row greys while it is false. */
   enable?: { name: string; not?: boolean } | false;
+  /** An array: a start row's fixed is written `each fixed`. */
+  vec?: boolean;
 };
 
 // getModelInstance's JSON: only the parts the dialog reads
@@ -28,6 +31,7 @@ type Elem = {
   type?: string | Inst;
   baseClass?: string | Inst;
   modifiers?: Mods;
+  dims?: { absyn?: string[]; typed?: string[] };
   value?: { binding?: unknown; value?: unknown };
   prefixes?: { public?: boolean; final?: boolean; outer?: boolean; variability?: string };
   comment?: string;
@@ -68,7 +72,7 @@ function enableOf(e: unknown): Row["enable"] {
 }
 
 /** The rows of a class, inherited ones first, as OMEdit shows them: public, non-final parameters and anything with a
- *  Dialog annotation; not connectors, and not the start values of `showStartAttribute` variables (their own rows). */
+ *  Dialog annotation, not connectors; a `showStartAttribute` variable is a start row (its start and fixed). */
 export function dialogRows(inst: Inst): Row[] {
   const rows: Row[] = [];
   const walk = (cls: Inst) => {
@@ -81,7 +85,8 @@ export function dialogRows(inst: Inst): Row[] {
       const p = e.prefixes ?? {}, dlg = e.annotation?.Dialog;
       const type = typeof e.type === "object" ? e.type : undefined;
       if (p.public === false || p.final || p.outer || type?.restriction === "connector") continue;
-      if (p.variability !== "parameter" && (!dlg || dlg.showStartAttribute)) continue;
+      if (p.variability !== "parameter" && !dlg) continue;
+      const start = !!dlg?.showStartAttribute && p.variability !== "parameter";
       const tn = typeof e.type === "string" ? e.type : type?.name ?? "";
       const enumOf = type?.elements?.some((t) => t.$kind === "extends" && t.baseClass === "enumeration")
         ? type.elements!.filter((t) => t.$kind === "component" && t.name).map((t) => `${tn}.${t.name}`) : undefined;
@@ -89,11 +94,12 @@ export function dialogRows(inst: Inst): Row[] {
       rows.push({
         name: e.name,
         comment: e.comment ?? "",
-        kind: tn === "Boolean" ? "bool" : enumOf ? "enum" : dlg?.colorSelector ? "color" : "expr",
+        kind: start ? "start" : tn === "Boolean" ? "bool" : enumOf ? "enum" : dlg?.colorSelector ? "color" : "expr",
         tab: dlg?.tab || "General",
         group: dlg?.group || "Parameters",
         unit: unquote(typeof e.modifiers === "object" ? binding(e.modifiers.unit as Mods) : "") || unitOf(type),
-        dflt: binding(e.modifiers),
+        dflt: start ? (typeof e.modifiers === "object" ? binding(e.modifiers.start as Mods) : "") : binding(e.modifiers),
+        ...(start && (e.dims?.typed?.length || e.dims?.absyn?.length) ? { vec: true } : {}),
         ...(value !== undefined ? { value } : {}),
         ...(enumOf ? { options: enumOf } : {}),
         ...(dlg?.enable !== undefined ? { enable: enableOf(dlg.enable) } : {}),
@@ -105,7 +111,62 @@ export function dialogRows(inst: Inst): Row[] {
   return [...new Map(rows.map((r) => [r.name, r])).values()];
 }
 
-/** Tabs in the order their rows come, General first; and a tab's groups in theirs. */
+/** The public, non-final elements a part's modifier may name, inherited ones too: parameters and variables, then connectors. */
+export function elementNames(inst: Inst): string[] {
+  const out = new Set<string>(), ports = new Set<string>();
+  const walk = (cls: Inst) => {
+    for (const e of cls.elements ?? []) {
+      if (e.$kind === "extends" && typeof e.baseClass === "object") walk(e.baseClass);
+      else if (e.$kind === "component" && e.name && e.prefixes?.public !== false && !e.prefixes?.outer && !e.prefixes?.final)
+        (typeof e.type === "object" && e.type.restriction === "connector" ? ports : out).add(e.name);
+    }
+  };
+  walk(inst);
+  return [...out, ...ports];
+}
+
+/** Splits at the commas outside brackets and strings; null when a bracket or a string doesn't close. */
+function topLevel(text: string): string[] | null {
+  const out: string[] = [];
+  let depth = 0, at = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+    if (c === '"') quoted = true;
+    else if ("({[".includes(c)) depth++;
+    else if (")}]".includes(c) && --depth < 0) return null;
+    else if (c === "," && depth === 0) { out.push(text.slice(at, i).trim()); at = i + 1; }
+  }
+  if (depth || quoted) return null;
+  out.push(text.slice(at).trim());
+  return out.filter(Boolean);
+}
+
+/** The Modifiers field (gap 07): `phi(nominal = 0.1), k = 2` as the calls that merge each item into the part's
+ *  modifier (`head`, and `code` for `$Code(…)`), what the live line shows for them, or omc's words for why not. */
+export function parseModifiers(text: string, names: string[], cls: string): { items: { head: string; code: string }[]; shown: Record<string, string>; error?: string } {
+  const parts = topLevel(text);
+  if (!parts) return { items: [], shown: {}, error: "Error: Parser error: Unexpected end of modifier (unbalanced brackets)." };
+  const items: { head: string; code: string }[] = [], shown: Record<string, string> = {};
+  for (const p of parts) {
+    const m = /^([A-Za-z_]\w*)\s*(\(([\s\S]*)\))?\s*(?:=\s*([\s\S]+))?$/.exec(p);
+    if (!m || (!m[2] && !m[4])) return { items: [], shown: {}, error: `Error: “${p}” is not name(…) or name = value.` };
+    const [, head, paren, inner, value] = m;
+    if (!names.includes(head)) return { items: [], shown: {}, error: `Error: Modified element ${head} not found in class ${cls}.` };
+    // `phi()` is an empty modification: omc would drop phi's modifier, not add to it
+    if (paren && !inner!.trim() && value === undefined) return { items: [], shown: {}, error: `${head}(…) is empty: give it a modifier, such as ${head}(nominal = 1).` };
+    for (const sub of topLevel(inner ?? "") ?? []) {
+      const kv = /^((?:(?:each|final)\s+)*[A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(sub);
+      if (!kv) return { items: [], shown: {}, error: `Error: Parser error: “${sub}” in ${head}(…) is not name = value.` };
+      shown[`${head}.${kv[1]}`] = kv[2].trim();
+    }
+    if (value !== undefined) shown[head] = value.trim();
+    items.push({ head, code: `${paren ?? ""}${value !== undefined ? `${paren ? " " : ""}= ${value.trim()}` : ""}` });
+  }
+  return { items, shown };
+}
+
+/** Tabs in the order their rows come, General first; a tab's groups in theirs, start rows first in each. */
 export function layout(rows: Row[]): { tab: string; groups: { group: string; rows: Row[] }[] }[] {
   const tabs: { tab: string; groups: { group: string; rows: Row[] }[] }[] = [];
   for (const r of rows) {
@@ -115,6 +176,7 @@ export function layout(rows: Row[]): { tab: string; groups: { group: string; row
     if (!g) t.groups.push((g = { group: r.group, rows: [] }));
     g.rows.push(r);
   }
+  for (const t of tabs) for (const g of t.groups) g.rows.sort((a, b) => Number(b.kind === "start") - Number(a.kind === "start"));
   return tabs.sort((a, b) => Number(b.tab === "General") - Number(a.tab === "General"));
 }
 
@@ -136,13 +198,17 @@ export function rgb(v: string | undefined): string | undefined {
 
 // the MSL doesn't change while a session lasts: one read a class (MultiBody's take a second or two); a class of the
 // workspace (an Arm the user is writing) is read each time the dialog opens, so a parameter it gains shows
-const instances = new Map<string, Promise<Row[]>>();
+const instances = new Map<string, Promise<ClassDialog>>();
 
-export function classRows(omc: OmcCalls, cls: string): Promise<Row[]> {
+/** A class's rows, and the names of all its public elements (what the Modifiers field may name). */
+export type ClassDialog = { rows: Row[]; names: string[] };
+
+export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
   let got = instances.get(cls);
   if (!got) {
     got = omc.call(`getModelInstance(${cls})`).then(async (a) => {
-      const rows = dialogRows(JSON.parse(atom(parseValue(a))) as Inst);
+      const inst = JSON.parse(atom(parseValue(a))) as Inst;
+      const rows = dialogRows(inst);
       // a colour's default is a package constant (Types.Defaults.JointColor) omc leaves unevaluated: its value, for the swatch
       for (const r of rows) {
         const dot = r.dflt.lastIndexOf(".");
@@ -150,7 +216,7 @@ export function classRows(omc: OmcCalls, cls: string): Promise<Row[]> {
         const v = atom(parseValue(await omc.call(`getParameterValue(${r.dflt.slice(0, dot)}, "${r.dflt.slice(dot + 1)}")`).catch(() => '""')));
         if (rgb(v)) r.value = v;
       }
-      return rows;
+      return { rows, names: elementNames(inst) };
     });
     if (cls.startsWith("Modelica.")) {
       got.catch(() => instances.delete(cls));
@@ -161,8 +227,8 @@ export function classRows(omc: OmcCalls, cls: string): Promise<Row[]> {
 }
 
 /** The part's modifier as the text will read after OK: `phi.start`, `phi.fixed` as `phi(start = …, fixed = …)`;
- *  `changed` marks what the edits change. Unset ("") rows drop out. */
-export function modifierParts(now: Record<string, string>, edits: Record<string, string>): { text: string; changed: boolean }[] {
+ *  `changed` marks what the edits change. Unset ("") rows drop out. `each`: arrays, whose fixed is `each fixed`. */
+export function modifierParts(now: Record<string, string>, edits: Record<string, string>, each: string[] = []): { text: string; changed: boolean }[] {
   const after: Record<string, string> = { ...now, ...edits };
   const heads = new Map<string, { own?: string; subs: string[]; changed: boolean }>();
   for (const [k, raw] of Object.entries(after)) {
@@ -171,7 +237,7 @@ export function modifierParts(now: Record<string, string>, edits: Record<string,
     const dot = k.indexOf("."), head = dot < 0 ? k : k.slice(0, dot);
     const h = heads.get(head) ?? { subs: [], changed: false };
     if (dot < 0) h.own = v;
-    else h.subs.push(`${k.slice(dot + 1)} = ${v}`);
+    else h.subs.push(`${each.includes(head) && k.slice(dot + 1) === "fixed" ? "each " : ""}${k.slice(dot + 1)} = ${v}`);
     h.changed ||= k in edits && (now[k] ?? "") !== v;
     heads.set(head, h);
   }

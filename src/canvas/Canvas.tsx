@@ -52,7 +52,14 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
   const def = useMemo<BlockDef>(() => ({ type: part.class, label: part.name, kind: "function", inputs: [], outputs: [], params: [], view: { compact: true, icon } }), [part.class, part.name, icon]);
   const params = { ...part.defaults, ...part.params };
   const art = part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={params} />;
-  return <CompactBlock id={id} def={def} params={params} selected={selected} connectors={connectors} wires={wires} art={art} />;
+  const { dims, condition } = part;
+  return (
+    <>
+      <CompactBlock id={id} def={def} params={params} selected={selected} connectors={connectors} wires={wires} art={art} />
+      {dims && <span className="part-tag part-dims" title={`${part.name}: an array of ${dims.join(" × ")}`}>[{dims.join(", ")}]</span>}
+      {condition && <span className="part-tag part-if">{condition.on ? `if ${condition.text}` : `off: ${condition.text} = false`}</span>}
+    </>
+  );
 }
 
 /** Save a wire's dragged bends (in the model's a-to-b order). */
@@ -118,7 +125,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     setNodes((prev) =>
       model.components.map((part) => {
         const [x, y] = topLeft(part);
-        return { id: part.name, type: "part", position: { x, y }, measured: prev.find((n) => n.id === part.name)?.measured, style: { "--ink": domainColor(domainOf(part.class)) } as CSSProperties, selected: selection.includes(part.name), data: { part, icon: placedIcon(part), connectors: isConnector(part) ? inside(model.connectors, part) : model.connectors, wires: counts[part.name] ?? {} } };
+        // drawn as declared: an array as a stack, a conditional dashed with its condition, faded when it is off
+        const as = [part.dims && "part-array", part.condition && "part-cond", part.condition?.on === false && "part-off"].filter(Boolean).join(" ");
+        return { id: part.name, type: "part", position: { x, y }, ...(as ? { className: as } : {}), measured: prev.find((n) => n.id === part.name)?.measured, style: { "--ink": domainColor(domainOf(part.class)) } as CSSProperties, selected: selection.includes(part.name), data: { part, icon: placedIcon(part), connectors: isConnector(part) ? inside(model.connectors, part) : model.connectors, wires: counts[part.name] ?? {} } };
       }),
     );
   }, [model, counts, selection]);
@@ -133,12 +142,15 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       if (flipped) [a, b] = [b, a]; // a causal wire is drawn from its output
       const pa = split(a);
       const pb = split(b);
+      if (pa.part === pb.part && c.a.includes("[")) continue; // R[1].n to R[2].p: inside the array's stack
       const kind = ea?.kind === "acausal" ? netWireType(model.connectors[ea.cls]) : "signal";
       const owner = (path: string) => model.components.find((p) => p.name === split(path).part)?.class ?? "";
+      const off = (part: string) => model.components.find((p) => p.name === part)?.condition?.on === false;
       const color = kind === "signal" ? domainColor("signal") : domainColor(domainOf(owner(a)) ?? domainOf(owner(b)));
       out.push({
         id: `${c.a}|${c.b}`,
         type: "wire",
+        ...(off(pa.part) || off(pb.part) ? { className: "part-off" } : {}),  // a conditional part's wires go with it
         source: pa.part,
         sourceHandle: pa.port,
         target: pb.part,

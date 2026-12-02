@@ -5,13 +5,21 @@
 import type { Placement } from "../model/types.ts";
 import * as x from "./exprs.ts";
 
-export type PartSnap = { class: string; params: Record<string, string>; placement: Placement };
+export type PartSnap = { class: string; params: Record<string, string>; placement: Placement; each?: string[] };
 export type WireSnap = { a: string; b: string; points?: [number, number][] };
 export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[] };
 
 const key = (w: WireSnap) => [w.a, w.b].sort().join("|");
 export const same = (p: Placement, q: Placement) => p.x === q.x && p.y === q.y && p.rotation === q.rotation && !!p.mirror === !!q.mirror;
 const bends = (w: WireSnap) => JSON.stringify(w.points ?? []);
+
+/** A modifier as a snapshot has it: written `each` again (R[3](each R = 10)), or plain again when it was `each` and the
+ *  snapshot's isn't (a merge at its parent drops the `each`; a plain set would keep it). */
+function put(model: string, part: string, k: string, v: string, each: boolean, wasEach: boolean): string {
+  if (!each && !wasEach) return x.setModifier(model, `${part}.${k}`, v);
+  const dot = k.lastIndexOf(".");
+  return x.setElementModifier(model, dot < 0 ? part : `${part}.${k.slice(0, dot)}`, `(${each ? "each " : ""}${k.slice(dot + 1)} = ${v})`);
+}
 
 export function restoreExprs(model: string, now: Graph, then: Graph): string[] {
   const out: string[] = [];
@@ -25,11 +33,14 @@ export function restoreExprs(model: string, now: Graph, then: Graph): string[] {
     const was = now.parts[name];
     if (!was) {
       out.push(x.addComponent(model, p.class, name, p.placement));
-      for (const [k, v] of Object.entries(p.params)) out.push(x.setModifier(model, `${name}.${k}`, v));
+      for (const [k, v] of Object.entries(p.params)) out.push(put(model, name, k, v, !!p.each?.includes(k), false));
       continue;
     }
     if (!same(was.placement, p.placement)) out.push(x.updateComponent(model, p.class, name, p.placement));
-    for (const [k, v] of Object.entries(p.params)) if (was.params[k] !== v) out.push(x.setModifier(model, `${name}.${k}`, v));
+    for (const [k, v] of Object.entries(p.params)) {
+      const each = !!p.each?.includes(k), wasEach = !!was.each?.includes(k);
+      if (was.params[k] !== v || each !== wasEach) out.push(put(model, name, k, v, each, wasEach));
+    }
     for (const k of Object.keys(was.params)) if (!(k in p.params)) out.push(x.clearModifier(model, `${name}.${k}`));
   }
   for (const w of then.wires) {

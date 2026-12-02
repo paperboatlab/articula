@@ -4,10 +4,11 @@
 import { connectError, iconEnd, type Connectors, type IconPort, type WireEnd } from "@paperboatlab/ui/canvas";
 import type { ComponentInst, StudioModel } from "../model/types.ts";
 
-/** "R1.p" is part R1, port p; "u" (no dot) is the connector component u, whose one port is its own name. */
+/** "R1.p" is part R1, port p; "u" (no dot) is the connector component u, whose one port is its own name. An array's
+ *  element is its plate: "R[1].p" is part R, port p. */
 export function split(path: string): { part: string; port: string } {
   const dot = path.indexOf(".");
-  return dot < 0 ? { part: path, port: path } : { part: path.slice(0, dot), port: path.slice(dot + 1) };
+  return dot < 0 ? { part: path, port: path } : { part: path.slice(0, dot).replace(/\[[^\]]*\]$/, ""), port: path.slice(dot + 1) };
 }
 export const pathOf = (part: ComponentInst, port: string) => (isConnector(part) ? part.name : `${part.name}.${port}`);
 

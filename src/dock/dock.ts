@@ -86,19 +86,21 @@ export function parseBalance(reply: string | Error): BalanceResult {
 }
 
 /** What the canvas can't show as written, in the dock's words; null when nothing is missing. */
-export function undrawnNote(undrawn: StudioModel["undrawn"]): { label: string; title: string } | null {
-  if (!undrawn || undrawn.total < 1) return null;
-  const parts: string[] = [];
-  if (undrawn.hidden) parts.push(`${undrawn.hidden} protected part${undrawn.hidden === 1 ? " is" : "s are"} hidden`);
-  if (undrawn.arrays) parts.push(`${undrawn.arrays} array${undrawn.arrays === 1 ? " is" : "s are"} drawn as one block`);
-  if (undrawn.conditionals)
-    parts.push(
-      `${undrawn.conditionals} conditional part${undrawn.conditionals === 1 ? " is" : "s are"} drawn without its condition`,
-    );
-  return {
-    label: `${undrawn.total} not drawn as declared`,
-    title: `${parts.join("; ")}. Edit the .mo in Text to see the declaration.`,
-  };
+/** What the diagram draws as declared, for the notch's ⋯: a protected part is hidden (Text shows it); an array is
+ *  drawn as a stack and a conditional with its condition, so they are named, not counted as missing. */
+export function undrawnNote(model: Pick<StudioModel, "undrawn" | "components">): { label: string; title: string } | null {
+  const declared = model.components.flatMap((c) => [
+    ...(c.dims ? [`${c.name}[${c.dims.join(", ")}] an array of ${c.dims.join(" × ")}`] : []),
+    ...(c.condition ? [`${c.name} if ${c.condition.text}`] : []),
+  ]);
+  const hidden = model.undrawn?.hidden ?? 0;
+  if (hidden) {
+    return {
+      label: `${hidden} not drawn as declared`,
+      title: [`${hidden} protected part${hidden === 1 ? " is" : "s are"} hidden. Edit the .mo in Text to see the declaration.`, ...declared].join(" · "),
+    };
+  }
+  return declared.length ? { label: "all drawn as declared", title: declared.join(" · ") } : null;
 }
 
 /** omc's error, in the words the footer shows: the common ones say what to do. */
@@ -226,8 +228,9 @@ export function findDanglingFlowPorts(model: StudioModel): DanglingPort[] {
   for (const conn of model.connections) {
     connected.add(conn.a);
     connected.add(conn.b);
-    connected.add(conn.a.replace(/\[.*\]$/, ""));
-    connected.add(conn.b.replace(/\[.*\]$/, ""));
+    // an array's element (`R[1].p`) or an array port's (`sum.u[2]`) wires the plate's port (`R.p`, `sum.u`)
+    connected.add(conn.a.replace(/\[[^\]]*\]/g, ""));
+    connected.add(conn.b.replace(/\[[^\]]*\]/g, ""));
   }
 
   const out: DanglingPort[] = [];

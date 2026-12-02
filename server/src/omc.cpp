@@ -539,8 +539,9 @@ const std::vector<std::string>& allowed_calls() {
       "uriToFilename",  // read-only: where a modelica:// URI points (an import writes a file as one)
       "getComponentModifierNames", "getNthConnectionAnnotation", "getParameterNames", "getParameterValue",  // read-only: the canvas
       "setParameterValue", "setComponentProperties", "updateComponent", "updateConnection",
+      "setElementModifierValue",  // the component dialog: an array's `each fixed`, merged into its modifier
       "getAnnotationNamedModifiers", "getAnnotationModifierValue",  // read-only: a class annotation's (Simulation setup)
-      "addClassAnnotation"};  // the model's experiment and simulation flags (articula#111)  // edits, like the rest, of the class named
+      "addClassAnnotation"};  // the model's experiment and simulation flags (articula#111); edits, like the rest, of the class named
   return calls;
 }
 

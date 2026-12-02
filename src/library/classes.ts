@@ -353,11 +353,25 @@ async function read(omc: OmcCalls, pkg: string): Promise<Entry[]> {
   return out.filter((e): e is Entry => e !== null);
 }
 
+const flats = new Map<string, Promise<string[]>>();
+
 /**
  * Every part under `pkg`, qualified, for searching. A name that other names are inside of is a
  * package, so it is left out without asking omc about each of thousands; so are demos and guides.
+ * Read once for the page (#97): the whole MSL takes omc ~0.35 s, and a second read landed in the
+ * middle of an open; a read that fails or finds nothing (the MSL not loaded yet) is asked again.
  */
-export async function flat(omc: OmcCalls, pkg: string): Promise<string[]> {
+export function flat(omc: OmcCalls, pkg: string): Promise<string[]> {
+  let got = flats.get(pkg);
+  if (!got) {
+    got = readFlat(omc, pkg);
+    flats.set(pkg, got);
+    got.then((names) => names.length || flats.delete(pkg), () => flats.delete(pkg));
+  }
+  return got;
+}
+
+async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {
   const all = list(parseValue(await omc.call(`getClassNames(${pkg}, recursive=true)`))).map(atom);
   const packages = new Set(all.flatMap((n) => n.split(".").slice(1).map((_, i, parts) => n.split(".").slice(0, parts.length - i).join("."))));
   return all.filter((n) => n !== pkg && !packages.has(n) && isPartPath(n) && /^[A-Z]/.test(n.slice(n.lastIndexOf(".") + 1)));

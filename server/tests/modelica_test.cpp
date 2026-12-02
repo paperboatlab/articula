@@ -930,6 +930,9 @@ end Decay;
   CHECK(icon["result"]["connectors"].contains("PositivePin"));
   CHECK(op(omc, {{"id", 3}, {"op", "icon"}, {"class", "Modelica.Electrical.Analog.Basic.Resistor"}}, session) ==
         json{{"id", 3}, {"ok", true}, {"result", icon["result"]}});  // the cached answer is the same
+  // and kept on disk for the next launch (#97)
+  if (const char* home = std::getenv("PAPERBOAT_HOME"))
+    CHECK(read_text(fs::path(home) / "cache" / "articula" / "icons.jsonl").find(R"("class":"Modelica.Electrical.Analog.Basic.Resistor")") != std::string::npos);
 
   const json dry = op(omc, {{"id", 4}, {"op", "generate"}, {"source", file.string()}, {"model", "Decay"}, {"dry", true}}, session);
   INFO(dry.dump());
@@ -990,6 +993,22 @@ end Lag;
   CHECK(live["result"]["files"]["modelica/Decay.mo"].get<std::string>().find("k = 5") != std::string::npos);
   CHECK(op(omc, {{"id", 12}, {"op", "omc"}, {"expr", "list(Decay)"}}, session)["result"].get<std::string>().find("k = 5") != std::string::npos);
 
+  fs::remove_all(dir);
+}
+
+TEST_CASE("the MSL icon cache keeps its classes under its key, and starts afresh under another (#97)", "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-icon-cache-test";
+  fs::remove_all(dir);
+  const fs::path file = dir / "cache" / "icons.jsonl";
+  CHECK(mo::read_icon_cache(file, "4.0.0 · a").empty());  // none yet: made, with its key
+  mo::add_icon_cache(file, "Modelica.A", json{{"icon", {{"g", json::array()}}}});
+  mo::add_icon_cache(file, "Modelica.B", json{{"icon", 2}});
+  std::ofstream(file, std::ios::app) << R"({"class":"Modelica.C","ic)";  // a write cut short
+  const auto kept = mo::read_icon_cache(file, "4.0.0 · a");
+  CHECK(kept.size() == 2);
+  CHECK(kept.at("Modelica.A") == json{{"icon", {{"g", json::array()}}}});
+  CHECK(mo::read_icon_cache(file, "4.1.0 · a").empty());  // another MSL (or another build): afresh
+  CHECK(mo::read_icon_cache(file, "4.0.0 · a").empty());
   fs::remove_all(dir);
 }
 

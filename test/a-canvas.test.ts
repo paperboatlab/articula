@@ -86,3 +86,19 @@ test("the tree opens a package at a time: sub-packages only, no demos", async ()
 test("the flat index drops packages, guides, demos and interfaces, and lowercase helpers", async () => {
   assert.deepEqual(await flat(tree(), "Modelica"), ["Modelica.Electrical.Analog.Basic.Resistor"]);
 });
+
+test("the flat index is read once for the page; an empty one (the library not loaded yet) is asked again (#97)", async () => {
+  let asked = 0, loaded = false;
+  const omc = {
+    async call(expr: string) {
+      assert.equal(expr, "getClassNames(Lib, recursive=true)");
+      asked++;
+      return loaded ? "{Lib.Part}" : "{}";
+    },
+  } as unknown as OmcCalls;
+  assert.deepEqual(await flat(omc, "Lib"), []);
+  loaded = true;
+  const [a, b] = await Promise.all([flat(omc, "Lib"), flat(omc, "Lib")]);  // the App's index and the Library's
+  assert.deepEqual([a, b, await flat(omc, "Lib")], [["Lib.Part"], ["Lib.Part"], ["Lib.Part"]]);
+  assert.equal(asked, 2);
+});

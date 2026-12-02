@@ -879,17 +879,27 @@ json op_icon(Omc& omc, const json& in) {
   if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos) throw std::runtime_error("icon needs a class name");
   static std::mutex cache_mutex;
   static std::map<std::string, json> cache;  // library classes never change under Studio
+  static fs::path disk;                       // the file `cache` was read from, and is kept in (#97)
   if (is_msl(cls)) {
     std::lock_guard lock(cache_mutex);
     if (const auto it = cache.find(cls); it != cache.end()) return it->second;
   }
   ensure_library(omc, cls);
+  if (const fs::path file = paperboat_home() / "cache" / "articula" / "icons.jsonl"; is_msl(cls) && file != disk) {
+    // shortcut: the build's date and time stand for the importer's version; a dev build of icon.cpp alone keeps the old file
+    const std::string key = parse_value(omc.call("getVersion(Modelica)")).atom + " · " + __DATE__ + " " + __TIME__;
+    std::lock_guard lock(cache_mutex);
+    cache = read_icon_cache(file, key);
+    disk = file;
+    if (const auto it = cache.find(cls); it != cache.end()) return it->second;
+  }
   const ImportedModel imp = import_class(omc, cls);
   json out = imp.to_json();
   out["art"] = imp.art;
   if (is_msl(cls)) {
     std::lock_guard lock(cache_mutex);
     cache[cls] = out;
+    add_icon_cache(disk, cls, out);
   }
   return out;
 }
@@ -1550,6 +1560,31 @@ json simulate_run(Omc& omc, const json& in) {
 }
 
 }  // namespace
+
+std::map<std::string, json> read_icon_cache(const fs::path& file, const std::string& key) {
+  std::map<std::string, json> out;
+  std::ifstream in(file);
+  std::string line;
+  if (in && std::getline(in, line)) {
+    if (const json head = json::parse(line, nullptr, false); head.is_object() && head.value("key", "") == key) {
+      while (std::getline(in, line))
+        if (const json e = json::parse(line, nullptr, false); e.is_object() && e.contains("class") && e["class"].is_string() && e.contains("icon"))
+          out[e["class"].get<std::string>()] = e["icon"];
+      return out;
+    }
+  }
+  in.close();
+  std::error_code ec;
+  fs::create_directories(file.parent_path(), ec);
+  std::ofstream(file, std::ios::binary | std::ios::trunc) << json{{"key", key}}.dump() << '\n';
+  return out;
+}
+
+void add_icon_cache(const fs::path& file, const std::string& cls, const json& icon) {
+  if (file.empty()) return;
+  const std::string line = json{{"class", cls}, {"icon", icon}}.dump() + "\n";
+  std::ofstream(file, std::ios::binary | std::ios::app).write(line.data(), static_cast<std::streamsize>(line.size()));
+}
 
 nlohmann::json visual_shapes(const std::string& xml, const std::function<json(const std::string&)>& resolve) {
   // ponytail: a scan for omc's fixed layout, not an XML parser; fine for what omc writes

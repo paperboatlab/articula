@@ -73,7 +73,7 @@ if(ARTICULA_BUILD_TESTS)
     ARTICULA_SANDBOX="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/sandbox.sh"
     ARTICULA_SERVER_BIN="$<TARGET_FILE:articula-server>")
   add_dependencies(articula_tests articula-server)
-  target_link_libraries(articula_tests PRIVATE articula_lib tomlplusplus::tomlplusplus Catch2::Catch2WithMain articula_warnings)
+  target_link_libraries(articula_tests PRIVATE articula_lib ixwebsocket tomlplusplus::tomlplusplus Catch2::Catch2WithMain articula_warnings)
   include(Catch)
   catch_discover_tests(articula_tests)
 endif()

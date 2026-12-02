@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { StudioModel } from "../src/model/types.ts";
 import type { OmcClient, OmcStatus } from "../src/omc/omc.ts";
-import { Simulate, changedOf, conditionVars, overridable, stopWords } from "../src/simulate/Simulate.tsx";
+import { Simulate, changedOf, conditionVars, overridable, stopWhere, stopWords } from "../src/simulate/Simulate.tsx";
 import { useStudioStore, type Actions } from "../src/store/index.tsx";
 
 const STATUS: OmcStatus = { state: "ready", version: "OpenModelica 1.27.0" };
@@ -63,4 +63,10 @@ test("a run that stopped (#124): its words, and the variables of an assert's con
   assert.deepEqual(stopWords({ kind: "other", text: "x", log: "" }).key, "Stopped");
   assert.deepEqual(conditionVars(f, ["h", "der(h)"]), ["h"], "hmax is a parameter, not a result column");
   assert.deepEqual(conditionVars({ ...f, condition: "tank.level[2] < 3 and v > 0" }, ["tank.level[2]", "v"]), ["tank.level[2]", "v"]);
+});
+
+test("where a stopped run's line is (#126 review): a file's name, or a library's file from the library", () => {
+  const f = { kind: "init" as const, text: "", log: "" };
+  assert.equal(stopWhere({ ...f, file: "/home/u/work/Tank.mo" }), "Tank.mo");
+  assert.equal(stopWhere({ ...f, file: "/home/u/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo", readonly: true }), "Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo");
 });

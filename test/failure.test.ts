@@ -34,6 +34,17 @@ const freePort = () => new Promise<number>((ok, no) => {
   });
 });
 
+/** The run notch open, whatever it was: it also opens by itself (a change, a run's start), and Ctrl . would close it
+ *  then, and its key at rest can't be hovered while it's open. The pointer on its content holds it open. */
+async function openNotch(page: Page) {
+  for (let i = 0; i < 5 && !(await page.locator(".notch[data-open]").count()); i++) {
+    await page.keyboard.press("Control+.");
+    await page.waitForTimeout(300);
+  }
+  await page.locator(".notch[data-open]").waitFor();
+  await page.locator(".notch-content").hover();
+}
+
 const MODEL = `model Tank "A tank that overflows at t = 0.6 s"
   parameter Real q = 1 "Inflow";
   parameter Real hmax = 0.6 "The rim";
@@ -62,9 +73,9 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     browser = await chromium.launch({ executablePath: chrome });
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     await page.goto(`http://127.0.0.1:${port}/`);
-    const full = page.locator(".notch-full"), peek = page.locator(".notch-peek");
+    const full = page.locator(".notch-full");
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 180_000 });
-    await page.keyboard.press("Control+.");
+    await openNotch(page);
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
     const card = page.locator(".stop-card");
     await card.waitFor({ timeout: 300_000 });
@@ -73,7 +84,7 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     assert.match(await card.locator(".msg-text").innerText(), /^Simulation stopped at t = 0\.6 s: the tank overflowed: h went past hmax$/);
     assert.equal(await card.locator(".msg-source").innerText(), "Tank.mo:7:3");
     assert.equal(await page.locator(".sim-status").innerText(), "stopped at 0.6 s");
-    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "Stopped at 0.6 s");
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "Stopped at 0.6 s", null, { timeout: 30_000 });
     assert.ok(await page.locator(".notch-peek .notch-key.danger").count(), "the notch's key in the danger tone");
     assert.doesNotMatch(await page.locator("body").innerText(), /LOG_ASSERT|Simulation execution failed/, "omc's log only behind Show the log");
     await shot(page, "stopped");
@@ -100,12 +111,50 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "hmax" }).click();
     await page.getByRole("textbox", { name: "hmax", exact: true }).fill("2");
     await page.keyboard.press("Enter");
-    await peek.hover();
+    await openNotch(page);  // it may have opened on the change already
     await full.getByRole("button", { name: "Re-simulate" }).click();
     await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, { timeout: 120_000 });
     assert.equal(await card.count(), 0);
     await page.mouse.move(2, 400);
-    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 10_000 });
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 60_000 });
+  } finally {
+    await browser?.close();
+    server?.kill();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("A run that stops in another file of the package (#126 review): its line opens that file, at the line", { skip, timeout: 600_000 }, async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-stop2-")));
+  const pkg = path.join(tmp, "work", "Plant");
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, "package.mo"), "package Plant\nend Plant;\n");
+  fs.writeFileSync(path.join(pkg, "package.order"), "Main\nTank\n");
+  fs.writeFileSync(path.join(pkg, "Main.mo"), "within Plant;\nmodel Main\n  Tank tank;\nend Main;\n");
+  fs.writeFileSync(path.join(pkg, "Tank.mo"), "within Plant;\n" + MODEL);
+  const env = { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") };
+  let server: ChildProcess | undefined, browser: Browser | undefined;
+  try {
+    const port = await freePort();
+    server = spawn(serverBin, [path.join(pkg, "Main.mo"), "--port", String(port), "--app", path.join(root, "dist")], { env, stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise<void>((ok, no) => {
+      server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
+      server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
+    });
+    browser = await chromium.launch({ executablePath: chrome });
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 180_000 });
+    await openNotch(page);
+    await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
+    const card = page.locator(".stop-card");
+    await card.waitFor({ timeout: 300_000 });
+    assert.equal(await card.locator(".msg-source").innerText(), "Tank.mo:8:3", "the line is Tank.mo's, not Main's");
+    await card.getByRole("button", { name: "Open line 8" }).click();
+    // Tank's tab, its text, the assert's line selected
+    await page.waitForFunction(() => /assert\(h < hmax/.test(document.querySelector(".stage-text .cm-content")?.textContent ?? ""), null, { timeout: 60_000 });
+    await page.waitForFunction(() => /assert\(h < hmax/.test(document.querySelector(".stage-text .cm-activeLine")?.textContent ?? ""), null, { timeout: 10_000 });
+    assert.match(await page.getByRole("tablist", { name: "Open models" }).getByRole("tab", { selected: true }).innerText(), /Tank/);
   } finally {
     await browser?.close();
     server?.kill();

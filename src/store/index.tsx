@@ -30,7 +30,9 @@ export type Notice = { text: string; failed?: boolean };
 const QUIET: Notice = { text: "" };
 
 /** A run that built but stopped (articula#124): an assert, a failed initialization or else; when, its words, where. */
-export type RunFailure = { kind: "assert" | "init" | "other"; time?: number; text: string; condition?: string; file?: string; line?: number; column?: number; log: string };
+export type RunFailure = { kind: "assert" | "init" | "other"; time?: number; text: string; condition?: string; file?: string; line?: number; column?: number; log: string;
+  /** Its line is in an installed library's file (the MSL's), not one of the user's. */
+  readonly?: boolean };
 
 export type Actions = {
   /** The latest word, for the Console; a failure also stands on the canvas. */

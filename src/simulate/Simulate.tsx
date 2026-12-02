@@ -28,6 +28,9 @@ export function stopWords(f: RunFailure): { head: string; key: string } {
   return { head: "The simulation stopped", key: "Stopped" };
 }
 
+/** Where a stopped run's line is, for its card: the file's name, or a library's file from the library ("Modelica 4.1.0/Blocks/Nonlinear.mo"). */
+export const stopWhere = (f: RunFailure) => (f.readonly ? f.file?.split("/libraries/").pop() : f.file?.split("/").pop());
+
 /** The variables of an assert's condition that the run has: "h < hmax" plots h. */
 export const conditionVars = (f: RunFailure, names: string[]) =>
   [...new Set((f.condition ?? "").match(/[A-Za-z_][\w.]*(\[\d+\])?/g) ?? [])].filter((n) => names.includes(n));
@@ -37,13 +40,17 @@ export const conditionVars = (f: RunFailure, names: string[]) =>
 function StopCard({ failure, names, onPlot, onOpen }: { failure: RunFailure; names: string[]; onPlot: (vars: string[]) => void; onOpen?: () => void }) {
   const [log, setLog] = useState(false);
   const words = stopWords(failure), vars = conditionVars(failure, names);
-  const where = failure.file ? { file: failure.file.split("/").pop(), line: failure.line, column: failure.column } : {};
+  const where = failure.file ? { file: stopWhere(failure), line: failure.line, column: failure.column } : {};
+  // a library's file isn't the user's model: its line shows, plain; opening it read-only comes with the library's view
+  const open = failure.readonly ? undefined : onOpen;
   return (
     <div className="stop-card" role="alert">
-      <MessageCard message={{ level: "error", text: `${words.head}: ${failure.text}`, ...where }} onOpen={onOpen && (() => onOpen())} />
+      <MessageCard message={{ level: "error", text: `${words.head}: ${failure.text}`, ...where }} onOpen={open && (() => open())} />
       <div className="stop-keys">
         {vars.length > 0 && <Key size="sm" onClick={() => onPlot(vars)}>Plot {vars.join(", ")}{failure.time !== undefined ? ` to ${+failure.time.toPrecision(6)} s` : ""}</Key>}
-        {failure.line !== undefined && onOpen && <Key size="sm" onClick={onOpen}>Open line {failure.line}</Key>}
+        {failure.line !== undefined && onOpen && (failure.readonly
+          ? <span title="In a library's file: Articula opens it read-only from the Library, not as your model"><Key size="sm" disabled>Open line {failure.line}</Key></span>
+          : <Key size="sm" onClick={onOpen}>Open line {failure.line}</Key>)}
         <Key size="sm" kind="quiet" aria-expanded={log} onClick={() => setLog(!log)}>{log ? "Hide" : "Show"} the log ({failure.log.split("\n").length} lines)</Key>
       </div>
       {log && <pre className="stop-log">{failure.log}</pre>}

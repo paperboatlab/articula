@@ -34,12 +34,13 @@ export const BUILTIN: Connectors = {
  * The look of class `cls` for an instance called `id`. A connector class (a top-level
  * `RealInput u`) is drawn as its own small plate with one port named after the instance.
  */
-export async function classLook(omc: OmcCalls, cache: IconCache, cls: string, id: string): Promise<ClassLook> {
+export async function classLook(omc: OmcCalls, cache: IconCache, cls: string, id: string, known?: string): Promise<ClassLook> {
   let entry = cache.get(cls);
   if (!entry) {
     entry = (async () => {
       const got = await omc.op<{ icon?: IconDef; art?: ArtLayer[]; connectors?: Connectors }>("icon", { class: cls }).catch(() => ({}) as { icon?: IconDef; art?: ArtLayer[]; connectors?: Connectors });
-      const restriction = (await omc.call(`getClassRestriction(${cls})`).catch(() => "")).replace(/"/g, "");
+      // `known`: the class's restriction when the caller has it already (getModelInstance says it)
+      const restriction = known || (await omc.call(`getClassRestriction(${cls})`).catch(() => "")).replace(/"/g, "");
       return { icon: got.icon, art: got.art, connectors: got.connectors ?? {}, connector: restriction === "connector" };
     })();
     cache.set(cls, entry);

@@ -7,17 +7,20 @@ import { atom, parseValue } from "../omc/parse.ts";
 export type Row = {
   name: string;
   comment: string;
-  kind: "bool" | "enum" | "color" | "expr";
+  /** "start": a variable's start value and fixed flag, for Dialog(showStartAttribute = true), OMEdit's rule. */
+  kind: "bool" | "enum" | "color" | "expr" | "start";
   tab: string;
   group: string;
   unit: string;
-  /** The class's binding as written ("world.defaultJointLength"), "" when it has none. */
+  /** The class's binding as written ("world.defaultJointLength"), "" when it has none; a start row's: its start. */
   dflt: string;
   /** omc's value of that binding, when it is a literal ({255, 0, 0}, 0.1). */
   value?: string;
   options?: string[];
   /** Dialog(enable = b) or (enable = not b): the row greys while it is false. */
   enable?: { name: string; not?: boolean } | false;
+  /** An array: a start row's fixed is written `each fixed`. */
+  vec?: boolean;
 };
 
 // getModelInstance's JSON: only the parts the dialog reads
@@ -28,6 +31,7 @@ type Elem = {
   type?: string | Inst;
   baseClass?: string | Inst;
   modifiers?: Mods;
+  dims?: { absyn?: string[]; typed?: string[] };
   value?: { binding?: unknown; value?: unknown };
   prefixes?: { public?: boolean; final?: boolean; outer?: boolean; variability?: string };
   comment?: string;
@@ -68,7 +72,7 @@ function enableOf(e: unknown): Row["enable"] {
 }
 
 /** The rows of a class, inherited ones first, as OMEdit shows them: public, non-final parameters and anything with a
- *  Dialog annotation; not connectors, and not the start values of `showStartAttribute` variables (their own rows). */
+ *  Dialog annotation, not connectors; a `showStartAttribute` variable is a start row (its start and fixed). */
 export function dialogRows(inst: Inst): Row[] {
   const rows: Row[] = [];
   const walk = (cls: Inst) => {
@@ -81,7 +85,8 @@ export function dialogRows(inst: Inst): Row[] {
       const p = e.prefixes ?? {}, dlg = e.annotation?.Dialog;
       const type = typeof e.type === "object" ? e.type : undefined;
       if (p.public === false || p.final || p.outer || type?.restriction === "connector") continue;
-      if (p.variability !== "parameter" && (!dlg || dlg.showStartAttribute)) continue;
+      if (p.variability !== "parameter" && !dlg) continue;
+      const start = !!dlg?.showStartAttribute && p.variability !== "parameter";
       const tn = typeof e.type === "string" ? e.type : type?.name ?? "";
       const enumOf = type?.elements?.some((t) => t.$kind === "extends" && t.baseClass === "enumeration")
         ? type.elements!.filter((t) => t.$kind === "component" && t.name).map((t) => `${tn}.${t.name}`) : undefined;
@@ -89,11 +94,12 @@ export function dialogRows(inst: Inst): Row[] {
       rows.push({
         name: e.name,
         comment: e.comment ?? "",
-        kind: tn === "Boolean" ? "bool" : enumOf ? "enum" : dlg?.colorSelector ? "color" : "expr",
+        kind: start ? "start" : tn === "Boolean" ? "bool" : enumOf ? "enum" : dlg?.colorSelector ? "color" : "expr",
         tab: dlg?.tab || "General",
         group: dlg?.group || "Parameters",
         unit: unquote(typeof e.modifiers === "object" ? binding(e.modifiers.unit as Mods) : "") || unitOf(type),
-        dflt: binding(e.modifiers),
+        dflt: start ? (typeof e.modifiers === "object" ? binding(e.modifiers.start as Mods) : "") : binding(e.modifiers),
+        ...(start && (e.dims?.typed?.length || e.dims?.absyn?.length) ? { vec: true } : {}),
         ...(value !== undefined ? { value } : {}),
         ...(enumOf ? { options: enumOf } : {}),
         ...(dlg?.enable !== undefined ? { enable: enableOf(dlg.enable) } : {}),
@@ -105,7 +111,7 @@ export function dialogRows(inst: Inst): Row[] {
   return [...new Map(rows.map((r) => [r.name, r])).values()];
 }
 
-/** Tabs in the order their rows come, General first; and a tab's groups in theirs. */
+/** Tabs in the order their rows come, General first; a tab's groups in theirs, start rows first in each. */
 export function layout(rows: Row[]): { tab: string; groups: { group: string; rows: Row[] }[] }[] {
   const tabs: { tab: string; groups: { group: string; rows: Row[] }[] }[] = [];
   for (const r of rows) {
@@ -115,6 +121,7 @@ export function layout(rows: Row[]): { tab: string; groups: { group: string; row
     if (!g) t.groups.push((g = { group: r.group, rows: [] }));
     g.rows.push(r);
   }
+  for (const t of tabs) for (const g of t.groups) g.rows.sort((a, b) => Number(b.kind === "start") - Number(a.kind === "start"));
   return tabs.sort((a, b) => Number(b.tab === "General") - Number(a.tab === "General"));
 }
 
@@ -161,8 +168,8 @@ export function classRows(omc: OmcCalls, cls: string): Promise<Row[]> {
 }
 
 /** The part's modifier as the text will read after OK: `phi.start`, `phi.fixed` as `phi(start = …, fixed = …)`;
- *  `changed` marks what the edits change. Unset ("") rows drop out. */
-export function modifierParts(now: Record<string, string>, edits: Record<string, string>): { text: string; changed: boolean }[] {
+ *  `changed` marks what the edits change. Unset ("") rows drop out. `each`: arrays, whose fixed is `each fixed`. */
+export function modifierParts(now: Record<string, string>, edits: Record<string, string>, each: string[] = []): { text: string; changed: boolean }[] {
   const after: Record<string, string> = { ...now, ...edits };
   const heads = new Map<string, { own?: string; subs: string[]; changed: boolean }>();
   for (const [k, raw] of Object.entries(after)) {
@@ -171,7 +178,7 @@ export function modifierParts(now: Record<string, string>, edits: Record<string,
     const dot = k.indexOf("."), head = dot < 0 ? k : k.slice(0, dot);
     const h = heads.get(head) ?? { subs: [], changed: false };
     if (dot < 0) h.own = v;
-    else h.subs.push(`${k.slice(dot + 1)} = ${v}`);
+    else h.subs.push(`${each.includes(head) && k.slice(dot + 1) === "fixed" ? "each " : ""}${k.slice(dot + 1)} = ${v}`);
     h.changed ||= k in edits && (now[k] ?? "") !== v;
     heads.set(head, h);
   }

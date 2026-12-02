@@ -68,3 +68,43 @@ test("the component dialog reads an MSL class once a session, a class of the wor
   await classRows(omc, "Arm");  // the user gave Arm a parameter in between: it shows
   assert.equal(reads, 3);
 });
+
+// Body's and Inertia's start variables, as omc 1.27.1 gives them: Dialog(showStartAttribute = true), Body's an array
+const BODY = {
+  name: "Modelica.Mechanics.MultiBody.Parts.Body",
+  elements: [
+    { $kind: "component", name: "m", type: SI("Modelica.Units.SI.Mass", "kg"), modifiers: { min: "0", start: "1" }, prefixes: { variability: "parameter" } },
+    { $kind: "component", name: "r_0", type: SI("Modelica.Units.SI.Position", "m"), dims: { absyn: ["3"], typed: ["3"] }, modifiers: { start: "{0, 0, 0}" }, annotation: { Dialog: { tab: "Initialization", showStartAttribute: true } } },
+    { $kind: "component", name: "angles_fixed", type: "Boolean", modifiers: "false", prefixes: { variability: "parameter" }, annotation: { Dialog: { tab: "Initialization" } } },
+    { $kind: "component", name: "w_a", type: SI("Modelica.Units.SI.AngularVelocity", "rad/s"), modifiers: { start: "Frames.resolve2(R_start, w_0_start)" } },
+  ],
+} as Inst;
+const INERTIA = {
+  name: "Modelica.Mechanics.Rotational.Components.Inertia",
+  elements: [
+    { $kind: "component", name: "J", type: SI("Modelica.Units.SI.Inertia", "kg.m2"), modifiers: { min: "0", start: "1" }, prefixes: { variability: "parameter" } },
+    { $kind: "component", name: "phi", type: SI("Modelica.Units.SI.Angle", "rad"), modifiers: { stateSelect: "stateSelect" }, annotation: { Dialog: { group: "Initialization", showStartAttribute: true } } },
+  ],
+} as Inst;
+
+test("the component dialog: start and fixed rows by OMEdit's rule, showStartAttribute only (gap 02)", () => {
+  const body = dialogRows(BODY);
+  // w_a has a start but no showStartAttribute: no row, as in OMEdit; Revolute's phi, w, a likewise (REVOLUTE above)
+  assert.deepEqual(body.map((r) => [r.name, r.kind]), [["m", "expr"], ["r_0", "start"], ["angles_fixed", "bool"]]);
+  const r0 = body.find((r) => r.name === "r_0")!;
+  assert.deepEqual([r0.tab, r0.group, r0.unit, r0.dflt, r0.vec], ["Initialization", "Parameters", "m", "{0, 0, 0}", true]);
+  assert.deepEqual(layout(body).map((t) => [t.tab, t.groups[0].rows.map((r) => r.name)]), [["General", ["m"]], ["Initialization", ["r_0", "angles_fixed"]]]);
+  assert.equal(dialogRows(REVOLUTE).some((r) => r.kind === "start"), false, "Revolute: no Initialization");
+  const hub = dialogRows(INERTIA);
+  assert.deepEqual(hub.map((r) => [r.name, r.kind, r.tab, r.group, r.dflt]), [["J", "expr", "General", "Parameters", ""], ["phi", "start", "General", "Initialization", ""]]);
+  assert.equal(hub[1].vec, undefined);
+
+  // an array's fixed is `each fixed`, merged into its modifier; a scalar's a plain modifier
+  const edits = { "r_0.start": "{0, 0.1, 0}", "r_0.fixed": "true" };
+  assert.deepEqual(modifierExprs("Pendulum", "pendulum", { m: "mp" }, edits, ["r_0"]), [
+    "setComponentModifierValue(Pendulum, pendulum.r_0.start, $Code(={0, 0.1, 0}))",
+    "setElementModifierValue(Pendulum, pendulum.r_0, $Code((each fixed = true)))",
+  ]);
+  assert.deepEqual(modifierExprs("Pendulum", "hub", {}, { "phi.fixed": "true" }), ["setComponentModifierValue(Pendulum, hub.phi.fixed, $Code(=true))"]);
+  assert.deepEqual(modifierParts({ m: "mp" }, edits, ["r_0"]).map((p) => p.text), ["m = mp", "r_0(start = {0, 0.1, 0}, each fixed = true)"]);
+});

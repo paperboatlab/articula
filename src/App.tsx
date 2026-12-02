@@ -1142,7 +1142,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             </Panel>
             </Gutter>
             {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}
-            {editing && <ComponentDialog component={editing} onApply={(e) => actions.modify(editing, e)} onClose={() => setEditing(null)} />}
+            {editing && <ComponentDialog component={editing} onApply={(e, each) => actions.modify(editing, e, each)} onClose={() => setEditing(null)} />}
             <InterfaceSheet open={sheet} onOpen={() => setSheet(true)} onClose={() => setSheet(false)} canExport={canExport} />
             </>}
             {newClassOpen && <NewClassSheet workspace={workspace} model={model} defaultWithin={newClassWithin} onClose={() => setNewClassOpen(false)} onCreate={createNewClass} />}

@@ -12,7 +12,7 @@ const lastTwo = (s: string) => s.split(".").slice(-2).join(".");
 export function ComponentDialog({ component, onApply, onClose }: {
   component: string;
   /** Writes the edits ("" back to the class's value); rejects with omc's words. */
-  onApply: (edits: Record<string, string>) => Promise<void>;
+  onApply: (edits: Record<string, string>, each: string[]) => Promise<void>;
   onClose: () => void;
 }) {
   const api = useStudio();
@@ -36,7 +36,14 @@ export function ComponentDialog({ component, onApply, onClose }: {
   const params = comp.params;
   const own = (name: string) => edits[name] ?? params[name] ?? "";
   const set = (name: string, v: string) => setEdits((e) => ({ ...e, [name]: v }));
-  const parts = modifierParts(params, edits);
+  const each = (rows ?? []).filter((r) => r.vec).map((r) => r.name);
+  const parts = modifierParts(params, edits, each);
+  // a start row is set by its start or its fixed
+  const setIn = (r: Row) => (r.kind === "start" ? [`${r.name}.start`, `${r.name}.fixed`] : [r.name]).filter((k) => own(k) !== "").length;
+  // OMEdit's rule: a variable's start shows only when its class says showStartAttribute; what the part sets for one that
+  // doesn't stays as written
+  const unshown = rows && !rows.some((r) => r.kind === "start")
+    ? [...new Set(Object.keys(params).filter((k) => /\.(start|fixed)$/.test(k)).map((k) => k.split(".")[0]))].filter((h) => !rows.some((r) => r.name === h)) : [];
   const changes = Object.entries(edits).filter(([k, v]) => (v.trim() === "" ? k in params : params[k] !== v.trim())).length;
   const shown = tabs.find((t) => t.tab === tab) ?? tabs[0];
   const short = cls.slice(cls.lastIndexOf(".") + 1);
@@ -45,7 +52,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
     if (ro || busy) return;
     setBusy(true);
     try {
-      await onApply(edits);
+      await onApply(edits, each);
       onClose();
     } catch (e) {
       setFailed((e as Error).message);
@@ -53,7 +60,31 @@ export function ComponentDialog({ component, onApply, onClose }: {
     }
   };
 
+  const startRow = (r: Row) => {
+    const st = own(`${r.name}.start`), fx = own(`${r.name}.fixed`), isSet = !!(st || fx);
+    return (
+      <div key={r.name} className={`set-row cd-start${isSet ? " isset" : ""}`}>
+        <div className="sl"><b>{r.name}</b>{r.comment && <small title={r.comment}>{r.comment}</small>}</div>
+        <div className="sctl">
+          <span className={`well sm short${st ? " set" : ""}`}>
+            <input aria-label={`${r.name} start`} readOnly={!!ro} title={ro} value={st} spellCheck={false}
+              placeholder={r.dflt ? `${r.dflt} · ${short}'s` : "0 · Modelica's"}
+              onChange={(e) => set(`${r.name}.start`, e.target.value)} onKeyDown={(e) => e.key === "Enter" && void ok()} />
+          </span>
+          <label className={`cd-check cd-fixed${fx ? "" : " dflt"}`} title={fx ? undefined : "Not set: fixed = false, Modelica's default for a variable"}>
+            <input type="checkbox" checked={fx === "true"} disabled={!!ro} aria-label={`${r.name} fixed`} onChange={(e) => set(`${r.name}.fixed`, String(e.target.checked))} />
+            fixed
+          </label>
+          <span className="cd-unit">{r.unit}</span>
+          <button type="button" className="studio-key cd-reset" disabled={!!ro} aria-label={`Reset ${r.name}`} title="Back to the class's start"
+            onClick={() => setEdits((e) => ({ ...e, [`${r.name}.start`]: "", [`${r.name}.fixed`]: "" }))}>×</button>
+        </div>
+      </div>
+    );
+  };
+
   const field = (r: Row) => {
+    if (r.kind === "start") return startRow(r);
     const v = own(r.name), isSet = v !== "", off = !enabled(r, rows!, own);
     const common = { "aria-label": r.name, disabled: off, readOnly: !!ro, title: ro };
     let ctl;
@@ -106,18 +137,22 @@ export function ComponentDialog({ component, onApply, onClose }: {
       {tabs.length > 0 && (
         <Tabs label="Parameter tabs" value={shown?.tab ?? "General"} onChange={setTab}
           tabs={tabs.map((t) => {
-            const n = t.groups.reduce((s, g) => s + g.rows.filter((r) => own(r.name) !== "").length, 0);
+            const n = t.groups.reduce((s, g) => s + g.rows.reduce((k, r) => k + setIn(r), 0), 0);
             return { value: t.tab, label: t.tab, ...(n ? { count: n } : {}) };
           })} />
       )}
       <div className="cd-body">
         {!rows && !failed && <p className="settings-note">Reading {short}…</p>}
         {rows && !tabs.length && <p className="settings-note">{short} has no parameters</p>}
+        {unshown.length > 0 && shown?.tab === "General" && (
+          <p className="settings-note cd-inline">No Initialization tab, as in OMEdit: {short} marks none of {unshown.join(", ")} <code>showStartAttribute</code>. What the text sets for them stays as written.</p>
+        )}
         {shown?.groups.map((g) => {
           const en = g.rows.find((r) => r.enable)?.enable;
           return (
             <section key={g.group} className="settings-section">
               <h3>{g.group}{en && <small>enable = {en.not ? "not " : ""}{en.name}{enabled(g.rows.find((r) => r.enable)!, rows!, own) ? "" : " (off)"}</small>}</h3>
+              {g.rows.some((r) => r.kind === "start") && <p className="settings-note cd-flush">Start values: Dialog(showStartAttribute = true)</p>}
               {g.rows.map(field)}
             </section>
           );

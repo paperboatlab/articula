@@ -268,6 +268,10 @@
 .cdlg .cd-check input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer; }
 .cdlg .cd-check.dflt { color: var(--text-muted); }
 .cdlg .cd-check.dflt input { opacity: .55; }
+.cdlg .cd-start .sl b::after { content: "start · fixed"; margin-left: 8px; font: var(--size-3xs) var(--font-mono); color: var(--accent-text); }
+.cdlg .cd-check.cd-fixed { width: auto; }
+.cdlg .settings-note.cd-flush { margin: 0; }
+.cdlg .settings-note.cd-inline { margin: 0 0 10px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--surface-sunken); }
 .cdlg .cd-swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--line-strong); flex: none; }
 .cdlg .cd-livecap { margin: 6px 16px 0; font: var(--size-3xs) var(--font-mono); color: var(--text-muted); }
 .cdlg .cd-live { margin: 4px 16px 8px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--syn-bg); border: 1px solid var(--line); font: 11.5px/1.55 var(--font-mono); color: var(--syn-text); white-space: pre-wrap; word-break: break-word; max-height: 96px; overflow: auto; }

@@ -65,6 +65,10 @@ export const setModifier = (model: string, path: string, value: string) =>
 export const setParameter = (model: string, name: string, value: string) =>
   `setParameterValue(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", name)}, ${value.trim() || "0"})`;
 
+/** An array's `fixed` for each element, merged into the part's modifier for it: `r_0(start = …, each fixed = true)`. */
+export const setEachFixed = (model: string, path: string, value: "true" | "false") =>
+  `setElementModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code((each fixed = ${value})))`;
+
 /** Removes it: `$Code(())`, an empty modification (omc 1.27 can't parse `$Code()`). */
 export const clearModifier = (model: string, path: string) =>
   `setComponentModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code(()))`;

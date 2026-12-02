@@ -397,6 +397,15 @@ body.dragging-card .library {
 .canvas { position: relative; min-height: 0; min-width: 0; background: var(--surface-raised); overflow: hidden; outline: none; }
 .canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .canvas .react-flow { --dots: var(--line); }
+/* drawn as declared (gap 05): an array a stack of plates and its size, a conditional dashed with its condition */
+.canvas .react-flow__node.part-array .plate { box-shadow: 6px -6px 0 -1px var(--surface-raised), 6px -6px 0 0 var(--line-strong), 12px -12px 0 -1px var(--surface-raised), 12px -12px 0 0 var(--line-strong); }
+.canvas .react-flow__node.part-cond .plate { outline: 1.5px dashed var(--accent); outline-offset: 4px; }
+.canvas .react-flow__node.part-off { opacity: .45; }
+.canvas .react-flow__node.part-off .plate { outline-style: dotted; }
+.canvas .react-flow__edge.part-off { opacity: .35; }
+.canvas .part-tag { position: absolute; top: -8px; left: calc(100% + 6px); white-space: nowrap; font: var(--size-3xs) var(--font-mono); padding: 1px 5px; border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); background: var(--surface-raised); color: var(--text-muted); pointer-events: none; }
+.canvas .part-tag.part-dims { top: -14px; left: auto; right: -14px; color: var(--text); }
+.canvas .part-tag.part-if { top: 18px; color: var(--accent-text); }
 .react-flow__node { cursor: default; }
 
 /* Domain colours, lightly after OpenModelica (domain.ts): a part's icon ink, its ports and its wires. */

@@ -8,6 +8,10 @@ import { endOf, hasWire, split, wireError } from "./wires.ts";
 
 /** "R1.R" sets a part's modifier; "J" a top-level parameter's default, made (public) first when it isn't there. */
 export function setParamExprs(model: StudioModel, path: string, value: string): string[] {
+  // an array's parameter: `each R = 10`, or per element `R = {10, 10, 22}` (merged at the part, which drops the `each`)
+  const [part, param, deeper] = path.split(".");
+  if (param && !deeper && model.components.find((c) => c.name === part)?.dims)
+    return [x.setElementModifier(model.name, part, `(${value.trim().startsWith("{") ? "" : "each "}${param} = ${value.trim() || "0"})`)];
   if (path.includes(".")) return [x.setModifier(model.name, path, value)];
   return model.params.some((p) => p.id === path) ? [x.setParameter(model.name, path, value)] : addVariableExprs(model, path, value, false);
 }
@@ -123,13 +127,19 @@ export function freeSpot(model: StudioModel, from: { x: number; y: number } = { 
   return { ...start, rotation: 0 };
 }
 
-/** The edits as omc calls, one per changed row: "" goes back to the class's value (the modifier removed). */
-export function modifierExprs(model: string, part: string, now: Record<string, string>, edits: Record<string, string>): string[] {
-  const out: string[] = [];
+/** The edits as omc calls, one per changed row: "" goes back to the class's value (the modifier removed). `each`:
+ *  arrays, whose `fixed` is written `each fixed` (undo and redo write it back so: PartSnap.each); `items`: the Modifiers
+ *  field's, merged as written. */
+export function modifierExprs(model: string, part: string, now: Record<string, string>, edits: Record<string, string>, each: string[] = [], items: { head: string; code: string }[] = []): string[] {
+  // the Modifiers field first: a line omc can't parse fails before anything else is written
+  const out = items.map((i) => x.setElementModifier(model, `${part}.${i.head}`, i.code));
   for (const [name, raw] of Object.entries(edits)) {
     const v = raw.trim();
     if (v === "" ? !(name in now) : now[name] === v) continue;
-    out.push(v === "" ? x.clearModifier(model, `${part}.${name}`) : x.setModifier(model, `${part}.${name}`, v));
+    const [head, sub] = name.split(".");
+    out.push(v === "" ? x.clearModifier(model, `${part}.${name}`)
+      : sub === "fixed" && each.includes(head) && (v === "true" || v === "false") ? x.setElementModifier(model, `${part}.${head}`, `(each fixed = ${v})`)
+      : x.setModifier(model, `${part}.${name}`, v));
   }
   return out;
 }

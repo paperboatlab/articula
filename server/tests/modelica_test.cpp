@@ -188,6 +188,7 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   // Import ▸ Data table writes its file as a modelica:// URI through loadResource, nested in the modifier
   CHECK(mo::allowed(R"(setComponentModifierValue(M, table.fileName, $Code(=Modelica.Utilities.Files.loadResource("modelica://M/data/x.csv"))))"));
   CHECK(mo::allowed(R"(uriToFilename("modelica://M/"))"));
+  CHECK(mo::allowed("setElementModifierValue(M, body.r_0, $Code((each fixed = true)))"));  // the component dialog
   CHECK_FALSE(mo::allowed(R"(setComponentModifierValue(M, t.fileName, $Code(=Modelica.Utilities.Files.loadResourceX("x"))))"));
   CHECK_FALSE(mo::allowed(R"(system("ls"))"));
   CHECK_FALSE(mo::allowed(R"(runScript("x.mos"))"));

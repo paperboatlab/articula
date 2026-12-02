@@ -195,6 +195,28 @@ test("undo replays the difference: wires out, parts, wires in; a splice undoes a
   assert.deepEqual(restoreExprs("M", before, before), []);
 });
 
+test("undo and redo write an array variable's fixed back as `each fixed` (gap 02)", () => {
+  const at = { x: 0, y: 0, rotation: 0 as const };
+  const fixed: Graph = { parts: { b: { class: "A.Body", params: { "r_0.fixed": "true" }, placement: at, each: ["r_0.fixed"] } }, wires: [] };
+  const none: Graph = { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [] };
+  assert.deepEqual(restoreExprs("M", none, fixed), ["setElementModifierValue(M, b.r_0, $Code((each fixed = true)))"]);
+  assert.deepEqual(restoreExprs("M", fixed, none), ["setComponentModifierValue(M, b.r_0.fixed, $Code(()))"]);
+});
+
+test("an array's parameters: each, or per element; undo writes `each` back as it was (gap 05)", () => {
+  const m = { name: "Mixer", components: [{ name: "R", class: "A.Res", dims: ["3"], params: {}, placement: { x: 0, y: 0, rotation: 0 }, ports: [] }], connections: [], params: [], entries: [], connectors: {} } as unknown as StudioModel;
+  assert.deepEqual(setParamExprs(m, "R.R", "5"), ["setElementModifierValue(Mixer, R, $Code((each R = 5)))"]);
+  assert.deepEqual(setParamExprs(m, "R.R", "{10, 10, 22}"), ["setElementModifierValue(Mixer, R, $Code((R = {10, 10, 22})))"]);
+  const at = { x: 0, y: 0, rotation: 0 as const };
+  const each: Graph = { parts: { R: { class: "A.Res", params: { R: "10" }, placement: at, each: ["R"] } }, wires: [] };
+  const per: Graph = { parts: { R: { class: "A.Res", params: { R: "{10, 10, 22}" }, placement: at } }, wires: [] };
+  assert.deepEqual(restoreExprs("Mixer", per, each), ["setElementModifierValue(Mixer, R, $Code((each R = 10)))"]);
+  assert.deepEqual(restoreExprs("Mixer", each, per), ["setElementModifierValue(Mixer, R, $Code((R = {10, 10, 22})))"]);
+  // an array variable's fixed (gap 02): each, at its parent
+  const fixed: Graph = { parts: { b: { class: "A.Body", params: { "r_0.fixed": "true" }, placement: at, each: ["r_0.fixed"] } }, wires: [] };
+  assert.deepEqual(restoreExprs("M", { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [] }, fixed), ["setElementModifierValue(M, b.r_0, $Code((each fixed = true)))"]);
+});
+
 test("omc's answers read as data, and a placement as the plate's centre", () => {
   assert.deepEqual(parseValue('{{A.B, R1, "c, d", "public", false}, {}}'), [["A.B", "R1", "c, d", "public", "false"], []]);
   assert.deepEqual(parseValue("{Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)}"), ["Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)"]);
@@ -263,7 +285,7 @@ test("reading a model says how many of its components are read, as it goes (#97)
   assert.deepEqual(said, [[0, 4], [1, 4], [2, 4], [3, 4]]);
 });
 
-test("undrawn: protected parts, arrays and conditionals are counted, each part once", async () => {
+test("drawn as declared: an array keeps its size, a conditional its condition; a protected part is counted hidden", async () => {
   const answers: [RegExp, string][] = [
     [
       /^getComponents\(/,
@@ -293,8 +315,9 @@ test("undrawn: protected parts, arrays and conditionals are counted, each part o
   } as OmcCalls;
   const m = await readModel(omc, "X", undefined, new Map());
   assert.deepEqual(m.components.map((c) => c.name), ["R1", "G"]);
-  // R1 is both an array and conditional: one part, counted once in the total
-  assert.deepEqual(m.undrawn, { total: 2, hidden: 1, arrays: 1, conditionals: 1 });
+  assert.deepEqual([m.components[0].dims, m.components[0].condition], [["3"], { text: "useR", on: true }]);
+  assert.deepEqual([m.components[1].dims, m.components[1].condition], [undefined, undefined]);
+  assert.deepEqual(m.undrawn, { hidden: 1 });
 });
 
 test("the top bar's chip says the omc version and state", () => {
@@ -341,7 +364,8 @@ import oddRead from "./fixtures/read/Odd.json";
 import chuaRead from "./fixtures/read/Chua.json";
 import brokenRead from "./fixtures/read/Broken.json";
 
-for (const [fx, most] of [[oddRead, 8], [chuaRead, 2], [brokenRead, 5]] as const) {
+// Odd: 9, one getNthComponentCondition for G's condition's text (gap 05: drawn with it)
+for (const [fx, most] of [[oddRead, 9], [chuaRead, 2], [brokenRead, 5]] as const) {
   test(`one getModelInstance reads ${fx.model} as the calls did, in ${most} calls at most (#97)`, async () => {
     const answers = fx.answers as Record<string, unknown>;
     let calls = 0;
@@ -360,7 +384,8 @@ for (const [fx, most] of [[oddRead, 8], [chuaRead, 2], [brokenRead, 5]] as const
     calls = 0;
     const said: [number, number][] = [];
     const read = await readModel(omc, fx.model, file, new Map(), (done, of) => said.push([done, of]));
-    assert.deepEqual(read, byCalls);
+    // the calls can't see a modifier's `each`; the instance can (gap 05)
+    assert.deepEqual({ ...read, components: read.components.map(({ each: _, ...c }) => c) }, byCalls);
     // the open's progress streams from the one read too: each component, in order
     assert.deepEqual(said, said.map((_, i) => [i, said.length]));
     assert.ok(said.length >= read.components.length && (read.components.length === 0 || said.length > 0));

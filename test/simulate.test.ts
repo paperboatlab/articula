@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { StudioModel } from "../src/model/types.ts";
 import type { OmcClient, OmcStatus } from "../src/omc/omc.ts";
-import { Simulate, changedOf, overridable } from "../src/simulate/Simulate.tsx";
+import { Simulate, changedOf, conditionVars, overridable, stopWords } from "../src/simulate/Simulate.tsx";
 import { useStudioStore, type Actions } from "../src/store/index.tsx";
 
 const STATUS: OmcStatus = { state: "ready", version: "OpenModelica 1.27.0" };
@@ -54,4 +54,13 @@ test("what Re-simulate would change: the overrides that differ from the shown ru
   assert.deepEqual(changedOf({ mp: 1, Bp: 2 }, { mp: 1 }), ["Bp"]);
   const model = { params: [{ id: "alpha0", type: "number", default: 0.035 }, { id: "on", type: "boolean", default: true }] } as unknown as StudioModel;
   assert.deepEqual(overridable(model).map((p) => p.id), ["alpha0"]);
+});
+
+test("a run that stopped (#124): its words, and the variables of an assert's condition", () => {
+  const f = { kind: "assert" as const, time: 0.6, text: "the tank overflowed", condition: "h < hmax", file: "/w/Tank.mo", line: 7, column: 3, log: "" };
+  assert.deepEqual(stopWords(f), { head: "Simulation stopped at t = 0.6 s", key: "Stopped at 0.6 s" });
+  assert.deepEqual(stopWords({ kind: "init", text: "Failed to solve the initialization problem.", log: "" }), { head: "Initialization failed", key: "Init failed" });
+  assert.deepEqual(stopWords({ kind: "other", text: "x", log: "" }).key, "Stopped");
+  assert.deepEqual(conditionVars(f, ["h", "der(h)"]), ["h"], "hmax is a parameter, not a result column");
+  assert.deepEqual(conditionVars({ ...f, condition: "tank.level[2] < 3 and v > 0" }, ["tank.level[2]", "v"]), ["tank.level[2]", "v"]);
 });

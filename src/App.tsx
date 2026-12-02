@@ -34,7 +34,7 @@ import { commandItems, MENUS } from "./shell/menus.ts";
 import { STUDIO_VERSION } from "./version.ts";
 import { THEMES, useTheme } from "@paperboatlab/ui";
 import { Opening, openingWords } from "./shell/Opening.tsx";
-import { Simulate } from "./simulate/Simulate.tsx";
+import { Simulate, stopWords } from "./simulate/Simulate.tsx";
 import { Viewport3D, type ShapeRun } from "./viewport3d/Viewport3D.tsx";
 import { Split, type View } from "./split/Split.tsx";
 import { Rail, type RailTab } from "./shell/Rail.tsx";
@@ -44,7 +44,7 @@ import type { NewClassSpec } from "./shell/newClass.ts";
 import { closeDoc, inside, neighbour, openDoc, type Doc, type GitState, type Workspace, type WorkspaceEntry } from "./shell/workspace.ts";
 import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
-import { exampleWords, useStudioStore, type OpenStep } from "./store/index.tsx";
+import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
 
 type Focus = "code" | "split" | "scopes";
 type Stage = "diagram" | "icon" | "3d" | "text";
@@ -226,7 +226,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setRunning(r);
     if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
   }, []);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [checkMessages, setMessages] = useState<Message[]>([]);
+  // a run that stopped (articula#124): its card goes in the Messages list too, ahead of the check's, and the notch says it
+  const [stopped, setStopped] = useState<RunFailure | null>(null);
+  const messages = useMemo<Message[]>(() => stopped
+    ? [{ level: "error", text: `${stopWords(stopped).head}: ${stopped.text}`, ...(stopped.file ? { file: stopped.file.split("/").pop(), line: stopped.line, column: stopped.column } : {}) }, ...checkMessages]
+    : checkMessages, [stopped, checkMessages]);
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   const [checking, setChecking] = useState(false);
   const [sourceLine, setSourceLine] = useState(0);
@@ -331,6 +336,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // A new document starts with no messages and no highlighted line.
   useEffect(() => {
     setMessages([]);
+    setStopped(null);
     setSelectedMessage(null);
     setSourceLine(0);
   }, [model?.name]);
@@ -1128,6 +1134,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 onSlot={setSimSlot}
                 handle={notch}
                 changed={changed}
+                stopped={stopped ? stopWords(stopped).key : undefined}
               />
             </div>
             <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={hidden.r} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
@@ -1137,7 +1144,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 { value: "scopes", label: "Plots", hint: "The plots fill the card" },
               ]} />}>
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
-              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly}
+              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly} onStop={setStopped}
+                onOpenLine={(f) => openMessage({ level: "error", text: f.text, line: f.line, column: f.column })}
                 onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
             </Panel>
             </Gutter>

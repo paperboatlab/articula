@@ -462,6 +462,11 @@ body.dragging-card .library {
 .stimulus .lbl.mono { min-width: 32px; font-family: var(--font-mono); }
 .stimulus .well { width: 72px; height: 26px; }
 .stimulus .select-wrap, .stimulus .well.select { width: 112px; }
+/* a run that stopped (articula#124): the kit's message card, its keys, omc's log folded */
+.stop-card { display: grid; gap: 6px; margin: 4px 10px 6px; flex: none; }
+.stop-card .msg { background: var(--surface-raised); }
+.stop-keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.stop-log { margin: 0; max-height: 160px; overflow: auto; padding: 6px 8px; border-radius: var(--radius-md); background: var(--surface-sunken); font: var(--size-3xs)/1.45 var(--font-mono); color: var(--text-muted); white-space: pre-wrap; word-break: break-word; }
 /* the plots (articula#119): their tabs, time or x–y, CSV; the runs kept under them, each a chip */
 .plot-bar { display: flex; align-items: center; gap: 6px; padding: 0 10px; flex: none; }
 .plot-bar .tabs { --panel-pad: 0; height: 32px; border-bottom: 0; gap: 12px; min-width: 0; overflow-x: auto; scrollbar-width: none; }

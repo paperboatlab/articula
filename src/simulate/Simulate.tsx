@@ -6,19 +6,50 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Icon, Key, NumberField, Segmented, Select, SettingRow, SettingsSection, Spinner, Switch, Tabs, VariableGroup, VariableRow, readStored, writeStored, type Toast } from "@paperboatlab/ui";
+import { Icon, Key, MessageCard, NumberField, Segmented, Select, SettingRow, SettingsSection, Spinner, Switch, Tabs, VariableGroup, VariableRow, readStored, writeStored, type Toast } from "@paperboatlab/ui";
 import { Plot2D, type Plot2DLayer, type PlotAxes } from "@paperboatlab/ui/plot";
 import { isPlots, KEEP, pick, setAxis, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "./plots.ts";
 import { SolverSettings } from "./SolverSettings.tsx";
 import { DEFAULTS, fromAnnotations, loadSolver, LOGS, OPTIONS, overridesOf, saveSolver, setupAnnotations, SOLVERS, summary, type SolverChoice } from "./solver.ts";
 import type { Param, StudioModel } from "../model/types.ts";
-import type { Actions, Stimulus } from "../store/index.tsx";
+import type { Actions, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../dock/dock.ts";
 
 const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: { show: true } };
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
 type Run = Awaited<ReturnType<Actions["simulate"]>>;
+
+/** A run that stopped, in words (articula#124): its card's head, and the notch's key. */
+export function stopWords(f: RunFailure): { head: string; key: string } {
+  const at = f.time !== undefined ? String(+f.time.toPrecision(6)) : "";
+  if (f.kind === "assert" && at) return { head: `Simulation stopped at t = ${at} s`, key: `Stopped at ${at} s` };
+  if (f.kind === "init") return { head: "Initialization failed", key: "Init failed" };
+  return { head: "The simulation stopped", key: "Stopped" };
+}
+
+/** The variables of an assert's condition that the run has: "h < hmax" plots h. */
+export const conditionVars = (f: RunFailure, names: string[]) =>
+  [...new Set((f.condition ?? "").match(/[A-Za-z_][\w.]*(\[\d+\])?/g) ?? [])].filter((n) => names.includes(n));
+
+/** A stopped run's card (the kit's MessageCard): when and why, the line as a link; under it, plot to the stop, open the
+ *  line, and omc's log folded. */
+function StopCard({ failure, names, onPlot, onOpen }: { failure: RunFailure; names: string[]; onPlot: (vars: string[]) => void; onOpen?: () => void }) {
+  const [log, setLog] = useState(false);
+  const words = stopWords(failure), vars = conditionVars(failure, names);
+  const where = failure.file ? { file: failure.file.split("/").pop(), line: failure.line, column: failure.column } : {};
+  return (
+    <div className="stop-card" role="alert">
+      <MessageCard message={{ level: "error", text: `${words.head}: ${failure.text}`, ...where }} onOpen={onOpen && (() => onOpen())} />
+      <div className="stop-keys">
+        {vars.length > 0 && <Key size="sm" onClick={() => onPlot(vars)}>Plot {vars.join(", ")}{failure.time !== undefined ? ` to ${+failure.time.toPrecision(6)} s` : ""}</Key>}
+        {failure.line !== undefined && onOpen && <Key size="sm" onClick={onOpen}>Open line {failure.line}</Key>}
+        <Key size="sm" kind="quiet" aria-expanded={log} onClick={() => setLog(!log)}>{log ? "Hide" : "Show"} the log ({failure.log.split("\n").length} lines)</Key>
+      </div>
+      {log && <pre className="stop-log">{failure.log}</pre>}
+    </div>
+  );
+}
 type Overrides = Record<string, number>;
 
 /** The parameters a run can override: the model's numeric top-level ones. */
@@ -219,7 +250,7 @@ function Variables({ run, picks, onPick, children }: { run: Run | null; picks: s
   );
 }
 
-type Phase = { state: "idle" } | { state: "running"; since: number; stage: string } | { state: "done"; ms: number } | { state: "failed" } | { state: "cancelled" };
+type Phase = { state: "idle" } | { state: "running"; since: number; stage: string } | { state: "done"; ms: number } | { state: "stopped"; failure: RunFailure } | { state: "failed" } | { state: "cancelled" };
 
 export function Simulate({
   actions,
@@ -231,10 +262,16 @@ export function Simulate({
   onChanged,
   onKeep,
   readOnly,
+  onStop,
+  onOpenLine,
   slot,
 }: {
   /** An example opened in place: the words why its setup isn't kept in it. */
   readOnly?: string;
+  /** A run stopped (articula#124), or null when the next one starts: for the Messages list and the notch's key. */
+  onStop?: (failure: RunFailure | null) => void;
+  /** Its card's line: the Text view at it. */
+  onOpenLine?: (failure: RunFailure) => void;
   /** How many overrides Re-simulate would change, for the notch's key (articula#109); 0 when none or no run yet. */
   onChanged?: (n: number) => void;
   /** Keep in model: write a parameter's override as its value (setParameterValue). */
@@ -359,6 +396,7 @@ export function Simulate({
     setNow(since);
     setPhase({ state: "running", since, stage: "starting" });
     setError("");
+    onStop?.(null);
     const using = own ? over : {};
     const id = (toastId.current = onToast?.({ title: `${rerun ? "Re-simulating" : "Simulating"} ${target}`, detail: `to ${t} s`, state: "working" }));
     const onStage = (stage: string) => mine === ticket.current && setPhase((p) => (p.state === "running" ? { ...p, stage } : p));
@@ -366,15 +404,25 @@ export function Simulate({
       const result = await actions.simulate(t, Object.fromEntries(Object.entries(stimuli).filter(([n]) => inputs.includes(n))), solver, onStage, target,
         { overrides: { ...overridesOf(solver.override), ...using }, rerun });
       if (mine !== ticket.current) return;
-      const kept = [...runs, { id: ++runNo.current, t: result.t, series: result.series, names: result.names, over: using }].slice(-KEEP);
-      setRuns(kept), setShown(shownAfter(kept));
+      if (result.names.length) {  // a run that stopped before its first row has nothing to plot
+        const kept = [...runs, { id: ++runNo.current, t: result.t, series: result.series, names: result.names, over: using }].slice(-KEEP);
+        setRuns(kept), setShown(shownAfter(kept));
+      }
       if (result.rebuilt !== false && own) setBuiltShape(shape);
       setRan(using);
       setRun(result);
       setRunVersion((v) => v + 1);
       onRun?.(result);
-      setPhase({ state: "done", ms: Date.now() - since });
-      onToast?.({ id, title: `${result.rebuilt === false ? "Re-simulated" : "Simulated"} ${target}`, detail: `${result.names.length - 1} variables in ${Date.now() - since} ms${result.rebuilt === false ? ", no rebuild" : ""}`, state: "done" });
+      if (result.failure) {
+        // it built but stopped: say when and why in one line; the card has the rest, the Messages list keeps it
+        const words = stopWords(result.failure);
+        setPhase({ state: "stopped", failure: result.failure });
+        onStop?.(result.failure);
+        onToast?.({ id, title: `${target}: ${words.head.toLowerCase().replace(/^simulation /, "")}`, detail: result.failure.text, state: "failed" });
+      } else {
+        setPhase({ state: "done", ms: Date.now() - since });
+        onToast?.({ id, title: `${result.rebuilt === false ? "Re-simulated" : "Simulated"} ${target}`, detail: `${result.names.length - 1} variables in ${Date.now() - since} ms${result.rebuilt === false ? ", no rebuild" : ""}`, state: "done" });
+      }
       // a first run plots a few variables, so there is something to look at
       if (!picks.some((n) => result.names.includes(n))) setPlot({ ...plot, picks: plot.kind === "xy" ? defaultPicks(result.names, 2) : defaultPicks(result.names) });
     } catch (e) {
@@ -418,6 +466,7 @@ export function Simulate({
   const status =
     phase.state === "running" ? `${phase.stage}… ${((now - phase.since) / 1000).toFixed(1)} s`
     : phase.state === "done" ? `completed in ${phase.ms} ms`
+    : phase.state === "stopped" ? stopWords(phase.failure).key.toLowerCase()
     : phase.state === "failed" ? "error"
     : phase.state === "cancelled" ? "cancelled"
     : "";
@@ -467,10 +516,12 @@ export function Simulate({
           </div>}
           more={<Key icon="play" onClick={() => (closeSetup(), void go())}>Simulate</Key>} />
       )}
-      {status && <p className={`sim-status${phase.state === "failed" ? " bad" : ""}`} role="status">{phase.state === "running" && <Spinner size={12} />}{status}</p>}
+      {status && <p className={`sim-status${phase.state === "failed" || phase.state === "stopped" ? " bad" : ""}`} role="status">{phase.state === "running" && <Spinner size={12} />}{status}</p>}
       <Stimuli inputs={inputs} value={stimuli} onChange={setStimuli} />
       {warnings.map((w) => <p key={w} className="sim-note" role="status">{w}</p>)}
       {error && <p className="sim-note bad" role="alert">{error}</p>}
+      {phase.state === "stopped" && <StopCard failure={phase.failure} names={run?.names ?? []} onOpen={onOpenLine && (() => onOpenLine(phase.failure))}
+        onPlot={(vars) => setPlot({ ...plot, kind: "time", picks: vars })} />}
       <div className="plot-bar" role="toolbar" aria-label="Plots">
         <Tabs label="Plot" value={String(plots.indexOf(plot))} onChange={(v) => setCur(Number(v))}
           tabs={plots.map((p, i) => ({ value: String(i), label: p.name, ...(p.kind === "xy" ? { count: "x–y" } : {}) }))} />

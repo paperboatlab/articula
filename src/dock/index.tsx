@@ -59,7 +59,10 @@ export function RunNotch({
   onSlot,
   handle,
   changed = 0,
+  stopped,
 }: {
+  /** The last run stopped (Simulate's, articula#124): the key at rest says when, in the danger tone. */
+  stopped?: string;
   /** Parameters changed since the last run (Simulate's, articula#109): the key at rest says Re-simulate. */
   changed?: number;
   /** A simulation is running (Simulate's): the key visual is its ring and time. */
@@ -255,7 +258,7 @@ export function RunNotch({
 
   // the key visual at rest, the busiest state first
   const errors = dangling.length + (isBalanced ? 0 : 1);
-  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed}
+  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed} stopped={stopped}
     building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null} />;
 
   // ⋯ and the errors' list float over the page (portals, fixed, as Simplicial's ⋯): the notch's content may scroll and clip them

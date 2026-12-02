@@ -29,6 +29,9 @@ type WireEdge = Edge<{ a: string; b: string; points?: [number, number][] }>;
 export type Notice = { text: string; failed?: boolean };
 const QUIET: Notice = { text: "" };
 
+/** A run that built but stopped (articula#124): an assert, a failed initialization or else; when, its words, where. */
+export type RunFailure = { kind: "assert" | "init" | "other"; time?: number; text: string; condition?: string; file?: string; line?: number; column?: number; log: string };
+
 export type Actions = {
   /** The latest word, for the Console; a failure also stands on the canvas. */
   notice: Notice;
@@ -61,7 +64,7 @@ export type Actions = {
   /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
    *  still fits (articula#109). `rebuilt`: whether omc compiled. */
   simulate(stop: number, inputs?: Record<string, Stimulus>, solver?: SolverChoice, onStage?: (stage: string) => void, model?: string,
-    more?: { overrides?: Record<string, number>; rerun?: boolean }): Promise<{ t: number[]; series: Record<string, (number | null)[]>; names: string[]; shapes?: Shape[]; rebuilt?: boolean }>;
+    more?: { overrides?: Record<string, number>; rerun?: boolean }): Promise<{ t: number[]; series: Record<string, (number | null)[]>; names: string[]; shapes?: Shape[]; rebuilt?: boolean; failure?: RunFailure }>;
   /** Stop the running simulation; its simulate() rejects with "cancelled". */
   cancelSimulate(): Promise<void>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */

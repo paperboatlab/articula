@@ -1210,6 +1210,42 @@ end Decay;"))") == "true");
   CHECK(op(omc, {{"id", 54}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k;rm", 1.0}}}}, session)["error"].get<std::string>().find("not a parameter name") != std::string::npos);
   CHECK(op(omc, {{"id", 55}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k", "x"}}}}, session)["error"].get<std::string>().find("needs a number") != std::string::npos);
 
+  // A run that builds but stops (#124): no raw log thrown, a failure that says when, why and where, and what it wrote
+  std::ofstream(dir / "Tank.mo") << R"(model Tank
+  parameter Real q = 1;
+  parameter Real hmax = 0.6 "The rim";
+  Real h(start = 0, fixed = true);
+equation
+  der(h) = q;
+  assert(h < hmax, "the tank overflowed: h went past hmax");
+end Tank;
+)";
+  REQUIRE(op(omc, {{"id", 70}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Tank.mo").string()) + ")"}}, session)["ok"] == true);
+  const json tank = op(omc, {{"id", 71}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}}, session);
+  INFO(tank.dump());
+  REQUIRE(tank["ok"] == true);
+  const json& stop = tank["result"]["failure"];
+  CHECK(stop["kind"] == "assert");
+  CHECK(stop["time"].get<double>() == Catch::Approx(0.6));
+  CHECK(stop["text"] == "the tank overflowed: h went past hmax");
+  CHECK(stop["condition"] == "h < hmax");
+  CHECK(stop["line"] == 7);
+  CHECK(stop["column"] == 3);
+  CHECK(stop["file"].get<std::string>().ends_with("Tank.mo"));
+  CHECK(stop["log"].get<std::string>().find("LOG_ASSERT") != std::string::npos);
+  REQUIRE_FALSE(tank["result"]["series"]["h"].empty());  // the partial result, up to the stop
+  CHECK(tank["result"]["t"].back().get<double>() == Catch::Approx(0.6).margin(0.01));
+  // the same through Re-simulate: a lower rim stops it sooner; a higher one runs to the end
+  const json lower = op(omc, {{"id", 72}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}, {"rerun", true}, {"overrides", {{"hmax", 0.3}}}}, session);
+  INFO(lower.dump());
+  REQUIRE(lower["ok"] == true);
+  CHECK(lower["result"]["rebuilt"] == false);
+  CHECK(lower["result"]["failure"]["time"].get<double>() == Catch::Approx(0.3));
+  const json higher = op(omc, {{"id", 73}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}, {"rerun", true}, {"overrides", {{"hmax", 2.0}}}}, session);
+  REQUIRE(higher["ok"] == true);
+  CHECK_FALSE(higher["result"].contains("failure"));
+  CHECK(higher["result"]["t"].back().get<double>() == Catch::Approx(1.0));
+
   // Simulation setup (#111): a csv result with the user's filter, the run's flags; a word that isn't a flag is refused
   const json setup = op(omc, {{"id", 56}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"format", "csv"}, {"filter", "x"},
                               {"protected", true}, {"equidistant", false}, {"iim", "symbolic"}, {"lv", {"LOG_STATS"}}, {"flags", "-noEventEmit"}}, session);

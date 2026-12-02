@@ -100,3 +100,9 @@ variables checked below, or an **x–y** plot of two of them (check x, then y; a
 Every run of the model is kept, the last six, each as a chip under the plot: a chip shows or hides
 that run in every plot. A new run shows with the run before when their overrides differ. **CSV**
 downloads what the plot shows, a time (or x) column and its variables per run. The plots are kept per model.
+
+When a model builds but its run stops (an ``assert``, an initialization with no solution), a card
+says so under the run row: **Simulation stopped at t = 0.6 s**, the assert's own words, and its
+line as a link. **Plot h to 0.6 s** plots the variables of the assert's condition up to the stop,
+**Open line 7** shows it in the Text view, and **Show the log** unfolds omc's log. The card is in
+the Console's Messages tab too, and the run notch says **Stopped at 0.6 s** until the next run.

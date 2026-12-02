@@ -111,10 +111,13 @@ export function TextStage({
     [],
   );
 
-  // Ctrl+S saves the buffer, not the stale omc model: capture it before the app's shortcut.
+  // Ctrl+S saves the buffer, not the stale omc model: capture it before the app's shortcut. Only a buffer with
+  // changes: the view stays mounted when hidden, and an edit made elsewhere (the diagram, the setup) is the app's to save
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && dirtyRef.current) {
         e.preventDefault();
         e.stopPropagation();
         void saveRef.current();

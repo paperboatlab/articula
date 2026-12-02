@@ -10,7 +10,7 @@ import type { Edge, Node } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Connection, ExportMode, ExportProgress, ExportResult, Placement, StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient, OmcStatus } from "../omc/omc.ts";
-import { parseValue } from "../omc/parse.ts";
+import { atom, list, parseValue } from "../omc/parse.ts";
 import { restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
@@ -71,6 +71,10 @@ export type Actions = {
   cancelSimulate(): Promise<void>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(model: string): Promise<boolean>;
+  /** A model's own setup (articula#111): its experiment(…), when it has one, and its __OpenModelica_simulationFlags(…). */
+  readSetup(model: string): Promise<{ experiment?: { start: number; stop: number; tolerance: number; intervals: number }; flags?: Record<string, string> }>;
+  /** Keep in the model: write the setup's annotations into the current model (an edit, saved with it). */
+  keepSetup(annotations: { experiment: string; flags: string }): Promise<void>;
   dirty: boolean;
   save(file?: string): Promise<void>;
   saveAs(file: string): Promise<void>;
@@ -404,6 +408,26 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
       },
       cancelSimulate: () => omc.cancel(),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
+      async readSetup(model) {
+        const names = async (ann: string) => list(parseValue(await omc.call(`getAnnotationNamedModifiers(${model}, "${ann}")`).catch(() => "{}"))).map(atom).filter(Boolean);
+        const out: Awaited<ReturnType<Actions["readSetup"]>> = {};
+        if ((await names("experiment")).length) {
+          // getSimulationOptions: {startTime, stopTime, tolerance, numberOfIntervals, interval}, the annotation's or omc's defaults
+          const [start, stop, tolerance, intervals] = list(parseValue(await omc.call(`getSimulationOptions(${model})`))).map((v) => Number(atom(v)));
+          out.experiment = { start, stop, tolerance, intervals };
+        }
+        const flags = await names("__OpenModelica_simulationFlags");
+        if (flags.length) {
+          out.flags = {};
+          for (const f of flags) out.flags[f] = atom(parseValue(await omc.call(`getAnnotationModifierValue(${model}, "__OpenModelica_simulationFlags", "${f}")`)));
+        }
+        return out;
+      },
+      keepSetup(annotations) {
+        const m = current.current;
+        if (!m) return Promise.reject(new Error("no model"));
+        return edit([x.classAnnotation(m.name, annotations.experiment), x.classAnnotation(m.name, annotations.flags)]);
+      },
       async source() {
         const m = current.current;
         if (!m) return "";

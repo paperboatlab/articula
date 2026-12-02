@@ -9,7 +9,7 @@ the left. A change applies at once; there is no Save.
   ``~/.local/share/paperboat``), every app starts in them, and a change in one is written there. View ›
   Theme picks the theme too.
 - **Articula**: OpenModelica (omc's version and how it runs; **Libraries…**, the workspace's Modelica
-  libraries), Simulation (**Solver settings…**, kept per model) and Export (**Export station…**).
+  libraries), Simulation (**Simulation setup…**, kept per model or in the model) and Export (**Export station…**).
 - **Editor**: the text editor's look (theme, font, size, line height), typing (tab size, wrap lines,
   autocomplete, close brackets, lint) and **Keys**: Standard, Vim or Helix. In Vim and Helix, ``:w`` saves
   the model's ``.mo`` (in an example it says the example is read-only), and Articula's own shortcuts

@@ -261,7 +261,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [hubs, setHubs] = useState<AppHub[] | null>(null);
   const opener = useOpening();   // a folder or hub on its way: Start, the well and Connect to a hub say so
   // a file on its way (openDocument, #97): the well says what omc is doing (the kit's Opening), an empty stage
-  // says so too, and past a moment (the kit's 300 ms) its Files row and tab spin
+  // says so too, and past a moment (the kit's 300 ms) its Files row spins (an open tab shows from memory, at once)
   const [fileOpen, setFileOpen] = useState<{ file: string; step?: OpenStep } | null>(null);
   const [spun, setSpun] = useState(false);
   useEffect(() => { setSpun(false); if (!fileOpen) return; const t = setTimeout(() => setSpun(true), 300); return () => clearTimeout(t); }, [fileOpen?.file]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -414,14 +414,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
    *  buffer. A file from outside the workspace switches it: the server says where to. */
   const openDocument = async (file: string, content?: string, autosave = true) => {
     if (file === model?.file) return;
+    const cached = content === undefined ? modelCache.current.get(file) : undefined;
+    if (!cached) setFileOpen({ file });  // before the autosave: it waits on omc too
     try {
       const editor = editorHandle.current;
       if (autosave && editor?.dirty) await editor.save();
       else if (autosave && actions.dirty) await actions.save();
-      const cached = content === undefined ? modelCache.current.get(file) : undefined;
       if (cached) actions.restore(cached);
       else {
-        setFileOpen({ file });
         await actions.openFile(file, content, (step) => setFileOpen((o) => (o?.file === file ? { file, step } : o)));
         await readPlace();
       }
@@ -1072,7 +1072,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               {banner}
               <main className="panel stage" aria-label={model.name} data-focus>
                 <EditorTabs label="Open models" current={model.file} menu={docMenu}
-                  tabs={shownDocs.map((d) => ({ id: d.file, label: d.name, icon: d.file === spinning ? <Spinner size={12} label={`Opening ${d.name}`} /> : <span className="ck ck-model">M</span>, dirty: d.file === model.file && (actions.dirty || textDirty), pinned: pinned.has(d.file), closable: shownDocs.length > 1 }))}
+                  tabs={shownDocs.map((d) => ({ id: d.file, label: d.name, icon: <span className="ck ck-model">M</span>, dirty: d.file === model.file && (actions.dirty || textDirty), pinned: pinned.has(d.file), closable: shownDocs.length > 1 }))}
                   onShow={(f) => void openDocument(f)} onClose={(f) => void closeDocuments([f])}>
                   <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
                   <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />

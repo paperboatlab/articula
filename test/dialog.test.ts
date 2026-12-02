@@ -68,6 +68,9 @@ test("the component dialog: a double-click opens the class's tabs and groups; en
     assert.match(await row("useAxisFlange").innerText(), /set here/);
     assert.match(await row("n").innerText(), /Axis of rotation/, "each row says what it is");
     await shot(page, "dialog-general");
+    // an enumeration is the kit Select, the class's value first
+    await dlg.getByRole("tab", { name: /^Advanced/ }).click();
+    assert.equal(await dlg.getByRole("button", { name: "stateSelect" }).innerText(), "StateSelect.prefer · default");
 
     // Animation: the class's values greyed; set one; untick animation on General and the group greys
     await dlg.getByRole("tab", { name: /^Animation/ }).click();
@@ -96,6 +99,15 @@ test("the component dialog: a double-click opens the class's tabs and groups; en
     await dlg.getByRole("tab", { name: /^Animation/ }).click();
     await page.waitForFunction(() => (document.querySelector('[aria-label="cylinderLength"]') as HTMLInputElement | null)?.value === "0.2", null, { timeout: 60_000 });
     assert.match(await row("cylinderLength").innerText(), /set here/);
+    // × goes back to the class's: the modifier is removed
+    await dlg.getByRole("button", { name: "Reset cylinderLength" }).click();
+    await dlg.getByRole("button", { name: "OK" }).click();
+    await dlg.waitFor({ state: "detached" });
+    assert.equal(await page.locator(".canvas .notice").count(), 0, "omc took it");
+    await node("pivot").dblclick();
+    await dlg.getByRole("tab", { name: /^Animation/ }).click();
+    await page.waitForFunction(() => (document.querySelector('[aria-label="cylinderLength"]') as HTMLInputElement | null)?.value === "", null, { timeout: 60_000 });
+    assert.match(await row("cylinderLength").innerText(), /from world/);
     await page.keyboard.press("Escape");
     await dlg.waitFor({ state: "detached" });
 

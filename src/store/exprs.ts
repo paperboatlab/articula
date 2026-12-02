@@ -65,8 +65,9 @@ export const setModifier = (model: string, path: string, value: string) =>
 export const setParameter = (model: string, name: string, value: string) =>
   `setParameterValue(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", name)}, ${value.trim() || "0"})`;
 
+/** Removes it: `$Code(())`, an empty modification (omc 1.27 can't parse `$Code()`). */
 export const clearModifier = (model: string, path: string) =>
-  `setComponentModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code())`;
+  `setComponentModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code(()))`;
 
 /** Makes a top-level component a `parameter`, public or `protected` (private). */
 export const setVariable = (model: string, name: string, isPrivate: boolean) =>

@@ -1,7 +1,7 @@
 // The component dialog: a double-click on a part opens its parameters as the class lays them out (OMEdit's), the kit's
 // Dialog with Tabs and settings sections. Nothing is written until OK: then every change is one edit, one undo step.
 import { useEffect, useMemo, useState } from "react";
-import { Dialog, Key, Tabs } from "@paperboatlab/ui";
+import { Dialog, Key, Select, Tabs } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { classRows, enabled, layout, modifierParts, rgb, type Row } from "./dialog.ts";
 import "./popover.css";
@@ -67,12 +67,8 @@ export function ComponentDialog({ component, onApply, onClose }: {
       );
     } else if (r.kind === "enum") {
       ctl = (
-        <span className={`well sm${isSet ? " set" : ""}`}>
-          <select {...common} disabled={off || !!ro} value={v} onChange={(e) => set(r.name, e.target.value)}>
-            <option value="">{r.dflt ? `${lastTwo(r.dflt)} · default` : "default"}</option>
-            {r.options!.map((o) => <option key={o} value={o}>{lastTwo(o)}</option>)}
-          </select>
-        </span>
+        <Select label={r.name} size="sm" className={`cd-select${isSet ? " set" : ""}`} disabled={off} readOnly={!!ro} value={v} onChange={(o) => set(r.name, o)}
+          options={[{ value: "", label: r.dflt ? `${lastTwo(r.dflt)} · default` : "default" }, ...r.options!.map((o) => ({ value: o, label: lastTwo(o) }))]} />
       );
     } else {
       ctl = (

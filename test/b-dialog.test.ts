@@ -48,7 +48,7 @@ test("the component dialog: OK writes each changed modifier, × goes back to the
   const edits = { animation: "false", n: "", useAxisFlange: "true", "phi.start": "0.1" };
   assert.deepEqual(modifierExprs("Pendulum", "pivot", now, edits), [
     "setComponentModifierValue(Pendulum, pivot.animation, $Code(=false))",
-    "setComponentModifierValue(Pendulum, pivot.n, $Code())",
+    "setComponentModifierValue(Pendulum, pivot.n, $Code(()))",
     "setComponentModifierValue(Pendulum, pivot.phi.start, $Code(=0.1))",
   ]);
   assert.deepEqual(modifierParts(now, edits), [  // n is gone: the class's again

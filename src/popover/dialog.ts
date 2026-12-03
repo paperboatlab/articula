@@ -125,6 +125,20 @@ export function elementNames(inst: Inst): string[] {
   return [...out, ...ports];
 }
 
+/** The public, non-final elements of a predefined type (Real, SI.Angle, an enumeration): their modifiers name attributes. */
+export function scalarNames(inst: Inst): string[] {
+  const out: string[] = [];
+  const walk = (cls: Inst) => {
+    for (const e of cls.elements ?? []) {
+      if (e.$kind === "extends" && typeof e.baseClass === "object") walk(e.baseClass);
+      else if (e.$kind === "component" && e.name && e.prefixes?.public !== false && !e.prefixes?.outer && !e.prefixes?.final
+        && (typeof e.type === "object" ? e.type.restriction === "type" : ["Real", "Integer", "Boolean", "String"].includes(e.type ?? ""))) out.push(e.name);
+    }
+  };
+  walk(inst);
+  return out;
+}
+
 /** Splits at the commas outside brackets and strings; null when a bracket or a string doesn't close. */
 function topLevel(text: string): string[] | null {
   const out: string[] = [];
@@ -142,23 +156,40 @@ function topLevel(text: string): string[] | null {
   return out.filter(Boolean);
 }
 
+/** A predefined type's attributes (Real's; Integer's, Boolean's and an enumeration's are among them). */
+const ATTRS = ["quantity", "unit", "displayUnit", "min", "max", "start", "fixed", "nominal", "unbounded", "stateSelect"];
+
 /** The Modifiers field (gap 07): `phi(nominal = 0.1), k = 2` as the calls that merge each item into the part's
- *  modifier (`head`, and `code` for `$Code(…)`), what the live line shows for them, or omc's words for why not. */
-export function parseModifiers(text: string, names: string[], cls: string): { items: { head: string; code: string }[]; shown: Record<string, string>; error?: string } {
+ *  modifier (`head`, "" for the part itself, and `code` for `$Code(…)`), what the live line shows for them, or the words
+ *  for why not. `scalars`: the elements of a predefined type, whose modifier names only its attributes (#150). */
+export function parseModifiers(text: string, names: string[], cls: string, scalars: string[] = []): { items: { head: string; code: string }[]; shown: Record<string, string>; error?: string } {
   const parts = topLevel(text);
   if (!parts) return { items: [], shown: {}, error: "Error: Parser error: Unexpected end of modifier (unbalanced brackets)." };
   const items: { head: string; code: string }[] = [], shown: Record<string, string> = {};
+  const fail = (error: string) => ({ items: [], shown: {}, error });
   for (const p of parts) {
-    const m = /^([A-Za-z_]\w*)\s*(\(([\s\S]*)\))?\s*(?:=\s*([\s\S]+))?$/.exec(p);
-    if (!m || (!m[2] && !m[4])) return { items: [], shown: {}, error: `Error: “${p}” is not name(…) or name = value.` };
+    // `final J = 2`, `each n = {…}`, `redeclare package Medium = …`: merged at the part as written (no call in it, which
+    // the server's allow-list would refuse there)
+    const pre = /^((?:(?:each|final)\s+)+|redeclare\s+(?:(?:replaceable|final|each)\s+)*(?:package|model|block|record|function|connector|type|class)\s+)([A-Za-z_]\w*)\s*=\s*([^()]+)$/.exec(p);
+    if (pre) {
+      if (!pre[1].startsWith("redeclare") && !names.includes(pre[2])) return fail(`Error: Modified element ${pre[2]} not found in class ${cls}.`);
+      items.push({ head: "", code: `(${p})` });
+      shown[`${pre[1].trim().replace(/\s+/g, " ")} ${pre[2]}`] = pre[3].trim();
+      continue;
+    }
+    const m = /^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*(\(([\s\S]*)\))?\s*(?:=\s*([\s\S]+))?$/.exec(p);
+    if (!m || (!m[2] && !m[4])) return fail(`Error: “${p}” is not name(…) or name = value.`);
     const [, head, paren, inner, value] = m;
-    if (!names.includes(head)) return { items: [], shown: {}, error: `Error: Modified element ${head} not found in class ${cls}.` };
+    const first = head.split(".")[0];
+    if (!names.includes(first)) return fail(`Error: Modified element ${first} not found in class ${cls}.`);
     // `phi()` is an empty modification: omc would drop phi's modifier, not add to it
-    if (paren && !inner!.trim() && value === undefined) return { items: [], shown: {}, error: `${head}(…) is empty: give it a modifier, such as ${head}(nominal = 1).` };
+    if (paren && !inner!.trim() && value === undefined) return fail(`${head}(…) is empty: give it a modifier, such as ${head}(nominal = 1).`);
     for (const sub of topLevel(inner ?? "") ?? []) {
-      const kv = /^((?:(?:each|final)\s+)*[A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(sub);
-      if (!kv) return { items: [], shown: {}, error: `Error: Parser error: “${sub}” in ${head}(…) is not name = value.` };
-      shown[`${head}.${kv[1]}`] = kv[2].trim();
+      const kv = /^((?:(?:each|final)\s+)*([A-Za-z_]\w*))\s*=\s*([\s\S]+)$/.exec(sub);
+      if (!kv) return fail(`Error: Parser error: “${sub}” in ${head}(…) is not name = value.`);
+      // omc takes phi(nominall = 1) and only its check says no
+      if (head === first && scalars.includes(head) && !ATTRS.includes(kv[2])) return fail(`Error: ${kv[2]} is not an attribute of ${head}: one of ${ATTRS.join(", ")}.`);
+      shown[`${head}.${kv[1]}`] = kv[3].trim();
     }
     if (value !== undefined) shown[head] = value.trim();
     items.push({ head, code: `${paren ?? ""}${value !== undefined ? `${paren ? " " : ""}= ${value.trim()}` : ""}` });
@@ -201,7 +232,7 @@ export function rgb(v: string | undefined): string | undefined {
 const instances = new Map<string, Promise<ClassDialog>>();
 
 /** A class's rows, and the names of all its public elements (what the Modifiers field may name). */
-export type ClassDialog = { rows: Row[]; names: string[] };
+export type ClassDialog = { rows: Row[]; names: string[]; scalars: string[] };
 
 export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
   let got = instances.get(cls);
@@ -216,7 +247,7 @@ export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
         const v = atom(parseValue(await omc.call(`getParameterValue(${r.dflt.slice(0, dot)}, "${r.dflt.slice(dot + 1)}")`).catch(() => '""')));
         if (rgb(v)) r.value = v;
       }
-      return { rows, names: elementNames(inst) };
+      return { rows, names: elementNames(inst), scalars: scalarNames(inst) };
     });
     if (cls.startsWith("Modelica.")) {
       got.catch(() => instances.delete(cls));

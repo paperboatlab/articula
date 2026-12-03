@@ -155,7 +155,7 @@ export function freeSpot(model: StudioModel, from: { x: number; y: number } = { 
  *  field's, merged as written. */
 export function modifierExprs(model: string, part: string, now: Record<string, string>, edits: Record<string, string>, each: string[] = [], items: { head: string; code: string }[] = []): string[] {
   // the Modifiers field first: a line omc can't parse fails before anything else is written
-  const out = items.map((i) => x.setElementModifier(model, `${part}.${i.head}`, i.code));
+  const out = items.map((i) => x.setElementModifier(model, i.head ? `${part}.${i.head}` : part, i.code));
   for (const [name, raw] of Object.entries(edits)) {
     const v = raw.trim();
     if (v === "" ? !(name in now) : now[name] === v) continue;

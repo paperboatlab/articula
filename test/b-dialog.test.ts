@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classRows, dialogRows, elementNames, enabled, layout, modifierParts, parseModifiers, type Inst } from "../src/popover/dialog.ts";
+import { classRows, dialogRows, elementNames, enabled, layout, modifierParts, parseModifiers, scalarNames, type Inst } from "../src/popover/dialog.ts";
 import { modifierExprs } from "../src/store/plans.ts";
 
 // The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads
@@ -107,6 +107,24 @@ test("the component dialog: start and fixed rows by OMEdit's rule, showStartAttr
   ]);
   assert.deepEqual(modifierExprs("Pendulum", "hub", {}, { "phi.fixed": "true" }), ["setComponentModifierValue(Pendulum, hub.phi.fixed, $Code(=true))"]);
   assert.deepEqual(modifierParts({ m: "mp" }, edits, ["r_0"]).map((p) => p.text), ["m = mp", "r_0(start = {0, 0.1, 0}, each fixed = true)"]);
+});
+
+test("the Modifiers field: a Real's attributes are checked; final, each, redeclare and a dotted path are Modelica (#150)", () => {
+  const names = elementNames(REVOLUTE), scalars = scalarNames(REVOLUTE);
+  assert.deepEqual(scalars, ["useAxisFlange", "animation", "n", "cylinderLength", "cylinderColor", "stateSelect", "phi"], "not frame_a, a connector");
+  assert.equal(parseModifiers("phi(nominall = 1)", names, "Revolute", scalars).error, "Error: nominall is not an attribute of phi: one of quantity, unit, displayUnit, min, max, start, fixed, nominal, unbounded, stateSelect.");
+  assert.equal(parseModifiers("phi(each nominal = 1, final min = 0)", names, "Revolute", scalars).error, undefined);
+  const m = parseModifiers("final animation = false, each n = {0, 1, 0}, frame_a.r_0(start = {0, 0, 0}), frame_a.r_0.fixed = true, redeclare package Medium = Modelica.Media.Water.StandardWater", names, "Revolute", scalars);
+  assert.equal(m.error, undefined);
+  assert.deepEqual(m.items, [
+    { head: "", code: "(final animation = false)" }, { head: "", code: "(each n = {0, 1, 0})" },
+    { head: "frame_a.r_0", code: "(start = {0, 0, 0})" }, { head: "frame_a.r_0.fixed", code: "= true" },
+    { head: "", code: "(redeclare package Medium = Modelica.Media.Water.StandardWater)" },
+  ]);
+  assert.deepEqual(modifierParts({}, m.shown).map((p) => p.text), ["final animation = false", "each n = {0, 1, 0}", "frame_a(r_0.start = {0, 0, 0}, r_0.fixed = true)", "redeclare package Medium = Modelica.Media.Water.StandardWater"]);
+  // at the part: no nested call, so the server's allow-list takes it
+  assert.deepEqual(modifierExprs("Pendulum", "pivot", {}, {}, [], m.items.slice(0, 1)), ["setElementModifierValue(Pendulum, pivot, $Code((final animation = false)))"]);
+  assert.equal(parseModifiers("foo.x = 1", names, "Revolute", scalars).error, "Error: Modified element foo not found in class Revolute.");
 });
 
 test("the component dialog's Modifiers field: merged as written, checked before anything is written (gap 07)", () => {

@@ -49,6 +49,11 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
   assert.equal(initialised.unknowns, 9);
   assert.match(initialised.words, /10 \/ 9.*checkModel passed/);
 
+  // omc 1.27 says "completed successfully" for an under-determined class too: the counts decide (#144)
+  const short = parseBalance("Check of Lib.C completed successfully.\nClass Lib.C has 1 equation(s) and 2 variable(s).");
+  assert.equal(short.kind, "under");
+  assert.match(short.words, /under-determined by 1/);
+
   // OMC Error rejection
   api.setCheckModelReply(new Error("omc session timed out"));
   const errReject = await checkModelBalance(api);

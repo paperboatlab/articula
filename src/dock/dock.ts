@@ -53,8 +53,9 @@ export function parseBalance(reply: string | Error): BalanceResult {
     };
   }
   // A model with a fixed state can report one more equation than unknowns (the initial equation)
-  // and still pass; the counts alone would call that over-determined.
-  if (PASSED_RE.test(text)) {
+  // and still pass; the counts alone would call that over-determined. omc also passes an under-determined
+  // class (#144), so the excuse holds only for more equations.
+  if (equations > unknowns && PASSED_RE.test(text)) {
     return {
       kind: "balanced",
       equations,
@@ -71,7 +72,7 @@ export function parseBalance(reply: string | Error): BalanceResult {
       unknowns,
       diff,
       ratio,
-      words: `unbalanced · ${equations} / ${unknowns} (${diff} fewer equation${diff === 1 ? "" : "s"} than unknowns)`,
+      words: `under-determined by ${diff} · ${equations} / ${unknowns} (${diff} fewer equation${diff === 1 ? "" : "s"} than unknowns)`,
     };
   }
   const diff = equations - unknowns;

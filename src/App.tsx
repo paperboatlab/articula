@@ -450,6 +450,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** Switch documents: save the current one first (unless it is being let go), so a tab is never a stale
    *  buffer. A file from outside the workspace switches it: the server says where to. */
   const openDocument = async (file: string, content?: string, autosave = true) => {
+    setLibClass((l) => l && { ...l, shown: false });  // a model picked comes in front of a lock tab (articula#154)
     if (file === model?.file) return;
     const cached = content === undefined ? modelCache.current.get(file) : undefined;
     if (!cached) setFileOpen({ file });  // before the autosave: it waits on omc too
@@ -1202,7 +1203,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   onShow={(f) => (f.startsWith("lib:") ? setLibClass((l) => l && { ...l, shown: true }) : (setLibClass((l) => l && { ...l, shown: false }), void openDocument(f)))}
                   onClose={(f) => (f.startsWith("lib:") ? setLibClass(null) : void closeDocuments([f]))}>
                   <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
-                  <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />
+                  {/* a lock tab has its own Diagram/Text (articula#154) */}
+                  {!libClass?.shown && <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />}
                 </EditorTabs>
                 {libClass?.shown && <LibraryClass omc={omc} cls={libClass.cls} file={libClass.file} line={libClass.line} settings={editor} appTheme={shown} onDuplicate={() => setExtending({ cls: libClass.cls, as: "copy" })} onExtend={() => setExtending({ cls: libClass.cls, as: "extend" })} onClose={() => setLibClass(null)} />}
                 <div className="stage-view" hidden={!!libClass?.shown}>

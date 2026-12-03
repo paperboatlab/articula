@@ -40,7 +40,7 @@ test("the component dialog: a class's rows as its Dialog annotations lay them ou
   const value = (part: Record<string, string>) => (n: string) => part[n] ?? "";
   assert.equal(enabled(at("cylinderLength"), rows, value({})), true, "the class's animation = true");
   assert.equal(enabled(at("cylinderLength"), rows, value({ animation: "false" })), false);
-  assert.equal(enabled({ ...at("n"), enable: { name: "animation", not: true } }, rows, value({ animation: "false" })), true);
+  assert.equal(enabled({ ...at("n"), enable: { text: "not animation", expr: { $kind: "unary_op", op: "not", exp: animated.enable } } }, rows, value({ animation: "false" })), true);
 });
 
 test("the component dialog: OK writes each changed modifier, × goes back to the class's, the live line merges", () => {
@@ -107,6 +107,30 @@ test("the component dialog: start and fixed rows by OMEdit's rule, showStartAttr
   ]);
   assert.deepEqual(modifierExprs("Pendulum", "hub", {}, { "phi.fixed": "true" }), ["setComponentModifierValue(Pendulum, hub.phi.fixed, $Code(=true))"]);
   assert.deepEqual(modifierParts({ m: "mp" }, edits, ["r_0"]).map((p) => p.text), ["m = mp", "r_0(start = {0, 0.1, 0}, each fixed = true)"]);
+});
+
+test("the component dialog evaluates enable = controllerType == …PD or …PID, over enumeration literals and Booleans (#151)", () => {
+  const is = (lit: string, index: number) => ({ $kind: "binary_op", lhs: { $kind: "cref", parts: [{ name: "controllerType" }] }, op: "==", rhs: { $kind: "enum", name: `Modelica.Blocks.Types.SimpleController.${lit}`, index } });
+  const pid = {
+    name: "Modelica.Blocks.Continuous.LimPID",
+    elements: [
+      { $kind: "component", name: "controllerType", type: { name: "Modelica.Blocks.Types.SimpleController", restriction: "type", elements: [{ $kind: "extends", baseClass: "enumeration" }, { $kind: "component", name: "PI" }, { $kind: "component", name: "PD" }, { $kind: "component", name: "PID" }] }, modifiers: "Modelica.Blocks.Types.SimpleController.PID", prefixes: { variability: "parameter" } },
+      { $kind: "component", name: "Td", type: "Real", modifiers: "0.1", prefixes: { variability: "parameter" }, annotation: { Dialog: { enable: { $kind: "binary_op", lhs: is("PD", 3), op: "or", rhs: is("PID", 4) } } } },
+      { $kind: "component", name: "withFeedForward", type: "Boolean", modifiers: "false", prefixes: { variability: "parameter" } },
+      { $kind: "component", name: "kFF", type: "Real", modifiers: "1", prefixes: { variability: "parameter" }, annotation: { Dialog: { enable: { $kind: "binary_op", lhs: { $kind: "cref", parts: [{ name: "withFeedForward" }] }, op: "and", rhs: { $kind: "unary_op", op: "not", exp: is("PI", 2) } } } } },
+    ],
+  } as Inst;
+  const rows = dialogRows(pid), td = rows.find((r) => r.name === "Td")!, kff = rows.find((r) => r.name === "kFF")!;
+  assert.equal(td.enable && td.enable.text, "controllerType == SimpleController.PD or controllerType == SimpleController.PID");
+  const value = (part: Record<string, string>) => (n: string) => part[n] ?? "";
+  assert.equal(enabled(td, rows, value({})), true, "the class's PID");
+  assert.equal(enabled(td, rows, value({ controllerType: "Modelica.Blocks.Types.SimpleController.PI" })), false, "PI: Td greys");
+  assert.equal(enabled(td, rows, value({ controllerType: "SimpleController.PD" })), true, "as the text may write it");
+  assert.equal(enabled(kff, rows, value({})), false, "withFeedForward = false");
+  assert.equal(enabled(kff, rows, value({ withFeedForward: "true" })), true);
+  assert.equal(enabled(kff, rows, value({ withFeedForward: "true", controllerType: "Modelica.Blocks.Types.SimpleController.PI" })), false);
+  // what it can't evaluate (a call, a number) stays on
+  assert.equal(enabled({ ...td, enable: { text: "n > 1", expr: { $kind: "binary_op", lhs: { $kind: "cref", parts: [{ name: "n" }] }, op: ">", rhs: 1 } } }, rows, value({})), true);
 });
 
 test("the component dialog's Modifiers field: merged as written, checked before anything is written (gap 07)", () => {

@@ -38,7 +38,7 @@ import { commandItems, MENUS } from "./shell/menus.ts";
 import { STUDIO_VERSION } from "./version.ts";
 import { THEMES, useTheme } from "@paperboatlab/ui";
 import { Opening, openingWords } from "./shell/Opening.tsx";
-import { Simulate } from "./simulate/Simulate.tsx";
+import { Simulate, stopWhere, stopWords } from "./simulate/Simulate.tsx";
 import { Viewport3D, type ShapeRun } from "./viewport3d/Viewport3D.tsx";
 import { Split, type View } from "./split/Split.tsx";
 import { Rail, type RailTab } from "./shell/Rail.tsx";
@@ -48,7 +48,7 @@ import type { NewClassSpec } from "./shell/newClass.ts";
 import { closeDoc, inside, neighbour, openDoc, type Doc, type GitState, type Workspace, type WorkspaceEntry } from "./shell/workspace.ts";
 import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
-import { exampleWords, useStudioStore, type OpenStep } from "./store/index.tsx";
+import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
 
 type Focus = "code" | "split" | "scopes";
 type Stage = "diagram" | "icon" | "3d" | "text";
@@ -236,7 +236,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [checked, setMessages] = useState<Message[]>([]);
   // what omc says of the Text view's text as it stands (gap 09), ahead of Check's
   const [parsed, setParsed] = useState<Message[]>([]);
-  const messages = useMemo(() => [...parsed, ...checked], [parsed, checked]);
+  // a run that stopped (articula#124): its card goes in the Messages list too, first, and the notch says it
+  const [stopped, setStopped] = useState<RunFailure | null>(null);
+  const messages = useMemo<Message[]>(() => [
+    ...(stopped ? [{ level: "error" as const, text: `${stopWords(stopped).head}: ${stopped.text}`, ...(stopped.file ? { file: stopWhere(stopped), line: stopped.line, column: stopped.column } : {}) }] : []),
+    ...parsed, ...checked,
+  ], [stopped, parsed, checked]);
   // the Text view's text doesn't parse: Simulate waits for it, and the run key says why (gap 09)
   const textWaits = parsed.some((m) => m.level === "error") ? "The text doesn't parse: Simulate waits for it (see the mark in Text)" : undefined;
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
@@ -348,12 +353,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     if (t && (model?.name !== t.model || model?.file !== t.file)) (notes.dismiss(t.id), (added.current = null));
   }, [model?.name, model?.file, notes.dismiss]);
 
-  // A new document starts with no messages and no highlighted line.
+  // A new document starts with no messages and no highlighted line, unless a stopped run's line opened it (pendingLine).
+  const pendingLine = useRef(0);
   useEffect(() => {
     setMessages([]);
     setParsed([]);
+    setStopped(null);
     setSelectedMessage(null);
-    setSourceLine(0);
+    setSourceLine(pendingLine.current);
+    pendingLine.current = 0;
   }, [model?.name]);
 
   // Every open model joins the tab strip; the model the server opened first is the first tab.
@@ -904,6 +912,17 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     }
   };
 
+  /** A stopped run's line (articula#124): in the model, or in another file of the workspace (opened first, at its line);
+   *  a library's file isn't opened as the user's (its card says where). */
+  const openStop = (f: RunFailure) => {
+    if (f.readonly || !f.line) return;
+    if (f.file && model?.file && f.file !== model.file) {
+      pendingLine.current = f.line;
+      setStageView("text");
+      return void openDocument(f.file);
+    }
+    openMessage({ level: "error", text: f.text, line: f.line, column: f.column });
+  };
   const openMessage = (message: Message) => {
     setSelectedMessage(message);
     setSourceLine(message.line ?? 0);
@@ -1227,6 +1246,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 onSlot={setSimSlot}
                 handle={notch}
                 changed={changed}
+                stopped={stopped ? stopWords(stopped).key : undefined}
                 waits={textWaits}
               />
             </div>
@@ -1237,7 +1257,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 { value: "scopes", label: "Plots", hint: "The plots fill the card" },
               ]} />}>
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
-              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly} waits={textWaits}
+              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly} waits={textWaits} onStop={setStopped}
+                onOpenLine={openStop}
                 onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
             </Panel>
             </Gutter>
@@ -1374,7 +1395,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         {consoleShown && <ConsoleWindow onClose={() => setConsoleShown(false)} triggerRef={conKey} tab={consoleTab} onTab={(t) => setConsoleTab(t as ConsoleTab)} tabs={[
           { value: "log", label: "Log", count: logErrors, content: <Console logs={logs} />, meta: `${logs.length} ${logs.length === 1 ? "line" : "lines"}`, text: logs.length ? () => logs.map(logText).join("\n") : undefined },
           { value: "messages", label: "Messages", count: messages.length, meta: `${msgCounts.error} ${msgCounts.error === 1 ? "error" : "errors"} · ${msgCounts.warning} ${msgCounts.warning === 1 ? "warning" : "warnings"}`,
-            content: <MessageList messages={messages} selected={selectedMessage} onSelect={setSelectedMessage} onOpen={openMessage} empty="No messages. Model › Check (Ctrl Shift C)." />,
+            content: <MessageList messages={messages} selected={selectedMessage} onSelect={setSelectedMessage} onOpen={(m) => (stopped && m === messages[0] ? openStop(stopped) : openMessage(m))} empty="No messages. Model › Check (Ctrl Shift C)." />,
             tools: <Key size="sm" kind="quiet" icon="check" disabled={checking || !model} onClick={() => void runCheck()}>{checking ? "Checking…" : "Check model"}</Key> },
         ]} />}
         {helpQuery !== null && <HelpWindow app="Articula" provider={helpProvider} commands={commands} query={helpQuery} onClose={() => setHelpQuery(null)} />}

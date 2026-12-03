@@ -1222,6 +1222,76 @@ end Decay;"))") == "true");
   CHECK(op(omc, {{"id", 54}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k;rm", 1.0}}}}, session)["error"].get<std::string>().find("not a parameter name") != std::string::npos);
   CHECK(op(omc, {{"id", 55}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k", "x"}}}}, session)["error"].get<std::string>().find("needs a number") != std::string::npos);
 
+  // A run that builds but stops (#124): no raw log thrown, a failure that says when, why and where, and what it wrote
+  std::ofstream(dir / "Tank.mo") << R"(model Tank
+  parameter Real q = 1;
+  parameter Real hmax = 0.6 "The rim";
+  Real h(start = 0, fixed = true);
+equation
+  der(h) = q;
+  assert(h < hmax, "the tank overflowed: h went past hmax");
+end Tank;
+)";
+  REQUIRE(op(omc, {{"id", 70}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Tank.mo").string()) + ")"}}, session)["ok"] == true);
+  const json tank = op(omc, {{"id", 71}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}}, session);
+  INFO(tank.dump());
+  REQUIRE(tank["ok"] == true);
+  const json& stop = tank["result"]["failure"];
+  CHECK(stop["kind"] == "assert");
+  CHECK(stop["time"].get<double>() == Catch::Approx(0.6));
+  CHECK(stop["text"] == "the tank overflowed: h went past hmax");
+  CHECK(stop["condition"] == "h < hmax");
+  CHECK(stop["line"] == 7);
+  CHECK(stop["column"] == 3);
+  CHECK(stop["file"].get<std::string>().ends_with("Tank.mo"));
+  CHECK(stop["log"].get<std::string>().find("LOG_ASSERT") != std::string::npos);
+  REQUIRE_FALSE(tank["result"]["series"]["h"].empty());  // the partial result, up to the stop
+  CHECK(tank["result"]["t"].back().get<double>() == Catch::Approx(0.6).margin(0.01));
+  // the same through Re-simulate: a lower rim stops it sooner; a higher one runs to the end
+  const json lower = op(omc, {{"id", 72}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}, {"rerun", true}, {"overrides", {{"hmax", 0.3}}}}, session);
+  INFO(lower.dump());
+  REQUIRE(lower["ok"] == true);
+  CHECK(lower["result"]["rebuilt"] == false);
+  CHECK(lower["result"]["failure"]["time"].get<double>() == Catch::Approx(0.3));
+  CHECK(lower["result"]["failure"]["file"] == (dir / "Tank.mo").string());  // the host's path, not the container's (#126 review)
+  const json higher = op(omc, {{"id", 73}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}, {"rerun", true}, {"overrides", {{"hmax", 2.0}}}}, session);
+  REQUIRE(higher["ok"] == true);
+  CHECK_FALSE(higher["result"].contains("failure"));
+  CHECK(higher["result"]["t"].back().get<double>() == Catch::Approx(1.0));
+
+  // an assert at initialization (#126 review): a parameter's check in the user's model, and one in the MSL (a Limiter's); loaded after the reruns above, as a new class makes their build stale
+  std::ofstream(dir / "Checks.mo") << R"(model InitAssert
+  parameter Real hmax = -1;
+  Real h(start = 0, fixed = true);
+equation
+  der(h) = 1;
+  assert(hmax > 0, "the rim must be above 0");
+end InitAssert;
+model Lim
+  Modelica.Blocks.Nonlinear.Limiter limiter(uMax = 1, uMin = 2);
+  Modelica.Blocks.Sources.Sine sine;
+equation
+  connect(sine.y, limiter.u);
+end Lim;
+)";
+  REQUIRE(op(omc, {{"id", 74}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Checks.mo").string()) + ")"}}, session)["ok"] == true);
+  const json init = op(omc, {{"id", 75}, {"op", "simulate"}, {"model", "InitAssert"}, {"stop", 1.0}}, session);
+  INFO(init.dump());
+  REQUIRE(init["ok"] == true);
+  CHECK(init["result"]["failure"]["kind"] == "init");
+  CHECK(init["result"]["failure"]["text"] == "the rim must be above 0");
+  CHECK(init["result"]["failure"]["condition"] == "hmax > 0.0");
+  CHECK(init["result"]["failure"]["line"] == 6);
+  CHECK(init["result"]["failure"]["file"].get<std::string>().ends_with("Checks.mo"));
+  const json lim = op(omc, {{"id", 76}, {"op", "simulate"}, {"model", "Lim"}, {"stop", 1.0}}, session);
+  INFO(lim.dump());
+  REQUIRE(lim["ok"] == true);
+  CHECK(lim["result"]["failure"]["kind"] == "init");
+  CHECK(lim["result"]["failure"]["text"].get<std::string>().starts_with("Limiter: Limits must be consistent"));
+  CHECK(lim["result"]["failure"]["file"].get<std::string>().ends_with("Blocks/Nonlinear.mo"));
+  CHECK(lim["result"]["failure"]["readonly"] == true);
+
+
   // Simulation setup (#111): a csv result with the user's filter, the run's flags; a word that isn't a flag is refused
   const json setup = op(omc, {{"id", 56}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"format", "csv"}, {"filter", "x"},
                               {"protected", true}, {"equidistant", false}, {"iim", "symbolic"}, {"lv", {"LOG_STATS"}}, {"flags", "-noEventEmit"}}, session);

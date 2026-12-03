@@ -6,11 +6,12 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { freePort } from "./port.ts";
+import { openNotch } from "./notch-open.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -25,14 +26,6 @@ const skip = process.platform !== "linux" ? "Linux only"
   : !fs.existsSync(serverBin) ? "no server (npm run build:server)"
   : !omc ? "no omc (paperboat's omc runtime)"
   : !chrome && "no Chrome (set CHROME)";
-
-/** A port no one listens on now: the OS's pick, not a range other test runs on this machine share. */
-const freePort = () => new Promise<number>((ok, no) => {
-  const srv = net.createServer().once("error", no).listen(0, "127.0.0.1", () => {
-    const { port } = srv.address() as net.AddressInfo;
-    srv.close(() => ok(port));
-  });
-});
 
 const MODEL = `model Decay
   parameter Real k = 2 "the rate";
@@ -61,7 +54,7 @@ test("Simulation setup (#111): Output and Simulation flags beside the solver, ke
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     const open = async () => {
       await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 180_000 });
-      await page.keyboard.press("Control+.");
+      await openNotch(page);
       await page.locator(".notch-full .run-solver").click();
       const dlg = page.getByRole("dialog", { name: "Simulation setup" });
       await dlg.waitFor();
@@ -89,7 +82,7 @@ test("Simulation setup (#111): Output and Simulation flags beside the solver, ke
     assert.match(saved, /__OpenModelica_simulationFlags\(s = "dassl", lv = "LOG_INIT", override = "k=1"\)/);
 
     // the run takes the setup's override: x(1) = e^-1, not e^-2 (the notch is open still: the focus went back to its key)
-    if (!(await page.locator(".notch[data-open]").count())) await page.keyboard.press("Control+.");
+    await openNotch(page);
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
     await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, { timeout: 300_000 });
     const x = Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());

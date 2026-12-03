@@ -354,6 +354,8 @@ export function peekOf(s: {
   errors: number;
   /** Parameters changed since the last run (articula#109): Re-simulate would run them. */
   changed?: number;
+  /** The last run stopped (articula#124): "Stopped at 0.6 s". */
+  stopped?: string;
   /** The Text view's text doesn't parse (gap 09): Simulate waits for it. */
   unparsed?: boolean;
 }): Peek {
@@ -363,6 +365,7 @@ export function peekOf(s: {
   if (s.checking) return { spin: true, text: "checking" };
   if (s.unparsed) return { icon: "warning", tone: "danger", text: "text doesn't parse" };
   if (s.errors) return { icon: "warning", tone: "danger", text: `${s.errors} ${s.errors === 1 ? "error" : "errors"}` };
+  if (s.stopped && !s.changed) return { icon: "warning", tone: "danger", text: s.stopped };
   if (s.changed) return { icon: "debug-restart", text: `Re-simulate · ${s.changed} changed` };
   return { icon: "check", text: "balanced" };
 }

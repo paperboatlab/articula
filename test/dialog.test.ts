@@ -5,6 +5,7 @@ import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { freePort } from "./port.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -43,7 +44,7 @@ async function withPendulum(fn: (page: Page, omc: (expr: string) => Promise<stri
   const env = { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") };
   let server: ChildProcess | undefined, browser: Browser | undefined;
   try {
-    const port = 30700 + Math.floor(Math.random() * 90);
+    const port = await freePort();
     server = spawn(serverBin, [path.join(work, "Pendulum.mo"), "--port", String(port), "--app", path.join(root, "dist")], { env, stdio: ["ignore", "pipe", "inherit"] });
     await new Promise<void>((ok, no) => {
       server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());

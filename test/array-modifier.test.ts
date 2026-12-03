@@ -5,6 +5,7 @@ import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { freePort } from "./port.ts";
 import type { Browser } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -40,7 +41,7 @@ test("a call inside an array's modifier, R = {R0, max(2*R0, 3), 22}, opens: no b
   const env = { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") };
   let server: ChildProcess | undefined, browser: Browser | undefined;
   try {
-    const port = 30700 + Math.floor(Math.random() * 90);
+    const port = await freePort();
     server = spawn(serverBin, [path.join(work, "Chain.mo"), "--port", String(port), "--app", path.join(root, "dist")], { env, stdio: ["ignore", "pipe", "inherit"] });
     await new Promise<void>((ok, no) => {
       server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());

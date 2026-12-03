@@ -1580,8 +1580,11 @@ std::string override_flag(const json& overrides, const std::string& prefix) {
 /** What a build compiled: the text of every class omc has that isn't an installed library's (the model, the
     classes it uses from the workspace, a package of them), so an edit anywhere in them, an equation too,
     makes the build stale (articula#109's review). A number: only compared. */
+/** Where omc keeps its installed libraries (the MSL): a file in it is a library's, never the user's. */
+std::string libraries_dir(Omc& omc) { return text_of(omc.call("getHomeDirectoryPath()")) + "/.openmodelica/libraries/"; }
+
 std::string build_fingerprint(Omc& omc) {
-  const std::string libraries = text_of(omc.call("getHomeDirectoryPath()")) + "/.openmodelica/libraries/";
+  const std::string libraries = libraries_dir(omc);
   std::string all;
   for (const auto& c : parse_value(omc.call("getClassNames()")).items) {
     if (c.atom == "ArticulaSimHarness") continue;  // rebuilt from the run's inputs, which the signature has
@@ -1589,6 +1592,63 @@ std::string build_fingerprint(Omc& omc) {
     all += c.atom + "\n" + omc.call("list(" + c.atom + ")") + "\n";
   }
   return std::to_string(std::hash<std::string>{}(all));
+}
+
+/** A run that built but stopped (articula#124), from omc's log: what kind ("assert", "init" or "other"), when, its
+    own words, where in the model, the assert's condition; and the log, folded under the card. Lines are
+    `STREAM | level | text`, continued as `| | | text`. */
+json run_failure(const std::string& log) {
+  json f{{"kind", "other"}, {"log", trim(log)}};
+  std::string error;
+  bool asserted = false;
+  std::istringstream in(log);
+  for (std::string line; std::getline(in, line);) {
+    const auto bar = line.rfind("| ");
+    const std::string text = trim(bar == std::string::npos ? line : line.substr(bar + 2));
+    const std::string head = line.substr(0, line.find('|'));
+    const bool is_error = line.find("| error") != std::string::npos;
+    if (const auto at = text.find('['); at != std::string::npos && !f.contains("file")) {
+      // [/w/Tank.mo:7:3-7:60:writable]
+      // from the end: the path may hold a '-' or a ':'; then file:line:col-line:col:writable
+      std::string inside = text.substr(at + 1, text.find(']', at) - at - 1);
+      inside = inside.substr(0, inside.rfind(':'));
+      const auto dash = inside.rfind('-');
+      const std::string start = inside.substr(0, dash);
+      const auto c2 = start.rfind(':'), c1 = start.rfind(':', c2 - 1);
+      if (dash != std::string::npos && c1 != std::string::npos && c2 != std::string::npos) {
+        try {
+          f["line"] = std::stoi(start.substr(c1 + 1, c2 - c1 - 1)), f["column"] = std::stoi(start.substr(c2 + 1));
+          f["file"] = start.substr(0, c1);
+        } catch (const std::exception&) {  // not a location
+        }
+      }
+    }
+    // "…has been violated at time 0.6", or "…violated during initialization at time 0" (a parameter's check)
+    if (const auto v = text.find("has been violated"); v != std::string::npos) {
+      asserted = true;
+      f["kind"] = text.find("during initialization", v) != std::string::npos ? "init" : "assert";
+      if (const auto t = text.find("at time ", v); t != std::string::npos) f["time"] = std::strtod(text.c_str() + t + 8, nullptr);
+    }
+    if (const auto arrow = text.find("-->"); arrow != std::string::npos && asserted) {
+      std::string cond = trim(text.substr(0, arrow)), said = trim(text.substr(arrow + 3));
+      while (cond.size() > 1 && cond.front() == '(' && cond.back() == ')') cond = cond.substr(1, cond.size() - 2);
+      if (said.size() > 1 && said.front() == '"' && said.back() == '"') said = said.substr(1, said.size() - 2);
+      f["condition"] = cond, f["text"] = said;
+    }
+    if (is_error && error.empty() && !text.empty() && text.front() != '[') error = text;  // a location alone isn't the words
+    if (is_error && head.find("LOG_INIT") != std::string::npos) f["kind"] = "init";
+  }
+  if (!asserted && error.find("initialization") != std::string::npos) f["kind"] = "init";
+  if (!f.contains("text")) f["text"] = error.empty() ? trim(log.substr(0, log.find('\n'))) : error;
+  return f;
+}
+
+/** A run's failure, with `readonly` when its line is in an installed library's file (the MSL's): the page doesn't open
+    that as the user's model. omc marks such a file :writable when the library was copied in, so its place says it. */
+json failure_of(Omc& omc, const std::string& log) {
+  json f = run_failure(log);
+  if (f.contains("file") && f["file"].get<std::string>().starts_with(libraries_dir(omc))) f["readonly"] = true;
+  return f;
 }
 
 /** Whether Re-simulate can run `model`'s last build: built, and nothing it compiled has changed since. */
@@ -1738,6 +1798,7 @@ json simulate_run(Omc& omc, const json& in) {
   const std::string signature = given.dump() + "\n" + filter + "\n" + format + "\n" + wanted + "\n" + num(start) + " " + num(stop) + " " +
                                 std::to_string(intervals) + " " + num(tolerance);
   std::string mat, answer;
+  std::string failed;  // the log of a run that built but stopped (articula#124): read what it wrote, say why
   bool rebuilt = true;
   if (in.value("rerun", false)) {
     Built last;
@@ -1760,7 +1821,7 @@ json simulate_run(Omc& omc, const json& in) {
       if (code != "0") {
         std::ifstream f(log);
         std::string text((std::istreambuf_iterator<char>(f)), {});
-        throw std::runtime_error("simulation failed: " + trim(text.empty() ? "exit " + code : text));
+        failed = text.empty() ? "exit " + code : omc.host_path(text);  // the executable wrote the container's paths (/work/project/…)
       }
       omc.call("closeSimulationResultFile()");  // omc keeps a result it read open: the run just wrote it again
       answer = "resultFile = \"" + last.result + "\"";
@@ -1778,16 +1839,26 @@ json simulate_run(Omc& omc, const json& in) {
     answer = omc.call(expr + ")", std::chrono::minutes(5));
     const auto at = answer.find("resultFile = \"");
     if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
+    // built, but the run stopped: omc names no result, yet the executable wrote one up to the stop
+    if (const auto m = answer.find("messages = \"Simulation execution failed"); mat.empty() && m != std::string::npos) {
+      failed = answer.substr(m + 12, answer.find("\",\n", m) - m - 12);
+      for (std::size_t q; (q = failed.find("\\\"")) != std::string::npos;) failed.replace(q, 2, "\"");
+      const bool csv = !filter.empty() || format == "csv";
+      const fs::path partial = fs::path(text_of(omc.call("cd()"))) / ((inputs.empty() ? model : harness) + (csv ? "_res.csv" : "_res.mat"));
+      if (fs::exists(partial)) mat = partial.string();
+    }
   }
   // the scopes read CSV: the run's variables (parameters can't be CSV columns)
   const bool csv_out = mat.ends_with(".csv");
   const std::string file = mat.empty() || csv_out ? mat : mat.substr(0, mat.size() - 4) + ".csv";
   if (!mat.empty() && !csv_out && omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" + quote(mat) +
-                               ", readParameters=false, openmodelicaStyle=true))", std::chrono::minutes(1)) != "true")
+                               ", readParameters=false, openmodelicaStyle=true))", std::chrono::minutes(1)) != "true" && failed.empty())
     throw std::runtime_error("cannot read the result: " + omc.errors());
   std::ifstream csv(file);
   std::string header;
-  if (file.empty() || !std::getline(csv, header)) {
+  if (!failed.empty() && (file.empty() || !std::getline(csv, header)))  // stopped before it wrote a row: nothing to plot
+    return json{{"t", json::array()}, {"series", json::object()}, {"names", json::array()}, {"rebuilt", rebuilt}, {"failure", failure_of(omc, failed)}};
+  if (file.empty() || (failed.empty() && !std::getline(csv, header))) {
     const auto m = answer.find("messages = \"");
     std::string why = m == std::string::npos ? "" : answer.substr(m + 12, answer.find("\",\n", m) - m - 12);
     // "Failed to build model: X" says nothing; omc's first Error line says why
@@ -1817,13 +1888,14 @@ json simulate_run(Omc& omc, const json& in) {
     all.push_back(names[i]);
   }
   json out{{"t", columns.empty() ? std::vector<json>{} : columns[0]}, {"series", series}, {"names", all}, {"rebuilt", rebuilt}};
+  if (!failed.empty()) out["failure"] = failure_of(omc, failed);
   if (rebuilt) {
     const std::string fingerprint = build_fingerprint(omc);
     std::lock_guard lock(built_mutex);
     g_built[model] = {mat, prefix, signature, fingerprint};
   }
-  // A filtered run lacks what the shapes read: shapes only for a full one.
-  if (filter.empty() && wanted.empty() && !csv_out) {
+  // A filtered run lacks what the shapes read: shapes only for a full one (and one that ran to its end).
+  if (filter.empty() && wanted.empty() && !csv_out && failed.empty()) {
     std::ifstream xml(mat.substr(0, mat.size() - 8) + "_visual.xml");
     std::stringstream text;
     text << xml.rdbuf();

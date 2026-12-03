@@ -6,11 +6,12 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { freePort } from "./port.ts";
+import { openNotch } from "./notch-open.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -25,14 +26,6 @@ const skip = process.platform !== "linux" ? "Linux only"
   : !fs.existsSync(serverBin) ? "no server (npm run build:server)"
   : !omc ? "no omc (paperboat's omc runtime)"
   : !chrome && "no Chrome (set CHROME)";
-
-/** A port no one listens on now: the OS's pick, not a range other test runs on this machine share. */
-const freePort = () => new Promise<number>((ok, no) => {
-  const srv = net.createServer().once("error", no).listen(0, "127.0.0.1", () => {
-    const { port } = srv.address() as net.AddressInfo;
-    srv.close(() => ok(port));
-  });
-});
 
 const MODEL = `model Decay
   parameter Real k = 2 "the rate";
@@ -63,7 +56,7 @@ test("Plotting (#119): plot tabs, an x–y plot, the runs as chips, CSV", { skip
     const full = page.locator(".notch-full"), plot = page.locator(".sim-plot"), bar = page.getByRole("toolbar", { name: "Plots" });
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 180_000 });
     const simulate = async (rerun = false) => {
-      await page.locator(".notch-peek").hover();
+      await openNotch(page);
       await full.getByRole("button", { name: rerun ? "Re-simulate" : "Simulate", exact: true }).click();
       await full.getByRole("button", { name: "Simulate", exact: true }).waitFor({ timeout: 300_000 });
       await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, { timeout: 300_000 });

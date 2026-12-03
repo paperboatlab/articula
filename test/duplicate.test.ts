@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { duplicateText } from "../src/library/duplicate.ts";
+import { duplicateText, qualify } from "../src/library/duplicate.ts";
 import { freeName } from "../src/library/LibraryClass.tsx";
 
 // a class in Lib.Pkg, whose names come from a sibling class, a named import and an unqualified one (import Other.*)
@@ -21,4 +21,10 @@ test("Duplicate makes each relative name full: a sibling, a named import, an imp
 test("Duplicate's default name is one no class of the workspace has", () => {
   assert.equal(freeName("MyRevolute", ["Pendulum"]), "MyRevolute");
   assert.equal(freeName("MyRevolute", ["MyRevolute", "MyRevolute2"]), "MyRevolute3");
+});
+
+test("Duplicate leaves an annotation's names as they are: its graphics are records, not the package's classes (#148)", () => {
+  const text = 'model A\n  Rectangle r;\n  annotation(Icon(graphics = {Rectangle(extent = {{-1, -1}, {1, 1}}, textString = ")"), Polygon(points = {{0, 0}})}));\nend A;';
+  const full = new Map([["Rectangle", "Modelica.Mechanics.MultiBody.Visualizers.Rectangle"], ["Polygon", "X.Polygon"]]);
+  assert.equal(qualify(text, full), text.replace("  Rectangle r", "  Modelica.Mechanics.MultiBody.Visualizers.Rectangle r"));
 });

@@ -109,6 +109,17 @@ test("the component dialog: start and fixed rows by OMEdit's rule, showStartAttr
   assert.deepEqual(modifierParts({ m: "mp" }, edits, ["r_0"]).map((p) => p.text), ["m = mp", "r_0(start = {0, 0.1, 0}, each fixed = true)"]);
 });
 
+test("the component dialog on an array part (R[3]) writes each, as the popover does; {…} is per element (#149)", () => {
+  const now = { R: "{10, 2*R0, 22}", "T.start": "300" };
+  assert.deepEqual(modifierExprs("Mixer", "R", now, { R: "5", "T.start": "310" }, [], [], true), [
+    "setElementModifierValue(Mixer, R, $Code((each R = 5)))",
+    "setElementModifierValue(Mixer, R.T, $Code((each start = 310)))",
+  ]);
+  assert.deepEqual(modifierExprs("Mixer", "R", now, { R: "{1, 2, 3}" }, [], [], true), ["setComponentModifierValue(Mixer, R.R, $Code(={1, 2, 3}))"]);
+  assert.deepEqual(modifierParts(now, { R: "5" }, [], true).map((p) => p.text), ["each R = 5", "T(each start = 300)"]);
+  assert.deepEqual(modifierParts(now, {}, [], true).map((p) => p.text), ["R = {10, 2*R0, 22}", "T(each start = 300)"]);
+});
+
 test("the component dialog's Modifiers field: merged as written, checked before anything is written (gap 07)", () => {
   const names = elementNames(REVOLUTE);
   assert.deepEqual(names, ["useAxisFlange", "animation", "n", "cylinderLength", "cylinderColor", "stateSelect", "phi", "frame_a"], "public, not final, connectors last");

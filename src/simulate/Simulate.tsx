@@ -353,7 +353,9 @@ export function Simulate({
   const setOver = (f: (o: Overrides) => Overrides) => patch(target, (s) => ({ over: f(s.over) }));
   // omc runs one model at a time: Stop shows on every tab while one runs
   const running = Object.values(sessions).some((s) => s.phase.state === "running");
-  // the Messages list and the notch say the shown model's failure
+  // the Messages list and the notch say the shown model's failure; a run that ends under another tab keeps its own
+  const shownModel = useRef(target);
+  shownModel.current = target;
   useEffect(() => void onStop?.(phase.state === "stopped" ? phase.failure : null), [target]); // eslint-disable-line react-hooks/exhaustive-deps
   // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
   // only Simulate (a rebuild) runs the changes then
@@ -429,7 +431,7 @@ export function Simulate({
       onRun?.(result);
       if (result.failure) {
         const words = stopWords(result.failure);
-        onStop?.(result.failure);
+        if (shownModel.current === m) onStop?.(result.failure);
         onToast?.({ id, title: `${target}: ${words.head.toLowerCase().replace(/^simulation /, "")}`, detail: result.failure.text, state: "failed" });
       } else {
         onToast?.({ id, title: `${result.rebuilt === false ? "Re-simulated" : "Simulated"} ${target}`, detail: `${result.names.length - 1} variables in ${Date.now() - since} ms${result.rebuilt === false ? ", no rebuild" : ""}`, state: "done" });

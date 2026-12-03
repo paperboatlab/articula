@@ -37,7 +37,16 @@ test("each model's tab shows its own run and failure card (#146)", { skip: !chro
     await page.getByText("Plots appear here after a run.").waitFor();
     assert.equal(await page.getByText("completed in").count(), 0, "Motor's run on Tank's tab");
     assert.equal(await filter.count(), 0, "Motor's variables on Tank's tab");
+    // Tank's run ends while Motor's tab is up: its failure stays Tank's, off Motor's notch and Messages
     await simulate();
+    await page.getByRole("button", { name: "Stop" }).waitFor();
+    await show("Motor");
+    await page.getByLabel("Model to simulate").getByText("Motor").waitFor();   // the switch is drawn before the run ends
+    await page.evaluate(() => (window as unknown as { release: () => void }).release());
+    await page.getByRole("button", { name: "Simulate", exact: true }).waitFor();
+    assert.equal(await page.getByText("Initialization failed").count(), 0, "Tank's failure card on Motor's tab");
+    assert.equal((await page.evaluate(() => (window as unknown as { stops: (string | null)[] }).stops)).at(-1), null, "Tank's failure sent to Motor's notch");
+    await show("Tank");
     await page.getByText("Initialization failed").first().waitFor();
 
     await show("Motor");
@@ -46,7 +55,7 @@ test("each model's tab shows its own run and failure card (#146)", { skip: !chro
     assert.equal(await filter.getAttribute("placeholder"), "Filter 1 variables", "Motor's run is kept");
     await show("Tank");
     await page.getByText("Initialization failed").first().waitFor();
-    // the Messages list follows: Tank's failure, none for Motor, Tank's again
+    // the Messages list follows each switch: Tank's failure, none for Motor, Tank's again
     assert.deepEqual((await page.evaluate(() => (window as unknown as { stops: (string | null)[] }).stops)).filter((s, i, a) => s !== a[i - 1]),
       [null, "Failed to solve the initialization problem.", null, "Failed to solve the initialization problem."]);
   } finally {

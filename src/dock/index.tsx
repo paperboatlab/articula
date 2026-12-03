@@ -10,6 +10,7 @@ import { useStudio, type ExportMode, type ExportProgress } from "../model/types.
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
 import {
   checkModelBalance,
+  checkedBalance,
   findDanglingFlowPorts,
   fixDanglingPort,
   openAfterSave,
@@ -61,7 +62,13 @@ export function RunNotch({
   changed = 0,
   stopped,
   waits,
+  checked,
+  unchecked,
 }: {
+  /** The last Check's result (Model › Check, or after a save of the text): the balance says what it said. */
+  checked?: { reply: string; messages: { level: string; text: string }[] } | null;
+  /** The text has edits no check has seen yet: the key at rest says "not checked". */
+  unchecked?: boolean;
   /** The last run stopped (Simulate's, articula#124): the key at rest says when, in the danger tone. */
   stopped?: string;
   /** Why Simulate waits (the text doesn't parse, gap 09): the key at rest and the open row say so. */
@@ -132,6 +139,10 @@ export function RunNotch({
       clearTimeout(timer);
     };
   }, [omc, modelName, modelSignature]);
+
+  useEffect(() => {
+    if (checked) (setBalance(checkedBalance(checked)), setBalancing(false));
+  }, [checked]);
 
   const dangling = findDanglingFlowPorts(api.model);
   const undrawn = undrawnNote(api.model);
@@ -261,7 +272,7 @@ export function RunNotch({
 
   // the key visual at rest, the busiest state first
   const errors = dangling.length + (isBalanced ? 0 : 1);
-  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed} stopped={stopped} unparsed={!!waits}
+  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed} stopped={stopped} unchecked={unchecked} unparsed={!!waits}
     building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null} />;
 
   // ⋯ and the errors' list float over the page (portals, fixed, as Simplicial's ⋯): the notch's content may scroll and clip them

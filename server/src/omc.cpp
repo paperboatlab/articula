@@ -118,6 +118,10 @@ std::string trim(std::string s) {
 // `getErrorString()` as separate messages. omc writes one per line, a source span in brackets
 // when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`. A line that goes on a message's open quote goes on
 // that message: the lexer quotes the text it stopped at, newlines and all (an unterminated string).
+bool lookup_noise(const OmcMessage& message) {
+  return message.file.empty() && message.text.starts_with("Class ") && message.text.ends_with(" not found in scope <TOP>.");
+}
+
 std::vector<OmcMessage> parse_messages(std::string_view raw) {
   std::vector<OmcMessage> out;
   std::size_t at = 0;
@@ -412,6 +416,7 @@ struct Omc::Impl {
   std::pair<std::string, std::vector<OmcMessage>> drain() {
     const std::string raw = trim(parse_value(call("getErrorString()", options.timeout)).atom);
     std::vector<OmcMessage> messages = parse_messages(raw);
+    std::erase_if(messages, lookup_noise);  // the page's lookups, not the user's errors (#152): raw keeps them
     {
       std::lock_guard lock(state_mutex);
       last_raw = raw;

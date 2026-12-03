@@ -35,6 +35,9 @@ struct OmcMessage {
   int column = 0;
 };
 std::vector<OmcMessage> parse_messages(std::string_view raw);  // getErrorString()'s text, a message each
+// "Class X not found in scope <TOP>.": what a lookup by name says of a class omc hasn't loaded (the page asks
+// whether a package is loaded so); never about a model, whose lookups name its own scope
+bool lookup_noise(const OmcMessage& message);
 
 class Omc {
  public:

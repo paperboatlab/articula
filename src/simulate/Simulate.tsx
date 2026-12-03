@@ -254,6 +254,10 @@ function Variables({ run, picks, onPick, children }: { run: Run | null; picks: s
 }
 
 type Phase = { state: "idle" } | { state: "running"; since: number; stage: string } | { state: "done"; ms: number } | { state: "stopped"; failure: RunFailure } | { state: "failed" } | { state: "cancelled" };
+/** One model's runs (articula#146): what its pane shows, kept while another model's tab is up. `over`: the overrides
+ *  as set now; `ran`: those the shown run had; `built`: the model's shape when it was last built. */
+type Session = { run: Run | null; over: Overrides; ran: Overrides; runs: Kept[]; shown: Set<number>; runNo: number; built: string; phase: Phase; error: string };
+const NO_SESSION: Session = { run: null, over: {}, ran: {}, runs: [], shown: new Set(), runNo: 0, built: "", phase: { state: "idle" }, error: "" };
 
 export function Simulate({
   actions,
@@ -293,7 +297,8 @@ export function Simulate({
   /** A run is background work: it toasts its start and its end (the kit's useToasts().show). */
   onToast?: (t: Omit<Toast, "id"> & { id?: number }) => number;
   onRunningChange?: (running: boolean) => void;
-  onRun?: (run: Run) => void;
+  /** The shown model's last run, or null for none: as a run ends, and again on a tab switch (articula#146). */
+  onRun?: (run: Run | null) => void;
 }) {
   // which model runs: the current tab's, until another is picked; again when the tabs change
   const [target, setTarget] = useState(model.name);
@@ -329,7 +334,7 @@ export function Simulate({
     setSolverOpen(false);
     if (!keep || !own || readOnly) return;
     const now = setupAnnotations(solver, Number(stop));
-    if (JSON.stringify(now) !== opened.current) void actions.keepSetup(now).catch((e: Error) => setError(e.message));
+    if (JSON.stringify(now) !== opened.current) void actions.keepSetup(now).catch((e: Error) => patch(target, { error: e.message }));
   };
   // Model ▸ Simulation setup… opens it from the menu bar
   useEffect(() => {
@@ -340,19 +345,22 @@ export function Simulate({
   // stimuli and warnings read the current model; another one runs with its inputs at 0
   const inputs = own ? model.entries.filter((e) => e.kind === "input").map((e) => e.name) : [];
   const warnings = own ? outputWarnings(model) : [];
-  const [run, setRun] = useState<Run | null>(null);
-  // the overrides as set now, those the shown run had, and the run before it when they differed (dashed)
-  const [over, setOver] = useState<Overrides>({});
-  const [ran, setRan] = useState<Overrides>({});
-  // the runs kept for the plots (articula#119), each a chip that shows or hides it
-  const [runs, setRuns] = useState<Kept[]>([]);
-  const [shown, setShown] = useState<Set<number>>(new Set());
-  const runNo = useRef(0);
-  useEffect(() => (setOver({}), setRan({}), setRuns([]), setShown(new Set()), void (runNo.current = 0)), [target]);
+  // each model's runs, overrides and last failure (articula#146): a run's reply lands in the model it ran, and a tab
+  // shows its own; the runs kept for the plots (articula#119) are each a chip that shows or hides it
+  const [sessions, setSessions] = useState<Record<string, Session>>({});
+  const patch = (m: string, p: Partial<Session> | ((s: Session) => Partial<Session>)) =>
+    setSessions((all) => { const s = all[m] ?? NO_SESSION; return { ...all, [m]: { ...s, ...(typeof p === "function" ? p(s) : p) } }; });
+  const { run, over, ran, runs, shown, built: builtShape, phase, error } = sessions[target] ?? NO_SESSION;
+  const setOver = (f: (o: Overrides) => Overrides) => patch(target, (s) => ({ over: f(s.over) }));
+  // omc runs one model at a time: Stop shows on every tab while one runs
+  const running = Object.values(sessions).some((s) => s.phase.state === "running");
+  // the Messages list, the notch, the 3D view and Export have the shown model's run; one that ends under another tab keeps to its own
+  const shownModel = useRef(target);
+  shownModel.current = target;
+  useEffect(() => void (onStop?.(phase.state === "stopped" ? phase.failure : null), onRun?.(run)), [target]); // eslint-disable-line react-hooks/exhaustive-deps
   // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
   // only Simulate (a rebuild) runs the changes then
   const shape = useMemo(() => JSON.stringify([model.components, model.connections, model.params]), [model.components, model.connections, model.params]);
-  const [builtShape, setBuiltShape] = useState("");
   const [runVersion, setRunVersion] = useState(0);
   const changes = run && own && builtShape === shape ? changedOf(over, ran) : [];
   // the server says whether the build still is the model (an equation edited and saved since makes it stale): asked when
@@ -366,9 +374,7 @@ export function Simulate({
   }, [changes.length > 0, model, runVersion, target]); // eslint-disable-line react-hooks/exhaustive-deps
   const pending = fresh ? changes : [];
   useEffect(() => onChanged?.(pending.length), [pending.length, onChanged]);
-  const [phase, setPhase] = useState<Phase>({ state: "idle" });
   const [now, setNow] = useState(0);
-  const [error, setError] = useState("");
   const ticket = useRef(0);
   const toastId = useRef<number | undefined>(undefined);
   // the plots, kept per model (articula#119): a tab each; the first one's picks were the one plot's (articula.plot:)
@@ -383,51 +389,52 @@ export function Simulate({
   const picks = plot.picks;
 
   useEffect(() => {
-    onRunningChange?.(phase.state === "running");
+    onRunningChange?.(running);
     return () => onRunningChange?.(false);
-  }, [phase.state, onRunningChange]);
+  }, [running, onRunningChange]);
 
   useEffect(() => {
-    if (phase.state !== "running") return;
+    if (!running) return;
     const timer = setInterval(() => setNow(Date.now()), 100);
     return () => clearInterval(timer);
-  }, [phase.state]);
+  }, [running]);
 
   /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
   const go = async (rerun = false) => {
-    if (waits) return setError(waits);
+    const m = target;  // the reply goes to the model that ran, whichever tab is up by then
+    if (waits) return patch(m, { error: waits });
     const t = Number(stop);
-    if (!(t > 0)) return setError("stop time must be above 0");
+    if (!(t > 0)) return patch(m, { error: "stop time must be above 0" });
     const mine = ++ticket.current;
     const since = Date.now();
     setNow(since);
-    setPhase({ state: "running", since, stage: "starting" });
-    setError("");
+    patch(m, { phase: { state: "running", since, stage: "starting" }, error: "" });
     onStop?.(null);
     const using = own ? over : {};
     const id = (toastId.current = onToast?.({ title: `${rerun ? "Re-simulating" : "Simulating"} ${target}`, detail: `to ${t} s`, state: "working" }));
-    const onStage = (stage: string) => mine === ticket.current && setPhase((p) => (p.state === "running" ? { ...p, stage } : p));
+    const onStage = (stage: string) => mine === ticket.current && patch(m, ({ phase: p }) => ({ phase: p.state === "running" ? { ...p, stage } : p }));
     try {
       const result = await actions.simulate(t, Object.fromEntries(Object.entries(stimuli).filter(([n]) => inputs.includes(n))), solver, onStage, target,
         { overrides: { ...overridesOf(solver.override), ...using }, rerun });
       if (mine !== ticket.current) return;
-      if (result.names.length) {  // a run that stopped before its first row has nothing to plot
-        const kept = [...runs, { id: ++runNo.current, t: result.t, series: result.series, names: result.names, over: using }].slice(-KEEP);
-        setRuns(kept), setShown(shownAfter(kept));
-      }
-      if (result.rebuilt !== false && own) setBuiltShape(shape);
-      setRan(using);
-      setRun(result);
+      patch(m, (s) => {
+        // a run that stopped before its first row has nothing to plot
+        const kept = result.names.length ? [...s.runs, { id: s.runNo + 1, t: result.t, series: result.series, names: result.names, over: using }].slice(-KEEP) : s.runs;
+        return {
+          ...(result.names.length ? { runs: kept, shown: shownAfter(kept), runNo: s.runNo + 1 } : {}),
+          ...(result.rebuilt !== false && own ? { built: shape } : {}),
+          ran: using, run: result,
+          // it built but stopped: say when and why in one line; the card has the rest, the Messages list keeps it
+          phase: result.failure ? { state: "stopped", failure: result.failure } : { state: "done", ms: Date.now() - since },
+        };
+      });
       setRunVersion((v) => v + 1);
-      onRun?.(result);
+      if (shownModel.current === m) onRun?.(result);
       if (result.failure) {
-        // it built but stopped: say when and why in one line; the card has the rest, the Messages list keeps it
         const words = stopWords(result.failure);
-        setPhase({ state: "stopped", failure: result.failure });
-        onStop?.(result.failure);
+        if (shownModel.current === m) onStop?.(result.failure);
         onToast?.({ id, title: `${target}: ${words.head.toLowerCase().replace(/^simulation /, "")}`, detail: result.failure.text, state: "failed" });
       } else {
-        setPhase({ state: "done", ms: Date.now() - since });
         onToast?.({ id, title: `${result.rebuilt === false ? "Re-simulated" : "Simulated"} ${target}`, detail: `${result.names.length - 1} variables in ${Date.now() - since} ms${result.rebuilt === false ? ", no rebuild" : ""}`, state: "done" });
       }
       // a first run plots a few variables, so there is something to look at
@@ -435,21 +442,20 @@ export function Simulate({
     } catch (e) {
       if (mine !== ticket.current) return;
       const why = explainOmcError((e as Error).message);
-      setError(why);
-      setPhase({ state: "failed" });
+      patch(m, { error: why, phase: { state: "failed" } });
       onToast?.({ id, title: `Simulating ${target} failed`, detail: why || "the Console has omc's messages", state: "failed" });
     }
   };
   /** Stop omc's compile or the model's executable; the run's reply is then dropped. */
   const cancel = () => {
     ticket.current++;
-    setPhase({ state: "cancelled" });
+    setSessions((all) => Object.fromEntries(Object.entries(all).map(([k, s]) => [k, s.phase.state === "running" ? { ...s, phase: { state: "cancelled" } } : s])));
     if (toastId.current !== undefined) onToast?.({ id: toastId.current, title: "Simulation cancelled" });
     void actions.cancelSimulate();
   };
   // Run ▸ Simulate (Ctrl+Enter) and Run ▸ Cancel simulation reach here as events, like the solver's.
   const latest = useRef({ go, cancel, running: false });
-  latest.current = { go, cancel, running: phase.state === "running" };
+  latest.current = { go, cancel, running };
   useEffect(() => {
     const start = () => !latest.current.running && void latest.current.go();
     const stop = () => latest.current.running && latest.current.cancel();
@@ -481,12 +487,12 @@ export function Simulate({
   // Simulate or Stop, the model, the stop time and the solver: in the run notch (`slot`)
   const setup = (
     <>
-      {phase.state === "running"
+      {running
         ? <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}><span className="run-word">Stop</span></Key>
         : <>
           {pending.length > 0 && <Key kind="primary" icon="debug-restart" aria-label="Re-simulate" disabled={!!waits} title={waits ?? `The built model again with -override ${pending.map((k) => `${k}=${over[k] ?? "the model's"}`).join(",")}, no rebuild`} onClick={() => void go(true)}><span className="run-word-main">Re-simulate</span></Key>}
           <Key kind={pending.length ? undefined : "primary"} className={pending.length ? "run-minor" : undefined} icon="play" aria-label="Simulate" disabled={!!waits} title={waits ?? (pending.length ? "Rebuild and run, with the changes (Ctrl R)" : "Simulate (Ctrl R)")} onClick={() => void go()}><span className="run-word">Simulate</span></Key>
-          {pending.length > 0 && <Key kind="quiet" className="run-minor" icon="rotate-left" aria-label="Revert" title="Back to the shown run's values" onClick={() => setOver(ran)}><span className="run-word">Revert</span></Key>}
+          {pending.length > 0 && <Key kind="quiet" className="run-minor" icon="rotate-left" aria-label="Revert" title="Back to the shown run's values" onClick={() => setOver(() => ran)}><span className="run-word">Revert</span></Key>}
         </>}
       {models.length > 1 && <Select label="Model to simulate" size="sm" value={target} options={models.map((m) => ({ value: m, label: m }))} onChange={setTarget} />}
       <label className="well sm sim-stop" title="Stop time"><span>stop</span><input value={stop} inputMode="decimal" aria-label="Stop time" onChange={(e) => setStop(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} /><span>s</span></label>
@@ -559,7 +565,7 @@ export function Simulate({
           {runs.map((r, k) => (
             <button key={r.id} type="button" className="run-chip" aria-pressed={shown.has(r.id)} title={shown.has(r.id) ? "Hide it in the plots" : "Show it in the plots"}
               style={{ "--trace": plot.kind === "xy" ? seriesColor(k) : undefined } as CSSProperties}
-              onClick={() => setShown((s) => { const x = new Set(s); x.has(r.id) ? x.delete(r.id) : x.add(r.id); return x; })}>
+              onClick={() => patch(target, (s) => { const x = new Set(s.shown); x.has(r.id) ? x.delete(r.id) : x.add(r.id); return { shown: x }; })}>
               <i className={r.id === runs.at(-1)!.id ? "" : "dash"} />{runLabel(r)}
             </button>
           ))}
@@ -571,7 +577,7 @@ export function Simulate({
           onKeep={onKeep && ((name, v) => void onKeep(name, v).then(() => {
             // the model has it now: no longer an override, neither set nor in the shown run
             const drop = (o: Overrides) => { const next = { ...o }; delete next[name]; return next; };
-            setOver(drop), setRan(drop);
+            patch(target, (s) => ({ over: drop(s.over), ran: drop(s.ran) }));
           }))} />}
       </Variables>
     </section>

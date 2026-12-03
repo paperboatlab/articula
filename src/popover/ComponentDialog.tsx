@@ -42,10 +42,10 @@ export function ComponentDialog({ component, onApply, onClose }: {
   const set = (name: string, v: string) => setEdits((e) => ({ ...e, [name]: v }));
   const each = (rows ?? []).filter((r) => r.vec).map((r) => r.name);
   const mods = parseModifiers(extra, got?.names ?? [], cls.slice(cls.lastIndexOf(".") + 1), got?.scalars);
-  const parts = modifierParts(params, { ...edits, ...mods.shown }, each);
+  const parts = modifierParts(params, { ...edits, ...mods.shown }, each, !!comp.dims);
   const onTab = (h: string) => rows?.some((r) => r.name === h);
   // what the part sets that no tab shows (Revolute's phi(…)): the Modifiers field is its place
-  const kept = modifierParts(Object.fromEntries(Object.entries(params).filter(([k]) => !onTab(k.split(".")[0]))), {}, each).map((p) => p.text);
+  const kept = modifierParts(Object.fromEntries(Object.entries(params).filter(([k]) => !onTab(k.split(".")[0]))), {}, each, !!comp.dims).map((p) => p.text);
   const offTab = (got?.names ?? []).filter((n) => !onTab(n));
   const suggest = (n: string) => {
     const before = extra.trim() ? `${extra.trim().replace(/,$/, "")}, ${n}(` : `${n}(`;
@@ -189,7 +189,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
       {kept.length > 0 && <div className="cd-livecap">On no tab, kept as written: {kept.join(", ")}</div>}
       <div className="cd-livecap">In {api.model.name}{api.model.file ? ".mo" : ""}, live</div>
       <div className="cd-live" aria-label="The declaration after OK">
-        <span className="ty">{cls}</span> {comp.name}(
+        <span className="ty">{cls}</span> {comp.name}{comp.dims && `[${comp.dims.join(", ")}]`}(
         {parts.map((p, i) => <span key={p.text}>{i ? ", " : ""}{p.changed ? <mark>{p.text}</mark> : p.text}</span>)}
         ){comp.comment && <> <span className="st">"{comp.comment}"</span></>};
       </div>

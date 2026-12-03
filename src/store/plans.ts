@@ -152,8 +152,8 @@ export function freeSpot(model: StudioModel, from: { x: number; y: number } = { 
 
 /** The edits as omc calls, one per changed row: "" goes back to the class's value (the modifier removed). `each`:
  *  arrays, whose `fixed` is written `each fixed` (undo and redo write it back so: PartSnap.each); `items`: the Modifiers
- *  field's, merged as written. */
-export function modifierExprs(model: string, part: string, now: Record<string, string>, edits: Record<string, string>, each: string[] = [], items: { head: string; code: string }[] = []): string[] {
+ *  field's, merged as written. `array`: the part is one (R[3]): a value is written `each`, a {…} one per element (#149). */
+export function modifierExprs(model: string, part: string, now: Record<string, string>, edits: Record<string, string>, each: string[] = [], items: { head: string; code: string }[] = [], array = false): string[] {
   // the Modifiers field first: a line omc can't parse fails before anything else is written
   const out = items.map((i) => x.setElementModifier(model, i.head ? `${part}.${i.head}` : part, i.code));
   for (const [name, raw] of Object.entries(edits)) {
@@ -161,6 +161,7 @@ export function modifierExprs(model: string, part: string, now: Record<string, s
     if (v === "" ? !(name in now) : now[name] === v) continue;
     const [head, sub] = name.split(".");
     out.push(v === "" ? x.clearModifier(model, `${part}.${name}`)
+      : array && !v.startsWith("{") ? x.setElementModifier(model, sub ? `${part}.${head}` : part, `(each ${sub ?? head} = ${v})`)
       : sub === "fixed" && each.includes(head) && (v === "true" || v === "false") ? x.setElementModifier(model, `${part}.${head}`, `(each fixed = ${v})`)
       : x.setModifier(model, `${part}.${name}`, v));
   }

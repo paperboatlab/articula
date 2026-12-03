@@ -232,8 +232,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const onRunning = useCallback((r: boolean) => {
     setRunning(r);
     if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
+    if (r) setRanSaid([]);  // a run that throws leaves no last run's warnings behind
   }, []);
   const [checked, setMessages] = useState<Message[]>([]);
+  // what omc said as it translated the last run (articula#153): an initialization it completed, a start value it assumed
+  const [ranSaid, setRanSaid] = useState<Message[]>([]);
   // the last Check's reply and messages (articula#145): the notch's balance and the Text view's marks
   const [lastCheck, setLastCheck] = useState<{ reply: string; messages: Message[] } | null>(null);
   // what omc says of the Text view's text as it stands (gap 09), ahead of Check's
@@ -242,8 +245,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [stopped, setStopped] = useState<RunFailure | null>(null);
   const messages = useMemo<Message[]>(() => [
     ...(stopped ? [{ level: "error" as const, text: `${stopWords(stopped).head}: ${stopped.text}`, ...(stopped.file ? { file: stopWhere(stopped), line: stopped.line, column: stopped.column } : {}) }] : []),
-    ...parsed, ...checked,
-  ], [stopped, parsed, checked]);
+    ...parsed, ...checked, ...ranSaid,
+  ], [stopped, parsed, checked, ranSaid]);
   // the Text view's text doesn't parse: Simulate waits for it, and the run key says why (gap 09)
   const textWaits = parsed.some((m) => m.level === "error") ? "The text doesn't parse: Simulate waits for it (see the mark in Text)" : undefined;
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
@@ -361,6 +364,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setMessages([]);
     setParsed([]);
     setStopped(null);
+    setRanSaid([]);
     setLastCheck(null);
     setSelectedMessage(null);
     setSourceLine(pendingLine.current);
@@ -1273,7 +1277,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
               <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly} waits={textWaits} onStop={setStopped}
                 onOpenLine={openStop}
-                onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
+                onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r), setRanSaid(r.messages ?? []))} />
             </Panel>
             </Gutter>
             {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}

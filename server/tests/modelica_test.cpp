@@ -2005,6 +2005,27 @@ TEST_CASE("example list's root: every folder in one is an example; the old marke
   unsetenv("PAPERBOAT_EXAMPLES_DIR");
 }
 
+TEST_CASE("a run says what omc said as it translated: a start value it assumed (articula#153)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-run-said-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Free.mo";
+  std::ofstream(file) << "model Free\n  Real x;\nequation\n  der(x) = -x;\nend Free;\n";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const json sim = op(omc, {{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}});
+  INFO(sim.dump());
+  REQUIRE(sim["ok"] == true);
+  bool warned = false;
+  for (const auto& m : sim["result"].value("messages", json::array()))
+    warned = warned || (m["level"] == "warning" && m["text"].get<std::string>().find("initial conditions") != std::string::npos);
+  CHECK(warned);
+  // the same build again (Re-simulate) translates nothing: it says nothing
+  CHECK_FALSE(op(omc, {{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}, {"rerun", true}})["result"].contains("messages"));
+  fs::remove_all(dir);
+}
+
 TEST_CASE("running an example in place (check, flatten, generate, simulate, export) writes nothing into it (paperboat#75)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;

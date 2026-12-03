@@ -6,7 +6,8 @@ import type { Workspace, WorkspaceEntry } from "./workspace.ts";
 export type ClassKind = "model" | "block" | "connector" | "record" | "function";
 
 /** What the sheet asks the server to write. */
-export type NewClassSpec = { file: string; name: string; kind: ClassKind; within: string; base?: string };
+/** `comment`: the class's own words (else "A new model."); `bare`: the extends alone, no placeholder body (Extend… on a library class). */
+export type NewClassSpec = { file: string; name: string; kind: ClassKind; within: string; base?: string; comment?: string; bare?: boolean };
 
 export const KINDS: { kind: ClassKind; label: string; hint: string }[] = [
   { kind: "model", label: "model", hint: "parts, equations, connectors" },
@@ -50,7 +51,7 @@ export function fileFor(workspace: Workspace | null, within: string, name: strin
 }
 
 /** The class text the server writes: same shape as the sheet's preview. */
-export function skeleton(kind: ClassKind, name: string, within: string, base = ""): string {
+export function skeleton(kind: ClassKind, name: string, within: string, base = "", comment = `A new ${kind}.`, bare = false): string {
   const head = within ? `within ${within};\n\n` : "";
   const ext = base ? `  extends ${base};\n` : "";
   const body: Record<ClassKind, string> = {
@@ -60,5 +61,5 @@ export function skeleton(kind: ClassKind, name: string, within: string, base = "
     record: "  Real x;\n",
     function: "  input Real u;\n  output Real y;\nalgorithm\n  y := u;\n",
   };
-  return `${head}${kind} ${name}\n  "A new ${kind}."\n${ext}${body[kind]}end ${name};\n`;
+  return `${head}${kind} ${name}\n  "${comment.replace(/["\\\n\r]/g, "")}"\n${ext}${bare && base ? "" : body[kind]}end ${name};\n`;
 }

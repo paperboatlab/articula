@@ -76,6 +76,7 @@
 #include <map>
 #include <functional>
 #include <string>
+#include <string_view>
 
 #include <nlohmann/json.hpp>
 
@@ -92,6 +93,11 @@ struct Session {
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).
 std::string handle(Omc& omc, const std::string& message, const Session& session = {});
+
+// T, ▭, ╱ (add_graphic): a Text, Rectangle or Line at (x, y), in the diagram's units; and the class's Diagram annotation,
+// from its text as omc lists it, with that graphic added (its other graphics as written).
+std::string new_graphic(const std::string& tool, double x, double y);
+std::string diagram_with(std::string_view class_text, const std::string& graphic);
 
 // The MSL icons the `icon` op imported, kept between launches (#97): getIconAnnotation up a class's bases takes
 // omc 130–330 ms on a fresh session, every launch. One class a line, under a first line naming `key` (the MSL's

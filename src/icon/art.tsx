@@ -314,3 +314,19 @@ export function IconArt({ art, icon, place, params }: { art: ArtLayer[] | undefi
     </svg>
   );
 }
+
+/** A model's own Diagram(graphics), restyled by the same rules, in the canvas's flow coordinates: `k` px a unit, the
+ *  diagram's origin at the flow's (as parts are placed). Under the parts, and never in the way of a press. */
+export function DiagramArt({ art, k }: { art: ArtLayer[] | undefined; k: number }) {
+  const dark = useDark();
+  const id = "dia" + useId().replace(/[^\w-]/g, "");
+  if (!art?.length) return null;
+  const pen = new Pen(id, dark, mainHue(art));
+  const drawn = art.flatMap((layer, i) => layer.g.map((g, j) => graphic(pen, g, undefined, false, `${i}.${j}`)));
+  return (
+    <svg className="diagram-art" width="1" height="1" aria-hidden="true">
+      <defs>{pen.defs}</defs>
+      <g transform={`scale(${k})`}>{drawn}</g>
+    </svg>
+  );
+}

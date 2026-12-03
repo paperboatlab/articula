@@ -827,12 +827,19 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // a one-file package's classes (gap 10), by its file, once omc has it loaded; Check all's marks, by class
   const [nested, setNested] = useState<Record<string, Nested>>({});
   const [checkMarks, setCheckMarks] = useState<Record<string, boolean>>({});
-  const qualified = (entry: WorkspaceEntry) => [withinOf(entry), entry.name].filter(Boolean).join(".");
+  // a package folder's within is its own name; a class file's is its package's
+  const qualified = (entry: WorkspaceEntry) => (entry.kind === "package" ? withinOf(entry) : [withinOf(entry), entry.name].filter(Boolean).join("."));
+  // how many classes Check all would check in each package omc has loaded, by its path
+  const [checkable, setCheckable] = useState<Record<string, number>>({});
   useEffect(() => {
     let live = true;
     void (async () => {
-      const out: Record<string, Nested> = {};
+      const out: Record<string, Nested> = {}, counts: Record<string, number> = {};
       for (const e of workspace?.entries ?? []) {
+        if (e.kind === "package") {
+          const t = await checkTargets(omc, qualified(e)).catch(() => null);
+          if (t) counts[e.path] = t.check.length;
+        }
         if (e.kind !== "class" || e.classKind !== "package") continue;
         const names = await classesIn(omc, qualified(e)).catch(() => [] as string[]);
         const word = (expr: string) => omc.call(expr).then((a) => atom(parseValue(a)), () => "");
@@ -840,19 +847,21 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         const partial = await Promise.all(names.map((n) => word(`isPartial(${n})`)));
         if (names.length) out[e.path] = names.map((name, i) => ({ name, kind: kinds[i] || "class", ...(partial[i] === "true" ? { partial: true } : {}) }));
       }
-      if (live) setNested(out);
+      if (live) (setNested(out), setCheckable(counts));
     })();
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [omc, workspace, model?.name]);
 
   /** Check all in a package: each of its classes, but packages and partial ones, one after another into Messages. */
-  const checkAll = async (pkg: string) => {
+  const checkAll = async (pkg: string, load?: string) => {
     setChecking(true);
     openConsole("messages");
     const t0 = Date.now(), results: CheckResult[] = [];
     try {
-      const names = await checkTargets(omc, pkg);
+      // a package omc hasn't loaded (none of its classes opened): its package.mo first
+      if (load && !atom(parseValue(await omc.call(`getClassRestriction(${pkg})`).catch(() => '""')))) await omc.call(`loadFile("${load}")`);
+      const { check: names, skipped } = await checkTargets(omc, pkg);
       const show = (head: string) => setMessages([{ level: "info", text: `Check all in ${pkg}: ${head}` }, ...results.flatMap(resultMessages)]);
       for (const [i, name] of names.entries()) {
         show(`checking ${i + 1} of ${names.length}…`);
@@ -861,8 +870,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         results.push({ name, ok, ...r });
         setCheckMarks((m) => ({ ...m, [name]: ok }));
       }
-      show(summary(results, Date.now() - t0));
-      say(`Check all in ${pkg}: ${summary(results, Date.now() - t0)}`);
+      show(summary(results, Date.now() - t0, skipped.length));
+      say(`Check all in ${pkg}: ${summary(results, Date.now() - t0, skipped.length)}`);
     } catch (err) {
       say((err as Error).message, "error");
     } finally {
@@ -1126,9 +1135,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onMove={(source, target) => void moveEntry(source, target)}
               nested={nested}
               marks={checkMarks}
-              checkCount={(entry) => entry.kind === "class" ? nested[entry.path]?.filter((c) => c.kind !== "package" && !c.partial).length
-                : workspace?.entries.filter((e) => e.kind === "class" && e.path.startsWith(`${entry.path}/`)).length}
-              onCheckAll={(entry) => void checkAll(qualified(entry))}
+              checkCount={(entry) => (entry.kind === "class" ? nested[entry.path]?.filter((c) => c.kind !== "package" && !c.partial).length : checkable[entry.path])}
+              onCheckAll={(entry) => void checkAll(qualified(entry), entry.kind === "package" ? `${entry.path}/package.mo` : undefined)}
               onCopyPath={(entry) => {
                 void navigator.clipboard?.writeText(entry.path);
                 say(`Copied ${entry.path}`);

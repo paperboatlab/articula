@@ -100,3 +100,41 @@ test("a one-file package unfolds into its classes, and Check all checks each of 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("Check all on a package folder: its classes by their names, the partial one skipped, counted as checked (gap 10)", { skip, timeout: 600_000 }, async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-checklib-")));
+  const lib = path.join(tmp, "work", "Lib");
+  fs.mkdirSync(lib, { recursive: true });
+  fs.writeFileSync(path.join(lib, "package.mo"), "package Lib\nend Lib;\n");
+  fs.writeFileSync(path.join(lib, "package.order"), "A\nB\n");
+  fs.writeFileSync(path.join(lib, "A.mo"), "within Lib;\nmodel A\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend A;\n");
+  fs.writeFileSync(path.join(lib, "B.mo"), "within Lib;\npartial model B\n  Real y;\nend B;\n");
+  const env = { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") };
+  let server: ChildProcess | undefined, browser: Browser | undefined;
+  try {
+    const port = 30700 + Math.floor(Math.random() * 90);
+    server = spawn(serverBin, [path.join(lib, "A.mo"), "--port", String(port), "--app", path.join(root, "dist")], { env, stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise<void>((ok, no) => {
+      server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
+      server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
+    });
+    browser = await chromium.launch({ executablePath: chrome });
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    await page.goto(`http://127.0.0.1:${port}/`);
+    const tree = page.getByRole("tree", { name: "Workspace" });
+    await tree.getByText("B", { exact: true }).waitFor({ timeout: 180_000 });
+    await page.waitForTimeout(2000);  // the count comes when omc has the package
+    await tree.getByText("Lib", { exact: true }).click({ button: "right" });
+    const menu = page.getByRole("menu", { name: "Lib: actions" });
+    await menu.waitFor();
+    assert.match((await menu.getByRole("menuitem").first().innerText()).replace(/\s+/g, " "), /^Check all 1 class$/, "B is partial: not counted");
+    await menu.getByRole("menuitem", { name: /Check all/ }).click();
+    const win = page.getByRole("dialog", { name: "Console" });
+    await win.getByText(/Check all in Lib: 1 of 1 pass · 1 partial skipped/).waitFor({ timeout: 120_000 });
+    assert.match(await win.innerText(), /Lib\.A: check completed successfully · 1 equations, 1 variables/);
+  } finally {
+    await browser?.close();
+    server?.kill();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

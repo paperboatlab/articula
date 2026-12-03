@@ -4,7 +4,7 @@
 import { Icon, Panel, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
 import { useRef, type ReactNode } from "react";
 import { FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
-import { gitMark, visibleEntries, workspaceName, type GitState, type Workspace, type WorkspaceEntry } from "./workspace.ts";
+import { emptyFiles, gitMark, visibleEntries, workspaceName, type GitState, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 const KIND: Record<string, string> = { model: "M", block: "B", connector: "C", record: "R", function: "F", package: "P", type: "T", class: "C" };
 function Glyph({ entry }: { entry: WorkspaceEntry }) {
@@ -127,7 +127,7 @@ export function Rail({
           entries={entries}
           active={active}
           ariaLabel="Workspace"
-          labels={{ newFile: "New class…", newFolder: "New package…", rename: "Rename…", duplicate: "Duplicate…", delete: "Delete…", copyPath: "Copy path", empty: "No .mo files here yet: File › New class (Ctrl Shift N)." }}
+          labels={{ newFile: "New class…", newFolder: "New package…", rename: "Rename…", duplicate: "Duplicate…", delete: "Delete…", copyPath: "Copy path", empty: emptyFiles(workspace?.loose) }}
           menu={menu}
           actions={{
             onOpen: (entry) => onOpen(fileOf(entry.path)),

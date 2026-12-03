@@ -46,7 +46,7 @@ import { Rail, type RailTab } from "./shell/Rail.tsx";
 import { TextStage, type TextEditorHandle } from "./shell/TextStage.tsx";
 import { NewClassSheet } from "./shell/NewClassSheet.tsx";
 import type { NewClassSpec } from "./shell/newClass.ts";
-import { closeDoc, inside, neighbour, openDoc, type Doc, type GitState, type Workspace, type WorkspaceEntry } from "./shell/workspace.ts";
+import { closeDoc, inside, neighbour, openClassKind, openDoc, type Doc, type GitState, type Workspace, type WorkspaceEntry } from "./shell/workspace.ts";
 import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
@@ -324,8 +324,16 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [ask, setAsk] = useState<"open" | "connect" | "pickOpen" | "pickSave" | "folder" | "file" | "copyTo" | null>(null);
   const [unsaved, setUnsaved] = useState<{ closing?: string; then: (autosave: boolean) => Promise<void> | void } | null>(null);
   const currentEntry = workspace?.entries.find((entry) => entry.path === model?.file);
-  const canExport = currentEntry ? currentEntry.classKind === "model" || currentEntry.classKind === "block" : false;
-  const classKind = currentEntry?.classKind;
+  // the open class's own kind, from omc: a model the Files tree doesn't list (a hub's pedal/ToneFilter.mo) exports too
+  const [ownKind, setOwnKind] = useState("");
+  useEffect(() => {
+    let live = true;
+    setOwnKind("");
+    if (model?.name) void omc.call(`getClassRestriction(${model.name})`).then((a) => live && setOwnKind(atom(parseValue(a))), () => undefined);
+    return () => { live = false; };
+  }, [omc, model?.name]);
+  const classKind = openClassKind(ownKind, currentEntry);
+  const canExport = classKind === "model" || classKind === "block";
   // A station needs an interface: an input/output pin or a public parameter becomes the block's
   // port / Station property. Without one the export makes nothing Paperboat can connect.
   const publicParams = model?.params.filter((p) => !p.private).length ?? 0;

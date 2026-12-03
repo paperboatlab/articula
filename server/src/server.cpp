@@ -461,7 +461,22 @@ json tree_of(const fs::path& root) {
     }
   };
   walk(root, 0);
-  return {{"root", root.string()}, {"entries", entries}};
+  // the .mo files in plain folders (no package.mo, so not in the tree): a hub keeps its models so (pedal/ToneFilter.mo),
+  // and the page points to them when the tree is empty
+  json loose = json::array();
+  std::error_code ec;
+  for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+       it != fs::recursive_directory_iterator() && loose.size() < 20; it.increment(ec)) {
+    const fs::path& path = it->path();
+    const std::string name = path.filename().string();
+    if (it->is_directory(ec)) {
+      if (skip.contains(name) || name.starts_with(".") || fs::exists(path / "package.mo", ec) || it.depth() > 3) it.disable_recursion_pending();
+    } else if (it.depth() > 0 && path.extension() == ".mo" && name != "package.mo") {
+      loose.push_back(path.lexically_relative(root).generic_string());
+    }
+  }
+  std::sort(loose.begin(), loose.end());
+  return {{"root", root.string()}, {"entries", entries}, {"loose", loose}};
 }
 
 

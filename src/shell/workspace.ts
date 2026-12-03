@@ -18,7 +18,24 @@ export type WorkspaceEntry = {
 export type Workspace = {
   root: string;
   entries: WorkspaceEntry[];
+  /** .mo files in plain folders (no package.mo), relative to the root: not in the tree, pointed to when it is empty. */
+  loose?: string[];
 };
+
+const KINDS: readonly string[] = ["model", "block", "connector", "record", "function", "package", "class"];
+
+/** The open class's kind: omc's restriction of it (`own`), so a model the tree doesn't list (a hub's
+ *  pedal/ToneFilter.mo, opened by ?open= or Ctrl O) is still a model; before omc answers, its row's. */
+export function openClassKind(own: string, entry?: WorkspaceEntry): ClassKind | undefined {
+  return own ? (KINDS.includes(own) ? (own as ClassKind) : undefined) : entry?.classKind;
+}
+
+/** The Files tree's words when it has no row: where the folder's models are, when they sit in plain folders. */
+export function emptyFiles(loose: string[] | undefined): string {
+  if (!loose?.length) return "No .mo files here yet: File › New class (Ctrl Shift N).";
+  const shown = loose.slice(0, 5).join(", ") + (loose.length > 5 ? ` and ${loose.length - 5} more` : "");
+  return `No package or class at the top of this folder. In its folders: ${shown}. Open one with File › Open file… (Ctrl O).`;
+}
 
 /** Whether `path` is `root` or lies under it. */
 export const inside = (path: string, root: string) => path === root || path.startsWith(`${root.replace(/[\\/]+$/, "")}/`);

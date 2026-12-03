@@ -59,7 +59,10 @@ export function RunNotch({
   onSlot,
   handle,
   changed = 0,
+  waits,
 }: {
+  /** Why Simulate waits (the text doesn't parse, gap 09): the key at rest and the open row say so. */
+  waits?: string;
   /** Parameters changed since the last run (Simulate's, articula#109): the key at rest says Re-simulate. */
   changed?: number;
   /** A simulation is running (Simulate's): the key visual is its ring and time. */
@@ -255,7 +258,7 @@ export function RunNotch({
 
   // the key visual at rest, the busiest state first
   const errors = dangling.length + (isBalanced ? 0 : 1);
-  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed}
+  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed} unparsed={!!waits}
     building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null} />;
 
   // ⋯ and the errors' list float over the page (portals, fixed, as Simplicial's ⋯): the notch's content may scroll and clip them
@@ -333,6 +336,7 @@ export function RunNotch({
           <span ref={onSlot} className="run-sim" />
           <i className="sep" />
           <span ref={mid} className="run-mid">
+          {waits && <span className="run-err one run-waits" title={waits}><span>{waits}</span></span>}
           {(!dangling.length || !isBalanced) && pill}
           {dangling.length === 1 && <span className="run-err one" title={dangling[0].label}><span>{dangling[0].portPath}<span className="run-wide"> unconnected</span></span>{fixKey(dangling[0])}</span>}
           {dangling.length > 0 && <span className={dangling.length === 1 ? "run-err-narrow" : ""}>{errorsKey}</span>}

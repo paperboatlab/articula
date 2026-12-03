@@ -237,6 +237,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // what omc says of the Text view's text as it stands (gap 09), ahead of Check's
   const [parsed, setParsed] = useState<Message[]>([]);
   const messages = useMemo(() => [...parsed, ...checked], [parsed, checked]);
+  // the Text view's text doesn't parse: Simulate waits for it, and the run key says why (gap 09)
+  const textWaits = parsed.some((m) => m.level === "error") ? "The text doesn't parse: Simulate waits for it (see the mark in Text)" : undefined;
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   const [checking, setChecking] = useState(false);
   const [sourceLine, setSourceLine] = useState(0);
@@ -1225,6 +1227,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 onSlot={setSimSlot}
                 handle={notch}
                 changed={changed}
+                waits={textWaits}
               />
             </div>
             <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={hidden.r} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
@@ -1234,7 +1237,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 { value: "scopes", label: "Plots", hint: "The plots fill the card" },
               ]} />}>
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
-              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly}
+              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly} waits={textWaits}
                 onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
             </Panel>
             </Gutter>

@@ -34,6 +34,7 @@ struct OmcMessage {
   int line = 0;
   int column = 0;
 };
+std::vector<OmcMessage> parse_messages(std::string_view raw);  // getErrorString()'s text, a message each
 
 class Omc {
  public:

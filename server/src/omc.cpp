@@ -113,8 +113,11 @@ std::string trim(std::string s) {
   return s.substr(i);
 }
 
+}  // namespace
+
 // `getErrorString()` as separate messages. omc writes one per line, a source span in brackets
-// when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`.
+// when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`. A line with neither, after a message, goes on
+// that message: the lexer quotes the text it stopped at, newlines and all (an unterminated string).
 std::vector<OmcMessage> parse_messages(std::string_view raw) {
   std::vector<OmcMessage> out;
   std::size_t at = 0;
@@ -123,6 +126,15 @@ std::vector<OmcMessage> parse_messages(std::string_view raw) {
     std::string line = trim(std::string(raw.substr(at, end == std::string_view::npos ? raw.size() - at : end - at)));
     at = end == std::string_view::npos ? raw.size() : end + 1;
     if (line.empty()) continue;
+    const auto headed = [&] {
+      for (const char* p : {"Error:", "Warning:", "Notification:", "Info:"})
+        if (line.rfind(p, 0) == 0) return true;
+      return false;
+    };
+    if (!out.empty() && line.front() != '[' && !headed()) {
+      out.back().text += "\n" + line;
+      continue;
+    }
     OmcMessage message;
     std::string text = line;
     if (line.front() == '[') {
@@ -166,7 +178,6 @@ std::vector<OmcMessage> parse_messages(std::string_view raw) {
   return out;
 }
 
-}  // namespace
 
 std::string_view name(OmcState state) {
   switch (state) {

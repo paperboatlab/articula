@@ -2005,6 +2005,27 @@ TEST_CASE("example list's root: every folder in one is an example; the old marke
   unsetenv("PAPERBOAT_EXAMPLES_DIR");
 }
 
+TEST_CASE("a run says what omc said as it translated: a start value it assumed (articula#153)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-run-said-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Free.mo";
+  std::ofstream(file) << "model Free\n  Real x;\nequation\n  der(x) = -x;\nend Free;\n";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const json sim = op(omc, {{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}});
+  INFO(sim.dump());
+  REQUIRE(sim["ok"] == true);
+  bool warned = false;
+  for (const auto& m : sim["result"].value("messages", json::array()))
+    warned = warned || (m["level"] == "warning" && m["text"].get<std::string>().find("initial conditions") != std::string::npos);
+  CHECK(warned);
+  // the same build again (Re-simulate) translates nothing: it says nothing
+  CHECK_FALSE(op(omc, {{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}, {"rerun", true}})["result"].contains("messages"));
+  fs::remove_all(dir);
+}
+
 TEST_CASE("running an example in place (check, flatten, generate, simulate, export) writes nothing into it (paperboat#75)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;
@@ -2193,6 +2214,14 @@ TEST_CASE("an unterminated string is one message: the lexer's quote of what foll
   const auto plain = mo::parse_messages("Error: one 'quoted' thing\nsomething else\n");
   REQUIRE(plain.size() == 2);
   CHECK(plain[1].text == "something else");
+}
+
+TEST_CASE("a lookup probe's 'not found in scope <TOP>' is no message: the Console and a check's messages leave it out (#152)", "[modelica]") {
+  // omc 1.27.1's getErrorString after getClassRestriction on a package it hasn't loaded, then a real error
+  const auto messages = mo::parse_messages("Error: Class Basics not found in scope <TOP>.\n[/w/M.mo:3:3-3:9:writable] Error: Class Foo not found in scope M.\n");
+  REQUIRE(messages.size() == 2);
+  CHECK(mo::lookup_noise(messages[0]));
+  CHECK_FALSE(mo::lookup_noise(messages[1]));
 }
 
 TEST_CASE("every op that writes, moves or deletes a file stays in the workspace (item 76)", "[articula]") {

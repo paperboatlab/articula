@@ -73,7 +73,7 @@ export type Actions = {
   /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
    *  still fits (articula#109). `rebuilt`: whether omc compiled. */
   simulate(stop: number, inputs?: Record<string, Stimulus>, solver?: SolverChoice, onStage?: (stage: string) => void, model?: string,
-    more?: { overrides?: Record<string, number>; rerun?: boolean }): Promise<{ t: number[]; series: Record<string, (number | null)[]>; names: string[]; shapes?: Shape[]; rebuilt?: boolean; failure?: RunFailure }>;
+    more?: { overrides?: Record<string, number>; rerun?: boolean }): Promise<{ t: number[]; series: Record<string, (number | null)[]>; names: string[]; shapes?: Shape[]; rebuilt?: boolean; failure?: RunFailure; messages?: Message[] }>;
   /** Stop the running simulation; its simulate() rejects with "cancelled". */
   cancelSimulate(): Promise<void>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
@@ -334,7 +334,7 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const m = current.current;
         const part = m?.components.find((c) => c.name === partName);
         if (!m || !part) return;
-        const exprs = modifierExprs(m.name, partName, part.params, edits, each, items);
+        const exprs = modifierExprs(m.name, partName, part.params, edits, each, items, !!part.dims);
         if (exprs.length) await edit(exprs);
       },
       async wire(a, b, grow) {

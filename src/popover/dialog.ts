@@ -182,6 +182,12 @@ export function parseModifiers(text: string, names: string[], cls: string, scala
     const [, head, paren, inner, value] = m;
     const first = head.split(".")[0];
     if (!names.includes(first)) return fail(`Error: Modified element ${first} not found in class ${cls}.`);
+    // phi.nominal = 1: the part after the dot is an attribute too, and an attribute takes no modifier of its own
+    const attr = head.slice(first.length + 1);
+    if (attr && scalars.includes(first)) {
+      if (!ATTRS.includes(attr)) return fail(`Error: ${attr} is not an attribute of ${first}: one of ${ATTRS.join(", ")}.`);
+      if (paren) return fail(`Error: ${attr}(…) is not a modifier of ${first}: write ${head} = value.`);
+    }
     // `phi()` is an empty modification: omc would drop phi's modifier, not add to it
     if (paren && !inner!.trim() && value === undefined) return fail(`${head}(…) is empty: give it a modifier, such as ${head}(nominal = 1).`);
     for (const sub of topLevel(inner ?? "") ?? []) {
@@ -258,8 +264,10 @@ export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
 }
 
 /** The part's modifier as the text will read after OK: `phi.start`, `phi.fixed` as `phi(start = …, fixed = …)`;
- *  `changed` marks what the edits change. Unset ("") rows drop out. `each`: arrays, whose fixed is `each fixed`. */
-export function modifierParts(now: Record<string, string>, edits: Record<string, string>, each: string[] = []): { text: string; changed: boolean }[] {
+ *  `changed` marks what the edits change. Unset ("") rows drop out. `each`: arrays, whose fixed is `each fixed`.
+ *  `array`: the part is one, whose values are `each` but a {…} one (#149). */
+export function modifierParts(now: Record<string, string>, edits: Record<string, string>, each: string[] = [], array = false): { text: string; changed: boolean }[] {
+  const all = (v: string) => (array && !v.startsWith("{") ? "each " : "");
   const after: Record<string, string> = { ...now, ...edits };
   const heads = new Map<string, { own?: string; subs: string[]; changed: boolean }>();
   for (const [k, raw] of Object.entries(after)) {
@@ -268,7 +276,7 @@ export function modifierParts(now: Record<string, string>, edits: Record<string,
     const dot = k.indexOf("."), head = dot < 0 ? k : k.slice(0, dot);
     const h = heads.get(head) ?? { subs: [], changed: false };
     if (dot < 0) h.own = v;
-    else h.subs.push(`${each.includes(head) && k.slice(dot + 1) === "fixed" ? "each " : ""}${k.slice(dot + 1)} = ${v}`);
+    else h.subs.push(`${all(v) || (each.includes(head) && k.slice(dot + 1) === "fixed" ? "each " : "")}${k.slice(dot + 1)} = ${v}`);
     h.changed ||= k in edits && (now[k] ?? "") !== v;
     heads.set(head, h);
   }
@@ -277,5 +285,5 @@ export function modifierParts(now: Record<string, string>, edits: Record<string,
     heads.set(head, { ...(heads.get(head) ?? { subs: [] }), changed: true });
   }
   return [...heads].filter(([, h]) => h.own !== undefined || h.subs.length)
-    .map(([head, h]) => ({ text: `${head}${h.subs.length ? `(${h.subs.join(", ")})` : ""}${h.own !== undefined ? ` = ${h.own}` : ""}`, changed: h.changed }));
+    .map(([head, h]) => ({ text: `${h.own !== undefined ? all(h.own) : ""}${head}${h.subs.length ? `(${h.subs.join(", ")})` : ""}${h.own !== undefined ? ` = ${h.own}` : ""}`, changed: h.changed }));
 }

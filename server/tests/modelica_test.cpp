@@ -1333,6 +1333,11 @@ TEST_CASE("create_class writes a class and keeps package.order in step", "[artic
   std::ofstream(dir / "Pkg" / "A.mo") << "within Pkg;\nmodel A\nend A;\n";
 
   mo::Omc omc;  // never started: create_class writes files
+  // only into the workspace: none open, nothing is written
+  op(omc, {{"op", "close_workspace"}});
+  CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "N.mo").string()}, {"name", "N"}, {"kind", "model"}})["error"] ==
+        "open a folder first: a new class goes into the workspace");
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
   const json made = op(omc, {{"op", "create_class"},
                              {"file", (dir / "Pkg" / "B.mo").string()},
                              {"name", "B"},
@@ -1366,7 +1371,24 @@ TEST_CASE("create_class writes a class and keeps package.order in step", "[artic
   CHECK_THAT(read_text(dir / "Q.mo"), Catch::Matchers::StartsWith("function Q"));
   CHECK_FALSE(fs::exists(dir / "package.order"));
 
+  // out of the workspace: `..`, another place, a symlinked folder leading out of it, a symlink itself
+  const fs::path out = fs::temp_directory_path() / "paperboat-squero-new-class-out";
+  fs::remove_all(out);
+  fs::create_directories(out);
+  fs::create_directory_symlink(out, dir / "Away");
+  fs::create_symlink(out / "Target.mo", dir / "Link.mo");
+  const auto outside = [&](const fs::path& file, const std::string& name) {
+    const json r = op(omc, {{"op", "create_class"}, {"file", file.string()}, {"name", name}, {"kind", "model"}});
+    return r["ok"] == false && r["error"].get<std::string>().find("is outside the workspace") != std::string::npos;
+  };
+  CHECK(outside(dir / ".." / "paperboat-squero-new-class-out" / "Up.mo", "Up"));
+  CHECK(outside(out / "Elsewhere.mo", "Elsewhere"));
+  CHECK(outside(dir / "Away" / "Through.mo", "Through"));
+  CHECK(outside(dir / "Link.mo", "Link"));
+  CHECK(fs::is_empty(out));
+  op(omc, {{"op", "close_workspace"}});
   fs::remove_all(dir);
+  fs::remove_all(out);
 }
 
 TEST_CASE("rename_class renames the file and the class and keeps its package.order place", "[articula]") {
@@ -2025,4 +2047,8 @@ TEST_CASE("an unterminated string is one message: the lexer's quote of what foll
   CHECK(messages[0].line == 6);
   CHECK(messages[0].text == "Lexer got '\"oops;\nequation\nde' but failed to recognize the rest: '<EOF>'");
   CHECK(messages[1].level == "warning");
+  // a line on its own after a whole message is a message of its own
+  const auto plain = mo::parse_messages("Error: one 'quoted' thing\nsomething else\n");
+  REQUIRE(plain.size() == 2);
+  CHECK(plain[1].text == "something else");
 }

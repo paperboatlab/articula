@@ -58,17 +58,21 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
   const used = new Set(nameStarts(text).map(([, n]) => n));
   for (const scope of scopes) {
     const classes = new Set(list(parseValue(await omc.call(`getClassNames(${scope})`).catch(() => "{}"))).map(atom));
-    const imports = new Map<string, string>();
+    const imports = new Map<string, string>(), everything: string[] = [];  // `import A.B.*`: every class of A.B
     const n = Number(await omc.call(`getImportCount(${scope})`).catch(() => "0")) || 0;
     for (let k = 1; k <= n; k++) {
       const [path, alias, kind] = list(parseValue(await omc.call(`getNthImport(${scope}, ${k})`))).map(atom);
       if (kind === "named" && alias) imports.set(alias, path);
       else if (kind === "qualified" && path) imports.set(path.slice(path.lastIndexOf(".") + 1), path);
+      else if (kind === "unqualified" && path) everything.push(path.replace(/\.\*$/, ""));
     }
+    const inEverything = await Promise.all(everything.map(async (p) => [p, new Set(list(parseValue(await omc.call(`getClassNames(${p})`).catch(() => "{}"))).map(atom))] as const));
+    // Modelica's order: the scope's own classes, then its named and qualified imports, then its unqualified ones
     for (const u of used) {
       if (full.has(u) || own.has(u) || u === short) continue;
       if (scope !== cls && classes.has(u)) full.set(u, `${scope}.${u}`);
       else if (imports.has(u)) full.set(u, imports.get(u)!);
+      else for (const [p, names] of inEverything) if (names.has(u)) { full.set(u, `${p}.${u}`); break; }
     }
   }
   // its own name, at its head and its end

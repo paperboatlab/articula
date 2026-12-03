@@ -566,6 +566,18 @@ bool qualified_name(std::string_view text) {
 
 // Write a new class beside its package and keep package.order in step. Nothing is loaded here;
 // the client opens the file next, so the same path as File > Open reads it back.
+fs::path workspace_root();  // the open folder or hub, empty on the Start page (below, with the place)
+
+// A new class goes into the workspace and nowhere else: not out of it by `..` or an absolute path, not through a
+// symlink that leads out of it, and not over a symlink.
+void refuse_outside_workspace(const fs::path& file) {
+  const fs::path root = workspace_root();
+  if (root.empty()) throw std::runtime_error("open a folder first: a new class goes into the workspace");
+  std::error_code ec;
+  if (fs::is_symlink(file, ec) || !at_or_inside(real_path(file), real_path(root)) || real_path(file) == real_path(root))
+    throw std::runtime_error(file.string() + " is outside the workspace " + root.string());
+}
+
 json op_create_class(const json& in) {
   const std::string name = in.value("name", "");
   const std::string kind = in.value("kind", "model");
@@ -584,6 +596,7 @@ json op_create_class(const json& in) {
   const bool bare = in.value("bare", false) && !base.empty();
   const fs::path file = fs::absolute(target);
   refuse_in_example(file);
+  refuse_outside_workspace(file);
   if (fs::exists(file)) throw std::runtime_error(file.string() + " already exists");
   if (!fs::is_directory(file.parent_path())) throw std::runtime_error("no folder " + file.parent_path().string());
 
@@ -2185,6 +2198,7 @@ Place current_place() {
   std::lock_guard lock(place_mutex);
   return place;
 }
+fs::path workspace_root() { return current_place().root; }
 
 // A write into an example that paperboatd refused (omc's lease is read-only, paperboat#91): omc and a model's code
 // say only "Permission denied" (Landlock) or "Read-only file system" (a container's `:ro`); add what paperboat's

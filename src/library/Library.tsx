@@ -1,7 +1,7 @@
 // The component browser: a package tree, and the cards of the chosen package (or of a search)
 // in a column beside it: vector thumbnails, docstrings, connector summaries, drag-and-drop.
 
-import { Icon, Key, RemoveKey } from "@paperboatlab/ui";
+import { Icon, Key, Menu, RemoveKey } from "@paperboatlab/ui";
 import { BlockIcon } from "@paperboatlab/ui/canvas";
 import { type IconDef, type IconPort } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
@@ -25,6 +25,10 @@ type Props = {
   omc: OmcClient;
   model: string;
   onPlace: (cls: string) => void;
+  /** A card's menu (gap 08): the class read-only, a model that extends it, its Documentation. */
+  onOpenClass?: (cls: string) => void;
+  onExtend?: (cls: string) => void;
+  onHelp?: (cls: string) => void;
 };
 
 /** A part's icon, fetched lazily when its card scrolls into view. */
@@ -141,10 +145,13 @@ export function ComponentCard({
   item,
   omc,
   onPlace,
+  onMenu,
 }: {
   item: ComponentCardItem;
   omc: OmcClient;
   onPlace: (cls: string) => void;
+  /** Right-click or ⋯: the card's menu, at a point on screen. */
+  onMenu?: (cls: string, at: { x: number; y: number }) => void;
 }) {
   const [livePorts, setLivePorts] = useState<ComponentPortSummary[] | undefined>(item.ports);
 
@@ -188,6 +195,7 @@ export function ComponentCard({
         document.body.classList.remove("dragging-card");
       }}
       onDoubleClick={() => onPlace(item.full)}
+      onContextMenu={(e) => { if (!onMenu) return; e.preventDefault(); onMenu(item.full, { x: e.clientX, y: e.clientY }); }}
       onKeyDown={handleKeyDown}
       role="listitem"
     >
@@ -208,6 +216,7 @@ export function ComponentCard({
 
       <div className="card-foot">
         <span className="lbl card-hint">{item.name}</span>
+        {onMenu && <Key size="sm" kind="quiet" round icon="kebab-vertical" label={`More for ${item.name}`} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); onMenu(item.full, { x: r.left, y: r.bottom + 4 }); }} />}
         <Key size="sm" kind="quiet" icon="add" title={`Add ${item.name} to canvas`} onClick={handleAddClick}>Add</Key>
       </div>
     </div>
@@ -288,8 +297,9 @@ function TreeNode({
 
 /** The component browser: a tree of packages; choosing one, or searching, opens the
  *  cards of its parts in a second column to the right. A search lights the packages holding a hit. */
-export function Library({ omc, model, onPlace }: Props) {
+export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp }: Props) {
   const [query, setQuery] = useState("");
+  const [menu, setMenu] = useState<{ cls: string; x: number; y: number } | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [mine, setMine] = useState<string[]>([]);
   const [minePackages, setMinePackages] = useState<Record<string, string[]>>({});
@@ -387,7 +397,7 @@ export function Library({ omc, model, onPlace }: Props) {
           </header>
           <div className="lib-cards" role="list" aria-label="Components list">
             {shown.length > 0 ? (
-              shown.slice(0, 300).map((item) => <ComponentCard key={item.full} item={item} omc={omc} onPlace={onPlace} />)
+              shown.slice(0, 300).map((item) => <ComponentCard key={item.full} item={item} omc={omc} onPlace={onPlace} onMenu={onOpenClass && ((cls, at) => setMenu({ cls, ...at }))} />)
             ) : (
               <div className="lib-empty">
                 <p className="empty-title">{searching ? `Nothing matches “${query.trim()}”` : "No parts here"}</p>
@@ -398,6 +408,19 @@ export function Library({ omc, model, onPlace }: Props) {
             )}
           </div>
         </section>
+      )}
+      {menu && (
+        <div className="lib-card-menu" style={{ left: menu.x, top: menu.y }}>
+          <Menu label={menu.cls.slice(menu.cls.lastIndexOf(".") + 1)} onClose={() => setMenu(null)} items={[
+            { id: "add", label: model ? `Add to ${model}` : "Add", meta: "double-click", disabled: !model, run: () => onPlace(menu.cls) },
+            "-",
+            { id: "open", label: "Open (read-only)", run: () => onOpenClass?.(menu.cls) },
+            { id: "extend", label: "Extend into a new model…", run: () => onExtend?.(menu.cls) },
+            "-",
+            { id: "docs", label: "Documentation", run: () => onHelp?.(menu.cls) },
+            { id: "copy", label: "Copy name", run: () => void navigator.clipboard?.writeText(menu.cls) },
+          ]} />
+        </div>
       )}
     </nav>
   );

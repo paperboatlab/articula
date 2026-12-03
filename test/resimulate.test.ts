@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { freePort } from "./port.ts";
+import { openNotch } from "./notch-open.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -57,7 +58,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     // no run yet: no parameters to change
     assert.equal(await page.getByRole("button", { name: /^k/ }).count(), 0);
 
-    await page.keyboard.press("Control+.");
+    await openNotch(page);
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
     await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, { timeout: 300_000 });
     assert.equal(await full.getByRole("button", { name: "Re-simulate" }).count(), 0, "nothing changed yet");
@@ -72,7 +73,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await shot(page, "resimulate-changed");
 
     // Re-simulate: no rebuild, the model's k stays 2, the run before dashed in the plot
-    await peek.hover();
+    await openNotch(page);
     await full.getByRole("button", { name: "Re-simulate" }).click();
     await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? "") && !document.querySelector(".notch-peek")?.textContent?.startsWith("Re-simulate"), null, { timeout: 120_000 });
     await page.getByText(/Re-simulated Decay/).first().waitFor();
@@ -94,7 +95,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await page.keyboard.press("Enter");
     await page.waitForTimeout(500);
     assert.equal(await peek.innerText(), "balanced", "no Re-simulate on a stale build");
-    await peek.hover();
+    await openNotch(page);
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
     await full.getByRole("button", { name: "Stop", exact: true }).waitFor();
     await full.getByRole("button", { name: "Simulate", exact: true }).waitFor({ timeout: 300_000 });
@@ -104,7 +105,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await field.fill("6");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "Re-simulate · 1 changed", null, { timeout: 10_000 });
-    await peek.hover();  // the notch opened on the change; hovering holds it
+    await openNotch(page);  // the notch opened on the change; hovering holds it
     await full.getByRole("button", { name: "Revert" }).click();
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 10_000 });
 

@@ -28,6 +28,9 @@ import { OmcClient, type OmcStatus } from "./omc/omc.ts";
 import { Console, ConsoleWindow, MessageList, logText, messageCounts, type Credit, type Log, type Message, type NotchHandle } from "@paperboatlab/ui";
 import { ComponentPopover } from "./popover/index.tsx";
 import { ComponentDialog } from "./popover/ComponentDialog.tsx";
+import { checkTargets, classesIn, resultMessages, summary, type CheckResult } from "./shell/checkAll.ts";
+import { atom, parseValue } from "./omc/parse.ts";
+import type { Nested } from "./shell/Rail.tsx";
 import { InterfaceSheet } from "./sheet/index.tsx";
 import { IconView } from "./icon/IconView.tsx";
 import { ConfirmModal, LibraryModal, PromptModal } from "./shell/Dialogs.tsx";
@@ -157,7 +160,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [editing, setEditing] = useState<string | null>(null);  // the component dialog's part
   // a library class opened read-only from a card (gap 08): its tab, and whether it is the one shown; Extend…'s class
   const [libClass, setLibClass] = useState<{ cls: string; shown: boolean; file?: string; line?: number } | null>(null);
-  const [extending, setExtending] = useState<string | null>(null);
+  const [extending, setExtending] = useState<{ cls: string; as: "copy" | "extend" } | null>(null);
   const [sheet, setSheet] = useState(false);
   // which cards are hidden (the Panels key, Ctrl B / Ctrl Alt B), kept between visits
   const [hidden, setHidden] = useState<Record<Side, boolean>>(() => readStored("articula.panels", isHidden) ?? { l: false, r: false });
@@ -239,6 +242,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     ...(stopped ? [{ level: "error" as const, text: `${stopWords(stopped).head}: ${stopped.text}`, ...(stopped.file ? { file: stopWhere(stopped), line: stopped.line, column: stopped.column } : {}) }] : []),
     ...parsed, ...checked,
   ], [stopped, parsed, checked]);
+  // the Text view's text doesn't parse: Simulate waits for it, and the run key says why (gap 09)
+  const textWaits = parsed.some((m) => m.level === "error") ? "The text doesn't parse: Simulate waits for it (see the mark in Text)" : undefined;
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   const [checking, setChecking] = useState(false);
   const [sourceLine, setSourceLine] = useState(0);
@@ -422,6 +427,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const saveCurrent = async () => {
     const editor = editorHandle.current;
     if (editor?.dirty) return editor.save();
+    if (!actions.dirty) return;  // a clean model: omc would only write it again, its final newline dropped (Ctrl S in the lock tab)
     return actions.save();
   };
 
@@ -829,8 +835,65 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   const toggleConsole = () => setConsoleShown((o) => !o);
 
+  // a one-file package's classes (gap 10), by its file, once omc has it loaded; Check all's marks, by class
+  const [nested, setNested] = useState<Record<string, Nested>>({});
+  const [checkMarks, setCheckMarks] = useState<Record<string, boolean>>({});
+  // a package folder's within is its own name; a class file's is its package's
+  const qualified = (entry: WorkspaceEntry) => (entry.kind === "package" ? withinOf(entry) : [withinOf(entry), entry.name].filter(Boolean).join("."));
+  // how many classes Check all would check in each package omc has loaded, by its path
+  const [checkable, setCheckable] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const out: Record<string, Nested> = {}, counts: Record<string, number> = {};
+      for (const e of workspace?.entries ?? []) {
+        if (e.kind === "package") {
+          const t = await checkTargets(omc, qualified(e)).catch(() => null);
+          if (t) counts[e.path] = t.check.length;
+        }
+        if (e.kind !== "class" || e.classKind !== "package") continue;
+        const names = await classesIn(omc, qualified(e)).catch(() => [] as string[]);
+        const word = (expr: string) => omc.call(expr).then((a) => atom(parseValue(a)), () => "");
+        const kinds = await Promise.all(names.map((n) => word(`getClassRestriction(${n})`)));
+        const partial = await Promise.all(names.map((n) => word(`isPartial(${n})`)));
+        if (names.length) out[e.path] = names.map((name, i) => ({ name, kind: kinds[i] || "class", ...(partial[i] === "true" ? { partial: true } : {}) }));
+      }
+      if (live) (setNested(out), setCheckable(counts));
+    })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [omc, workspace, model?.name]);
+
+  /** Check all in a package: each of its classes, but packages and partial ones, one after another into Messages. */
+  const checkAll = async (pkg: string, load?: string) => {
+    setChecking(true);
+    openConsole("messages");
+    const t0 = Date.now(), results: CheckResult[] = [];
+    try {
+      // a package omc hasn't loaded (none of its classes opened): its package.mo first
+      if (load && !atom(parseValue(await omc.call(`getClassRestriction(${pkg})`).catch(() => '""')))) await omc.call(`loadFile("${load}")`);
+      const { check: names, skipped } = await checkTargets(omc, pkg);
+      const show = (head: string) => setMessages([{ level: "info", text: `Check all in ${pkg}: ${head}` }, ...results.flatMap(resultMessages)]);
+      for (const [i, name] of names.entries()) {
+        show(`checking ${i + 1} of ${names.length}…`);
+        const r = await actions.checkClass(name).catch((e: Error) => ({ reply: "", equations: 0, unknowns: 0, messages: [{ level: "error" as const, text: e.message }] }));
+        const ok = /completed successfully/.test(r.reply) && !r.messages.some((m) => m.level === "error");
+        results.push({ name, ok, ...r });
+        setCheckMarks((m) => ({ ...m, [name]: ok }));
+      }
+      show(summary(results, Date.now() - t0, skipped.length));
+      say(`Check all in ${pkg}: ${summary(results, Date.now() - t0, skipped.length)}`);
+    } catch (err) {
+      say((err as Error).message, "error");
+    } finally {
+      setChecking(false);
+    }
+  };
+
   const runCheck = async () => {
     if (!api) return;
+    // a package is no model: Check checks its classes
+    if (atom(parseValue(await omc.call(`getClassRestriction(${api.model.name})`).catch(() => '""'))) === "package") return checkAll(api.model.name);
     setChecking(true);
     try {
       const result = await actions.checkModel();
@@ -1093,6 +1156,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onRename={rename}
               onDelete={(entry) => (entry.kind === "package" ? removePackage(entry) : removeClass(entry))}
               onMove={(source, target) => void moveEntry(source, target)}
+              nested={nested}
+              marks={checkMarks}
+              checkCount={(entry) => (entry.kind === "class" ? nested[entry.path]?.filter((c) => c.kind !== "package" && !c.partial).length : checkable[entry.path])}
+              onCheckAll={(entry) => void checkAll(qualified(entry), entry.kind === "package" ? `${entry.path}/package.mo` : undefined)}
               onCopyPath={(entry) => {
                 void navigator.clipboard?.writeText(entry.path);
                 say(`Copied ${entry.path}`);
@@ -1111,7 +1178,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   added.current = { id, ...where };
                   setTimeout(() => notes.dismiss(id), 10_000);
                 })}
-                onOpenClass={(cls) => setLibClass({ cls, shown: true })} onExtend={setExtending} onHelp={(cls) => setHelpQuery(cls)} />
+                onOpenClass={(cls) => setLibClass({ cls, shown: true })} onExtend={(cls, as = "extend") => setExtending({ cls, as })} onHelp={(cls) => setHelpQuery(cls)} />
             </Rail>
             {!api || !model ? (
               <div className="mid bay empty-bay">
@@ -1136,7 +1203,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
                   <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />
                 </EditorTabs>
-                {libClass?.shown && <LibraryClass omc={omc} cls={libClass.cls} file={libClass.file} line={libClass.line} settings={editor} appTheme={shown} onExtend={() => setExtending(libClass.cls)} onClose={() => setLibClass(null)} />}
+                {libClass?.shown && <LibraryClass omc={omc} cls={libClass.cls} file={libClass.file} line={libClass.line} settings={editor} appTheme={shown} onDuplicate={() => setExtending({ cls: libClass.cls, as: "copy" })} onExtend={() => setExtending({ cls: libClass.cls, as: "extend" })} onClose={() => setLibClass(null)} />}
                 <div className="stage-view" hidden={!!libClass?.shown}>
                   <div className="stage-pane" hidden={stageView !== "diagram"}>
                     <Canvas api={api} actions={actions} classes={classes} onOpen={setPopover} onEdit={(n) => (setPopover(null), setEditing(n))} />
@@ -1182,6 +1249,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 handle={notch}
                 changed={changed}
                 stopped={stopped ? stopWords(stopped).key : undefined}
+                waits={textWaits}
               />
             </div>
             <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={hidden.r} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
@@ -1191,7 +1259,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 { value: "scopes", label: "Plots", hint: "The plots fill the card" },
               ]} />}>
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
-              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly} onStop={setStopped}
+              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly} waits={textWaits} onStop={setStopped}
                 onOpenLine={openStop}
                 onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
             </Panel>
@@ -1200,7 +1268,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             {editing && <ComponentDialog component={editing} onApply={(e, each, items) => actions.modify(editing, e, each, items)} onClose={() => setEditing(null)} />}
             <InterfaceSheet open={sheet} onOpen={() => setSheet(true)} onClose={() => setSheet(false)} canExport={canExport} />
             </>}
-            {extending && <ExtendDialog omc={omc} cls={extending} workspace={workspace} onClose={() => setExtending(null)}
+            {extending && <ExtendDialog key={`${extending.cls}:${extending.as}`} omc={omc} cls={extending.cls} as={extending.as} workspace={workspace} onClose={() => setExtending(null)}
               onCreate={async (spec) => { await createNewClass(spec); setLibClass((l) => l && { ...l, shown: false }); }} />}
             {newClassOpen && <NewClassSheet workspace={workspace} model={model} defaultWithin={newClassWithin} onClose={() => setNewClassOpen(false)} onCreate={createNewClass} />}
           </main>

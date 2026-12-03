@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { freePort } from "./port.ts";
+import { openNotch } from "./notch-open.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -25,17 +26,6 @@ const skip = process.platform !== "linux" ? "Linux only"
   : !fs.existsSync(serverBin) ? "no server (npm run build:server)"
   : !omc ? "no omc (paperboat's omc runtime)"
   : !chrome && "no Chrome (set CHROME)";
-
-/** The run notch open, whatever it was: it also opens by itself (a change, a run's start), and Ctrl . would close it
- *  then, and its key at rest can't be hovered while it's open. The pointer on its content holds it open. */
-async function openNotch(page: Page) {
-  for (let i = 0; i < 5 && !(await page.locator(".notch[data-open]").count()); i++) {
-    await page.keyboard.press("Control+.");
-    await page.waitForTimeout(300);
-  }
-  await page.locator(".notch[data-open]").waitFor();
-  await page.locator(".notch-content").hover();
-}
 
 /** A failed run's toast stays until dismissed, over the Simulate card's foot: dismissed, so it covers no row. */
 async function dismissToasts(page: Page) {
@@ -208,7 +198,11 @@ test("A run that stops in a library's file (Open line): the file opens read-only
     await page.waitForFunction(() => /assert\(uMax >= uMin/.test(document.querySelector(".lib-class .cm-activeLine")?.textContent ?? ""), null, { timeout: 30_000 });
     assert.equal(await page.locator(".lib-class .cm-content").getAttribute("contenteditable"), "false", "read-only");
     if (process.env.PB_SHOTS) await page.screenshot({ path: path.join(process.env.PB_SHOTS, "articula-stop-library-line.png") });
-    assert.equal(fs.readFileSync(file, "utf8").includes("uMax = 1"), true, "the user's model is untouched");
+    // Ctrl S there: nothing of the user's to save, and the clean model isn't written again (it lost its final newline)
+    const before = fs.readFileSync(file, "utf8");
+    await page.keyboard.press("Control+s");
+    await page.waitForTimeout(2000);
+    assert.equal(fs.readFileSync(file, "utf8"), before, "the user's model is untouched, byte for byte");
   } finally {
     await browser?.close();
     server?.kill();

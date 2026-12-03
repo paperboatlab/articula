@@ -66,6 +66,14 @@ test("the Text view marks a parse error where it is and in Messages; the diagram
     // marked on a pause, before any Save: a dot in the gutter and the line underlined
     await page.locator(".cm-lint-marker-error").waitFor({ timeout: 30_000 });
     assert.ok(await page.locator(".cm-lintRange-error").count());
+    // Simulate waits for a text that parses, and the run key says why
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "text doesn't parse", null, { timeout: 30_000 });
+    await page.keyboard.press("Control+.");
+    const sim = page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true });
+    assert.equal(await sim.isDisabled(), true);
+    assert.match((await sim.getAttribute("title"))!, /The text doesn't parse: Simulate waits for it/);
+    await page.keyboard.press("Control+.");
+    await editor.click();
     await shot(page, "text-error");
 
     // Save: the error in Messages, its source the line; the diagram keeps the model that parsed
@@ -87,6 +95,7 @@ test("the Text view marks a parse error where it is and in Messages; the diagram
     await page.locator(".cm-lintRange-error").hover();
     await page.getByRole("button", { name: "Add ;" }).click();
     await page.locator(".cm-lint-marker-error").waitFor({ state: "detached", timeout: 30_000 });
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent !== "text doesn't parse", null, { timeout: 30_000 });
     await page.keyboard.press("Control+Backquote");
     await win.getByRole("tab", { name: /Messages/ }).click();
     await page.waitForFunction(() => !/SEMICOLON/.test(document.querySelector('[role="dialog"][aria-label="Console"]')?.textContent ?? ""), null, { timeout: 30_000 });

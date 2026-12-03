@@ -589,16 +589,23 @@ json op_create_class(const json& in) {
 
   std::string text;
   if (!within.empty()) text += "within " + within + ";\n\n";
-  text += kind + " " + name + "\n  \"" + comment + "\"\n";
-  if (!base.empty()) text += "  extends " + base + ";\n";
-  if (bare) {
-    // the extends alone
-  } else if (kind == "model") text += "  Real x;\nequation\n  der(x) = -x;\n";
-  else if (kind == "block") text += "  Modelica.Blocks.Interfaces.RealInput u;\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n  y = u;\n";
-  else if (kind == "connector") text += "  Real v;\n  flow Real i;\n";
-  else if (kind == "record") text += "  Real x;\n";
-  else text += "  input Real u;\n  output Real y;\nalgorithm\n  y := u;\n";
-  text += "end " + name + ";\n";
+  if (in.contains("content") && in["content"].is_string()) {
+    // Duplicate… on a library class (gap 08): its own text, renamed, its names made full by the page
+    const std::string content = in["content"];
+    if (content.find("end " + name + ";") == std::string::npos) throw std::runtime_error("the class text doesn't end " + name);
+    text += content + (content.ends_with("\n") ? "" : "\n");
+  } else {
+    text += kind + " " + name + "\n  \"" + comment + "\"\n";
+    if (!base.empty()) text += "  extends " + base + ";\n";
+    if (bare) {
+      // the extends alone
+    } else if (kind == "model") text += "  Real x;\nequation\n  der(x) = -x;\n";
+    else if (kind == "block") text += "  Modelica.Blocks.Interfaces.RealInput u;\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n  y = u;\n";
+    else if (kind == "connector") text += "  Real v;\n  flow Real i;\n";
+    else if (kind == "record") text += "  Real x;\n";
+    else text += "  input Real u;\n  output Real y;\nalgorithm\n  y := u;\n";
+    text += "end " + name + ";\n";
+  }
   std::ofstream(file) << text;
 
   // package.order, when the file landed in a package: keep what is there and add the name.
@@ -1552,7 +1559,7 @@ std::mutex built_mutex;
 std::map<std::string, Built> g_built;
 
 /** "-override=a=1,b=2" from {"a": 1, "b": 2}: names as Modelica writes them, finite numbers only. */
-std::string override_flag(const json& overrides, const std::string& prefix, const std::vector<std::pair<std::string, double>>& more = {}) {
+std::string override_flag(const json& overrides, const std::string& prefix) {
   std::string out;
   const auto num = [](double v) {
     std::ostringstream o;
@@ -1567,7 +1574,6 @@ std::string override_flag(const json& overrides, const std::string& prefix, cons
     if (!value.is_number() || !std::isfinite(value.get<double>())) throw std::runtime_error(name + " needs a number");
     out += (out.empty() ? "" : ",") + prefix + name + "=" + num(value.get<double>());
   }
-  for (const auto& [name, value] : more) out += (out.empty() ? "" : ",") + name + "=" + num(value);
   return out.empty() ? "" : "-override=" + out;
 }
 
@@ -1788,7 +1794,9 @@ json simulate_run(Omc& omc, const json& in) {
     return o.str();
   };
   // what a build depends on beyond the parameters, the times and the solver (which -override and -s set)
-  const std::string signature = given.dump() + "\n" + filter + "\n" + format + "\n" + wanted;
+  // the times, the intervals and the tolerance too: the runtime takes none of them as -override (articula#130)
+  const std::string signature = given.dump() + "\n" + filter + "\n" + format + "\n" + wanted + "\n" + num(start) + " " + num(stop) + " " +
+                                std::to_string(intervals) + " " + num(tolerance);
   std::string mat, answer;
   std::string failed;  // the log of a run that built but stopped (articula#124): read what it wrote, say why
   bool rebuilt = true;
@@ -1803,9 +1811,10 @@ json simulate_run(Omc& omc, const json& in) {
     // a model edited since its build (an equation, a class it uses) is built again: the old executable would run the old model
     if (!last.result.empty() && fs::exists(exe) && build_fingerprint(omc) == last.fingerprint) {
       // the built executable again, in its folder, with the run's own settings and the overrides
-      const std::string flags = override_flag(overrides, last.prefix, {{"startTime", start}, {"stopTime", stop}, {"tolerance", tolerance}, {"stepSize", (stop - start) / intervals}});
+      const std::string flags = override_flag(overrides, last.prefix);
       const std::string log = exe.string() + ".rerun.log";
-      std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) + " " + sh_word("-s=" + method) + " " + sh_word(flags);
+      std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) + " " + sh_word("-s=" + method);
+      if (!flags.empty()) cmd += " " + sh_word(flags);
       for (const auto& f : run_flags) cmd += " " + sh_word(f);
       cmd += " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
       const std::string code = text_of(omc.call("system(" + quote(cmd) + ")", std::chrono::minutes(5)));

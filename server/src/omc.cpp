@@ -113,8 +113,11 @@ std::string trim(std::string s) {
   return s.substr(i);
 }
 
+}  // namespace
+
 // `getErrorString()` as separate messages. omc writes one per line, a source span in brackets
-// when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`.
+// when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`. A line with neither, after a message, goes on
+// that message: the lexer quotes the text it stopped at, newlines and all (an unterminated string).
 std::vector<OmcMessage> parse_messages(std::string_view raw) {
   std::vector<OmcMessage> out;
   std::size_t at = 0;
@@ -123,6 +126,15 @@ std::vector<OmcMessage> parse_messages(std::string_view raw) {
     std::string line = trim(std::string(raw.substr(at, end == std::string_view::npos ? raw.size() - at : end - at)));
     at = end == std::string_view::npos ? raw.size() : end + 1;
     if (line.empty()) continue;
+    const auto headed = [&] {
+      for (const char* p : {"Error:", "Warning:", "Notification:", "Info:"})
+        if (line.rfind(p, 0) == 0) return true;
+      return false;
+    };
+    if (!out.empty() && line.front() != '[' && !headed()) {
+      out.back().text += "\n" + line;
+      continue;
+    }
     OmcMessage message;
     std::string text = line;
     if (line.front() == '[') {
@@ -166,7 +178,6 @@ std::vector<OmcMessage> parse_messages(std::string_view raw) {
   return out;
 }
 
-}  // namespace
 
 std::string_view name(OmcState state) {
   switch (state) {
@@ -536,6 +547,7 @@ const std::vector<std::string>& allowed_calls() {
       "deleteConnection", "setComponentModifierValue", "list", "dumpXMLDAE", "buildModelFMU", "getVersion",
       "getErrorString",  // read-only, how a client words a failed call
       "isPartial", "getSourceFile", "getClassComment", "getDocumentationAnnotation",  // read-only: the library tree, open and Help
+      "getImportCount", "getNthImport",  // read-only: an enclosing package's imports, for a library class's Duplicate
       "getModelInstance",  // read-only: a model whole in one call (its parts, wires and values), what an open reads
       "uriToFilename",  // read-only: where a modelica:// URI points (an import writes a file as one)
       "getComponentModifierNames", "getNthConnectionAnnotation", "getParameterNames", "getParameterValue",  // read-only: the canvas

@@ -1277,7 +1277,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
               <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly} waits={textWaits} onStop={setStopped}
                 onOpenLine={openStop}
-                onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r), setRanSaid(r.messages ?? []))} />
+                onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r?.shapes?.length ? r : null), setLastRun(r), setRanSaid(r?.messages ?? []))} />
             </Panel>
             </Gutter>
             {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}

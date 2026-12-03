@@ -297,7 +297,8 @@ export function Simulate({
   /** A run is background work: it toasts its start and its end (the kit's useToasts().show). */
   onToast?: (t: Omit<Toast, "id"> & { id?: number }) => number;
   onRunningChange?: (running: boolean) => void;
-  onRun?: (run: Run) => void;
+  /** The shown model's last run, or null for none: as a run ends, and again on a tab switch (articula#146). */
+  onRun?: (run: Run | null) => void;
 }) {
   // which model runs: the current tab's, until another is picked; again when the tabs change
   const [target, setTarget] = useState(model.name);
@@ -353,10 +354,10 @@ export function Simulate({
   const setOver = (f: (o: Overrides) => Overrides) => patch(target, (s) => ({ over: f(s.over) }));
   // omc runs one model at a time: Stop shows on every tab while one runs
   const running = Object.values(sessions).some((s) => s.phase.state === "running");
-  // the Messages list and the notch say the shown model's failure; a run that ends under another tab keeps its own
+  // the Messages list, the notch, the 3D view and Export have the shown model's run; one that ends under another tab keeps to its own
   const shownModel = useRef(target);
   shownModel.current = target;
-  useEffect(() => void onStop?.(phase.state === "stopped" ? phase.failure : null), [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => void (onStop?.(phase.state === "stopped" ? phase.failure : null), onRun?.(run)), [target]); // eslint-disable-line react-hooks/exhaustive-deps
   // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
   // only Simulate (a rebuild) runs the changes then
   const shape = useMemo(() => JSON.stringify([model.components, model.connections, model.params]), [model.components, model.connections, model.params]);
@@ -428,7 +429,7 @@ export function Simulate({
         };
       });
       setRunVersion((v) => v + 1);
-      onRun?.(result);
+      if (shownModel.current === m) onRun?.(result);
       if (result.failure) {
         const words = stopWords(result.failure);
         if (shownModel.current === m) onStop?.(result.failure);

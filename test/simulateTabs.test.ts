@@ -46,8 +46,11 @@ test("each model's tab shows its own run and failure card (#146)", { skip: !chro
     await page.getByRole("button", { name: "Simulate", exact: true }).waitFor();
     assert.equal(await page.getByText("Initialization failed").count(), 0, "Tank's failure card on Motor's tab");
     assert.equal((await page.evaluate(() => (window as unknown as { stops: (string | null)[] }).stops)).at(-1), null, "Tank's failure sent to Motor's notch");
+    const handed = () => page.evaluate(() => (window as unknown as { runs: (string | null)[] }).runs.at(-1));
+    assert.equal(await handed(), "Motor", "Tank's run handed to the 3D view and Export under Motor's tab");
     await show("Tank");
     await page.getByText("Initialization failed").first().waitFor();
+    assert.equal(await handed(), "Tank", "Tank's tab: its own run");
 
     await show("Motor");
     await status.getByText("completed in").waitFor();

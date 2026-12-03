@@ -20,7 +20,7 @@ import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSe
 import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./dock/index.tsx";
 import { Library, useClassIndex } from "./library/Library.tsx";
-import { ExtendDialog, LibraryClass } from "./library/LibraryClass.tsx";
+import { ExtendDialog, LibraryClass, classOfLibraryFile } from "./library/LibraryClass.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
 import { Packages } from "./library/Packages.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
@@ -159,7 +159,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [popover, setPopover] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);  // the component dialog's part
   // a library class opened read-only from a card (gap 08): its tab, and whether it is the one shown; Extend…'s class
-  const [libClass, setLibClass] = useState<{ cls: string; shown: boolean } | null>(null);
+  const [libClass, setLibClass] = useState<{ cls: string; shown: boolean; file?: string; line?: number } | null>(null);
   const [extending, setExtending] = useState<{ cls: string; as: "copy" | "extend" } | null>(null);
   const [sheet, setSheet] = useState(false);
   // which cards are hidden (the Panels key, Ctrl B / Ctrl Alt B), kept between visits
@@ -915,9 +915,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   };
 
   /** A stopped run's line (articula#124): in the model, or in another file of the workspace (opened first, at its line);
-   *  a library's file isn't opened as the user's (its card says where). */
+   *  a library's file opens read-only, in the lock tab, at its line. */
   const openStop = (f: RunFailure) => {
-    if (f.readonly || !f.line) return;
+    if (!f.line) return;
+    if (f.readonly && f.file) return setLibClass({ cls: classOfLibraryFile(f.file), shown: true, file: f.file, line: f.line });
     if (f.file && model?.file && f.file !== model.file) {
       pendingLine.current = f.line;
       setStageView("text");
@@ -1203,7 +1204,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
                   <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />
                 </EditorTabs>
-                {libClass?.shown && <LibraryClass omc={omc} cls={libClass.cls} settings={editor} appTheme={shown} onDuplicate={() => setExtending({ cls: libClass.cls, as: "copy" })} onExtend={() => setExtending({ cls: libClass.cls, as: "extend" })} onClose={() => setLibClass(null)} />}
+                {libClass?.shown && <LibraryClass omc={omc} cls={libClass.cls} file={libClass.file} line={libClass.line} settings={editor} appTheme={shown} onDuplicate={() => setExtending({ cls: libClass.cls, as: "copy" })} onExtend={() => setExtending({ cls: libClass.cls, as: "extend" })} onClose={() => setLibClass(null)} />}
                 <div className="stage-view" hidden={!!libClass?.shown}>
                   <div className="stage-pane" hidden={stageView !== "diagram"}>
                     <Canvas api={api} actions={actions} classes={classes} onOpen={setPopover} onEdit={(n) => (setPopover(null), setEditing(n))} />

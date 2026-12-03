@@ -211,6 +211,8 @@ TEST_CASE("the text editor reads a .mo as UTF-8; a Latin-1 one shows, and never 
   mo::Omc omc;  // never started: read_file only reads the disk
   const auto dir = fs::temp_directory_path() / "articula_utf8_test";
   fs::create_directories(dir);
+  const auto call = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+  REQUIRE(call({{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);  // read_file reads the workspace
   const auto read = [&](const std::string& name, const std::string& bytes) {
     std::ofstream(dir / name, std::ios::binary) << bytes;
     const json in{{"id", 1}, {"op", "read_file"}, {"file", (dir / name).string()}};
@@ -226,6 +228,7 @@ TEST_CASE("the text editor reads a .mo as UTF-8; a Latin-1 one shows, and never 
   CHECK(l["result"]["text"] == "model L \"Temp\xC3\xA9rature \xC2\xB0" "C\"\nend L;\n");
   // a stray byte that isn't valid UTF-8 after a valid sequence: still Latin-1, never half of each
   CHECK(read("M.mo", "\xC3\xA9\xFF")["result"]["text"] == "\xC3\x83\xC2\xA9\xC3\xBF");
+  call({{"op", "close_workspace"}});
   fs::remove_all(dir);
 }
 
@@ -976,12 +979,14 @@ static void stop_daemon(const fs::path& sock) {
 // ($PAPERBOAT_RUNTIME_DIR) too, its daemon stopped after: one a Store test starts (omc) has this home in its environment,
 // so on the shared socket it would serve every later test, and the next run, from a deleted folder.
 struct Store {
-  fs::path home = fs::temp_directory_path() / "articula-store-test" / "home";
+  // its own folder per test process: ctest -j runs the cases that use one side by side
+  fs::path base = fs::temp_directory_path() / ("articula-store-test-" + std::to_string(getpid()));
+  fs::path home = base / "home";
   fs::path socket = home.parent_path() / "run" / "control.sock";
-  fs::path hub = fs::temp_directory_path() / "articula-store-test" / "hubs" / "tank-lab";
+  fs::path hub = base / "hubs" / "tank-lab";
   // a paperboat-examples checkout: an Articula example, and a Malachite one that is a hub
-  fs::path example = fs::temp_directory_path() / "articula-store-test" / "paperboat-examples" / "modelica" / "01-decay";
-  fs::path example_hub = fs::temp_directory_path() / "articula-store-test" / "paperboat-examples" / "hubs" / "lab";
+  fs::path example = base / "paperboat-examples" / "modelica" / "01-decay";
+  fs::path example_hub = base / "paperboat-examples" / "hubs" / "lab";
   std::optional<SetEnv> runtime_dir, paperboat_home;
   Store() {
     fs::remove_all(home.parent_path());
@@ -2088,6 +2093,61 @@ TEST_CASE("a model from outside the workspace switches to its folder or its hub"
   INFO(b.dump());
   CHECK(b["result"]["workspace"]["kind"] == "hub");
   CHECK(json::parse(read_text(store.home / "recent.json"))["recent"][0]["hub"] == "h1");
+}
+
+TEST_CASE("read_file reads the workspace and the libraries; save writes the workspace, Save as a user's .mo (articula#141)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;  // PAPERBOAT_HOME: Paperboat's own folder, never written by a save
+  const fs::path dir = store.home.parent_path() / "ws", out = store.home.parent_path() / "away";
+  fs::create_directories(dir);
+  fs::create_directories(out);
+  std::ofstream(dir / "Tank.mo") << "model Tank\n  Real h(start = 1);\nequation\n  der(h) = -h;\nend Tank;\n";
+  std::ofstream(out / "Secret.mo") << "model Secret\nend Secret;\n";
+  fs::create_directory_symlink(out, dir / "Away");
+  fs::create_symlink(out / "Secret.mo", dir / "Link.mo");
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", (dir / "Tank.mo").string()}})["ok"] == true);
+  const auto refused = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    return r["ok"] == false;
+  };
+
+  // read_file: the workspace, and an installed library's file (the MSL's), read-only
+  CHECK(op(omc, {{"op", "read_file"}, {"file", (dir / "Tank.mo").string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "omc"}, {"expr", "loadModel(Modelica)"}})["ok"] == true);
+  const std::string nonlinear = op(omc, {{"op", "omc"}, {"expr", "getSourceFile(Modelica.Blocks.Nonlinear)"}})["result"].get<std::string>();
+  const std::string msl = nonlinear.substr(1, nonlinear.size() - 2);  // omc's string, quoted
+  INFO(msl);
+  const json lib = op(omc, {{"op", "read_file"}, {"file", msl}});
+  CHECK_THAT(lib["result"]["text"].get<std::string>(), Catch::Matchers::ContainsSubstring("Limiter"));
+  // never anything else on the host: `..`, an absolute path elsewhere, a symlinked folder out, a symlink out
+  CHECK(refused({{"op", "read_file"}, {"file", (dir / ".." / "away" / "Secret.mo").string()}}));
+  CHECK(refused({{"op", "read_file"}, {"file", (out / "Secret.mo").string()}}));
+  CHECK(refused({{"op", "read_file"}, {"file", (dir / "Away" / "Secret.mo").string()}}));
+  CHECK(refused({{"op", "read_file"}, {"file", (dir / "Link.mo").string()}}));
+
+  // a content save stays in the workspace: not out by `..`, elsewhere, a symlinked folder or a symlink, not the MSL
+  const std::string secret = read_text(out / "Secret.mo"), library = read_text(msl);
+  for (const fs::path& f : {dir / ".." / "away" / "Secret.mo", out / "Secret.mo", dir / "Away" / "Secret.mo", dir / "Link.mo", fs::path(msl)})
+    CHECK(refused({{"op", "save"}, {"model", "Tank"}, {"file", f.string()}, {"content", "model Secret end Secret;"}}));
+  CHECK(read_text(out / "Secret.mo") == secret);
+  CHECK(read_text(msl) == library);
+  // Save as out of the workspace: not a file that isn't .mo, not a symlink, not in the MSL, not in Paperboat's folder
+  fs::create_symlink(out / "Secret.mo", out / "Pointer.mo");
+  CHECK(refused({{"op", "save"}, {"model", "Tank"}, {"file", (out / "Tank.txt").string()}}));
+  CHECK(refused({{"op", "save"}, {"model", "Tank"}, {"file", (out / "Pointer.mo").string()}}));
+  CHECK(refused({{"op", "save"}, {"model", "Tank"}, {"file", (fs::path(msl).parent_path() / "Tank.mo").string()}}));
+  CHECK(refused({{"op", "save"}, {"model", "Tank"}, {"file", (store.home / "Tank.mo").string()}}));
+  CHECK(read_text(out / "Secret.mo") == secret);
+  CHECK_FALSE(fs::exists(out / "Tank.txt"));
+  CHECK_FALSE(fs::exists(store.home / "Tank.mo"));
+  // a user's .mo elsewhere (the system's Save dialog's): written, and opening it moves the workspace there
+  REQUIRE(op(omc, {{"op", "save"}, {"model", "Tank"}, {"file", (out / "Tank.mo").string()}})["ok"] == true);
+  CHECK_THAT(read_text(out / "Tank.mo"), Catch::Matchers::ContainsSubstring("der(h) = -h"));
+  CHECK(op(omc, {{"op", "open"}, {"file", (out / "Tank.mo").string()}})["result"]["workspace"]["root"] == out.string());
+  CHECK(op(omc, {{"op", "read_file"}, {"file", (out / "Secret.mo").string()}})["ok"] == true);  // now the workspace's
+  CHECK(refused({{"op", "read_file"}, {"file", (dir / "Tank.mo").string()}}));  // and the old one isn't
 }
 #endif
 

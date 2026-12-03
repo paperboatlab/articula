@@ -70,3 +70,10 @@ test("where a stopped run's line is (#126 review): a file's name, or a library's
   assert.equal(stopWhere({ ...f, file: "/home/u/work/Tank.mo" }), "Tank.mo");
   assert.equal(stopWhere({ ...f, file: "/home/u/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo", readonly: true }), "Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo");
 });
+
+test("a library file's class (Open line in a library's file): its library, folders and file; a package.mo is its folder", async () => {
+  const { classOfLibraryFile } = await import("../src/library/LibraryClass.tsx");
+  assert.equal(classOfLibraryFile("/h/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo"), "Modelica.Blocks.Nonlinear");
+  assert.equal(classOfLibraryFile("/h/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/package.mo"), "Modelica.Blocks");
+  assert.equal(classOfLibraryFile("/h/.openmodelica/libraries/Complex 4.1.0+maint.om.mo"), "Complex");
+});

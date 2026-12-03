@@ -22,10 +22,23 @@ export function freeName(base: string, taken: string[]): string {
   for (let n = 1; ; n++) if (!taken.includes(n === 1 ? base : `${base}${n}`)) return n === 1 ? base : `${base}${n}`;
 }
 
-/** The class's text as omc lists it, read-only, under a banner that says so and offers Extend…. */
-export function LibraryClass({ omc, cls, settings, appTheme, onDuplicate, onExtend, onClose }: {
+/** The class of an installed library's file: ".../libraries/Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo" is
+ *  Modelica.Blocks.Nonlinear, and a package.mo is its folder's package. */
+export function classOfLibraryFile(file: string): string {
+  const parts = (file.split("/libraries/").pop() ?? file).split("/");
+  parts[0] = parts[0].split(" ")[0];  // "Modelica 4.1.0+maint.om": the library's name
+  if (parts.at(-1) === "package.mo") parts.pop();
+  else parts[parts.length - 1] = parts.at(-1)!.replace(/\.mo$/, "");
+  return parts.join(".");
+}
+
+/** The class's text as omc lists it, read-only, under a banner that says so and offers Extend…. With `file`, the file
+ *  itself (its lines are the ones a stopped run names), at `line`: its text only. */
+export function LibraryClass({ omc, cls, file, line, settings, appTheme, onDuplicate, onExtend, onClose }: {
   omc: OmcCalls;
   cls: string;
+  file?: string;
+  line?: number;
   settings: EditorSettings;
   appTheme: "light" | "dark";
   onDuplicate: () => void;
@@ -40,10 +53,11 @@ export function LibraryClass({ omc, cls, settings, appTheme, onDuplicate, onExte
     let live = true;
     setText(null);
     setModel(null);
-    omc.call(`list(${cls})`).then((a) => live && setText(atom(parseValue(a))), (e: Error) => live && setText(`// ${e.message}`));
-    void readModel(omc, cls, undefined, new Map()).then((m) => live && setModel(m), () => undefined);
+    const read = file ? omc.op<{ text: string }>("read_file", { file }).then((r) => r.text) : omc.call(`list(${cls})`).then((a) => atom(parseValue(a)));
+    read.then((t) => live && setText(t), (e: Error) => live && setText(`// ${e.message}`));
+    if (!file) void readModel(omc, cls, undefined, new Map()).then((m) => live && setModel(m), () => undefined);
     return () => { live = false; };
-  }, [omc, cls]);
+  }, [omc, cls, file]);
   // the diagram is the canvas, read-only as an example's is: it selects and pans, every edit is refused with these words
   const why = `${short(cls)} is a library class: it opens read-only. Duplicate it to change it`;
   const api = useMemo(() => model && ({
@@ -58,16 +72,18 @@ export function LibraryClass({ omc, cls, settings, appTheme, onDuplicate, onExte
   return (
     <div className="lib-class">
       <div className="example-banner" role="note" aria-label={`${short(cls)}: a library class, read-only`}>
-        <p><Icon name="lock" className="example-banner-mark" /><b>{short(cls)}</b> <span>{cls}: a library class, read-only. A change goes to a model of yours.</span></p>
-        <Key size="sm" onClick={onDuplicate}>Duplicate…</Key>
-        <Key size="sm" onClick={onExtend}>Extend…</Key>
-        <Segmented<"diagram" | "text"> label="View" size="sm" value={view} onChange={setView} options={[{ value: "diagram", label: "Diagram" }, { value: "text", label: "Text" }]} />
+        <p><Icon name="lock" className="example-banner-mark" /><b>{short(cls)}</b> <span>{file ? `${file.split("/libraries/").pop()}${line ? `:${line}` : ""}` : cls}: a library {file ? "file" : "class"}, read-only. A change goes to a model of yours.</span></p>
+        {!file && <>
+          <Key size="sm" onClick={onDuplicate}>Duplicate…</Key>
+          <Key size="sm" onClick={onExtend}>Extend…</Key>
+          <Segmented<"diagram" | "text"> label="View" size="sm" value={view} onChange={setView} options={[{ value: "diagram", label: "Diagram" }, { value: "text", label: "Text" }]} />
+        </>}
         <Key size="sm" kind="quiet" onClick={onClose}>Close</Key>
       </div>
-      {view === "diagram" ? (api ? <div className="lib-canvas"><ReactFlowProvider><Canvas api={api} actions={actions} classes={[]} onOpen={() => undefined} onEdit={() => undefined} /></ReactFlowProvider></div>
+      {view === "diagram" && !file ? (api ? <div className="lib-canvas"><ReactFlowProvider><Canvas api={api} actions={actions} classes={[]} onOpen={() => undefined} onEdit={() => undefined} /></ReactFlowProvider></div>
         : <p className="stage-empty"><span>Reading {short(cls)}…</span></p>)
         : text === null ? <p className="stage-empty"><span>Reading {short(cls)}…</span></p>
-        : <CodeView code={text} lang="mo" ariaLabel={`${short(cls)}, read-only`} settings={settings} appTheme={appTheme} />}
+        : <CodeView code={text} lang="mo" ariaLabel={`${short(cls)}, read-only`} settings={settings} appTheme={appTheme} line={line} />}
     </div>
   );
 }

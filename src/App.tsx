@@ -28,6 +28,9 @@ import { OmcClient, type OmcStatus } from "./omc/omc.ts";
 import { Console, ConsoleWindow, MessageList, logText, messageCounts, type Credit, type Log, type Message, type NotchHandle } from "@paperboatlab/ui";
 import { ComponentPopover } from "./popover/index.tsx";
 import { ComponentDialog } from "./popover/ComponentDialog.tsx";
+import { checkTargets, classesIn, resultMessages, summary, type CheckResult } from "./shell/checkAll.ts";
+import { atom, parseValue } from "./omc/parse.ts";
+import type { Nested } from "./shell/Rail.tsx";
 import { InterfaceSheet } from "./sheet/index.tsx";
 import { IconView } from "./icon/IconView.tsx";
 import { ConfirmModal, LibraryModal, PromptModal } from "./shell/Dialogs.tsx";
@@ -821,8 +824,65 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   const toggleConsole = () => setConsoleShown((o) => !o);
 
+  // a one-file package's classes (gap 10), by its file, once omc has it loaded; Check all's marks, by class
+  const [nested, setNested] = useState<Record<string, Nested>>({});
+  const [checkMarks, setCheckMarks] = useState<Record<string, boolean>>({});
+  // a package folder's within is its own name; a class file's is its package's
+  const qualified = (entry: WorkspaceEntry) => (entry.kind === "package" ? withinOf(entry) : [withinOf(entry), entry.name].filter(Boolean).join("."));
+  // how many classes Check all would check in each package omc has loaded, by its path
+  const [checkable, setCheckable] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const out: Record<string, Nested> = {}, counts: Record<string, number> = {};
+      for (const e of workspace?.entries ?? []) {
+        if (e.kind === "package") {
+          const t = await checkTargets(omc, qualified(e)).catch(() => null);
+          if (t) counts[e.path] = t.check.length;
+        }
+        if (e.kind !== "class" || e.classKind !== "package") continue;
+        const names = await classesIn(omc, qualified(e)).catch(() => [] as string[]);
+        const word = (expr: string) => omc.call(expr).then((a) => atom(parseValue(a)), () => "");
+        const kinds = await Promise.all(names.map((n) => word(`getClassRestriction(${n})`)));
+        const partial = await Promise.all(names.map((n) => word(`isPartial(${n})`)));
+        if (names.length) out[e.path] = names.map((name, i) => ({ name, kind: kinds[i] || "class", ...(partial[i] === "true" ? { partial: true } : {}) }));
+      }
+      if (live) (setNested(out), setCheckable(counts));
+    })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [omc, workspace, model?.name]);
+
+  /** Check all in a package: each of its classes, but packages and partial ones, one after another into Messages. */
+  const checkAll = async (pkg: string, load?: string) => {
+    setChecking(true);
+    openConsole("messages");
+    const t0 = Date.now(), results: CheckResult[] = [];
+    try {
+      // a package omc hasn't loaded (none of its classes opened): its package.mo first
+      if (load && !atom(parseValue(await omc.call(`getClassRestriction(${pkg})`).catch(() => '""')))) await omc.call(`loadFile("${load}")`);
+      const { check: names, skipped } = await checkTargets(omc, pkg);
+      const show = (head: string) => setMessages([{ level: "info", text: `Check all in ${pkg}: ${head}` }, ...results.flatMap(resultMessages)]);
+      for (const [i, name] of names.entries()) {
+        show(`checking ${i + 1} of ${names.length}…`);
+        const r = await actions.checkClass(name).catch((e: Error) => ({ reply: "", equations: 0, unknowns: 0, messages: [{ level: "error" as const, text: e.message }] }));
+        const ok = /completed successfully/.test(r.reply) && !r.messages.some((m) => m.level === "error");
+        results.push({ name, ok, ...r });
+        setCheckMarks((m) => ({ ...m, [name]: ok }));
+      }
+      show(summary(results, Date.now() - t0, skipped.length));
+      say(`Check all in ${pkg}: ${summary(results, Date.now() - t0, skipped.length)}`);
+    } catch (err) {
+      say((err as Error).message, "error");
+    } finally {
+      setChecking(false);
+    }
+  };
+
   const runCheck = async () => {
     if (!api) return;
+    // a package is no model: Check checks its classes
+    if (atom(parseValue(await omc.call(`getClassRestriction(${api.model.name})`).catch(() => '""'))) === "package") return checkAll(api.model.name);
     setChecking(true);
     try {
       const result = await actions.checkModel();
@@ -1073,6 +1133,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onRename={rename}
               onDelete={(entry) => (entry.kind === "package" ? removePackage(entry) : removeClass(entry))}
               onMove={(source, target) => void moveEntry(source, target)}
+              nested={nested}
+              marks={checkMarks}
+              checkCount={(entry) => (entry.kind === "class" ? nested[entry.path]?.filter((c) => c.kind !== "package" && !c.partial).length : checkable[entry.path])}
+              onCheckAll={(entry) => void checkAll(qualified(entry), entry.kind === "package" ? `${entry.path}/package.mo` : undefined)}
               onCopyPath={(entry) => {
                 void navigator.clipboard?.writeText(entry.path);
                 say(`Copied ${entry.path}`);

@@ -56,6 +56,8 @@ export type Actions = {
   source(): Promise<string>;
   /** checkModel: its balance and every message omc left, for the Console and Messages panel. */
   checkModel(): Promise<{reply: string; equations: number; unknowns: number; messages: Message[]}>;
+  /** checkModel on a class by name (Check all: each class of a package), queued as Check is. */
+  checkClass(name: string): Promise<{ reply: string; equations: number; unknowns: number; messages: Message[] }>;
   /** instantiateModel: the flat Modelica text, for the flat source view. */
   flatModel(): Promise<string>;
   /** The generated station without writing it: path and reason, and the files for the ODE path. */
@@ -393,6 +395,9 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
         return enqueue(() => omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", { model: m.name }));
+      },
+      checkClass(name) {
+        return enqueue(() => omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", { model: name }));
       },
       flatModel() {
         const m = current.current;

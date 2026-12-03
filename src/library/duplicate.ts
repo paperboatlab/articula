@@ -24,10 +24,25 @@ export function nameStarts(text: string): [number, string][] {
   return out;
 }
 
+/** Where the parenthesis opened at or after `from` closes (strings skipped). */
+function closeParen(text: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') { for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++; continue; }
+    if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return i;
+  }
+  return text.length;
+}
+
 /** The text with each name in `full` (first segment → its full path) replaced where a name starts. */
 export function qualify(text: string, full: Map<string, string>): string {
-  let out = "", at = 0;
+  let out = "", at = 0, skip = -1;
   for (const [i, name] of nameStarts(text)) {
+    // an annotation's names (Rectangle, Line, Text…) are its own records: made full, its graphics are lost (#148)
+    if (i < skip) continue;
+    if (name === "annotation") skip = closeParen(text, i + name.length);
     const to = full.get(name);
     if (!to) continue;
     out += text.slice(at, i) + to;

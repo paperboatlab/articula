@@ -1912,8 +1912,14 @@ json simulate_run(Omc& omc, const json& in) {
     throw std::runtime_error("cannot read the result: " + omc.errors());
   std::ifstream csv(file);
   std::string header;
+  // what omc said while it translated (articula#153): an initialization or a start value it assumed, for Messages
+  const auto said = [&](json out) {
+    if (rebuilt)
+      if (json m = messages_json(omc.messages()); !m.empty()) out["messages"] = std::move(m);
+    return out;
+  };
   if (!failed.empty() && (file.empty() || !std::getline(csv, header)))  // stopped before it wrote a row: nothing to plot
-    return json{{"t", json::array()}, {"series", json::object()}, {"names", json::array()}, {"rebuilt", rebuilt}, {"failure", failure_of(omc, failed)}};
+    return said(json{{"t", json::array()}, {"series", json::object()}, {"names", json::array()}, {"rebuilt", rebuilt}, {"failure", failure_of(omc, failed)}});
   if (file.empty() || (failed.empty() && !std::getline(csv, header))) {
     const auto m = answer.find("messages = \"");
     std::string why = m == std::string::npos ? "" : answer.substr(m + 12, answer.find("\",\n", m) - m - 12);
@@ -1964,7 +1970,7 @@ json simulate_run(Omc& omc, const json& in) {
     // the harness's m.world is the model's world
     for (auto& sh : out["shapes"]) sh["ident"] = unprefix(sh["ident"].get<std::string>());
   }
-  return out;
+  return said(std::move(out));
 }
 
 }  // namespace

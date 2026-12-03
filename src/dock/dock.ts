@@ -112,6 +112,12 @@ export function explainOmcError(why: string): string {
   return why;
 }
 
+/** What a Check said (articula#145): its first error, or else the balance in its reply. */
+export function checkedBalance(check: { reply: string; messages: { level: string; text: string }[] }): BalanceResult {
+  const error = check.messages.find((m) => m.level === "error");
+  return error ? parseBalance(new Error(explainOmcError(error.text))) : parseBalance(check.reply);
+}
+
 export async function checkModelBalance(api: { omc: Pick<StudioApi["omc"], "call">; model: { name: string } }): Promise<BalanceResult> {
   try {
     await api.omc.call("getErrorString()").catch(() => ""); // drop what other calls left, so the error read below is checkModel's
@@ -343,7 +349,7 @@ export async function openAfterSave(mode: "morph" | "window", save: (() => Promi
 }
 
 /** The run notch's key visual at rest (articula#100), the busiest state first: a run, an export, a station's build, a check, errors. */
-export type Peek = { text: string; unit?: string; icon?: "check" | "warning" | "package" | "debug-restart"; tone?: "danger"; spin?: boolean; progress?: number };
+export type Peek = { text: string; unit?: string; icon?: "check" | "warning" | "package" | "debug-restart" | "edit"; tone?: "danger"; spin?: boolean; progress?: number };
 export function peekOf(s: {
   /** Seconds since the simulation started, while it runs. */
   simulating?: number | null;
@@ -353,6 +359,8 @@ export function peekOf(s: {
   building?: { elapsed?: number } | null;
   checking?: boolean;
   errors: number;
+  /** The text has edits the last check didn't see (articula#145): its ✓ no longer holds. */
+  unchecked?: boolean;
   /** Parameters changed since the last run (articula#109): Re-simulate would run them. */
   changed?: number;
   /** The last run stopped (articula#124): "Stopped at 0.6 s". */
@@ -366,6 +374,7 @@ export function peekOf(s: {
   if (s.checking) return { spin: true, text: "checking" };
   if (s.unparsed) return { icon: "warning", tone: "danger", text: "text doesn't parse" };
   if (s.errors) return { icon: "warning", tone: "danger", text: `${s.errors} ${s.errors === 1 ? "error" : "errors"}` };
+  if (s.unchecked) return { icon: "edit", text: "not checked" };
   if (s.stopped && !s.changed) return { icon: "warning", tone: "danger", text: s.stopped };
   if (s.changed) return { icon: "debug-restart", text: `Re-simulate · ${s.changed} changed` };
   return { icon: "check", text: "balanced" };

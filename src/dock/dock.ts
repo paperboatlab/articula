@@ -135,13 +135,18 @@ export async function isComponent(omc: Pick<StudioApi["omc"], "call">, cls: stri
   }
 }
 
+/** checkModel's reply as the balance: fewer equations and checkModel passed is how a component is (its connectors bring
+ *  the rest), asked only then, with one read. */
+export async function balanceOf(reply: string, omc: Pick<StudioApi["omc"], "call">, cls: string): Promise<BalanceResult> {
+  const res = parseBalance(reply);
+  return res.kind === "under" && PASSED_RE.test(reply) && (await isComponent(omc, cls)) ? parseBalance(reply, true) : res;
+}
+
 export async function checkModelBalance(api: { omc: Pick<StudioApi["omc"], "call">; model: { name: string } }): Promise<BalanceResult> {
   try {
     await api.omc.call("getErrorString()").catch(() => ""); // drop what other calls left, so the error read below is checkModel's
     const reply = await api.omc.call(`checkModel(${api.model.name})`);
-    const res = parseBalance(reply);
-    // fewer equations and checkModel passed: a component's connectors bring the rest (asked only then: one read)
-    if (res.kind === "under" && PASSED_RE.test(reply) && (await isComponent(api.omc, api.model.name))) return parseBalance(reply, true);
+    const res = await balanceOf(reply, api.omc, api.model.name);
     if (res.kind !== "error") return res;
     // an empty reply means omc refused the model: its first error says why
     const why = /Error: ([^\n"]*)/.exec(await api.omc.call("getErrorString()").catch(() => ""))?.[1];

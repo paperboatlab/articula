@@ -6,6 +6,7 @@ import {
   defaultExportFolder,
   findDanglingFlowPorts,
   fixDanglingPort,
+  balanceOf,
   isComponent,
   openAfterSave,
   parseBalance,
@@ -67,6 +68,8 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
   const stub = (cls: string, reply: string) => ({ model: { name: cls }, omc: { call: async (e: string) => e.startsWith("checkModel") ? reply
     : e.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(instances[cls])) : "" } });
   assert.equal(await isComponent(stub("MyRev", rev).omc, "MyRev"), true);
+  // a Check's reply too (the run notch's, articula#145)
+  assert.equal((await balanceOf(rev, stub("MyRev", rev).omc, "MyRev")).kind, "balanced");
   for (const cls of ["Modelica.Mechanics.MultiBody.Joints.Revolute", "MyRev"]) {
     const b = await checkModelBalance(stub(cls, rev.replaceAll("MyRev", cls)));
     assert.equal(b.kind, "balanced", cls);

@@ -568,15 +568,22 @@ bool qualified_name(std::string_view text) {
 // the client opens the file next, so the same path as File > Open reads it back.
 fs::path workspace_root();  // the open folder or hub, empty on the Start page (below, with the place)
 
-// A new class goes into the workspace and nowhere else: not out of it by `..` or an absolute path, not through a
-// symlink that leads out of it, and not over a symlink.
-void refuse_outside_workspace(const fs::path& file) {
+// The one check every op that writes, moves or deletes a file goes through: the path, its symlinks resolved, is in the
+// workspace (not out of it by `..`, an absolute path or a symlinked folder), it isn't a symlink itself (a write would go
+// through it), and it holds no NUL. Returns the resolved path, the one to use. `root_ok`: the workspace root itself
+// (a parent folder) passes; a file or a package never is the root.
+fs::path refuse_outside_workspace(const fs::path& path, bool root_ok = false) {
   const fs::path root = workspace_root();
-  if (root.empty()) throw std::runtime_error("open a folder first: a new class goes into the workspace");
+  if (root.empty()) throw std::runtime_error("open a folder first: that goes into the workspace");
+  if (path.empty() || path.native().find('\0') != fs::path::string_type::npos) throw std::runtime_error("not a path");
   std::error_code ec;
-  if (fs::is_symlink(file, ec) || !at_or_inside(real_path(file), real_path(root)) || real_path(file) == real_path(root))
-    throw std::runtime_error(file.string() + " is outside the workspace " + root.string());
+  const fs::path real = real_path(path), base = real_path(root);
+  if (fs::is_symlink(path, ec) || !at_or_inside(real, base) || (!root_ok && real == base))
+    throw std::runtime_error(fs::absolute(path).string() + " is outside the workspace " + root.string());
+  return real;
 }
+/** A package's package.order, checked as any file is. */
+fs::path order_of(const fs::path& dir) { return refuse_outside_workspace(dir / "package.order"); }
 
 json op_create_class(const json& in) {
   const std::string name = in.value("name", "");
@@ -594,11 +601,11 @@ json op_create_class(const json& in) {
   std::string comment = in.value("comment", "A new " + kind + ".");
   std::erase_if(comment, [](char c) { return c == '"' || c == '\\' || c == '\n' || c == '\r'; });
   const bool bare = in.value("bare", false) && !base.empty();
-  const fs::path file = fs::absolute(target);
+  const fs::path file = refuse_outside_workspace(fs::absolute(target));
   refuse_in_example(file);
-  refuse_outside_workspace(file);
   if (fs::exists(file)) throw std::runtime_error(file.string() + " already exists");
   if (!fs::is_directory(file.parent_path())) throw std::runtime_error("no folder " + file.parent_path().string());
+  if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
 
   std::string text;
   if (!within.empty()) text += "within " + within + ";\n\n";
@@ -624,7 +631,7 @@ json op_create_class(const json& in) {
   // package.order, when the file landed in a package: keep what is there and add the name.
   const fs::path dir = file.parent_path();
   if (fs::exists(dir / "package.mo")) {
-    const fs::path order_file = dir / "package.order";
+    const fs::path order_file = order_of(dir);
     std::vector<std::string> order;
     if (fs::exists(order_file)) {
       std::ifstream order_in(order_file);
@@ -650,7 +657,7 @@ json op_create_class(const json& in) {
 
 // The name in a package's package.order, added or removed without touching the rest.
 void order_add(const fs::path& dir, const std::string& name) {
-  const fs::path order_file = dir / "package.order";
+  const fs::path order_file = order_of(dir);
   std::vector<std::string> lines;
   if (fs::exists(order_file)) {
     std::ifstream in(order_file);
@@ -665,7 +672,7 @@ void order_add(const fs::path& dir, const std::string& name) {
 }
 
 void order_remove(const fs::path& dir, const std::string& name) {
-  const fs::path order_file = dir / "package.order";
+  const fs::path order_file = order_of(dir);
   if (!fs::exists(order_file)) return;
   std::ifstream in(order_file);
   std::vector<std::string> lines;
@@ -681,7 +688,7 @@ void order_remove(const fs::path& dir, const std::string& name) {
 
 // Put `to` where `from` stood in a package.order (append it when `from` is not listed).
 void order_rename(const fs::path& dir, const std::string& from, const std::string& to) {
-  const fs::path order_file = dir / "package.order";
+  const fs::path order_file = order_of(dir);
   std::vector<std::string> lines;
   bool found = false;
   if (fs::exists(order_file)) {
@@ -706,7 +713,7 @@ json op_new_package(const json& in) {
   if (!identifier(name)) throw std::runtime_error("a package name starts with a letter or _ and holds letters, digits and _");
   if (!qualified_name(within)) throw std::runtime_error("not a package name: " + within);
   if (parent.empty()) throw std::runtime_error("new_package needs a parent folder");
-  const fs::path dir = fs::absolute(parent) / name;
+  const fs::path dir = refuse_outside_workspace(refuse_outside_workspace(fs::absolute(parent), true) / name);
   refuse_in_example(dir);
   if (fs::exists(dir)) throw std::runtime_error(dir.string() + " already exists");
   fs::create_directories(dir);
@@ -724,11 +731,12 @@ json op_duplicate_class(const json& in) {
   if (!identifier(name) || !identifier(new_name)) throw std::runtime_error("both names must be Modelica identifiers");
   if (name == new_name) throw std::runtime_error("the duplicate needs a different name");
   if (file_name.empty()) throw std::runtime_error("duplicate_class needs a file");
-  const fs::path file = fs::absolute(file_name);
+  const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   if (!fs::is_regular_file(file)) throw std::runtime_error("no file " + file.string());
-  const fs::path target = file.parent_path() / (new_name + ".mo");
+  const fs::path target = refuse_outside_workspace(file.parent_path() / (new_name + ".mo"));
   refuse_in_example(target);
   if (fs::exists(target)) throw std::runtime_error(target.string() + " already exists");
+  if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
   std::ifstream source(file);
   const std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
   const std::regex word("\\b" + name + "\\b");
@@ -747,11 +755,12 @@ json op_rename_class(const json& in) {
   if (!identifier(name) || !identifier(new_name)) throw std::runtime_error("both names must be Modelica identifiers");
   if (name == new_name) throw std::runtime_error("the new name is the same");
   if (file_name.empty()) throw std::runtime_error("rename_class needs a file");
-  const fs::path file = fs::absolute(file_name);
+  const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   if (!fs::is_regular_file(file) || file.extension() != ".mo") throw std::runtime_error("no .mo file " + file.string());
   refuse_in_example(file);
-  const fs::path target = file.parent_path() / (new_name + ".mo");
+  const fs::path target = refuse_outside_workspace(file.parent_path() / (new_name + ".mo"));
   if (fs::exists(target)) throw std::runtime_error(target.string() + " already exists");
+  if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
   std::ifstream source(file);
   const std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
   source.close();
@@ -765,10 +774,11 @@ json op_delete_class(const json& in) {
   const std::string file_name = in.value("file", "");
   const std::string name = in.value("name", "");
   if (file_name.empty()) throw std::runtime_error("delete_class needs a file");
-  const fs::path file = fs::absolute(file_name);
+  const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   if (file.extension() != ".mo") throw std::runtime_error("only .mo files can be deleted");
   refuse_in_example(file);
   if (!fs::exists(file)) throw std::runtime_error("no file " + file.string());
+  if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything goes
   fs::remove(file);
   if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) order_remove(file.parent_path(), name);
   return json::object();
@@ -778,13 +788,11 @@ json op_delete_class(const json& in) {
 // stray path (or the root itself) cannot take the whole workspace with it.
 json op_delete_package(const json& in) {
   const std::string dir_name = in.value("dir", "");
-  const std::string root_name = in.value("root", "");
   if (dir_name.empty()) throw std::runtime_error("delete_package needs a folder");
-  std::error_code ec;
-  const fs::path dir = fs::weakly_canonical(fs::absolute(dir_name), ec);
-  const fs::path root = fs::weakly_canonical(fs::absolute(root_name), ec);
-  if (ec) throw std::runtime_error("cannot resolve " + dir_name);
-  if (dir == root) throw std::runtime_error("the workspace root cannot be deleted");
+  // the workspace the server has open, not one the page names (`root` is no longer read)
+  const fs::path root = real_path(workspace_root());
+  if (real_path(fs::absolute(dir_name)) == root) throw std::runtime_error("the workspace root cannot be deleted");
+  const fs::path dir = refuse_outside_workspace(fs::absolute(dir_name));
   refuse_in_example(dir);
   if (!fs::is_directory(dir) || !fs::is_regular_file(dir / "package.mo"))
     throw std::runtime_error(dir.string() + " is not a Modelica package");
@@ -840,15 +848,17 @@ json op_move_class(const json& in) {
   const std::string target_dir_name = in.value("targetDir", "");
   const std::string within = in.value("within", "");
   if (file_name.empty() || target_dir_name.empty()) throw std::runtime_error("move_class needs a file and a target folder");
-  const fs::path file = fs::absolute(file_name);
-  const fs::path target_dir = fs::absolute(target_dir_name);
+  const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
+  const fs::path target_dir = refuse_outside_workspace(fs::absolute(target_dir_name), true);
   if (file.extension() != ".mo" || !fs::is_regular_file(file)) throw std::runtime_error("no .mo file " + file.string());
   if (!fs::is_directory(target_dir)) throw std::runtime_error("no folder " + target_dir.string());
-  const fs::path target = target_dir / file.filename();
+  const fs::path target = refuse_outside_workspace(target_dir / file.filename());
   refuse_in_example(file);
   refuse_in_example(target);
   if (target == file) return {{"file", file.string()}, {"model", within.empty() ? file.stem().string() : within + "." + file.stem().string()}};
   if (fs::exists(target)) throw std::runtime_error(target.string() + " already exists");
+  for (const fs::path& d : {file.parent_path(), target_dir})  // both package.order files, before anything is written
+    if (fs::exists(d / "package.mo")) order_of(d);
   std::ifstream source(file);
   std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
   source.close();  // Windows will not remove a file that is still open (below)

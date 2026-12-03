@@ -1336,7 +1336,7 @@ TEST_CASE("create_class writes a class and keeps package.order in step", "[artic
   // only into the workspace: none open, nothing is written
   op(omc, {{"op", "close_workspace"}});
   CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "N.mo").string()}, {"name", "N"}, {"kind", "model"}})["error"] ==
-        "open a folder first: a new class goes into the workspace");
+        "open a folder first: that goes into the workspace");
   REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
   const json made = op(omc, {{"op", "create_class"},
                              {"file", (dir / "Pkg" / "B.mo").string()},
@@ -1401,6 +1401,7 @@ TEST_CASE("rename_class renames the file and the class and keeps its package.ord
   std::ofstream(dir / "Pkg" / "C.mo") << "within Pkg;\nmodel C\nend C;\n";
 
   mo::Omc omc;  // never started: rename_class writes files
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);  // it renames in the workspace
   const json made = op(omc, {{"op", "rename_class"}, {"file", (dir / "Pkg" / "B.mo").string()}, {"name", "B"}, {"newName", "Bee"}, {"within", "Pkg"}});
   INFO(made.dump());
   REQUIRE(made["ok"] == true);
@@ -1424,6 +1425,7 @@ TEST_CASE("packages and class files can be created, duplicated and deleted", "[a
   std::ofstream(dir / "Pkg" / "A.mo") << "within Pkg;\nmodel A\n  Real x;\nend A;\n";
 
   mo::Omc omc;  // never started: these ops only touch the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);  // they work in the workspace
   const json pkg = op(omc, {{"op", "new_package"}, {"parent", dir.string()}, {"name", "Sub"}, {"within", "Pkg"}});
   INFO(pkg.dump());
   REQUIRE(pkg["ok"] == true);
@@ -2051,4 +2053,58 @@ TEST_CASE("an unterminated string is one message: the lexer's quote of what foll
   const auto plain = mo::parse_messages("Error: one 'quoted' thing\nsomething else\n");
   REQUIRE(plain.size() == 2);
   CHECK(plain[1].text == "something else");
+}
+
+TEST_CASE("every op that writes, moves or deletes a file stays in the workspace (item 76)", "[articula]") {
+  const fs::path base = fs::temp_directory_path() / "paperboat-squero-confine";
+  fs::remove_all(base);
+  const fs::path ws = base / "ws", out = base / "out";
+  fs::create_directories(ws / "Pkg");
+  fs::create_directories(ws / "Lib");
+  fs::create_directories(out / "OutPkg");
+  std::ofstream(ws / "Pkg" / "package.mo") << "package Pkg\nend Pkg;\n";
+  std::ofstream(ws / "Pkg" / "A.mo") << "within Pkg;\nmodel A\nend A;\n";
+  std::ofstream(ws / "Lib" / "package.mo") << "package Lib\nend Lib;\n";
+  std::ofstream(ws / "Lib" / "L.mo") << "within Lib;\nmodel L\nend L;\n";
+  std::ofstream(out / "order.txt") << "untouched\n";
+  fs::create_symlink(out / "order.txt", ws / "Lib" / "package.order");  // a package.order that leads out
+  std::ofstream(out / "Out.mo") << "model Out\nend Out;\n";
+  std::ofstream(out / "OutPkg" / "package.mo") << "package OutPkg\nend OutPkg;\n";
+
+  mo::Omc omc;  // never started: these ops only touch the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", ws.string()}})["ok"] == true);
+  const auto refused = [&](const json& in) {
+    const json r = op(omc, in);
+    INFO(r.dump());
+    return r["ok"] == false;
+  };
+  const std::string o = (out / "Out.mo").string();
+  // create_class: through a symlinked package.order (nothing written), and a NUL in the path
+  CHECK(refused({{"op", "create_class"}, {"file", (ws / "Lib" / "N.mo").string()}, {"name", "N"}, {"kind", "model"}, {"within", "Lib"}}));
+  CHECK_FALSE(fs::exists(ws / "Lib" / "N.mo"));
+  CHECK(refused({{"op", "create_class"}, {"file", (ws / "Pkg").string() + std::string("/B\0.mo", 6)}, {"name", "B"}, {"kind", "model"}}));
+  // the rest, each with a path out of the workspace
+  CHECK(refused({{"op", "new_package"}, {"parent", out.string()}, {"name", "P"}}));
+  CHECK(refused({{"op", "new_package"}, {"parent", (ws / ".." / "out").string()}, {"name", "P"}}));
+  CHECK(refused({{"op", "duplicate_class"}, {"file", o}, {"name", "Out"}, {"newName", "Out2"}}));
+  CHECK(refused({{"op", "rename_class"}, {"file", o}, {"name", "Out"}, {"newName", "Out3"}}));
+  CHECK(refused({{"op", "delete_class"}, {"file", o}, {"name", "Out"}}));
+  CHECK(refused({{"op", "delete_package"}, {"dir", (out / "OutPkg").string()}, {"root", out.string()}}));  // a root the page names isn't trusted
+  CHECK(refused({{"op", "move_class"}, {"file", (ws / "Pkg" / "A.mo").string()}, {"targetDir", out.string()}}));
+  CHECK(refused({{"op", "move_class"}, {"file", o}, {"targetDir", ws.string()}}));
+  CHECK(refused({{"op", "rename_class"}, {"file", (ws / "Lib" / "L.mo").string()}, {"name", "L"}, {"newName", "L2"}}));  // its order leads out
+  CHECK(fs::exists(ws / "Lib" / "L.mo"));
+  // nothing outside changed
+  CHECK(read_text(out / "order.txt") == "untouched\n");
+  CHECK(fs::exists(out / "Out.mo"));
+  CHECK(fs::exists(out / "OutPkg" / "package.mo"));
+  CHECK_FALSE(fs::exists(out / "P"));
+  CHECK_FALSE(fs::exists(out / "Out2.mo"));
+  CHECK_FALSE(fs::exists(out / "A.mo"));
+  CHECK_FALSE(fs::exists(ws / "Out.mo"));
+  // inside, they still work
+  CHECK(op(omc, {{"op", "new_package"}, {"parent", ws.string()}, {"name", "Q"}})["ok"] == true);
+  CHECK(op(omc, {{"op", "duplicate_class"}, {"file", (ws / "Pkg" / "A.mo").string()}, {"name", "A"}, {"newName", "A2"}, {"within", "Pkg"}})["ok"] == true);
+  op(omc, {{"op", "close_workspace"}});
+  fs::remove_all(base);
 }

@@ -232,16 +232,21 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const onRunning = useCallback((r: boolean) => {
     setRunning(r);
     if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
+    if (r) setRanSaid([]);  // a run that throws leaves no last run's warnings behind
   }, []);
   const [checked, setMessages] = useState<Message[]>([]);
+  // what omc said as it translated the last run (articula#153): an initialization it completed, a start value it assumed
+  const [ranSaid, setRanSaid] = useState<Message[]>([]);
+  // the last Check's reply and messages (articula#145): the notch's balance and the Text view's marks
+  const [lastCheck, setLastCheck] = useState<{ reply: string; messages: Message[] } | null>(null);
   // what omc says of the Text view's text as it stands (gap 09), ahead of Check's
   const [parsed, setParsed] = useState<Message[]>([]);
   // a run that stopped (articula#124): its card goes in the Messages list too, first, and the notch says it
   const [stopped, setStopped] = useState<RunFailure | null>(null);
   const messages = useMemo<Message[]>(() => [
     ...(stopped ? [{ level: "error" as const, text: `${stopWords(stopped).head}: ${stopped.text}`, ...(stopped.file ? { file: stopWhere(stopped), line: stopped.line, column: stopped.column } : {}) }] : []),
-    ...parsed, ...checked,
-  ], [stopped, parsed, checked]);
+    ...parsed, ...checked, ...ranSaid,
+  ], [stopped, parsed, checked, ranSaid]);
   // the Text view's text doesn't parse: Simulate waits for it, and the run key says why (gap 09)
   const textWaits = parsed.some((m) => m.level === "error") ? "The text doesn't parse: Simulate waits for it (see the mark in Text)" : undefined;
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
@@ -359,6 +364,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setMessages([]);
     setParsed([]);
     setStopped(null);
+    setRanSaid([]);
+    setLastCheck(null);
     setSelectedMessage(null);
     setSourceLine(pendingLine.current);
     pendingLine.current = 0;
@@ -450,6 +457,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** Switch documents: save the current one first (unless it is being let go), so a tab is never a stale
    *  buffer. A file from outside the workspace switches it: the server says where to. */
   const openDocument = async (file: string, content?: string, autosave = true) => {
+    setLibClass((l) => l && { ...l, shown: false });  // a model picked comes in front of a lock tab (articula#154)
     if (file === model?.file) return;
     const cached = content === undefined ? modelCache.current.get(file) : undefined;
     if (!cached) setFileOpen({ file });  // before the autosave: it waits on omc too
@@ -891,16 +899,18 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     }
   };
 
-  const runCheck = async () => {
+  /** Model › Check; `quiet` after a save of the text: the notch and the marks follow, the Console stays as it is. */
+  const runCheck = async (quiet = false) => {
     if (!api) return;
     // a package is no model: Check checks its classes
-    if (atom(parseValue(await omc.call(`getClassRestriction(${api.model.name})`).catch(() => '""'))) === "package") return checkAll(api.model.name);
+    if (atom(parseValue(await omc.call(`getClassRestriction(${api.model.name})`).catch(() => '""'))) === "package") return quiet || checkAll(api.model.name);
     setChecking(true);
     try {
       const result = await actions.checkModel();
       setMessages(result.messages);
+      setLastCheck(result);
       setSelectedMessage(null);
-      openConsole("messages");
+      if (!quiet) openConsole("messages");
       say(
         result.messages.length
           ? `check: ${result.messages.length} ${result.messages.length === 1 ? "message" : "messages"}`
@@ -1202,7 +1212,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   onShow={(f) => (f.startsWith("lib:") ? setLibClass((l) => l && { ...l, shown: true }) : (setLibClass((l) => l && { ...l, shown: false }), void openDocument(f)))}
                   onClose={(f) => (f.startsWith("lib:") ? setLibClass(null) : void closeDocuments([f]))}>
                   <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
-                  <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />
+                  {/* a lock tab has its own Diagram/Text (articula#154) */}
+                  {!libClass?.shown && <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />}
                 </EditorTabs>
                 {libClass?.shown && <LibraryClass omc={omc} cls={libClass.cls} file={libClass.file} line={libClass.line} settings={editor} appTheme={shown} onDuplicate={() => setExtending({ cls: libClass.cls, as: "copy" })} onExtend={() => setExtending({ cls: libClass.cls, as: "extend" })} onClose={() => setLibClass(null)} />}
                 <div className="stage-view" hidden={!!libClass?.shown}>
@@ -1227,6 +1238,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                       settings={editor}
                       base={model.file ? git?.head[model.file] ?? null : null}
                       onMessages={(m) => setParsed((was) => (JSON.stringify(was) === JSON.stringify(m) ? was : m))}
+                      checked={lastCheck?.messages}
+                      onSaved={() => void runCheck(true)}
                       onEditor={(handle) => {
                         editorHandle.current = handle;
                         setTextDirty(handle?.dirty ?? false);
@@ -1251,6 +1264,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 changed={changed}
                 stopped={stopped ? stopWords(stopped).key : undefined}
                 waits={textWaits}
+                checked={lastCheck}
+                unchecked={textDirty}
               />
             </div>
             <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={hidden.r} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
@@ -1262,7 +1277,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
               <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly} waits={textWaits} onStop={setStopped}
                 onOpenLine={openStop}
-                onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
+                onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r?.shapes?.length ? r : null), setLastRun(r), setRanSaid(r?.messages ?? []))} />
             </Panel>
             </Gutter>
             {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}

@@ -109,6 +109,17 @@ test("the component dialog: start and fixed rows by OMEdit's rule, showStartAttr
   assert.deepEqual(modifierParts({ m: "mp" }, edits, ["r_0"]).map((p) => p.text), ["m = mp", "r_0(start = {0, 0.1, 0}, each fixed = true)"]);
 });
 
+test("the component dialog on an array part (R[3]) writes each, as the popover does; {…} is per element (#149)", () => {
+  const now = { R: "{10, 2*R0, 22}", "T.start": "300" };
+  assert.deepEqual(modifierExprs("Mixer", "R", now, { R: "5", "T.start": "310" }, [], [], true), [
+    "setElementModifierValue(Mixer, R, $Code((each R = 5)))",
+    "setElementModifierValue(Mixer, R.T, $Code((each start = 310)))",
+  ]);
+  assert.deepEqual(modifierExprs("Mixer", "R", now, { R: "{1, 2, 3}" }, [], [], true), ["setComponentModifierValue(Mixer, R.R, $Code(={1, 2, 3}))"]);
+  assert.deepEqual(modifierParts(now, { R: "5" }, [], true).map((p) => p.text), ["each R = 5", "T(each start = 300)"]);
+  assert.deepEqual(modifierParts(now, {}, [], true).map((p) => p.text), ["R = {10, 2*R0, 22}", "T(each start = 300)"]);
+});
+
 test("the component dialog evaluates enable = controllerType == …PD or …PID, over enumeration literals and Booleans (#151)", () => {
   const is = (lit: string, index: number) => ({ $kind: "binary_op", lhs: { $kind: "cref", parts: [{ name: "controllerType" }] }, op: "==", rhs: { $kind: "enum", name: `Modelica.Blocks.Types.SimpleController.${lit}`, index } });
   const pid = {
@@ -129,6 +140,10 @@ test("the component dialog evaluates enable = controllerType == …PD or …PID,
   assert.equal(enabled(kff, rows, value({})), false, "withFeedForward = false");
   assert.equal(enabled(kff, rows, value({ withFeedForward: "true" })), true);
   assert.equal(enabled(kff, rows, value({ withFeedForward: "true", controllerType: "Modelica.Blocks.Types.SimpleController.PI" })), false);
+  // bound to a parameter (controllerType = ctype, withFeedForward = useFF): not evaluated here, so on
+  assert.equal(enabled(td, rows, value({ controllerType: "ctype" })), true);
+  assert.equal(enabled(kff, rows, value({ withFeedForward: "useFF" })), true);
+  assert.equal(enabled(kff, rows, value({ withFeedForward: "useFF", controllerType: "SimpleController.PI" })), false, "and with a false side is false");
   // what it can't evaluate (a call, a number) stays on
   assert.equal(enabled({ ...td, enable: { text: "n > 1", expr: { $kind: "binary_op", lhs: { $kind: "cref", parts: [{ name: "n" }] }, op: ">", rhs: 1 } } }, rows, value({})), true);
 });

@@ -33,7 +33,7 @@ equation
 end Chain;
 `;
 
-test("a call inside an array's modifier, R = {R0, max(2*R0, 3), 22}, opens: no blank page", { skip, timeout: 600_000 }, async () => {
+test("a call inside an array's modifier, R = {R0, max(2*R0, 3), 22}, opens: no blank page; the dialog writes each (#149)", { skip, timeout: 600_000 }, async () => {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-arraycall-")));
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
@@ -56,6 +56,21 @@ test("a call inside an array's modifier, R = {R0, max(2*R0, 3), 22}, opens: no b
     await page.waitForTimeout(3000);  // the views that read the model (the flat model, the source) have drawn
     assert.deepEqual(errors, []);
     assert.equal(await page.locator('.react-flow__node[data-id="R"]').count(), 1, "the diagram is there");
+
+    // the component dialog on the array writes `each R = 5`, as the popover does, not a modifier omc refuses (#149)
+    const omc = (expr: string) => page.evaluate(({ port, expr }) => new Promise<string>((ok, no) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, op: "omc", expr }));
+      ws.onmessage = (m) => { const r = JSON.parse(String(m.data)); if (r.id === 1) { ws.close(); if (r.ok) ok(r.result); else no(new Error(r.error)); } };
+    }), { port, expr });
+    await page.locator('.react-flow__node[data-id="R"]').dblclick();
+    const dlg = page.getByRole("dialog", { name: "R" });
+    await dlg.getByLabel("R", { exact: true }).fill("5", { timeout: 60_000 });
+    assert.match(await dlg.getByLabel("The declaration after OK").innerText(), /R\[3\]\(each R = 5\)/);
+    await dlg.getByRole("button", { name: "OK" }).click();
+    await dlg.waitFor({ state: "detached" });
+    assert.match(await omc("list(Chain)"), /R\[3\]\(each R = 5\)/);
+    assert.match(await omc("checkModel(Chain)"), /completed successfully/);
   } finally {
     await browser?.close();
     server?.kill();

@@ -334,7 +334,7 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const m = current.current;
         const part = m?.components.find((c) => c.name === partName);
         if (!m || !part) return;
-        const exprs = modifierExprs(m.name, partName, part.params, edits, each, items);
+        const exprs = modifierExprs(m.name, partName, part.params, edits, each, items, !!part.dims);
         if (exprs.length) await edit(exprs);
       },
       async wire(a, b, grow) {

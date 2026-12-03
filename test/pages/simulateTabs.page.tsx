@@ -1,0 +1,22 @@
+// simulateTabs.test.ts's page: the Simulate pane with a fake omc; window.show(name) is a tab switch to that model.
+// Motor's run completes with emf.w, Tank's stops in its initialization.
+import "@paperboatlab/ui/tokens.css";
+import "@paperboatlab/ui/ui.css";
+import "../../src/styles.css";
+import { createRoot } from "react-dom/client";
+import type { StudioModel } from "../../src/model/types.ts";
+import { Simulate } from "../../src/simulate/Simulate.tsx";
+import type { Actions } from "../../src/store/index.tsx";
+
+const actions = {
+  simulate: async (_t: number, _i: unknown, _s: unknown, _o: unknown, model: string) => model === "Tank"
+    ? { t: [], series: {}, names: [], failure: { kind: "init", text: "Failed to solve the initialization problem.", log: "" } }
+    : { t: [0, 1], series: { "emf.w": [0, 1] }, names: ["time", "emf.w"] },
+  cancelSimulate: async () => undefined,
+} as unknown as Actions;
+const w = window as unknown as { show: (name: string) => void; stops: (string | null)[] };
+w.stops = [];
+const root = createRoot(document.getElementById("root")!);
+w.show = (name) => root.render(<Simulate actions={actions} model={{ name, entries: [], params: [], components: [], connections: [] } as unknown as StudioModel}
+  models={["Motor", "Tank"]} onStop={(f) => w.stops.push(f?.text ?? null)} />);
+w.show("Motor");

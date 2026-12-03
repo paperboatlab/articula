@@ -229,6 +229,13 @@ export function parseModifiers(text: string, names: string[], cls: string, tree:
   return { items, shown };
 }
 
+/** The Modifiers field's example: a variable on no tab, else one with a start row, else any; never a connector (#155). */
+export function modifierExample(d: ClassDialog): string {
+  const onTab = (n: string) => d.rows.some((r) => r.name === n);
+  const scalars = Object.keys(d.tree).filter((n) => d.tree[n].scalar);
+  return `${scalars.find((n) => !onTab(n)) ?? d.rows.find((r) => r.kind === "start")?.name ?? scalars[0] ?? "x"}(nominal = 0.1)`;
+}
+
 /** Tabs in the order their rows come, General first; a tab's groups in theirs, start rows first in each. */
 export function layout(rows: Row[]): { tab: string; groups: { group: string; rows: Row[] }[] }[] {
   const tabs: { tab: string; groups: { group: string; rows: Row[] }[] }[] = [];

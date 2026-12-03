@@ -289,3 +289,6 @@
 .cdlg .cd-error { margin: 0 16px 8px; font: var(--size-2xs) var(--font-mono); color: var(--danger-text); white-space: pre-wrap; }
 .cdlg .dialog-actions { align-items: center; }
 .cdlg .cd-count { margin-right: auto; font: var(--size-3xs) var(--font-mono); color: var(--text-muted); }
+
+/* a typed value the field can't read (#155) */
+.studio-param-error { margin: 2px 0 0; font: var(--size-2xs) var(--font-mono); color: var(--danger-text); }

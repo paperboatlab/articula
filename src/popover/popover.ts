@@ -66,6 +66,15 @@ export function resolveParamNumber(paramId: string, rawValue: string, model: Stu
   return 0;
 }
 
+const PREFIX: Record<string, number> = { p: 1e-12, n: 1e-9, u: 1e-6, "µ": 1e-6, m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12 };
+
+/** A number as an engineer types it, with an SI prefix (1k, 4.7k, 10m, 2u); undefined when it isn't one (#155). */
+export function siNumber(text: string): number | undefined {
+  const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*([pnuµmkMGT])?\s*$/.exec(text);
+  // toPrecision: 4.7 * 1000 is 4700.000000000001
+  return m ? Number((Number(m[1]) * (m[2] ? PREFIX[m[2]] : 1)).toPrecision(15)) : undefined;
+}
+
 export async function commitParamValue(
   api: StudioApi,
   componentName: string,

@@ -12,6 +12,7 @@ import {
   parseParamBinding,
   portActionFor,
   resolveParamNumber,
+  siNumber,
   unbindParam,
   VAR_DRAG,
 } from "./popover.ts";
@@ -28,6 +29,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
   const [bindPrivate, setBindPrivate] = useState(false);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [, setTick] = useState(0);
+  const [bad, setBad] = useState<string | null>(null);  // the parameter whose typed value isn't a number
   const [per, setPer] = useState<boolean | null>(null);  // an array's: per element, or each (null: as the text has it)
 
   const comp = api.model.components.find((c) => c.name === component);
@@ -200,7 +202,18 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                           readOnly={!!ro}
                           title={ro}
                           value={numVal}
+                          aria-invalid={bad === paramId}
                           onChange={(v) => {
+                            setBad(null);
+                            void commitParamValue(api, comp.name, paramId, v).then(() => setTick((t) => t + 1));
+                          }}
+                          onBlur={(e) => {
+                            // what the field can't read: 1k with its SI prefix, or the words why not (#155)
+                            const text = e.currentTarget.value;
+                            if (!text.trim() || Number.isFinite(Number(text))) return setBad(null);
+                            const v = siNumber(text);
+                            if (v === undefined) return setBad(paramId);
+                            setBad(null);
                             void commitParamValue(api, comp.name, paramId, v).then(() => setTick((t) => t + 1));
                           }}
                         />
@@ -218,6 +231,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                     )}
                   </div>
                 </div>
+                {bad === paramId && <p role="alert" className="studio-param-error">Not a number: write 1000, 1k or 4.7m.</p>}
                 {bindingParam === paramId && (
                   <div className="studio-bind-pick" role="listbox" aria-label={`Variables for ${paramId}`}>
                     {api.model.params.length > 0 && <span className="studio-popover-label">Variables</span>}

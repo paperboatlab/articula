@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   checkModelBalance,
+  checkedBalance,
   defaultExportFolder,
   findDanglingFlowPorts,
   fixDanglingPort,
@@ -245,4 +246,15 @@ test("the run notch at rest (articula#100): a run, then an export, a station's b
   assert.deepEqual(peekOf({ errors: 0, exporting: 0.436, building: {} }), { icon: "package", progress: 0.436, text: "44", unit: "%" });
   assert.deepEqual(peekOf({ errors: 1, checking: true, exporting: 0.5, simulating: 1.25 }), { spin: true, text: "1.3", unit: "s" });
   assert.deepEqual(peekOf({ errors: 0, simulating: 0 }), { spin: true, text: "0.0", unit: "s" });
+});
+
+test("dock (#145): a Check's error turns the balance red, and an edited text says not checked", () => {
+  const failed = checkedBalance({ reply: "", messages: [{ level: "warning", text: "w" }, { level: "error", text: "Variable qq not found in scope Tank." }] });
+  assert.equal(failed.kind, "error");
+  assert.match(failed.words, /qq/);
+  // the error wins over a balance in the reply, as checkModel can count and still fail
+  assert.equal(checkedBalance({ reply: "Class Tank has 1 equation(s) and 1 variable(s).", messages: [{ level: "error", text: "x" }] }).kind, "error");
+  assert.equal(checkedBalance({ reply: "Class Tank has 1 equation(s) and 1 variable(s).", messages: [] }).kind, "balanced");
+  assert.deepEqual(peekOf({ errors: 0, unchecked: true }), { icon: "edit", text: "not checked" });
+  assert.equal(peekOf({ errors: 1, unchecked: true }).tone, "danger");
 });

@@ -19,7 +19,7 @@ namespace fs = std::filesystem;
 namespace mo = articula;
 
 #ifndef ARTICULA_VERSION
-#define ARTICULA_VERSION "0.1.0"
+#define ARTICULA_VERSION "0.1.1"
 #endif
 
 namespace {

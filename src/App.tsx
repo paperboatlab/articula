@@ -160,7 +160,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [editing, setEditing] = useState<string | null>(null);  // the component dialog's part
   // a library class opened read-only from a card (gap 08): its tab, and whether it is the one shown; Extend…'s class
   const [libClass, setLibClass] = useState<{ cls: string; shown: boolean } | null>(null);
-  const [extending, setExtending] = useState<string | null>(null);
+  const [extending, setExtending] = useState<{ cls: string; as: "copy" | "extend" } | null>(null);
   const [sheet, setSheet] = useState(false);
   // which cards are hidden (the Panels key, Ctrl B / Ctrl Alt B), kept between visits
   const [hidden, setHidden] = useState<Record<Side, boolean>>(() => readStored("articula.panels", isHidden) ?? { l: false, r: false });
@@ -1155,7 +1155,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   added.current = { id, ...where };
                   setTimeout(() => notes.dismiss(id), 10_000);
                 })}
-                onOpenClass={(cls) => setLibClass({ cls, shown: true })} onExtend={setExtending} onHelp={(cls) => setHelpQuery(cls)} />
+                onOpenClass={(cls) => setLibClass({ cls, shown: true })} onExtend={(cls, as = "extend") => setExtending({ cls, as })} onHelp={(cls) => setHelpQuery(cls)} />
             </Rail>
             {!api || !model ? (
               <div className="mid bay empty-bay">
@@ -1180,7 +1180,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
                   <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />
                 </EditorTabs>
-                {libClass?.shown && <LibraryClass omc={omc} cls={libClass.cls} settings={editor} appTheme={shown} onExtend={() => setExtending(libClass.cls)} onClose={() => setLibClass(null)} />}
+                {libClass?.shown && <LibraryClass omc={omc} cls={libClass.cls} settings={editor} appTheme={shown} onDuplicate={() => setExtending({ cls: libClass.cls, as: "copy" })} onExtend={() => setExtending({ cls: libClass.cls, as: "extend" })} onClose={() => setLibClass(null)} />}
                 <div className="stage-view" hidden={!!libClass?.shown}>
                   <div className="stage-pane" hidden={stageView !== "diagram"}>
                     <Canvas api={api} actions={actions} classes={classes} onOpen={setPopover} onEdit={(n) => (setPopover(null), setEditing(n))} />
@@ -1242,7 +1242,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             {editing && <ComponentDialog component={editing} onApply={(e, each, items) => actions.modify(editing, e, each, items)} onClose={() => setEditing(null)} />}
             <InterfaceSheet open={sheet} onOpen={() => setSheet(true)} onClose={() => setSheet(false)} canExport={canExport} />
             </>}
-            {extending && <ExtendDialog omc={omc} cls={extending} workspace={workspace} onClose={() => setExtending(null)}
+            {extending && <ExtendDialog key={`${extending.cls}:${extending.as}`} omc={omc} cls={extending.cls} as={extending.as} workspace={workspace} onClose={() => setExtending(null)}
               onCreate={async (spec) => { await createNewClass(spec); setLibClass((l) => l && { ...l, shown: false }); }} />}
             {newClassOpen && <NewClassSheet workspace={workspace} model={model} defaultWithin={newClassWithin} onClose={() => setNewClassOpen(false)} onCreate={createNewClass} />}
           </main>

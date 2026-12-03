@@ -27,7 +27,7 @@ type Props = {
   onPlace: (cls: string) => void;
   /** A card's menu (gap 08): the class read-only, a model that extends it, its Documentation. */
   onOpenClass?: (cls: string) => void;
-  onExtend?: (cls: string) => void;
+  onExtend?: (cls: string, as?: "copy" | "extend") => void;
   onHelp?: (cls: string) => void;
 };
 
@@ -415,6 +415,7 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp }: 
             { id: "add", label: model ? `Add to ${model}` : "Add", meta: "double-click", disabled: !model, run: () => onPlace(menu.cls) },
             "-",
             { id: "open", label: "Open (read-only)", run: () => onOpenClass?.(menu.cls) },
+            { id: "duplicate", label: "Duplicate into the workspace…", run: () => onExtend?.(menu.cls, "copy") },
             { id: "extend", label: "Extend into a new model…", run: () => onExtend?.(menu.cls) },
             "-",
             { id: "docs", label: "Documentation", run: () => onHelp?.(menu.cls) },

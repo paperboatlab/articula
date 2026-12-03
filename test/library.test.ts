@@ -91,7 +91,7 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
     const menu = page.getByRole("menu", { name: "Revolute" });
     await menu.waitFor();
     assert.deepEqual((await menu.getByRole("menuitem").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()),
-      ["Add to Pendulum double-click", "Open (read-only)", "Extend into a new model…", "Documentation", "Copy name"]);
+      ["Add to Pendulum double-click", "Open (read-only)", "Duplicate into the workspace…", "Extend into a new model…", "Documentation", "Copy name"]);
     await shot(page, "library-menu");
 
     // Open: a lock tab with the class's text from omc, read-only
@@ -101,11 +101,47 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
     assert.match(await view.innerText(), /model Revolute/);
     assert.equal(await page.getByRole("tab", { name: /Revolute/ }).getAttribute("aria-selected"), "true");
     await shot(page, "library-open");
+    // its diagram too, read-only, from the model reader
+    const banner = page.getByRole("note", { name: /Revolute: a library class/ });
+    await banner.getByRole("radio", { name: "Diagram" }).click();
+    await page.locator('.lib-canvas .react-flow__node[data-id="frame_a"]').waitFor({ timeout: 60_000 });
+    assert.equal(await page.locator('.lib-canvas .react-flow__node[data-id="frame_b"]').count(), 1);
+    await shot(page, "library-open-diagram");
+    await banner.getByRole("radio", { name: "Text" }).click();
+
+    // Duplicate…: its text as a class of the workspace, every relative name made full; it checks as the original does
+    const omc = (expr: string) => page.evaluate(({ port, expr }) => new Promise<string>((ok, no) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, op: "omc", expr }));
+      ws.onmessage = (m) => { const r = JSON.parse(String(m.data)); if (r.id === 1) { ws.close(); if (r.ok) ok(r.result); else no(new Error(r.error)); } };
+    }), { port, expr });
+    await page.getByRole("note", { name: /Revolute: a library class/ }).getByRole("button", { name: "Duplicate…" }).click();
+    const dup = page.getByRole("dialog", { name: "Duplicate Revolute" });
+    await dup.waitFor();
+    await dup.getByLabel("Name", { exact: true }).fill("RevoluteCopy");
+    await dup.getByLabel("The class it writes").filter({ hasText: /lines, its names made full/ }).waitFor({ timeout: 60_000 });
+    await shot(page, "library-duplicate");
+    await dup.getByRole("button", { name: "Duplicate", exact: true }).click();
+    await dup.waitFor({ state: "detached", timeout: 60_000 });
+    const copy = fs.readFileSync(path.join(work, "RevoluteCopy.mo"), "utf8");
+    assert.match(copy, /^model RevoluteCopy "Revolute joint/);
+    assert.match(copy, /end RevoluteCopy;\n$/);
+    assert.match(copy, /Modelica\.Units\.SI\.Angle phi/, "SI, an import of MultiBody's, made full");
+    assert.match(copy, /Modelica\.Mechanics\.MultiBody\.Frames\.Orientation R_rel/, "Frames, a sibling package, made full");
+    await page.getByRole("tab", { name: /RevoluteCopy/ }).waitFor({ timeout: 60_000 });
+    const counts = (reply: string) => /has (\d+) equation\(s\) and (\d+) variable/.exec(reply)?.slice(1).join("/");
+    const original = await omc("checkModel(Modelica.Mechanics.MultiBody.Joints.Revolute)");
+    assert.match(await omc("checkModel(RevoluteCopy)"), /completed successfully/);
+    assert.equal(counts(await omc("checkModel(RevoluteCopy)")), counts(original), "the copy checks as the original");
+
+    // back to the class, then Extend…
+    await page.getByRole("tab", { name: /^Revolute/ }).click();
 
     // Extend…: a model of the workspace that extends it, nothing else in it; it opens
     await page.getByRole("note", { name: /Revolute: a library class/ }).getByRole("button", { name: "Extend…" }).click();
     const dlg = page.getByRole("dialog", { name: "Extend Revolute" });
     await dlg.waitFor();
+    await dlg.getByLabel("The class it writes").filter({ hasText: "Revolute joint, extended" }).waitFor({ timeout: 30_000 });  // the class's own words, from omc
     assert.match(await dlg.getByLabel("The class it writes").innerText(), /model MyRevolute\n {2}"Revolute joint, extended"\n {2}extends Modelica\.Mechanics\.MultiBody\.Joints\.Revolute;\nend MyRevolute;/);
     await shot(page, "library-extend");
     await dlg.getByRole("button", { name: "Extend", exact: true }).click();

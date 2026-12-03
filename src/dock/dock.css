@@ -26,6 +26,8 @@
 .run-mid { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .run-mid > * { flex: none; }
 .run-err-narrow { display: none; }
+/* an unconnected port in a balanced model: legal, a hint (#147) */
+.run-err.hint, .run-errors.hint { color: var(--text-muted); border-color: var(--line-ink); }
 .run-notch[data-drop~="wide"] .run-wide, .run-notch[data-drop~="solver"] .run-solver, .run-notch[data-drop~="inline"] .run-err.one,
 .run-notch[data-drop~="minor"] .run-minor .run-word,
 .run-notch[data-drop~="words"] :is(.run-word, .run-stage, .select-wrap), .run-notch[data-drop~="stop"] .sim-stop,

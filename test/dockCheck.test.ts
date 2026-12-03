@@ -23,16 +23,24 @@ const skip = process.platform !== "linux" ? "Linux only"
   : !omc ? "no omc (paperboat's omc runtime)"
   : !chrome && "no Chrome (set CHROME)";
 
-test("the notch follows a check: red on its error after a save, not checked while the text is edited (#145)", { skip, timeout: 240_000 }, async () => {
+test("the notch follows a check: red on its error after a save, not checked while the text is edited (#145)", { skip, timeout: 240_000 }, () =>
+  walk("Tank", "model Tank\n  Real h(start = 1, fixed = true);\n  Real q = 1;\nequation\n  der(h) = q;\nend Tank;\n", 4));
+
+// a check slower than the lint's pause (a MultiBody model): its mark still comes, after the text's own lint has run
+test("a slow check's error is marked in the text too (#145 review)", { skip, timeout: 300_000 }, () =>
+  walk("Swing", "model Swing\n  extends Modelica.Mechanics.MultiBody.Examples.Elementary.DoublePendulum;\n  Real z(start = 0, fixed = true);\n  Real q = 1;\nequation\n  der(z) = q;\nend Swing;\n", 5));
+
+/** `name`.mo in the Text view: q made qq on line `at` (0-based) and saved, then fixed and saved again. */
+async function walk(name: string, text: string, at: number) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-dock-")));
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
-  fs.writeFileSync(path.join(work, "Tank.mo"), "model Tank\n  Real h(start = 1, fixed = true);\n  Real q = 1;\nequation\n  der(h) = q;\nend Tank;\n");
+  fs.writeFileSync(path.join(work, `${name}.mo`), text);
   let server: ChildProcess | undefined;
   const browser = await chromium.launch({ executablePath: chrome });
   try {
     const port = await freePort();
-    server = spawn(serverBin, [path.join(work, "Tank.mo"), "--port", String(port), "--app", path.join(root, "dist")],
+    server = spawn(serverBin, [path.join(work, `${name}.mo`), "--port", String(port), "--app", path.join(root, "dist")],
       { env: { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") }, stdio: ["ignore", "pipe", "inherit"] });
     await new Promise<void>((ok, no) => {
       server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
@@ -44,8 +52,8 @@ test("the notch follows a check: red on its error after a save, not checked whil
     const peek = page.locator(".notch-peek");
     await peek.getByText("balanced").waitFor({ timeout: 60_000 });
 
-    // der(h) = qq: typed, the ✓ no longer holds; saved, the check after it says the error, marked on its line
-    const line = page.locator(".stage-text .cm-line").nth(4);
+    // q made qq: typed, the ✓ no longer holds; saved, the check after it says the error, marked on its line
+    const line = page.locator(".stage-text .cm-line").nth(at);
     await line.click();
     await page.keyboard.press("End");
     await page.keyboard.press("ArrowLeft");
@@ -66,7 +74,7 @@ test("the notch follows a check: red on its error after a save, not checked whil
     server?.kill();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
+}
 
 // a component (Revolute's frames bring the rest: omc counts 795 equations of 804 unknowns, and passes it) is balanced;
 // a model with no connector and fewer equations is under-determined, though omc passes it too (#144)

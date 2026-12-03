@@ -13,6 +13,7 @@ import {
   balanceOf,
   checkedBalance,
   findDanglingFlowPorts,
+  notchErrors,
   fixDanglingPort,
   openAfterSave,
   peekOf,
@@ -277,7 +278,7 @@ export function RunNotch({
         : `running in Simplicial on :${running.port}`;
 
   // the key visual at rest, the busiest state first
-  const errors = dangling.length + (isBalanced ? 0 : 1);
+  const errors = notchErrors(dangling.length, isBalanced);
   const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed} stopped={stopped} unchecked={unchecked} unparsed={!!waits}
     building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null} />;
 
@@ -319,7 +320,7 @@ export function RunNotch({
     </output>
   );
   const errorsKey = (
-    <button ref={errKey} type="button" className="run-errors" aria-expanded={pop === "errors"} aria-label={`${dangling.length} unconnected: Fix them`} onClick={() => openPop("errors", errKey.current)}>
+    <button ref={errKey} type="button" className={`run-errors${isBalanced ? " hint" : ""}`} aria-expanded={pop === "errors"} aria-label={`${dangling.length} unconnected: Fix them`} onClick={() => openPop("errors", errKey.current)}>
       {dangling.length}<span className="run-word"> unconnected</span> ▾
     </button>
   );
@@ -358,7 +359,7 @@ export function RunNotch({
           <span ref={mid} className="run-mid">
           {waits && <span className="run-err one run-waits" title={waits}><span>{waits}</span></span>}
           {(!dangling.length || !isBalanced) && pill}
-          {dangling.length === 1 && <span className="run-err one" title={dangling[0].label}><span>{dangling[0].portPath}<span className="run-wide"> unconnected</span></span>{fixKey(dangling[0])}</span>}
+          {dangling.length === 1 && <span className={`run-err one${isBalanced ? " hint" : ""}`} title={dangling[0].label}><span>{dangling[0].portPath}<span className="run-wide"> unconnected</span></span>{fixKey(dangling[0])}</span>}
           {dangling.length > 0 && <span className={dangling.length === 1 ? "run-err-narrow" : ""}>{errorsKey}</span>}
           {progress && <span className="run-stage">{progress.stage}</span>}
           {stationWords && !progress && (
@@ -378,7 +379,7 @@ export function RunNotch({
       )}
       {pop === "errors" && createPortal(
         <div ref={popRef} className="popover run-pop run-errs" role="group" aria-label="Unconnected connectors" style={popAt}>
-          {dangling.map((item) => <span key={item.portPath} className="run-err"><span>{item.label}</span>{fixKey(item)}</span>)}
+          {dangling.map((item) => <span key={item.portPath} className={`run-err${isBalanced ? " hint" : ""}`}><span>{item.label}</span>{fixKey(item)}</span>)}
         </div>, document.body,
       )}
     </>

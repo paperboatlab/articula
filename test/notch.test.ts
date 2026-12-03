@@ -28,7 +28,7 @@ const skip = process.platform !== "linux" ? "Linux only"
 
 const SIMULATE = ".notch-full .run-sim .key", MORE = ".notch-full .run-more .key";
 const at = (x: number) => `annotation(Placement(transformation(origin = {${x}, 0}, extent = {{-10, -10}, {10, 10}})))`;
-// r2.n and r3.n are left unconnected: two errors, each fixed by a Ground
+// r2.n and r3.n are left unconnected: legal (their current is zero), so two hints, not errors (#147), each fixed by a Ground
 const MODEL = `model Divider
   Modelica.Electrical.Analog.Sources.ConstantVoltage v(V = 1) ${at(-60)};
   Modelica.Electrical.Analog.Basic.Resistor r1(R = 1) ${at(-20)};
@@ -67,9 +67,9 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     // the pointer leaves and Esc closes it (focus in it holds it open, as the kit's notch does)
     const away = async () => { await page.mouse.move(2, 400); if (await opened()) await page.keyboard.press("Escape"); await page.waitForFunction(() => !document.querySelector(".notch[data-open]"), null, { timeout: 10_000 }); };
 
-    // at rest: the two unconnected pins, in the danger tone; the old card and the bar's Simulate are gone
-    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "2 errors", null, { timeout: 180_000 });
-    assert.ok(await page.locator(".notch-peek .notch-key.danger").count());
+    // at rest: balanced, the two unconnected pins a hint, not in the danger tone; the old card and the bar's Simulate are gone
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced" && !!document.querySelector(".run-errors.hint"), null, { timeout: 180_000 });
+    assert.equal(await page.locator(".notch-peek .notch-key.danger").count(), 0);
     assert.equal(await page.locator(".studio-dock").count(), 0);
     assert.equal(await page.locator("header.bar").getByRole("button", { name: "Simulate" }).count(), 0);
     await shot(page, "notch-errors");
@@ -102,11 +102,11 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     assert.deepEqual((await list.locator(".run-err").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()), ["r2.n unconnected Fix: Ground", "r3.n unconnected Fix: Ground"]);
     await shot(page, "notch-errors-list");
     await list.getByRole("button", { name: "Fix: Ground" }).first().click();
-    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "1 error", null, { timeout: 60_000 });
+    await page.waitForFunction(() => !!document.querySelector(".notch-full .run-err.one.hint"), null, { timeout: 60_000 });
     assert.ok(await opened(), "it stays open while the pointer is in it");
     const inline = page.locator(".notch-full .run-err.one");
     await inline.getByRole("button", { name: "Fix: Ground" }).click();
-    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 60_000 });
+    await page.waitForFunction(() => !document.querySelector(".notch-full .run-err"), null, { timeout: 60_000 });
     assert.equal(await page.locator('.react-flow__node[data-id="G1"], .react-flow__node[data-id="G2"]').count(), 2, "a Ground on the diagram for each");
     await page.waitForFunction(() => /^\d+ \/ \d+$/.test(document.querySelector(".notch-full .run-balance")?.textContent ?? ""), null, { timeout: 60_000 });
     await away();

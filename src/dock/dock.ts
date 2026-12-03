@@ -225,13 +225,15 @@ export function detectDomainAndFix(
     };
   }
 
+  // a 1D flange has one flow; a MultiBody frame (force and torque) is none of these, and Fixed would clamp it (#147)
+  const oneFlow = connDef?.flow?.length === 1;
   const isRotational =
     comp.class.includes("Rotational") ||
     port.class.includes("Rotational") ||
     /^Flange(_[ab])?$/i.test(port.class) ||
     Boolean(
-      connDef?.flow?.some((f) => f.unit === "N.m" || f.id === "tau") ||
-        connDef?.potential?.some((p) => p.unit === "rad" || p.id === "phi"),
+      oneFlow && connDef?.flow?.some((f) => f.unit === "N.m" || f.id === "tau") ||
+        oneFlow && connDef?.potential?.some((p) => p.unit === "rad" || p.id === "phi"),
     );
 
   if (isRotational) {
@@ -248,6 +250,12 @@ export function detectDomainAndFix(
   }
 
   return { domain: "other", fix: null };
+}
+
+/** The notch's error count. An unconnected flow port is legal (its flow is zero): while checkModel balances the
+ *  model it is a hint, as in OMEdit, and counts in no error (#147). */
+export function notchErrors(dangling: number, balanced: boolean): number {
+  return balanced ? 0 : dangling + 1;
 }
 
 function truthyModifier(val: string | undefined): boolean {

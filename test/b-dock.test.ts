@@ -61,19 +61,17 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
   assert.match(errStr.words, /MissingModel not found/);
 });
 
-test("dock: undrawn declarations are worded, and nothing missing means no note", () => {
-  assert.equal(undrawnNote(undefined), null);
-  assert.equal(undrawnNote({ total: 0, hidden: 0, arrays: 0, conditionals: 0 }), null);
+test("dock: undrawn declarations are worded; arrays and conditionals are drawn as declared and named (gap 05)", () => {
+  const part = (name: string, more: object) => ({ ...createDefaultModel().components[0], name, ...more });
+  assert.equal(undrawnNote({ components: [] }), null);
+  assert.equal(undrawnNote(createDefaultModel()), null);
 
-  const one = undrawnNote({ total: 1, hidden: 1, arrays: 0, conditionals: 0 });
-  assert.equal(one?.label, "1 not drawn as declared");
-  assert.match(one?.title ?? "", /1 protected part is hidden/);
+  const declared = { components: [part("R", { dims: ["3"] }), part("ground", { condition: { text: "useGround", on: true } })] };
+  assert.deepEqual(undrawnNote(declared), { label: "all drawn as declared", title: "R[3] an array of 3 · ground if useGround" });
 
-  const all = undrawnNote({ total: 4, hidden: 2, arrays: 1, conditionals: 1 });
-  assert.equal(all?.label, "4 not drawn as declared");
-  assert.match(all?.title ?? "", /2 protected parts are hidden/);
-  assert.match(all?.title ?? "", /1 array is drawn as one block/);
-  assert.match(all?.title ?? "", /1 conditional part is drawn without its condition/);
+  const hidden = undrawnNote({ ...declared, undrawn: { hidden: 2 } });
+  assert.equal(hidden?.label, "2 not drawn as declared");
+  assert.match(hidden?.title ?? "", /^2 protected parts are hidden\..* · R\[3\] an array of 3 · ground if useGround$/);
 });
 
 test("dock: dangling flow connector detection and fix choice per domain", async () => {
@@ -95,6 +93,11 @@ test("dock: dangling flow connector detection and fix choice per domain", async 
     ["addComponent", "Modelica.Electrical.Analog.Basic.Ground", "G1", [["L1.n", "G1.p"]]],
   ]);
   assert.equal(findDanglingFlowPorts(api.model).length, 0, "no dangling ports after Fix: Ground");
+
+  // an array part wired element by element (R[1].p … L1[3].n) is connected: no false "unconnected" (gap 05)
+  const arrays = createDefaultModel();
+  arrays.connections = [{ a: "R1[1].p", b: "u_in.y" }, { a: "R1[1].n", b: "L1[2].p" }, { a: "L1[3].n", b: "R1[2].p" }];
+  assert.deepEqual(findDanglingFlowPorts(arrays).map((d) => d.portPath), []);
 
   // 2. Translational, Rotational, and Thermal/Fluid domains
   const multiModel = createDefaultModel();

@@ -916,6 +916,14 @@ json op_instantiate_model(Omc& omc, const json& in) {
   return {{"model", model}, {"text", text}, {"messages", messages_json(omc.messages())}};
 }
 
+// The Text view's check on a pause (gap 09): the text parsed, never loaded (parseString), and what omc said about it,
+// by line. `file` names it in omc's words (the model's .mo), so a message points at the right place.
+json op_parse_text(Omc& omc, const json& in) {
+  if (!in.contains("text") || !in["text"].is_string()) throw std::runtime_error("parse_text needs the text");
+  omc.call("parseString(" + quote(in["text"].get<std::string>()) + ", " + quote(in.value("file", "<text>")) + ")");
+  return {{"messages", messages_json(omc.messages())}};
+}
+
 json op_get_messages(Omc& omc) {
   std::vector<OmcMessage> messages = omc.last_messages();
   if (messages.empty()) messages = omc.messages();
@@ -960,6 +968,74 @@ json op_icon(Omc& omc, const json& in) {
     add_icon_cache(disk, cls, out);
   }
   return out;
+}
+
+// The model's own Diagram(graphics), as `icon` gives a class's Icon: layers the page draws under the parts (gap 05)
+json op_diagram(Omc& omc, const json& in) {
+  const std::string cls = in.value("class", "");
+  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos) throw std::runtime_error("diagram needs a class name");
+  return json{{"art", icon_art({parse_value(omc.call("getDiagramAnnotation(" + cls + ")"))})}};
+}
+
+// A string or a comment at i: the index after it, else i.
+std::size_t skip_text(std::string_view s, std::size_t i) {
+  if (s[i] == '"') {
+    for (++i; i < s.size() && s[i] != '"'; ++i)
+      if (s[i] == '\\') ++i;
+    return std::min(i + 1, s.size());
+  }
+  if (s.compare(i, 2, "//") == 0) return std::min(s.find('\n', i), s.size());
+  if (s.compare(i, 2, "/*") == 0) return std::min(s.find("*/", i + 2), s.size() - 2) + 2;
+  return i;
+}
+
+// The bracket closing the one at `open`, or npos.
+std::size_t closing(std::string_view s, std::size_t open) {
+  int depth = 0;
+  for (std::size_t i = open; i < s.size();) {
+    if (const std::size_t j = skip_text(s, i); j != i) { i = j; continue; }
+    if (s[i] == '(' || s[i] == '{' || s[i] == '[') ++depth;
+    else if ((s[i] == ')' || s[i] == '}' || s[i] == ']') && --depth == 0) return i;
+    ++i;
+  }
+  return std::string_view::npos;
+}
+
+// Where `word` stands outside brackets in s[from, to), followed by `then` (past spaces and a `=`): {word, its bracket}.
+// `last`: the last such, else the first.
+std::pair<std::size_t, std::size_t> named(std::string_view s, std::size_t from, std::size_t to, std::string_view word, char then, bool last = false) {
+  std::pair<std::size_t, std::size_t> found{std::string_view::npos, std::string_view::npos};
+  int depth = 0;
+  for (std::size_t i = from; i < to;) {
+    if (const std::size_t j = skip_text(s, i); j != i) { i = j; continue; }
+    const char c = s[i];
+    if (c == '(' || c == '{' || c == '[') ++depth;
+    else if (c == ')' || c == '}' || c == ']') --depth;
+    else if (depth == 0 && s.compare(i, word.size(), word) == 0 && (i == 0 || !(std::isalnum(static_cast<unsigned char>(s[i - 1])) || s[i - 1] == '_'))) {
+      std::size_t k = i + word.size();
+      while (k < to && (std::isspace(static_cast<unsigned char>(s[k])) || (then == '{' && s[k] == '='))) ++k;
+      if (k < to && s[k] == then) {
+        found = {i, k};
+        if (!last) return found;
+      }
+    }
+    ++i;
+  }
+  return found;
+}
+
+// T, ▭, ╱ on the canvas (gap 05): a graphic on the model's Diagram. addClassAnnotation replaces the Diagram and keeps the
+// class's other annotations, so the Diagram goes back as its source has it (the class's text from omc) with the graphic
+// added: what it had keeps its words. The page sends a tool and a place; the Modelica is the server's.
+json op_add_graphic(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  if (!in.contains("x") || !in["x"].is_number() || !in.contains("y") || !in["y"].is_number()) throw std::runtime_error("add_graphic needs x and y");
+  const std::string graphic = new_graphic(in.value("tool", ""), in["x"].get<double>(), in["y"].get<double>());
+  refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));
+  const std::string diagram = diagram_with(text_of(omc.call("list(" + model + ")")), graphic);
+  if (omc.call("addClassAnnotation(" + model + ", annotate=" + diagram + ")") != "true")
+    throw std::runtime_error("cannot draw on the diagram: " + omc.errors());
+  return json::object();
 }
 
 json op_set_icon(Omc& omc, const json& in) {
@@ -1576,6 +1652,45 @@ json simulate_run(Omc& omc, const json& in) {
   if (!(tolerance > 0.0) || !(tolerance < 1.0)) throw std::runtime_error("the tolerance is between 0 and 1");
   if (intervals < 1 || intervals > 1000000) throw std::runtime_error("intervals are 1 to 1000000");
   if (!(start < stop) || !std::isfinite(start)) throw std::runtime_error("the start time is before the stop time");
+  // Simulation setup ▸ Output and Simulation flags (articula#111): the result's format and filter, and the run's flags
+  const std::string format = in.value("format", "mat"), wanted = in.value("filter", "");
+  if (format != "mat" && format != "csv") throw std::runtime_error("the result is mat or csv");
+  std::vector<std::string> run_flags;
+  if (in.value("protected", false)) run_flags.push_back("-emit_protected");
+  if (!in.value("equidistant", true)) run_flags.push_back("-noEquidistantTimeGrid");
+  if (!in.value("events", true)) run_flags.push_back("-noEventEmit");
+  if (const std::string iim = in.value("iim", ""); !iim.empty()) {
+    if (iim != "symbolic" && iim != "none") throw std::runtime_error("the initialization is symbolic or none");
+    run_flags.push_back("-iim=" + iim);
+  }
+  if (const json lv = in.value("lv", json::array()); !lv.empty()) {
+    std::string list;
+    for (const auto& l : lv) {
+      const std::string name = l.is_string() ? l.get<std::string>() : "";
+      if (name.size() < 5 || !name.starts_with("LOG_") || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ_") != std::string::npos)
+        throw std::runtime_error("not a log stream: " + name);
+      list += (list.empty() ? "" : ",") + name;
+    }
+    run_flags.push_back("-lv=" + list);
+  }
+  // any other flag, as -name or -name=value: a word omc's shell can't take for anything else
+  for (std::istringstream more(in.value("flags", "")); !more.eof();) {
+    std::string flag;
+    more >> flag;
+    if (flag.empty()) continue;
+    const auto eq = flag.find('=');
+    const std::string name = flag.substr(1, eq == std::string::npos ? std::string::npos : eq - 1);
+    if (name == "r" || name == "override" || name == "s") throw std::runtime_error(flag + " is the setup's own: set it there");
+    if (flag[0] != '-' || name.empty() || !std::isalpha(static_cast<unsigned char>(name[0])) ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos ||
+        (eq != std::string::npos && flag.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.,:+-=", eq) != std::string::npos))
+      throw std::runtime_error("not a simulation flag: " + flag);
+    run_flags.push_back(flag);
+  }
+  const auto joined = [&](std::string first) {
+    for (const auto& f : run_flags) first += (first.empty() ? "" : " ") + f;
+    return first;
+  };
 
   // Top-level inputs have nothing driving them on their own: simulate a harness that holds the
   // model as `m` and feeds each input its stimulus (0 unless given), then name things as the model does.
@@ -1620,7 +1735,7 @@ json simulate_run(Omc& omc, const json& in) {
     return o.str();
   };
   // what a build depends on beyond the parameters, the times and the solver (which -override and -s set)
-  const std::string signature = given.dump() + "\n" + filter;
+  const std::string signature = given.dump() + "\n" + filter + "\n" + format + "\n" + wanted;
   std::string mat, answer;
   bool rebuilt = true;
   if (in.value("rerun", false)) {
@@ -1636,8 +1751,9 @@ json simulate_run(Omc& omc, const json& in) {
       // the built executable again, in its folder, with the run's own settings and the overrides
       const std::string flags = override_flag(overrides, last.prefix, {{"startTime", start}, {"stopTime", stop}, {"tolerance", tolerance}, {"stepSize", (stop - start) / intervals}});
       const std::string log = exe.string() + ".rerun.log";
-      const std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) + " " + sh_word("-s=" + method) + " " + sh_word(flags) +
-                              " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
+      std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) + " " + sh_word("-s=" + method) + " " + sh_word(flags);
+      for (const auto& f : run_flags) cmd += " " + sh_word(f);
+      cmd += " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
       const std::string code = text_of(omc.call("system(" + quote(cmd) + ")", std::chrono::minutes(5)));
       if (code != "0") {
         std::ifstream f(log);
@@ -1655,14 +1771,16 @@ json simulate_run(Omc& omc, const json& in) {
                        ", numberOfIntervals=" + std::to_string(intervals) + ", method=\"" + method + "\", tolerance=" + num(tolerance);
     // a filtered run is plain CSV: just those variables, no shapes
     if (!filter.empty()) expr += ", outputFormat=\"csv\", variableFilter=" + quote(filter);
-    if (const std::string flags = override_flag(overrides, prefix); !flags.empty()) expr += ", simflags=" + quote(flags);
+    else if (format == "csv" || !wanted.empty()) expr += ", outputFormat=" + quote(format) + (wanted.empty() ? "" : ", variableFilter=" + quote(wanted));
+    if (const std::string flags = joined(override_flag(overrides, prefix)); !flags.empty()) expr += ", simflags=" + quote(flags);
     answer = omc.call(expr + ")", std::chrono::minutes(5));
     const auto at = answer.find("resultFile = \"");
     if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
   }
   // the scopes read CSV: the run's variables (parameters can't be CSV columns)
-  const std::string file = mat.empty() || !filter.empty() ? mat : mat.substr(0, mat.size() - 4) + ".csv";
-  if (!mat.empty() && filter.empty() && omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" + quote(mat) +
+  const bool csv_out = mat.ends_with(".csv");
+  const std::string file = mat.empty() || csv_out ? mat : mat.substr(0, mat.size() - 4) + ".csv";
+  if (!mat.empty() && !csv_out && omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" + quote(mat) +
                                ", readParameters=false, openmodelicaStyle=true))", std::chrono::minutes(1)) != "true")
     throw std::runtime_error("cannot read the result: " + omc.errors());
   std::ifstream csv(file);
@@ -1703,7 +1821,7 @@ json simulate_run(Omc& omc, const json& in) {
     g_built[model] = {mat, prefix, signature, fingerprint};
   }
   // A filtered run lacks what the shapes read: shapes only for a full one.
-  if (filter.empty()) {
+  if (filter.empty() && wanted.empty() && !csv_out) {
     std::ifstream xml(mat.substr(0, mat.size() - 8) + "_visual.xml");
     std::stringstream text;
     text << xml.rdbuf();
@@ -1720,6 +1838,36 @@ json simulate_run(Omc& omc, const json& in) {
 }
 
 }  // namespace
+
+std::string new_graphic(const std::string& tool, double x, double y) {
+  // a place on the diagram, held to a hundred times the default coordinate system ({-100, 100}): 1e300 would round
+  // to LONG_MIN; nobody draws that far out
+  constexpr double far = 10000;
+  const long a = std::lround(std::clamp(x, -far, far)), b = std::lround(std::clamp(y, -far, far));
+  const auto n = [](long v) { return std::to_string(v); };
+  if (tool == "text") return "Text(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 10) + "}}, textString = \"A note\")";
+  if (tool == "rect") return "Rectangle(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 35) + "}})";
+  if (tool == "line") return "Line(points = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 70) + ", " + n(b) + "}})";
+  throw std::runtime_error("add_graphic draws a text, a rect or a line");
+}
+
+std::string diagram_with(std::string_view cls, const std::string& graphic) {
+  constexpr auto none = std::string_view::npos;
+  const auto [ann, a_open] = named(cls, 0, cls.size(), "annotation", '(', true);  // the class's own: the last outside brackets
+  const std::size_t a_close = ann == none ? none : closing(cls, a_open);
+  const auto [d, d_open] = a_close == none ? std::pair{none, none} : named(cls, a_open + 1, a_close, "Diagram", '(');
+  if (d == none) return "Diagram(graphics = {" + graphic + "})";
+  const std::size_t d_close = closing(cls, d_open);
+  if (d_close == none) throw std::runtime_error("the class's Diagram annotation doesn't close");
+  const auto [g, g_open] = named(cls, d_open + 1, d_close, "graphics", '{');
+  const auto blank = [&](std::size_t from, std::size_t to) { return cls.substr(from, to - from).find_first_not_of(" \t\r\n") == none; };
+  if (g == none)
+    return std::string(cls.substr(d, d_close - d)) + (blank(d_open + 1, d_close) ? "" : ", ") + "graphics = {" + graphic + "})";
+  const std::size_t g_close = closing(cls, g_open);
+  if (g_close == none || g_close > d_close) throw std::runtime_error("the class's Diagram graphics don't close");
+  return std::string(cls.substr(d, g_close - d)) + (blank(g_open + 1, g_close) ? "" : ", ") + graphic + std::string(cls.substr(g_close, d_close + 1 - g_close));
+}
+
 
 std::map<std::string, json> read_icon_cache(const fs::path& file, const std::string& key) {
   std::map<std::string, json> out;
@@ -2603,7 +2751,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       // offers Copy instead, and a save would be refused anyway
       static const std::set<std::string> edits = {"addComponent", "deleteComponent", "addConnection", "deleteConnection",
                                                   "setComponentModifierValue", "setElementModifierValue", "setParameterValue", "setComponentProperties",
-                                                  "updateComponent", "updateConnection"};
+                                                  "updateComponent", "updateConnection", "addClassAnnotation"};
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw std::runtime_error(example_words(*now.example));
       out["result"] = omc.call(expr);
@@ -2685,8 +2833,14 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_instantiate_model(omc, in);
     } else if (op == "get_messages") {
       out["result"] = op_get_messages(omc);
+    } else if (op == "parse_text") {
+      out["result"] = op_parse_text(omc, in);
     } else if (op == "icon") {
       out["result"] = op_icon(omc, in);
+    } else if (op == "diagram") {
+      out["result"] = op_diagram(omc, in);
+    } else if (op == "add_graphic") {
+      out["result"] = op_add_graphic(omc, in);
     } else if (op == "set_icon") {
       out["result"] = op_set_icon(omc, in);
     } else if (op == "generate") {
@@ -2703,7 +2857,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_simulate(omc, in, session);
     } else {
       out["ok"] = false;
-      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, move_class, read_file, save, check_model, instantiate_model, get_messages, icon, set_icon, generate, export, simulate, cancel";
+      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, add_graphic, set_icon, generate, export, simulate, cancel";
       return wire(out);
     }
     out["ok"] = true;

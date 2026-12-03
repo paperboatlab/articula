@@ -540,14 +540,16 @@ const std::vector<std::string>& allowed_calls() {
       "uriToFilename",  // read-only: where a modelica:// URI points (an import writes a file as one)
       "getComponentModifierNames", "getNthConnectionAnnotation", "getParameterNames", "getParameterValue",  // read-only: the canvas
       "setParameterValue", "setComponentProperties", "updateComponent", "updateConnection",
-      "setElementModifierValue"};  // the component dialog: an array's `each fixed`, merged into its modifier  // edits, like the rest, of the class named
+      "setElementModifierValue",  // the component dialog: an array's `each fixed`, merged into its modifier
+      "getAnnotationNamedModifiers", "getAnnotationModifierValue",  // read-only: a class annotation's (Simulation setup)
+      "addClassAnnotation"};  // the model's experiment and simulation flags (articula#111); edits, like the rest, of the class named
   return calls;
 }
 
 bool allowed(std::string_view expr) {
   const auto& calls = allowed_calls();
   auto listed = [&](std::string_view n) { return std::find(calls.begin(), calls.end(), n) != calls.end(); };
-  bool first = true;
+  bool first = true, annotation = false;  // addClassAnnotation: only a model's setup inside, never its icon (set_icon's)
   for (std::size_t i = 0; i < expr.size();) {
     const char c = expr[i];
     if (c == '"') {  // a string: skip it, escapes included
@@ -568,12 +570,16 @@ bool allowed(std::string_view expr) {
       if (first) {  // the expression is one listed call, unqualified
         if (!is_call || !listed(ident) || start != expr.find_first_not_of(" \t\r\n")) return false;
         first = false;
+        annotation = ident == "addClassAnnotation";
       } else if (is_call) {
         const std::string_view last = ident.substr(ident.rfind('.') == std::string_view::npos ? 0 : ident.rfind('.') + 1);
         const bool record = !last.empty() && std::isupper(static_cast<unsigned char>(last[0]));
         // a table's file as a modifier: loadResource only resolves a modelica:// URI (Import ▸ Data table)
         const bool resource = ident == "Modelica.Utilities.Files.loadResource";
-        if (!resource && !listed(last) && !record && last != "transformation" && last != "iconTransformation") return false;
+        // the annotations a model's setup writes: experiment(…) and __OpenModelica_simulationFlags(…) (articula#111)
+        const bool setup = ident == "experiment" || ident == "__OpenModelica_simulationFlags";
+        if (annotation != setup) return false;  // the setup's annotations in addClassAnnotation, and only there
+        if (!resource && !setup && !listed(last) && !record && last != "transformation" && last != "iconTransformation") return false;
         if (!resource && !record && ident.find('.') != std::string_view::npos) return false;  // OpenModelica.Scripting.x(…)
       }
       continue;

@@ -6,6 +6,7 @@ import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
 import { GRID, snap, toPx } from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
+import type { ArtLayer } from "../icon/art.tsx";
 
 const CAUSAL = /^(Real|Integer|Boolean)(Input|Output)$/;
 const PRIMITIVE = new Set(["Real", "Integer", "Boolean", "String"]);
@@ -113,7 +114,7 @@ export async function readByCalls(omc: OmcCalls, name: string, file: string | un
   }
 
   const typeClass = typeCache;
-  const undrawn: Undrawn = { total: 0, hidden: 0, arrays: 0, conditionals: 0 };
+  const undrawn: Undrawn = { hidden: 0 };
   const vars: ModelVar[] = [];
   let index = 0;
   for (let i = 0; i < comps.length; i++) {
@@ -146,17 +147,11 @@ export async function readByCalls(omc: OmcCalls, name: string, file: string | un
     // a protected part is hidden by design; counted so the dock can say nothing vanished
     if (atom(c[3]) === "protected") {
       undrawn.hidden++;
-      undrawn.total++;
       continue;
     }
-    // an array (`R[3]`) or a conditional (`G if useG`) is drawn as one plain plate
+    // an array (`R[3]`) and a conditional (`if useG`): drawn as declared; whether the condition holds isn't known here
     const dims = list(c[11]).map(atom).filter(Boolean);
     const condition = atom(parseValue(await omc.call(`getNthComponentCondition(${name}, ${i + 1})`).catch(() => "")));
-    if (dims.length || condition) {
-      undrawn.total++;
-      if (dims.length) undrawn.arrays++;
-      if (condition) undrawn.conditionals++;
-    }
     const names = list(parseValue(await omc.call(`getComponentModifierNames(${name}, ${quoted(id)})`)));
     const params: Record<string, string> = {};
     for (const m of names) {
@@ -168,7 +163,7 @@ export async function readByCalls(omc: OmcCalls, name: string, file: string | un
     const placement = placementOf(list(notes[i])[0]) ?? auto(index);
     index++;
     const defaults = await classDefaults(omc, cls);
-    components.push({ name: id, class: cls, ...(atom(c[2]) ? { comment: atom(c[2]) } : {}), params, ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
+    components.push({ name: id, class: cls, ...(atom(c[2]) ? { comment: atom(c[2]) } : {}), ...(dims.length ? { dims } : {}), ...(condition ? { condition: { text: condition.replace(/^if\s+/, ""), on: true } } : {}), params, ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
 
     const causal = CAUSAL.exec(shortName(cls));
     if (causal && look.connector) {
@@ -194,7 +189,7 @@ export async function readByCalls(omc: OmcCalls, name: string, file: string | un
     entries,
     ...(own.icon ? { icon: own.icon } : {}),
     connectors,
-    ...(undrawn.total ? { undrawn } : {}),
+    ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
   };
 }
@@ -222,7 +217,7 @@ type Element = {
 };
 type Cref = { parts: { name: string; subscripts?: unknown[] }[] };
 type Inst = {
-  name: string; restriction?: string; elements?: Element[]; annotation?: { experiment?: { StopTime?: number } };
+  name: string; restriction?: string; elements?: Element[]; annotation?: { experiment?: { StopTime?: number }; Diagram?: { graphics?: unknown[] } };
   connections?: { lhs: Cref; rhs: Cref; annotation?: { Line?: { points?: number[][] } } }[];
 };
 
@@ -275,7 +270,7 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
   const components_: ComponentInst[] = [];
   const entries: EntryPoint[] = [];
   const connectors: StudioModel["connectors"] = {};
-  const undrawn: Undrawn = { total: 0, hidden: 0, arrays: 0, conditionals: 0 };
+  const undrawn: Undrawn = { hidden: 0 };
   const vars: ModelVar[] = [];
   let index = 0;
   for (const [i, e] of comps.entries()) {
@@ -291,15 +286,15 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
     typeCache.set(cls, false);
     if (e.prefixes?.public === false) {
       undrawn.hidden++;
-      undrawn.total++;
       continue;
     }
-    const array = !!e.dims?.absyn?.length, conditional = e.condition !== undefined;
-    if (array || conditional) {
-      undrawn.total++;
-      if (array) undrawn.arrays++;
-      if (conditional) undrawn.conditionals++;
-    }
+    // an array (`R[3]`) and a conditional (`if useG`): drawn as declared. The instance has the condition's value
+    // (false, or {binding: true}), not its text: getNthComponentCondition counts the class's own components, as here
+    const dims = e.dims?.absyn ?? [];
+    const condition = e.condition === undefined ? undefined : {
+      text: atom(parseValue(await omc.call(`getNthComponentCondition(${name}, ${i + 1})`).catch(() => '""'))).replace(/^if\s+/, ""),
+      on: e.condition !== false && (e.condition as { binding?: unknown })?.binding !== false,
+    };
     const look = await classLook(omc, looks, cls, e.name, restriction);
     Object.assign(connectors, look.connectors);
     const t = e.annotation?.Placement?.transformation;
@@ -308,7 +303,7 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
     const each: string[] = [];
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));
     const defaults = await classDefaults(omc, cls);
-    components_.push({ name: e.name, class: cls, ...(e.comment ? { comment: e.comment } : {}), params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}, each), ...(each.length ? { each } : {}), ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
+    components_.push({ name: e.name, class: cls, ...(e.comment ? { comment: e.comment } : {}), ...(dims.length ? { dims } : {}), ...(condition ? { condition } : {}), params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}, each), ...(each.length ? { each } : {}), ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
     const causal = CAUSAL.exec(shortName(cls));
     if (causal && look.connector) {
       const other = wires.find((w) => w.a === e.name || w.b === e.name);
@@ -329,6 +324,9 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
   const stopTime = stopTimeOf(inst) ?? 1;
   const own = await omc.op<{ icon?: StudioModel["icon"] }>("icon", { class: name }).catch(() => ({}) as { icon?: StudioModel["icon"] });
+  // its own Diagram(graphics), when it has any: the server's `diagram` reads them as it reads a class's Icon
+  const diagram = inst.annotation?.Diagram?.graphics?.length
+    ? (await omc.op<{ art: ArtLayer[] }>("diagram", { class: name }).catch(() => ({ art: [] }))).art : [];
   return {
     name,
     ...(file ? { file } : {}),
@@ -339,7 +337,8 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
     entries,
     ...(own.icon ? { icon: own.icon } : {}),
     connectors,
-    ...(undrawn.total ? { undrawn } : {}),
+    ...(diagram.length ? { diagram } : {}),
+    ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
   };
 }

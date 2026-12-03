@@ -2,6 +2,7 @@
 // view says "not checked" until it is saved; the check after the save turns it red on omc's error and marks the line.
 // Needs the built page (npm run build), the built server (npm run build:server), omc (paperboat's omc runtime) and a
 // Chrome or Chromium; skipped without.
+import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire as requireFrom } from "node:module";
@@ -63,6 +64,43 @@ test("the notch follows a check: red on its error after a save, not checked whil
   } finally {
     await browser.close();
     server?.kill();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// a component (Revolute's frames bring the rest: omc counts 795 equations of 804 unknowns, and passes it) is balanced;
+// a model with no connector and fewer equations is under-determined, though omc passes it too (#144)
+test("the notch: an extended Revolute is balanced, a model short of an equation is under-determined (#144)", { skip, timeout: 300_000 }, async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-dock-")));
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, "MyRev.mo"), "model MyRev\n  extends Modelica.Mechanics.MultiBody.Joints.Revolute;\nend MyRev;\n");
+  fs.writeFileSync(path.join(work, "Short.mo"), "model Short\n  Real y;\n  Real z;\nequation\n  der(y) = z;\nend Short;\n");
+  const browser = await chromium.launch({ executablePath: chrome });
+  const servers: ChildProcess[] = [];
+  try {
+    const open = async (file: string) => {
+      const port = await freePort();
+      const server = spawn(serverBin, [path.join(work, file), "--port", String(port), "--app", path.join(root, "dist")],
+        { env: { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") }, stdio: ["ignore", "pipe", "inherit"] });
+      servers.push(server);
+      await new Promise<void>((ok, no) => {
+        server.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
+        server.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
+      });
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await page.goto(`http://127.0.0.1:${port}/`);
+      return page;
+    };
+    const rev = await open("MyRev.mo");
+    await rev.locator(".notch-peek").getByText("balanced").waitFor({ timeout: 180_000 });
+    assert.match(await rev.getByLabel("Equation and unknown balance").getAttribute("title") ?? "", /795 \/ 804.*checkModel passed/);
+    const short = await open("Short.mo");
+    await short.locator(".notch-peek").getByText("1 error").waitFor({ timeout: 180_000 });
+    assert.match(await short.getByLabel("Equation and unknown balance").innerText(), /under-determined by 1/);
+  } finally {
+    await browser.close();
+    for (const s of servers) s.kill();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

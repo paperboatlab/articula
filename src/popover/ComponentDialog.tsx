@@ -41,7 +41,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
   const own = (name: string) => edits[name] ?? params[name] ?? "";
   const set = (name: string, v: string) => setEdits((e) => ({ ...e, [name]: v }));
   const each = (rows ?? []).filter((r) => r.vec).map((r) => r.name);
-  const mods = parseModifiers(extra, got?.names ?? [], cls.slice(cls.lastIndexOf(".") + 1), got?.scalars);
+  const mods = parseModifiers(extra, got?.names ?? [], cls.slice(cls.lastIndexOf(".") + 1), got?.tree);
   const parts = modifierParts(params, { ...edits, ...mods.shown }, each, !!comp.dims);
   const onTab = (h: string) => rows?.some((r) => r.name === h);
   // what the part sets that no tab shows (Revolute's phi(…)): the Modifiers field is its place

@@ -128,7 +128,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
     }
     const from = isSet ? "set here" : !r.dflt ? "required" : r.dflt.startsWith("world.") ? "from world" : `${short}'s`;
     return (
-      <div key={r.name} className={`set-row${isSet ? " isset" : ""}${off ? " off" : ""}`}>
+      <div key={r.name} className={`set-row${isSet ? " isset" : ""}${off ? " off" : ""}`} title={r.enable ? `enable = ${r.enable.text}` : undefined}>
         <div className="sl"><b>{r.name}</b>{r.comment && <small title={r.comment}>{r.comment}</small>}</div>
         <div className="sctl">
           {ctl}
@@ -162,10 +162,11 @@ export function ComponentDialog({ component, onApply, onClose }: {
           <p className="settings-note cd-inline">No Initialization tab, as in OMEdit: {short} {unshown.length > 1 ? `marks none of ${unshown.join(", ")}` : `doesn't mark ${unshown[0]}`} <code>showStartAttribute</code>. What the text sets for them stays as written (see Modifiers).</p>
         )}
         {shown?.groups.map((g) => {
-          const en = g.rows.find((r) => r.enable)?.enable;
+          // the group's enable, when every row of it has the same one; else each row's is its own (#151)
+          const one = g.rows[0].enable && g.rows.every((r) => r.enable && r.enable.text === (g.rows[0].enable as { text: string }).text) ? g.rows[0] : null;
           return (
             <section key={g.group} className="settings-section">
-              <h3>{g.group}{en && <small>enable = {en.not ? "not " : ""}{en.name}{enabled(g.rows.find((r) => r.enable)!, rows!, own) ? "" : " (off)"}</small>}</h3>
+              <h3>{g.group}{one?.enable && <small>enable = {one.enable.text}{enabled(one, rows!, own) ? "" : " (off)"}</small>}</h3>
               {g.rows.some((r) => r.kind === "start") && <p className="settings-note cd-flush">Start values: Dialog(showStartAttribute = true)</p>}
               {g.rows.map(field)}
             </section>

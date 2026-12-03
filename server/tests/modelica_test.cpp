@@ -2195,6 +2195,14 @@ TEST_CASE("an unterminated string is one message: the lexer's quote of what foll
   CHECK(plain[1].text == "something else");
 }
 
+TEST_CASE("a lookup probe's 'not found in scope <TOP>' is no message: the Console and a check's messages leave it out (#152)", "[modelica]") {
+  // omc 1.27.1's getErrorString after getClassRestriction on a package it hasn't loaded, then a real error
+  const auto messages = mo::parse_messages("Error: Class Basics not found in scope <TOP>.\n[/w/M.mo:3:3-3:9:writable] Error: Class Foo not found in scope M.\n");
+  REQUIRE(messages.size() == 2);
+  CHECK(mo::lookup_noise(messages[0]));
+  CHECK_FALSE(mo::lookup_noise(messages[1]));
+}
+
 TEST_CASE("every op that writes, moves or deletes a file stays in the workspace (item 76)", "[articula]") {
   const fs::path base = fs::temp_directory_path() / "paperboat-squero-confine";
   fs::remove_all(base);

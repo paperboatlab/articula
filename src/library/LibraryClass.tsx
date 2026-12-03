@@ -1,50 +1,79 @@
-// A library class from the card's menu (gap 08): Open shows its text read-only, from omc; Extend… writes a model of
-// the user's that extends it, as New Class does.
-import { useEffect, useState } from "react";
-import { Dialog, Icon, Key, Select } from "@paperboatlab/ui";
+// A library class from the card's menu (gap 08): Open shows it read-only, its diagram (the model reader's) or its text
+// (omc's list); Duplicate… and Extend… write a class of the user's from it, as New Class does.
+import { useEffect, useMemo, useState } from "react";
+import { ReactFlowProvider } from "@xyflow/react";
+import { Canvas } from "../canvas/Canvas.tsx";
+import type { StudioApi, StudioModel } from "../model/types.ts";
+import type { Actions } from "../store/index.tsx";
+import { readModel } from "../store/read.ts";
+import { Dialog, Icon, Key, Segmented, Select } from "@paperboatlab/ui";
 import type { EditorSettings } from "@paperboatlab/ui/editor";
 import type { Workspace } from "../shell/workspace.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import { KINDS, fileFor, packageOptions, skeleton, type ClassKind, type NewClassSpec } from "../shell/newClass.ts";
 import { CodeView } from "../split/CodeView.tsx";
+import { duplicateText } from "./duplicate.ts";
 
 const short = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
 
 /** The class's text as omc lists it, read-only, under a banner that says so and offers Extend…. */
-export function LibraryClass({ omc, cls, settings, appTheme, onExtend, onClose }: {
+export function LibraryClass({ omc, cls, settings, appTheme, onDuplicate, onExtend, onClose }: {
   omc: OmcCalls;
   cls: string;
   settings: EditorSettings;
   appTheme: "light" | "dark";
+  onDuplicate: () => void;
   onExtend: () => void;
   onClose: () => void;
 }) {
   const [text, setText] = useState<string | null>(null);
+  const [view, setView] = useState<"diagram" | "text">("text");
+  const [model, setModel] = useState<StudioModel | null>(null);
+  const [selection, setSelection] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
     setText(null);
+    setModel(null);
     omc.call(`list(${cls})`).then((a) => live && setText(atom(parseValue(a))), (e: Error) => live && setText(`// ${e.message}`));
+    void readModel(omc, cls, undefined, new Map()).then((m) => live && setModel(m), () => undefined);
     return () => { live = false; };
   }, [omc, cls]);
+  // the diagram is the canvas, read-only as an example's is: it selects and pans, every edit is refused with these words
+  const why = `${short(cls)} is a library class: it opens read-only. Duplicate it to change it`;
+  const api = useMemo(() => model && ({
+    model, selection, readOnly: why, omc, status: { state: "ready" },
+    select: (names: string[]) => setSelection(names),
+    connect: async () => why, setParam: async () => undefined,
+  } as unknown as StudioApi), [model, selection, omc, why]);
+  const actions = useMemo(() => ({
+    notice: { text: "" }, say: () => undefined, move: async () => undefined, bend: async () => undefined, remove: async () => undefined,
+    place: async () => "", planSplice: async () => ({ why }), draw: async () => undefined, wire: async () => undefined,
+  } as unknown as Actions), [why]);
   return (
     <div className="lib-class">
       <div className="example-banner" role="note" aria-label={`${short(cls)}: a library class, read-only`}>
         <p><Icon name="lock" className="example-banner-mark" /><b>{short(cls)}</b> <span>{cls}: a library class, read-only. A change goes to a model of yours.</span></p>
+        <Key size="sm" onClick={onDuplicate}>Duplicate…</Key>
         <Key size="sm" onClick={onExtend}>Extend…</Key>
+        <Segmented<"diagram" | "text"> label="View" size="sm" value={view} onChange={setView} options={[{ value: "diagram", label: "Diagram" }, { value: "text", label: "Text" }]} />
         <Key size="sm" kind="quiet" onClick={onClose}>Close</Key>
       </div>
-      {text === null ? <p className="stage-empty"><span>Reading {short(cls)}…</span></p>
+      {view === "diagram" ? (api ? <div className="lib-canvas"><ReactFlowProvider><Canvas api={api} actions={actions} classes={[]} onOpen={() => undefined} onEdit={() => undefined} /></ReactFlowProvider></div>
+        : <p className="stage-empty"><span>Reading {short(cls)}…</span></p>)
+        : text === null ? <p className="stage-empty"><span>Reading {short(cls)}…</span></p>
         : <CodeView code={text} lang="mo" ariaLabel={`${short(cls)}, read-only`} settings={settings} appTheme={appTheme} />}
     </div>
   );
 }
 
-/** Extend…: a new model of the workspace that extends `cls`, with its comment and nothing else: the user adds to it. */
-export function ExtendDialog({ omc, cls, workspace, onCreate, onClose }: {
+/** Duplicate… or Extend…: a class of the workspace from `cls`. A copy is its text, renamed, its relative names made
+ *  full; an extension is a model that extends it, with its comment and nothing else: the user adds to it. */
+export function ExtendDialog({ omc, cls, workspace, as: initial = "extend", onCreate, onClose }: {
   omc: OmcCalls;
   cls: string;
   workspace: Workspace | null;
+  as?: "copy" | "extend";
   onCreate: (spec: NewClassSpec) => Promise<void>;
   onClose: () => void;
 }) {
@@ -55,6 +84,15 @@ export function ExtendDialog({ omc, cls, workspace, onCreate, onClose }: {
   const [comment, setComment] = useState(`${short(cls)}, extended`);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [as, setAs] = useState(initial);
+  const [copy, setCopy] = useState<string | null>(null);  // the copy's text as it will be written
+  useEffect(() => {
+    let live = true;
+    setCopy(null);
+    if (as === "copy" && /^[A-Za-z_]\w*$/.test(name.trim()))
+      void duplicateText(omc, cls, name.trim()).then((t) => live && setCopy(t), (e: Error) => live && setError(e.message));
+    return () => { live = false; };
+  }, [omc, cls, as, name]);
   useEffect(() => {
     // a block extends as a block, a connector as a connector; the class's own words open its comment
     void omc.call(`getClassRestriction(${cls})`).then((a) => {
@@ -73,7 +111,8 @@ export function ExtendDialog({ omc, cls, workspace, onCreate, onClose }: {
     setBusy(true);
     setError("");
     try {
-      await onCreate({ file, name: name.trim(), kind, within, base: cls, comment, bare: true });
+      await onCreate(as === "copy" ? { file, name: name.trim(), kind, within, content: copy ?? await duplicateText(omc, cls, name.trim()) }
+        : { file, name: name.trim(), kind, within, base: cls, comment, bare: true });
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -81,16 +120,19 @@ export function ExtendDialog({ omc, cls, workspace, onCreate, onClose }: {
     }
   };
   return (
-    <Dialog title={`Extend ${short(cls)}`} tags={[cls.split(".")[0]]} className="lib-extend" onClose={onClose}
+    <Dialog title={`${as === "copy" ? "Duplicate" : "Extend"} ${short(cls)}`} tags={[cls.split(".")[0]]} className="lib-extend" onClose={onClose}
       actions={<>
-        <Key kind="primary" disabled={!valid || busy} busy={busy} onClick={() => void go()}>Extend</Key>
+        <Key kind="primary" disabled={!valid || busy || (as === "copy" && copy === null)} busy={busy} onClick={() => void go()}>{as === "copy" ? "Duplicate" : "Extend"}</Key>
         <Key onClick={onClose}>Cancel</Key>
       </>}>
-      <div className="set-row"><div className="sl"><b>Name</b><small>a {kind} of yours that extends {short(cls)}</small></div>
+      <div className="set-row"><div className="sl"><b>As</b><small>a copy to change, or a {kind} that extends it</small></div>
+        <Segmented<"copy" | "extend"> label="As" size="sm" value={as} onChange={setAs} options={[{ value: "copy", label: "Copy" }, { value: "extend", label: "Extend" }]} /></div>
+      <div className="set-row"><div className="sl"><b>Name</b><small>a {kind} of yours {as === "copy" ? `copied from ${short(cls)}` : `that extends ${short(cls)}`}</small></div>
         <span className="well sm"><input aria-label="Name" value={name} spellCheck={false} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} /></span></div>
       <div className="set-row"><div className="sl"><b>Into</b><small>the workspace</small></div>
         <Select label="Into" size="sm" value={within} options={options} onChange={setWithin} /></div>
-      <pre className="new-class-skeleton" aria-label="The class it writes">{skeleton(kind, name.trim() || "NewClass", within, cls, comment, true)}</pre>
+      <pre className="new-class-skeleton" aria-label="The class it writes">{as === "extend" ? skeleton(kind, name.trim() || "NewClass", within, cls, comment, true)
+        : copy === null ? `reading ${short(cls)}…` : `${within ? `within ${within};\n\n` : ""}${copy.split("\n").slice(0, 8).join("\n")}\n  …\nend ${name.trim()};  // ${copy.split("\n").length} lines, its names made full`}</pre>
       <p className="lib-extend-file" title={file}>{file}</p>
       {error && <p className="new-class-error" role="alert">{error}</p>}
     </Dialog>

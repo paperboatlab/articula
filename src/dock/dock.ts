@@ -356,11 +356,14 @@ export function peekOf(s: {
   changed?: number;
   /** The last run stopped (articula#124): "Stopped at 0.6 s". */
   stopped?: string;
+  /** The Text view's text doesn't parse (gap 09): Simulate waits for it. */
+  unparsed?: boolean;
 }): Peek {
   if (s.simulating != null) return { spin: true, text: s.simulating.toFixed(1), unit: "s" };
   if (s.exporting != null) return { icon: "package", progress: s.exporting, text: String(Math.round(s.exporting * 100)), unit: "%" };
   if (s.building) return s.building.elapsed !== undefined ? { spin: true, text: String(Math.floor(s.building.elapsed)), unit: "s" } : { spin: true, text: "building" };
   if (s.checking) return { spin: true, text: "checking" };
+  if (s.unparsed) return { icon: "warning", tone: "danger", text: "text doesn't parse" };
   if (s.errors) return { icon: "warning", tone: "danger", text: `${s.errors} ${s.errors === 1 ? "error" : "errors"}` };
   if (s.stopped && !s.changed) return { icon: "warning", tone: "danger", text: s.stopped };
   if (s.changed) return { icon: "debug-restart", text: `Re-simulate · ${s.changed} changed` };

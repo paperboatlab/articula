@@ -7,7 +7,7 @@ export type ClassKind = "model" | "block" | "connector" | "record" | "function";
 
 /** What the sheet asks the server to write. */
 /** `comment`: the class's own words (else "A new model."); `bare`: the extends alone, no placeholder body (Extend… on a library class). */
-export type NewClassSpec = { file: string; name: string; kind: ClassKind; within: string; base?: string; comment?: string; bare?: boolean };
+export type NewClassSpec = { file: string; name: string; kind: ClassKind; within: string; base?: string; comment?: string; bare?: boolean; content?: string };
 
 export const KINDS: { kind: ClassKind; label: string; hint: string }[] = [
   { kind: "model", label: "model", hint: "parts, equations, connectors" },

@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { freePort } from "./port.ts";
+import { openNotch } from "./notch-open.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -55,7 +56,7 @@ test("Plotting (#119): plot tabs, an x–y plot, the runs as chips, CSV", { skip
     const full = page.locator(".notch-full"), plot = page.locator(".sim-plot"), bar = page.getByRole("toolbar", { name: "Plots" });
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 180_000 });
     const simulate = async (rerun = false) => {
-      await page.locator(".notch-peek").hover();
+      await openNotch(page);
       await full.getByRole("button", { name: rerun ? "Re-simulate" : "Simulate", exact: true }).click();
       await full.getByRole("button", { name: "Simulate", exact: true }).waitFor({ timeout: 300_000 });
       await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, { timeout: 300_000 });

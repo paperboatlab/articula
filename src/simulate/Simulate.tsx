@@ -272,7 +272,10 @@ export function Simulate({
   onStop,
   onOpenLine,
   slot,
+  waits,
 }: {
+  /** Why Simulate waits (the Text view's text doesn't parse, gap 09): its key greys and says so. */
+  waits?: string;
   /** An example opened in place: the words why its setup isn't kept in it. */
   readOnly?: string;
   /** A run stopped (articula#124), or null when the next one starts: for the Messages list and the notch's key. */
@@ -396,6 +399,7 @@ export function Simulate({
 
   /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
   const go = async (rerun = false) => {
+    if (waits) return setError(waits);
     const t = Number(stop);
     if (!(t > 0)) return setError("stop time must be above 0");
     const mine = ++ticket.current;
@@ -485,7 +489,7 @@ export function Simulate({
         ? <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}><span className="run-word">Stop</span></Key>
         : <>
           {pending.length > 0 && <Key kind="primary" icon="debug-restart" aria-label="Re-simulate" title={`The built model again with -override ${pending.map((k) => `${k}=${over[k] ?? "the model's"}`).join(",")}, no rebuild`} onClick={() => void go(true)}><span className="run-word-main">Re-simulate</span></Key>}
-          <Key kind={pending.length ? undefined : "primary"} className={pending.length ? "run-minor" : undefined} icon="play" aria-label="Simulate" title={pending.length ? "Rebuild and run, with the changes (Ctrl R)" : "Simulate (Ctrl R)"} onClick={() => void go()}><span className="run-word">Simulate</span></Key>
+          <Key kind={pending.length ? undefined : "primary"} className={pending.length ? "run-minor" : undefined} icon="play" aria-label="Simulate" disabled={!!waits} title={waits ?? (pending.length ? "Rebuild and run, with the changes (Ctrl R)" : "Simulate (Ctrl R)")} onClick={() => void go()}><span className="run-word">Simulate</span></Key>
           {pending.length > 0 && <Key kind="quiet" className="run-minor" icon="rotate-left" aria-label="Revert" title="Back to the shown run's values" onClick={() => setOver(ran)}><span className="run-word">Revert</span></Key>}
         </>}
       {models.length > 1 && <Select label="Model to simulate" size="sm" value={target} options={models.map((m) => ({ value: m, label: m }))} onChange={setTarget} />}

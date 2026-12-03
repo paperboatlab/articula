@@ -1,7 +1,7 @@
 // The left card (REBRAND card panels): Files (the workspace's classes and packages) and Library (the
 // component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
 // FileTree; a class row shows its kind as a letter.
-import { Icon, Panel, Spinner, Tabs } from "@paperboatlab/ui";
+import { Icon, Panel, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
 import { useRef, type ReactNode } from "react";
 import { FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { gitMark, visibleEntries, workspaceName, type GitState, type Workspace, type WorkspaceEntry } from "./workspace.ts";
@@ -14,6 +14,13 @@ function Glyph({ entry }: { entry: WorkspaceEntry }) {
 }
 
 export type RailTab = "files" | "library";
+
+/** A one-file package's classes, unfolded under its row (gap 10): qualified names, what each declares. */
+export type Nested = { name: string; kind: string; partial?: boolean }[];
+
+/** A class row inside a one-file package: the file's path, then `#` and the class. */
+const nestedPath = (file: string, cls: string) => `${file}#${cls}`;
+export const fileOf = (path: string) => path.split("#")[0];
 
 export function Rail({
   tab,
@@ -33,6 +40,10 @@ export function Rail({
   readOnly,
   collapsed,
   onToggle,
+  nested = {},
+  marks = {},
+  checkCount,
+  onCheckAll,
   children,
 }: {
   tab: RailTab;
@@ -53,21 +64,56 @@ export function Rail({
   onMove: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
   /** An example opened in place: no New, Rename, Duplicate, Delete or drag to move (paperboat#75). */
   readOnly?: boolean;
+  /** One-file packages' classes, by the file's path; Check all's marks, by qualified class (true: it passes). */
+  nested?: Record<string, Nested>;
+  marks?: Record<string, boolean>;
+  /** How many classes Check all on a package would check, if known; and running it. */
+  checkCount?: (entry: WorkspaceEntry) => number | undefined;
+  onCheckAll?: (entry: WorkspaceEntry) => void;
   /** Hidden to its slim bar. */
   collapsed?: boolean;
   onToggle?: (hidden: boolean) => void;
   children: ReactNode;
 }) {
   const tree = useRef<FileTreeHandle>(null);
-  const entries: FileEntry[] = visibleEntries(workspace?.entries ?? [], new Set()).map((entry) => ({
-    path: entry.path,
-    name: entry.name,
-    depth: entry.depth,
-    kind: entry.kind === "package" ? "folder" : "file",
-    glyph: entry.path === opening ? <Spinner size={14} label={`Opening ${entry.name}`} /> : <Glyph entry={entry} />,
-    badge: entry.kind === "package" ? undefined : gitMark(git, entry.path) || undefined,
-  }));
-  const find = (entry?: FileEntry) => (entry ? workspace?.entries.find((one) => one.path === entry.path) : undefined);
+  const mark = (cls: string) => (marks[cls] === undefined ? undefined : marks[cls] ? "✓" : "✗");
+  const entries: FileEntry[] = visibleEntries(workspace?.entries ?? [], new Set()).flatMap((entry): FileEntry[] => {
+    const inner = nested[entry.path];
+    const row: FileEntry = {
+      path: entry.path,
+      name: entry.name,
+      depth: entry.depth,
+      kind: entry.kind === "package" || inner?.length ? "folder" : "file",
+      glyph: entry.path === opening ? <Spinner size={14} label={`Opening ${entry.name}`} /> : <Glyph entry={entry} />,
+      badge: entry.kind === "package" ? undefined : gitMark(git, entry.path) || undefined,
+    };
+    // a one-file package unfolds into its classes (their depth from their name: Furuta.Parts.Broken is two in)
+    const top = inner?.[0]?.name.split(".").length ?? 0;
+    return [row, ...(inner ?? []).map((c): FileEntry => ({
+      path: nestedPath(entry.path, c.name), name: c.name.slice(c.name.lastIndexOf(".") + 1), depth: entry.depth + 1 + c.name.split(".").length - top,
+      kind: c.kind === "package" ? "folder" : "file", glyph: <Glyph entry={{ ...entry, kind: c.kind === "package" ? "package" : "class", classKind: c.kind as WorkspaceEntry["classKind"] }} />,
+      badge: mark(c.name),
+    }))];
+  });
+  const find = (entry?: FileEntry) => (entry ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined);
+  const isPackage = (one?: WorkspaceEntry) => !!one && (one.kind === "package" || one.classKind === "package");
+  // where New goes from a row: a package itself, else the package folder that holds the row (as the kit's menu does)
+  const holder = (one?: WorkspaceEntry) => (!one || one.kind === "package" ? one
+    : workspace?.entries.find((e) => e.kind === "package" && e.depth === one.depth - 1 && one.path.startsWith(`${e.path}/`)));
+  // the kit's file menu, as the tree gives it, with Check all first on a package (gap 10)
+  const menu = (entry?: FileEntry): MenuEntry[] => {
+    const one = find(entry), own = !!entry && !entry.path.includes("#");
+    const n = one && own && isPackage(one) ? checkCount?.(one) : undefined;
+    const item = (id: string, label: string, run: () => void, more: Partial<Extract<MenuEntry, { id: string }>> = {}): MenuEntry => ({ id, label, run, ...more });
+    return [
+      ...(one && own && isPackage(one) && onCheckAll ? [item("check", "Check all", () => onCheckAll(one), n !== undefined ? { meta: `${n} ${n === 1 ? "class" : "classes"}` } : {}), "-" as const] : []),
+      ...(readOnly ? [] : [item("new", "New class…", () => onNewClass(holder(one))), item("package", "New package…", () => onNewPackage(holder(one)))]),
+      ...(entry && one && one.kind === "class" ? [item("open", "Open", () => onOpen(one.path))] : []),
+      ...(entry && one && own && !readOnly ? ["-" as const, item("rename", "Rename…", () => onRename(one)), ...(one.kind === "class" ? [item("duplicate", "Duplicate…", () => onDuplicate(one))] : []),
+        "-" as const, item("delete", "Delete…", () => onDelete(one))] : []),
+      ...(entry && one ? ["-" as const, item("copy", "Copy path", () => onCopyPath(one))] : []),
+    ];
+  };
   const classes = workspace?.entries.filter((entry) => entry.kind === "class").length ?? 0;
 
   return (
@@ -82,8 +128,11 @@ export function Rail({
           active={active}
           ariaLabel="Workspace"
           labels={{ newFile: "New class…", newFolder: "New package…", rename: "Rename…", duplicate: "Duplicate…", delete: "Delete…", copyPath: "Copy path", empty: "No .mo files here yet: File › New class (Ctrl Shift N)." }}
+          menu={menu}
           actions={{
-            onOpen: (entry) => onOpen(entry.path),
+            onOpen: (entry) => onOpen(fileOf(entry.path)),
+            // a one-file package's row opens its file as it unfolds
+            onFolder: (entry) => { const one = find(entry); if (one?.kind === "class") onOpen(one.path); },
             onCopyPath: (entry) => { const one = find(entry); if (one) onCopyPath(one); },
             ...(readOnly ? {} : {
               onNewFile: (parent?: FileEntry) => onNewClass(find(parent)),

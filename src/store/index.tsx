@@ -61,6 +61,8 @@ export type Actions = {
   source(): Promise<string>;
   /** checkModel: its balance and every message omc left, for the Console and Messages panel. */
   checkModel(): Promise<{reply: string; equations: number; unknowns: number; messages: Message[]}>;
+  /** checkModel on a class by name (Check all: each class of a package), queued as Check is. */
+  checkClass(name: string): Promise<{ reply: string; equations: number; unknowns: number; messages: Message[] }>;
   /** instantiateModel: the flat Modelica text, for the flat source view. */
   flatModel(): Promise<string>;
   /** The generated station without writing it: path and reason, and the files for the ODE path. */
@@ -94,7 +96,7 @@ export type Actions = {
   /** The first open answered: the server's model, or none (the Start page, an empty folder). */
   ready: boolean;
   /** Writes a new class file (and package.order); opening it is the caller's next step. */
-  createClass(spec: { file: string; name: string; kind: string; within: string; base?: string; comment?: string; bare?: boolean }): Promise<{ file: string; model: string }>;
+  createClass(spec: { file: string; name: string; kind: string; within: string; base?: string; comment?: string; bare?: boolean; content?: string }): Promise<{ file: string; model: string }>;
   newPackage(parent: string, name: string, within: string): Promise<{ path: string; name: string }>;
   duplicateClass(spec: { file: string; name: string; newName: string; within: string }): Promise<{ file: string; model: string }>;
   renameClass(spec: { file: string; name: string; newName: string; within: string }): Promise<{ file: string; model: string }>;
@@ -398,6 +400,9 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
         return enqueue(() => omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", { model: m.name }));
+      },
+      checkClass(name) {
+        return enqueue(() => omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", { model: name }));
       },
       flatModel() {
         const m = current.current;

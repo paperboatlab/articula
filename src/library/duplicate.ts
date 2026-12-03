@@ -1,0 +1,77 @@
+// Duplicate into the workspace (gap 08): a library class's own text, as a class of the user's. omc's copyClass refuses
+// a class of a library, and the text alone doesn't stand at the top: it names classes relative to where it lived
+// (Frames.Orientation, SI.Angle, Interfaces.Frame_a). Each such name is made full, as Modelica would find it from
+// the class's place: its enclosing packages' classes and their imports.
+import type { OmcCalls } from "../omc/omc.ts";
+import { atom, list, parseValue } from "../omc/parse.ts";
+
+/** Where a name starts in Modelica text (outside strings and comments, not after a dot): [index, name]. */
+export function nameStarts(text: string): [number, string][] {
+  const out: [number, string][] = [];
+  for (let i = 0; i < text.length;) {
+    const c = text[i];
+    if (c === '"') { for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++; i++; continue; }
+    if (text.startsWith("//", i)) { i = text.indexOf("\n", i) < 0 ? text.length : text.indexOf("\n", i); continue; }
+    if (text.startsWith("/*", i)) { i = text.indexOf("*/", i) < 0 ? text.length : text.indexOf("*/", i) + 2; continue; }
+    if (/[A-Za-z_]/.test(c) && !/[\w.]/.test(text[i - 1] ?? "")) {
+      const m = /^[A-Za-z_]\w*/.exec(text.slice(i))!;
+      out.push([i, m[0]]);
+      i += m[0].length;
+      continue;
+    }
+    i++;
+  }
+  return out;
+}
+
+/** The text with each name in `full` (first segment → its full path) replaced where a name starts. */
+export function qualify(text: string, full: Map<string, string>): string {
+  let out = "", at = 0;
+  for (const [i, name] of nameStarts(text)) {
+    const to = full.get(name);
+    if (!to) continue;
+    out += text.slice(at, i) + to;
+    at = i + name.length;
+  }
+  return out + text.slice(at);
+}
+
+/** `cls`'s text as `name`, every relative name made full: what Duplicate writes (the file's `within` is the server's). */
+export async function duplicateText(omc: OmcCalls, cls: string, name: string): Promise<string> {
+  const short = cls.slice(cls.lastIndexOf(".") + 1);
+  const text = atom(parseValue(await omc.call(`list(${cls})`)));
+  if (!text) throw new Error(`omc has no text for ${cls}`);
+  // the names the class itself declares (its parts, its own classes, what it inherits) stay as they are
+  const own = new Set<string>();
+  const inst = JSON.parse(atom(parseValue(await omc.call(`getModelInstance(${cls})`)))) as { elements?: unknown[] };
+  const walk = (i: { elements?: unknown[] }) => {
+    for (const e of (i.elements ?? []) as { $kind?: string; name?: string; baseClass?: unknown }[]) {
+      if (e.name) own.add(e.name);
+      if (e.$kind === "extends" && typeof e.baseClass === "object") walk(e.baseClass as { elements?: unknown[] });
+    }
+  };
+  walk(inst);
+  // the class's places, innermost first: its own classes, then each enclosing package with its imports
+  const parts = cls.split(".");
+  const scopes = parts.map((_, k) => parts.slice(0, parts.length - k).join("."));
+  const full = new Map<string, string>();
+  const used = new Set(nameStarts(text).map(([, n]) => n));
+  for (const scope of scopes) {
+    const classes = new Set(list(parseValue(await omc.call(`getClassNames(${scope})`).catch(() => "{}"))).map(atom));
+    const imports = new Map<string, string>();
+    const n = Number(await omc.call(`getImportCount(${scope})`).catch(() => "0")) || 0;
+    for (let k = 1; k <= n; k++) {
+      const [path, alias, kind] = list(parseValue(await omc.call(`getNthImport(${scope}, ${k})`))).map(atom);
+      if (kind === "named" && alias) imports.set(alias, path);
+      else if (kind === "qualified" && path) imports.set(path.slice(path.lastIndexOf(".") + 1), path);
+    }
+    for (const u of used) {
+      if (full.has(u) || own.has(u) || u === short) continue;
+      if (scope !== cls && classes.has(u)) full.set(u, `${scope}.${u}`);
+      else if (imports.has(u)) full.set(u, imports.get(u)!);
+    }
+  }
+  // its own name, at its head and its end
+  const head = new RegExp(`^(\\s*(?:(?:partial|encapsulated|final|replaceable|expandable|operator|pure|impure)\\s+)*\\w+\\s+)${short}\\b`);
+  return qualify(text, full).replace(head, `$1${name}`).replace(new RegExp(`end\\s+${short}\\s*;\\s*$`), `end ${name};`);
+}

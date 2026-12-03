@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { freePort } from "./port.ts";
+import { openNotch } from "./notch-open.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -25,17 +26,6 @@ const skip = process.platform !== "linux" ? "Linux only"
   : !fs.existsSync(serverBin) ? "no server (npm run build:server)"
   : !omc ? "no omc (paperboat's omc runtime)"
   : !chrome && "no Chrome (set CHROME)";
-
-/** The run notch open, whatever it was: it also opens by itself (a change, a run's start), and Ctrl . would close it
- *  then, and its key at rest can't be hovered while it's open. The pointer on its content holds it open. */
-async function openNotch(page: Page) {
-  for (let i = 0; i < 5 && !(await page.locator(".notch[data-open]").count()); i++) {
-    await page.keyboard.press("Control+.");
-    await page.waitForTimeout(300);
-  }
-  await page.locator(".notch[data-open]").waitFor();
-  await page.locator(".notch-content").hover();
-}
 
 /** A failed run's toast stays until dismissed, over the Simulate card's foot: dismissed, so it covers no row. */
 async function dismissToasts(page: Page) {

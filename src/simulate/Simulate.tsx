@@ -484,7 +484,7 @@ export function Simulate({
       {phase.state === "running"
         ? <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}><span className="run-word">Stop</span></Key>
         : <>
-          {pending.length > 0 && <Key kind="primary" icon="debug-restart" aria-label="Re-simulate" title={`The built model again with -override ${pending.map((k) => `${k}=${over[k] ?? "the model's"}`).join(",")}, no rebuild`} onClick={() => void go(true)}><span className="run-word-main">Re-simulate</span></Key>}
+          {pending.length > 0 && <Key kind="primary" icon="debug-restart" aria-label="Re-simulate" disabled={!!waits} title={waits ?? `The built model again with -override ${pending.map((k) => `${k}=${over[k] ?? "the model's"}`).join(",")}, no rebuild`} onClick={() => void go(true)}><span className="run-word-main">Re-simulate</span></Key>}
           <Key kind={pending.length ? undefined : "primary"} className={pending.length ? "run-minor" : undefined} icon="play" aria-label="Simulate" disabled={!!waits} title={waits ?? (pending.length ? "Rebuild and run, with the changes (Ctrl R)" : "Simulate (Ctrl R)")} onClick={() => void go()}><span className="run-word">Simulate</span></Key>
           {pending.length > 0 && <Key kind="quiet" className="run-minor" icon="rotate-left" aria-label="Revert" title="Back to the shown run's values" onClick={() => setOver(ran)}><span className="run-word">Revert</span></Key>}
         </>}

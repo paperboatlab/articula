@@ -17,6 +17,11 @@ import { duplicateText } from "./duplicate.ts";
 
 const short = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
 
+/** `base`, or base2, base3… : the first `taken` doesn't hold. */
+export function freeName(base: string, taken: string[]): string {
+  for (let n = 1; ; n++) if (!taken.includes(n === 1 ? base : `${base}${n}`)) return n === 1 ? base : `${base}${n}`;
+}
+
 /** The class of an installed library's file: ".../libraries/Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo" is
  *  Modelica.Blocks.Nonlinear, and a package.mo is its folder's package. */
 export function classOfLibraryFile(file: string): string {
@@ -94,7 +99,8 @@ export function ExtendDialog({ omc, cls, workspace, as: initial = "extend", onCr
   onClose: () => void;
 }) {
   const options = packageOptions(workspace);
-  const [name, setName] = useState(`My${short(cls)}`);
+  // a name no class of the workspace has yet: MyRevolute, then MyRevolute2…
+  const [name, setName] = useState(() => freeName(`My${short(cls)}`, (workspace?.entries ?? []).filter((e) => e.kind === "class").map((e) => e.name)));
   const [within, setWithin] = useState("");
   const [kind, setKind] = useState<ClassKind>("model");
   const [comment, setComment] = useState(`${short(cls)}, extended`);

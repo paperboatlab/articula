@@ -1,9 +1,10 @@
 // Simulate's solver settings, on the kit's Dialog: the solvers grouped by what they're for, the chosen
 // one's options grouped by what they change, each option's default shown and resettable. The caller
-// says which solvers and options there are; the dialog knows none.
+// says which solvers and options there are; the dialog knows none. With `tabs`, it is the General tab of
+// Simulation setup (articula#111), the caller's tabs beside it and its `foot` under them.
 
-import { useRef, useEffect } from "react";
-import { Dialog, Key, NumberField } from "@paperboatlab/ui";
+import { useRef, useEffect, useState, type ReactNode } from "react";
+import { Dialog, Key, NumberField, Tabs } from "@paperboatlab/ui";
 
 export type SolverFamily = "explicit" | "adaptive" | "implicit" | "discrete";
 
@@ -58,7 +59,16 @@ export function SolverSettings({
   onOption,
   onReset,
   onClose,
+  tabs = [],
+  foot,
+  more,
 }: {
+  /** More tabs after General (the solver's): Output, Simulation flags. */
+  tabs?: { value: string; label: string; content: ReactNode }[];
+  /** Under the tabs, above the keys: Keep in the model. */
+  foot?: ReactNode;
+  /** A key before Defaults and Done (Simulate). */
+  more?: ReactNode;
   title?: string;
   intro?: string;
   solvers: SolverInfo[];
@@ -72,15 +82,18 @@ export function SolverSettings({
   onClose: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState("general");
   useEffect(() => root.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus(), []);
   const chosen = solvers.find((s) => s.id === solver) ?? solvers[0];
   const shown = (chosen?.options ?? []).map((k) => options.find((o) => o.key === k)).filter((o): o is SolverOptionInfo => !!o);
   const groups = [...new Set(shown.map((o) => o.group))];
 
   return (
-    <Dialog title={title} wide className="solver-settings" onClose={onClose}
-      actions={<><Key onClick={onReset}>Defaults</Key><Key kind="primary" onClick={onClose}>Done</Key></>}>
-      <div className="solver-body" ref={root}>
+    <Dialog title={title} wide className={`solver-settings${tabs.length ? " setup" : ""}`} onClose={onClose}
+      actions={<>{more}<Key onClick={onReset}>Defaults</Key><Key kind="primary" onClick={onClose}>Done</Key></>}>
+      {tabs.length > 0 && <Tabs label="Simulation setup" value={tab} onChange={setTab} tabs={[{ value: "general", label: "General" }, ...tabs.map((t) => ({ value: t.value, label: t.label }))]} />}
+      {tabs.map((t) => t.value === tab && <div key={t.value} className="setup-pane">{t.content}</div>)}
+      {tab === "general" && <div className="solver-body" ref={root}>
         <div className="solver-list" role="radiogroup" aria-label="Solver">
           {intro && <p className="solver-intro">{intro}</p>}
           {ORDER.filter((f) => solvers.some((s) => s.family === f)).map((f) => (
@@ -158,7 +171,8 @@ export function SolverSettings({
             </fieldset>
           ))}
         </div>
-      </div>
+      </div>}
+      {foot}
     </Dialog>
   );
 }

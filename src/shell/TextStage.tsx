@@ -9,6 +9,9 @@ import { EditorSelection } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import { Key } from "@paperboatlab/ui";
 import { Editor as CodeEditor, type EditorSettings } from "@paperboatlab/ui/editor";
+import { lintGutter, linter } from "@codemirror/lint";
+import type { Message } from "@paperboatlab/ui";
+import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
 import type { Actions } from "../store/index.tsx";
@@ -32,6 +35,7 @@ export function TextStage({
   keys,
   onRefused,
   onEditor,
+  onMessages,
 }: {
   model: StudioModel;
   actions: Actions;
@@ -49,6 +53,8 @@ export function TextStage({
   /** Save in an example (Ctrl S, `:w`): told why it doesn't save. */
   onRefused?: (why: string) => void;
   onEditor?: (handle: TextEditorHandle | null) => void;
+  /** What omc says of the text as it stands (a pause in typing, a Save that couldn't load): for Messages. */
+  onMessages?: (messages: Message[]) => void;
 }) {
   const [text, setText] = useState<string | null>(null);
   const [saved, setSaved] = useState("");
@@ -63,6 +69,16 @@ export function TextStage({
   editorCb.current = onEditor;
   const refused = useRef(onRefused);
   refused.current = onRefused;
+  const parse = useRef(actions.parseText);
+  parse.current = actions.parseText;
+  const said = useRef(onMessages);
+  said.current = onMessages;
+  // checked on a pause, not only on Save: marks where omc says, the same as cards in Messages
+  const lint = useMemo(() => [lintGutter(), linter(async (v) => {
+    const messages = await parse.current(v.state.doc.toString()).catch(() => [] as Message[]);
+    said.current?.(messages);
+    return diagnosticsOf(v.state.doc, messages);
+  }, { delay: 750 })], []);
 
   useEffect(() => {
     let live = true;
@@ -92,7 +108,10 @@ export function TextStage({
       setSaved(text);
       return true;
     } catch (e) {
-      setError((e as Error).message);
+      // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed
+      const messages = await parse.current(text).catch(() => [] as Message[]);
+      said.current?.(messages);
+      setError(messages.length ? notLoaded(messages) : (e as Error).message);
       return false;
     } finally {
       setBusy(false);
@@ -111,10 +130,13 @@ export function TextStage({
     [],
   );
 
-  // Ctrl+S saves the buffer, not the stale omc model: capture it before the app's shortcut.
+  // Ctrl+S saves the buffer, not the stale omc model: capture it before the app's shortcut. Only a buffer with
+  // changes: the view stays mounted when hidden, and an edit made elsewhere (the diagram, the setup) is the app's to save
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && dirtyRef.current) {
         e.preventDefault();
         e.stopPropagation();
         void saveRef.current();
@@ -163,7 +185,7 @@ export function TextStage({
             onChange={setText}
             readOnly={!!readOnly}
             keys={editorKeys}
-            extra={readOnly ? FOCUSABLE : undefined}
+            extra={readOnly ? [FOCUSABLE, lint] : lint}
             settings={settings}
             appTheme={theme}
             ariaLabel="Modelica source editor"

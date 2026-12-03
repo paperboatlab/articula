@@ -20,6 +20,7 @@ import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSe
 import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./dock/index.tsx";
 import { Library, useClassIndex } from "./library/Library.tsx";
+import { ExtendDialog, LibraryClass } from "./library/LibraryClass.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
 import { Packages } from "./library/Packages.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
@@ -157,6 +158,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const { api, actions, error, stage } = useStudioStore(omc, status, readOnly);
   const [popover, setPopover] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);  // the component dialog's part
+  // a library class opened read-only from a card (gap 08): its tab, and whether it is the one shown; Extend…'s class
+  const [libClass, setLibClass] = useState<{ cls: string; shown: boolean } | null>(null);
+  const [extending, setExtending] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
   // which cards are hidden (the Panels key, Ctrl B / Ctrl Alt B), kept between visits
   const [hidden, setHidden] = useState<Record<Side, boolean>>(() => readStored("articula.panels", isHidden) ?? { l: false, r: false });
@@ -229,7 +233,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setRunning(r);
     if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
   }, []);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [checked, setMessages] = useState<Message[]>([]);
+  // what omc says of the Text view's text as it stands (gap 09), ahead of Check's
+  const [parsed, setParsed] = useState<Message[]>([]);
+  const messages = useMemo(() => [...parsed, ...checked], [parsed, checked]);
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   const [checking, setChecking] = useState(false);
   const [sourceLine, setSourceLine] = useState(0);
@@ -250,6 +257,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // toasts, as the Console is often hidden.
   const notes = useToasts();
   const { show } = notes;
+  // a double-click's "added" toast (gap 08): its Remove is for the model it was made in, and it goes with that model
+  const added = useRef<{ id: number; model: string; file?: string } | null>(null);
   const fail = (e: Error, title = "Couldn't do that") => {
     say(e.message, "error");
     show({ title, detail: e.message, state: "failed" });
@@ -331,9 +340,16 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     if (editing && model && !model.components.some((c) => c.name === editing)) setEditing(null);
   }, [popover, editing, model]);
 
+  // the "added" toast goes with its model
+  useEffect(() => {
+    const t = added.current;
+    if (t && (model?.name !== t.model || model?.file !== t.file)) (notes.dismiss(t.id), (added.current = null));
+  }, [model?.name, model?.file, notes.dismiss]);
+
   // A new document starts with no messages and no highlighted line.
   useEffect(() => {
     setMessages([]);
+    setParsed([]);
     setSelectedMessage(null);
     setSourceLine(0);
   }, [model?.name]);
@@ -1006,7 +1022,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     // Model menu: Simulate and its settings (Check and the flat model are above)
     { id: "simulate", label: "Simulate", menu: "model", group: "simulate", shortcut: "Ctrl R", chord: { key: "r", ctrl: true }, enabled: !!model && !running, why: running ? "a simulation is running" : "open a model first", run: () => (setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))) },
     { id: "cancel-simulate", label: "Cancel simulation", menu: "model", group: "simulate", enabled: running, why: "no simulation is running", run: () => window.dispatchEvent(new Event("articula:cancel")) },
-    { id: "solver", label: "Solver settings…", menu: "model", group: "solver", run: () => window.dispatchEvent(new Event("articula:solver")) },
+    { id: "solver", label: "Simulation setup…", menu: "model", group: "solver", run: () => window.dispatchEvent(new Event("articula:solver")) },
     { id: "libraries", label: "Libraries…", menu: "model", group: "libraries", run: () => setPackagesOpen(true) },
     { id: "runtimes", label: "Manage runtimes…", menu: "model", group: "libraries", icon: "a-runtimes", run: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "Couldn't open the Launcher")) },
 
@@ -1118,7 +1134,20 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 say(`Copied ${entry.path}`);
               }}
             >
-              <Library omc={omc} model={model?.name ?? ""} onPlace={(cls) => model && api && void actions.place(cls, freeSpot(model)).then((name) => api.select([name]))} />
+              <Library omc={omc} model={model?.name ?? ""}
+                onPlace={(cls) => model && api && void actions.place(cls, freeSpot(model)).then((name) => {
+                  // a double-click adds: it says so, and Remove takes that part back (not whatever was done last: Undo would),
+                  // in the model it was added to: the toast goes when that model does, and after a while
+                  api.select([name]);
+                  const where = { model: model.name, file: model.file };
+                  const id = show({ title: `${name} added to ${model.name}`, detail: cls, actions: [{ label: "Remove", run: () => {
+                    notes.dismiss(id);
+                    if (added.current?.id === id && api.model.name === where.model) void actions.remove([name], []);
+                  } }] });
+                  added.current = { id, ...where };
+                  setTimeout(() => notes.dismiss(id), 10_000);
+                })}
+                onOpenClass={(cls) => setLibClass({ cls, shown: true })} onExtend={setExtending} onHelp={(cls) => setHelpQuery(cls)} />
             </Rail>
             {!api || !model ? (
               <div className="mid bay empty-bay">
@@ -1135,13 +1164,16 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             <div className="mid bay">
               {banner}
               <main className="panel stage" aria-label={model.name} data-focus>
-                <EditorTabs label="Open models" current={model.file} menu={docMenu}
-                  tabs={shownDocs.map((d) => ({ id: d.file, label: d.name, icon: <span className="ck ck-model">M</span>, dirty: d.file === model.file && (actions.dirty || textDirty), pinned: pinned.has(d.file), closable: shownDocs.length > 1 }))}
-                  onShow={(f) => void openDocument(f)} onClose={(f) => void closeDocuments([f])}>
+                <EditorTabs label="Open models" current={libClass?.shown ? `lib:${libClass.cls}` : model.file} menu={docMenu}
+                  tabs={[...shownDocs.map((d) => ({ id: d.file, label: d.name, icon: <span className="ck ck-model">M</span>, dirty: d.file === model.file && (actions.dirty || textDirty), pinned: pinned.has(d.file), closable: shownDocs.length > 1 })),
+                    ...(libClass ? [{ id: `lib:${libClass.cls}`, label: libClass.cls.slice(libClass.cls.lastIndexOf(".") + 1), icon: <Icon name="lock" />, closable: true }] : [])]}
+                  onShow={(f) => (f.startsWith("lib:") ? setLibClass((l) => l && { ...l, shown: true }) : (setLibClass((l) => l && { ...l, shown: false }), void openDocument(f)))}
+                  onClose={(f) => (f.startsWith("lib:") ? setLibClass(null) : void closeDocuments([f]))}>
                   <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
                   <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />
                 </EditorTabs>
-                <div className="stage-view">
+                {libClass?.shown && <LibraryClass omc={omc} cls={libClass.cls} settings={editor} appTheme={shown} onExtend={() => setExtending(libClass.cls)} onClose={() => setLibClass(null)} />}
+                <div className="stage-view" hidden={!!libClass?.shown}>
                   <div className="stage-pane" hidden={stageView !== "diagram"}>
                     <Canvas api={api} actions={actions} classes={classes} onOpen={setPopover} onEdit={(n) => (setPopover(null), setEditing(n))} />
                   </div>
@@ -1162,6 +1194,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                       theme={shown}
                       settings={editor}
                       base={model.file ? git?.head[model.file] ?? null : null}
+                      onMessages={(m) => setParsed((was) => (JSON.stringify(was) === JSON.stringify(m) ? was : m))}
                       onEditor={(handle) => {
                         editorHandle.current = handle;
                         setTextDirty(handle?.dirty ?? false);
@@ -1193,7 +1226,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 { value: "scopes", label: "Plots", hint: "The plots fill the card" },
               ]} />}>
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
-              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged}
+              <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly}
                 onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r.shapes?.length ? r : null), setLastRun(r))} />
             </Panel>
             </Gutter>
@@ -1201,6 +1234,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             {editing && <ComponentDialog component={editing} onApply={(e, each, items) => actions.modify(editing, e, each, items)} onClose={() => setEditing(null)} />}
             <InterfaceSheet open={sheet} onOpen={() => setSheet(true)} onClose={() => setSheet(false)} canExport={canExport} />
             </>}
+            {extending && <ExtendDialog omc={omc} cls={extending} workspace={workspace} onClose={() => setExtending(null)}
+              onCreate={async (spec) => { await createNewClass(spec); setLibClass((l) => l && { ...l, shown: false }); }} />}
             {newClassOpen && <NewClassSheet workspace={workspace} model={model} defaultWithin={newClassWithin} onClose={() => setNewClassOpen(false)} onCreate={createNewClass} />}
           </main>
         )}
@@ -1297,7 +1332,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               </SettingsSection>
               <SettingsSection title="Simulation">
                 <SettingRow label="Solver" hint="omc's integrator, kept per model">
-                  <Key size="sm" disabled={!model} title={model ? undefined : "open a model first"} onClick={() => (setSettingsPage(null), commands.find((c) => c.id === "solver")?.run())}>Solver settings…</Key>
+                  <Key size="sm" disabled={!model} title={model ? undefined : "open a model first"} onClick={() => (setSettingsPage(null), commands.find((c) => c.id === "solver")?.run())}>Simulation setup…</Key>
                 </SettingRow>
               </SettingsSection>
               <SettingsSection title="Export">

@@ -406,6 +406,7 @@ body.dragging-card .library {
 .canvas .part-tag { position: absolute; top: -8px; left: calc(100% + 6px); white-space: nowrap; font: var(--size-3xs) var(--font-mono); padding: 1px 5px; border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); background: var(--surface-raised); color: var(--text-muted); pointer-events: none; }
 .canvas .part-tag.part-dims { top: -14px; left: auto; right: -14px; color: var(--text); }
 .canvas .part-tag.part-if { top: 18px; color: var(--accent-text); }
+.canvas .port-pick { position: absolute; z-index: 40; min-width: 220px; }
 /* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
 .canvas .react-flow__viewport-portal { z-index: -1; }
 .canvas .diagram-art { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
@@ -478,6 +479,19 @@ body.dragging-card .library {
 .stimulus .lbl.mono { min-width: 32px; font-family: var(--font-mono); }
 .stimulus .well { width: 72px; height: 26px; }
 .stimulus .select-wrap, .stimulus .well.select { width: 112px; }
+/* the plots (articula#119): their tabs, time or x–y, CSV; the runs kept under them, each a chip */
+.plot-bar { display: flex; align-items: center; gap: 6px; padding: 0 10px; flex: none; }
+.plot-bar .tabs { --panel-pad: 0; height: 32px; border-bottom: 0; gap: 12px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.plot-bar .grow { flex: 1; }
+.plot-axes { display: flex; gap: 10px; padding: 0 10px 6px; flex: none; }
+.plot-axes label { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; font: var(--size-2xs) var(--font-mono); color: var(--text-muted); }
+.plot-axes .select-wrap { flex: 1; min-width: 0; }
+.plot-runs { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 4px 10px 6px; flex: none; }
+.run-chip { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: var(--radius-round); border: 1px solid var(--line); font: var(--size-2xs) var(--font-mono); color: var(--text-muted); }
+.run-chip[aria-pressed="true"] { color: var(--text); border-color: var(--line-strong); background: var(--surface-raised); }
+.run-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.run-chip i { width: 14px; height: 0; border-top: 2px solid var(--trace, var(--text-muted)); }
+.run-chip i.dash { border-top-style: dashed; }
 .sim-plot { flex: 1 1 55%; min-height: 160px; display: flex; padding: 0 10px; }
 .sim-plot > * { flex: 1; min-width: 0; }
 .vars { flex: 1 1 45%; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
@@ -509,6 +523,17 @@ body.dragging-card .library {
 .side-files .lib-tree-col { width: auto; flex: 1 1 50%; min-height: 0; }
 .side-files .lib-cards-col { width: auto; flex: 1 1 50%; min-height: 0; border-left: 0; border-top: 1px solid var(--line); }
 
+/* Simulation setup (articula#111): General is the solver's own; Output and Simulation flags the kit's settings rows; Keep in the model under them */
+.dialog.solver-settings.setup { height: min(700px, 86vh); overflow: hidden; }
+.solver-settings.setup .tabs { --panel-pad: 0; margin: 0; flex: none; }
+.solver-settings.setup .solver-body, .setup-pane { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.setup-keep, .solver-settings.setup .dialog-actions { flex: none; }
+.setup-pane .well { min-width: 200px; }
+.setup-keep { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; display: grid; gap: 6px; }
+.setup-keep label { display: flex; gap: 10px; align-items: center; font-size: var(--size-xs); color: var(--text-muted); }
+.setup-keep label b { color: var(--text); font-weight: 500; }
+.setup-ann { margin: 0; padding: 6px 8px; border-radius: var(--radius-md); background: var(--surface-sunken); font: var(--size-2xs)/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
+.setup-note { margin: 0; font-size: var(--size-2xs); color: var(--text-muted); }
 /* Solver settings (SolverSettings.tsx): solvers by family on the left, the chosen one's options right */
 .dialog.solver-settings { width: min(780px, 94vw); }
 .solver-body { display: grid; grid-template-columns: minmax(220px, 270px) 1fr; gap: 18px; min-height: 0; }
@@ -542,3 +567,12 @@ body.dragging-card .library {
 .opening { min-height: 0; display: flex; flex-direction: column; }
 .opening-log { flex: none; max-height: 30vh; overflow: auto; margin: 0 auto var(--space-5); width: min(720px, 90vw); padding: var(--space-3); background: var(--surface-sunken); border: 1px solid var(--line); border-radius: var(--radius-md); font: var(--size-2xs)/1.5 var(--font-mono); color: var(--text-muted); white-space: pre-wrap; }
 .opening-log .error { color: var(--danger-text); }
+/* a library class (gap 08): its card's menu, its text read-only under a banner, Extend… */
+.lib-card-menu { position: fixed; z-index: 120; min-width: 240px; }
+.lib-class { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lib-class .code-view { flex: 1; min-height: 0; }
+.lib-extend .set-row { gap: 12px; }
+.lib-extend .well.sm, .lib-extend .select-wrap { width: 220px; }
+.lib-extend .new-class-skeleton { margin: 0; }
+.lib-extend-file { margin: 0; font: var(--size-3xs) var(--font-mono); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-view[hidden] { display: none; }

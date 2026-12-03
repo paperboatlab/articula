@@ -27,7 +27,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { DRAG_TYPE } from "../library/Library.tsx";
 import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
-import { freeSpot } from "../store/plans.ts";
+import { arrayEnd, freeSpot } from "../store/plans.ts";
+import { Menu, type MenuEntry } from "@paperboatlab/ui";
 import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
@@ -97,6 +98,8 @@ type Props = { api: StudioApi; actions: Actions; classes: string[]; onOpen(name:
 export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const { model, selection } = api;
   const locked = !!api.readOnly;  // rotate, flip, delete and the rest go through the store, which refuses them
+  // a wire dropped on an array port: the picker for its element, at the port
+  const [pick, setPick] = useState<(NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; left: number; top: number }) | null>(null);
   const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null);  // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
   const root = useRef<HTMLDivElement>(null);
@@ -156,9 +159,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
         type: "wire",
         ...(off(pa.part) || off(pb.part) ? { className: "part-off" } : {}),  // a conditional part's wires go with it
         source: pa.part,
-        sourceHandle: pa.port,
+        sourceHandle: pa.port.replace(/\[\d+\]$/, ""),  // u[2] of an array port is drawn to the port u
         target: pb.part,
-        targetHandle: pb.port,
+        targetHandle: pb.port.replace(/\[\d+\]$/, ""),
         selected: wire?.a === c.a && wire.b === c.b,
         markerEnd: kind === "signal" ? { type: MarkerType.ArrowClosed, width: 14, height: 14 } : undefined,
         data: { ...(c.points ? { points: flipped ? [...c.points].reverse() : c.points } : {}), wire: c, flipped, kind, causal: kind === "signal", missing: !ea || !eb, ...(color ? { color } : {}) },
@@ -291,6 +294,15 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
           onConnect={(c) => {
             const a = pathFor(c.source, c.sourceHandle);
             const b = pathFor(c.target, c.targetHandle);
+            // an array port (MultiSum's u[nu]): which element, or a new one (gap 05)
+            const ea = arrayEnd(model, a), eb = arrayEnd(model, b);
+            if (ea || eb) {
+              const [node, handle] = eb ? [c.target, c.targetHandle] : [c.source, c.sourceHandle];
+              const r = document.querySelector(`.react-flow__node[data-id="${node}"] .react-flow__handle[data-handleid="${handle}"]`)?.getBoundingClientRect();
+              const box = root.current!.getBoundingClientRect();
+              setPick({ a, b, end: eb ? "b" : "a", ...(eb ?? ea)!, left: (r?.right ?? box.left) - box.left + 6, top: (r?.top ?? box.top) - box.top - 8 });
+              return;
+            }
             void api.connect(a, b).then((why) => actions.say(why ?? "", !!why));
           }}
           onNodeClick={(e, n) => {
@@ -352,6 +364,23 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
         <p className="notice" role="alert">
           {actions.notice.text}
         </p>
+      )}
+      {pick && (
+        <div className="port-pick" style={{ left: pick.left, top: pick.top }}>
+          <Menu label={`Element of ${pick[pick.end]}`} onClose={() => setPick(null)}
+            head={`Connect ${pick.end === "b" ? pick.a : pick.b} to ${pick[pick.end]}[ ]`}
+            items={[
+              ...Array.from({ length: pick.n }, (_, k): MenuEntry => {
+                const i = k + 1, other = pick.taken[i];
+                return { id: `e${i}`, label: `${split(pick[pick.end]).port}[${i}]`, disabled: !!other, why: other, meta: other ? undefined : "free",
+                  run: () => void actions.wire(pick.end === "a" ? `${pick.a}[${i}]` : pick.a, pick.end === "b" ? `${pick.b}[${i}]` : pick.b) };
+              }),
+              // a size that is an expression (nu = nIn) is the model's: no grow over it
+              { id: "grow", label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`, meta: pick.sizedBy ? undefined : `${pick.param} = ${pick.n + 1}`,
+                disabled: !!pick.sizedBy, why: pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
+                run: () => void actions.wire(pick.end === "a" ? `${pick.a}[${pick.n + 1}]` : pick.a, pick.end === "b" ? `${pick.b}[${pick.n + 1}]` : pick.b, { part: pick.part, param: pick.param, n: pick.n + 1 }) },
+            ]} />
+        </div>
       )}
       {quick && <QuickAdd names={classes} wire={selectedWire} plan={plan} onPlace={(cls) => place(cls)} onClose={() => (setQuick(false), root.current?.focus())} />}
     </div>

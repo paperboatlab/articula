@@ -81,7 +81,7 @@ export type Actions = {
   /** The first open answered: the server's model, or none (the Start page, an empty folder). */
   ready: boolean;
   /** Writes a new class file (and package.order); opening it is the caller's next step. */
-  createClass(spec: { file: string; name: string; kind: string; within: string; base?: string; comment?: string; bare?: boolean }): Promise<{ file: string; model: string }>;
+  createClass(spec: { file: string; name: string; kind: string; within: string; base?: string; comment?: string; bare?: boolean; content?: string }): Promise<{ file: string; model: string }>;
   newPackage(parent: string, name: string, within: string): Promise<{ path: string; name: string }>;
   duplicateClass(spec: { file: string; name: string; newName: string; within: string }): Promise<{ file: string; model: string }>;
   renameClass(spec: { file: string; name: string; newName: string; within: string }): Promise<{ file: string; model: string }>;

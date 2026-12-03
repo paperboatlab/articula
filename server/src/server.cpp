@@ -589,16 +589,23 @@ json op_create_class(const json& in) {
 
   std::string text;
   if (!within.empty()) text += "within " + within + ";\n\n";
-  text += kind + " " + name + "\n  \"" + comment + "\"\n";
-  if (!base.empty()) text += "  extends " + base + ";\n";
-  if (bare) {
-    // the extends alone
-  } else if (kind == "model") text += "  Real x;\nequation\n  der(x) = -x;\n";
-  else if (kind == "block") text += "  Modelica.Blocks.Interfaces.RealInput u;\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n  y = u;\n";
-  else if (kind == "connector") text += "  Real v;\n  flow Real i;\n";
-  else if (kind == "record") text += "  Real x;\n";
-  else text += "  input Real u;\n  output Real y;\nalgorithm\n  y := u;\n";
-  text += "end " + name + ";\n";
+  if (in.contains("content") && in["content"].is_string()) {
+    // Duplicate… on a library class (gap 08): its own text, renamed, its names made full by the page
+    const std::string content = in["content"];
+    if (content.find("end " + name + ";") == std::string::npos) throw std::runtime_error("the class text doesn't end " + name);
+    text += content + (content.ends_with("\n") ? "" : "\n");
+  } else {
+    text += kind + " " + name + "\n  \"" + comment + "\"\n";
+    if (!base.empty()) text += "  extends " + base + ";\n";
+    if (bare) {
+      // the extends alone
+    } else if (kind == "model") text += "  Real x;\nequation\n  der(x) = -x;\n";
+    else if (kind == "block") text += "  Modelica.Blocks.Interfaces.RealInput u;\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n  y = u;\n";
+    else if (kind == "connector") text += "  Real v;\n  flow Real i;\n";
+    else if (kind == "record") text += "  Real x;\n";
+    else text += "  input Real u;\n  output Real y;\nalgorithm\n  y := u;\n";
+    text += "end " + name + ";\n";
+  }
   std::ofstream(file) << text;
 
   // package.order, when the file landed in a package: keep what is there and add the name.

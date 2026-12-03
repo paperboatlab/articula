@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, Key, Select, Tabs } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
-import { classRows, enabled, layout, modifierParts, parseModifiers, rgb, type ClassDialog, type Row } from "./dialog.ts";
+import { classRows, enabled, layout, modifierExample, modifierParts, parseModifiers, rgb, type ClassDialog, type Row } from "./dialog.ts";
 import "./popover.css";
 
 /** StateSelect.prefer, Init.NoInit: an enumeration's value without its package. */
@@ -41,7 +41,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
   const own = (name: string) => edits[name] ?? params[name] ?? "";
   const set = (name: string, v: string) => setEdits((e) => ({ ...e, [name]: v }));
   const each = (rows ?? []).filter((r) => r.vec).map((r) => r.name);
-  const mods = parseModifiers(extra, got?.names ?? [], cls.slice(cls.lastIndexOf(".") + 1));
+  const mods = parseModifiers(extra, got?.names ?? [], cls.slice(cls.lastIndexOf(".") + 1), got?.tree);
   const parts = modifierParts(params, { ...edits, ...mods.shown }, each, !!comp.dims);
   const onTab = (h: string) => rows?.some((r) => r.name === h);
   // what the part sets that no tab shows (Revolute's phi(…)): the Modifiers field is its place
@@ -177,7 +177,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
         <label className="cd-lab" htmlFor={`${comp.name}-mods`}><span>Modifiers</span><span className="m">Modelica, merged into {comp.name}(…)</span></label>
         <span className={`well sm${mods.error ? " error" : ""}`}>
           <input ref={modsField} id={`${comp.name}-mods`} aria-label="Modifiers" aria-invalid={!!mods.error} readOnly={!!ro} title={ro} spellCheck={false} value={extra}
-            placeholder={`e.g. ${offTab[0] ?? "x"}(nominal = 0.1)`} onChange={(e) => setExtra(e.target.value)}
+            placeholder={`e.g. ${got ? modifierExample(got) : "x(nominal = 0.1)"}`} onChange={(e) => setExtra(e.target.value)}
             onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} onKeyDown={(e) => e.key === "Enter" && void ok()} />
         </span>
         {mods.error && <p className="cd-moderr" role="alert">{mods.error} Nothing is written.</p>}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classRows, dialogRows, elementNames, enabled, layout, modifierParts, parseModifiers, type Inst } from "../src/popover/dialog.ts";
+import { classRows, dialogRows, elementNames, elementTree, enabled, layout, modifierExample, modifierParts, parseModifiers, scalarNames, type Inst } from "../src/popover/dialog.ts";
 import { modifierExprs } from "../src/store/plans.ts";
 
 // The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads
@@ -120,6 +120,40 @@ test("the component dialog on an array part (R[3]) writes each, as the popover d
   assert.deepEqual(modifierParts(now, {}, [], true).map((p) => p.text), ["R = {10, 2*R0, 22}", "T(each start = 300)"]);
 });
 
+test("the Modifiers field: a Real's attributes are checked; final, each, redeclare and a dotted path are Modelica (#150)", () => {
+  const names = elementNames(REVOLUTE), scalars = elementTree(REVOLUTE);
+  assert.deepEqual(scalarNames(REVOLUTE), ["useAxisFlange", "animation", "n", "cylinderLength", "cylinderColor", "stateSelect", "phi"], "not frame_a, a connector");
+  assert.equal(parseModifiers("phi(nominall = 1)", names, "Revolute", scalars).error, "Error: nominall is not an attribute of phi: one of quantity, unit, displayUnit, min, max, start, fixed, nominal, unbounded, stateSelect.");
+  assert.equal(parseModifiers("phi(each nominal = 1, final min = 0)", names, "Revolute", scalars).error, undefined);
+  // the attribute after a dot too: phi.nominall = 1 would be written broken
+  assert.equal(parseModifiers("phi.nominall = 1", names, "Revolute", scalars).error, "Error: nominall is not an attribute of phi: one of quantity, unit, displayUnit, min, max, start, fixed, nominal, unbounded, stateSelect.");
+  assert.deepEqual(parseModifiers("phi.nominal = 1", names, "Revolute", scalars).items, [{ head: "phi.nominal", code: "= 1" }]);
+  assert.match(parseModifiers("phi.start.x = 1", names, "Revolute", scalars).error!, /start\.x is not an attribute of phi/);
+  assert.match(parseModifiers("phi.nominal(x = 1)", names, "Revolute", scalars).error!, /nominal\(…\) is not a modifier of phi/);
+  // through a connector, each name is checked against its class: frame_a.foo, frame_a.r_0(nominall = 1) refused
+  const frame = { name: "Modelica.Mechanics.MultiBody.Interfaces.Frame_a", restriction: "connector", elements: [
+    { $kind: "component", name: "r_0", type: SI("Modelica.Units.SI.Position", "m"), dims: { absyn: ["3"] } },
+    { $kind: "component", name: "f", type: SI("Modelica.Units.SI.Force", "N"), prefixes: { variability: "flow" } }] };
+  const rev = { ...REVOLUTE, elements: REVOLUTE.elements!.map((e) => (e.name === "frame_a" ? { ...e, type: frame } : e)) } as Inst;
+  const tree = elementTree(rev), on = (t: string) => parseModifiers(t, names, "Revolute", tree);
+  assert.equal(on("frame_a.foo = 1").error, "Error: Modified element foo not found in class frame_a.");
+  assert.equal(on("frame_a(foo = 1)").error, "Error: Modified element foo not found in class frame_a.");
+  assert.equal(on("frame_a.r_0(nominall = 1)").error, "Error: nominall is not an attribute of frame_a.r_0: one of quantity, unit, displayUnit, min, max, start, fixed, nominal, unbounded, stateSelect.");
+  assert.equal(on("frame_a.r_0.nominall = 1").error, "Error: nominall is not an attribute of frame_a.r_0: one of quantity, unit, displayUnit, min, max, start, fixed, nominal, unbounded, stateSelect.");
+  assert.deepEqual(on("frame_a.r_0(start = {0, 0, 0}), frame_a.r_0.fixed = true, frame_a.f(nominal = 1)").items.map((i) => i.head), ["frame_a.r_0", "frame_a.r_0.fixed", "frame_a.f"]);
+  const m = parseModifiers("final animation = false, each n = {0, 1, 0}, frame_a.r_0(start = {0, 0, 0}), frame_a.r_0.fixed = true, redeclare package Medium = Modelica.Media.Water.StandardWater", names, "Revolute", scalars);
+  assert.equal(m.error, undefined);
+  assert.deepEqual(m.items, [
+    { head: "", code: "(final animation = false)" }, { head: "", code: "(each n = {0, 1, 0})" },
+    { head: "frame_a.r_0", code: "(start = {0, 0, 0})" }, { head: "frame_a.r_0.fixed", code: "= true" },
+    { head: "", code: "(redeclare package Medium = Modelica.Media.Water.StandardWater)" },
+  ]);
+  assert.deepEqual(modifierParts({}, m.shown).map((p) => p.text), ["final animation = false", "each n = {0, 1, 0}", "frame_a(r_0.start = {0, 0, 0}, r_0.fixed = true)", "redeclare package Medium = Modelica.Media.Water.StandardWater"]);
+  // at the part: no nested call, so the server's allow-list takes it
+  assert.deepEqual(modifierExprs("Pendulum", "pivot", {}, {}, [], m.items.slice(0, 1)), ["setElementModifierValue(Pendulum, pivot, $Code((final animation = false)))"]);
+  assert.equal(parseModifiers("foo.x = 1", names, "Revolute", scalars).error, "Error: Modified element foo not found in class Revolute.");
+});
+
 test("the component dialog evaluates enable = controllerType == …PD or …PID, over enumeration literals and Booleans (#151)", () => {
   const is = (lit: string, index: number) => ({ $kind: "binary_op", lhs: { $kind: "cref", parts: [{ name: "controllerType" }] }, op: "==", rhs: { $kind: "enum", name: `Modelica.Blocks.Types.SimpleController.${lit}`, index } });
   const pid = {
@@ -167,4 +201,11 @@ test("the component dialog's Modifiers field: merged as written, checked before 
   assert.match(parseModifiers("phi(nominal = 0.1", names, "Revolute").error!, /unbalanced brackets/);
   assert.match(parseModifiers("phi()", names, "Revolute").error!, /phi\(…\) is empty/, "an empty phi() would drop phi's modifier");
   assert.match(parseModifiers("phi + 1", names, "Revolute").error!, /not name\(…\) or name = value/);
+});
+
+test("the Modifiers field's example names a variable, never a connector (#155)", () => {
+  const inertia = { ...INERTIA, elements: [...INERTIA.elements!, { $kind: "component", name: "flange_a", type: { name: "Modelica.Mechanics.Rotational.Interfaces.Flange_a", restriction: "connector" } }] } as Inst;
+  const of = (inst: Inst) => modifierExample({ rows: dialogRows(inst), names: elementNames(inst), tree: elementTree(inst) });
+  assert.equal(of(inertia), "phi(nominal = 0.1)", "every variable on a tab: its start row's");
+  assert.equal(of(REVOLUTE), "phi(nominal = 0.1)", "on no tab");
 });

@@ -130,6 +130,30 @@ export function elementNames(inst: Inst): string[] {
   return [...out, ...ports];
 }
 
+/** A part's public, non-final elements, each with its own when it is a connector or record (omc's instance nests
+ *  them), so a dotted modifier is checked name by name; `scalar`: a predefined type's, whose modifier names attributes. */
+export type Tree = Record<string, { scalar: boolean; sub: Tree }>;
+
+export function elementTree(inst: Inst, depth = 0): Tree {
+  const out: Tree = {};
+  const walk = (cls: Inst) => {
+    for (const e of cls.elements ?? []) {
+      if (e.$kind === "extends" && typeof e.baseClass === "object") walk(e.baseClass);
+      else if (e.$kind === "component" && e.name && e.prefixes?.public !== false && !e.prefixes?.outer && !e.prefixes?.final) {
+        const scalar = typeof e.type === "object" ? e.type.restriction === "type" : ["Real", "Integer", "Boolean", "String"].includes(e.type ?? "");
+        out[e.name] = { scalar, sub: !scalar && typeof e.type === "object" && depth < 4 ? elementTree(e.type, depth + 1) : {} };
+      }
+    }
+  };
+  walk(inst);
+  return out;
+}
+
+/** The elements of a predefined type (Real, SI.Angle, an enumeration): their modifiers name attributes. */
+export function scalarNames(inst: Inst): string[] {
+  return Object.entries(elementTree(inst)).filter(([, n]) => n.scalar).map(([name]) => name);
+}
+
 /** Splits at the commas outside brackets and strings; null when a bracket or a string doesn't close. */
 function topLevel(text: string): string[] | null {
   const out: string[] = [];
@@ -147,28 +171,69 @@ function topLevel(text: string): string[] | null {
   return out.filter(Boolean);
 }
 
+/** A predefined type's attributes (Real's; Integer's, Boolean's and an enumeration's are among them). */
+const ATTRS = ["quantity", "unit", "displayUnit", "min", "max", "start", "fixed", "nominal", "unbounded", "stateSelect"];
+
 /** The Modifiers field (gap 07): `phi(nominal = 0.1), k = 2` as the calls that merge each item into the part's
- *  modifier (`head`, and `code` for `$Code(…)`), what the live line shows for them, or omc's words for why not. */
-export function parseModifiers(text: string, names: string[], cls: string): { items: { head: string; code: string }[]; shown: Record<string, string>; error?: string } {
+ *  modifier (`head`, "" for the part itself, and `code` for `$Code(…)`), what the live line shows for them, or the words
+ *  for why not. `tree`: the part's elements, by which each name of a modifier is checked (#150). */
+export function parseModifiers(text: string, names: string[], cls: string, tree: Tree = {}): { items: { head: string; code: string }[]; shown: Record<string, string>; error?: string } {
   const parts = topLevel(text);
   if (!parts) return { items: [], shown: {}, error: "Error: Parser error: Unexpected end of modifier (unbalanced brackets)." };
   const items: { head: string; code: string }[] = [], shown: Record<string, string> = {};
+  const fail = (error: string) => ({ items: [], shown: {}, error });
   for (const p of parts) {
-    const m = /^([A-Za-z_]\w*)\s*(\(([\s\S]*)\))?\s*(?:=\s*([\s\S]+))?$/.exec(p);
-    if (!m || (!m[2] && !m[4])) return { items: [], shown: {}, error: `Error: “${p}” is not name(…) or name = value.` };
+    // `final J = 2`, `each n = {…}`, `redeclare package Medium = …`: merged at the part as written (no call in it, which
+    // the server's allow-list would refuse there)
+    const pre = /^((?:(?:each|final)\s+)+|redeclare\s+(?:(?:replaceable|final|each)\s+)*(?:package|model|block|record|function|connector|type|class)\s+)([A-Za-z_]\w*)\s*=\s*([^()]+)$/.exec(p);
+    if (pre) {
+      if (!pre[1].startsWith("redeclare") && !names.includes(pre[2])) return fail(`Error: Modified element ${pre[2]} not found in class ${cls}.`);
+      items.push({ head: "", code: `(${p})` });
+      shown[`${pre[1].trim().replace(/\s+/g, " ")} ${pre[2]}`] = pre[3].trim();
+      continue;
+    }
+    const m = /^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*(\(([\s\S]*)\))?\s*(?:=\s*([\s\S]+))?$/.exec(p);
+    if (!m || (!m[2] && !m[4])) return fail(`Error: “${p}” is not name(…) or name = value.`);
     const [, head, paren, inner, value] = m;
-    if (!names.includes(head)) return { items: [], shown: {}, error: `Error: Modified element ${head} not found in class ${cls}.` };
+    const [first, ...rest] = head.split(".");
+    if (!names.includes(first)) return fail(`Error: Modified element ${first} not found in class ${cls}.`);
+    // each name after a dot, against its class (a class omc gave no elements for isn't checked): an attribute of a
+    // predefined type ends the path and takes no modifier of its own
+    let node: Tree[string] | undefined = tree[first], at = first;
+    for (const [k, seg] of rest.entries()) {
+      if (!node) break;
+      if (node.scalar) {
+        const attr = rest.slice(k).join(".");
+        if (!ATTRS.includes(attr)) return fail(`Error: ${attr} is not an attribute of ${at}: one of ${ATTRS.join(", ")}.`);
+        if (paren) return fail(`Error: ${attr}(…) is not a modifier of ${at}: write ${head} = value.`);
+        node = undefined;
+        break;
+      }
+      if (Object.keys(node.sub).length && !node.sub[seg]) return fail(`Error: Modified element ${seg} not found in class ${at}.`);
+      node = node.sub[seg];
+      at = `${at}.${seg}`;
+    }
     // `phi()` is an empty modification: omc would drop phi's modifier, not add to it
-    if (paren && !inner!.trim() && value === undefined) return { items: [], shown: {}, error: `${head}(…) is empty: give it a modifier, such as ${head}(nominal = 1).` };
+    if (paren && !inner!.trim() && value === undefined) return fail(`${head}(…) is empty: give it a modifier, such as ${head}(nominal = 1).`);
     for (const sub of topLevel(inner ?? "") ?? []) {
-      const kv = /^((?:(?:each|final)\s+)*[A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(sub);
-      if (!kv) return { items: [], shown: {}, error: `Error: Parser error: “${sub}” in ${head}(…) is not name = value.` };
-      shown[`${head}.${kv[1]}`] = kv[2].trim();
+      const kv = /^((?:(?:each|final)\s+)*([A-Za-z_]\w*))\s*=\s*([\s\S]+)$/.exec(sub);
+      if (!kv) return fail(`Error: Parser error: “${sub}” in ${head}(…) is not name = value.`);
+      // omc takes phi(nominall = 1) and only its check says no
+      if (node?.scalar && !ATTRS.includes(kv[2])) return fail(`Error: ${kv[2]} is not an attribute of ${head}: one of ${ATTRS.join(", ")}.`);
+      if (node && !node.scalar && Object.keys(node.sub).length && !node.sub[kv[2]]) return fail(`Error: Modified element ${kv[2]} not found in class ${head}.`);
+      shown[`${head}.${kv[1]}`] = kv[3].trim();
     }
     if (value !== undefined) shown[head] = value.trim();
     items.push({ head, code: `${paren ?? ""}${value !== undefined ? `${paren ? " " : ""}= ${value.trim()}` : ""}` });
   }
   return { items, shown };
+}
+
+/** The Modifiers field's example: a variable on no tab, else one with a start row, else any; never a connector (#155). */
+export function modifierExample(d: ClassDialog): string {
+  const onTab = (n: string) => d.rows.some((r) => r.name === n);
+  const scalars = Object.keys(d.tree).filter((n) => d.tree[n].scalar);
+  return `${scalars.find((n) => !onTab(n)) ?? d.rows.find((r) => r.kind === "start")?.name ?? scalars[0] ?? "x"}(nominal = 0.1)`;
 }
 
 /** Tabs in the order their rows come, General first; a tab's groups in theirs, start rows first in each. */
@@ -224,7 +289,7 @@ export function rgb(v: string | undefined): string | undefined {
 const instances = new Map<string, Promise<ClassDialog>>();
 
 /** A class's rows, and the names of all its public elements (what the Modifiers field may name). */
-export type ClassDialog = { rows: Row[]; names: string[] };
+export type ClassDialog = { rows: Row[]; names: string[]; tree: Tree };
 
 export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
   let got = instances.get(cls);
@@ -239,7 +304,7 @@ export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
         const v = atom(parseValue(await omc.call(`getParameterValue(${r.dflt.slice(0, dot)}, "${r.dflt.slice(dot + 1)}")`).catch(() => '""')));
         if (rgb(v)) r.value = v;
       }
-      return { rows, names: elementNames(inst) };
+      return { rows, names: elementNames(inst), tree: elementTree(inst) };
     });
     if (cls.startsWith("Modelica.")) {
       got.catch(() => instances.delete(cls));

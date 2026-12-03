@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classRows, dialogRows, elementNames, enabled, layout, modifierParts, parseModifiers, scalarNames, type Inst } from "../src/popover/dialog.ts";
+import { classRows, dialogRows, elementNames, enabled, layout, modifierExample, modifierParts, parseModifiers, scalarNames, type Inst } from "../src/popover/dialog.ts";
 import { modifierExprs } from "../src/store/plans.ts";
 
 // The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads
@@ -146,4 +146,11 @@ test("the component dialog's Modifiers field: merged as written, checked before 
   assert.match(parseModifiers("phi(nominal = 0.1", names, "Revolute").error!, /unbalanced brackets/);
   assert.match(parseModifiers("phi()", names, "Revolute").error!, /phi\(…\) is empty/, "an empty phi() would drop phi's modifier");
   assert.match(parseModifiers("phi + 1", names, "Revolute").error!, /not name\(…\) or name = value/);
+});
+
+test("the Modifiers field's example names a variable, never a connector (#155)", () => {
+  const inertia = { ...INERTIA, elements: [...INERTIA.elements!, { $kind: "component", name: "flange_a", type: { name: "Modelica.Mechanics.Rotational.Interfaces.Flange_a", restriction: "connector" } }] } as Inst;
+  const of = (inst: Inst) => modifierExample({ rows: dialogRows(inst), names: elementNames(inst), scalars: scalarNames(inst) });
+  assert.equal(of(inertia), "phi(nominal = 0.1)", "every variable on a tab: its start row's");
+  assert.equal(of(REVOLUTE), "phi(nominal = 0.1)", "on no tab");
 });

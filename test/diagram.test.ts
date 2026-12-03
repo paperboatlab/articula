@@ -167,8 +167,18 @@ test("the diagram draws an array as a stack and a conditional with its condition
     assert.match(await pop.innerText(), /each R/);
     await pop.getByLabel("R.R", { exact: true }).fill("5");
     await until("each R = 5");
+    // 1k is 1000; what isn't a number says so (#155)
+    await pop.getByLabel("R.R", { exact: true }).fill("1k");
+    await page.keyboard.press("Enter");
+    await until("each R = 1000");
+    await pop.getByLabel("R.R", { exact: true }).fill("1x");
+    await page.keyboard.press("Enter");
+    assert.match(await pop.getByRole("alert").innerText(), /Not a number/);
+    assert.equal(await decl(), "each R = 1000");
     await page.keyboard.press("Escape");
     await page.locator(".canvas").focus();
+    await page.keyboard.press("Control+z");
+    await until("each R = 5");
     await page.keyboard.press("Control+z");
     await until("R = {10, 2*R0, 33}");
     await page.keyboard.press("Control+z");

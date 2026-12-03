@@ -9,6 +9,7 @@ import {
   popoverSpot,
   portActionFor,
   resolveParamNumber,
+  siNumber,
   unbindParam,
 } from "../src/popover/popover.ts";
 import { createFakeStudio } from "./fake.ts";
@@ -86,4 +87,16 @@ test("popover: sits right of the block, flips left at the edge, stays inside", (
   assert.deepEqual(popoverSpot({ x: 100, y: 100, w: 60, h: 40 }, pop, box), { left: 168, top: 100 });
   assert.deepEqual(popoverSpot({ x: 900, y: 100, w: 60, h: 40 }, pop, box), { left: 642, top: 100 });
   assert.deepEqual(popoverSpot({ x: 100, y: 580, w: 60, h: 40 }, pop, box), { left: 168, top: 392 });
+});
+
+test("popover: a value with an SI prefix (1k, 4.7k, 10m, 2u) is its number; what isn't one is undefined (#155)", () => {
+  assert.equal(siNumber("1k"), 1000);
+  assert.equal(siNumber("4.7k"), 4700);
+  assert.equal(siNumber(" 10m "), 0.01);
+  assert.equal(siNumber("2u"), 2e-6);
+  assert.equal(siNumber("3M"), 3e6);
+  assert.equal(siNumber("-1.5e2"), -150);
+  assert.equal(siNumber("1x"), undefined);
+  assert.equal(siNumber("k"), undefined);
+  assert.equal(siNumber(""), undefined);
 });

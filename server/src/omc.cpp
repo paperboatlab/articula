@@ -488,6 +488,7 @@ void Omc::on_status(StatusFn fn) { impl_->status_fn = std::move(fn); }
 std::string Omc::workdir() const { return impl_->workdir.string(); }
 std::string Omc::mode() const { return impl_->backend; }
 std::string Omc::omc_path(const std::string& host) const { return impl_->to_omc(host); }
+std::string Omc::host_path(const std::string& omc) const { return impl_->from_omc(omc); }
 
 std::pair<int, std::string> Omc::script(const std::string& mos, bool network, std::chrono::milliseconds timeout) {
   // its own connection: the session's keeps its lease, and the two never share replies

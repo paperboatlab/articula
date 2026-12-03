@@ -6,11 +6,11 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { freePort } from "./port.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -25,14 +25,6 @@ const skip = process.platform !== "linux" ? "Linux only"
   : !fs.existsSync(serverBin) ? "no server (npm run build:server)"
   : !omc ? "no omc (paperboat's omc runtime)"
   : !chrome && "no Chrome (set CHROME)";
-
-/** A port no one listens on now: the OS's pick, not a range other test runs on this machine share. */
-const freePort = () => new Promise<number>((ok, no) => {
-  const srv = net.createServer().once("error", no).listen(0, "127.0.0.1", () => {
-    const { port } = srv.address() as net.AddressInfo;
-    srv.close(() => ok(port));
-  });
-});
 
 const MODEL = `model Decay
   parameter Real k = 2 "the rate";

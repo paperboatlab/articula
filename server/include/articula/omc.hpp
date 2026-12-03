@@ -99,6 +99,8 @@ class Omc {
   std::pair<int, std::string> script(const std::string& mos, bool network, std::chrono::milliseconds timeout);
   // A host path as omc sees it (/work/out/… in a container; the same path natively).
   std::string omc_path(const std::string& host) const;
+  /** omc's paths in text it wrote itself (a run's log file), as the host's: what its answers get. */
+  std::string host_path(const std::string& omc) const;
   // Where omc runs: the lease's backend, "podman", "docker" or "native".
   std::string mode() const;
 

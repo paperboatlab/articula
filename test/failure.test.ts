@@ -6,11 +6,11 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { freePort } from "./port.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -26,14 +26,6 @@ const skip = process.platform !== "linux" ? "Linux only"
   : !omc ? "no omc (paperboat's omc runtime)"
   : !chrome && "no Chrome (set CHROME)";
 
-/** A port no one listens on now: the OS's pick, not a range other test runs on this machine share. */
-const freePort = () => new Promise<number>((ok, no) => {
-  const srv = net.createServer().once("error", no).listen(0, "127.0.0.1", () => {
-    const { port } = srv.address() as net.AddressInfo;
-    srv.close(() => ok(port));
-  });
-});
-
 /** The run notch open, whatever it was: it also opens by itself (a change, a run's start), and Ctrl . would close it
  *  then, and its key at rest can't be hovered while it's open. The pointer on its content holds it open. */
 async function openNotch(page: Page) {
@@ -43,6 +35,11 @@ async function openNotch(page: Page) {
   }
   await page.locator(".notch[data-open]").waitFor();
   await page.locator(".notch-content").hover();
+}
+
+/** A failed run's toast stays until dismissed, over the Simulate card's foot: dismissed, so it covers no row. */
+async function dismissToasts(page: Page) {
+  for (const key of await page.locator(".toasts").getByRole("button", { name: "Dismiss" }).all()) await key.click();
 }
 
 const MODEL = `model Tank "A tank that overflows at t = 0.6 s"
@@ -104,12 +101,28 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     await card.getByRole("button", { name: "Open line 7" }).click();
     await page.locator(".stage-text .cm-content").waitFor();
 
-    // a higher rim (Re-simulate): it runs to its end, the card and the stopped key go
+    // a lower rim (Re-simulate) stops sooner, and its line still opens: the rerun's log has the container's paths
     await page.getByRole("radio", { name: "Diagram" }).click();
     await card.getByRole("button", { name: /^Hide the log/ }).click();
     await page.getByRole("radio", { name: "Plots" }).click();  // the source's room for the list
+    await dismissToasts(page);
     await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "hmax" }).click();
-    await page.getByRole("textbox", { name: "hmax", exact: true }).fill("2");
+    await page.getByRole("textbox", { name: "hmax", exact: true }).fill("0.3");
+    await page.keyboard.press("Enter");
+    await openNotch(page);
+    await full.getByRole("button", { name: "Re-simulate" }).click();
+    await page.waitForFunction(() => document.querySelector(".sim-status")?.textContent === "stopped at 0.3 s", null, { timeout: 120_000 });
+    assert.equal(await card.locator(".msg-source").innerText(), "Tank.mo:7:3");
+    await card.getByRole("button", { name: "Open line 7" }).click();
+    await page.waitForFunction(() => /assert\(h < hmax/.test(document.querySelector(".stage-text .cm-activeLine")?.textContent ?? ""), null, { timeout: 30_000 });
+    assert.doesNotMatch(await page.locator("body").innerText(), /Permission denied|\/work\/project/);
+
+    // a higher rim (Re-simulate): it runs to its end, the card and the stopped key go
+    await page.getByRole("radio", { name: "Diagram" }).click();
+    const hmax = page.getByRole("textbox", { name: "hmax", exact: true });
+    await dismissToasts(page);
+    if (!(await hmax.isVisible())) await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "hmax" }).click();
+    await hmax.fill("2");
     await page.keyboard.press("Enter");
     await openNotch(page);  // it may have opened on the change already
     await full.getByRole("button", { name: "Re-simulate" }).click();

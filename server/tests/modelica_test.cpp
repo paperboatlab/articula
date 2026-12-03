@@ -1242,6 +1242,7 @@ end Tank;
   REQUIRE(lower["ok"] == true);
   CHECK(lower["result"]["rebuilt"] == false);
   CHECK(lower["result"]["failure"]["time"].get<double>() == Catch::Approx(0.3));
+  CHECK(lower["result"]["failure"]["file"] == (dir / "Tank.mo").string());  // the host's path, not the container's (#126 review)
   const json higher = op(omc, {{"id", 73}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}, {"rerun", true}, {"overrides", {{"hmax", 2.0}}}}, session);
   REQUIRE(higher["ok"] == true);
   CHECK_FALSE(higher["result"].contains("failure"));

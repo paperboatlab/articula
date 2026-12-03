@@ -10,6 +10,7 @@ import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { freePort } from "./port.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -58,7 +59,7 @@ exec ${JSON.stringify(real)} "$@"
 
   const servers: ChildProcess[] = [];
   const start = async (target: string, more: Record<string, string> = {}) => {
-    const port = 30700 + Math.floor(Math.random() * 90);
+    const port = await freePort();
     const server = spawn(serverBin, [target, "--port", String(port), "--app", path.join(root, "dist")], { env: { ...env, ...more }, stdio: ["ignore", "pipe", "inherit"] });
     servers.push(server);
     await new Promise<void>((ok, no) => {

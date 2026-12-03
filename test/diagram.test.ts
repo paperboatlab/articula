@@ -5,6 +5,7 @@ import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { freePort } from "./port.ts";
 import type { Browser, Page } from "playwright-core";
 
 const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
@@ -52,7 +53,7 @@ test("the diagram draws an array as a stack and a conditional with its condition
   let server: ChildProcess | undefined, browser: Browser | undefined;
   const shot = async (page: Page, name: string) => process.env.PB_SHOTS && page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
   try {
-    const port = 30700 + Math.floor(Math.random() * 90);
+    const port = await freePort();
     server = spawn(serverBin, [path.join(work, "Mixer.mo"), "--port", String(port), "--app", path.join(root, "dist")], { env, stdio: ["ignore", "pipe", "inherit"] });
     await new Promise<void>((ok, no) => {
       server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());

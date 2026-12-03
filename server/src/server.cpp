@@ -1730,7 +1730,7 @@ json simulate_run(Omc& omc, const json& in) {
       if (code != "0") {
         std::ifstream f(log);
         std::string text((std::istreambuf_iterator<char>(f)), {});
-        failed = text.empty() ? "exit " + code : text;
+        failed = text.empty() ? "exit " + code : omc.host_path(text);  // the executable wrote the container's paths (/work/project/…)
       }
       omc.call("closeSimulationResultFile()");  // omc keeps a result it read open: the run just wrote it again
       answer = "resultFile = \"" + last.result + "\"";

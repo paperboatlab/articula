@@ -9,7 +9,7 @@ import { EditorSelection } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import { Key } from "@paperboatlab/ui";
 import { Editor as CodeEditor, type EditorSettings } from "@paperboatlab/ui/editor";
-import { lintGutter, linter } from "@codemirror/lint";
+import { forceLinting, lintGutter, linter } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
@@ -36,6 +36,8 @@ export function TextStage({
   onRefused,
   onEditor,
   onMessages,
+  checked,
+  onSaved,
 }: {
   model: StudioModel;
   actions: Actions;
@@ -55,6 +57,10 @@ export function TextStage({
   onEditor?: (handle: TextEditorHandle | null) => void;
   /** What omc says of the text as it stands (a pause in typing, a Save that couldn't load): for Messages. */
   onMessages?: (messages: Message[]) => void;
+  /** The last Check's messages (articula#145): those in this file are marked while the text is the one checked. */
+  checked?: Message[];
+  /** The text was saved (and loaded): the App checks it. */
+  onSaved?: () => void;
 }) {
   const [text, setText] = useState<string | null>(null);
   const [saved, setSaved] = useState("");
@@ -73,12 +79,19 @@ export function TextStage({
   parse.current = actions.parseText;
   const said = useRef(onMessages);
   said.current = onMessages;
+  const savedCb = useRef(onSaved);
+  savedCb.current = onSaved;
+  const marks = useRef({ checked, saved: "", file: model.file });
+  marks.current = { checked, saved, file: model.file };
   // checked on a pause, not only on Save: marks where omc says, the same as cards in Messages
   const lint = useMemo(() => [lintGutter(), linter(async (v) => {
     const messages = await parse.current(v.state.doc.toString()).catch(() => [] as Message[]);
     said.current?.(messages);
-    return diagnosticsOf(v.state.doc, messages);
+    const m = marks.current;
+    const check = v.state.doc.toString() === m.saved ? (m.checked ?? []).filter((c) => !c.file || c.file.split("/").pop() === m.file?.split("/").pop()) : [];
+    return diagnosticsOf(v.state.doc, [...messages, ...check]);
   }, { delay: 750 })], []);
+  useEffect(() => void (view && forceLinting(view)), [checked, view]);
 
   useEffect(() => {
     let live = true;
@@ -106,6 +119,7 @@ export function TextStage({
     try {
       await write.current(text);
       setSaved(text);
+      savedCb.current?.();
       return true;
     } catch (e) {
       // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed

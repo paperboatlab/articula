@@ -832,11 +832,40 @@ json op_config() {
 
 
 
-json op_read_file(const json& in) {
+std::string libraries_dir(Omc& omc);
+fs::path served_install;  // the app's folder this server serves (Paperboat's install of Articula), set at start
+
+// read_file reads the workspace (refuse_outside_workspace) or an installed library's file (the MSL's), never anything
+// else on the host: not `..`, an absolute path elsewhere, or a symlink out.
+fs::path readable(Omc& omc, const fs::path& file) {
+  const fs::path root = workspace_root(), real = real_path(file);
+  if (!root.empty() && at_or_inside(real, real_path(root))) return refuse_outside_workspace(file);  // omc not asked
+  std::error_code ec;
+  const fs::path libraries = real_path(libraries_dir(omc));
+  if (!fs::is_symlink(file, ec) && at_or_inside(real, libraries) && real != libraries) return real;
+  return refuse_outside_workspace(file);
+}
+
+// Save as out of the workspace (the system's Save dialog picked it; the workspace then moves there, as on open): a
+// .mo file, not a symlink, not in an installed library or Paperboat's own folders. In the workspace: its usual check.
+fs::path save_as_target(Omc& omc, const fs::path& file) {
+  const fs::path root = workspace_root();
+  if (!root.empty() && at_or_inside(real_path(file), real_path(root))) return refuse_outside_workspace(file);
+  if (file.native().find('\0') != fs::path::string_type::npos) throw std::runtime_error("not a path");
+  if (file.extension() != ".mo") throw std::runtime_error("Save as out of the workspace writes a .mo file only: " + file.string());
+  std::error_code ec;
+  if (fs::is_symlink(file, ec)) throw std::runtime_error(file.string() + " is a symlink");
+  const fs::path real = real_path(file);
+  for (const fs::path& no : {fs::path(libraries_dir(omc)), paperboat_home(), served_install})
+    if (!no.empty() && at_or_inside(real, real_path(no))) throw std::runtime_error(real.string() + " is in " + no.string() + ", not the user's");
+  return real;
+}
+
+json op_read_file(Omc& omc, const json& in) {
   const std::string file_name = in.value("file", "");
   if (file_name.empty()) throw std::runtime_error("read_file needs a file");
-  const fs::path file = fs::absolute(file_name);
-  if (file.extension() != ".mo") throw std::runtime_error("only .mo files can be read");
+  if (fs::path(file_name).extension() != ".mo") throw std::runtime_error("only .mo files can be read");
+  const fs::path file = readable(omc, fs::absolute(file_name));
   std::ifstream source(file);
   if (!source) throw std::runtime_error("no file " + file.string());
   return {{"text", as_utf8(std::string((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>()))}};
@@ -883,7 +912,11 @@ json op_save(Omc& omc, const json& in) {
   if (file.empty()) file = source;
   if (file.empty()) throw std::runtime_error(model + " has no file to save to");
   refuse_in_example(file);
-  if (in.contains("content") && in["content"].is_string()) {
+  const bool content = in.contains("content") && in["content"].is_string();
+  // A content save and a save in place stay in the workspace; only Save as may leave it (save_as_target).
+  if (content || fs::absolute(file) == fs::absolute(source)) refuse_outside_workspace(fs::absolute(file));
+  else save_as_target(omc, fs::absolute(file));
+  if (content) {
     std::ofstream(file) << in["content"].get<std::string>();
   } else if (fs::absolute(file) != fs::absolute(source)) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one
@@ -2922,7 +2955,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     } else if (op == "delete_package") {
       out["result"] = op_delete_package(in);
     } else if (op == "read_file") {
-      out["result"] = op_read_file(in);
+      out["result"] = op_read_file(omc, in);
     } else if (op == "save") {
       out["result"] = op_save(omc, in);
     } else if (op == "check_model") {
@@ -2996,6 +3029,7 @@ fs::path workspace_of(const fs::path& file) {
 }
 
 int serve_articula(int port, const fs::path& app, Omc::Options options, const fs::path& given) {
+  if (!app.empty()) served_install = real_path(app).parent_path();
   ix::initNetSystem();
   // Nothing named: no workspace (the Start page). A folder: it, no model yet. A file: its folder or hub.
   const fs::path file = given.empty() || fs::is_directory(given) ? fs::path() : user_path(given.string());

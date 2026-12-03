@@ -50,6 +50,16 @@ In a browser the page gets no real paths: Open folder… and the local file take
 downloads the model, and a ``.mo`` dropped on the Start page is copied into Articula's own folder. In a
 Paperboat window (``paperboat app open articula``) they are your system's dialogs.
 
+**What the server reads and writes.** A save writes inside the workspace only: Save, a save of the
+Text view, and Save as into the workspace. Save as may go outside the workspace only when the path came
+from the system's Save dialog of a Paperboat window, it ends in ``.mo``, it isn't inside a loaded library
+(the MSL) or Paperboat's own folder or install, and it isn't a symlink pointing elsewhere. After it, the
+workspace switches to that folder, as on open. A file is read from the workspace, or from a loaded
+library, read-only (a stopped run's line in the MSL opens there). Nothing else is reached: not ``..``,
+not an absolute path outside those, not a symlink out of them. The shell hands the page only the picked
+path, no token for it, so the server can't tell the dialog's path from a typed one; it holds the other
+limits for every Save as.
+
 Model › New class… (:kbd:`Ctrl Shift N`) opens the New Class sheet: name, kind, package, an optional
 base class and a live skeleton. It writes the ``.mo`` and appends ``package.order`` when the class
 lands in a package.

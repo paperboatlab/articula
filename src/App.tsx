@@ -226,7 +226,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setRunning(r);
     if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
   }, []);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [checked, setMessages] = useState<Message[]>([]);
+  // what omc says of the Text view's text as it stands (gap 09), ahead of Check's
+  const [parsed, setParsed] = useState<Message[]>([]);
+  const messages = useMemo(() => [...parsed, ...checked], [parsed, checked]);
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   const [checking, setChecking] = useState(false);
   const [sourceLine, setSourceLine] = useState(0);
@@ -331,6 +334,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // A new document starts with no messages and no highlighted line.
   useEffect(() => {
     setMessages([]);
+    setParsed([]);
     setSelectedMessage(null);
     setSourceLine(0);
   }, [model?.name]);
@@ -1106,6 +1110,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                       theme={shown}
                       settings={editor}
                       base={model.file ? git?.head[model.file] ?? null : null}
+                      onMessages={(m) => setParsed((was) => (JSON.stringify(was) === JSON.stringify(m) ? was : m))}
                       onEditor={(handle) => {
                         editorHandle.current = handle;
                         setTextDirty(handle?.dirty ?? false);

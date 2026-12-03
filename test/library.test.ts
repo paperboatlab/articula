@@ -31,6 +31,7 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
   fs.writeFileSync(path.join(work, "Pendulum.mo"), MODEL);
+  fs.writeFileSync(path.join(work, "Other.mo"), `model Other\n  Modelica.Electrical.Analog.Basic.Resistor R1(R = 5) ${at(0)};\nend Other;\n`);
   const env = { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") };
   let server: ChildProcess | undefined, browser: Browser | undefined;
   const shot = async (page: Page, name: string) => process.env.PB_SHOTS && page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
@@ -71,6 +72,19 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
     await page.locator('.react-flow__node[data-id="hub"]').click();
     assert.equal(await page.getByLabel("hub.J", { exact: true }).inputValue(), "0.5", "J as it was set after the add");
     await page.keyboard.press("Escape");
+
+    // the toast is the model's it was made in: another open, it goes (its Remove took Other's own R1 before)
+    await page.getByRole("tab", { name: "Library" }).click();
+    await card.dblclick();
+    await toast.waitFor({ timeout: 30_000 });
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("tree", { name: "Workspace" }).getByText("Other", { exact: true }).click();
+    await page.locator('.react-flow__node[data-id="R1"]').waitFor({ timeout: 60_000 });
+    await toast.waitFor({ state: "detached", timeout: 10_000 });
+    assert.equal(await page.locator('.react-flow__node[data-id="R1"]').count(), 1, "Other's R1 stays");
+    await page.getByRole("tree", { name: "Workspace" }).getByText("Pendulum", { exact: true }).click();
+    await page.locator('.react-flow__node[data-id="hub"]').waitFor({ timeout: 60_000 });
+    await page.getByRole("tab", { name: "Library" }).click();
 
     // right-click: the menu
     await card.click({ button: "right" });

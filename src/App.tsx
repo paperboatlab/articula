@@ -251,6 +251,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // toasts, as the Console is often hidden.
   const notes = useToasts();
   const { show } = notes;
+  // a double-click's "added" toast (gap 08): its Remove is for the model it was made in, and it goes with that model
+  const added = useRef<{ id: number; model: string; file?: string } | null>(null);
   const fail = (e: Error, title = "Couldn't do that") => {
     say(e.message, "error");
     show({ title, detail: e.message, state: "failed" });
@@ -331,6 +333,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     if (popover && model && !model.components.some((c) => c.name === popover)) setPopover(null);
     if (editing && model && !model.components.some((c) => c.name === editing)) setEditing(null);
   }, [popover, editing, model]);
+
+  // the "added" toast goes with its model
+  useEffect(() => {
+    const t = added.current;
+    if (t && (model?.name !== t.model || model?.file !== t.file)) (notes.dismiss(t.id), (added.current = null));
+  }, [model?.name, model?.file, notes.dismiss]);
 
   // A new document starts with no messages and no highlighted line.
   useEffect(() => {
@@ -1068,9 +1076,16 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             >
               <Library omc={omc} model={model?.name ?? ""}
                 onPlace={(cls) => model && api && void actions.place(cls, freeSpot(model)).then((name) => {
-                  // a double-click adds: it says so, and Remove takes that part back (not whatever was done last: Undo would)
+                  // a double-click adds: it says so, and Remove takes that part back (not whatever was done last: Undo would),
+                  // in the model it was added to: the toast goes when that model does, and after a while
                   api.select([name]);
-                  show({ title: `${name} added to ${model.name}`, detail: cls, actions: [{ label: "Remove", run: () => void actions.remove([name], []) }] });
+                  const where = { model: model.name, file: model.file };
+                  const id = show({ title: `${name} added to ${model.name}`, detail: cls, actions: [{ label: "Remove", run: () => {
+                    notes.dismiss(id);
+                    if (added.current?.id === id && api.model.name === where.model) void actions.remove([name], []);
+                  } }] });
+                  added.current = { id, ...where };
+                  setTimeout(() => notes.dismiss(id), 10_000);
                 })}
                 onOpenClass={(cls) => setLibClass({ cls, shown: true })} onExtend={setExtending} onHelp={(cls) => setHelpQuery(cls)} />
             </Rail>

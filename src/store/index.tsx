@@ -127,7 +127,9 @@ export const exampleWords = (name: string) => `${name} is an example: it opens r
  *  write is refused here before it reaches omc or the disk. Running it (check, simulate, export) is not. */
 export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: string): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep } {
   const [model, setModel] = useState<StudioModel | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyState] = useState(false);
+  const dirtyNow = useRef(false);  // as of the queue's last job: a save queued behind an edit sees it
+  const setDirty = useCallback((d: boolean) => { dirtyNow.current = d; setDirtyState(d); }, []);
   const [selection, setSelection] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice>(QUIET);
   const [error, setError] = useState("");
@@ -452,6 +454,8 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const target = file ?? m.file;
         await writable();
         await enqueue(async () => {
+          // a clean model in place: omc would only write it again, its final newline dropped (Ctrl S in the lock tab)
+          if (!file && !dirtyNow.current) return;
           await omc.op("save", { model: m.name, ...(target ? { file: target } : {}) });
           setDirty(false);
           say(`Saved ${m.name}${target ? ` to ${target}` : ""}`);

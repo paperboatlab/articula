@@ -427,7 +427,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const saveCurrent = async () => {
     const editor = editorHandle.current;
     if (editor?.dirty) return editor.save();
-    if (!actions.dirty) return;  // a clean model: omc would only write it again, its final newline dropped (Ctrl S in the lock tab)
     return actions.save();
   };
 

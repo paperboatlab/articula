@@ -24,9 +24,10 @@ export async function checkTargets(omc: OmcCalls, pkg: string): Promise<{ check:
 
 const CHECKED = new Set(["model", "block", "class"]);
 
-/** A pass: omc checked it with no error, and its equations and unknowns balance as the dock judges them. */
-export function passes(r: Omit<CheckResult, "name" | "ok">): boolean {
-  return /completed successfully/.test(r.reply) && !r.messages.some((m) => m.level === "error") && parseBalance(r.reply).kind === "balanced";
+/** A pass: omc checked it with no error, and its equations and unknowns balance as the dock judges them
+ *  (`component`: the class has a public connector, see parseBalance). */
+export function passes(r: Omit<CheckResult, "name" | "ok">, component = false): boolean {
+  return /completed successfully/.test(r.reply) && !r.messages.some((m) => m.level === "error") && parseBalance(r.reply, component).kind === "balanced";
 }
 
 export type CheckResult = { name: string; ok: boolean; reply: string; equations: number; unknowns: number; messages: Message[] };

@@ -6,6 +6,7 @@ import {
   defaultExportFolder,
   findDanglingFlowPorts,
   fixDanglingPort,
+  isComponent,
   openAfterSave,
   parseBalance,
   peekOf,
@@ -54,6 +55,24 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
   const short = parseBalance("Check of Lib.C completed successfully.\nClass Lib.C has 1 equation(s) and 2 variable(s).");
   assert.equal(short.kind, "under");
   assert.match(short.words, /under-determined by 1/);
+
+  // Revolute, and a class extending it: its frames bring what its 795 equations leave out of 804 unknowns (#144)
+  const rev = "Check of MyRev completed successfully.\nClass MyRev has 795 equation(s) and 804 variable(s).\n550 of these are trivial equation(s).";
+  const frame = { $kind: "component", name: "frame_a", type: { name: "Modelica.Mechanics.MultiBody.Interfaces.Frame_a", restriction: "connector" } };
+  const instances: Record<string, object> = {
+    "Modelica.Mechanics.MultiBody.Joints.Revolute": { name: "Revolute", elements: [frame, { $kind: "component", name: "phi", type: "Real" }] },
+    MyRev: { name: "MyRev", elements: [{ $kind: "extends", baseClass: { name: "Revolute", elements: [frame] } }] },
+    "Lib.C": { name: "Lib.C", elements: [{ $kind: "component", name: "y", type: "Real" }, { $kind: "component", name: "z", type: "Real" }] },
+  };
+  const stub = (cls: string, reply: string) => ({ model: { name: cls }, omc: { call: async (e: string) => e.startsWith("checkModel") ? reply
+    : e.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(instances[cls])) : "" } });
+  assert.equal(await isComponent(stub("MyRev", rev).omc, "MyRev"), true);
+  for (const cls of ["Modelica.Mechanics.MultiBody.Joints.Revolute", "MyRev"]) {
+    const b = await checkModelBalance(stub(cls, rev.replaceAll("MyRev", cls)));
+    assert.equal(b.kind, "balanced", cls);
+    assert.match(b.words, /795 \/ 804.*checkModel passed/);
+  }
+  assert.equal((await checkModelBalance(stub("Lib.C", "Check of Lib.C completed successfully.\nClass Lib.C has 1 equation(s) and 2 variable(s)."))).kind, "under", "no connector: no excuse");
 
   // OMC Error rejection
   api.setCheckModelReply(new Error("omc session timed out"));

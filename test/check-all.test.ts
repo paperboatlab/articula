@@ -34,6 +34,10 @@ test("Check all: an under-determined class is no pass, and only models, blocks a
   const under = { name: "Lib.C", reply, equations: 1, unknowns: 2, messages: [] };
   assert.equal(passes(under), false);
   assert.deepEqual(resultMessages({ ...under, ok: false }), [{ level: "warning", text: "Lib.C: under-determined by 1 · 1 equations, 2 variables" }]);
+  // Revolute (a class with a public connector): 795 / 804 and checkModel passes, a pass
+  const rev = { reply: "Check of Lib.R completed successfully.\nClass Lib.R has 795 equation(s) and 804 variable(s).", equations: 795, unknowns: 804, messages: [] };
+  assert.equal(passes(rev), false);
+  assert.equal(passes(rev, true), true);
   // a fixed state's initial equation: one more equation than unknowns, and checkModel passes it
   assert.equal(passes({ reply: "Check of Lib.B completed successfully.\nClass Lib.B has 10 equation(s) and 9 variable(s).", equations: 10, unknowns: 9, messages: [] }), true);
 });

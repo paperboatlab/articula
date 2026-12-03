@@ -1,3 +1,4 @@
+import { atom, parseValue } from "../omc/parse.ts";
 import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
 import type {
   ComponentInst,
@@ -19,7 +20,9 @@ const CHECK_RE = /(\d+)\s+equations?(?:\(s\))?\s+and\s+(\d+)\s+(?:variables?|unk
 /** A fixed state adds an initial equation the counts above do not include. checkModel is the judge. */
 const PASSED_RE = /completed successfully/i;
 
-export function parseBalance(reply: string | Error): BalanceResult {
+/** `component`: the class has a public connector (Revolute's frames): omc leaves out what comes through it from outside
+ *  (an overdetermined connector's orientation), so fewer equations than unknowns is how it is, when checkModel passes. */
+export function parseBalance(reply: string | Error, component = false): BalanceResult {
   if (reply instanceof Error) {
     return {
       kind: "error",
@@ -54,8 +57,8 @@ export function parseBalance(reply: string | Error): BalanceResult {
   }
   // A model with a fixed state can report one more equation than unknowns (the initial equation)
   // and still pass; the counts alone would call that over-determined. omc also passes an under-determined
-  // class (#144), so the excuse holds only for more equations.
-  if (equations > unknowns && PASSED_RE.test(text)) {
+  // class (#144), so the excuse holds only for more equations, or for a component (above).
+  if ((equations > unknowns || component) && PASSED_RE.test(text)) {
     return {
       kind: "balanced",
       equations,
@@ -118,11 +121,27 @@ export function checkedBalance(check: { reply: string; messages: { level: string
   return error ? parseBalance(new Error(explainOmcError(error.text))) : parseBalance(check.reply);
 }
 
+type Elems = { elements?: { $kind?: string; type?: unknown; baseClass?: unknown; prefixes?: { public?: boolean } }[] };
+
+/** Whether `cls` has a public connector, inherited ones too (getModelInstance): a component, not a whole model. */
+export async function isComponent(omc: Pick<StudioApi["omc"], "call">, cls: string): Promise<boolean> {
+  const has = (i: Elems): boolean => (i.elements ?? []).some((e) =>
+    e.$kind === "extends" ? typeof e.baseClass === "object" && has(e.baseClass as Elems)
+      : e.$kind === "component" && e.prefixes?.public !== false && /connector/.test((e.type as { restriction?: string })?.restriction ?? ""));
+  try {
+    return has(JSON.parse(atom(parseValue(await omc.call(`getModelInstance(${cls})`)))) as Elems);
+  } catch {
+    return false;
+  }
+}
+
 export async function checkModelBalance(api: { omc: Pick<StudioApi["omc"], "call">; model: { name: string } }): Promise<BalanceResult> {
   try {
     await api.omc.call("getErrorString()").catch(() => ""); // drop what other calls left, so the error read below is checkModel's
     const reply = await api.omc.call(`checkModel(${api.model.name})`);
     const res = parseBalance(reply);
+    // fewer equations and checkModel passed: a component's connectors bring the rest (asked only then: one read)
+    if (res.kind === "under" && PASSED_RE.test(reply) && (await isComponent(api.omc, api.model.name))) return parseBalance(reply, true);
     if (res.kind !== "error") return res;
     // an empty reply means omc refused the model: its first error says why
     const why = /Error: ([^\n"]*)/.exec(await api.omc.call("getErrorString()").catch(() => ""))?.[1];

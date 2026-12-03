@@ -19,6 +19,7 @@ import type { FileEntry } from "@paperboatlab/ui/files";
 import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./dock/index.tsx";
+import { isComponent } from "./dock/dock.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
 import { ExtendDialog, LibraryClass, classOfLibraryFile } from "./library/LibraryClass.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
@@ -886,7 +887,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       for (const [i, name] of names.entries()) {
         show(`checking ${i + 1} of ${names.length}…`);
         const r = await actions.checkClass(name).catch((e: Error) => ({ reply: "", equations: 0, unknowns: 0, messages: [{ level: "error" as const, text: e.message }] }));
-        const ok = passes(r);
+        const ok = passes(r, r.equations < r.unknowns && (await isComponent(omc, name)));
         results.push({ name, ok, ...r });
         setCheckMarks((m) => ({ ...m, [name]: ok }));
       }

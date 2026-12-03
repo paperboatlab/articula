@@ -77,3 +77,12 @@ test("a library file's class (Open line in a library's file): its library, folde
   assert.equal(classOfLibraryFile("/h/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/package.mo"), "Modelica.Blocks");
   assert.equal(classOfLibraryFile("/h/.openmodelica/libraries/Complex 4.1.0+maint.om.mo"), "Complex");
 });
+
+test("a Re-simulate keeps the build's translation warnings (#162 review); a rebuild has its own", async () => {
+  const { withBuildSaid } = await import("../src/simulate/Simulate.tsx");
+  const said = [{ level: "warning" as const, text: "The initial conditions are not fully specified." }];
+  const built = { t: [], series: {}, names: [], rebuilt: true, messages: said };
+  assert.deepEqual(withBuildSaid(built, { t: [1], series: {}, names: [], rebuilt: false }).messages, said);
+  assert.equal(withBuildSaid(built, { t: [], series: {}, names: [], rebuilt: true }).messages, undefined, "a rebuild that said nothing");
+  assert.equal(withBuildSaid(null, { t: [], series: {}, names: [], rebuilt: false }).messages, undefined);
+});

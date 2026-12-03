@@ -256,6 +256,10 @@ function Variables({ run, picks, onPick, children }: { run: Run | null; picks: s
 type Phase = { state: "idle" } | { state: "running"; since: number; stage: string } | { state: "done"; ms: number } | { state: "stopped"; failure: RunFailure } | { state: "failed" } | { state: "cancelled" };
 /** One model's runs (articula#146): what its pane shows, kept while another model's tab is up. `over`: the overrides
  *  as set now; `ran`: those the shown run had; `built`: the model's shape when it was last built. */
+/** A run, with what omc said as it built the model (articula#153): a Re-simulate builds nothing, so it keeps the build's. */
+export function withBuildSaid(last: Run | null | undefined, run: Run): Run {
+  return run.rebuilt === false && !run.messages && last?.messages ? { ...run, messages: last.messages } : run;
+}
 type Session = { run: Run | null; over: Overrides; ran: Overrides; runs: Kept[]; shown: Set<number>; runNo: number; built: string; phase: Phase; error: string };
 const NO_SESSION: Session = { run: null, over: {}, ran: {}, runs: [], shown: new Set(), runNo: 0, built: "", phase: { state: "idle" }, error: "" };
 
@@ -417,19 +421,20 @@ export function Simulate({
       const result = await actions.simulate(t, Object.fromEntries(Object.entries(stimuli).filter(([n]) => inputs.includes(n))), solver, onStage, target,
         { overrides: { ...overridesOf(solver.override), ...using }, rerun });
       if (mine !== ticket.current) return;
+      const done = withBuildSaid(sessions[m]?.run, result);
       patch(m, (s) => {
         // a run that stopped before its first row has nothing to plot
         const kept = result.names.length ? [...s.runs, { id: s.runNo + 1, t: result.t, series: result.series, names: result.names, over: using }].slice(-KEEP) : s.runs;
         return {
           ...(result.names.length ? { runs: kept, shown: shownAfter(kept), runNo: s.runNo + 1 } : {}),
           ...(result.rebuilt !== false && own ? { built: shape } : {}),
-          ran: using, run: result,
+          ran: using, run: done,
           // it built but stopped: say when and why in one line; the card has the rest, the Messages list keeps it
           phase: result.failure ? { state: "stopped", failure: result.failure } : { state: "done", ms: Date.now() - since },
         };
       });
       setRunVersion((v) => v + 1);
-      if (shownModel.current === m) onRun?.(result);
+      if (shownModel.current === m) onRun?.(done);
       if (result.failure) {
         const words = stopWords(result.failure);
         if (shownModel.current === m) onStop?.(result.failure);

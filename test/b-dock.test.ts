@@ -7,6 +7,7 @@ import {
   findDanglingFlowPorts,
   fixDanglingPort,
   openAfterSave,
+  notchErrors,
   parseBalance,
   peekOf,
   runStationExport,
@@ -167,6 +168,22 @@ test("dock: dangling flow connector detection and fix choice per domain", async 
   const thermal = list.find((d) => d.component === "H1")!;
   assert.equal(thermal.domain, "other");
   assert.equal(thermal.fix, null, "other domains show no fix button");
+});
+
+test("dock: a free MultiBody frame is a hint, not an error, and Fixed would clamp it: no fix (#147)", () => {
+  const model = createDefaultModel();
+  model.connections = [{ a: "u_in.y", b: "R1.p" }, { a: "R1.n", b: "L1.p" }, { a: "L1.n", b: "R1.p" }];
+  model.connectors = { ...DEFAULT_CONNECTORS, Frame_b: { kind: "acausal", handle: "square", size: 10, weight: 1.8,
+    potential: [{ id: "r_0", unit: "m" }], flow: [{ id: "f", unit: "N" }, { id: "t", unit: "N.m" }] } };
+  model.components.push({ name: "boxBody2", class: "Modelica.Mechanics.MultiBody.Parts.BodyBox", params: {},
+    placement: { x: 100, y: 200, rotation: 0 }, ports: [{ id: "frame_b", class: "Frame_b", side: "right", at: 50 }] });
+  const [free] = findDanglingFlowPorts(model);
+  assert.equal(free.portPath, "boxBody2.frame_b");
+  assert.equal(free.domain, "other");
+  assert.equal(free.fix, null);
+  // an unconnected flow port is legal (its flow is zero): while checkModel balances, it counts in no error badge
+  assert.equal(notchErrors(1, true), 0);
+  assert.equal(notchErrors(1, false), 2);
 });
 
 test("dock: exportStation streams progress sequence and formats result or error", async () => {

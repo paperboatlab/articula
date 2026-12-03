@@ -17,8 +17,8 @@ export type Row = {
   /** omc's value of that binding, when it is a literal ({255, 0, 0}, 0.1). */
   value?: string;
   options?: string[];
-  /** Dialog(enable = b) or (enable = not b): the row greys while it is false. */
-  enable?: { name: string; not?: boolean } | false;
+  /** Dialog(enable = …): omc's expression and its words; the row greys while it is false. */
+  enable?: { text: string; expr: unknown } | false;
   /** An array: a start row's fixed is written `each fixed`. */
   vec?: boolean;
 };
@@ -59,16 +59,21 @@ const literal = (v: unknown): string | undefined =>
   typeof v === "number" || typeof v === "boolean" ? String(v)
     : Array.isArray(v) && v.every((n) => typeof n === "number") ? `{${v.join(", ")}}` : undefined;
 
+type Node = { $kind?: string; parts?: { name: string }[]; name?: string; op?: string; exp?: unknown; lhs?: unknown; rhs?: unknown };
+
+/** An enable expression in Modelica's words: `controllerType == SimpleController.PD or …`. */
+function words(e: unknown): string {
+  const n = e as Node;
+  if (typeof e === "boolean" || typeof e === "number") return String(e);
+  if (n?.$kind === "cref") return (n.parts ?? []).map((p) => p.name).join(".");
+  if (n?.$kind === "enum") return (n.name ?? "").split(".").slice(-2).join(".");
+  if (n?.$kind === "unary_op") return `${n.op} ${words(n.exp)}`;
+  if (n?.$kind === "binary_op") return `${words(n.lhs)} ${n.op} ${words(n.rhs)}`;
+  return "…";
+}
+
 function enableOf(e: unknown): Row["enable"] {
-  const one = (c: unknown) => {
-    const parts = (c as { $kind?: string; parts?: { name: string }[] })?.$kind === "cref" ? (c as { parts: { name: string }[] }).parts : null;
-    return parts?.length === 1 ? parts[0].name : null;
-  };
-  if (e === false) return false;
-  if (one(e)) return { name: one(e)! };
-  const u = e as { $kind?: string; op?: string; exp?: unknown };
-  if (u?.$kind === "unary_op" && u.op === "not" && one(u.exp)) return { name: one(u.exp)!, not: true };
-  return undefined; // anything else: always on (shortcut: no expression evaluator, add one when a class needs it)
+  return e === false ? false : { text: words(e), expr: e };
 }
 
 /** The rows of a class, inherited ones first, as OMEdit shows them: public, non-final parameters and anything with a
@@ -238,14 +243,32 @@ export function layout(rows: Row[]): { tab: string; groups: { group: string; row
   return tabs.sort((a, b) => Number(b.tab === "General") - Number(a.tab === "General"));
 }
 
-/** Whether a row is on: its enable's Boolean as the part has it (edits over modifiers over the class's). */
+/** Whether a row is on: its enable as the part has it (edits over modifiers over the class's), over Booleans and
+ *  enumeration literals with not, and, or, == and <> (#151); what it can't evaluate stays on, as before. */
 export function enabled(row: Row, rows: Row[], value: (name: string) => string): boolean {
   if (row.enable === false) return false;
   if (!row.enable) return true;
-  const of = rows.find((r) => r.name === (row.enable as { name: string }).name);
-  const v = value(row.enable.name) || of?.dflt || "";
-  const on = v !== "false";
-  return row.enable.not ? !on : on;
+  const val = (e: unknown): boolean | string | undefined => {
+    const n = e as Node;
+    if (typeof e === "boolean") return e;
+    if (n?.$kind === "enum") return n.name;
+    if (n?.$kind === "cref" && n.parts?.length === 1) {
+      const row = rows.find((r) => r.name === n.parts![0].name);
+      const v = value(n.parts[0].name) || row?.dflt || "";
+      // a literal only: true, false or one of the row's enumeration literals; a parameter (= ctype) isn't evaluated here
+      return v === "true" ? true : v === "false" ? false : row?.options?.find((o) => o === v || o.endsWith(`.${v}`));
+    }
+    if (n?.$kind === "unary_op" && n.op === "not") { const b = val(n.exp); return typeof b === "boolean" ? !b : undefined; }
+    if (n?.$kind !== "binary_op") return undefined;
+    const l = val(n.lhs), r = val(n.rhs);
+    if (n.op === "and") return l === false || r === false ? false : l === true && r === true ? true : undefined;
+    if (n.op === "or") return l === true || r === true ? true : l === false && r === false ? false : undefined;
+    if ((n.op !== "==" && n.op !== "<>") || l === undefined || r === undefined) return undefined;
+    // an enumeration literal as the text writes it (SimpleController.PI) or in full
+    const last = (x: boolean | string) => String(x).split(".").pop();
+    return (last(l) === last(r)) === (n.op === "==");
+  };
+  return val(row.enable.expr) !== false;
 }
 
 /** `{255, 0, 0}` as a CSS colour, or undefined. */

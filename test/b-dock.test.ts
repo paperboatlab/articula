@@ -7,7 +7,7 @@ import {
   findDanglingFlowPorts,
   fixDanglingPort,
   balanceOf,
-  isComponent,
+  overdetermined,
   openAfterSave,
   notchErrors,
   parseBalance,
@@ -58,17 +58,30 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
   assert.equal(short.kind, "under");
   assert.match(short.words, /under-determined by 1/);
 
-  // Revolute, and a class extending it: its frames bring what its 795 equations leave out of 804 unknowns (#144)
+  // Revolute, and a class extending it: its frames (an overdetermined connector, its Orientation declaring
+  // equalityConstraint) bring what its 795 equations leave out of 804 unknowns (#144)
   const rev = "Check of MyRev completed successfully.\nClass MyRev has 795 equation(s) and 804 variable(s).\n550 of these are trivial equation(s).";
-  const frame = { $kind: "component", name: "frame_a", type: { name: "Modelica.Mechanics.MultiBody.Interfaces.Frame_a", restriction: "connector" } };
+  const frame = { $kind: "component", name: "frame_a", type: { name: "Modelica.Mechanics.MultiBody.Interfaces.Frame_a", restriction: "connector", elements: [
+    { $kind: "component", name: "r_0", type: "Real" },
+    { $kind: "component", name: "R", type: { name: "Modelica.Mechanics.MultiBody.Frames.Orientation", restriction: "record", elements: [{ $kind: "component", name: "T", type: "Real" }] } }] } };
+  const volt = { name: "Modelica.Units.SI.ElectricPotential", restriction: "type", elements: [{ $kind: "extends", baseClass: "Real" }] };
+  const pin = (name: string) => ({ $kind: "component", name, type: { name: "Modelica.Electrical.Analog.Interfaces.Pin", restriction: "connector", elements: [
+    { $kind: "component", name: "v", type: volt }, { $kind: "component", name: "i", type: { ...volt, name: "Modelica.Units.SI.Current" } }] } });
+  const real = (name: string, as: string) => ({ $kind: "component", name, type: { name: `Modelica.Blocks.Interfaces.${as}`, restriction: "connector", elements: [{ $kind: "extends", baseClass: "Real" }] } });
   const instances: Record<string, object> = {
     "Modelica.Mechanics.MultiBody.Joints.Revolute": { name: "Revolute", elements: [frame, { $kind: "component", name: "phi", type: "Real" }] },
     MyRev: { name: "MyRev", elements: [{ $kind: "extends", baseClass: { name: "Revolute", elements: [frame] } }] },
     "Lib.C": { name: "Lib.C", elements: [{ $kind: "component", name: "y", type: "Real" }, { $kind: "component", name: "z", type: "Real" }] },
+    // omc 1.27.1 passes each of these one equation short (3 / 4, 6 / 7, 2 / 3): ordinary connectors excuse nothing
+    PinMiss: { name: "PinMiss", elements: [pin("p"), pin("n"), { $kind: "component", name: "R", type: "Real" }] },
+    OPMiss: { name: "OPMiss", elements: [{ $kind: "extends", baseClass: { name: "Modelica.Electrical.Analog.Interfaces.OnePort", elements: [pin("p"), pin("n"), { $kind: "component", name: "v", type: volt }] } }, { $kind: "component", name: "x", type: "Real" }] },
+    BMiss: { name: "BMiss", elements: [real("u", "RealInput"), real("y", "RealOutput"), { $kind: "component", name: "z", type: "Real" }] },
   };
-  const stub = (cls: string, reply: string) => ({ model: { name: cls }, omc: { call: async (e: string) => e.startsWith("checkModel") ? reply
-    : e.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(instances[cls])) : "" } });
-  assert.equal(await isComponent(stub("MyRev", rev).omc, "MyRev"), true);
+  const asked: string[] = [];
+  const stub = (cls: string, reply: string) => ({ model: { name: cls }, omc: { call: async (e: string) => (asked.push(e), e.startsWith("checkModel") ? reply
+    : e.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(instances[cls]))
+    : e === "getClassNames(Modelica.Mechanics.MultiBody.Frames.Orientation)" ? "{equalityConstraint}" : e.startsWith("getClassNames") ? "{}" : "") } });
+  assert.equal(await overdetermined(stub("MyRev", rev).omc, "MyRev"), true);
   // a Check's reply too (the run notch's, articula#145)
   assert.equal((await balanceOf(rev, stub("MyRev", rev).omc, "MyRev")).kind, "balanced");
   for (const cls of ["Modelica.Mechanics.MultiBody.Joints.Revolute", "MyRev"]) {
@@ -76,7 +89,15 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
     assert.equal(b.kind, "balanced", cls);
     assert.match(b.words, /795 \/ 804.*checkModel passed/);
   }
-  assert.equal((await checkModelBalance(stub("Lib.C", "Check of Lib.C completed successfully.\nClass Lib.C has 1 equation(s) and 2 variable(s)."))).kind, "under", "no connector: no excuse");
+  for (const [cls, e, u] of [["Lib.C", 1, 2], ["PinMiss", 3, 4], ["OPMiss", 6, 7], ["BMiss", 2, 3]] as const) {
+    const b = await checkModelBalance(stub(cls, `Check of ${cls} completed successfully.\nClass ${cls} has ${e} equation(s) and ${u} variable(s).`));
+    assert.equal(b.kind, "under", cls);
+    assert.match(b.words, /under-determined by 1/, cls);
+  }
+  // a balanced model asks nothing more of omc than its check
+  asked.length = 0;
+  await checkModelBalance(stub("Lib.C", "Check of Lib.C completed successfully.\nClass Lib.C has 2 equation(s) and 2 variable(s)."));
+  assert.deepEqual(asked, ["getErrorString()", "checkModel(Lib.C)"]);
 
   // OMC Error rejection
   api.setCheckModelReply(new Error("omc session timed out"));

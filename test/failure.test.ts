@@ -174,3 +174,44 @@ test("A run that stops in another file of the package (#126 review): its line op
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("A run that stops in a library's file (Open line): the file opens read-only in the lock tab, at its line", { skip, timeout: 600_000 }, async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-stop3-")));
+  const work = path.join(tmp, "work"), file = path.join(work, "Lim.mo");
+  fs.mkdirSync(work);
+  // a Limiter's own check, at initialization, in the MSL's Blocks/Nonlinear.mo
+  fs.writeFileSync(file, "model Lim\n  Modelica.Blocks.Nonlinear.Limiter limiter(uMax = 1, uMin = 2);\n  Modelica.Blocks.Sources.Sine sine;\nequation\n  connect(sine.y, limiter.u);\nend Lim;\n");
+  const env = { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") };
+  let server: ChildProcess | undefined, browser: Browser | undefined;
+  try {
+    const port = await freePort();
+    server = spawn(serverBin, [file, "--port", String(port), "--app", path.join(root, "dist")], { env, stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise<void>((ok, no) => {
+      server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
+      server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
+    });
+    browser = await chromium.launch({ executablePath: chrome });
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.locator('.react-flow__node[data-id="limiter"]').waitFor({ timeout: 180_000 });
+    await openNotch(page);
+    await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
+    const card = page.locator(".stop-card");
+    await card.waitFor({ timeout: 300_000 });
+    assert.match(await card.locator(".msg-text").innerText(), /^Initialization failed: Limiter: Limits must be consistent/);
+    assert.match(await card.locator(".msg-source").innerText(), /^Modelica [^/]+\/Blocks\/Nonlinear\.mo:19:9$/);
+    await dismissToasts(page);
+    await card.getByRole("button", { name: "Open line 19" }).click();
+    // the lock tab, the file's own text, its line 19 selected: the Limiter's assert
+    await page.getByRole("tablist", { name: "Open models" }).getByRole("tab", { name: /Nonlinear/ }).waitFor();
+    assert.match(await page.locator(".lib-class .example-banner").innerText(), /Blocks\/Nonlinear\.mo:19: a library file, read-only/);
+    await page.waitForFunction(() => /assert\(uMax >= uMin/.test(document.querySelector(".lib-class .cm-activeLine")?.textContent ?? ""), null, { timeout: 30_000 });
+    assert.equal(await page.locator(".lib-class .cm-content").getAttribute("contenteditable"), "false", "read-only");
+    if (process.env.PB_SHOTS) await page.screenshot({ path: path.join(process.env.PB_SHOTS, "articula-stop-library-line.png") });
+    assert.equal(fs.readFileSync(file, "utf8").includes("uMax = 1"), true, "the user's model is untouched");
+  } finally {
+    await browser?.close();
+    server?.kill();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

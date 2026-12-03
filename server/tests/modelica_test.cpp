@@ -979,12 +979,14 @@ static void stop_daemon(const fs::path& sock) {
 // ($PAPERBOAT_RUNTIME_DIR) too, its daemon stopped after: one a Store test starts (omc) has this home in its environment,
 // so on the shared socket it would serve every later test, and the next run, from a deleted folder.
 struct Store {
-  fs::path home = fs::temp_directory_path() / "articula-store-test" / "home";
+  // its own folder per test process: ctest -j runs the cases that use one side by side
+  fs::path base = fs::temp_directory_path() / ("articula-store-test-" + std::to_string(getpid()));
+  fs::path home = base / "home";
   fs::path socket = home.parent_path() / "run" / "control.sock";
-  fs::path hub = fs::temp_directory_path() / "articula-store-test" / "hubs" / "tank-lab";
+  fs::path hub = base / "hubs" / "tank-lab";
   // a paperboat-examples checkout: an Articula example, and a Malachite one that is a hub
-  fs::path example = fs::temp_directory_path() / "articula-store-test" / "paperboat-examples" / "modelica" / "01-decay";
-  fs::path example_hub = fs::temp_directory_path() / "articula-store-test" / "paperboat-examples" / "hubs" / "lab";
+  fs::path example = base / "paperboat-examples" / "modelica" / "01-decay";
+  fs::path example_hub = base / "paperboat-examples" / "hubs" / "lab";
   std::optional<SetEnv> runtime_dir, paperboat_home;
   Store() {
     fs::remove_all(home.parent_path());

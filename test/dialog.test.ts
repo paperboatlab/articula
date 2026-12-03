@@ -206,6 +206,15 @@ test("the component dialog's Modifiers field: merged into the part's modifier; a
   assert.equal(await dlg.getByRole("button", { name: "OK" }).isDisabled(), true);
   await field.fill("phi(nominal = 0.1");
   assert.match(await dlg.getByRole("alert").innerText(), /unbalanced brackets/);
+  // a dotted name, checked through omc's own instance of the frame (#150): an unknown element or attribute writes nothing
+  await field.fill("frame_a.foo = 1");
+  assert.match(await dlg.getByRole("alert").innerText(), /Modified element foo not found in class frame_a\./);
+  await field.fill("frame_a.r_0(nominall = 1)");
+  assert.match(await dlg.getByRole("alert").innerText(), /nominall is not an attribute of frame_a\.r_0/);
+  await field.fill("phi.nominall = 1");
+  assert.match(await dlg.getByRole("alert").innerText(), /nominall is not an attribute of phi/);
+  await field.fill("frame_a.r_0(nominal = 1)");
+  assert.equal(await dlg.getByRole("alert").count(), 0);
   // a good one merges live, into the phi(…) the text has
   await field.fill("phi(nominal = 0.1)");
   assert.equal(await dlg.getByRole("alert").count(), 0);

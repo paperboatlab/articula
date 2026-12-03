@@ -116,7 +116,7 @@ std::string trim(std::string s) {
 }  // namespace
 
 // `getErrorString()` as separate messages. omc writes one per line, a source span in brackets
-// when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`. A line with neither, after a message, goes on
+// when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`. A line that goes on a message's open quote goes on
 // that message: the lexer quotes the text it stopped at, newlines and all (an unterminated string).
 std::vector<OmcMessage> parse_messages(std::string_view raw) {
   std::vector<OmcMessage> out;
@@ -131,7 +131,8 @@ std::vector<OmcMessage> parse_messages(std::string_view raw) {
         if (line.rfind(p, 0) == 0) return true;
       return false;
     };
-    if (!out.empty() && line.front() != '[' && !headed()) {
+    const auto open_quote = [&] { return !out.empty() && std::count(out.back().text.begin(), out.back().text.end(), '\'') % 2 == 1; };
+    if (line.front() != '[' && !headed() && open_quote()) {
       out.back().text += "\n" + line;
       continue;
     }

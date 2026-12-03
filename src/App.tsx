@@ -846,7 +846,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     void (async () => {
       const out: Record<string, Nested> = {}, counts: Record<string, number> = {};
       for (const e of workspace?.entries ?? []) {
-        if (e.kind === "package") {
+        // a package omc hasn't loaded has no count: Check all loads it (getClassNames would say 0)
+        const loaded = async () => !!atom(parseValue(await omc.call(`getClassRestriction(${qualified(e)})`).catch(() => '""')));
+        if (e.kind === "package" && (await loaded())) {
           const t = await checkTargets(omc, qualified(e)).catch(() => null);
           if (t) counts[e.path] = t.check.length;
         }

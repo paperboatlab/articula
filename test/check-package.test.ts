@@ -109,6 +109,11 @@ test("Check all on a package folder: its classes by their names, the partial one
   fs.writeFileSync(path.join(lib, "package.order"), "A\nB\n");
   fs.writeFileSync(path.join(lib, "A.mo"), "within Lib;\nmodel A\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend A;\n");
   fs.writeFileSync(path.join(lib, "B.mo"), "within Lib;\npartial model B\n  Real y;\nend B;\n");
+  // a package nothing of which is open: omc hasn't loaded it
+  const away = path.join(tmp, "work", "Away");
+  fs.mkdirSync(away);
+  fs.writeFileSync(path.join(away, "package.mo"), "package Away\nend Away;\n");
+  fs.writeFileSync(path.join(away, "X.mo"), "within Away;\nmodel X\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend X;\n");
   const env = { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") };
   let server: ChildProcess | undefined, browser: Browser | undefined;
   try {
@@ -132,6 +137,14 @@ test("Check all on a package folder: its classes by their names, the partial one
     const win = page.getByRole("dialog", { name: "Console" });
     await win.getByText(/Check all in Lib: 1 of 1 pass · 1 partial skipped/).waitFor({ timeout: 120_000 });
     assert.match(await win.innerText(), /Lib\.A: check completed successfully · 1 equations, 1 variables/);
+    await page.keyboard.press("Escape");
+    // a package omc hasn't loaded: no count (it isn't 0), and Check all loads it
+    await tree.getByText("Away", { exact: true }).click({ button: "right" });
+    const awayMenu = page.getByRole("menu", { name: "Away: actions" });
+    await awayMenu.waitFor();
+    assert.equal((await awayMenu.getByRole("menuitem").first().innerText()).replace(/\s+/g, " ").trim(), "Check all");
+    await awayMenu.getByRole("menuitem", { name: /Check all/ }).click();
+    await win.getByText(/Check all in Away: 1 of 1 pass/).waitFor({ timeout: 120_000 });
   } finally {
     await browser?.close();
     server?.kill();

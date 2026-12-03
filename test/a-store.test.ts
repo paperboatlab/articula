@@ -10,7 +10,7 @@ import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
 import { restoreExprs, type Graph } from "../src/store/diff.ts";
 import * as x from "../src/store/exprs.ts";
-import { addVariableExprs, removeVariableExprs, renameVariableExprs, usesOf, connectExprs, entryExprs, freeSpot, iconPortExprs, removeEntryExprs, removeExprs, setParamExprs } from "../src/store/plans.ts";
+import { addVariableExprs, arrayEnd, removeVariableExprs, renameVariableExprs, usesOf, connectExprs, entryExprs, freeSpot, iconPortExprs, removeEntryExprs, removeExprs, setParamExprs } from "../src/store/plans.ts";
 import { bendsOf, forgetClasses, placementOf, readByCalls, readModel } from "../src/store/read.ts";
 import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
 import { wireError } from "../src/store/wires.ts";
@@ -87,6 +87,27 @@ test("variables: private is protected; rename rewrites readers; remove is refuse
   assert.throws(() => removeVariableExprs(m, "k"), /R1\.R reads k/);
   m.components[0].params = {};
   assert.deepEqual(removeVariableExprs(m, "k"), ["deleteComponent(k, Circuit)"]);
+});
+
+test("a wire to an array port picks its element, or a new one with its size in the same edit (gap 05)", () => {
+  const m = model();
+  const sum = { name: "sum", class: "Modelica.Blocks.Math.MultiSum", params: { nu: "2" }, placement: { x: 0, y: 0, rotation: 0 as const },
+    icon: { g: [], ports: [{ id: "u", class: "RealInput", side: "left" as const, at: 50, array: "nu" }] }, ports: [{ id: "u", class: "RealInput", side: "left" as const, at: 50, array: "nu" }] };
+  m.components.push(sum);
+  m.connections.push({ a: "S1.y", b: "sum.u[1]" });
+  assert.deepEqual(arrayEnd(m, "sum.u"), { part: "sum", param: "nu", n: 2, taken: { 1: "S1.y" } });
+  assert.equal(arrayEnd(m, "sum.u[2]"), null, "an element is named: no picker");
+  assert.equal(arrayEnd(m, "V1.u"), null);
+  // a size given as an expression: from the model's parameter, at least the highest element wired, not to grow
+  m.params.push({ id: "nIn", type: "number", default: 2 });
+  sum.params.nu = "nIn";
+  assert.deepEqual(arrayEnd(m, "sum.u"), { part: "sum", param: "nu", n: 2, taken: { 1: "S1.y" }, sizedBy: "nIn" });
+  sum.params.nu = "nOther";
+  assert.equal(arrayEnd(m, "sum.u")!.n, 1, "unknown: the highest wired");
+  sum.params.nu = "2";
+  assert.deepEqual(connectExprs(m, "S1.y", "sum.u[3]", { part: "sum", param: "nu", n: 3 }), {
+    exprs: ["setComponentModifierValue(Circuit, sum.nu, $Code(=3))", "addConnection(S1.y, sum.u[3], Circuit)"],
+  });
 });
 
 test("connect: the §4 rules answer in words, a good wire is one addConnection", () => {

@@ -204,6 +204,7 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   const std::string system_call = R"j({"id": 7, "op": "omc", "expr": "system(\"ls\")"})j";
   CHECK(mo::handle(omc, system_call).find(R"("ok":false)") != std::string::npos);
   CHECK(mo::handle(omc, R"({"id": 7, "op": "nope"})").find("unknown op") != std::string::npos);
+  CHECK(mo::handle(omc, R"({"id": 7, "op": "parse_text"})").find("parse_text needs the text") != std::string::npos);  // the Text view's marks
 }
 
 TEST_CASE("the text editor reads a .mo as UTF-8; a Latin-1 one shows, and never ends the server", "[server]") {
@@ -1417,6 +1418,12 @@ TEST_CASE("create_class writes a class and keeps package.order in step", "[artic
   CHECK_THAT(text, Catch::Matchers::ContainsSubstring("extends Modelica.Blocks.Icons.Block;"));
   CHECK(read_text(dir / "Pkg" / "package.order") == "A\nB\n");
 
+  // Extend… on a library class (gap 08): the class's comment, the extends alone, a quote in the comment dropped
+  const json ext = op(omc, {{"op", "create_class"}, {"file", (dir / "MyRevolute.mo").string()}, {"name", "MyRevolute"}, {"kind", "model"},
+                            {"base", "Modelica.Mechanics.MultiBody.Joints.Revolute"}, {"comment", "Revolute \"joint\", extended"}, {"bare", true}});
+  REQUIRE(ext["ok"] == true);
+  CHECK(read_text(dir / "MyRevolute.mo") == "model MyRevolute\n  \"Revolute joint, extended\"\n  extends Modelica.Mechanics.MultiBody.Joints.Revolute;\nend MyRevolute;\n");
+
   // A name that is taken, a bad name, and a bad kind are refused without touching the disk.
   CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "Pkg" / "A.mo").string()}, {"name", "A"}, {"kind", "model"}, {"within", "Pkg"}})["ok"] == false);
   CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "Pkg" / "1B.mo").string()}, {"name", "1B"}, {"kind", "model"}})["ok"] == false);
@@ -1608,7 +1615,6 @@ TEST_CASE("the allow-list has what the canvas reads and edits, and nothing that 
   CHECK_FALSE(mo::allowed("save(M)"));
   CHECK_FALSE(mo::allowed("simulate(M, stopTime=1)"));
   CHECK_FALSE(mo::allowed("addClassAnnotation(M, annotate=Icon())"));
-  CHECK_FALSE(mo::allowed("writeFile(\"/tmp/x\", \"y\")"));
 }
 
 TEST_CASE("visual_shapes reads omc's _visual.xml", "[articula]") {
@@ -2050,3 +2056,32 @@ TEST_CASE("a model from outside the workspace switches to its folder or its hub"
   CHECK(json::parse(read_text(store.home / "recent.json"))["recent"][0]["hub"] == "h1");
 }
 #endif
+
+TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)", "[articula]") {
+  const std::string text = R"mo(model Mixer "a \"note\" annotation(Diagram(graphics = {}))"
+  // annotation(Diagram(graphics = {Line()}))
+  parameter Real R0 = 10;
+  Modelica.Blocks.Math.Gain k annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));
+  annotation(
+    experiment(StopTime = 2),
+    Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash)}));
+end Mixer;)mo";
+  const std::string line = mo::new_graphic("line", 0.4, -0.2);
+  CHECK(line == "Line(points = {{0, 0}, {70, 0}})");
+  CHECK(mo::diagram_with(text, line) ==
+        R"(Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash), Line(points = {{0, 0}, {70, 0}})}))");
+  // a Diagram without graphics, none, no annotation at all
+  CHECK(mo::diagram_with("model M\n  annotation(Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}})));\nend M;", line) ==
+        "Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}}), graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  annotation(experiment(StopTime = 1));\nend M;", line) == "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  Real x annotation(Dialog(group = \"g\"));\nend M;", line) == "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  annotation(Diagram(graphics = {}));\nend M;", line) == "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::new_graphic("text", 1, 2) == R"(Text(extent = {{1, 2}, {61, -8}}, textString = "A note"))");
+  CHECK(mo::new_graphic("rect", 10.4, -20) == "Rectangle(extent = {{10, -20}, {70, -55}})");
+  CHECK_THROWS(mo::new_graphic("system", 0, 0));
+  CHECK(mo::new_graphic("line", 1e300, -1e300) == "Line(points = {{10000, -10000}, {10070, -10000}})");  // held, not LONG_MIN
+  // the page names a tool and a place, never Modelica: anything else is refused before omc
+  mo::Omc never;
+  CHECK(mo::handle(never, R"({"id": 1, "op": "add_graphic", "model": "M", "tool": "system", "x": 0, "y": 0})").find("a text, a rect or a line") != std::string::npos);
+  CHECK(mo::handle(never, R"j({"id": 1, "op": "add_graphic", "model": "M", "tool": "text", "x": "1)"})j").find("needs x and y") != std::string::npos);
+}

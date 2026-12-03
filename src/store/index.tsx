@@ -42,6 +42,10 @@ export type Actions = {
   /** The component dialog's OK: each changed modifier of `part` ("" back to the class's), one edit and one undo step;
    *  `each`: its arrays, whose `fixed` is `each fixed`; `items`: the Modifiers field's (gap 07). */
   modify(part: string, edits: Record<string, string>, each?: string[], items?: { head: string; code: string }[]): Promise<void>;
+  /** A wire to an array port's element (sum.u[2]); `grow` sets its size in the same edit (+ u[3]: nu = 3). */
+  wire(a: string, b: string, grow?: { part: string; param: string; n: number }): Promise<void>;
+  /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. */
+  draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<void>;
   /** Redraws a wire through `points` (its bends, a end first). */
   bend(wire: Connection, points: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[]): Promise<void>;
@@ -90,7 +94,7 @@ export type Actions = {
   /** The first open answered: the server's model, or none (the Start page, an empty folder). */
   ready: boolean;
   /** Writes a new class file (and package.order); opening it is the caller's next step. */
-  createClass(spec: { file: string; name: string; kind: string; within: string; base?: string }): Promise<{ file: string; model: string }>;
+  createClass(spec: { file: string; name: string; kind: string; within: string; base?: string; comment?: string; bare?: boolean }): Promise<{ file: string; model: string }>;
   newPackage(parent: string, name: string, within: string): Promise<{ path: string; name: string }>;
   duplicateClass(spec: { file: string; name: string; newName: string; within: string }): Promise<{ file: string; model: string }>;
   renameClass(spec: { file: string; name: string; newName: string; within: string }): Promise<{ file: string; model: string }>;
@@ -99,6 +103,8 @@ export type Actions = {
   moveClass(spec: { file: string; targetDir: string; within: string }): Promise<{ file: string; model: string }>;
   /** The .mo file itself, for the text editor (list() is the class body only). */
   fileText(): Promise<string>;
+  /** What omc says of a text, parsed and never loaded (the Text view's marks on a pause). */
+  parseText(text: string): Promise<Message[]>;
   /** Write the whole file, reload it through omc and re-read the canvas. */
   saveText(text: string): Promise<void>;
   loadLibrary(lib: string): Promise<void>;
@@ -327,6 +333,23 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const exprs = modifierExprs(m.name, partName, part.params, edits, each, items);
         if (exprs.length) await edit(exprs);
       },
+      async wire(a, b, grow) {
+        const m = current.current;
+        if (!m) return;
+        const plan = connectExprs(m, a, b, grow);
+        if ("error" in plan) return say(plan.error, true);
+        await edit(plan.exprs).catch(() => undefined);
+      },
+      async draw(tool, at, y) {
+        const m = current.current;
+        if (!m) return;
+        await writable().then(() => enqueue(async () => {
+          // the server writes the graphic into the Diagram as its source has it
+          await omc.op("add_graphic", { model: m.name, tool, x: at, y });
+          setDirty(true);
+          await refresh();
+        })).then(() => setNotice(QUIET), (e: Error) => setNotice({ text: e.message, failed: true }));
+      },
       async bend(wire, points) {
         const m = current.current;
         if (!m) return;
@@ -493,6 +516,10 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
         return enqueue(() => omc.op<{ text: string }>("read_file", { file: m.file }).then((r) => r.text));
+      },
+      parseText(text) {
+        const m = current.current;
+        return omc.op<{ messages: Message[] }>("parse_text", { text, file: m?.file ?? `${m?.name ?? "model"}.mo` }).then((r) => r.messages);
       },
       saveText(text) {
         const m = current.current;

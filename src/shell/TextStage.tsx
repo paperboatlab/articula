@@ -5,11 +5,11 @@
 // registered handle. Its keys: Save (Mod-s, which Vim's and Helix's `:w` runs) and the App's, ahead of the mode.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EditorSelection } from "@codemirror/state";
+import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import { Key } from "@paperboatlab/ui";
 import { Editor as CodeEditor, type EditorSettings } from "@paperboatlab/ui/editor";
-import { forceLinting, lintGutter, linter } from "@codemirror/lint";
+import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
@@ -84,14 +84,22 @@ export function TextStage({
   const marks = useRef({ checked, saved: "", file: model.file });
   marks.current = { checked, saved, file: model.file };
   // checked on a pause, not only on Save: marks where omc says, the same as cards in Messages
+  // the text's own lint's last messages, and the last check's for this file while the text is the one checked
+  const parsedNow = useRef<Message[]>([]);
+  const allMarks = (doc: Text) => {
+    const m = marks.current;
+    const check = doc.toString() === m.saved ? (m.checked ?? []).filter((c) => !c.file || c.file.split("/").pop() === m.file?.split("/").pop()) : [];
+    return diagnosticsOf(doc, [...parsedNow.current, ...check]);
+  };
   const lint = useMemo(() => [lintGutter(), linter(async (v) => {
     const messages = await parse.current(v.state.doc.toString()).catch(() => [] as Message[]);
     said.current?.(messages);
-    const m = marks.current;
-    const check = v.state.doc.toString() === m.saved ? (m.checked ?? []).filter((c) => !c.file || c.file.split("/").pop() === m.file?.split("/").pop()) : [];
-    return diagnosticsOf(v.state.doc, [...messages, ...check]);
-  }, { delay: 750 })], []);
-  useEffect(() => void (view && forceLinting(view)), [checked, view]);
+    parsedNow.current = messages;
+    return allMarks(v.state.doc);
+  }, { delay: 750 })], []); // eslint-disable-line react-hooks/exhaustive-deps
+  // a check's result comes whenever it ends, often after the lint has run: its marks go in at once (forceLinting
+  // would wait for a lint that is no longer pending)
+  useEffect(() => void (view && view.dispatch(setDiagnostics(view.state, allMarks(view.state.doc)))), [checked, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let live = true;

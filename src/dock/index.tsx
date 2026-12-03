@@ -10,6 +10,7 @@ import { useStudio, type ExportMode, type ExportProgress } from "../model/types.
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
 import {
   checkModelBalance,
+  balanceOf,
   checkedBalance,
   findDanglingFlowPorts,
   notchErrors,
@@ -142,8 +143,13 @@ export function RunNotch({
   }, [omc, modelName, modelSignature]);
 
   useEffect(() => {
-    if (checked) (setBalance(checkedBalance(checked)), setBalancing(false));
-  }, [checked]);
+    if (!checked) return;
+    let live = true;
+    const res = checkedBalance(checked);
+    // Revolute's fewer equations: a component's (#144)
+    void (res.kind === "under" ? balanceOf(checked.reply, omc, modelName) : Promise.resolve(res)).then((b) => live && (setBalance(b), setBalancing(false)));
+    return () => { live = false; };
+  }, [checked]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const dangling = findDanglingFlowPorts(api.model);
   const undrawn = undrawnNote(api.model);

@@ -2,6 +2,7 @@
 // view says "not checked" until it is saved; the check after the save turns it red on omc's error and marks the line.
 // Needs the built page (npm run build), the built server (npm run build:server), omc (paperboat's omc runtime) and a
 // Chrome or Chromium; skipped without.
+import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire as requireFrom } from "node:module";
@@ -74,3 +75,47 @@ async function walk(name: string, text: string, at: number) {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
+
+// Revolute's frames (an overdetermined connector) bring the rest: omc counts 795 equations of 804 unknowns, and passes
+// it, balanced. One equation short, with no connector or ordinary ones (pins, a OnePort, a block's), omc passes it too,
+// and it is under-determined (#144)
+test("the notch: an extended Revolute is balanced; a model short of an equation, pins or not, is under-determined (#144)", { skip, timeout: 480_000 }, async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-dock-")));
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, "MyRev.mo"), "model MyRev\n  extends Modelica.Mechanics.MultiBody.Joints.Revolute;\nend MyRev;\n");
+  fs.writeFileSync(path.join(work, "Short.mo"), "model Short\n  Real y;\n  Real z;\nequation\n  der(y) = z;\nend Short;\n");
+  const pins = "  Modelica.Electrical.Analog.Interfaces.PositivePin p;\n  Modelica.Electrical.Analog.Interfaces.NegativePin n;\n";
+  fs.writeFileSync(path.join(work, "PinMiss.mo"), `model PinMiss\n${pins}  parameter Real R = 1;\nequation\n  p.v - n.v = R*p.i;\nend PinMiss;\n`);
+  fs.writeFileSync(path.join(work, "OPMiss.mo"), "model OPMiss\n  extends Modelica.Electrical.Analog.Interfaces.OnePort;\n  Real x;\nequation\n  v = 2*i;\nend OPMiss;\n");
+  fs.writeFileSync(path.join(work, "BMiss.mo"), "block BMiss\n  Modelica.Blocks.Interfaces.RealInput u;\n  Modelica.Blocks.Interfaces.RealOutput y;\n  Real z;\nequation\n  y = 2*u;\nend BMiss;\n");
+  const browser = await chromium.launch({ executablePath: chrome });
+  const servers: ChildProcess[] = [];
+  try {
+    const open = async (file: string) => {
+      const port = await freePort();
+      const server = spawn(serverBin, [path.join(work, file), "--port", String(port), "--app", path.join(root, "dist")],
+        { env: { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") }, stdio: ["ignore", "pipe", "inherit"] });
+      servers.push(server);
+      await new Promise<void>((ok, no) => {
+        server.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
+        server.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
+      });
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await page.goto(`http://127.0.0.1:${port}/`);
+      return page;
+    };
+    const rev = await open("MyRev.mo");
+    await rev.locator(".notch-peek").getByText("balanced").waitFor({ timeout: 180_000 });
+    assert.match(await rev.getByLabel("Equation and unknown balance").getAttribute("title") ?? "", /795 \/ 804.*checkModel passed/);
+    for (const name of ["Short", "PinMiss", "OPMiss", "BMiss"]) {
+      const page = await open(`${name}.mo`);
+      await page.locator(".notch-peek").getByText(/\d+ errors?/).waitFor({ timeout: 180_000 });
+      assert.match(await page.getByLabel("Equation and unknown balance").innerText(), /under-determined by 1/, name);
+    }
+  } finally {
+    await browser.close();
+    for (const s of servers) s.kill();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

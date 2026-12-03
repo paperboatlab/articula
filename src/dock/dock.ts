@@ -1,3 +1,4 @@
+import { atom, parseValue } from "../omc/parse.ts";
 import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
 import type {
   ComponentInst,
@@ -19,7 +20,9 @@ const CHECK_RE = /(\d+)\s+equations?(?:\(s\))?\s+and\s+(\d+)\s+(?:variables?|unk
 /** A fixed state adds an initial equation the counts above do not include. checkModel is the judge. */
 const PASSED_RE = /completed successfully/i;
 
-export function parseBalance(reply: string | Error): BalanceResult {
+/** `component`: the class has a connector of an overdetermined type (Revolute's frames): omc leaves out what comes through
+ *  it from outside (the orientation), so fewer equations than unknowns is how it is, when checkModel passes. */
+export function parseBalance(reply: string | Error, component = false): BalanceResult {
   if (reply instanceof Error) {
     return {
       kind: "error",
@@ -53,8 +56,9 @@ export function parseBalance(reply: string | Error): BalanceResult {
     };
   }
   // A model with a fixed state can report one more equation than unknowns (the initial equation)
-  // and still pass; the counts alone would call that over-determined.
-  if (PASSED_RE.test(text)) {
+  // and still pass; the counts alone would call that over-determined. omc also passes an under-determined
+  // class (#144), so the excuse holds only for more equations, or for a component (above).
+  if ((equations > unknowns || component) && PASSED_RE.test(text)) {
     return {
       kind: "balanced",
       equations,
@@ -71,7 +75,7 @@ export function parseBalance(reply: string | Error): BalanceResult {
       unknowns,
       diff,
       ratio,
-      words: `unbalanced · ${equations} / ${unknowns} (${diff} fewer equation${diff === 1 ? "" : "s"} than unknowns)`,
+      words: `under-determined by ${diff} · ${equations} / ${unknowns} (${diff} fewer equation${diff === 1 ? "" : "s"} than unknowns)`,
     };
   }
   const diff = equations - unknowns;
@@ -117,11 +121,51 @@ export function checkedBalance(check: { reply: string; messages: { level: string
   return error ? parseBalance(new Error(explainOmcError(error.text))) : parseBalance(check.reply);
 }
 
+type Elems = { name?: string; restriction?: string; elements?: { $kind?: string; type?: unknown; baseClass?: unknown; prefixes?: { public?: boolean } }[] };
+
+/** Whether `cls` has a public connector of an overdetermined type, inherited ones too: one holding a record or type
+ *  that declares equalityConstraint (MultiBody's Orientation in a Frame). omc leaves those out of its count and passes
+ *  the class; an ordinary connector (a Pin, a RealInput) excuses nothing (#144). */
+export async function overdetermined(omc: Pick<StudioApi["omc"], "call">, cls: string): Promise<boolean> {
+  // the record and type classes inside each public connector, by name (omc's instance nests them)
+  const inside = new Set<string>();
+  const types = (t: Elems, depth: number) => {
+    for (const e of t.elements ?? []) {
+      const sub = (e.$kind === "extends" ? e.baseClass : e.type) as Elems | string | undefined;
+      if (typeof sub !== "object" || !sub) continue;
+      if (e.$kind === "component" && sub.name && /record|type/.test(sub.restriction ?? "")) inside.add(sub.name);
+      if (depth < 4) types(sub, depth + 1);
+    }
+  };
+  const connectors = (i: Elems) => {
+    for (const e of i.elements ?? []) {
+      if (e.$kind === "extends" && typeof e.baseClass === "object") connectors(e.baseClass as Elems);
+      else if (e.$kind === "component" && e.prefixes?.public !== false && typeof e.type === "object" && /connector/.test((e.type as Elems).restriction ?? ""))
+        types(e.type as Elems, 0);
+    }
+  };
+  try {
+    connectors(JSON.parse(atom(parseValue(await omc.call(`getModelInstance(${cls})`)))) as Elems);
+    for (const name of inside)
+      if (/(^|[{,\s])equalityConstraint([},\s]|$)/.test(await omc.call(`getClassNames(${name})`).catch(() => "{}"))) return true;
+  } catch {
+    // an instance omc can't give: no excuse
+  }
+  return false;
+}
+
+/** checkModel's reply as the balance: fewer equations and checkModel passed is how a class with an overdetermined
+ *  connector is (its frames bring the rest), asked only then. */
+export async function balanceOf(reply: string, omc: Pick<StudioApi["omc"], "call">, cls: string): Promise<BalanceResult> {
+  const res = parseBalance(reply);
+  return res.kind === "under" && PASSED_RE.test(reply) && (await overdetermined(omc, cls)) ? parseBalance(reply, true) : res;
+}
+
 export async function checkModelBalance(api: { omc: Pick<StudioApi["omc"], "call">; model: { name: string } }): Promise<BalanceResult> {
   try {
     await api.omc.call("getErrorString()").catch(() => ""); // drop what other calls left, so the error read below is checkModel's
     const reply = await api.omc.call(`checkModel(${api.model.name})`);
-    const res = parseBalance(reply);
+    const res = await balanceOf(reply, api.omc, api.model.name);
     if (res.kind !== "error") return res;
     // an empty reply means omc refused the model: its first error says why
     const why = /Error: ([^\n"]*)/.exec(await api.omc.call("getErrorString()").catch(() => ""))?.[1];

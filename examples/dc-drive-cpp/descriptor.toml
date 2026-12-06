@@ -3,7 +3,7 @@
 # The DCDrive station object is domain/dc_drive.cpp (its props: the model's
 # parameters and fixed starts); each one spawns a linked block on the Flow page.
 domain = "dc-drive"
-import = ["signal", "math", "control", "board"]
+import = ["signal", "math", "continuous", "board"]
 
 [connectors.RealInput]
 kind = "input"

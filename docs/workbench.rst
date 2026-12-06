@@ -41,13 +41,18 @@ version ("Modelica library Buildings updated to 10.0.0 · reloaded in this sessi
 one stays loaded until Articula starts again.
 Articula follows ``paperboatd`` while it runs and never starts it for this.
 
-**Move to trash, and undo in Files.** A class or a package you delete goes to the trash, with no question:
-it can come back. A note at the bottom right says so, with **Undo**. :kbd:`Ctrl Z` in the Files tree undoes
-the last step there and :kbd:`Ctrl Shift Z` does it again: Move to trash, a class rename and a class moved to
-another package (by dragging its row). The tree's **⋯** menu names them ("Undo rename of Tank"), and so does
-**Edit ▸ Undo** while the tree has the focus; elsewhere Edit ▸ Undo is the model's own. A class that comes
-back goes into its package's ``package.order`` again. Before an undo runs, the disk is checked: when
-something else took the name, or the file is gone, it says why and changes nothing.
+**Move to trash, and undo in Files.** A class or a package you delete (**Move to trash**, or :kbd:`Del`)
+goes to the trash, with no question: it can come back. A note at the bottom right says so, with **Undo**.
+:kbd:`Ctrl Z` in the Files tree undoes the last step there and :kbd:`Ctrl Shift Z` does it again. Three
+steps can be undone: Move to trash, a class rename, and a class moved to another package (by dragging its
+row). New class, New package and Duplicate are not steps. The tree's **⋯** menu names them ("Undo rename of
+Tank"), and so does **Edit ▸ Undo** while the tree has the focus; elsewhere Edit ▸ Undo is the model's own.
+Unsaved changes to the shown model are saved before a step runs; a save that fails stops it. A class that
+comes back goes into its package's ``package.order`` again. Before an undo runs, the disk is checked: when
+a class is in the way of a rename or a move, or the file is gone, it says why and changes nothing. A class
+whose name was taken while it was in the trash comes back beside the newcomer (see the Trash below); one
+no longer in the trash can't come back, and the step goes. The steps last until another folder or hub
+opens, the last 50.
 
 **⋯ ▸ Trash (n)…** lists what went to the trash, newest first, with where it was, when and which app:
 Restore puts it back (beside a newcomer that took its name, as "Tank (restored).mo", which stays out of
@@ -111,10 +116,11 @@ selected, it splices the part into that wire, and the line under the list shows 
 make, or, in red, why that part can't go there.
 
 **Undo in the text.** Each file's text keeps its own undo (:kbd:`Ctrl Z`, :kbd:`Ctrl Shift Z`), its cursor
-and where it was scrolled while another model shows, for as long as the window is open. A class renamed
-keeps them. Text you typed and didn't save is not lost when you go to another model: the file shows as it is
-on disk when you come back, and :kbd:`Ctrl Z` brings your typing back. A file deleted starts afresh. The
-canvas's own undo still starts afresh with each model (`articula#214
+and where it was scrolled while another model shows, for as long as the window is open. A class renamed or
+moved keeps them. A file that differs on disk when you come back to it shows as it is on disk, and that change
+is one step: :kbd:`Ctrl Z` goes back to the text before it. So a change another app made can be undone,
+and text you typed and didn't save is not lost: :kbd:`Ctrl Z` brings it back. A file moved to the trash
+starts afresh, also when it comes back. The canvas's own undo still starts afresh with each model (`articula#214
 <https://github.com/paperboatlab/articula/issues/214>`_).
 
 Checking a model

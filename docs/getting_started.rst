@@ -33,6 +33,8 @@ Your first model
 - Drag parts from **Library** onto the diagram and wire their ports; the text follows every edit.
 - The bar under the diagram counts equations and unknowns; **Check** (:kbd:`Ctrl Shift C`) asks omc.
 - **Simulate** (:kbd:`Ctrl R`) runs the model; check variables in the browser to plot them.
+- :kbd:`Ctrl Z` undoes in the diagram or the text. In **Files** it undoes the last Move to trash, class
+  rename or move; a class moved to the trash comes back from there too (see The workbench).
 
 Select a part and press :kbd:`F1` to read its class's documentation. :kbd:`Ctrl K` searches the
 commands and the workspace's classes.

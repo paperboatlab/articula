@@ -971,12 +971,13 @@ constexpr double kNewtonStall = 1e-8;  // or ≤ this·max(1, |z_i|) when the fu
 constexpr int kNewtonHalvings = 10;    // a step halves at most this often while it doesn't lower max|r|
 constexpr int kNewtonIterations = 50;
 
-// Solves the n×n row-major a·z = b in place (b becomes z): a linear torn set of the model's equations. Gaussian
+// Solves the n×n row-major a·z = b in place (b becomes z): a linear torn set of the model's equations (`what`, as the
+// run's log names it: "the torn set of equations 3, 4"). Gaussian
 // elimination with row partial pivoting (the lowest row on a tie), in a fixed order; no BLAS. A pivot that isn't
 // finite or is at most kTornPivot of its row's largest |entry| in a (as given) makes the set singular here: it throws,
 // and the run ends. Relative to each row, so an equation written in small units isn't taken for a singular one.
 // A NaN in a always ends at a non-finite pivot (0·NaN spreads); a NaN in b gives NaN unknowns, as any equation would.
-[[maybe_unused]] void solve_torn(double* a, double* b, int n, const char* set, double t) {
+[[maybe_unused]] void solve_torn(double* a, double* b, int n, const char* what, double t) {
   std::vector<double> row(static_cast<std::size_t>(n), 0.0);  // each row's largest |entry|, following its swaps
   for (int i = 0; i < n; ++i)
     for (int j = 0; j < n; ++j)
@@ -989,7 +990,7 @@ constexpr int kNewtonIterations = 50;
     if (!std::isfinite(pivot) || !(std::fabs(pivot) > kTornPivot * row[p])) {
       char when[32];
       std::snprintf(when, sizeof when, "%.17g", t);
-      throw std::runtime_error(std::string("the torn set of equations ") + set + " is singular at t = " + when);
+      throw std::runtime_error(std::string(what) + " is singular at t = " + when);
     }
     if (p != k) {
       for (int j = 0; j < n; ++j) std::swap(a[k * n + j], a[p * n + j]);
@@ -1022,13 +1023,14 @@ template <class Residual>
   }
 }
 
-// Solves residual(z) = 0 in place from z (the unknowns' start values): a nonlinear torn set of the model's equations.
+// Solves residual(z) = 0 in place from z (the unknowns' start values): a nonlinear torn set of the model's equations, or
+// its initial problem (`what`, as the run's log names it).
 // Damped Newton: J·Δ = −r by solve_torn; the step halves while it doesn't lower max|r|, at most kNewtonHalvings times.
 // Converged when r is 0, or every full step |Δ_i| ≤ kNewtonStep·max(1, |z_i|), or ≤ kNewtonStall·max(1, |z_i|) once the
 // full step no longer lowers max|r|; at most kNewtonIterations, else it throws, and the run ends. A NaN residual is never
 // lower, nor converged. Nothing carries over from the last call, so the same inputs give the same bits.
 template <class Residual, class Jacobian>
-[[maybe_unused]] void solve_newton(double* z, int n, const Residual& residual, const Jacobian& jacobian, const char* set, double t) {
+[[maybe_unused]] void solve_newton(double* z, int n, const Residual& residual, const Jacobian& jacobian, const char* what, double t) {
   const std::size_t m = static_cast<std::size_t>(n);
   std::vector<double> r(m), trial(m), rt(m), jac(m * m), dz(m);
   const auto norm = [](const std::vector<double>& v) {
@@ -1050,7 +1052,7 @@ template <class Residual, class Jacobian>
     if (rn == 0.0) return;
     jacobian(z, r.data(), jac.data());
     for (std::size_t i = 0; i < m; ++i) dz[i] = -r[i];
-    solve_torn(jac.data(), dz.data(), n, set, t);
+    solve_torn(jac.data(), dz.data(), n, what, t);
     bool small = true, settled = true;  // the full step, against kNewtonStep and kNewtonStall
     for (std::size_t i = 0; i < m; ++i) {
       const double scale = std::fmax(1.0, std::fabs(z[i]));
@@ -1074,7 +1076,7 @@ template <class Residual, class Jacobian>
     std::swap(r, rt);
     if (small && std::isfinite(norm(r))) return;
   }
-  throw std::runtime_error(std::string("the nonlinear torn set of equations ") + set + " did not converge at t = " +
+  throw std::runtime_error(std::string(what) + " did not converge at t = " +
                            say("%.17g", t) + " in " + std::to_string(kNewtonIterations) + " iterations (|r| = " +
                            say("%.3g", norm(r)) + ")");
 }
@@ -1099,7 +1101,11 @@ struct Spec {
   std::vector<std::string> var_fields, eq_lines;       // Vars, computed by eval()
   std::vector<std::string> start_exprs, der_fields;    // per state
   std::vector<std::string> output_exprs;
-  bool torn = false;  // a linear torn set: eval() calls solve_torn()
+  bool torn = false;  // a torn set: eval() calls solve_torn() or solve_newton()
+  // The initial problem: start() solves these residuals (through eval()'s v and x) for these states by solve_newton()
+  std::vector<std::string> init_residuals;
+  std::vector<std::size_t> init_states;
+  std::string init_what;
   std::vector<std::string> notices;
   std::optional<std::string> ode_blocker;  // why this can't be an ODE
   nlohmann::json icon = nlohmann::json::object();
@@ -1108,11 +1114,70 @@ struct Spec {
 
 bool top_level(const Var& v) { return v.name.find('.') == std::string::npos && v.name.find('$') == std::string::npos; }
 
+// The model's initial equations in `flat`, the model as instantiateModel prints it (omc's back-end dump has none): each
+// statement of its `initial equation` sections but assert() and terminate() (checks, not equations), string comments
+// dropped. The model is the last class at column 0, the functions it calls before it; its sections start at column 0
+// too. An initial algorithm throws: not on the ODE path.
+std::vector<std::string> initial_equations(std::string_view flat) {
+  std::vector<std::string_view> lines;
+  for (std::size_t at = 0; at < flat.size();) {
+    std::size_t end = flat.find('\n', at);
+    if (end == std::string_view::npos) end = flat.size();
+    if (flat.substr(at, 6) == "class ") lines.clear();
+    lines.push_back(flat.substr(at, end - at));
+    at = end + 1;
+  }
+  std::string text;
+  bool in = false;
+  for (const auto line : lines) {
+    if (line.empty()) continue;
+    if (line.front() != ' ' && line.front() != '\t') {
+      const std::string head = trim(line);
+      if (head == "initial algorithm") throw GenerateError("it has an initial algorithm");
+      in = head == "initial equation";
+      continue;
+    }
+    if (in) text += std::string(line) + "\n";
+  }
+  std::vector<std::string> out;
+  // an assert() or terminate() is a check, not an equation (#203's review)
+  const auto keep = [&](std::string eq) {
+    const auto call = [&](std::string_view f) {
+      return eq.starts_with(f) && trim(std::string_view(eq).substr(f.size())).starts_with("(");
+    };
+    if (!eq.empty() && !call("assert") && !call("terminate")) out.push_back(std::move(eq));
+  };
+  std::string now;
+  int depth = 0;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (c == '"') {  // a string: kept inside a call (assert's message), dropped at the top (a comment)
+      std::size_t j = i + 1;
+      while (j < text.size() && text[j] != '"') j += text[j] == '\\' ? 2 : 1;
+      if (depth > 0) now += text.substr(i, j + 1 - i);
+      i = j;
+      continue;
+    }
+    if (c == '(' || c == '[' || c == '{') ++depth;
+    if (c == ')' || c == ']' || c == '}') --depth;
+    if (c == ';' && depth == 0) {
+      keep(trim(now));
+      now.clear();
+      continue;
+    }
+    now += c == '\n' ? ' ' : c;
+  }
+  keep(trim(now));
+  return out;
+}
+
 // `components`: the model's top-level components in declaration order; probes among them;
 // `hidden`: the protected ones (private variables: computed inside, never props); `fixed`: parameters omc
-// evaluated, so no prop can change them (unfold()).
+// evaluated, so no prop can change them (unfold()); `flat`: the model as instantiateModel prints it, for its initial
+// equations (none when empty).
 Spec build(const Dae& d, const std::string& model, const std::vector<std::string>& components,
-           const std::set<std::string>& probes, const std::set<std::string>& hidden, const std::set<std::string>& fixed = {}) {
+           const std::set<std::string>& probes, const std::set<std::string>& hidden, const std::set<std::string>& fixed = {},
+           std::string_view flat = {}) {
   Spec s;
   s.model = model;
   s.label = short_name(model);
@@ -1322,7 +1387,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       line += "\n  const auto " + id + "_r = [&](const double* z, double* out) {\n" + residuals + "  };\n" +
               "  const auto " + id + "_j = [&]([[maybe_unused]] const double* z, const double*, double* jac) {\n" + jacobian + "  };\n" +
               "  double " + id + "_z[] = {" + starts + "};\n" +
-              "  solve_newton(" + id + "_z, " + std::to_string(n) + ", " + id + "_r, " + id + "_j, " + cpp_string(set) + ", t);";
+              "  solve_newton(" + id + "_z, " + std::to_string(n) + ", " + id + "_r, " + id + "_j, " +
+              cpp_string("the nonlinear torn set of equations " + set) + ", t);";
       s.eq_lines.push_back(line);
       for (std::size_t j = 0; j < n; ++j) {
         s.var_fields.push_back(field_of(j));
@@ -1337,7 +1403,7 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     for (std::size_t k = 0; k < a.size(); ++k) line += (k ? ", " : "") + a[k];
     line += "};\n  double " + id + "_b[] = {";
     for (std::size_t k = 0; k < b.size(); ++k) line += (k ? ", " : "") + b[k];
-    line += "};\n  solve_torn(" + id + "_a, " + id + "_b, " + std::to_string(n) + ", " + cpp_string(set) + ", t);";
+    line += "};\n  solve_torn(" + id + "_a, " + id + "_b, " + std::to_string(n) + ", " + cpp_string("the torn set of equations " + set) + ", t);";
     s.eq_lines.push_back(line);
     for (std::size_t j = 0; j < n; ++j) {
       const std::string field = state_index.contains(z[j]->name) ? "der_" + cname(z[j]->name) : cname(z[j]->name);
@@ -1380,6 +1446,14 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       s.var_fields.push_back(field);
       s.eq_lines.push_back("v." + field + " = " + to_cpp(rhs, spell) + ";");
     }
+    std::vector<std::string> initial = s.ode_blocker ? std::vector<std::string>() : initial_equations(flat);
+    // a variable other than a state with fixed = true is held at its start too (a mass's position, when omc picked
+    // a spring's stretch for the state), as omc's initial problem holds it
+    if (!s.ode_blocker && !flat.empty())
+      for (const auto& v : d.ordered)
+        if (v.fixed && !state_index.contains(v.name) && v.type == "Real" && v.direction != "input" &&
+            (v.variability == "continuous" || v.variability == "continuousDummyState"))
+          initial.push_back(v.name + " = " + (v.start.empty() ? "0.0" : v.start));
     if (!s.ode_blocker) {
       for (const auto& o : s.outputs) s.output_exprs.push_back(spell(o.modelica, false));
       for (const auto& v : d.ordered) {
@@ -1392,10 +1466,30 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
           s.start_exprs.push_back("get_or(in, " + cpp_string(id) + ")");
         } else {
           s.start_exprs.push_back(v.start.empty() ? "0.0" : to_cpp(v.start, spell));
-          if (!v.fixed)
+          if (!v.fixed && initial.empty())
             s.notices.push_back("state " + v.name + " starts at its start value " +
-                                (v.start.empty() ? "0" : v.start) + " (initial equations aren't solved)");
+                                (v.start.empty() ? "0" : v.start) + " (it has no initial equations)");
         }
+      }
+      // The initial equations, for the states not fixed: as many as those states, each a residual through eval()
+      if (!initial.empty()) {
+        std::string names;
+        for (const auto& v : d.ordered)
+          if (state_index.contains(v.name) && !v.fixed) {
+            s.init_states.push_back(state_index.at(v.name));
+            names += (names.empty() ? "" : ", ") + v.name;
+          }
+        const auto count = [](std::size_t n, const std::string& what) { return std::to_string(n) + " " + what + (n == 1 ? "" : "s"); };
+        if (initial.size() != s.init_states.size())
+          throw GenerateError(count(initial.size(), "initial equation") + " for " + count(s.init_states.size(), "state") +
+                              " not fixed" + (names.empty() ? "" : " (" + names + ")"));
+        for (const auto& eq : initial) {
+          const auto sides = split_equation(eq);
+          if (!sides) throw GenerateError("the initial equation `" + eq + "` isn't an equation of two sides");
+          s.init_residuals.push_back("(" + to_cpp(sides->first, spell) + ") - (" + to_cpp(sides->second, spell) + ")");
+        }
+        s.init_what = "the initial problem for " + names;
+        s.notices.push_back("the initial equations solve for " + names + " (Newton from the start values, the inputs at 0)");
       }
       // Parameters in dependency order: each after what its binding reads.
       std::set<std::string> done, visiting;
@@ -1518,19 +1612,43 @@ std::string ode_cpp(const Spec& s) {
   for (const auto& l : s.param_lines) params += "  " + l + "\n";
   for (std::size_t i = 0; i < s.start_exprs.size(); ++i) starts += std::string(i ? ", " : "") + s.start_exprs[i];
   for (std::size_t i = 0; i < s.der_fields.size(); ++i) ders += std::string(i ? ", " : "") + "v." + s.der_fields[i];
+  std::string start = "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" + starts + "}; }\n\n";
+  if (const std::size_t n = s.init_states.size(); n > 0) {
+    // the free states z: x is their start values with z in place; at t = 0, the inputs at 0 (none read yet)
+    std::string place, residuals, guess, back;
+    for (std::size_t j = 0; j < n; ++j) {
+      const std::string xi = std::to_string(s.init_states[j]), zj = std::to_string(j);
+      place += "    x[" + xi + "] = z[" + zj + "];\n";
+      guess += (j ? ", " : "") + ("x0[" + xi + "]");
+      back += "  x0[" + xi + "] = init_z[" + zj + "];\n";
+    }
+    for (std::size_t i = 0; i < n; ++i) residuals += "    out[" + std::to_string(i) + "] = " + s.init_residuals[i] + ";\n";
+    const std::string m = std::to_string(n);
+    start = "// The initial state: the fixed states' starts, and the initial equations solved for the others by Newton from\n"
+            "// their start values, at t = 0 with the inputs at 0.\n"
+            "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) {\n"
+            "  State x0 = {" + starts + "};\n"
+            "  const auto init_r = [&](const double* z, double* out) {\n"
+            "    State x = x0;\n" + place +
+            "    [[maybe_unused]] const double t = 0.0;\n"
+            "    [[maybe_unused]] const Vars v = eval(0.0, x, {}, p_);\n" + residuals + "  };\n"
+            "  double init_z[] = {" + guess + "};\n"
+            "  solve_newton(init_z, " + m + ", init_r, [&](const double* z, const double* r, double* jac) { fd_jacobian(init_r, z, r, jac, " + m + "); },\n"
+            "               " + cpp_string(s.init_what) + ", 0.0);\n" + back + "  return x0;\n}\n\n";
+  }
+  const bool solver = s.torn || !s.init_states.empty();
   return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n#include <cmath>\n" +
-         (s.torn ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n" : "") + "\nnamespace " + s.id +
+         (solver ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n" : "") + "\nnamespace " + s.id +
          " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
-         (s.torn ? std::string(kTornSolver) : std::string()) + "\n"
+         (solver ? std::string(kTornSolver) : std::string()) + "\n"
          "// " + s.label + "'s parameters and constants, computed once from the props.\nstruct Params {\n" +
          fields(s.param_fields) + "};\n\n"
          "// One pass over the equations: the inputs, then each unknown in solving order.\nstruct Vars {\n" +
          fields(s.var_fields) + "};\n\n"
          "[[maybe_unused]] Params params_of([[maybe_unused]] const Values& in) {\n  Params p_;\n" + params +
          "  return p_;\n}\n\n"
-         "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" + starts + "}; }\n\n"
          "Vars eval([[maybe_unused]] double t, [[maybe_unused]] const State& x, [[maybe_unused]] const Values& in,\n"
-         "          [[maybe_unused]] const Params& p_) {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n"
+         "          [[maybe_unused]] const Params& p_) {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n" + start +
          "// The outputs, g(t, x, in): a function of the time, the state and the inputs, as f is.\n"
          "Values outputs(double t, const State& x, const Values& in, const Params& p_) {\n"
          "  [[maybe_unused]] const Vars v = eval(t, x, in, p_);\n" + outputs + "}\n\n"
@@ -2322,7 +2440,11 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
         omc, "dumpXMLDAE(" + model + ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
              "fileNamePrefix=\"" + station_name(r.model) + "_dae\")"));
     if (!dump.is_list || dump.size() < 2 || dump[0].atom != "true") throw GenerateError("dumpXMLDAE failed: " + omc.errors());
-    return build(parse_dae(read_file(dump[1].atom)), r.model, components, probed, hidden, fixed);
+    // its initial equations, which the back-end dump leaves out
+    const std::string flat = parse_value(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))).atom;
+    if (trim(flat).empty()) throw GenerateError("instantiateModel failed (for the initial equations): " + omc.errors());
+    omc.errors();
+    return build(parse_dae(read_file(dump[1].atom)), r.model, components, probed, hidden, fixed, flat);
   };
   Unfolded unfolded(omc, r.model);
   unfold(unfolded);
@@ -2477,8 +2599,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
 namespace articula {
 std::string torn_solver_cpp() { return std::string(kTornSolver); }
 
-std::string ode_from_dae(std::string_view xml, const std::string& model) {
-  Spec s = build(parse_dae(xml), model, {}, {}, {});
+std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat) {
+  Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, flat);
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
   return ode_cpp(s);
 }

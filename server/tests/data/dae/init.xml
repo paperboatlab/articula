@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dae xmlns:p1="http://www.w3.org/1998/Math/MathML"
+                                                xmlns:xlink="http://www.w3.org/1999/xlink"
+                                                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                                                xsi:noNamespaceSchemaLocation="http://home.dei.polimi.it/donida/Projects/AutoEdit/Images/DAE.xsd">
+<variables dimension="7">
+<orderedVariables dimension="5">
+<variablesList>
+<variable id="1" name="o" variability="continuous" direction="output" type="Real" fixed="false" flow="NonFlow" stream="NonStream">
+<attributesValues>
+<initialValue string="1.0">
+</initialValue>
+</attributesValues>
+</variable>
+<variable id="2" name="w" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="0.3">
+</initialValue>
+</attributesValues>
+</variable>
+<variable id="3" name="y" variability="continuousState" direction="none" type="Real" differentiatedIndex="1" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="1.0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="4" name="x" variability="continuousState" direction="none" type="Real" differentiatedIndex="1" fixed="false" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="0.5">
+</initialValue>
+</attributesValues>
+</variable>
+<variable id="5" name="$cse1" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector">
+</variable>
+</variablesList>
+</orderedVariables>
+<knownVariables dimension="1">
+<variablesList>
+<variable id="1" name="k" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<bindExpression string="2.0">
+</bindExpression>
+</variable>
+</variablesList>
+</knownVariables>
+<aliasVariables dimension="1">
+<variablesList>
+<variable id="1" name="z" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector">
+<bindExpression string="o">
+</bindExpression>
+<attributesValues>
+<initialValue string="1.0">
+</initialValue>
+</attributesValues>
+</variable>
+</variablesList>
+</aliasVariables>
+</variables>
+<equations dimension="5">
+<equation id="1">w - o = $cse1
+</equation>
+<equation id="2">o + w ^ 3.0 = x
+</equation>
+<equation id="3">der(y) = o - y
+</equation>
+<equation id="4">der(x) = 1.0 + (-k) * x - o
+</equation>
+<equation id="5">$cse1 = sin(y)
+</equation>
+</equations>
+<additionalInfo>
+<solvingInfo>
+<matchingAlgorithm>
+<solvedIn variableId="1" equationId="2" />
+<solvedIn variableId="2" equationId="1" />
+<solvedIn variableId="3" equationId="3" />
+<solvedIn variableId="4" equationId="4" />
+<solvedIn variableId="5" equationId="5" />
+</matchingAlgorithm>
+<bltRepresentation>
+<bltRepresentation>
+<bltBlock id="1">
+<involvedEquation equationId="5" />
+</bltBlock>
+<bltBlock id="2">
+<involvedEquation equationId="2" />
+<involvedEquation equationId="1" />
+</bltBlock>
+<bltBlock id="3">
+<involvedEquation equationId="3" />
+</bltBlock>
+<bltBlock id="4">
+<involvedEquation equationId="4" />
+</bltBlock>
+</bltRepresentation>
+</bltRepresentation>
+</solvingInfo>
+</additionalInfo>
+</dae>

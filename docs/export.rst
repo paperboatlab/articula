@@ -100,6 +100,33 @@ says ``the torn set of equations … is singular at t = …``: a pivot was zero,
 1e-12 of its equation's largest coefficient (so an equation written in small units is not taken for a
 singular one).
 
+The initial state
+~~~~~~~~~~~~~~~~~
+
+A state with ``fixed = true`` starts at its ``start`` value, which is a prop of the station
+(``<state>_start``). The others start where the model's ``initial equation`` section puts them: the
+station solves the initial equations for them when it starts, by the same damped Newton, from their
+``start`` values, at t = 0 with the inputs at 0 (no input has arrived yet). A variable other than a
+state with ``fixed = true`` (a mass's position, when omc picked a spring's stretch for the state) is
+held at its ``start`` value there too, as in OpenModelica. ``homotopy(actual, simplified)`` takes the
+actual expression. The Jacobian is by forward differences, column by column in a fixed order, so the
+same props give the same initial state, bit for bit. If it doesn't converge, the run stops at its
+start and its log says ``the initial problem for … did not converge at t = 0 …``. An ``assert`` or
+``terminate`` in an ``initial equation`` section is a check, not an equation: it isn't counted.
+
+**The inputs at the start differ from OpenModelica's.** Simplicial makes the station from its props
+before any input arrives, so the initial equations see every input at 0. OpenModelica and the FMU path
+solve them with the inputs' values at the start time. With ``initial equation der(x) = 0`` and
+``der(x) = u - x``, a station whose input u is 1 at t = 0 starts at x = 0, where OpenModelica starts at
+x = 1. A model whose initial state depends on an input that isn't 0 at the start can take the FMU path
+(**Path** ``FMU``) until the station can be given its inputs before it starts.
+
+The initial equations must be as many as the states not fixed. Where they are fewer or more, or the
+model has an ``initial algorithm``, it can't take **Path** ``Equations``, and Auto takes the FMU
+(whose own initialisation is OpenModelica's). A model with no initial equations at all starts each
+state not fixed at its ``start`` value, as OpenModelica does (with a warning), and the export's notes
+name each one.
+
 Outputs on the equations path
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

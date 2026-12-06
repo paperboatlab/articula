@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <iterator>
 #include <optional>
 #include <map>
@@ -373,7 +374,7 @@ end Bounce;
   CHECK(read_text(dir / "decay-cpp" / "main.cpp").find("paperboat::main({.engine = \"" + *name + "\",") != std::string::npos);
 
   CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .path = "ode"}),
-                    Catch::Matchers::ContainsSubstring("events"));
+                    Catch::Matchers::ContainsSubstring("it has a when-clause"));  // its reinit is among omc's simple equations
   CHECK(mo::check(omc, dir / "Bounce.mo", "Bounce").ok);
   fs::remove_all(dir);
 }
@@ -483,6 +484,177 @@ TEST_CASE("start() solves the initial equations for the states not fixed, and re
                     Catch::Matchers::ContainsSubstring("2 initial equations for 1 state not fixed (x)"));
   CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial algorithm\n  x := 1.0;\n")),
                     Catch::Matchers::ContainsSubstring("an initial algorithm"));
+}
+
+// The SDK as articula#183 specifies a Model's discrete state (d(), discrete(), discrete_states()), and only what a
+// generated station reads of it: to compile and run a station's events here, before Simplicial ships them.
+static const char* kDiscreteSdk = R"(#pragma once
+#include <cstddef>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+namespace paperboat {
+using Values = std::map<std::string, double, std::less<>>;
+inline double get_or(const Values& v, std::string_view id, double fallback = 0.0) {
+  const auto it = v.find(id);
+  return it == v.end() ? fallback : it->second;
+}
+namespace solve { using State = std::vector<double>; }
+struct Context { double t = 0, dt = 0; };
+struct Entity {};
+namespace toolkit { struct StateDef { std::string id = {}, unit = {}; }; }
+enum class Kind { Source };
+struct Port { std::string id = {}, kind = {}, unit = {}; };
+struct BlockDef { std::string type = {}, label = {}; Kind kind = Kind::Source; std::vector<Port> inputs = {}, outputs = {}; std::vector<int> params = {}; bool feedthrough = false; };
+struct PropDef { std::string id = {}; double default_value = 0; std::string unit = {}; };
+struct ObjectDef { std::string type = {}, label = {}, role = {}; std::vector<PropDef> props = {}; std::vector<int> links = {}; BlockDef block = {}; std::string description = {}; };
+class Model {
+ public:
+  explicit Model(solve::State x) : x_(std::move(x)) {}
+  virtual ~Model() = default;
+  virtual solve::State derivatives(double t, const solve::State& x, const Values& in) const = 0;
+  virtual void step(const Context&, const Values&) {}
+  virtual Values read() const = 0;
+  virtual std::vector<Entity> entities(const std::string&, double) const = 0;
+  virtual solve::State events(double, const solve::State&, const Values&) const { return {}; }
+  virtual void on_event(std::size_t, double, solve::State&, const Values&) {}
+  virtual std::vector<toolkit::StateDef> discrete_states() const { return {}; }
+  const solve::State& x() const { return x_; }
+  void set_x(const solve::State& x) { x_ = x; }
+  const solve::State& d() const { return d_; }
+ protected:
+  solve::State& discrete() { return d_; }
+ private:
+  solve::State x_, d_;
+};
+using Make = std::function<std::unique_ptr<Model>(const Values&)>;
+template <class T>
+Make define_object(std::string, ObjectDef) { return [](const Values& p) { return std::make_unique<T>(p); }; }
+struct Registry {
+  Make make;
+  void add(Make m) { make = std::move(m); }
+};
+}  // namespace paperboat
+)";
+
+// Relations, pre() and a discrete variable on the ODE path (F3, #183): a relay with hysteresis, its relations held
+// in the discrete state and their crossings events; the rest of the hybrid part refused with its reason.
+TEST_CASE("a station holds its relations and discrete variables between events, and refuses what it can't take", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml");  // omc's dump of Relay
+  const std::string code = mo::ode_from_dae(xml, "Relay");
+  INFO(code);
+  // on, then x < lo and x < hi, held; pre(on) is on's slot; noEvent(x > 0.6) as it is
+  CHECK(code.find("v.on = (((!d[0]) && (d[1] != 0.0)) || (d[0] && (d[2] != 0.0)));") != std::string::npos);
+  CHECK(code.find("(x[0] > 0.6)") != std::string::npos);
+  std::string smooth = xml;  // omc makes no events inside smooth(), so neither does the station
+  smooth.replace(smooth.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "smooth(0, if x &gt; 0.6 then 1.0 else 0.0)");
+  CHECK(mo::ode_from_dae(smooth, "Relay").find("((x[0] > 0.6) ? 1.0 : 0.0)") != std::string::npos);
+  CHECK(code.find("return {{\"on\", \"\"}, {\"x < lo\", \"\"}, {\"x < hi\", \"\"}};") != std::string::npos);
+#ifndef _WIN32
+  if (std::system("command -v c++ >/dev/null 2>&1") == 0) {
+    // compiled against the specified SDK, and run as Simplicial runs events: RK4 at 1 ms, a crossing located by
+    // bisection on a step from its start, then on_event
+    const fs::path dir = fs::temp_directory_path() / "articula-relay-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "paperboat");
+    std::ofstream(dir / "paperboat" / "sdk.hpp") << kDiscreteSdk;
+    std::ofstream(dir / "relay.hpp") << "#pragma once\n#include <paperboat/sdk.hpp>\nnamespace relay { void register_relay(paperboat::Registry&); }\n";
+    std::ofstream(dir / "relay.cpp") << code;
+    std::ofstream(dir / "run.cpp") << R"(#include <algorithm>
+#include <cstdio>
+#include "relay.hpp"
+using State = paperboat::solve::State;
+int main() {
+  paperboat::Registry registry;
+  relay::register_relay(registry);
+  auto m = registry.make({{"lo", 0.2}, {"hi", 1.0}, {"x_start", 0.0}});  // its props' defaults, as Simplicial gives them
+  const auto rk4 = [&](double t, State x, double h) {
+    const auto add = [](State a, const State& b, double k) { for (std::size_t i = 0; i < a.size(); ++i) a[i] += k * b[i]; return a; };
+    const State k1 = m->derivatives(t, x, {}), k2 = m->derivatives(t + h / 2, add(x, k1, h / 2), {}),
+                k3 = m->derivatives(t + h / 2, add(x, k2, h / 2), {}), k4 = m->derivatives(t + h, add(x, k3, h), {});
+    for (std::size_t i = 0; i < x.size(); ++i) x[i] += h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
+    return x;
+  };
+  std::printf("d0 %g %g %g\n", m->d()[0], m->d()[1], m->d()[2]);
+  double t = 0;
+  const double targets[] = {0.5, 2.0, 3.0, 3.5};
+  for (const double target : targets) {
+   while (t < target - 1e-12) {
+    const double h = std::min(1e-3, target - t);
+    const State x0 = m->x(), g0 = m->events(t, x0, {});
+    State x1 = rk4(t, x0, h);
+    const auto crossed = [&](const State& g) { for (std::size_t i = 0; i < g.size(); ++i) if ((g0[i] < 0) != (g[i] < 0)) return true; return false; };
+    double step = h;
+    if (crossed(m->events(t + h, x1, {}))) {
+      double lo = 0, hi = h;
+      for (int i = 0; i < 100 && hi - lo > 1e-14; ++i) { const double mid = (lo + hi) / 2; (crossed(m->events(t + mid, rk4(t, x0, mid), {})) ? hi : lo) = mid; }
+      step = hi;
+      x1 = rk4(t, x0, hi);
+      const State g = m->events(t + hi, x1, {});
+      m->set_x(x1);
+      for (std::size_t i = 0; i < g.size(); ++i)
+        if ((g0[i] < 0) != (g[i] < 0)) {
+          State x = m->x();
+          m->on_event(i, t + hi, x, {});
+          m->set_x(x);
+          std::printf("event %zu %.15g\n", i, t + hi);
+        }
+    } else {
+      m->set_x(x1);
+    }
+    t += step;
+   }
+   std::printf("x %.15g %.15g\n", target, m->x()[0]);
+  }
+}
+)";
+    const std::string q = "'" + dir.string() + "'";
+    REQUIRE(std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -I" + q + " -o " + q + "/run " + q + "/run.cpp " + q + "/relay.cpp > " + q + "/cc.log 2>&1").c_str()) == 0);
+    REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
+    const std::string out = read_text(dir / "out.txt");
+    INFO(out);
+    // on from the start (x < lo, x < hi); x rises at 1/s to hi = 1 (t = 1), then falls at 0.5/s to lo = 0.2 (t = 2.6)
+    // and rises again: x(0.5) = 0.5, x(2) = 0.5, x(3) = 0.6, x(3.5) = 0.95
+    CHECK(out.starts_with("d0 1 1 1\n"));
+    std::vector<std::pair<int, double>> events;
+    std::map<double, double> x;
+    std::istringstream lines(out);
+    for (std::string word; lines >> word;) {
+      double a = 0, b = 0;
+      if (word == "event") lines >> a >> b, events.emplace_back(static_cast<int>(a), b);
+      else if (word == "x") lines >> a >> b, x[a] = b;
+    }
+    const auto at = [&](int which, double when) {
+      return std::any_of(events.begin(), events.end(), [&](const auto& e) { return e.first == which && std::abs(e.second - when) < 1e-9; });
+    };
+    CHECK(at(0, 0.2));  // x < lo turns false: on stays on (pre(on) and x < hi)
+    CHECK(at(1, 1.0));  // x < hi turns false: off
+    CHECK(at(0, 2.6));  // x < lo: on again
+    CHECK(at(1, 3.4));
+    CHECK(x[0.5] == Catch::Approx(0.5).margin(1e-9));
+    CHECK(x[2.0] == Catch::Approx(0.5).margin(1e-9));
+    CHECK(x[3.0] == Catch::Approx(0.6).margin(1e-9));
+    CHECK(x[3.5] == Catch::Approx(0.95).margin(1e-9));
+    fs::remove_all(dir);
+  }
+#endif
+  // the hybrid part the ODE path doesn't take: a when-clause (for now), sample(), an integer function's events
+  std::string when = xml;
+  when.replace(when.find("<equation id=\"3\">"), 0, "<whenEquation id=\"9\"><WhenOperator>on := true</WhenOperator></whenEquation>\n");
+  CHECK_THROWS_WITH(mo::ode_from_dae(when, "Relay"), Catch::Matchers::ContainsSubstring("it has a when-clause"));
+  std::string sampled = xml;
+  sampled.replace(sampled.find("x &lt; lo or"), 9, "sample(0.0, 0.1)");
+  CHECK_THROWS_WITH(mo::ode_from_dae(sampled, "Relay"), Catch::Matchers::ContainsSubstring("it uses sample(), a sampled or clocked part"));
+  std::string floored = xml;
+  floored.replace(floored.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "floor(x)");
+  CHECK_THROWS_WITH(mo::ode_from_dae(floored, "Relay"), Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
+  std::string quiet = xml;
+  quiet.replace(quiet.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "noEvent(floor(x))");
+  CHECK_NOTHROW(mo::ode_from_dae(quiet, "Relay"));
 }
 
 // The damped Newton a station solves its nonlinear torn sets with (F2, #182), compiled as the station compiles it.
@@ -611,6 +783,34 @@ end Knot;
   CHECK(k.find("nonlinear in") != std::string::npos);
   CHECK(k.find("jac[") != std::string::npos);  // analytic, not finite differences
   CHECK(k.find("3.0 * std::pow(") != std::string::npos);  // d(z^3)/dz
+  fs::remove_all(dir);
+}
+
+// Auto keeps a model with events on the FMU until Simplicial ships a Model's discrete state (F3, #183); asked for
+// the ODE path, it gets one that holds its relations.
+TEST_CASE("a model with events: Auto takes the FMU for now, --path ode an ODE that holds its relations (#183)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-relay-generate-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Relay.mo") << R"(model Relay
+  parameter Real lo = 0.2, hi = 1;
+  Real x(start = 0, fixed = true);
+  Boolean on(start = false, fixed = true);
+  Modelica.Blocks.Interfaces.RealOutput y;
+equation
+  on = (not pre(on) and x < lo) or (pre(on) and x < hi);
+  der(x) = if on then 1 else -0.5;
+  y = x;
+end Relay;
+)";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "auto", .dry = true});
+  CHECK(r.path == "fmu");
+  CHECK_THAT(r.reason, Catch::Matchers::ContainsSubstring("discrete state (articula#183)"));
+  const auto ode = mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "ode", .path = "ode", .dry = true});
+  CHECK(ode.path == "ode");
+  CHECK(ode.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
   fs::remove_all(dir);
 }
 

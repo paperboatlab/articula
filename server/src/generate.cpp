@@ -136,7 +136,7 @@ struct Dae {
   std::map<int, std::string> equations;  // id → `lhs = rhs`
   std::map<int, int> solved;             // variable id → equation id
   std::vector<std::vector<int>> blt;     // equation ids per block, in solving order
-  std::vector<std::string> events;       // what makes it hybrid
+  std::vector<std::string> events;       // what the ODE path can't take of its hybrid part (a when-clause)
   std::vector<std::string> unsupported;  // equation kinds an ODE can't hold
   std::vector<std::string> externals;    // external functions / tables
 };
@@ -215,9 +215,14 @@ Dae parse_dae(std::string_view xml) {
       else if (in_equations) --depth;
       return;
     }
+    if (n == "whenEquation" && !(in_equations && depth == 0)) {  // a when-clause omc keeps among its simple equations
+      if (std::find(d.events.begin(), d.events.end(), "a when-clause") == d.events.end()) d.events.push_back("a when-clause");
+    }
     if (in_equations) {
       if (depth == 0 && n == "equation") d.equations[std::stoi(attr("id"))] = trim(t.text);
-      else if (depth == 0 && n == "whenEquation") d.events.push_back("a when-clause");
+      else if (depth == 0 && n == "whenEquation") {
+        if (std::find(d.events.begin(), d.events.end(), "a when-clause") == d.events.end()) d.events.push_back("a when-clause");
+      }
       else if (depth == 0) d.unsupported.push_back("<" + n + ">");
       if (!t.self) ++depth;
       return;
@@ -243,13 +248,10 @@ Dae parse_dae(std::string_view xml) {
       v.fixed = attr("fixed") == "true";
       list->push_back(std::move(v));
       var = t.self ? nullptr : &list->back();
-      if (list == &d.ordered && list->back().variability == "discrete")
-        d.events.push_back("discrete variable " + list->back().name);
     } else if (var && n == "bindExpression") var->bind = attr("string");
     else if (var && n == "unit") var->unit = unquote(attr("string"));
     else if (var && n == "initialValue") var->start = attr("string");
     else if (var && n == "fixed") var->fixed = attr("string") == "true";
-    else if (n == "zeroCrossingElement") d.events.push_back("a zero crossing (" + attr("string") + ")");
     else if (n == "function") in_function = true, function = attr("id").empty() ? attr("name") : attr("id");
     else if (in_function && n == "ModelicaImplementation" && t.text.find("external") != std::string::npos)
       d.externals.push_back("external function " + function);
@@ -321,6 +323,36 @@ std::vector<Tok> lex(std::string_view e) {
   return out;
 }
 
+// The hybrid part (F3, articula#183) as the Translator sees it, while the generator translates the equations eval()
+// runs: a relation outside noEvent() reads its held value, pre(v) the discrete state.
+struct Hybrid {
+  // a relation `text`, a op b in C++ → its held value
+  std::function<std::string(const std::string& a, std::string_view op, const std::string& b, const std::string& text)> relation;
+  std::function<std::string(std::string_view name)> pre;
+};
+thread_local const Hybrid* t_hybrid = nullptr;
+// For a scope: the equations eval() runs hold their relations; nothing else does.
+struct Holding {
+  explicit Holding(const Hybrid* h) : was(t_hybrid) { t_hybrid = h; }
+  ~Holding() { t_hybrid = was; }
+  Holding(const Holding&) = delete;
+  Holding& operator=(const Holding&) = delete;
+  const Hybrid* was;
+};
+
+// Calls the ODE path refuses, with the reason (F3).
+std::optional<std::string> refused_call(std::string_view id) {
+  static const std::set<std::string_view> clocked = {"sample", "Clock", "hold", "subSample", "superSample", "shiftSample",
+                                                     "backSample", "noClock", "previous", "interval", "firstTick"};
+  static const std::set<std::string_view> integer = {"floor", "ceil", "integer", "div", "mod", "rem"};
+  if (clocked.contains(id)) return "it uses " + std::string(id) + "(), a sampled or clocked part, which the ODE path doesn't take";
+  if (integer.contains(id))
+    return "it calls " + std::string(id) + "() outside noEvent(), whose jumps are events the ODE path doesn't take yet";
+  if (id == "delay" || id == "spatialDistribution") return "it uses " + std::string(id) + "(), which the ODE path doesn't take";
+  if (id == "initial" || id == "terminal") return "it reads " + std::string(id) + "(), which the ODE path doesn't take yet";
+  return std::nullopt;
+}
+
 class Translator {
  public:
   Translator(std::string_view src, const std::function<std::string(std::string_view, bool)>& name)
@@ -378,9 +410,17 @@ class Translator {
     return relation();
   }
   std::string relation() {
+    const std::size_t from = i_;
     std::string a = arithmetic();
     for (std::string_view op : {"<=", ">=", "==", "<>", "<", ">"}) {
-      if (eat(op)) return "(" + a + " " + (op == "<>" ? "!=" : std::string(op)) + " " + arithmetic() + ")";
+      if (!eat(op)) continue;
+      std::string b = arithmetic();
+      if (t_hybrid && quiet_ == 0 && op != "==" && op != "<>") {  // held (F3)
+        std::string text;
+        for (std::size_t k = from; k < i_; ++k) text += (text.empty() || t_[k].s == ")" || t_[k].s == "," || t_[k - 1].s == "(" ? "" : " ") + t_[k].s;
+        return t_hybrid->relation(a, op, b, text);
+      }
+      return "(" + a + " " + (op == "<>" ? "!=" : std::string(op)) + " " + b + ")";
     }
     return a;
   }
@@ -449,6 +489,22 @@ class Translator {
       want(")");
       return name_(v.s, true);
     }
+    if (id == "pre" || id == "edge" || id == "change") {  // of a discrete variable (F3)
+      want("(");
+      const Tok v = peek();
+      if (v.kind != Tok::Id) fail(id + "() of an expression");
+      ++i_;
+      want(")");
+      if (!t_hybrid) fail(id + "() outside the equations");
+      const std::string now = name_(v.s, false), before = t_hybrid->pre(v.s);
+      if (id == "pre") return before;
+      if (id == "edge") return "(" + now + " != 0.0 && " + before + " == 0.0)";
+      return "(" + now + " != " + before + ")";
+    }
+    if (t_hybrid && quiet_ == 0)  // in the equations eval() runs (a parameter's binding is computed once)
+      if (const auto why = refused_call(id)) throw GenerateError(*why);
+    const bool quiet = id == "noEvent" || id == "smooth";  // omc makes no events inside smooth() either
+    if (quiet) ++quiet_;
     static const std::map<std::string_view, std::pair<std::string_view, std::size_t>> fns = {
         {"sin", {"std::sin", 1}},   {"cos", {"std::cos", 1}},     {"tan", {"std::tan", 1}},
         {"asin", {"std::asin", 1}}, {"acos", {"std::acos", 1}},   {"atan", {"std::atan", 1}},
@@ -457,6 +513,7 @@ class Translator {
         {"log10", {"std::log10", 1}}, {"sqrt", {"std::sqrt", 1}}, {"abs", {"std::abs", 1}},
         {"min", {"std::min", 2}},   {"max", {"std::max", 2}}};
     std::vector<std::string> a = args();
+    if (quiet) --quiet_;
     auto arity = [&](std::size_t n) {
       if (a.size() != n) fail(id + "() with " + std::to_string(a.size()) + " arguments");
     };
@@ -469,6 +526,11 @@ class Translator {
     if (id == "noEvent") return arity(1), a[0];
     if (id == "smooth") return arity(2), a[1];
     if (id == "homotopy") return arity(2), a[0];  // the actual expression
+    if (id == "floor" || id == "integer") return arity(1), "std::floor(" + a[0] + ")";
+    if (id == "ceil") return arity(1), "std::ceil(" + a[0] + ")";
+    if (id == "div") return arity(2), "std::trunc((" + a[0] + ") / (" + a[1] + "))";
+    if (id == "mod") return arity(2), "((" + a[0] + ") - std::floor((" + a[0] + ") / (" + a[1] + ")) * (" + a[1] + "))";
+    if (id == "rem") return arity(2), "((" + a[0] + ") - std::trunc((" + a[0] + ") / (" + a[1] + ")) * (" + a[1] + "))";
     if (id == "sign") return arity(1), "((" + a[0] + ") > 0.0 ? 1.0 : ((" + a[0] + ") < 0.0 ? -1.0 : 0.0))";
     fail("calls `" + id + "()`");
   }
@@ -476,6 +538,7 @@ class Translator {
   std::string_view src_;
   std::vector<Tok> t_;
   std::size_t i_ = 0;
+  int quiet_ = 0;  // inside noEvent() or smooth(): relations are evaluated as they are, never held
   const std::function<std::string(std::string_view, bool)>& name_;
 };
 
@@ -1106,6 +1169,15 @@ struct Spec {
   std::vector<std::string> init_residuals;
   std::vector<std::size_t> init_states;
   std::string init_what;
+  // The hybrid part (F3, articula#183): the discrete state d is the discrete variables, then the held relations.
+  struct Relation {
+    std::string g, text;  // its function a − b (through eval()'s v), and the relation as the model has it
+    bool above = false;   // true when g > 0: a > b, a >= b
+    bool equal = false;   // true at g = 0: a >= b, a <= b
+  };
+  std::vector<std::string> discrete_fields, discrete_names, discrete_starts;  // eval()'s v.<field>, its name, its start
+  std::vector<Relation> relations;
+  bool hybrid() const { return !discrete_fields.empty() || !relations.empty(); }
   std::vector<std::string> notices;
   std::optional<std::string> ode_blocker;  // why this can't be an ODE
   nlohmann::json icon = nlohmann::json::object();
@@ -1186,7 +1258,7 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   s.cls = ident(s.label);
 
   for (const auto& e : d.events) {
-    s.ode_blocker = "it has events (" + e + ")";
+    s.ode_blocker = "it has " + e + ", which the ODE path doesn't take yet";
     break;
   }
   if (!s.ode_blocker && !d.externals.empty()) s.ode_blocker = "it calls externals (" + d.externals.front() + ")";
@@ -1349,6 +1421,7 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       return state_index.contains(z[j]->name) ? "der_" + cname(z[j]->name) : cname(z[j]->name);
     };
     if (nonlinear) {
+      const Holding direct(nullptr);  // its relations read z, so they are evaluated as they are, never held
       // Damped Newton (solve_newton) from the unknowns' start values, with the Jacobian derived here
       const auto zspell = [&](std::string_view name, bool der) -> std::string {
         if (const auto j = unknown(name, der)) return "z[" + std::to_string(*j) + "]";
@@ -1414,8 +1487,31 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     return true;
   };
 
+  // The discrete state (F3): the discrete variables, read by pre(); then each relation the equations hold.
+  std::map<std::string, std::size_t> discrete_slot;
+  for (const auto& v : d.ordered)
+    if (v.variability == "discrete") {
+      discrete_slot.emplace(v.name, discrete_slot.size());
+      s.discrete_fields.push_back(cname(v.name));
+      s.discrete_names.push_back(v.name);
+      s.discrete_starts.push_back(v.start.empty() ? "0.0" : v.start);  // translated with the params, below
+    }
+  std::map<std::string, std::size_t> relation_index;
+  const Hybrid hybrid{
+      .relation = [&](const std::string& a, std::string_view op, const std::string& b, const std::string& text) {
+        Spec::Relation r{.g = "(" + a + ") - (" + b + ")", .text = text, .above = op.front() == '>', .equal = op.size() == 2};
+        const auto [it, added] = relation_index.emplace(r.g + " " + std::string(op), s.relations.size());
+        if (added) s.relations.push_back(std::move(r));
+        return "(d[" + std::to_string(s.discrete_fields.size() + it->second) + "] != 0.0)";
+      },
+      .pre = [&](std::string_view n) -> std::string {
+        if (const auto it = discrete_slot.find(std::string(n)); it != discrete_slot.end()) return "d[" + std::to_string(it->second) + "]";
+        return spell(n, false);  // a continuous variable: its value, as between events
+      }};
+
   try {
     for (const auto& p : s.inputs) s.var_fields.push_back(cname(p.modelica));
+    std::optional<Holding> holding(std::in_place, &hybrid);
     for (const auto& block : d.blt) {
       if (s.ode_blocker) break;
       if (block.size() > 1) {
@@ -1446,6 +1542,11 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       s.var_fields.push_back(field);
       s.eq_lines.push_back("v." + field + " = " + to_cpp(rhs, spell) + ";");
     }
+    holding.reset();
+    for (auto& start : s.discrete_starts) start = to_cpp(start, spell);
+    if (s.hybrid())
+      s.notices.push_back("events: " + std::to_string(s.relations.size()) + " relations held, " +
+                          std::to_string(s.discrete_fields.size()) + " discrete variables (articula#183)");
     std::vector<std::string> initial = s.ode_blocker ? std::vector<std::string>() : initial_equations(flat);
     // a variable other than a state with fixed = true is held at its start too (a mass's position, when omc picked
     // a spring's stretch for the state), as omc's initial problem holds it
@@ -1612,6 +1713,70 @@ std::string ode_cpp(const Spec& s) {
   for (const auto& l : s.param_lines) params += "  " + l + "\n";
   for (std::size_t i = 0; i < s.start_exprs.size(); ++i) starts += std::string(i ? ", " : "") + s.start_exprs[i];
   for (std::size_t i = 0; i < s.der_fields.size(); ++i) ders += std::string(i ? ", " : "") + "v." + s.der_fields[i];
+  // The hybrid part (F3, articula#183): eval() reads the discrete state d, held relations and pre() from it
+  const bool hybrid = s.hybrid();
+  const std::string with_d = hybrid ? ", d" : "", own_d = hybrid ? ", d()" : "";
+  std::string events, members, construct;
+  if (hybrid) {
+    const std::size_t nd = s.discrete_fields.size(), nr = s.relations.size();
+    std::string d0, next, gs, above, equal, names;
+    for (std::size_t i = 0; i < nd; ++i) {
+      d0 += (i ? ", " : "") + ("static_cast<double>(" + s.discrete_starts[i] + ")");
+      next += "    next[" + std::to_string(i) + "] = static_cast<double>(v." + s.discrete_fields[i] + ");\n";
+      names += (i ? ", " : "") + ("{" + cpp_string(s.discrete_names[i]) + ", \"\"}");
+    }
+    for (std::size_t k = 0; k < nr; ++k) {
+      const auto& r = s.relations[k];
+      d0 += (nd + k ? ", " : "") + std::string("0.0");
+      gs += "      " + r.g + (k + 1 < nr ? "," : "") + "  // " + r.text + "\n";
+      above += std::string(k ? ", " : "") + (r.above ? "true" : "false");
+      equal += std::string(k ? ", " : "") + (r.equal ? "true" : "false");
+      names += (nd + k ? ", " : "") + ("{" + cpp_string(r.text) + ", \"\"}");
+    }
+    const std::string relations_settle =
+        nr == 0 ? std::string()
+                : "    const double g[] = {\n" + gs + "    };\n"
+                  "    for (std::size_t k = 0; k < kRelations; ++k) {\n"
+                  "      if (k == crossed) continue;\n"
+                  "      if (g[k] != 0.0) next[kDiscrete + k] = (g[k] > 0.0) == kAbove[k] ? 1.0 : 0.0;\n"
+                  "      else if (crossed == kStart) next[kDiscrete + k] = kEqual[k] ? 1.0 : 0.0;  // at 0, as written\n"
+                  "    }\n";
+    events =
+        "// The discrete state d (articula#183): the discrete variables, then the held relations (1 true, 0 false). A\n"
+        "// relation holds its value between events; a sign change of its function g = a − b is an event.\n"
+        "template <class M>\nconstexpr bool kHasDiscrete = requires(const M& m) { m.d(); };\n"
+        "static_assert(kHasDiscrete<paperboat::Model>, \"this station's events need Simplicial with a Model's discrete state (articula#183)\");\n"
+        "constexpr std::size_t kDiscrete = " + std::to_string(nd) + ", kRelations = " + std::to_string(nr) + ";\n"
+        "constexpr std::size_t kStart = static_cast<std::size_t>(-1);  // settle() at the start: no relation has crossed\n"
+        "constexpr int kEventRounds = 100;\n" +
+        (nr ? "constexpr bool kAbove[] = {" + above + "};  // true when g > 0\nconstexpr bool kEqual[] = {" + equal + "};  // true at g = 0\n\n"
+              "// The relations' functions, in d's order: an event is a sign change of one.\n"
+              "State crossings(double t, const State& x, const Values& in, const Params& p_, const State& d) {\n"
+              "  [[maybe_unused]] const Vars v = eval(t, x, in, p_, d);\n  return {\n" + gs + "  };\n}\n\n"
+            : std::string("\n")) +
+        "// Modelica's event iteration at t: the discrete variables and the relations, from the equations, until none\n"
+        "// changes (pre() reads the last round's); the relation that crossed keeps the side it took, one at exactly 0\n"
+        "// keeps its value. At most kEventRounds, else it throws, and the run ends.\n"
+        "void settle(double t, const State& x, const Values& in, const Params& p_, State& d, [[maybe_unused]] std::size_t crossed) {\n"
+        "  for (int round = 0; round < kEventRounds; ++round) {\n"
+        "    [[maybe_unused]] const Vars v = eval(t, x, in, p_, d);\n"
+        "    State next = d;\n" + next + relations_settle +
+        "    if (next == d) return;\n    d = std::move(next);\n  }\n"
+        "  char when[32];\n  std::snprintf(when, sizeof when, \"%.17g\", t);\n"
+        "  throw std::runtime_error(std::string(\"the event iteration at t = \") + when + \" did not settle in \" + std::to_string(kEventRounds) + \" rounds\");\n}\n\n"
+        "// The discrete state at the start, at the state x: the discrete variables' starts, then the event iteration.\n"
+        "State discrete_start(const State& x, const Params& p_) {\n  State d = {" + d0 + "};\n"
+        "  settle(0.0, x, {}, p_, d, kStart);\n  return d;\n}\n\n";
+    members =
+        (nr ? "  State events(double t, const State& x, const Values& in) const override { return crossings(t, x, in, p_, d()); }\n\n"
+              "  // A relation crossed: it takes its other side, then the event iteration.\n"
+              "  void on_event(std::size_t which, double t, State& x, const Values& in) override {\n"
+              "    State& d = discrete();\n    d[kDiscrete + which] = d[kDiscrete + which] != 0.0 ? 0.0 : 1.0;\n"
+              "    settle(t, x, in, p_, d, which);\n  }\n\n"
+            : std::string()) +
+        "  std::vector<paperboat::toolkit::StateDef> discrete_states() const override { return {" + names + "}; }\n\n";
+    construct = " discrete() = discrete_start(x(), p_); ";
+  }
   std::string start = "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" + starts + "}; }\n\n";
   if (const std::size_t n = s.init_states.size(); n > 0) {
     // the free states z: x is their start values with z in place; at t = 0, the inputs at 0 (none read yet)
@@ -1627,18 +1792,20 @@ std::string ode_cpp(const Spec& s) {
     start = "// The initial state: the fixed states' starts, and the initial equations solved for the others by Newton from\n"
             "// their start values, at t = 0 with the inputs at 0.\n"
             "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) {\n"
-            "  State x0 = {" + starts + "};\n"
+            "  State x0 = {" + starts + "};\n" +
+            (hybrid ? "  const State d = discrete_start(x0, p_);  // at the start values\n" : "") +
             "  const auto init_r = [&](const double* z, double* out) {\n"
             "    State x = x0;\n" + place +
             "    [[maybe_unused]] const double t = 0.0;\n"
-            "    [[maybe_unused]] const Vars v = eval(0.0, x, {}, p_);\n" + residuals + "  };\n"
+            "    [[maybe_unused]] const Vars v = eval(0.0, x, {}, p_" + with_d + ");\n" + residuals + "  };\n"
             "  double init_z[] = {" + guess + "};\n"
             "  solve_newton(init_z, " + m + ", init_r, [&](const double* z, const double* r, double* jac) { fd_jacobian(init_r, z, r, jac, " + m + "); },\n"
             "               " + cpp_string(s.init_what) + ", 0.0);\n" + back + "  return x0;\n}\n\n";
   }
   const bool solver = s.torn || !s.init_states.empty();
+  const std::string d_param = hybrid ? ",\n          [[maybe_unused]] const State& d" : "";
   return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n#include <cmath>\n" +
-         (solver ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n" : "") + "\nnamespace " + s.id +
+         (solver || hybrid ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n" : "") + "\nnamespace " + s.id +
          " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
          (solver ? std::string(kTornSolver) : std::string()) + "\n"
          "// " + s.label + "'s parameters and constants, computed once from the props.\nstruct Params {\n" +
@@ -1648,23 +1815,23 @@ std::string ode_cpp(const Spec& s) {
          "[[maybe_unused]] Params params_of([[maybe_unused]] const Values& in) {\n  Params p_;\n" + params +
          "  return p_;\n}\n\n"
          "Vars eval([[maybe_unused]] double t, [[maybe_unused]] const State& x, [[maybe_unused]] const Values& in,\n"
-         "          [[maybe_unused]] const Params& p_) {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n" + start +
+         "          [[maybe_unused]] const Params& p_" + d_param + ") {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n" + events + start +
          "// The outputs, g(t, x, in): a function of the time, the state and the inputs, as f is.\n"
-         "Values outputs(double t, const State& x, const Values& in, const Params& p_) {\n"
-         "  [[maybe_unused]] const Vars v = eval(t, x, in, p_);\n" + outputs + "}\n\n"
+         "Values outputs(double t, const State& x, const Values& in, const Params& p_" + (hybrid ? ", const State& d" : "") + ") {\n"
+         "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" + with_d + ");\n" + outputs + "}\n\n"
          "class " + s.cls + " final : public paperboat::Model {\n public:\n"
          "  explicit " + s.cls + "(const Values& props) : " + s.cls + "(props, params_of(props)) {}\n\n"
          "  State derivatives(double t, const State& x, const Values& in) const override {\n"
-         "    evaluated(t, in);\n    const Vars v = eval(t, x, in, p_);\n    return {" + ders + "};\n  }\n\n"
+         "    evaluated(t, in);\n    const Vars v = eval(t, x, in, p_" + own_d + ");\n    return {" + ders + "};\n  }\n\n" + members +
          "  // On a solver of its own: the inputs hold over the step.\n"
          "  void step(const paperboat::Context& ctx, const Values& in) override {\n"
          "    Model::step(ctx, in);\n    evaluated(ctx.t + ctx.dt, in);\n  }\n\n"
          "  // The outputs at the state now, and at the time and inputs the equations were last evaluated at: on the\n"
          "  // run's solver (\"auto\") the run integrates the state and never calls step(), so only derivatives() has them.\n"
-         "  Values read() const override { return outputs(t_, x(), in_, p_); }\n\n"
+         "  Values read() const override { return outputs(t_, x(), in_, p_" + own_d + "); }\n\n"
          "  std::vector<paperboat::Entity> entities(const std::string&, double) const override { return {}; }\n\n"
          " private:\n"
-         "  " + s.cls + "(const Values& props, Params p) : Model(start(props, p)), p_(p) {}  // the run's solver (Run menu)\n\n"
+         "  " + s.cls + "(const Values& props, Params p) : Model(start(props, p)), p_(p) {" + construct + "}  // the run's solver (Run menu)\n\n"
          "  void evaluated(double t, const Values& in) const {\n    t_ = t;\n    in_ = in;\n  }\n\n"
          "  Params p_;\n  mutable Values in_;\n  mutable double t_ = 0.0;\n};\n\n}  // namespace\n\n" + register_cpp(s) +
          "\n}  // namespace " + s.id + "\n";
@@ -2517,9 +2684,12 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   r.out = o.out.empty() ? fs::path(spec.name + "-cpp") : o.out;
   r.notices = spec.notices;
   if (o.path == "ode" && spec.ode_blocker) throw GenerateError("can't be an ODE: " + *spec.ode_blocker);
-  const bool fmu = o.path == "fmu" || (o.path == "auto" && spec.ode_blocker);
+  // Events need Simplicial's discrete state (articula#183): until it ships, auto keeps a hybrid model on the FMU
+  const bool waits = o.path == "auto" && !spec.ode_blocker && spec.hybrid();
+  const bool fmu = o.path == "fmu" || (o.path == "auto" && spec.ode_blocker) || waits;
   r.path = fmu ? "fmu" : "ode";
   r.reason = o.path != "auto" ? "asked for --path " + o.path
+             : waits          ? "FMU: its events need Simplicial with a Model's discrete state (articula#183); --path ode makes it an ODE station"
              : fmu            ? "FMU: " + *spec.ode_blocker
                               : "ODE: no events, no external functions";
 

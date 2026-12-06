@@ -261,6 +261,10 @@ it overrides:
    * - ``read()``
      - A readout of the state alone, g at t = 0 with no inputs (the end of a run, a log). Runs read
        ``outputs()``.
+   * - ``events()``, ``on_event()``, ``discrete_states()``
+     - Only on a station with events (`Events`_): its held relations' functions, the event iteration at
+       an event, and the names of its discrete state. A value held in the discrete state is no input,
+       so an output that reads one has no feedthrough through it.
 
 The station module
 ~~~~~~~~~~~~~~~~~~

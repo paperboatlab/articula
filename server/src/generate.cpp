@@ -4,6 +4,7 @@
 #include "articula/server.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
@@ -1430,7 +1431,9 @@ std::set<std::string> probes(Omc& omc, const std::string& model, std::vector<std
 // of the class, `model` = the copy, marks the model's own folded Real parameters annotation(Evaluate = false),
 // so omc keeps them parameters and the bindings that read them (`kept`); one it must evaluate all the same (a
 // conditional component's condition) stays folded (`fixed`), as do folded Integer and Boolean ones. The model
-// itself, in omc and on disk, is left as it is; the copy goes with this object.
+// itself, in omc and on disk, is left as it is; the copy goes with this object. The export runs on the
+// workspace's own omc, so for its length the class's package holds the copy too; ops are handled one at a time,
+// so nothing saves the package meanwhile.
 struct Unfolded {
   Omc& omc;
   std::string model, copy;
@@ -1438,8 +1441,16 @@ struct Unfolded {
   Unfolded(Omc& o, std::string m) : omc(o), model(std::move(m)) {}
   Unfolded(const Unfolded&) = delete;
   Unfolded& operator=(const Unfolded&) = delete;
+  // Never throws: it runs while an export that omc stopped (cancelled, timed out, shutting down) unwinds, and a
+  // throw there would end the server. An omc that can't answer has lost the copy with its session.
   ~Unfolded() {
-    if (!copy.empty()) omc.call("deleteClass(" + copy + ")"), omc.errors();
+    if (copy.empty()) return;
+    try {
+      omc.call("deleteClass(" + copy + ")");
+      omc.errors();
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "articula: generate: couldn't delete %s: %s\n", copy.c_str(), e.what());
+    }
   }
 };
 

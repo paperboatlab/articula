@@ -147,6 +147,7 @@ A parameter bound to a prop follows it, however deep: in a ``LimPID`` with ``yMa
 parameter its binding reads, up to the model's own (``LimPID`` checks ``y_start`` against ``yMax`` in an
 ``if``, so it would evaluate ``umax``). The export keeps the model's own such Real parameters props, by
 building from a copy of the class that marks them ``annotation(Evaluate = false)``; your model and its
-file stay as they are. One omc must evaluate all the same (a conditional component's condition), or an
+file stay as they are (the copy, ``<Model>__articula_station`` beside it, goes when the export ends, also
+when it is cancelled). One omc must evaluate all the same (a conditional component's condition), or an
 Integer or Boolean one, is fixed at its value in the station: it is no prop, and the export's notes name
 it, so change it in the model and export again.

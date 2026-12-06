@@ -509,7 +509,7 @@ TEST_CASE("a parameter bound to a prop follows it, though omc folds the prop as 
   // front end evaluates yMax as structural and folds umax with it. r decides a conditional component: it must
   // be evaluated, so it can't be a prop.
   const std::string source = R"(model Clamp
-  parameter Real umax = 24 "Limit";
+  parameter Real umax(unit = "V", min = 0) = 24 "Limit";
   parameter Real lim = umax "Bound to umax";
   parameter Real r = 2 "Decides the structure";
   input Real u;
@@ -530,7 +530,7 @@ end Clamp;
   CHECK(r.path == "ode");
   const std::string domain = read_text(dir / "clamp-cpp" / "domain" / "clamp.cpp");
   INFO(domain);
-  CHECK(domain.find(R"({.id = "umax", .default_value = 24.0})") != std::string::npos);
+  CHECK(domain.find(R"({.id = "umax", .default_value = 24.0, .unit = "V"})") != std::string::npos);  // modifiers kept
   CHECK(domain.find("p_.umax = get_or(in, \"umax\");") != std::string::npos);
   CHECK(domain.find("p_.lim = p_.umax;") != std::string::npos);  // not the folded 24.0
   CHECK(domain.find(R"({.id = "r")") == std::string::npos);
@@ -544,6 +544,37 @@ end Clamp;
   CHECK(mo::parse_value(omc.call("list(Clamp)")).atom.find("Evaluate") == std::string::npos);
   const auto names = mo::parse_value(omc.call("getClassNames()"));
   CHECK(std::none_of(names.items.begin(), names.items.end(), [](const mo::OmValue& v) { return v.atom.find("Clamp") != std::string::npos && v.atom != "Clamp"; }));
+  fs::remove_all(dir);
+}
+
+// An export omc stops in the middle (cancelled, timed out, shut down) once the copy exists: the copy's cleanup
+// can't reach omc either, and must not end the server; the export fails with omc's reason (#179's review).
+TEST_CASE("an export stopped after its unfolded copy exists fails cleanly", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-stopped-export-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Held.mo") << R"(model Held
+  parameter Real umax = 24;
+  parameter Real lim = umax;
+  Real x(start = 0, fixed = true);
+equation
+  if lim < 0 then
+    assert(false, "the limit is negative");
+  end if;
+  der(x) = lim - x;
+end Held;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadFile(" + mo::quote(fs::absolute(dir / "Held.mo").generic_string()) + ")") == "true");
+  bool stopped = false;
+  // Live: the export lists the class after "generate", so omc's next call is the one that fails.
+  const auto stop = [&](std::string_view stage, double) {
+    if (stage == "generate" && !stopped) stopped = true, omc.shutdown();
+  };
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Held.mo", .model = "Held", .out = dir / "held-cpp", .live = true, .progress = stop}),
+                    Catch::Matchers::ContainsSubstring("shutting down"));
+  CHECK(stopped);
   fs::remove_all(dir);
 }
 

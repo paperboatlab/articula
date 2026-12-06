@@ -791,13 +791,13 @@ std::string fields(const std::vector<std::string>& names) {
 }
 
 std::string ode_cpp(const Spec& s) {
-  std::string read = "    return {";
+  std::string outputs = "  return {";
   for (std::size_t i = 0; i < s.outputs.size(); ++i)
-    read += std::string(i ? ", " : "") + "{" + cpp_string(s.outputs[i].id) + ", " + s.output_exprs[i] + "}";
-  read += "};\n";
+    outputs += std::string(i ? ", " : "") + "{" + cpp_string(s.outputs[i].id) + ", " + s.output_exprs[i] + "}";
+  outputs += "};\n";
   std::string inputs, eqs, params, starts, ders;
-  for (const auto& p : s.inputs) inputs += "    v." + ident(p.modelica) + " = get_or(in, " + cpp_string(p.id) + ");\n";
-  for (const auto& l : s.eq_lines) eqs += "    " + l + "\n";
+  for (const auto& p : s.inputs) inputs += "  v." + ident(p.modelica) + " = get_or(in, " + cpp_string(p.id) + ");\n";
+  for (const auto& l : s.eq_lines) eqs += "  " + l + "\n";
   for (const auto& l : s.param_lines) params += "  " + l + "\n";
   for (std::size_t i = 0; i < s.start_exprs.size(); ++i) starts += std::string(i ? ", " : "") + s.start_exprs[i];
   for (std::size_t i = 0; i < s.der_fields.size(); ++i) ders += std::string(i ? ", " : "") + "v." + s.der_fields[i];
@@ -810,21 +810,26 @@ std::string ode_cpp(const Spec& s) {
          "[[maybe_unused]] Params params_of([[maybe_unused]] const Values& in) {\n  Params p_;\n" + params +
          "  return p_;\n}\n\n"
          "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" + starts + "}; }\n\n"
+         "Vars eval([[maybe_unused]] double t, [[maybe_unused]] const State& x, [[maybe_unused]] const Values& in,\n"
+         "          [[maybe_unused]] const Params& p_) {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n"
+         "// The outputs, g(t, x, in): a function of the time, the state and the inputs, as f is.\n"
+         "Values outputs(double t, const State& x, const Values& in, const Params& p_) {\n"
+         "  [[maybe_unused]] const Vars v = eval(t, x, in, p_);\n" + outputs + "}\n\n"
          "class " + s.cls + " final : public paperboat::Model {\n public:\n"
          "  explicit " + s.cls + "(const Values& props) : " + s.cls + "(props, params_of(props)) {}\n\n"
          "  State derivatives(double t, const State& x, const Values& in) const override {\n"
-         "    const Vars v = eval(t, x, in);\n    return {" + ders + "};\n  }\n\n"
-         "  // The inputs hold over the step; read() sees the last ones.\n"
+         "    evaluated(t, in);\n    const Vars v = eval(t, x, in, p_);\n    return {" + ders + "};\n  }\n\n"
+         "  // On a solver of its own: the inputs hold over the step.\n"
          "  void step(const paperboat::Context& ctx, const Values& in) override {\n"
-         "    in_ = in;\n    Model::step(ctx, in);\n    t_ = ctx.t + ctx.dt;\n  }\n\n"
-         "  Values read() const override {\n    [[maybe_unused]] const State& x = this->x();\n"
-         "    [[maybe_unused]] const Vars v = eval(t_, x, in_);\n" + read + "  }\n\n"
+         "    Model::step(ctx, in);\n    evaluated(ctx.t + ctx.dt, in);\n  }\n\n"
+         "  // The outputs at the state now, and at the time and inputs the equations were last evaluated at: on the\n"
+         "  // run's solver (\"auto\") the run integrates the state and never calls step(), so only derivatives() has them.\n"
+         "  Values read() const override { return outputs(t_, x(), in_, p_); }\n\n"
          "  std::vector<paperboat::Entity> entities(const std::string&, double) const override { return {}; }\n\n"
          " private:\n"
          "  " + s.cls + "(const Values& props, Params p) : Model(start(props, p)), p_(p) {}  // the run's solver (Run menu)\n\n"
-         "  Vars eval([[maybe_unused]] double t, [[maybe_unused]] const State& x, [[maybe_unused]] const Values& in) const {\n"
-         "    Vars v;\n" + inputs + eqs + "    return v;\n  }\n\n"
-         "  Params p_;\n  Values in_;\n  double t_ = 0.0;\n};\n\n}  // namespace\n\n" + register_cpp(s) +
+         "  void evaluated(double t, const Values& in) const {\n    t_ = t;\n    in_ = in;\n  }\n\n"
+         "  Params p_;\n  mutable Values in_;\n  mutable double t_ = 0.0;\n};\n\n}  // namespace\n\n" + register_cpp(s) +
          "\n}  // namespace " + s.id + "\n";
 }
 

@@ -348,6 +348,89 @@ end Bounce;
   fs::remove_all(dir);
 }
 
+#ifndef _WIN32
+// A station generated into `out`, built against Simplicial's SDK ($Paperboat_DIR, which CMake's find_package reads)
+// and run headless on `flow`: each sample of `node`'s signal, by time.
+static std::map<double, double> run_station(const fs::path& out, const std::string& name, const fs::path& flow,
+                                            const std::string& node) {
+  const std::string q = "'" + out.string() + "'";
+  REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q + "/cmake.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system(("cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system((q + "/build/paperboat-" + name + " --run --psf '" + flow.string() + "' >" + q + "/run.jsonl 2>" + q + "/run.log").c_str()) == 0);
+  std::map<double, double> out_v;
+  std::ifstream in(out / "run.jsonl");
+  for (std::string line; std::getline(in, line);) {
+    const json m = json::parse(line, nullptr, false);  // an FMU's own log lines are no JSON (simplicial#254)
+    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node) out_v[m["t"].get<double>()] = m["v"].get<double>();
+  }
+  return out_v;
+}
+
+// QA's model (2026-12-05): a DC motor drives a mass on a spring under MSL's LimPID, whose output u depends on the
+// input xref. On the ODE path the run integrates the model on its own solver and never calls step(), so u must be
+// evaluated at the inputs and time the run last gave the equations, not at the ones step() keeps (#178).
+TEST_CASE("an ODE station's input-dependent output matches the FMU's (#178)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-ode-outputs-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "MotorMSDPID.mo") << R"(model MotorMSDPID "A motor and a mass-spring-damper under PID position control"
+  parameter Real R = 1, L = 0.01, kt = 0.05, J = 1e-4, r = 0.01, m = 1, ks = 100, b = 2;
+  parameter Real kp = 250, ki = 500, kd = 10, n = 200, umax = 24;
+  Modelica.Electrical.Analog.Sources.SignalVoltage V1;
+  Modelica.Electrical.Analog.Basic.Resistor R1(R = R);
+  Modelica.Electrical.Analog.Basic.Inductor L1(L = L, i(start = 0, fixed = true));
+  Modelica.Electrical.Analog.Basic.RotationalEMF emf(k = kt);
+  Modelica.Electrical.Analog.Basic.Ground G1;
+  Modelica.Mechanics.Translational.Components.IdealGearR2T pinion(ratio = 1/r);
+  Modelica.Mechanics.Translational.Components.Mass mass(m = m + J/r^2, s(start = 0, fixed = true), v(start = 0, fixed = true));
+  Modelica.Mechanics.Translational.Components.SpringDamper sd(c = ks, d = b);
+  Modelica.Mechanics.Translational.Components.Fixed wall;
+  Modelica.Mechanics.Translational.Sensors.PositionSensor xs;
+  Modelica.Blocks.Interfaces.RealInput xref(unit = "m");
+  Modelica.Blocks.Interfaces.RealOutput x(unit = "m");
+  Modelica.Blocks.Interfaces.RealOutput u(unit = "V");
+  Modelica.Blocks.Continuous.LimPID pid(controllerType = Modelica.Blocks.Types.SimpleController.PID, k = kp, Ti = kp/ki,
+    Td = kd/kp, Nd = n*kd/kp, wd = 1, yMax = umax, initType = Modelica.Blocks.Types.Init.InitialState);
+equation
+  connect(xref, pid.u_s); connect(xs.s, pid.u_m); connect(pid.y, V1.v); connect(pid.y, u);
+  connect(V1.p, R1.p); connect(R1.n, L1.p); connect(L1.n, emf.p); connect(emf.n, V1.n); connect(G1.p, V1.n);
+  connect(emf.flange, pinion.flangeR); connect(pinion.flangeT, mass.flange_a); connect(mass.flange_b, sd.flange_a);
+  connect(sd.flange_b, wall.flange); connect(xs.flange, mass.flange_b); connect(xs.s, x);
+end MotorMSDPID;
+)";
+  // A 5 cm step at 0.5 s, 3 s at 1 ms (RK4 on the ODE path, CVODE inside the FMU).
+  std::ofstream(dir / "pid.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "motor-msdpid-1", "type": "motor-msdpid", "pos": [260, 0], "params": {}},
+    {"id": "x-ref", "type": "step", "pos": [0, 0], "params": {"at": 0.5, "value": 0.05}},
+    {"id": "graph-u", "type": "graph", "pos": [520, 0], "params": {}}],
+  "edges": [{"from": ["x-ref", "y"], "to": ["motor-msdpid-1", "xref"]}, {"from": ["motor-msdpid-1", "u"], "to": ["graph-u", "in"]}]},
+  "run": {"duration": 3.0, "dt": 0.001, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  REQUIRE(mo::generate(omc, {.source = dir / "MotorMSDPID.mo", .model = "MotorMSDPID", .out = dir / "ode", .path = "ode"}).path == "ode");
+  REQUIRE(mo::generate(omc, {.source = dir / "MotorMSDPID.mo", .model = "MotorMSDPID", .out = dir / "fmu", .path = "fmu"}).path == "fmu");
+  const auto ode = run_station(dir / "ode", "motor-msdpid", dir / "pid.psf", "graph-u");
+  const auto fmu = run_station(dir / "fmu", "motor-msdpid", dir / "pid.psf", "graph-u");
+  REQUIRE(ode.size() > 2900);
+  REQUIRE(fmu.size() > 2900);
+  // At rest u = 0; the step saturates it at umax = 24 V; then it settles where the spring holds 5 cm: 1 V.
+  CHECK(ode.at(0.25) == Catch::Approx(0.0).margin(1e-9));
+  CHECK(ode.at(0.51) == Catch::Approx(24.0).margin(1e-6));
+  CHECK(ode.rbegin()->second == Catch::Approx(1.0).margin(5e-3));
+  // Sample by sample, as the FMU reports it, away from the step itself: there the FMU holds the input it had at
+  // the start of each 1 ms step, one sample behind.
+  double worst = 0, at = 0;
+  for (const auto& [t, v] : ode)
+    if (const auto it = fmu.find(t); it != fmu.end() && std::abs(t - 0.5) > 0.0015 && std::abs(v - it->second) > worst)
+      worst = std::abs(v - it->second), at = t;
+  INFO("the largest difference, " << worst << " V, is at t = " << at << " s");
+  CHECK(worst < 0.02);  // 6 mV on 2026-12-06, as u leaves the limit (RK4 at 1 ms against CVODE)
+  fs::remove_all(dir);
+}
+#endif
+
 TEST_CASE("check finds a class inside a package and loads no MSL it doesn't use (#47)", "[modelica][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-package-check-test";

@@ -68,6 +68,31 @@ cvode|euler``, ``--stage flat|optimiser|backEnd`` and ``--path auto|ode|fmu`` th
 ``--out`` it writes ``<model>`` with the kind's extension. A file already there stops it, unless
 ``--replace``. ``articula help`` lists them.
 
+Outputs on the equations path
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On the equations path the station is the model's ODE: its state x, the derivatives f(t, x, u) and the
+outputs g(t, x, u), each a function of the time, the state and the inputs u. On the run's solver (the
+default) Simplicial integrates x with the flow's other states and evaluates f at each of the solver's
+stages. The block's outputs are g at the state there, and at the time and inputs of the last of those
+evaluations: for a fixed-step solver such as RK4, the end of the step. When the run steps the model
+instead (under a Step flow), they are g at the end of each step, with the inputs it held.
+
+An output that reads only the state (a position) is exact either way. One that reads an input (a
+controller's command, from its set point) takes the inputs f last saw, which is not always the step the
+output belongs to:
+
+- A block that reads it within the same solver stage sees it one stage late.
+- On an adaptive solver (RK45, CVODE), or an implicit one estimating its Jacobian, the last evaluation can
+  be a trial point, or a step the solver then rejected: the time and inputs are that point's.
+- When a discrete input changes at a hit (a Step at 0.5 s), the output sampled at that hit still has the
+  input from before it, until the equations are next evaluated: compared with an FMU, that one sample
+  differs.
+
+Simplicial's station interface gives a station object no inputs when it reads its outputs; the exact form,
+g evaluated at each pass's own inputs, comes with the station module's ``outputs(t, x, in)``. On the FMU
+path the FMU evaluates its outputs itself.
+
 Import
 ------
 

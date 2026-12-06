@@ -29,7 +29,9 @@ opened read-only (the Library's **Open (read-only)**, a stopped run's line in a 
 its lock. The preview becomes a normal tab, where it is, when you edit the model (in the diagram or the text),
 run it, double-click its tab or the file in Files, pin it, or choose **Keep open** (the tab's menu,
 :kbd:`Ctrl K`, or :kbd:`Enter` on the shown preview tab). Kept library classes stand side by side, each
-read-only. New class, Open file… and Save as open kept. **Settings › Editor › Preview tabs** turns previews off.
+read-only. New class, Open file… and Save as open kept. **Keep open** in :kbd:`Ctrl K` has no key of its own.
+Articula sets no limit on kept tabs: they stay until you close them. **Settings › Editor › Preview tabs** turns
+previews off: every model then opens kept.
 
 A Modelica library installed anywhere (the Launcher's Packages page, ``paperboat package install`` in a
 terminal, another app) is loaded into the session at once and shows in the Library with no restart; a

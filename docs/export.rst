@@ -86,7 +86,8 @@ A set with an unknown under a function, a power, an ``if`` or a product of two u
 
 A set can be singular at some states (a mechanism at a dead point). There the run stops, and its log
 says ``the torn set of equations … is singular at t = …``: a pivot was zero, not a number, or at most
-1e-12 of the set's largest coefficient.
+1e-12 of its equation's largest coefficient (so an equation written in small units is not taken for a
+singular one).
 
 Outputs on the equations path
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

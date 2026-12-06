@@ -75,9 +75,12 @@ std::string station_name(std::string_view model);
 
 // The dense LU a station's linear torn sets are solved with (F1, articula#181), as C++ the generator puts in each
 // station that has one: solve_torn(a, b, n, set, t) solves the n×n row-major a·z = b in place (b becomes z), with
-// row partial pivoting in a fixed order; a pivot that isn't finite or is at most 1e-12 of a's largest |entry| throws
+// row partial pivoting in a fixed order; a pivot that isn't finite or is at most 1e-12 of its row's largest |entry| throws
 // std::runtime_error("the torn set of equations <set> is singular at t = <t>").
 std::string torn_solver_cpp();
+
+// For tests: the ODE path's domain C++ for a back-end DAE as dumpXMLDAE writes it (no props from the class itself).
+std::string ode_from_dae(std::string_view xml, const std::string& model);
 
 // A Modelica expression as omc prints it (backend DAE) → C++. `name(var, der)` spells a
 // variable (der: its derivative). Throws GenerateError naming what it can't translate.

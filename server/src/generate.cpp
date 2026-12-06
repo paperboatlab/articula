@@ -688,17 +688,20 @@ class Affine {
 constexpr std::string_view kTornSolver = R"(
 // Solves the n×n row-major a·z = b in place (b becomes z): a linear torn set of the model's equations. Gaussian
 // elimination with row partial pivoting (the lowest row on a tie), in a fixed order; no BLAS. A pivot that isn't
-// finite or is at most 1e-12 of a's largest |entry| makes the set singular here: it throws, and the run ends.
+// finite or is at most 1e-12 of its row's largest |entry| in a (as given) makes the set singular here: it throws,
+// and the run ends. Relative to each row, so an equation written in small units isn't taken for a singular one.
+// A NaN in a always ends at a non-finite pivot (0·NaN spreads); a NaN in b gives NaN unknowns, as any equation would.
 [[maybe_unused]] void solve_torn(double* a, double* b, int n, const char* set, double t) {
-  double scale = 0.0;
-  for (int i = 0; i < n * n; ++i)
-    if (!(std::fabs(a[i]) <= scale)) scale = std::fabs(a[i]);  // a NaN entry makes scale NaN: singular below
+  std::vector<double> row(static_cast<std::size_t>(n), 0.0);  // each row's largest |entry|, following its swaps
+  for (int i = 0; i < n; ++i)
+    for (int j = 0; j < n; ++j)
+      if (std::fabs(a[i * n + j]) > row[i]) row[i] = std::fabs(a[i * n + j]);
   for (int k = 0; k < n; ++k) {
     int p = k;
     for (int i = k + 1; i < n; ++i)
       if (std::fabs(a[i * n + k]) > std::fabs(a[p * n + k])) p = i;
     const double pivot = a[p * n + k];
-    if (!std::isfinite(pivot) || !(std::fabs(pivot) > 1e-12 * scale)) {
+    if (!std::isfinite(pivot) || !(std::fabs(pivot) > 1e-12 * row[p])) {
       char when[32];
       std::snprintf(when, sizeof when, "%.17g", t);
       throw std::runtime_error(std::string("the torn set of equations ") + set + " is singular at t = " + when);
@@ -706,6 +709,7 @@ constexpr std::string_view kTornSolver = R"(
     if (p != k) {
       for (int j = 0; j < n; ++j) std::swap(a[k * n + j], a[p * n + j]);
       std::swap(b[k], b[p]);
+      std::swap(row[k], row[p]);
     }
     for (int i = k + 1; i < n; ++i) {
       const double f = a[i * n + k] / pivot;
@@ -885,8 +889,10 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       z.push_back(var);
     }
     const Affine::Unknown unknown = [&](std::string_view n, bool der) -> std::optional<std::size_t> {
-      for (std::size_t j = 0; j < z.size(); ++j)
+      for (std::size_t j = 0; j < z.size(); ++j) {
         if (z[j]->name == n && state_index.contains(z[j]->name) == der) return j;
+        if (der && z[j]->name == "$DER." + std::string(n)) return j;  // a dummy derivative, as spell() reads der(n)
+      }
       return std::nullopt;
     };
     const Affine::Alias aliased = [&](std::string_view n) -> std::optional<std::string> {
@@ -1105,7 +1111,7 @@ std::string ode_cpp(const Spec& s) {
   for (std::size_t i = 0; i < s.start_exprs.size(); ++i) starts += std::string(i ? ", " : "") + s.start_exprs[i];
   for (std::size_t i = 0; i < s.der_fields.size(); ++i) ders += std::string(i ? ", " : "") + "v." + s.der_fields[i];
   return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n#include <cmath>\n" +
-         (s.torn ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n" : "") + "\nnamespace " + s.id +
+         (s.torn ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n" : "") + "\nnamespace " + s.id +
          " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
          (s.torn ? std::string(kTornSolver) : std::string()) + "\n"
          "// " + s.label + "'s parameters and constants, computed once from the props.\nstruct Params {\n" +
@@ -2062,4 +2068,10 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
 
 namespace articula {
 std::string torn_solver_cpp() { return std::string(kTornSolver); }
+
+std::string ode_from_dae(std::string_view xml, const std::string& model) {
+  Spec s = build(parse_dae(xml), model, {}, {}, {});
+  if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
+  return ode_cpp(s);
+}
 }  // namespace articula

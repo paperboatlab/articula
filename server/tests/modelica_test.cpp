@@ -387,7 +387,8 @@ TEST_CASE("a station's torn-set LU pivots, solves and refuses a singular set", "
   const fs::path dir = fs::temp_directory_path() / "articula-torn-lu-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
-  std::ofstream(dir / "lu.cpp") << "#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n#include <string>\n" << mo::torn_solver_cpp() << R"(
+  std::ofstream(dir / "lu.cpp") << "#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
+                               << mo::torn_solver_cpp() << R"(
 int main() {
   // a zero first pivot: the rows must swap; z = (1, 2, 3)
   double a[9] = {0, 2, 1, 1, 1, 1, 2, 1, 0}, b[3] = {7, 6, 4};
@@ -402,6 +403,10 @@ int main() {
       std::printf("%s\n", e.what());
     }
   }
+  // one equation in small units: well conditioned, though its second pivot is 1e-15 beside entries of 1e2; z = (1, 1)
+  double small[4] = {1e-15, 2e-15, 1e2, 3e2}, c[2] = {3e-15, 4e2};
+  solve_torn(small, c, 2, "3, 4", 0.0);
+  std::printf("%.17g %.17g\n", c[0], c[1]);
 }
 )";
   const std::string q = "'" + dir.string() + "'";
@@ -419,7 +424,28 @@ int main() {
   CHECK(line == "the torn set of equations 15, 14 is singular at t = 0.5");
   std::getline(out, line);
   CHECK(line == "the torn set of equations 15, 14 is singular at t = 0.5");  // a pivot of 1e-15: singular too
+  double s0 = 0, s1 = 0;
+  out >> s0 >> s1;
+  CHECK(s0 == Catch::Approx(1.0).epsilon(1e-9));  // its row's own scale, not the set's
+  CHECK(s1 == Catch::Approx(1.0).epsilon(1e-9));
   fs::remove_all(dir);
+}
+
+// A dummy derivative (index reduction) the torn set solves for: omc names it $DER.y, and an equation may read it as
+// der(y), as spell() does. Either way it is the set's unknown, not a value read before the solve (#201's review).
+TEST_CASE("a torn set's dummy derivative is its unknown whether written $DER.y or der(y)", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "dummy_der.xml");  // omc's dump of Dd
+  REQUIRE(xml.find("<equation id=\"1\">o + $DER.y = $cse1") != std::string::npos);
+  std::string as_der = xml;
+  for (const std::string eq : {"<equation id=\"1\">o + $DER.y", "<equation id=\"2\">$DER.y"}) {
+    const auto at = as_der.find(eq);
+    REQUIRE(at != std::string::npos);
+    as_der.replace(at + eq.size() - 6, 6, "der(y)");
+  }
+  const std::string code = mo::ode_from_dae(xml, "Dd");
+  INFO(code);
+  CHECK(code.find("v.der_y = torn_1_b[1];") != std::string::npos);
+  CHECK(mo::ode_from_dae(as_der, "Dd") == code);
 }
 
 // QA's MotorMSD (2026-12-05): the rotor's inertia geared rigidly to the mass makes a linear torn set of 4 (F1, #181).
@@ -588,7 +614,7 @@ TEST_CASE("a linear torn set runs as the hand-derived ODE, and a singular one st
   };
   for (long k = 0; k <= 50000; ++k) {
     if (k % 10 == 0) ref[k / 10] = s[0];
-    const double u = k * h >= 1.0 ? 1.0 : 0.0;
+    const double u = static_cast<double>(k) * h >= 1.0 ? 1.0 : 0.0;
     double k1[3], k2[3], k3[3], k4[3], y[3];
     f(s, u, k1);
     for (int n = 0; n < 3; ++n) y[n] = s[n] + h / 2 * k1[n];

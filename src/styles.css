@@ -413,12 +413,6 @@ body.dragging-card .library {
 .canvas:has(.diagram-tools .key[aria-pressed="true"]) .react-flow__pane { cursor: crosshair; }
 .react-flow__node { cursor: default; }
 
-/* Domain colours, lightly after OpenModelica (domain.ts): a part's icon ink, its ports and its wires. */
-:root { --dom-signal: #1e3a8a; --dom-electrical: #2563eb; --dom-rotational: #6b7280; --dom-translational: #15803d; --dom-multibody: #4b5563; --dom-thermal: #b91c1c; --dom-fluid: #0284c7; --dom-magnetic: #c2410c; }
-:root[data-theme="dark"] { --dom-signal: #8da2f0; --dom-electrical: #5b9bff; --dom-rotational: #9ca3af; --dom-translational: #4ade80; --dom-multibody: #a1a1aa; --dom-thermal: #f87171; --dom-fluid: #38bdf8; --dom-magnetic: #fb923c; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --dom-signal: #8da2f0; --dom-electrical: #5b9bff; --dom-rotational: #9ca3af; --dom-translational: #4ade80; --dom-multibody: #a1a1aa; --dom-thermal: #f87171; --dom-fluid: #38bdf8; --dom-magnetic: #fb923c; }
-}
 .canvas .react-flow__handle.ip.k-input, .canvas .react-flow__handle.ip.k-output { --ink: var(--dom-signal); }
 .canvas .react-flow__handle.ip { border-color: var(--ip-color, var(--ink, var(--line-ink))); }
 .canvas .react-flow__handle.ip-filled, .canvas .react-flow__handle.ip-triangle { background: var(--ip-color, var(--ink, var(--line-ink))); }

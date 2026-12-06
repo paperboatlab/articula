@@ -10,11 +10,11 @@ runtime too.
    paperboat app open articula [<folder>]      # http://127.0.0.1:30472
    paperboat app stop articula
 
-The Modelica Standard Library is one of the workspace's packages, installed once per folder:
+The Modelica Standard Library is one of your packages, installed once for every folder:
 
 .. code-block:: sh
 
-   paperboat package add omc Modelica --project <folder>
+   paperboat package add omc Modelica
 
 (or Model › Libraries… in Articula, or the Launcher's Runtimes › omc › Packages).
 

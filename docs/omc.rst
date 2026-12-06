@@ -9,7 +9,7 @@ in the session's own work folder, and libraries live in the workspace's package 
 - ``paperboat runtime list`` shows the runtime and where it can run; ``paperboat runtime pull omc``
   pulls the image (``paperboat app install articula`` does).
 - ``paperboat runtime ps`` lists the running sessions; the Launcher's Runtimes page shows them too.
-- ``paperboat package list|add|remove omc <library> --project <folder>`` manages the libraries:
+- ``paperboat package list|add|remove omc <library>`` manages the libraries, yours in every folder:
   the network is allowed for that step only.
 
 In Articula, the runtimes key in the bar shows omc's state; its Libraries… opens the library list.

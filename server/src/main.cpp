@@ -36,7 +36,7 @@ void print_help(std::string_view prog) {
             << "                   --set a=1,b=2 (the operating point)  --at <s>  --lang julia|python|matlab|modelica\n"
             << "                   --fmi 2.0|3.0  --type cs|me  --solver cvode|euler  --stage flat|optimiser|backEnd  --path auto|ode|fmu  --replace\n"
             << "\nomc runs as Paperboat's omc runtime (paperboat runtime list); Modelica libraries are its\n"
-            << "packages: paperboat package add omc Modelica --project <folder>\n\n"
+            << "packages, yours in every folder: paperboat package add omc Modelica\n\n"
             << "  " << prog << " --help | --version\n"
             << "Server options:\n"
             << "  --port <N>       Listen port (default: 30472, else first free of 30500..30599)\n"

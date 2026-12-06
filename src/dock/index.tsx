@@ -4,7 +4,7 @@
 // stop time and the solver (Simulate's own, in `onSlot`), the check (the balance, or an error with its Fix; 2 or more in a
 // popover), and ⋯ (Export station…, Start in Simplicial, Check). It never covers the canvas tools; the minimap steps aside.
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { MenuKey, Notch, NotchKey, Popover, type MenuEntry, type NotchAvoid, type NotchHandle } from "@paperboatlab/ui";
+import { MenuKey, Notch, NotchKey, NotchSep, Popover, useTicker, type MenuEntry, type NotchAvoid, type NotchHandle } from "@paperboatlab/ui";
 import { useStudio, type ExportMode, type ExportProgress } from "../model/types.ts";
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
 import {
@@ -24,26 +24,21 @@ import {
 } from "./dock.ts";
 import "./dock.css";
 
-/** What the open notch drops, in turn, when its room is short: the word in an error, the solver, the error inline
- *  (behind its key, the popover has it whole), the minor keys' words (Simulate and Revert beside Re-simulate), the words
- *  (Simulate's, the model, the station's), the stop time, then the separator and the balance (the notch's key at rest says it),
- *  and last the main key's word (Re-simulate's: the change it runs is what the notch is open for). */
+/** What the open notch drops, in turn, when its room is short (the kit's `drops`): the word in an error, the solver, the
+ *  error inline (behind its key, the popover has it whole), the minor keys' words (Simulate and Revert beside
+ *  Re-simulate), the words (Simulate's, the model, the station's), the stop time, then the separator and the balance (the
+ *  notch's key at rest says it), and last the main key's word (Re-simulate's: the change it runs is what the notch is open
+ *  for). Simulate and ⋯ always stay, and the check in the middle shrinks last. */
 export const DROPS = ["wide", "solver", "inline", "minor", "words", "stop", "tight", "bare"];
 
 /** The notch's key at rest; a run's clock ticks here, so the open row isn't drawn and measured again every 100 ms. */
 function Peek({ simulating, ...rest }: Omit<Parameters<typeof peekOf>[0], "simulating"> & { simulating: boolean }) {
-  const [since, setSince] = useState(0);
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    if (!simulating) return;
-    const t0 = Date.now();
-    setSince(t0), setNow(t0);
-    const timer = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(timer);
-  }, [simulating]);
-  const look = peekOf({ ...rest, simulating: simulating ? (now - since) / 1000 : null });
-  const key = <NotchKey icon={look.icon} tone={look.tone} ring={look.spin ? 0.3 : undefined} progress={look.progress}>{look.text}{look.unit && <i> {look.unit}</i>}</NotchKey>;
-  return look.spin ? <span className="run-spin">{key}</span> : key;
+  const now = useTicker(simulating);
+  // when it started: set as the run starts, in the same render
+  const [since, setSince] = useState<number | null>(null);
+  if (simulating && since === null) setSince(Date.now());
+  if (!simulating && since !== null) setSince(null);
+  return <NotchKey {...peekOf({ ...rest, simulating: simulating ? (now - (since ?? now)) / 1000 : null })} />;
 }
 
 const AVOID: NotchAvoid[] = [".hub-fly", ".canvas-tools", { selector: ".react-flow__minimap", yieldTo: true }];
@@ -310,39 +305,15 @@ export function RunNotch({
       {dangling.length}<span className="run-word"> unconnected</span> ▾
     </button>
   );
-  // what fits the notch's room, measured: what drops first goes first (DROPS); Simulate and ⋯ always stay, and the
-  // check in the middle shrinks last (articula#100)
-  const row = useRef<HTMLSpanElement>(null), mid = useRef<HTMLSpanElement>(null);
-  const fit = useRef(() => {});
-  fit.current = () => {
-    const el = row.current, m = mid.current, content = el?.closest<HTMLElement>(".notch-content");
-    if (!el || !m || !content) return;
-    for (let n = 0; n <= DROPS.length; n++) {
-      el.dataset.drop = DROPS.slice(0, n).join(" ");
-      if (m.scrollWidth <= m.clientWidth + 1 && content.scrollWidth <= content.clientWidth + 1) break;
-    }
-  };
-  // every render (what it holds changes with the state), and when its room changes: watched once the kit has drawn it
-  const watched = useRef<{ el: Element; ro: ResizeObserver } | null>(null);
-  useLayoutEffect(() => {
-    fit.current();
-    const full = row.current?.closest(".notch-full");
-    if (!full || watched.current?.el === full) return;
-    watched.current?.ro.disconnect();
-    const ro = new ResizeObserver(() => fit.current());
-    ro.observe(full);
-    watched.current = { el: full, ro };
-  });
-  useEffect(() => () => watched.current?.ro.disconnect(), []);
 
   return (
     <>
       <span className="run-said" role="status" aria-live="polite">{simulating ? "simulating" : progress ? progress.stage : `${balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}</span>
-      <Notch label="Simulate and check" shortcut={null} keys="Ctrl ." handle={handle} openOn={progress ? "export" : simulating || (changed ? `changed ${changed}` : undefined)} avoid={AVOID} peek={peek}>
-        <span ref={row} className="run-notch" data-own-keys>
+      <Notch label="Simulate and check" shortcut={null} keys="Ctrl ." handle={handle} openOn={progress ? "export" : simulating || (changed ? `changed ${changed}` : undefined)} avoid={AVOID} peek={peek} drops={DROPS}>
+        <span className="run-notch" data-own-keys>
           <span ref={onSlot} className="run-sim" />
-          <i className="sep" />
-          <span ref={mid} className="run-mid">
+          <NotchSep />
+          <span className="run-mid" data-notch-fit>
           {waits && <span className="run-err one run-waits" title={waits}><span>{waits}</span></span>}
           {(!dangling.length || !isBalanced) && pill}
           {dangling.length === 1 && <span className={`run-err one${isBalanced ? " hint" : ""}`} title={dangling[0].label}><span>{dangling[0].portPath}<span className="run-wide"> unconnected</span></span>{fixKey(dangling[0])}</span>}

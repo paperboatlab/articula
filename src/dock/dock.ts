@@ -1,3 +1,4 @@
+import type { NotchPeek } from "@paperboatlab/ui";
 import { atom, parseValue } from "../omc/parse.ts";
 import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
 import type {
@@ -399,8 +400,7 @@ export async function openAfterSave(mode: "morph" | "window", save: (() => Promi
   await open();
 }
 
-/** The run notch's key visual at rest (articula#100), the busiest state first: a run, an export, a station's build, a check, errors. */
-export type Peek = { text: string; unit?: string; icon?: "check" | "warning" | "package" | "debug-restart" | "edit"; tone?: "danger"; spin?: boolean; progress?: number };
+/** The run notch's key visual at rest (articula#100; the kit's NotchPeek), the busiest state first: a run, an export, a station's build, a check, errors. */
 export function peekOf(s: {
   /** Seconds since the simulation started, while it runs. */
   simulating?: number | null;
@@ -418,7 +418,7 @@ export function peekOf(s: {
   stopped?: string;
   /** The Text view's text doesn't parse (gap 09): Simulate waits for it. */
   unparsed?: boolean;
-}): Peek {
+}): NotchPeek {
   if (s.simulating != null) return { spin: true, text: s.simulating.toFixed(1), unit: "s" };
   if (s.exporting != null) return { icon: "package", progress: s.exporting, text: String(Math.round(s.exporting * 100)), unit: "%" };
   if (s.building) return s.building.elapsed !== undefined ? { spin: true, text: String(Math.floor(s.building.elapsed)), unit: "s" } : { spin: true, text: "building" };

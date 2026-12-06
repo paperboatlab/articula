@@ -2,10 +2,6 @@
    Semantic tokens from @paperboatlab/ui/tokens.css only. */
 .run-notch { display: contents; }
 .run-sim { display: contents; }
-.run-notch .sep { width: 1px; height: 18px; background: var(--line); flex: none; }
-.run-solver { all: unset; flex: none; height: 24px; padding: 0 8px; border-radius: var(--radius-sm); font: var(--size-2xs) var(--font-mono); color: var(--text-muted); cursor: pointer; white-space: nowrap; }
-.run-solver:hover { background: var(--surface-sunken); color: var(--text); }
-.run-solver:focus-visible { outline: 2px solid var(--focus); }
 
 /* the balance: the screen's pill, as before; unbalanced in the danger ink */
 .run-balance { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; flex: none; background: var(--surface-screen); color: var(--text-on-screen); border-radius: var(--radius-md); font: 500 var(--size-2xs) var(--font-mono); white-space: nowrap; }
@@ -20,19 +16,19 @@
 .run-fix:hover { background: var(--surface-panel); }
 .run-fix:focus-visible, .run-errors:focus-visible { outline: 2px solid var(--focus); }
 .run-errors { all: unset; flex: none; height: 24px; padding: 0 9px; border-radius: var(--radius-round); border: 1px solid var(--danger); font: 500 var(--size-2xs) var(--font-mono); color: var(--danger-text); cursor: pointer; white-space: nowrap; }
-/* what fits its room (index.tsx measures it): Simulate, the stop time, the solver and ⋯ keep their size, the check in
-   the middle shrinks last; data-drop says what is dropped */
-.run-notch .key, .run-notch .sim-stop, .run-notch .select-wrap, .run-solver, .run-notch .sep { flex: none; }
+/* what fits its room (the kit's Notch `drops`, index.tsx DROPS): Simulate, the stop time, the solver and ⋯ keep their
+   size, the check in the middle shrinks last; the content's data-drop says what is dropped */
+.run-notch .key, .run-notch .sim-stop, .run-notch .select-wrap { flex: none; }
 .run-mid { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .run-mid > * { flex: none; }
 .run-err-narrow { display: none; }
 /* an unconnected port in a balanced model: legal, a hint (#147) */
 .run-err.hint, .run-errors.hint { color: var(--text-muted); border-color: var(--line-ink); }
-.run-notch[data-drop~="wide"] .run-wide, .run-notch[data-drop~="solver"] .run-solver, .run-notch[data-drop~="inline"] .run-err.one,
-.run-notch[data-drop~="minor"] .run-minor .run-word,
-.run-notch[data-drop~="words"] :is(.run-word, .run-stage, .select-wrap), .run-notch[data-drop~="stop"] .sim-stop,
-.run-notch[data-drop~="tight"] :is(.sep, .run-balance), .run-notch[data-drop~="bare"] .run-word-main { display: none; }
-.run-notch[data-drop~="inline"] .run-err-narrow { display: contents; }
+.notch-content[data-drop~="wide"] .run-wide, .notch-content[data-drop~="solver"] .run-solver, .notch-content[data-drop~="inline"] .run-err.one,
+.notch-content[data-drop~="minor"] .run-minor .run-word,
+.notch-content[data-drop~="words"] :is(.run-word, .run-stage, .select-wrap), .notch-content[data-drop~="stop"] .sim-stop,
+.notch-content[data-drop~="tight"] :is(.sep, .run-balance), .notch-content[data-drop~="bare"] .run-word-main { display: none; }
+.notch-content[data-drop~="inline"] .run-err-narrow { display: contents; }
 .run-stage { font: 500 var(--size-2xs) var(--font-mono); color: var(--accent-text); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .run-stage.station-failed { color: var(--danger-text); }
 .run-stage .wave { margin-right: var(--space-2); }
@@ -40,14 +36,9 @@
 /* the errors' list: the kit's Popover over its key (⋯ is a MenuKey), floating out of the notch */
 .run-errs { display: grid; gap: 6px; padding: 8px 10px; }
 
-/* at rest: a ring that turns while it checks, simulates or builds; still with reduced motion */
-.run-spin .notch-ring { animation: run-spin 1s linear infinite; }
-@keyframes run-spin { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .run-spin .notch-ring { animation: none; } }
-
 /* what it says to a screen reader, as the state changes */
 .run-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* the last step in a narrow room (a 960 px window): closer keys, so Simulate, the errors' key and ⋯ stay whole */
-.notch-content:has(> .run-notch[data-drop~="tight"]) { gap: 4px; }
-.run-notch[data-drop~="tight"] .run-errors { padding: 0 7px; }
+.notch-content[data-drop~="tight"] { gap: 4px; }
+.notch-content[data-drop~="tight"] .run-errors { padding: 0 7px; }

@@ -129,8 +129,8 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
     await page.locator(".notch-full").getByRole("button", { name: "Stop", exact: true }).waitFor();
     await page.waitForFunction(() => /^\d+\.\d s$/.test(document.querySelector(".notch-peek")?.textContent ?? ""));
-    const spin = () => page.evaluate(() => { const r = document.querySelector(".notch-peek .run-spin .notch-ring"); return r ? getComputedStyle(r).animationName : null; });
-    assert.equal(await spin(), "run-spin");
+    const spin = () => page.evaluate(() => { const r = document.querySelector(".notch-peek .notch-key.spin .notch-ring"); return r ? getComputedStyle(r).animationName : null; });
+    assert.equal(await spin(), "notch-spin");
     await page.emulateMedia({ reducedMotion: "reduce" });
     assert.equal(await spin(), "none", "still with reduced motion");
     await page.emulateMedia({ reducedMotion: "no-preference" });

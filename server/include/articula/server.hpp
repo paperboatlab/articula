@@ -122,11 +122,12 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const std::fi
 
 // The station module (station.wasm, simplicial#256) for Julix: built on this host, opt-in, until Paperboat's build
 // image does it (W3, paperboat#300; then this goes). `engine`: Simplicial's sources at the station's version
-// ($PAPERBOAT_ENGINE_DIR, with scripts/build_station_module.sh); `wasi_sdk`: the pinned toolchain ($WASI_SDK_PREFIX,
+// ($PAPERBOAT_ENGINE_DIR, with scripts/build_station_module.sh), at the SDK's version; `wasi_sdk`: the pinned toolchain ($WASI_SDK_PREFIX,
 // else wasi-sdk 34 in $WASM_TOOLS or ~/.cache/simplicial-wasm, where its wasm_toolchain.sh puts it); `missing`: why
 // there is no build, when something isn't there (cmake and ninja on PATH too).
 struct ModuleTools {
-  std::filesystem::path engine, wasi_sdk;
+  std::filesystem::path engine, wasi_sdk, sdk;  // sdk: the native station's ($Paperboat_DIR, else the installed Simplicial's)
+  std::string engine_version, sdk_version;      // the sources' project(paperboat VERSION …), the SDK's PACKAGE_VERSION
   std::string missing;
 };
 ModuleTools module_tools();

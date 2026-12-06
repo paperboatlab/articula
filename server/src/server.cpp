@@ -1408,6 +1408,30 @@ ModuleTools module_tools() {
     t.missing = "no station module: " + engine + " (PAPERBOAT_ENGINE_DIR) has no scripts/build_station_module.sh";
     return t;
   }
+  // The module must run the engine the native station builds with (`paperboat pack`: $Paperboat_DIR, else the
+  // installed Simplicial's SDK), or the two differ: the sources' version against the SDK's.
+  const auto version_in = [](const fs::path& file, const std::regex& re) {
+    std::ifstream in(file);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::smatch m;
+    return std::regex_search(text, m, re) ? m[1].str() : std::string();
+  };
+  t.engine_version = version_in(t.engine / "engine" / "CMakeLists.txt", std::regex(R"(project\(paperboat\s+VERSION\s+([0-9][0-9A-Za-z.+-]*))"));
+  if (const std::string given = env("Paperboat_DIR"); !given.empty()) t.sdk = given;
+  else
+    for (const char* lib : {"lib", "lib64"})
+      if (const fs::path dir = paperboat_home() / "apps" / "simplicial" / lib / "cmake" / "Paperboat"; fs::is_directory(dir)) {
+        t.sdk = dir;
+        break;
+      }
+  if (!t.sdk.empty()) t.sdk_version = version_in(t.sdk / "PaperboatConfigVersion.cmake", std::regex(R"re(set\(PACKAGE_VERSION\s+"([^"]+)"\))re"));
+  if (t.engine_version.empty() || t.sdk_version.empty() || t.engine_version != t.sdk_version) {
+    const auto shown = [](const std::string& v) { return v.empty() ? std::string("unknown") : v; };
+    t.missing = "no station module: Simplicial's sources are paperboat " + shown(t.engine_version) + " (" + engine +
+                "), the SDK the station builds with is " + shown(t.sdk_version) + " (" +
+                (t.sdk.empty() ? std::string("none installed") : t.sdk.string()) + "): the module must run the same engine";
+    return t;
+  }
   if (const std::string given = env("WASI_SDK_PREFIX"); !given.empty()) {
     t.wasi_sdk = given;
   } else {

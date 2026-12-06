@@ -54,7 +54,9 @@ flowchart LR
   `IconDef`, connectors and their domains; and `icon_art`, the same graphics kept whole, which the `icon`
   op returns as `art`; an MSL class's answer is kept in memory and in `$PAPERBOAT_HOME/cache/articula/icons-<MSL version>-<build>.jsonl`,
   one class a line, since a fresh omc takes 130–330 ms a class; chosen again in each workspace opened) and its inverse; `generate.cpp`: the station generator
-  (a C++ station for Simplicial's engine; MultiBody shapes become its `scene` and `scene.patch`).
+  (a C++ station for Simplicial's engine, from omc's back-end equations; the props omc folds as structural are
+  kept parameters by a temporary copy of the class marked `Evaluate = false`, which goes when the export ends;
+  MultiBody shapes become its `scene` and `scene.patch`).
 - `server/src/main.cpp`: the `articula-server` binary: the server, and `check`, `generate`, `icon`.
 - `src/App.tsx`: the window (REBRAND: the kit's `.win > .bar`, the frame (the bar, Files/Library and Simulate one surface, the stage and the console in the kit's `.bay`), the kit's `EditorTabs` for the
   open models and `RuntimesKey` for omc, the Panels key, Ctrl K (with the kit's `exampleCommands`: Open example: <name>), menus from the command registry, the

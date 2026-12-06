@@ -3,7 +3,7 @@
 // run's ring and time, an export's progress. Open (hover, focus, its key, Ctrl . or a run's start): Simulate or Stop with the
 // stop time and the solver (Simulate's own, in `onSlot`), the check (the balance, or an error with its Fix; 2 or more in a
 // popover), and ⋯ (Export station…, Start in Simplicial, Check). It never covers the canvas tools; the minimap steps aside.
-import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { MenuKey, Notch, NotchKey, NotchSep, Popover, useTicker, type MenuEntry, type NotchAvoid, type NotchHandle } from "@paperboatlab/ui";
 import { useStudio, type ExportMode, type ExportProgress } from "../model/types.ts";
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";

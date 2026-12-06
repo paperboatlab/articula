@@ -100,6 +100,8 @@ Simulating
 **Simulate** (:kbd:`Ctrl R`) runs the model in omc. Its setup is in the run notch at the foot of the
 model's card, which opens on hover, on its key or on :kbd:`Ctrl .`: **Simulate** (**Stop** while it runs), the
 model (the current tab's, or another open one when more than one is open), the stop time and the solver's key.
+In a narrow window the open notch leaves out what it can spare, the least needed first (the solver's key, then
+the keys' words, then the stop time), and keeps whatever still fits; **Simulate** and **⋯** always stay.
 The solver's key (or **Model › Simulation setup…**) opens **Simulation setup**. **General** holds the solver
 (method, tolerance, intervals, start). **Output** holds the result's format (mat keeps the parameters; csv doesn't),
 a variable filter, protected variables, an equidistant grid and values at events. **Simulation flags** holds the

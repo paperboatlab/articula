@@ -84,6 +84,13 @@ library: type a part's name (a long package path ends in "…"), then :kbd:`Ente
 selected, it splices the part into that wire, and the line under the list shows the connections it will
 make, or, in red, why that part can't go there.
 
+**Undo in the text.** Each file's text keeps its own undo (:kbd:`Ctrl Z`, :kbd:`Ctrl Shift Z`), its cursor
+and where it was scrolled while another model shows, for as long as the window is open. A class renamed
+keeps them. Text you typed and didn't save is not lost when you go to another model: the file shows as it is
+on disk when you come back, and :kbd:`Ctrl Z` brings your typing back. A file deleted starts afresh. The
+canvas's own undo still starts afresh with each model (`articula#214
+<https://github.com/paperboatlab/articula/issues/214>`_).
+
 Checking a model
 ----------------
 

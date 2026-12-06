@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import { Key } from "@paperboatlab/ui";
-import { Editor as CodeEditor, type EditorSettings } from "@paperboatlab/ui/editor";
+import { Editor as CodeEditor, type DocStates, type EditorSettings } from "@paperboatlab/ui/editor";
 import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
@@ -38,6 +38,7 @@ export function TextStage({
   onMessages,
   checked,
   onSaved,
+  states,
 }: {
   model: StudioModel;
   actions: Actions;
@@ -61,8 +62,13 @@ export function TextStage({
   checked?: Message[];
   /** The text was saved (and loaded): the App checks it. */
   onSaved?: () => void;
+  /** The window's kept editor states (paperboat-ui#205): a file's undo, cursor and scroll while another shows. */
+  states?: DocStates;
 }) {
   const [text, setText] = useState<string | null>(null);
+  // the file `text` was read from: the editor mounts only for it, so the next file's editor never starts with the
+  // last file's text for a render (its kept states would take that text as the file's)
+  const [textOf, setTextOf] = useState<string | undefined>(undefined);
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -109,6 +115,7 @@ export function TextStage({
       (value) => {
         if (!live) return;
         setText(value);
+        setTextOf(model.file);
         setSaved(value);
       },
       (e: Error) => live && setError(e.message),
@@ -198,11 +205,13 @@ export function TextStage({
           : <Key size="sm" kind="primary" busy={busy} disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Key>}
       </header>
       <div className="code-editor">
-        {text === null ? (
+        {text === null || textOf !== model.file ? (
           <p className="code-reading">{error || "reading…"}</p>
         ) : (
           <CodeEditor
             key={model.file}
+            path={model.file}
+            states={states}
             value={text}
             onChange={setText}
             readOnly={!!readOnly}

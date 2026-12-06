@@ -103,6 +103,10 @@ std::string diagram_with(std::string_view class_text, const std::string& graphic
 // omc 130–330 ms on a fresh session, every launch. One class a line, under a first line naming `key` (the MSL's
 // version and this server's build): another key starts the file afresh. A line cut short is skipped; neither
 // throws (no cache is only slower).
+// Upgrade all in the Libraries panel: name@version for each of your libraries ([{name, versions}]) whose newest version in
+// the index ([{name, versions}], newest first) it doesn't have.
+std::vector<std::string> library_upgrades(const nlohmann::json& installed, const nlohmann::json& index);
+
 std::map<std::string, nlohmann::json> read_icon_cache(const std::filesystem::path& file, const std::string& key);
 void add_icon_cache(const std::filesystem::path& file, const std::string& cls, const nlohmann::json& icon);
 

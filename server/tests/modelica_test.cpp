@@ -1530,6 +1530,21 @@ static void stop_daemon(const fs::path& sock) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
 
+// The paperboat on PATH (the sandbox's), for what a Store's fake doesn't answer itself; "" without one.
+static std::string real_paperboat() {
+  static const std::string bin = [] {
+    std::string out;
+    if (FILE* p = popen("command -v paperboat 2>/dev/null", "r")) {
+      char line[1024];
+      while (std::fgets(line, sizeof line, p)) out += line;
+      pclose(p);
+    }
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+    return out;
+  }();
+  return bin;
+}
+
 // A Paperboat home of the test's own ($PAPERBOAT_HOME), and a paperboat ($PAPERBOAT_BIN) that knows one
 // hub, tank-lab, as `paperboat hub list --json` lists it. The workspace starts empty again. Its own paperboatd socket
 // ($PAPERBOAT_RUNTIME_DIR) too, its daemon stopped after: one a Store test starts (omc) has this home in its environment,
@@ -1575,6 +1590,12 @@ struct Store {
                        << "[ \"$1 $2\" = \"settings set\" ] && { stat -L -c %a /proc/self/fd/0 > " << (home.parent_path() / "settings-mode").string() << "; cat > " << (home.parent_path() / "settings-patch").string() << "; echo \"$*\" > "
                        << (home.parent_path() / "settings-args").string() << "; grep -q refuse " << (home.parent_path() / "settings-patch").string()
                        << " && echo '{\"error\": \"refused\"}' && exit 2; grep -q hang " << (home.parent_path() / "settings-patch").string() << " && exec sleep 60; cp " << (home.parent_path() / "settings-next").string() << " \"$PAPERBOAT_HOME/settings.json\"; echo '{}'; exit 0; }\n"
+                       // the libraries (the owner, 2026-12-06: the user's, in every workspace): with $FAKE_PACKAGES, `package list omc`
+                       // is that file and a `package add` is written down (a name starting Bad can't go in); else the real paperboat's
+                       << "if [ -n \"$FAKE_PACKAGES\" ] && [ \"$1\" = package ]; then echo \"$*\" >> " << (home.parent_path() / "package-args").string() << "; "
+                       << "[ \"$2 $3\" = \"list omc\" ] && { cat \"$FAKE_PACKAGES\"; exit 0; }; "
+                       << "case $4 in Bad*) echo \"$4 can't go in: Unsatisfiable\" >&2; exit 1;; esac; exit 0; fi\n"
+                       << (real_paperboat().empty() ? "" : "[ \"$1\" = package ] && exec '" + real_paperboat() + "' \"$@\"\n")
                        << "[ \"$1\" = launcher ] && echo \"$*\" > " << (home.parent_path() / "launcher-args").string() << "\n";
     fs::permissions(bin, fs::perms::owner_all);
     fs::create_directories(socket.parent_path());
@@ -2754,6 +2775,9 @@ TEST_CASE("read_file reads the workspace and the libraries; save writes the work
   const std::string nonlinear = op(omc, {{"op", "omc"}, {"expr", "getSourceFile(Modelica.Blocks.Nonlinear)"}})["result"].get<std::string>();
   const std::string msl = nonlinear.substr(1, nonlinear.size() - 2);  // omc's string, quoted
   INFO(msl);
+  // installed for you, in every workspace (the owner, 2026-12-06): the runtime's user volume, as the host has it
+  CHECK_THAT(msl, Catch::Matchers::ContainsSubstring("/user/.openmodelica/libraries/Modelica 4.1.0"));
+  CHECK(fs::is_regular_file(msl));
   const json lib = op(omc, {{"op", "read_file"}, {"file", msl}});
   CHECK_THAT(lib["result"]["text"].get<std::string>(), Catch::Matchers::ContainsSubstring("Limiter"));
   // never anything else on the host: `..`, an absolute path elsewhere, a symlinked folder out, a symlink out
@@ -2964,3 +2988,68 @@ TEST_CASE("the server follows a running paperboatd: subscribes, and passes each 
   CHECK(got[0]["from"] == "terminal");
   fs::remove_all(dir);
 }
+
+#ifndef _WIN32
+// Libraries are yours, in every workspace (the owner, 2026-12-06): the panel lists and installs them through paperboat's
+// packages (`paperboat package list|add omc`), the user scope that `paperboat package` and `addon` use.
+TEST_CASE("the Libraries panel lists and installs the user's libraries through paperboat package (user scope)", "[articula]") {
+  const Store store;
+  const fs::path listed = store.home.parent_path() / "listed.json", args = store.home.parent_path() / "package-args";
+  std::ofstream(listed) << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "Modelica", "version": "3.2.3"},
+    {"name": "Buildings", "version": "10.0.0"}, {"name": "Modelica", "version": "4.1.0+maint.om"}], "note": ""})";
+  const SetEnv fake("FAKE_PACKAGES", listed.string());
+  mo::Omc omc;
+  const json status = op(omc, {{"op", "packages"}, {"action", "status"}});
+  INFO(status.dump());
+  REQUIRE(status["ok"] == true);
+  CHECK(status["result"]["libraries"] == json::parse(R"([{"name": "Buildings", "versions": ["10.0.0"]},
+    {"name": "Modelica", "versions": ["3.2.3", "4.1.0+maint.om"]}])"));
+  CHECK(status["result"]["path"] == "yours, in every workspace");
+  CHECK_THAT(read_text(args), Catch::Matchers::ContainsSubstring("package list omc --json"));
+
+  fs::remove(args);
+  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "11.0.0"}})["ok"] == true);
+  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "ModelicaTest"}})["ok"] == true);
+  const std::string added = read_text(args);
+  CHECK_THAT(added, Catch::Matchers::ContainsSubstring("package add omc Buildings@11.0.0\n"));
+  CHECK_THAT(added, Catch::Matchers::ContainsSubstring("package add omc ModelicaTest\n"));
+  const json bad = op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "BadLib"}});
+  CHECK(bad["ok"] == false);
+  CHECK_THAT(bad["error"].get<std::string>(), Catch::Matchers::ContainsSubstring("BadLib can't go in"));
+  // only a library's name and version reach the command line
+  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "x; rm"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "1 $(x)"}})["ok"] == false);
+}
+
+TEST_CASE("Upgrade all installs each of your libraries' newest version in the index, if it isn't there", "[articula]") {
+  const json installed = json::parse(R"([{"name": "Buildings", "versions": ["10.0.0"]}, {"name": "Gone", "versions": ["1.0"]},
+    {"name": "Modelica", "versions": ["4.0.0", "4.1.0+maint.om"]}])");
+  const json index = json::parse(R"([{"name": "Buildings", "repo": "", "versions": ["11.0.0", "10.0.0", "master"]},
+    {"name": "Modelica", "repo": "", "versions": ["4.1.0+maint.om", "4.0.0"]}, {"name": "Other", "repo": "", "versions": ["2.0"]}])");
+  CHECK(mo::library_upgrades(installed, index) == std::vector<std::string>{"Buildings@11.0.0"});
+}
+
+// A workspace's package volume from before kept its libraries (Articula installed them there, the MSL for a first
+// model): each version your libraries don't have is installed for you, and nothing in the folder is removed.
+TEST_CASE("a workspace's libraries from before are installed for you; the folder keeps its copy", "[articula]") {
+  const Store store;
+  const fs::path listed = store.home.parent_path() / "listed.json", args = store.home.parent_path() / "package-args";
+  std::ofstream(listed) << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "Buildings", "version": "10.0.0"}], "note": ""})";
+  const SetEnv fake("FAKE_PACKAGES", listed.string());
+  const fs::path libs = store.home.parent_path() / "deps" / ".openmodelica" / "libraries";
+  for (const char* d : {"Modelica 4.1.0+maint.om", "Buildings 10.0.0", "BadLib 1.0", "Complex 4.1.0+maint.om"}) fs::create_directories(libs / d / "x");
+  std::ofstream(libs / "index.json") << "{}";
+  fs::create_directories(libs / ".cache");
+  const auto [moved, failed] = mo::move_libraries(libs);
+  CHECK(moved == std::vector<std::string>{"Complex@4.1.0+maint.om", "Modelica@4.1.0+maint.om"});
+  CHECK(failed == std::vector<std::string>{"BadLib@1.0"});
+  const std::string added = read_text(args);
+  CHECK_THAT(added, Catch::Matchers::ContainsSubstring("package add omc Modelica@4.1.0+maint.om\n"));
+  CHECK_THAT(added, !Catch::Matchers::ContainsSubstring("Buildings"));
+  for (const char* d : {"Modelica 4.1.0+maint.om", "Buildings 10.0.0", "BadLib 1.0"}) CHECK(fs::is_directory(libs / d / "x"));
+  // none there, or no folder: nothing to do, and paperboat isn't asked
+  fs::remove(args);
+  CHECK(mo::move_libraries(store.home.parent_path() / "none").first.empty());
+  CHECK_FALSE(fs::exists(args));
+}
+#endif

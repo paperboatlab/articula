@@ -200,12 +200,36 @@ std::string trim(std::string s) {
 
 std::string text_of(const std::string& omc_answer) { return parse_value(omc_answer).atom; }
 
-// The libraries panel: OpenModelica's own package manager. Reading goes through the session; what
-// downloads (index, install, upgrade) runs in a short omc with the network for that step only, into the
-// workspace's package volume (omc's HOME), as `paperboat package add omc <lib>` does.
-// status: omc's version and the installed libraries with their versions; index: the
-// OpenModelica package index (updatePackageIndex, then its index.json); install: one
-// library at one version; upgrade: every installed library to its newest version.
+}  // namespace
+
+std::vector<std::string> library_upgrades(const json& installed, const json& index) {
+  std::vector<std::string> out;
+  for (const auto& lib : installed) {
+    const std::string name = lib.value("name", "");
+    const auto in = std::ranges::find_if(index, [&](const json& l) { return l.value("name", "") == name; });
+    if (in == index.end() || !in->contains("versions") || (*in)["versions"].empty()) continue;
+    const std::string newest = (*in)["versions"][0];  // the index's, newest first
+    const auto& have = lib["versions"];
+    if (std::ranges::find(have, json(newest)) == have.end()) out.push_back(name + "@" + newest);
+  }
+  return out;
+}
+
+namespace {
+
+// The package index omc keeps with your libraries (updatePackageIndex), as omc sees it: in a container your libraries'
+// volume, /work/user; natively your own ~/.openmodelica, where they are.
+std::string user_index(Omc& omc) {
+  const std::string home = text_of(omc.call("getHomeDirectoryPath()"));  // the session first: where it runs
+  return (omc.mode() == "native" ? home : std::string("/work/user")) + "/.openmodelica/libraries/index.json";
+}
+
+// The libraries panel: your Modelica libraries, in every workspace (the owner, 2026-12-06), through paperboat's packages
+// (`paperboat package list|add omc`, its user scope): what it installs is recorded as `paperboat package` and `addon`
+// install, and every workspace's omc reads it. The index is OpenModelica's own (updatePackageIndex, in a short omc for
+// you with the network for that step).
+// status: omc's version and your libraries with their versions; index: the OpenModelica package index (its
+// index.json); install: one library at one version; upgrade: each of yours to its newest version in the index.
 json op_packages(Omc& omc, const json& in) {
   const std::string action = in.value("action", "status");
   const auto quoted = [](const std::string& s) {
@@ -216,24 +240,26 @@ json op_packages(Omc& omc, const json& in) {
     }
     return out + "\"";
   };
-  const auto library_dir = [&] { return text_of(omc.call("getHomeDirectoryPath()")) + "/.openmodelica/libraries"; };
   if (action == "status") {
+    std::map<std::string, std::vector<std::string>> by_name;
+    for (const auto& [name, version] : user_libraries()) by_name[name].push_back(version);
     json libraries = json::array();
-    for (const auto& name : parse_value(omc.call("getAvailableLibraries()")).items) {
-      json versions = json::array();
-      for (const auto& v : parse_value(omc.call("getAvailableLibraryVersions(" + name.atom + ")")).items) versions.push_back(v.atom);
-      libraries.push_back({{"name", name.atom}, {"versions", versions}});
-    }
-    return {{"version", text_of(omc.call("getVersion()"))}, {"path", library_dir()}, {"libraries", libraries}};
+    for (const auto& [name, versions] : by_name) libraries.push_back({{"name", name}, {"versions", versions}});
+    return {{"version", omc.version()}, {"path", "yours, in every workspace"}, {"libraries", libraries}};
   }
   // what needs the network runs in an omc of its own, the network allowed for that step
   const auto online = [&](const std::string& mos, const std::string& what) {
-    const auto [code, log] = omc.script(mos + "\nprint(getErrorString());", true, std::chrono::minutes(10));
+    const auto [code, log] = omc.script(mos + "\nprint(getErrorString());", true, std::chrono::minutes(10), true);
     if (code != 0) throw std::runtime_error("cannot " + what + (log.empty() ? "" : ": " + log.substr(log.size() > 800 ? log.size() - 800 : 0)));
+  };
+  // paperboat package add omc <spec>, for you
+  const auto add = [](const std::string& spec) {
+    const auto [code, log] = paperboat_package({"add", "omc", spec});
+    if (code != 0) throw std::runtime_error("cannot install " + spec + (log.empty() ? "" : ": " + log.substr(log.size() > 800 ? log.size() - 800 : 0)));
   };
   if (action == "index") {
     if (in.value("refresh", true)) online("if not updatePackageIndex() then exit(1); end if;", "update the package index");
-    const std::string text = text_of(omc.call("readFile(" + quoted(library_dir() + "/index.json") + ")"));
+    const std::string text = text_of(omc.call("readFile(" + quoted(user_index(omc)) + ")"));
     const json index = json::parse(text, nullptr, false);
     if (index.is_discarded() || !index.contains("libs")) throw std::runtime_error("the package index could not be read");
     json out = json::array();
@@ -272,12 +298,20 @@ json op_packages(Omc& omc, const json& in) {
     if (name.empty() || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos)
       throw std::runtime_error("install: a library name, like Buildings");
     const std::string version = in.value("version", "");
-    online("if not installPackage(" + name + ", " + quoted(version) + ", exactMatch=" + (version.empty() ? "false" : "true") + ") then exit(1); end if;",
-           "install " + name);
+    if (version.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.+-") != std::string::npos)
+      throw std::runtime_error("install: a version, like 10.0.0");
+    add(version.empty() ? name : name + "@" + version);
     return op_packages(omc, {{"action", "status"}});
   }
   if (action == "upgrade") {
-    online("if not upgradeInstalledPackages(installNewestVersions=true) then exit(1); end if;", "upgrade the libraries");
+    const json yours = op_packages(omc, {{"action", "status"}})["libraries"];
+    json index;
+    try {
+      index = op_packages(omc, {{"action", "index"}, {"refresh", false}})["libraries"];
+    } catch (const std::exception&) {  // none read yet: fetch it
+      index = op_packages(omc, {{"action", "index"}})["libraries"];
+    }
+    for (const auto& spec : library_upgrades(yours, index)) add(spec);
     return op_packages(omc, {{"action", "status"}});
   }
   throw std::runtime_error("packages: unknown action \"" + action + "\"");
@@ -847,7 +881,8 @@ json op_config() {
 
 
 
-std::string libraries_dir(Omc& omc);
+std::vector<std::string> libraries_dirs(Omc& omc);
+bool in_library(Omc& omc, const std::string& file);
 fs::path served_install;  // the app's folder this server serves (Paperboat's install of Articula), set at start
 
 // read_file reads the workspace (refuse_outside_workspace) or an installed library's file (the MSL's), never anything
@@ -856,8 +891,8 @@ fs::path readable(Omc& omc, const fs::path& file) {
   const fs::path root = workspace_root(), real = real_path(file);
   if (!root.empty() && at_or_inside(real, real_path(root))) return refuse_outside_workspace(file);  // omc not asked
   std::error_code ec;
-  const fs::path libraries = real_path(libraries_dir(omc));
-  if (!fs::is_symlink(file, ec) && at_or_inside(real, libraries) && real != libraries) return real;
+  for (const auto& dir : libraries_dirs(omc))
+    if (const fs::path libraries = real_path(dir); !fs::is_symlink(file, ec) && at_or_inside(real, libraries) && real != libraries) return real;
   return refuse_outside_workspace(file);
 }
 
@@ -871,7 +906,9 @@ fs::path save_as_target(Omc& omc, const fs::path& file) {
   std::error_code ec;
   if (fs::is_symlink(file, ec)) throw std::runtime_error(file.string() + " is a symlink");
   const fs::path real = real_path(file);
-  for (const fs::path& no : {fs::path(libraries_dir(omc)), paperboat_home(), served_install})
+  std::vector<fs::path> nos = {paperboat_home(), served_install};
+  for (const auto& dir : libraries_dirs(omc)) nos.emplace_back(dir);
+  for (const fs::path& no : nos)
     if (!no.empty() && at_or_inside(real, real_path(no))) throw std::runtime_error(real.string() + " is in " + no.string() + ", not the user's");
   return real;
 }
@@ -1651,15 +1688,32 @@ std::string override_flag(const json& overrides, const std::string& prefix) {
 /** What a build compiled: the text of every class omc has that isn't an installed library's (the model, the
     classes it uses from the workspace, a package of them), so an edit anywhere in them, an equation too,
     makes the build stale (articula#109's review). A number: only compared. */
-/** Where omc keeps its installed libraries (the MSL): a file in it is a library's, never the user's. */
-std::string libraries_dir(Omc& omc) { return text_of(omc.call("getHomeDirectoryPath()")) + "/.openmodelica/libraries/"; }
+/** Where omc finds installed libraries (its library path, as the host has it: yours, in every workspace, and a
+    workspace's from before; natively also the system's): a file in one is a library's, never the user's. */
+std::vector<std::string> libraries_dirs(Omc& omc) {
+  std::vector<std::string> dirs;
+#ifdef _WIN32
+  const char sep = ';';
+#else
+  const char sep = ':';
+#endif
+  std::stringstream path(text_of(omc.call("getModelicaPath()")));
+  for (std::string d; std::getline(path, d, sep);)
+    if (!d.empty()) dirs.push_back(d.ends_with('/') ? d : d + "/");
+  return dirs;
+}
+
+bool in_library(Omc& omc, const std::string& file) {
+  return std::ranges::any_of(libraries_dirs(omc), [&](const std::string& d) { return file.starts_with(d); });
+}
 
 std::string build_fingerprint(Omc& omc) {
-  const std::string libraries = libraries_dir(omc);
+  const std::vector<std::string> libraries = libraries_dirs(omc);
   std::string all;
   for (const auto& c : parse_value(omc.call("getClassNames()")).items) {
     if (c.atom == "ArticulaSimHarness") continue;  // rebuilt from the run's inputs, which the signature has
-    if (text_of(omc.call("getSourceFile(" + c.atom + ")")).starts_with(libraries)) continue;
+    const std::string source = text_of(omc.call("getSourceFile(" + c.atom + ")"));
+    if (std::ranges::any_of(libraries, [&](const std::string& d) { return source.starts_with(d); })) continue;
     all += c.atom + "\n" + omc.call("list(" + c.atom + ")") + "\n";
   }
   return std::to_string(std::hash<std::string>{}(all));
@@ -1718,7 +1772,7 @@ json run_failure(const std::string& log) {
     that as the user's model. omc marks such a file :writable when the library was copied in, so its place says it. */
 json failure_of(Omc& omc, const std::string& log) {
   json f = run_failure(log);
-  if (f.contains("file") && f["file"].get<std::string>().starts_with(libraries_dir(omc))) f["readonly"] = true;
+  if (f.contains("file") && in_library(omc, f["file"].get<std::string>())) f["readonly"] = true;
   return f;
 }
 

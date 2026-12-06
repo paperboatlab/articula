@@ -43,6 +43,17 @@ std::vector<OmcMessage> parse_messages(std::string_view raw);  // getErrorString
 // whether a package is loaded so); never about a model, whose lookups name its own scope
 bool lookup_noise(const OmcMessage& message);
 
+// Modelica libraries are yours, in every workspace (the owner, 2026-12-06): paperboat's packages in its user scope, what
+// `paperboat package add|list omc` installs and lists, so `paperboat addon list` and `package status` show them too.
+// paperboat package <args…> ($PAPERBOAT_BIN, else paperboat on PATH): its exit code and what it said. Each word is a
+// library's name, name@version or one of paperboat's own; anything else throws OmcError.
+std::pair<int, std::string> paperboat_package(const std::vector<std::string>& args);
+// Your libraries: `paperboat package list omc --json`'s {name, version}s. Throws OmcError when it fails.
+std::vector<std::pair<std::string, std::string>> user_libraries();
+// A workspace's package volume from before 2026-12-06 kept its libraries in `dir` (omc's folders, "<name> <version>"):
+// each version yours lack is installed for you; nothing in `dir` is removed. {moved, failed}, as name@version.
+std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(const std::filesystem::path& dir);
+
 class Omc {
  public:
   struct Options {
@@ -102,9 +113,9 @@ class Omc {
 
   // The folder omc runs in, as the host sees it (the lease's work folder: builds, results, dumps).
   std::string workdir() const;
-  // Runs a .mos script in a short omc of its own (an exec lease on the same project and package volume),
-  // with the network for that step when asked (installing libraries): {exit code, its output}.
-  std::pair<int, std::string> script(const std::string& mos, bool network, std::chrono::milliseconds timeout);
+  // Runs a .mos script in a short omc of its own (an exec lease on the same project and package volume; `user`: on
+  // yours, every workspace's, and no project), with the network for that step when asked: {exit code, its output}.
+  std::pair<int, std::string> script(const std::string& mos, bool network, std::chrono::milliseconds timeout, bool user = false);
   // A host path as omc sees it (/work/out/… in a container; the same path natively).
   std::string omc_path(const std::string& host) const;
   /** omc's paths in text it wrote itself (a run's log file), as the host's: what its answers get. */

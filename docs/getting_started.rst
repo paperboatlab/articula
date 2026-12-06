@@ -18,6 +18,11 @@ The Modelica Standard Library is one of your packages, installed once for every 
 
 (or Model › Libraries… in Articula, or the Launcher's Runtimes › omc › Packages).
 
+Articula's **Libraries** panel lists and installs yours, the same packages: what it installs is there in every
+workspace, and ``paperboat addon list`` shows it. A first model with no Modelica Standard Library installs it
+for you the same way. A workspace that had libraries of its own from before keeps them (they still load
+first there); Articula installs each for you once, in the background, and removes nothing.
+
 Your first model
 ----------------
 

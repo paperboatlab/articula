@@ -28,7 +28,8 @@ not tried again.
 Your first model
 ----------------
 
-- Open a ``.mo`` from **Files**, or Model › New class… (:kbd:`Ctrl Shift N`).
+- Open a ``.mo`` from **Files**, or Model › New class… (:kbd:`Ctrl Shift N`). A click shows it in an italic
+  preview tab that the next click replaces; a double click, or an edit, keeps it (see The workbench).
 - Drag parts from **Library** onto the diagram and wire their ports; the text follows every edit.
 - The bar under the diagram counts equations and unknowns; **Check** (:kbd:`Ctrl Shift C`) asks omc.
 - **Simulate** (:kbd:`Ctrl R`) runs the model; check variables in the browser to plot them.

@@ -230,7 +230,7 @@ It reads a file in the workspace.
 The run notch: a station for Simplicial
 ---------------------------------------
 
-The run notch's **⋯** has the station's two items: **Export station…** opens this dialog on Station (the ``.pst`` goes
+The run notch's **⋯** has the station's two items (one that can't run yet is greyed and says why, whole, beside it): **Export station…** opens this dialog on Station (the ``.pst`` goes
 into the workspace, as any export), and **Start in Simplicial** builds the station, starts it on a free
 port and opens Simplicial on it, on the station's starter flow (**Open in Simplicial** opens it again,
 **Restart the station** rebuilds, **Stop the station** ends it), writing no file of yours. Both generate into ``<tmp>/articula_<model>`` and

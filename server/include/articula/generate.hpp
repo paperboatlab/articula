@@ -17,6 +17,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -29,6 +30,13 @@ namespace articula {
 
 struct GenerateError : std::runtime_error {
   using std::runtime_error::runtime_error;
+};
+
+// A linear station's matrices (transfer_export's linear-station): x' = A x + B u, y = C x + D u around the
+// operating point. inputs and outputs: the class's port names; states: what each x[i] is (the model's states).
+struct LinearSpec {
+  std::vector<std::string> states = {}, inputs = {}, outputs = {};
+  std::vector<std::vector<double>> A = {}, B = {}, C = {}, D = {};
 };
 
 struct GenerateOptions {
@@ -46,6 +54,8 @@ struct GenerateOptions {
   std::string fmu_solver = "cvode";
   // Called as the stages go by: "check", "flatten", "generate", "build", fraction 0..1.
   std::function<void(std::string_view stage, double fraction)> progress = {};
+  // A linear station: its generated Model also gives these matrices, exactly (Model::linear()).
+  std::optional<LinearSpec> linear = {};
 };
 
 struct GenerateResult {

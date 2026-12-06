@@ -341,6 +341,12 @@ end Bounce;
   CHECK(desc["connectors"]["RealInput"]["kind"].value<std::string>() == "input");
   CHECK(desc["connectors"]["RealOutput"]["handle"].value<std::string>() == "circle");
   CHECK(desc["connectors"]["RealOutput"]["kind"].value<std::string>() == "output");
+  // The engine the station announces is its station.toml name: Simplicial's page compares them when it opens a
+  // saved flow, and a mismatch started copy after copy of the station (articula#180).
+  const auto station = toml::parse_file((dir / "decay-cpp" / "station.toml").string());
+  const auto name = station["station"]["name"].value<std::string>();
+  REQUIRE(name == "decay");
+  CHECK(read_text(dir / "decay-cpp" / "main.cpp").find("paperboat::main({.engine = \"" + *name + "\",") != std::string::npos);
 
   CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .path = "ode"}),
                     Catch::Matchers::ContainsSubstring("events"));

@@ -137,5 +137,7 @@ Simplicial, as Articula's own 3D view does, and they move with the run. A model 
 3D scene.
 
 In the station, the model's parameters (a ``parameter Real C1F``) are props of its Station object,
-edited on the Station page; the Flow block carries only the inputs and outputs. See the
+edited on the Station page; the Flow block carries only the inputs and outputs. The station's name, in its
+``station.toml``, is the model's short name in kebab case (``MotorMSD`` is ``motor-msd``), and the station
+announces that same name as its engine, so Simplicial opens a flow saved on it without asking. See the
 `Simplicial manual <https://paperboatlab.org/apps/simplicial/>`_ for running it.

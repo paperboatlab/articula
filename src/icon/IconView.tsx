@@ -596,13 +596,13 @@ export function IconView() {
           <section className="icon-section">
             <h3>preview</h3>
             <div className="studio-preview-pair">
-              <div className="studio-preview-tile" data-theme="light">
+              <div className="studio-preview-tile theme-light">
                 <ReactFlowProvider>
                   <CompactBlock id={`${shortModel}-light`} def={linkedBlockDef} params={{}} selected={false} connectors={api.model.connectors} />
                 </ReactFlowProvider>
                 <span className="studio-preview-caption">light</span>
               </div>
-              <div className="studio-preview-tile" data-theme="dark">
+              <div className="studio-preview-tile theme-dark">
                 <ReactFlowProvider>
                   <CompactBlock id={`${shortModel}-dark`} def={linkedBlockDef} params={{}} selected={false} connectors={api.model.connectors} />
                 </ReactFlowProvider>

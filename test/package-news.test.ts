@@ -17,8 +17,9 @@ test("an added library: loaded at once, in the Library with no restart, and from
   assert.deepEqual(two.load, ["Buildings", "IBPSA"]);
 });
 
-test("an update says so; a removal loads nothing and says the session keeps it", () => {
-  assert.equal(libraryNews({ ...change, package: { name: "buildings", version: "10.0.0", was: "9.1.0" } }).title, "Modelica library Buildings 10.0.0 updated");
+test("an update is loaded again (loadModel finds the new version) and says so; a removal loads nothing", () => {
+  const up = libraryNews({ ...change, removed: [{ name: "Buildings", version: "9.1.0" }], package: { name: "buildings", version: "10.0.0", was: "9.1.0" } });
+  assert.deepEqual(up, { title: "Modelica library Buildings updated to 10.0.0", detail: "from the Launcher · reloaded in this session, no restart", load: ["Buildings"] });
   const gone = libraryNews({ added: [], removed: [{ name: "Buildings", version: "10.0.0" }], package: { name: "buildings", version: "", was: "10.0.0" }, from: "terminal" });
   assert.deepEqual(gone, { title: "Modelica library Buildings removed", detail: "from the terminal · this session keeps it until Articula restarts", load: [] });
 });

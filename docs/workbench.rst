@@ -25,7 +25,9 @@ at all, and a class inside a package is opened with its package loaded first.
 A Modelica library installed anywhere (the Launcher's Packages page, ``paperboat package install`` in a
 terminal, another app) is loaded into the session at once and shows in the Library with no restart; a
 notification says which and where it came from ("Modelica library Buildings 10.0.0 added · from the
-Launcher · in the Library now, no restart"). A removed one stays loaded until Articula starts again.
+Launcher · in the Library now, no restart"). An updated one is loaded again, so the session has the new
+version ("Modelica library Buildings updated to 10.0.0 · reloaded in this session, no restart"). A removed
+one stays loaded until Articula starts again.
 Articula follows ``paperboatd`` while it runs and never starts it for this.
 
 Open and save

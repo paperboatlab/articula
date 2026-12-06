@@ -38,7 +38,9 @@ flowchart LR
   `PackageWatch` (paperboat#258): a thread that follows a running paperboatd (`subscribe`; it never starts one)
   and passes each `packages.changed` touching a kind Articula uses (`PAPERBOAT_USES`, else `modelica-library`;
   `package_change`) on. `server.cpp` pushes it to every page as `{op: "packages", added, removed, package, from}`;
-  the page (`library/news.ts`) loads each added library (`loadLibrary`), refreshes the Library and says so.
+  the page (`library/news.ts`) loads each new library (`loadLibrary`), refreshes the Library and says so; an update
+  (the same library added and removed at another version) is loaded again the same way: `loadModel` finds the new
+  version once the old one's folder is gone (paperboat's container test checks it).
   `main.cpp` sets `PAPERBOAT_FROM=articula` when unset, so a change Articula starts says "from Articula".
 - `server/src/server.cpp`, `include/articula/server.hpp`: the HTTP/WebSocket server (ixwebsocket) and
   every `articula/0` op (open, class files, save, check, icon, set_icon, simulate, cancel, packages,

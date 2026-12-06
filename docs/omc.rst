@@ -4,7 +4,8 @@ OpenModelica (omc)
 omc is Paperboat's ``omc`` runtime: the pinned ``openmodelica/openmodelica`` image, run by
 ``paperboatd`` (started on demand, as the ``paperboat`` CLI starts it) with no network. Articula
 holds one session per workspace; the workspace is mounted for omc to read and save, simulations build
-in the session's own work folder, and libraries live in the workspace's package volume.
+in the session's own work folder, and libraries are yours, installed once for every
+workspace (Paperboat's user scope for omc), which every session reads.
 
 - ``paperboat runtime list`` shows the runtime and where it can run; ``paperboat runtime pull omc``
   pulls the image (``paperboat app install articula`` does).

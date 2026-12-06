@@ -32,9 +32,14 @@ flowchart LR
   control connection, which the lease lives as long as), `eval` per call with a timeout, a new session
   after a timeout or a gone runtime (replaying `loadModel`/`loadFile`), `cancel()` (ends the session from
   another thread). Host paths are mapped to the lease's mounts in every expression (`/work/project` the
-  workspace, `/work/out` the work folder omc `cd`s to, `/work/deps` its `HOME` and the libraries) and
-  back in every answer; natively the map is empty. `script()` runs a `.mos` in a short exec lease (with
-  the network for library downloads). Also the allow-list (`allowed`) and omc's value parser, and
+  workspace, `/work/out` the work folder omc `cd`s to, `/work/deps` its `HOME`, a workspace's own libraries from before,
+  `/work/user` your libraries, in every workspace: the lease's `user`, paperboat#319) and back in every answer;
+  natively the map is empty. `script()` runs a `.mos` in a short exec lease (with the network for library
+  downloads; `user`: in paperboat's user scope, for the package index). Libraries are yours, in every workspace
+  (the owner, 2026-12-06): `paperboat_package()` runs `paperboat package list|add omc` (the MSL for a first model,
+  the Libraries panel), and a session whose workspace volume kept libraries from before installs each for you
+  once in a background thread (`move_libraries`: each library's newest version; nothing removed; one that can't
+  move is noted in `<PAPERBOAT_HOME>/articula/libraries-not-moved.txt` with its folder and not tried again). Also the allow-list (`allowed`) and omc's value parser, and
   `PackageWatch` (paperboat#258): a thread that follows a running paperboatd (`subscribe`; it never starts one)
   and passes each `packages.changed` touching a kind Articula uses (`PAPERBOAT_USES`, else `modelica-library`;
   `package_change`) on. `server.cpp` pushes it to every page as `{op: "packages", added, removed, package, from}`;
@@ -94,7 +99,7 @@ flowchart LR
 ## 3. Invariants
 
 - omc starts only through `paperboatd`: no process, container or cleaner of Articula's own.
-- omc sees only the workspace (writable: it saves `.mo` files), its work folder and the package volume.
+- omc sees only the workspace (writable: it saves `.mo` files), its work folder, the workspace's package volume and your libraries (read-only).
 - An expression from the page passes `allowed()` (one allow-listed call; no `system`, no `runScript`).
 - The page never talks to omc or the daemon itself.
 - A library icon is drawn from its own annotation (`art`), restyled by rule, never redrawn by hand; the

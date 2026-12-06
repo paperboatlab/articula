@@ -1,7 +1,8 @@
 // The Modelica libraries, in the kit's package panel (@paperboatlab/ui/packages) that Julix
 // shows Julia in and Paperboat its toolkits: OpenModelica is the runtime, the installed libraries
-// the environment, the OpenModelica package index the registry. The server's `packages` op runs
-// OpenModelica's own package manager (installPackage, upgradeInstalledPackages) through omc.
+// the environment, the OpenModelica package index the registry. Your libraries, in every workspace (the owner,
+// 2026-12-06): the server's `packages` op lists and installs them through paperboat's packages (`paperboat package
+// list|add omc`, its user scope).
 import { useEffect, useState } from "react";
 import { PackagePanel, type RegistryItem } from "@paperboatlab/ui/packages";
 import type { OmcCalls } from "../omc/omc.ts";

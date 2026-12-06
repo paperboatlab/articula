@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -14,6 +15,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -118,6 +121,118 @@ std::string trim(std::string s) {
 
 }  // namespace
 
+// ── Modelica libraries are yours, in every workspace (the owner, 2026-12-06): paperboat's packages, its user scope ──
+
+std::pair<int, std::string> paperboat_package(const std::vector<std::string>& args) {
+  const std::string bin = env("PAPERBOAT_BIN").empty() ? "paperboat" : env("PAPERBOAT_BIN");
+  if (bin.find_first_of("'\"") != std::string::npos) throw OmcError("PAPERBOAT_BIN can't hold a quote");
+  std::string words;
+  for (const auto& a : args) {
+    if (a.empty() || !std::ranges::all_of(a, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || std::string("_.+@-").find(c) != std::string::npos; }))
+      throw OmcError("not a library's name or version: " + a);
+    words += " " + a;
+  }
+  std::string out;
+#ifdef _WIN32
+  const std::string cmd = "\"\"" + bin + "\" package" + words + " 2>&1\"";
+  FILE* p = _popen(cmd.c_str(), "r");
+#else
+  const std::string cmd = "'" + bin + "' package" + words + " 2>&1";
+  FILE* p = popen(cmd.c_str(), "r");
+#endif
+  if (!p) return {127, "cannot run " + bin};
+  char chunk[4096];
+  for (std::size_t n; (n = std::fread(chunk, 1, sizeof chunk, p)) > 0;) out.append(chunk, n);
+#ifdef _WIN32
+  const int code = _pclose(p);
+#else
+  const int st = pclose(p);
+  const int code = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+#endif
+  return {code, out};
+}
+
+std::vector<std::pair<std::string, std::string>> user_libraries() {
+  const auto [code, out] = paperboat_package({"list", "omc", "--json"});
+  // its JSON is the last line (what the CLI said before it, on stderr, comes first)
+  const auto at = out.rfind("\n{");
+  const json j = json::parse(at == std::string::npos ? out : out.substr(at + 1), nullptr, false);
+  if (code != 0 || j.is_discarded() || !j.contains("packages"))
+    throw OmcError("paperboat package list omc failed" + (out.empty() ? std::string() : ": " + out.substr(out.size() > 600 ? out.size() - 600 : 0)));
+  std::vector<std::pair<std::string, std::string>> libs;
+  for (const auto& p : j["packages"]) libs.emplace_back(p.value("name", ""), p.value("version", ""));
+  return libs;
+}
+
+// Where Articula notes a workspace's library from before that couldn't be installed for you: in Paperboat's home, as
+// the server keeps recent.json ($PAPERBOAT_HOME, else XDG_DATA_HOME/paperboat or ~/.local/share/paperboat).
+fs::path libraries_tried() {
+  fs::path home = !env("PAPERBOAT_HOME").empty() ? fs::path(env("PAPERBOAT_HOME"))
+                  : !env("XDG_DATA_HOME").empty() ? fs::path(env("XDG_DATA_HOME")) / "paperboat"
+                                                  : fs::path(env("HOME")) / ".local" / "share" / "paperboat";
+  return home / "articula" / "libraries-not-moved.txt";
+}
+
+// a < b as versions: numbers as numbers (9.1.0 before 10.0.0), the rest as text
+bool version_less(const std::string& a, const std::string& b) {
+  std::size_t i = 0, j = 0;
+  while (i < a.size() && j < b.size()) {
+    if (std::isdigit(static_cast<unsigned char>(a[i])) && std::isdigit(static_cast<unsigned char>(b[j]))) {
+      std::size_t ei = i, ej = j;
+      while (ei < a.size() && std::isdigit(static_cast<unsigned char>(a[ei]))) ++ei;
+      while (ej < b.size() && std::isdigit(static_cast<unsigned char>(b[ej]))) ++ej;
+      const std::string x = a.substr(i, ei - i), y = b.substr(j, ej - j);
+      const std::string xs = x.substr(std::min(x.find_first_not_of('0'), x.size())), ys = y.substr(std::min(y.find_first_not_of('0'), y.size()));
+      if (xs.size() != ys.size()) return xs.size() < ys.size();
+      if (xs != ys) return xs < ys;
+      i = ei, j = ej;
+    } else {
+      if (a[i] != b[j]) return a[i] < b[j];
+      ++i, ++j;
+    }
+  }
+  return a.size() - i < b.size() - j;
+}
+
+std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(const fs::path& dir, const fs::path& tried) {
+  std::map<std::string, std::string> newest;  // omc's folders, "<name> <version>": each library's newest version
+  std::error_code ec;
+  for (const auto& e : fs::directory_iterator(dir, ec)) {
+    const std::string f = e.path().filename().string();
+    const auto space = f.find(' ');
+    if (!e.is_directory(ec) || f.starts_with(".") || space == std::string::npos) continue;
+    const std::string name = f.substr(0, space), version = f.substr(space + 1);
+    if (const auto it = newest.find(name); it == newest.end() || version_less(it->second, version)) newest[name] = version;
+  }
+  std::vector<std::string> moved, failed;
+  // what couldn't move from this folder before: tried once, never again (each try rings paperboat's bell)
+  std::set<std::string> before;
+  {
+    std::ifstream in(tried);
+    for (std::string line; std::getline(in, line);) before.insert(line);
+  }
+  const auto key = [&](const std::string& spec) { return dir.string() + "\t" + spec; };
+  std::erase_if(newest, [&](const auto& lib) { return before.contains(key(lib.first + "@" + lib.second)); });
+  if (newest.empty()) return {moved, failed};
+  const auto yours = user_libraries();
+  for (const auto& [name, version] : newest) {
+    if (std::ranges::find(yours, std::pair(name, version)) != yours.end()) continue;
+    const std::string spec = name + "@" + version;
+    bool ok = false;
+    try {
+      ok = paperboat_package({"add", "omc", spec}).first == 0;
+    } catch (const OmcError&) {  // a folder name no library has: left as it is
+    }
+    (ok ? moved : failed).push_back(spec);
+    if (!ok) {
+      std::error_code mk;
+      fs::create_directories(tried.parent_path(), mk);
+      std::ofstream(tried, std::ios::app) << key(spec) << "\n";
+    }
+  }
+  return {moved, failed};
+}
+
 // `getErrorString()` as separate messages. omc writes one per line, a source span in brackets
 // when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`. A line that goes on a message's open quote goes on
 // that message: the lexer quotes the text it stopped at, newlines and all (an unterminated string).
@@ -213,7 +328,7 @@ struct Omc::Impl {
   bool started_once = false;
   bool shutting_down = false;  // a stop was asked for; never start again
   std::atomic<bool> cancelled{false};
-  bool msl_tried = false;  // installed the MSL once, if the workspace lacked it  // Cancel ended the call in flight: fail it, don't retry it
+  bool msl_tried = false;  // installed the MSL once, if you lacked it  // Cancel ended the call in flight: fail it, don't retry it
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
   StatusFn status_fn;
   LogFn log_fn;
@@ -294,6 +409,25 @@ struct Omc::Impl {
       if (!options.project.empty()) paths.emplace_back(fs::absolute(options.project).string(), "/work/project");
       paths.emplace_back(lease.value("work", ""), "/work/out");
       paths.emplace_back(lease.value("deps", ""), "/work/deps");
+      // the user volume: your libraries, in every workspace (the owner, 2026-12-06); a paperboatd before it said none
+      if (!lease.value("user", "").empty()) paths.emplace_back(lease.value("user", ""), "/work/user");
+      // a package volume from before kept this workspace's libraries: installed for you once, the folder's copy left as it
+      // is (it still loads first here). In the background: paperboat's events tell the page when each is in.
+      const fs::path libraries = fs::path(lease.value("deps", "")) / ".openmodelica" / "libraries";
+      static std::mutex moving_mutex;
+      static std::set<std::string> moving;
+      std::error_code ec;
+      bool first = false;
+      {
+        std::lock_guard lock(moving_mutex);
+        first = fs::is_directory(libraries, ec) && moving.insert(libraries.string()).second;
+      }
+      if (first) std::thread([libraries] {
+          try {
+            move_libraries(libraries, libraries_tried());
+          } catch (const std::exception&) {  // paperboat can't be asked now: the next start of the server tries again
+          }
+        }).detach();
     }
     const fs::path sock = fs::path(lease.value("ipc", "")) / "runtime.sock";
     for (const auto until = Clock::now() + 5min; (runtime = connect_unix(sock)) < 0;) {  // the image may still be pulling
@@ -439,12 +573,12 @@ Omc::~Omc() { impl_->stop(); }
 std::string Omc::call(std::string_view expr) { return call(expr, impl_->options.timeout); }
 std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) {
   std::string out = impl_->call(expr, timeout);
-  // A workspace's first model: the Modelica Standard Library isn't in its package volume yet. Install
-  // it once (the network for that step only, as `paperboat package add omc Modelica` does) and load it.
+  // A first model, and no Modelica Standard Library yet: installed once for you, in every workspace (paperboat's user
+  // scope, as `paperboat package add omc Modelica@4.1.0+maint.om`; the network for that step only), then loaded.
   if (expr == "loadModel(Modelica)" && out != "true" && !impl_->msl_tried) {
     impl_->msl_tried = true;
-    if (impl_->log_fn) impl_->log_fn({"info", "installing the Modelica Standard Library 4.1.0 into this workspace…", "", 0, 0});
-    const auto [code, log] = script("if not installPackage(Modelica, \"4.1.0+maint.om\", exactMatch=true) then exit(1); end if;", true, std::chrono::minutes(10));
+    if (impl_->log_fn) impl_->log_fn({"info", "installing the Modelica Standard Library 4.1.0 for you, in every workspace…", "", 0, 0});
+    const auto [code, log] = paperboat_package({"add", "omc", "Modelica@4.1.0+maint.om"});
     if (code != 0 && impl_->log_fn) impl_->log_fn({"error", "the Modelica Standard Library could not be installed: " + log, "", 0, 0});
     out = impl_->call(expr, timeout);
   }
@@ -510,7 +644,7 @@ std::string Omc::mode() const { return impl_->backend; }
 std::string Omc::omc_path(const std::string& host) const { return impl_->to_omc(host); }
 std::string Omc::host_path(const std::string& omc) const { return impl_->from_omc(omc); }
 
-std::pair<int, std::string> Omc::script(const std::string& mos, bool network, std::chrono::milliseconds timeout) {
+std::pair<int, std::string> Omc::script(const std::string& mos, bool network, std::chrono::milliseconds timeout, bool user) {
   // its own connection: the session's keeps its lease, and the two never share replies
   const int fd = impl_->open_control();
   const auto close_fd = [fd] { ::close(fd); };
@@ -518,7 +652,9 @@ std::pair<int, std::string> Omc::script(const std::string& mos, bool network, st
     std::string body = "cat > /tmp/articula.mos <<'ARTICULA_MOS'\n" + impl_->to_omc(mos) + "\nARTICULA_MOS\nexec omc /tmp/articula.mos";
     json args = {{"runtime", impl_->options.runtime}, {"mode", "exec"}, {"owner", "articula:" + impl_->options.project.string() + ":libraries"},
                  {"command", {"sh", "-c", body}}};
-    if (!impl_->options.project.empty()) {
+    if (user) {
+      args["scope"] = "user";  // yours, in every workspace: no project (paperboat's user scope)
+    } else if (!impl_->options.project.empty()) {
       args["project"] = fs::absolute(impl_->options.project).string();
       if (!impl_->options.writable_project) args["readonly"] = true;  // an example's, as the session's (paperboat#91)
     }

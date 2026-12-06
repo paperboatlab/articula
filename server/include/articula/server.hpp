@@ -120,6 +120,26 @@ void add_icon_cache(const std::filesystem::path& file, const std::string& cls, c
 nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const std::filesystem::path& root, bool confined = true,
                                const Session& session = {});
 
+// The station module (station.wasm, simplicial#256) for Julix: built on this host, opt-in, until Paperboat's build
+// image does it (W3, paperboat#300; then this goes). `engine`: Simplicial's sources at the station's version
+// ($PAPERBOAT_ENGINE_DIR, with scripts/build_station_module.sh); `wasi_sdk`: the pinned toolchain ($WASI_SDK_PREFIX,
+// else wasi-sdk 34 in $WASM_TOOLS or ~/.cache/simplicial-wasm, where its wasm_toolchain.sh puts it); `missing`: why
+// there is no build, when something isn't there (cmake and ninja on PATH too).
+struct ModuleTools {
+  std::filesystem::path engine, wasi_sdk;
+  std::string missing;
+};
+ModuleTools module_tools();
+
+// Builds `station`'s module into <station>/build-wasm (where `paperboat pack` takes it), its output to `log` and
+// `on_line`. {built, note}: note says why there is none (tools.missing, or the build failed: then build-wasm/ goes).
+struct ModuleBuild {
+  bool built = false;
+  std::string note;
+};
+ModuleBuild build_station_module(const std::filesystem::path& station, const ModuleTools& tools, const std::filesystem::path& log,
+                                 const std::function<void(const std::string&)>& on_line = {});
+
 // omc's <model>_visual.xml (-d=visxml) as [{ident, type, T[9], r[3], r_shape[3], lengthDir[3],
 // widthDir[3], length, width, height, extra, color[3]}]. Each value is a number, or the result
 // variable that drives it as `resolve` says (a cref → its series name, or a number when constant).

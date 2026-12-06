@@ -249,7 +249,41 @@ Station** and **Linear station** pack it, and the ``.pst``'s ``PACKAGE.json`` ge
 Each export generates the station afresh and removes an older ``build-wasm/``, so a module built there from
 the last export's sources is never packed with this one's. (``paperboat pack`` also packs a
 ``station.wasm`` put at the station's top by hand, as it is.) Without a module the ``.pst`` is as before: it
-runs as a station, but not in Julix. Articula does not build the module itself yet.
+runs as a station, but not in Julix.
+
+Building the module
+^^^^^^^^^^^^^^^^^^^
+
+Until Paperboat's build image builds the module (paperboat#300), Articula builds it on this computer, and
+only when you ask for it by giving it Simplicial's sources. **This is temporary**: once the build image
+does it, these variables go.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Variable
+     - Meaning
+   * - ``PAPERBOAT_ENGINE_DIR``
+     - Simplicial's sources (the folder with ``scripts/build_station_module.sh``), at the version of the
+       installed Simplicial SDK that ``paperboat pack`` builds the native station with: the module and the
+       station must run the same engine. Unset: no module is built.
+   * - ``WASI_SDK_PREFIX``
+     - The pinned WebAssembly toolchain, wasi-sdk 34. Unset: the one Simplicial's
+       ``scripts/wasm_toolchain.sh`` unpacks into ``$WASM_TOOLS``, else ``~/.cache/simplicial-wasm``.
+       Articula never downloads it.
+
+The build also needs ``cmake`` and ``ninja`` on ``PATH``. It runs niced, with two jobs, before the
+``.pst`` is packed; its output shows in the log and stays in ``articula_<model>.module.log`` in the
+temporary folder. It compiles the engine with the station, and **fetches the engine's pinned sources**
+(nlohmann_json, toml++, SUNDIALS…, each checked by its hash) **over the network on every export**, since
+each export starts a fresh build: it needs the network and takes minutes.
+
+The module is skipped, and the export's notes say why, when a variable or tool is missing, when the
+sources' version (``project(paperboat VERSION …)`` in ``engine/CMakeLists.txt``) differs from the SDK's
+(``$Paperboat_DIR``, else the installed Simplicial's; both are named), or when the build fails (it leaves
+nothing half-built behind). The export still writes the ``.pst``, without a module. When it succeeds, the
+notes say the ``.pst`` carries its station module.
 
 Import
 ------

@@ -1,0 +1,31 @@
+// paperboat#258: a Modelica library installed, updated or removed anywhere, as the toast says it, and what it loads.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fromWords, libraryNews } from "../src/library/news.ts";
+
+const change = {
+  added: [{ name: "Buildings", version: "10.0.0" }], removed: [], package: { name: "buildings", version: "10.0.0", was: "" }, from: "launcher",
+};
+
+test("an added library: loaded at once, in the Library with no restart, and from where", () => {
+  assert.deepEqual(libraryNews(change), {
+    title: "Modelica library Buildings 10.0.0 added", detail: "from the Launcher · in the Library now, no restart", load: ["Buildings"],
+  });
+  const two = libraryNews({ ...change, added: [...change.added, { name: "IBPSA", version: "4.0.0" }], from: "julix" });
+  assert.equal(two.title, "Modelica library Buildings 10.0.0 added and 1 more");
+  assert.equal(two.detail, "from Julix · in the Library now, no restart");
+  assert.deepEqual(two.load, ["Buildings", "IBPSA"]);
+});
+
+test("an update says so; a removal loads nothing and says the session keeps it", () => {
+  assert.equal(libraryNews({ ...change, package: { name: "buildings", version: "10.0.0", was: "9.1.0" } }).title, "Modelica library Buildings 10.0.0 updated");
+  const gone = libraryNews({ added: [], removed: [{ name: "Buildings", version: "10.0.0" }], package: { name: "buildings", version: "", was: "10.0.0" }, from: "terminal" });
+  assert.deepEqual(gone, { title: "Modelica library Buildings removed", detail: "from the terminal · this session keeps it until Articula restarts", load: [] });
+});
+
+test("where it started, in words", () => {
+  assert.equal(fromWords("launcher"), "the Launcher");
+  assert.equal(fromWords(""), "the terminal");
+  assert.equal(fromWords("tui:4242"), "the terminal");
+  assert.equal(fromWords("malachite"), "Malachite");
+});

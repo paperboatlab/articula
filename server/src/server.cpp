@@ -3157,6 +3157,16 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
     }
   });
+  // a Modelica library installed or removed anywhere (paperboat#258): every page hears it, loads it and refreshes its
+  // Library; gone before the server stops, so nothing is sent after
+  std::optional<PackageWatch> packages;
+  packages.emplace([&](const json& change) {
+    json m = change;
+    m["op"] = "packages";
+    const std::string text = wire(m);
+    std::lock_guard lock(mutex);
+    for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
+  });
   std::cout << "Articula server (articula/0) on ws://localhost:" << port
             << (app.empty() ? std::string() : "  app: http://localhost:" + std::to_string(port) + "/") << '\n'
             << "opens " << (file.empty() ? given.empty() ? std::string("the Start page") : given.string() : file.string()) << std::endl;
@@ -3170,6 +3180,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   while (!stop_requested.load(std::memory_order_relaxed)) std::this_thread::sleep_for(std::chrono::milliseconds(100));
   stop_watch = true;
   watch.join();
+  packages.reset();
   omc.shutdown();
   server.stop();
   return 0;

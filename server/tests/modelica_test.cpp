@@ -2466,3 +2466,76 @@ TEST_CASE("every op that writes, moves or deletes a file stays in the workspace 
   op(omc, {{"op", "close_workspace"}});
   fs::remove_all(base);
 }
+
+// paperboat#258: a Modelica library installed, updated or removed anywhere reaches every page.
+TEST_CASE("a package change: the libraries it changed, by whom; any other change is none of Articula's", "[packages]") {
+  using nlohmann::json;
+  const json changed = {{"event", "packages.changed"}, {"kinds", {"julia-package", "modelica-library"}}, {"from", "launcher"},
+                        {"added", {{{"kind", "julia-package"}, {"name", "ControlSystems"}, {"version", "1.10.2"}, {"owners", {"control"}}},
+                                   {{"kind", "modelica-library"}, {"name", "Buildings"}, {"version", "10.0.0"}, {"owners", {"control"}}}}},
+                        {"removed", json::array()}, {"packages", {{{"name", "control"}, {"version", "0.3.1"}, {"was", "0.3.0"}}}}};
+  const auto c = articula::package_change(changed, {"modelica-library"});
+  REQUIRE(c);
+  CHECK(*c == json{{"added", {{{"name", "Buildings"}, {"version", "10.0.0"}}}}, {"removed", json::array()},
+                   {"package", {{"name", "control"}, {"version", "0.3.1"}, {"was", "0.3.0"}}}, {"from", "launcher"}});
+  CHECK_FALSE(articula::package_change(changed, {"toolkit"}));  // no kind of ours
+  json julia_only = changed;
+  julia_only["added"].erase(1);
+  CHECK_FALSE(articula::package_change(julia_only, {"modelica-library"}));  // its kinds name ours, but none came or went
+  CHECK_FALSE(articula::package_change({{"event", "packages.failed"}, {"package", "control"}, {"why", "x"}}, {"modelica-library"}));
+  CHECK_FALSE(articula::package_change({{"event", "runtime.exited"}}, {"modelica-library"}));
+  ::setenv("PAPERBOAT_USES", "modelica-library,example", 1);
+  CHECK(articula::used_kinds() == std::vector<std::string>{"modelica-library", "example"});
+  ::unsetenv("PAPERBOAT_USES");
+  CHECK(articula::used_kinds() == std::vector<std::string>{"modelica-library"});
+}
+
+TEST_CASE("the server follows a running paperboatd: subscribes, and passes each library change on", "[packages]") {
+  using nlohmann::json;
+  namespace fs = std::filesystem;
+  const char* was = std::getenv("PAPERBOAT_RUNTIME_DIR");
+  const std::string before = was ? was : "";
+  const fs::path dir = fs::temp_directory_path() / ("articula-watch-" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  ::setenv("PAPERBOAT_RUNTIME_DIR", dir.c_str(), 1);
+  // a paperboatd of the test's own: the socket, one subscriber, one event
+  const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  const std::string sock = (dir / "control.sock").string();
+  std::memcpy(addr.sun_path, sock.c_str(), sock.size() + 1);
+  REQUIRE(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+  REQUIRE(::listen(listener, 1) == 0);
+  std::mutex m;
+  std::vector<json> got;
+  {
+    articula::PackageWatch watch([&](const json& c) { std::lock_guard l(m); got.push_back(c); });
+    const int fd = ::accept(listener, nullptr, nullptr);
+    REQUIRE(fd >= 0);
+    char buf[256] = {};
+    const ssize_t n = ::recv(fd, buf, sizeof buf - 1, 0);
+    CHECK(json::parse(std::string(buf, n > 0 ? static_cast<std::size_t>(n) : 0))["op"] == "subscribe");
+    const std::string ok = "{\"id\":1,\"ok\":true,\"result\":{}}\n";
+    const std::string event = json{{"event", "packages.changed"}, {"kinds", {"modelica-library"}}, {"from", "terminal"},
+                                    {"added", {{{"kind", "modelica-library"}, {"name", "Buildings"}, {"version", "10.0.0"}}}}, {"removed", json::array()},
+                                    {"packages", {{{"name", "buildings"}, {"version", "10.0.0"}, {"was", ""}}}}}.dump() + "\n";
+    ::send(fd, ok.data(), ok.size(), 0);
+    ::send(fd, event.data(), event.size(), 0);
+    for (int i = 0; i < 50; ++i) {
+      {
+        std::lock_guard l(m);
+        if (!got.empty()) break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ::close(fd);
+  }  // the watch stops with its owner
+  ::close(listener);
+  if (before.empty()) ::unsetenv("PAPERBOAT_RUNTIME_DIR");
+  else ::setenv("PAPERBOAT_RUNTIME_DIR", before.c_str(), 1);
+  std::lock_guard l(m);
+  REQUIRE(got.size() == 1);
+  CHECK(got[0]["added"] == json{{{"name", "Buildings"}, {"version", "10.0.0"}}});
+  CHECK(got[0]["from"] == "terminal");
+  fs::remove_all(dir);
+}

@@ -34,7 +34,12 @@ flowchart LR
   another thread). Host paths are mapped to the lease's mounts in every expression (`/work/project` the
   workspace, `/work/out` the work folder omc `cd`s to, `/work/deps` its `HOME` and the libraries) and
   back in every answer; natively the map is empty. `script()` runs a `.mos` in a short exec lease (with
-  the network for library downloads). Also the allow-list (`allowed`) and omc's value parser.
+  the network for library downloads). Also the allow-list (`allowed`) and omc's value parser, and
+  `PackageWatch` (paperboat#258): a thread that follows a running paperboatd (`subscribe`; it never starts one)
+  and passes each `packages.changed` touching a kind Articula uses (`PAPERBOAT_USES`, else `modelica-library`;
+  `package_change`) on. `server.cpp` pushes it to every page as `{op: "packages", added, removed, package, from}`;
+  the page (`library/news.ts`) loads each added library (`loadLibrary`), refreshes the Library and says so.
+  `main.cpp` sets `PAPERBOAT_FROM=articula` when unset, so a change Articula starts says "from Articula".
 - `server/src/server.cpp`, `include/articula/server.hpp`: the HTTP/WebSocket server (ixwebsocket) and
   every `articula/0` op (open, class files, save, check, icon, set_icon, simulate, cancel, packages,
   generate/export (`export` serve: `paperboat run` the station; `transfer`: Export as ▸ into the workspace, the

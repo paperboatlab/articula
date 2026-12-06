@@ -22,6 +22,12 @@ The left card switches between **Files**, the workspace as packages and classes
 (``package.order`` included), and **Library**, the package tree over the chosen package's components. Opening a ``.mo`` adds a tab above the stage; a model outside a package needs no package
 at all, and a class inside a package is opened with its package loaded first.
 
+A Modelica library installed anywhere (the Launcher's Packages page, ``paperboat package install`` in a
+terminal, another app) is loaded into the session at once and shows in the Library with no restart; a
+notification says which and where it came from ("Modelica library Buildings 10.0.0 added · from the
+Launcher · in the Library now, no restart"). A removed one stays loaded until Articula starts again.
+Articula follows ``paperboatd`` while it runs and never starts it for this.
+
 Open and save
 -------------
 

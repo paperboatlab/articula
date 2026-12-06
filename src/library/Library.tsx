@@ -29,6 +29,9 @@ type Props = {
   onOpenClass?: (cls: string) => void;
   onExtend?: (cls: string, as?: "copy" | "extend") => void;
   onHelp?: (cls: string) => void;
+  /** Bumped when a library was loaded (here, or by a package installed anywhere, paperboat#258): the tree reads omc's
+   *  classes again. */
+  loaded?: number;
 };
 
 /** A part's icon, fetched lazily when its card scrolls into view. */
@@ -297,7 +300,7 @@ function TreeNode({
 
 /** The component browser: a tree of packages; choosing one, or searching, opens the
  *  cards of its parts in a second column to the right. A search lights the packages holding a hit. */
-export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp }: Props) {
+export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, loaded = 0 }: Props) {
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ cls: string; x: number; y: number } | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -326,7 +329,7 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp }: 
     return () => {
       live = false;
     };
-  }, [omc, model]);
+  }, [omc, model, loaded]);
 
   const roots = useMemo<Node[]>(
     () => [{ name: "Modelica", full: "Modelica" }, ...Object.keys(minePackages).map((n) => ({ name: n, full: n })), ...(mine.length ? [{ name: "Project", full: PROJECT }] : [])],

@@ -9,6 +9,11 @@ export type OmcStatus = {state: OmcState; version: string; mode?: string};
 /** One message omc streamed to the Console: the same shape the server's message cards use. */
 export type OmcLog = {level: 'error' | 'warning' | 'info'; text: string; file?: string; line?: number; column?: number};
 
+/** The server's `packages` push: the Modelica libraries a package change added or removed, the package, and where it
+ *  started (paperboat's `from`: launcher, terminal, an app). */
+export type LibraryChange = {added: {name: string; version: string}[]; removed: {name: string; version: string}[];
+  package: {name: string; version: string; was: string} | null; from: string};
+
 type Reply = {id?: number; ok?: boolean; result?: unknown; error?: string; op?: string; stage?: string; fraction?: number; level?: OmcLog['level']; text?: string; file?: string; line?: number; column?: number} & Partial<OmcStatus>;
 type Waiter = {resolve: (result: unknown) => void; reject: (error: Error) => void; progress?: (stage: string, fraction: number) => void};
 
@@ -27,6 +32,7 @@ export class OmcClient {
   private readonly onStatus: (status: OmcStatus) => void;
   private logListener: ((message: OmcLog) => void) | undefined;
   private readonly settingsListeners = new Set<(raw: unknown) => void>();
+  private readonly packageListeners = new Set<(change: LibraryChange) => void>();
   private logBuffer: OmcLog[] = [];
   private logHistory: OmcLog[] = [];
 
@@ -50,6 +56,12 @@ export class OmcClient {
   onSettings(fn: (raw: unknown) => void): () => void {
     this.settingsListeners.add(fn);
     return () => void this.settingsListeners.delete(fn);
+  }
+
+  /** `fn` with each Modelica library installed, updated or removed anywhere (paperboat#258); returns stop. */
+  onPackages(fn: (change: LibraryChange) => void): () => void {
+    this.packageListeners.add(fn);
+    return () => void this.packageListeners.delete(fn);
   }
 
   // omc's answer as text (`true`, `"…"`, `{…}`); rejects with omc's or the server's words.
@@ -117,6 +129,10 @@ export class OmcClient {
     }
     if (msg.op === 'settings' && msg.id === undefined) {   // settings.json changed (any app, the Launcher, a hand edit)
       for (const l of this.settingsListeners) l((msg as {settings?: unknown}).settings);
+      return;
+    }
+    if (msg.op === 'packages' && msg.id === undefined) {   // a library installed or removed anywhere (paperboat#258)
+      for (const l of this.packageListeners) l(msg as unknown as LibraryChange);
       return;
     }
     if (msg.op === 'log' && msg.text !== undefined) {

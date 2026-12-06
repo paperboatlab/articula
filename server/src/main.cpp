@@ -245,6 +245,14 @@ int cmd_server(const std::vector<std::string_view>& args, const fs::path& exe_di
 }  // namespace
 
 int main(int argc, char** argv) {
+  // a `paperboat package …` it runs is said to come from Articula, in the bell and other apps (paperboat#258)
+  if (!std::getenv("PAPERBOAT_FROM")) {
+#ifdef _WIN32
+    _putenv_s("PAPERBOAT_FROM", "articula");
+#else
+    setenv("PAPERBOAT_FROM", "articula", 1);
+#endif
+  }
   std::vector<std::string_view> args;
   for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
 

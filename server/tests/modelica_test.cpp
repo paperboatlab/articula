@@ -824,7 +824,35 @@ TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre a
     CHECK(run->x.at(3.0)[0] == Catch::Approx(up * after - g / 2 * after * after).margin(1e-9));
     CHECK(run->x.at(3.0)[1] == Catch::Approx(up - g * after).margin(1e-9));
   }
+  // steps of 0.25 s, one ending exactly at t = 2 (#210's review): time >= 2 turns true there once and stays true, so
+  // the elsewhen runs once. Flipped on each event, it went back to false and ran again a step later.
+  if (const auto run = run_events("ball2", code, R"({"e", 0.8}, {"g", 9.81}, {"h_start", 1.0}, {"v_start", 0.0})", {2.5, 3.0}, 0.25)) {
+    INFO(run->out);
+    const double g = 9.81, e = 0.8, v1 = std::sqrt(2 * g);
+    std::vector<double> impact = {v1 / g};
+    for (int k = 1; k < 6; ++k) impact.push_back(impact.back() + 2 * std::pow(e, k) * v1 / g);
+    REQUIRE(impact[3] > 2.0);
+    REQUIRE(impact[4] > 2.5);
+    CHECK(run->at(2, 2.0, 1e-6));  // the relation time >= 2, d[5]
+    CHECK(std::count_if(run->events.begin(), run->events.end(), [](const auto& ev) { return ev.first == 2; }) == 1);
+    CHECK(run->d.at(2.5)[5] == 1.0);
+    CHECK(run->d.at(3.0)[5] == 1.0);
+    CHECK(run->d.at(2.5)[0] == 1.0);  // reset to 0 at 2 s, one bounce since
+    CHECK(run->d.at(2.5)[2] == Catch::Approx(impact[3]).margin(1e-9));
+    CHECK(run->d.at(3.0)[0] == 3.0);
+    const double up = std::pow(e, 6) * v1, after = 3.0 - impact[5];
+    CHECK(run->x.at(3.0)[0] == Catch::Approx(up * after - g / 2 * after * after).margin(1e-9));
+  }
 #endif
+  // an integer function in a body runs as it is (a body runs only at events); in a condition its jumps are events
+  const auto changed = [&](const std::string& from, const std::string& to) {
+    std::string f = kBallFlat;
+    f.replace(f.find(from), from.size(), to);
+    return f;
+  };
+  CHECK(mo::ode_from_dae(xml, "Ball2", changed("    hit = time;\n", "    hit = floor(time);\n")).find("std::floor(t)") != std::string::npos);
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen floor(time) >= 2.0 then")),
+                    Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
   // what the ODE path doesn't take in a when-clause, with its reason
   const auto refused = [&](const std::string& from, const std::string& to) {
     std::string f = kBallFlat;

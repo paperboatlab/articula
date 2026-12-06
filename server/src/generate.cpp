@@ -347,13 +347,14 @@ struct Holding {
   const Hybrid* was;
 };
 
-// Calls the ODE path refuses, with the reason (F3).
-std::optional<std::string> refused_call(std::string_view id) {
+// Calls the ODE path refuses, with the reason (F3). An integer function's jumps are events where relations make
+// them (`events`); in a when-clause's body, which runs only at events, it is taken as it is.
+std::optional<std::string> refused_call(std::string_view id, bool events = true) {
   static const std::set<std::string_view> clocked = {"sample", "Clock", "hold", "subSample", "superSample", "shiftSample",
                                                      "backSample", "noClock", "previous", "interval", "firstTick"};
   static const std::set<std::string_view> integer = {"floor", "ceil", "integer", "div", "mod", "rem"};
   if (clocked.contains(id)) return "it uses " + std::string(id) + "(), a sampled or clocked part, which the ODE path doesn't take";
-  if (integer.contains(id))
+  if (events && integer.contains(id))
     return "it calls " + std::string(id) + "() outside noEvent(), whose jumps are events the ODE path doesn't take yet";
   if (id == "delay" || id == "spatialDistribution") return "it uses " + std::string(id) + "(), which the ODE path doesn't take";
   if (id == "initial" || id == "terminal") return "it reads " + std::string(id) + "(), which the ODE path doesn't take yet";
@@ -514,7 +515,7 @@ class Translator {
       return t_hybrid->initial;
     }
     if (t_hybrid && quiet_ == 0)  // in the equations eval() runs (a parameter's binding is computed once)
-      if (const auto why = refused_call(id)) throw GenerateError(*why);
+      if (const auto why = refused_call(id, static_cast<bool>(t_hybrid->relation))) throw GenerateError(*why);
     const bool quiet = id == "noEvent" || id == "smooth";  // omc makes no events inside smooth() either
     if (quiet) ++quiet_;
     static const std::map<std::string_view, std::pair<std::string_view, std::size_t>> fns = {
@@ -2005,7 +2006,10 @@ std::string ode_cpp(const Spec& s) {
             "// their start values, at t = 0 with the inputs at 0.\n"
             "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) {\n"
             "  State x0 = {" + starts + "};\n" +
-            (hybrid ? "  State xd = x0;\n  const State d = discrete_start(xd, p_);  // at the start values\n" : "") +
+            (hybrid ? "  // the discrete state the initial equations read: from a copy at the start values, then dropped. The\n"
+                     "  // constructor settles again at the solved state, so a when initial() runs twice and only that second\n"
+                     "  // pass (its d and its reinit) counts; this first one must change nothing it keeps.\n"
+                     "  State xd = x0;\n  const State d = discrete_start(xd, p_);\n" : "") +
             "  const auto init_r = [&](const double* z, double* out) {\n"
             "    State x = x0;\n" + place +
             "    [[maybe_unused]] const double t = 0.0;\n"

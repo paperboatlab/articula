@@ -168,7 +168,7 @@ The equations path doesn't take these yet. Each refuses it with its reason, and 
 - ``delay`` and ``spatialDistribution``;
 - ``initial()`` outside a ``when`` condition, and ``terminal()``;
 - ``floor``, ``ceil``, ``integer``, ``div``, ``mod`` and ``rem`` outside ``noEvent``, whose jumps are
-  events.
+  events. In a ``when`` clause's body, which runs only at events, they are taken as they are.
 
 A relation inside a nonlinear torn set is evaluated as it is, without an event, since the Newton
 solve reads it at each iterate. OpenModelica makes an event of it, so Auto takes the FMU for such a

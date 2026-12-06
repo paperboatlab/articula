@@ -474,6 +474,10 @@ TEST_CASE("start() solves the initial equations for the states not fixed, and re
   const std::string none = mo::ode_from_dae(xml, "Init", init_flat(""));
   CHECK(none.find("init_r") == std::string::npos);
   CHECK(none.find("State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {get_or(in, \"y_start\"), 0.5}; }") != std::string::npos);
+  // an assert() or terminate() in the section is a check, not an equation (#203's review): still one for x
+  const std::string checked = mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  assert(k > 0.0, \"k; must be positive\");\n"
+                                                                     "  der(x) = 0.0;\n  terminate(\"never\") \"a comment\";\n"));
+  CHECK(checked.find("solve_newton(init_z, 1, init_r,") != std::string::npos);
   // more equations than states to solve for, or an initial algorithm: not on the ODE path
   CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  der(x) = 0.0;\n  z = 0.0;\n")),
                     Catch::Matchers::ContainsSubstring("2 initial equations for 1 state not fixed (x)"));

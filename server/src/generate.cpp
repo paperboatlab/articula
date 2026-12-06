@@ -1115,8 +1115,9 @@ struct Spec {
 bool top_level(const Var& v) { return v.name.find('.') == std::string::npos && v.name.find('$') == std::string::npos; }
 
 // The model's initial equations in `flat`, the model as instantiateModel prints it (omc's back-end dump has none): each
-// statement of its `initial equation` sections, string comments dropped. The model is the last class at column 0, the
-// functions it calls before it; its sections start at column 0 too. An initial algorithm throws: not on the ODE path.
+// statement of its `initial equation` sections but assert() and terminate() (checks, not equations), string comments
+// dropped. The model is the last class at column 0, the functions it calls before it; its sections start at column 0
+// too. An initial algorithm throws: not on the ODE path.
 std::vector<std::string> initial_equations(std::string_view flat) {
   std::vector<std::string_view> lines;
   for (std::size_t at = 0; at < flat.size();) {
@@ -1139,6 +1140,13 @@ std::vector<std::string> initial_equations(std::string_view flat) {
     if (in) text += std::string(line) + "\n";
   }
   std::vector<std::string> out;
+  // an assert() or terminate() is a check, not an equation (#203's review)
+  const auto keep = [&](std::string eq) {
+    const auto call = [&](std::string_view f) {
+      return eq.starts_with(f) && trim(std::string_view(eq).substr(f.size())).starts_with("(");
+    };
+    if (!eq.empty() && !call("assert") && !call("terminate")) out.push_back(std::move(eq));
+  };
   std::string now;
   int depth = 0;
   for (std::size_t i = 0; i < text.size(); ++i) {
@@ -1153,13 +1161,13 @@ std::vector<std::string> initial_equations(std::string_view flat) {
     if (c == '(' || c == '[' || c == '{') ++depth;
     if (c == ')' || c == ']' || c == '}') --depth;
     if (c == ';' && depth == 0) {
-      if (std::string eq = trim(now); !eq.empty()) out.push_back(std::move(eq));
+      keep(trim(now));
       now.clear();
       continue;
     }
     now += c == '\n' ? ' ' : c;
   }
-  if (std::string eq = trim(now); !eq.empty()) out.push_back(std::move(eq));
+  keep(trim(now));
   return out;
 }
 
@@ -2434,6 +2442,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     if (!dump.is_list || dump.size() < 2 || dump[0].atom != "true") throw GenerateError("dumpXMLDAE failed: " + omc.errors());
     // its initial equations, which the back-end dump leaves out
     const std::string flat = parse_value(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))).atom;
+    if (trim(flat).empty()) throw GenerateError("instantiateModel failed (for the initial equations): " + omc.errors());
     omc.errors();
     return build(parse_dae(read_file(dump[1].atom)), r.model, components, probed, hidden, fixed, flat);
   };

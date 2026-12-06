@@ -57,7 +57,8 @@ export function Rail({
   active?: string;
   /** The file on its way (past a moment): its row shows the kit's spinner. */
   opening?: string;
-  onOpen: (file: string) => void;
+  /** `keep`: a double click (a kept tab); else a look, in the preview tab (the kit's openTab). */
+  onOpen: (file: string, keep?: boolean) => void;
   onNewClass: (entry?: WorkspaceEntry) => void;
   onNewPackage: (entry?: WorkspaceEntry) => void;
   onDuplicate: (entry: WorkspaceEntry) => void;
@@ -143,7 +144,7 @@ export function Rail({
           labels={{ newFile: "New class…", newFolder: "New package…", rename: "Rename…", duplicate: "Duplicate…", delete: "Move to trash", copyPath: "Copy path", empty: emptyFiles(workspace?.loose) }}
           menu={menu}
           actions={{
-            onOpen: (entry) => onOpen(fileOf(entry.path)),
+            onOpen: (entry, how) => onOpen(fileOf(entry.path), how?.keep),
             // a one-file package's row opens its file as it unfolds
             onFolder: (entry) => { const one = find(entry); if (one?.kind === "class") onOpen(one.path); },
             onCopyPath: (entry) => { const one = find(entry); if (one) onCopyPath(one); },

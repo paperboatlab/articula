@@ -270,6 +270,8 @@ TEST_CASE("Modelica expressions become C++", "[modelica]") {
   CHECK(mo::to_cpp("1/2", name) == "(1.0 / 2.0)");  // Modelica's / is real division
   CHECK(mo::to_cpp("-a^2", name) == "(-std::pow(a, 2.0))");
   CHECK(mo::to_cpp("(-shaft.tau) / load.J", name) == "((-shaft.tau) / load.J)");
+  CHECK(mo::to_cpp("1.0 / (x + -1.0)", name) == "(1.0 / (x + (-1.0)))");  // omc's unary minus after an operator
+  CHECK(mo::to_cpp("a * -b ^ 2", name) == "(a * (-std::pow(b, 2.0)))");
   CHECK(mo::to_cpp("der(load.w) + time", name) == "(d_w + t)");
   CHECK(mo::to_cpp("if x > 0.5 then -x elseif x < 0 then 0 else 2.0 * x", name) ==
         "((x > 0.5) ? (-x) : ((x < 0.0) ? 0.0 : (2.0 * x)))");
@@ -376,6 +378,131 @@ end Bounce;
   fs::remove_all(dir);
 }
 
+// The LU a station solves its linear torn sets with (F1, #181), compiled here as the station compiles it.
+TEST_CASE("a station's torn-set LU pivots, solves and refuses a singular set", "[articula]") {
+#ifdef _WIN32
+  SKIP("compiles with the host's c++");
+#endif
+  if (std::system("command -v c++ >/dev/null 2>&1") != 0) SKIP("no c++ on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-torn-lu-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "lu.cpp") << "#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
+                               << mo::torn_solver_cpp() << R"(
+int main() {
+  // a zero first pivot: the rows must swap; z = (1, 2, 3)
+  double a[9] = {0, 2, 1, 1, 1, 1, 2, 1, 0}, b[3] = {7, 6, 4};
+  solve_torn(a, b, 3, "1, 2, 3", 0.0);
+  std::printf("%.17g %.17g %.17g\n", b[0], b[1], b[2]);
+  for (int k = 0; k < 2; ++k) {
+    double s[4] = {1, 2, 2, 4}, near[4] = {1, 1, 1, 1 + 1e-15}, c[2] = {1, 1};
+    try {
+      solve_torn(k ? near : s, c, 2, "15, 14", 0.5);
+      std::printf("solved\n");
+    } catch (const std::runtime_error& e) {
+      std::printf("%s\n", e.what());
+    }
+  }
+  // one equation in small units: well conditioned, though its second pivot is 1e-15 beside entries of 1e2; z = (1, 1)
+  double small[4] = {1e-15, 2e-15, 1e2, 3e2}, c[2] = {3e-15, 4e2};
+  solve_torn(small, c, 2, "3, 4", 0.0);
+  std::printf("%.17g %.17g\n", c[0], c[1]);
+}
+)";
+  const std::string q = "'" + dir.string() + "'";
+  REQUIRE(std::system(("c++ -std=c++20 -O2 -o " + q + "/lu " + q + "/lu.cpp > " + q + "/cc.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system((q + "/lu > " + q + "/out.txt").c_str()) == 0);
+  std::ifstream out(dir / "out.txt");
+  double z0 = 0, z1 = 0, z2 = 0;
+  out >> z0 >> z1 >> z2;
+  CHECK(z0 == Catch::Approx(1.0).margin(1e-12));
+  CHECK(z1 == Catch::Approx(2.0).margin(1e-12));
+  CHECK(z2 == Catch::Approx(3.0).margin(1e-12));
+  std::string line;
+  std::getline(out, line);
+  std::getline(out, line);
+  CHECK(line == "the torn set of equations 15, 14 is singular at t = 0.5");
+  std::getline(out, line);
+  CHECK(line == "the torn set of equations 15, 14 is singular at t = 0.5");  // a pivot of 1e-15: singular too
+  double s0 = 0, s1 = 0;
+  out >> s0 >> s1;
+  CHECK(s0 == Catch::Approx(1.0).epsilon(1e-9));  // its row's own scale, not the set's
+  CHECK(s1 == Catch::Approx(1.0).epsilon(1e-9));
+  fs::remove_all(dir);
+}
+
+// A dummy derivative (index reduction) the torn set solves for: omc names it $DER.y, and an equation may read it as
+// der(y), as spell() does. Either way it is the set's unknown, not a value read before the solve (#201's review).
+TEST_CASE("a torn set's dummy derivative is its unknown whether written $DER.y or der(y)", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "dummy_der.xml");  // omc's dump of Dd
+  REQUIRE(xml.find("<equation id=\"1\">o + $DER.y = $cse1") != std::string::npos);
+  std::string as_der = xml;
+  for (const std::string eq : {"<equation id=\"1\">o + $DER.y", "<equation id=\"2\">$DER.y"}) {
+    const auto at = as_der.find(eq);
+    REQUIRE(at != std::string::npos);
+    as_der.replace(at + eq.size() - 6, 6, "der(y)");
+  }
+  const std::string code = mo::ode_from_dae(xml, "Dd");
+  INFO(code);
+  CHECK(code.find("v.der_y = torn_1_b[1];") != std::string::npos);
+  CHECK(mo::ode_from_dae(as_der, "Dd") == code);
+}
+
+// QA's MotorMSD (2026-12-05): the rotor's inertia geared rigidly to the mass makes a linear torn set of 4 (F1, #181).
+static const char* kMotorMSD = R"(model MotorMSD "DC motor driving a mass-spring-damper through a rack and pinion"
+  parameter Real R = 1, L = 0.01, kt = 0.05, J = 1e-4, r = 0.01, m = 1, ks = 100, b = 2;
+  Modelica.Electrical.Analog.Sources.SignalVoltage V1;
+  Modelica.Electrical.Analog.Basic.Resistor R1(R = R);
+  Modelica.Electrical.Analog.Basic.Inductor L1(L = L, i(start = 0, fixed = true));
+  Modelica.Electrical.Analog.Basic.RotationalEMF emf(k = kt);
+  Modelica.Electrical.Analog.Basic.Ground G1;
+  Modelica.Mechanics.Rotational.Components.Inertia rotor(J = J);
+  Modelica.Mechanics.Translational.Components.IdealGearR2T pinion(ratio = 1/r);
+  Modelica.Mechanics.Translational.Components.Mass mass(m = m, s(start = 0, fixed = true), v(start = 0, fixed = true));
+  Modelica.Mechanics.Translational.Components.SpringDamper sd(c = ks, d = b);
+  Modelica.Mechanics.Translational.Components.Fixed wall;
+  Modelica.Mechanics.Translational.Sensors.PositionSensor xs;
+  Modelica.Mechanics.Translational.Sensors.SpeedSensor vs;
+  Modelica.Blocks.Interfaces.RealInput u(unit = "V");
+  Modelica.Blocks.Interfaces.RealOutput x(unit = "m");
+  Modelica.Blocks.Interfaces.RealOutput v(unit = "m/s");
+equation
+  connect(u, V1.v); connect(V1.p, R1.p); connect(R1.n, L1.p); connect(L1.n, emf.p); connect(emf.n, V1.n);
+  connect(G1.p, V1.n); connect(emf.flange, rotor.flange_a); connect(rotor.flange_b, pinion.flangeR);
+  connect(pinion.flangeT, mass.flange_a); connect(mass.flange_b, sd.flange_a); connect(sd.flange_b, wall.flange);
+  connect(xs.flange, mass.flange_b); connect(vs.flange, mass.flange_b); connect(xs.s, x); connect(vs.v, v);
+end MotorMSD;
+)";
+
+TEST_CASE("a linear torn set takes the ODE path; a nonlinear one says so", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-torn-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "MotorMSD.mo") << kMotorMSD;
+  std::ofstream(dir / "Knot.mo") << R"(model Knot
+  Real x(start = 1, fixed = true);
+  Real y, z;
+  Modelica.Blocks.Interfaces.RealOutput w;
+equation
+  der(x) = -y;
+  y + z^3 = x;
+  z + 2 * y = sin(x);
+  w = z;
+end Knot;
+)";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "MotorMSD.mo", .model = "MotorMSD", .out = dir / "motor-cpp"});
+  CHECK(r.path == "ode");  // auto: no FMU for a linear torn set
+  const std::string motor = read_text(dir / "motor-cpp" / "domain" / "motor_msd.cpp");
+  INFO(motor);
+  CHECK(motor.find("void solve_torn(") != std::string::npos);
+  CHECK(motor.find("_b, 4, \"") != std::string::npos);  // one set of four
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Knot.mo", .model = "Knot", .out = dir / "knot-cpp", .path = "ode"}),
+                    Catch::Matchers::ContainsSubstring("nonlinear torn set"));
+  fs::remove_all(dir);
+}
+
 #ifndef _WIN32
 // A station generated into `out`, built against Simplicial's SDK ($Paperboat_DIR, which CMake's find_package reads)
 // and run headless on `flow`: each sample of `node`'s signal, by time.
@@ -455,6 +582,83 @@ end MotorMSDPID;
       worst = std::abs(v - it->second), at = t;
   INFO("the largest difference, " << worst << " V, is at t = " << at << " s");
   CHECK(worst < 0.02);  // 6 mV on 2026-12-06, as u leaves the limit (RK4 at 1 ms against CVODE)
+  fs::remove_all(dir);
+}
+
+// MotorMSD built and run on the ODE path matches QA's hand-derived ODE (reference.py: the rotor lumped into the mass,
+// m + J/r², the same model), RK4 at 0.1 ms; and a torn set that turns singular mid-run ends the run with its reason.
+TEST_CASE("a linear torn set runs as the hand-derived ODE, and a singular one stops the run (#181)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-torn-run-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "MotorMSD.mo") << kMotorMSD;
+  std::ofstream(dir / "open.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "motor-msd-1", "type": "motor-msd", "pos": [260, 0], "params": {}},
+    {"id": "u", "type": "step", "pos": [0, 0], "params": {"at": 1.0, "value": 1.0}},
+    {"id": "graph-x", "type": "graph", "pos": [520, 0], "params": {}}],
+  "edges": [{"from": ["u", "y"], "to": ["motor-msd-1", "u"]}, {"from": ["motor-msd-1", "x"], "to": ["graph-x", "in"]}]},
+  "run": {"duration": 5.0, "dt": 0.001, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  REQUIRE(mo::generate(omc, {.source = dir / "MotorMSD.mo", .model = "MotorMSD", .out = dir / "ode", .path = "ode"}).path == "ode");
+  const auto x = run_station(dir / "ode", "motor-msd", dir / "open.psf", "graph-x");
+  REQUIRE(x.size() > 4900);
+  // reference.py: L di/dt = u − R i − kt v/r; (m + J/r²) dv/dt = kt i/r − ks x − b v
+  const double R = 1, L = 0.01, kt = 0.05, J = 1e-4, r = 0.01, m = 1 + J / (r * r), ks = 100, b = 2, h = 1e-4;
+  std::map<long, double> ref;
+  double s[3] = {0, 0, 0};  // x, v, i
+  const auto f = [&](const double* y, double u, double* d) {
+    d[0] = y[1], d[1] = (kt * y[2] / r - ks * y[0] - b * y[1]) / m, d[2] = (u - R * y[2] - kt * y[1] / r) / L;
+  };
+  for (long k = 0; k <= 50000; ++k) {
+    if (k % 10 == 0) ref[k / 10] = s[0];
+    const double u = static_cast<double>(k) * h >= 1.0 ? 1.0 : 0.0;
+    double k1[3], k2[3], k3[3], k4[3], y[3];
+    f(s, u, k1);
+    for (int n = 0; n < 3; ++n) y[n] = s[n] + h / 2 * k1[n];
+    f(y, u, k2);
+    for (int n = 0; n < 3; ++n) y[n] = s[n] + h / 2 * k2[n];
+    f(y, u, k3);
+    for (int n = 0; n < 3; ++n) y[n] = s[n] + h * k3[n];
+    f(y, u, k4);
+    for (int n = 0; n < 3; ++n) s[n] += h / 6 * (k1[n] + 2 * k2[n] + 2 * k3[n] + k4[n]);
+  }
+  double worst = 0, at = 0;
+  for (const auto& [t, v] : x)
+    if (const auto it = ref.find(std::lround(t * 1000)); it != ref.end() && std::abs(t - 1.0) > 0.0015 && std::abs(v - it->second) > worst)
+      worst = std::abs(v - it->second), at = t;
+  INFO("the largest difference, " << worst << " m, is at t = " << at << " s");
+  CHECK(x.rbegin()->second == Catch::Approx(0.05).margin(1e-5));  // kt·V/(R·r·ks)
+  CHECK(worst < 1e-5);
+
+  // omc keeps a set of two in y and c: [−x 1; 1 1], singular at x = −1, at t = 1 s (an RK4 stage lands on it)
+  std::ofstream(dir / "Pinch.mo") << R"(model Pinch
+  Real x(start = -2, fixed = true);
+  Real a, c, e;
+  Modelica.Blocks.Interfaces.RealOutput y;
+equation
+  der(x) = 1;
+  c - 2 * e = x * a;
+  a + c = e;
+  a + c + e = 1;
+  y = a;
+end Pinch;
+)";
+  std::ofstream(dir / "pinch.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "pinch-1", "type": "pinch", "pos": [0, 0], "params": {}},
+    {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}}],
+  "edges": [{"from": ["pinch-1", "y"], "to": ["graph-y", "in"]}]},
+  "run": {"duration": 5.0, "dt": 0.25, "solver": "rk4"}})";
+  REQUIRE(mo::generate(omc, {.source = dir / "Pinch.mo", .model = "Pinch", .out = dir / "pinch", .path = "ode"}).path == "ode");
+  const std::string q = "'" + (dir / "pinch").string() + "'";
+  REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q + "/cmake.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system(("cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1").c_str()) == 0);
+  std::system((q + "/build/paperboat-pinch --run --psf '" + (dir / "pinch.psf").string() + "' >" + q + "/run.jsonl 2>&1").c_str());
+  const std::string run = read_text(dir / "pinch" / "run.jsonl");
+  INFO(run);
+  CHECK(run.find("is singular at t = 1") != std::string::npos);
   fs::remove_all(dir);
 }
 #endif

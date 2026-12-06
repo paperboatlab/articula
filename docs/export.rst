@@ -26,8 +26,9 @@ hub's history.
      - What it is
    * - Station
      - ``stations/<model>.pst``
-     - The model as it is, for Simplicial (see below). **Path**: Auto takes equations when the model has
-       no events, else an FMU; **FMU solver**: CVODE or Euler inside the FMU.
+     - The model as it is, for Simplicial (see below). **Path**: Auto takes equations unless the model has
+       events, external functions or a nonlinear torn set, else an FMU; **FMU solver**: CVODE or Euler
+       inside the FMU.
    * - Linear station
      - ``stations/<model>-linear.pst``
      - The model linearised at an **operating point** (parameters changed for the linearisation only,
@@ -67,6 +68,26 @@ a=1,b=2`` and ``--at <s>`` the operating point; ``--lang``, ``--fmi``, ``--type 
 cvode|euler``, ``--stage flat|optimiser|backEnd`` and ``--path auto|ode|fmu`` the options above. Without
 ``--out`` it writes ``<model>`` with the kind's extension. A file already there stops it, unless
 ``--replace``. ``articula help`` lists them.
+
+Equations solved together
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Most of a model's equations each give one unknown from what is known. Some must be solved together: a
+motor's rotor geared rigidly to a mass gives four (the mass's and the rotor's accelerations and the two
+forces in the gear) that each need the others. omc groups these as a *torn set*.
+
+On the equations path a torn set that is **linear** in its unknowns is solved at each evaluation of the
+equations: the station assembles it as A·z = b, its coefficients computed from the state, the inputs and
+the props, and solves it by Gaussian elimination with partial pivoting, in a fixed order, in its own code.
+The station's ``domain/<model>.cpp`` shows each set and the equations it comes from. Each unknown may
+appear only added, subtracted, multiplied by an expression free of the set's unknowns or divided by one.
+A set with an unknown under a function, a power, an ``if`` or a product of two unknowns is *nonlinear*:
+**Path** ``Equations`` refuses it and names the equations, and Auto takes the FMU.
+
+A set can be singular at some states (a mechanism at a dead point). There the run stops, and its log
+says ``the torn set of equations … is singular at t = …``: a pivot was zero, not a number, or at most
+1e-12 of its equation's largest coefficient (so an equation written in small units is not taken for a
+singular one).
 
 Outputs on the equations path
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

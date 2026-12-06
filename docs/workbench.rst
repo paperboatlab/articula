@@ -41,6 +41,21 @@ version ("Modelica library Buildings updated to 10.0.0 · reloaded in this sessi
 one stays loaded until Articula starts again.
 Articula follows ``paperboatd`` while it runs and never starts it for this.
 
+**Move to trash, and undo in Files.** A class or a package you delete goes to the trash, with no question:
+it can come back. A note at the bottom right says so, with **Undo**. :kbd:`Ctrl Z` in the Files tree undoes
+the last step there and :kbd:`Ctrl Shift Z` does it again: Move to trash, a class rename and a class moved to
+another package (by dragging its row). The tree's **⋯** menu names them ("Undo rename of Tank"), and so does
+**Edit ▸ Undo** while the tree has the focus; elsewhere Edit ▸ Undo is the model's own. A class that comes
+back goes into its package's ``package.order`` again. Before an undo runs, the disk is checked: when
+something else took the name, or the file is gone, it says why and changes nothing.
+
+**⋯ ▸ Trash (n)…** lists what went to the trash, newest first, with where it was, when and which app:
+Restore puts it back (beside a newcomer that took its name, as "Tank (restored).mo", which stays out of
+``package.order`` until you rename it); Delete forever and Empty trash ask first. In a folder the trash is
+``.articula/trash/``, kept 30 days; in a hub it is the hub's own, ``.malachite/trash/``, shared with
+Malachite and Julix and kept as long as the hub says. What is older goes when the folder opens. An example
+opened in place has none.
+
 Open and save
 -------------
 

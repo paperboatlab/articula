@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <catch2/catch_approx.hpp>
 #include <nlohmann/json.hpp>
+#include "articula/trash.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -206,6 +207,134 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   CHECK(mo::handle(omc, system_call).find(R"("ok":false)") != std::string::npos);
   CHECK(mo::handle(omc, R"({"id": 7, "op": "nope"})").find("unknown op") != std::string::npos);
   CHECK(mo::handle(omc, R"({"id": 7, "op": "parse_text"})").find("parse_text needs the text") != std::string::npos);  // the Text view's marks
+}
+
+TEST_CASE("Delete moves a class or a package to the trash, the format every app writes; restore puts it back (#213)", "[server][trash]") {
+  mo::Omc omc;  // never started: the trash ops only touch the disk
+  const auto dir = fs::temp_directory_path() / "articula_trash_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "P");
+  std::ofstream(dir / "P" / "package.mo") << "package P\nend P;\n";
+  std::ofstream(dir / "P" / "package.order") << "A\nB\n";
+  std::ofstream(dir / "P" / "A.mo") << "within P;\nmodel A\nend A;\n";
+  std::ofstream(dir / "P" / "B.mo") << "within P;\nmodel B\nend B;\n";
+  const auto call = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+  const auto read = [](const fs::path& f) { std::ifstream in(f); return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); };
+  REQUIRE(call({{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+
+  // Delete… of a class: to .articula/trash/<id>/P/A.mo with trashed.json beside it, out of package.order
+  const json gone = call({{"op", "delete_class"}, {"file", (dir / "P" / "A.mo").string()}, {"name", "A"}});
+  REQUIRE(gone["ok"] == true);
+  const std::string id = gone["result"]["id"];
+  CHECK(gone["result"]["path"] == "P/A.mo");
+  CHECK_FALSE(fs::exists(dir / "P" / "A.mo"));
+  CHECK(read(dir / ".articula" / "trash" / id / "P" / "A.mo") == "within P;\nmodel A\nend A;\n");
+  const json meta = json::parse(read(dir / ".articula" / "trash" / id / "trashed.json"));
+  CHECK(meta["path"] == "P/A.mo");
+  CHECK(meta["kind"] == "file");
+  CHECK(meta["actor"] == "Articula");
+  CHECK(read(dir / "P" / "package.order") == "B\n");
+  const json listed = call({{"op", "trash_list"}})["result"];
+  REQUIRE(listed["list"].size() == 1);
+  CHECK(listed["list"][0]["id"] == id);
+  CHECK(listed["keep"] == 30LL * 86400000LL);
+
+  // restore: back where it was, into package.order again; the entry leaves
+  const json back = call({{"op", "trash_restore"}, {"id", id}});
+  REQUIRE(back["ok"] == true);
+  CHECK(back["result"]["path"] == "P/A.mo");
+  CHECK(read(dir / "P" / "A.mo") == "within P;\nmodel A\nend A;\n");
+  CHECK(read(dir / "P" / "package.order") == "B\nA\n");
+  CHECK_FALSE(fs::exists(dir / ".articula" / "trash" / id));
+  // the same id again: not in the trash any more, with its reason
+  const json twice = call({{"op", "trash_restore"}, {"id", id}});
+  CHECK(twice["ok"] == false);
+  CHECK(twice["reason"] == "trash-gone");
+
+  // beside a newcomer that took its name: "A (restored).mo", which isn't a class name, so not in package.order
+  const std::string again = call({{"op", "delete_class"}, {"file", (dir / "P" / "A.mo").string()}, {"name", "A"}})["result"]["id"];
+  std::ofstream(dir / "P" / "A.mo") << "within P;\nmodel A \"new\"\nend A;\n";
+  CHECK(call({{"op", "trash_restore"}, {"id", again}})["result"]["path"] == "P/A (restored).mo");
+  CHECK(read(dir / "P" / "A.mo") == "within P;\nmodel A \"new\"\nend A;\n");
+  CHECK(read(dir / "P" / "package.order") == "B\n");
+
+  // a rename the disk no longer allows: something is in the way, and the reason says so
+  const json taken = call({{"op", "rename_class"}, {"file", (dir / "P" / "B.mo").string()}, {"name", "B"}, {"newName", "A"}, {"within", "P"}});
+  CHECK(taken["ok"] == false);
+  CHECK(taken["reason"] == "taken");
+
+  // a package goes whole, and comes back whole
+  const json pkg = call({{"op", "delete_package"}, {"dir", (dir / "P").string()}});
+  REQUIRE(pkg["ok"] == true);
+  CHECK(pkg["result"]["kind"] == "folder");
+  CHECK_FALSE(fs::exists(dir / "P"));
+  REQUIRE(call({{"op", "trash_restore"}, {"id", pkg["result"]["id"]}})["ok"] == true);
+  CHECK(fs::exists(dir / "P" / "package.mo"));
+  CHECK(fs::exists(dir / "P" / "B.mo"));
+
+  // an entry whose trashed.json names a path out of it (hand-edited, or another app's bad one): refused, nothing moves
+  fs::create_directories(dir / ".articula" / "trash" / "bad-1");
+  std::ofstream(dir / ".articula" / "trash" / "bad-1" / "trashed.json") << R"({"path":"../../../P/B.mo","kind":"file","time":"2026-12-06T00:00:00.000Z"})";
+  const json bad = call({{"op", "trash_restore"}, {"id", "bad-1"}});
+  CHECK(bad["ok"] == false);
+  CHECK(bad["reason"] == "refused");
+  CHECK(fs::exists(dir / "P" / "B.mo"));
+  CHECK(call({{"op", "trash_restore"}, {"id", "../../etc"}})["reason"] == "trash-gone");
+
+  // Delete forever and Empty trash
+  call({{"op", "delete_class"}, {"file", (dir / "P" / "B.mo").string()}, {"name", "B"}});
+  CHECK(call({{"op", "trash_list"}})["result"]["list"].size() == 2);   // B, and the bad entry
+  REQUIRE(call({{"op", "trash_delete"}, {"id", "bad-1"}})["ok"] == true);
+  CHECK(call({{"op", "trash_list"}})["result"]["list"].size() == 1);
+  REQUIRE(call({{"op", "trash_empty"}})["ok"] == true);
+  CHECK(call({{"op", "trash_list"}})["result"]["list"].empty());
+  call({{"op", "close_workspace"}});
+  fs::remove_all(dir);
+}
+
+TEST_CASE("the trash keeps a user's trashed.json whole, never follows a symlink out, and keeps .tar.gz whole", "[trash]") {
+  namespace trash = articula::trash;
+  const auto root = fs::temp_directory_path() / "articula_trash_rules";
+  fs::remove_all(root);
+  fs::create_directories(root);
+  const auto read = [](const fs::path& f) { std::ifstream in(f); return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); };
+  trash::Folder bin(root, root / ".articula" / "trash", "Articula");
+  // a file named trashed.json at the root sits one folder down, and trashed.json says `stored`
+  std::ofstream(root / "trashed.json") << R"({"mine":true})";
+  const json put = bin.put("trashed.json");
+  const fs::path at = root / ".articula" / "trash" / put["id"].get<std::string>();
+  CHECK(json::parse(read(at / "trashed.json"))["stored"] == "_/trashed.json");
+  CHECK(bin.restore(put["id"])["path"] == "trashed.json");
+  CHECK(read(root / "trashed.json") == R"({"mine":true})");
+  // never the trash itself, never above the root
+  CHECK_THROWS_AS(bin.put(".articula/trash"), trash::Refused);
+  CHECK_THROWS_AS(bin.put("../x"), trash::Refused);
+  CHECK_THROWS_AS(bin.put("gone.mo"), trash::Refused);
+#ifndef _WIN32
+  // a symlink that leads out of the folder: nothing outside is trashed
+  const auto outside = fs::temp_directory_path() / "articula_trash_outside";
+  fs::create_directories(outside);
+  std::ofstream(outside / "secret.mo") << "x";
+  fs::create_directory_symlink(outside, root / "link");
+  CHECK_THROWS_AS(bin.put("link/secret.mo"), trash::Refused);
+  CHECK(fs::exists(outside / "secret.mo"));
+  fs::remove_all(outside);
+#endif
+  CHECK(trash::split_ext("a/archive.tar.gz") == std::pair<std::string, std::string>{"a/archive", ".tar.gz"});
+  CHECK(trash::split_ext("Tank.mo") == std::pair<std::string, std::string>{"Tank", ".mo"});
+  // what is older than it keeps leaves
+  std::ofstream(root / "old.mo") << "x";
+  bin.put("old.mo", std::chrono::system_clock::now() - std::chrono::hours(24 * 40));
+  CHECK(bin.clear(std::chrono::hours(24 * 30)) == 1);
+  CHECK(bin.list().empty());
+  // a hand-edited entry whose kind or actor isn't a string: the list still reads, and the entry restores
+  std::ofstream(root / "odd.mo") << "x";
+  const json odd = bin.put("odd.mo");
+  std::ofstream(root / ".articula" / "trash" / odd["id"].get<std::string>() / "trashed.json") << R"({"path":"odd.mo","kind":3,"time":"2026-12-06T00:00:00.000Z","actor":null})";
+  REQUIRE(bin.list().size() == 1);
+  CHECK(bin.list()[0]["kind"] == "file");
+  CHECK(bin.restore(odd["id"])["path"] == "odd.mo");
+  fs::remove_all(root);
 }
 
 TEST_CASE("the text editor reads a .mo as UTF-8; a Latin-1 one shows, and never ends the server", "[server]") {

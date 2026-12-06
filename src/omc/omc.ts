@@ -14,7 +14,7 @@ export type OmcLog = {level: 'error' | 'warning' | 'info'; text: string; file?: 
 export type LibraryChange = {added: {name: string; version: string}[]; removed: {name: string; version: string}[];
   package: {name: string; version: string; was: string} | null; from: string};
 
-type Reply = {id?: number; ok?: boolean; result?: unknown; error?: string; op?: string; stage?: string; fraction?: number; level?: OmcLog['level']; text?: string; file?: string; line?: number; column?: number} & Partial<OmcStatus>;
+type Reply = {id?: number; ok?: boolean; result?: unknown; error?: string; reason?: string; op?: string; stage?: string; fraction?: number; level?: OmcLog['level']; text?: string; file?: string; line?: number; column?: number} & Partial<OmcStatus>;
 type Waiter = {resolve: (result: unknown) => void; reject: (error: Error) => void; progress?: (stage: string, fraction: number) => void};
 
 /** The two calls the store makes; tests give it a fake. */
@@ -156,7 +156,8 @@ export class OmcClient {
     }
     this.waiting.delete(msg.id);
     if (msg.ok) waiter.resolve(msg.result ?? '');
-    else waiter.reject(new Error(msg.error ?? 'omc call failed'));
+    // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205)
+    else waiter.reject(Object.assign(new Error(msg.error ?? 'omc call failed'), msg.reason ? {reason: msg.reason} : {}));
   }
 
   // Every omc call flips the server's state to checking and back: say "checking" only for a call that

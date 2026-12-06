@@ -38,6 +38,7 @@ add_library(articula_lib
   src/seticon.cpp
   src/generate.cpp
   src/server.cpp
+  src/trash.cpp
 )
 target_include_directories(articula_lib PUBLIC include)
 target_link_libraries(articula_lib

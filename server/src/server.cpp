@@ -1,6 +1,7 @@
 // The transport for articula/0: the only file in engine/modelica that knows sockets.
 
 #include "articula/server.hpp"
+#include "articula/trash.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -631,6 +632,14 @@ fs::path refuse_outside_workspace(const fs::path& path, bool root_ok = false) {
     throw std::runtime_error(fs::absolute(path).string() + " is outside the workspace " + root.string());
   return real;
 }
+// ── The trash (paperboat-ui#205): Delete… moves a class or a package there, and it comes back (Restore, Ctrl Z in
+// Files). In a hub the hub's `.malachite/trash/`, shared with Malachite and Julix; in a folder `.articula/trash/`.
+trash::Folder trash_here();
+/** How long the trash keeps things, in ms (null: until emptied): 30 days in a folder, a hub's `keep` in a hub. */
+json trash_keep();
+/** A path in the workspace as the trash names it: relative to the root, with `/`. */
+std::string in_root(const fs::path& abs) { return abs.lexically_relative(real_path(workspace_root())).generic_string(); }
+
 /** A package's package.order, checked as any file is. */
 fs::path order_of(const fs::path& dir) { return refuse_outside_workspace(dir / "package.order"); }
 
@@ -805,10 +814,10 @@ json op_rename_class(const json& in) {
   if (name == new_name) throw std::runtime_error("the new name is the same");
   if (file_name.empty()) throw std::runtime_error("rename_class needs a file");
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
-  if (!fs::is_regular_file(file) || file.extension() != ".mo") throw std::runtime_error("no .mo file " + file.string());
+  if (!fs::is_regular_file(file) || file.extension() != ".mo") throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   refuse_in_example(file);
   const fs::path target = refuse_outside_workspace(file.parent_path() / (new_name + ".mo"));
-  if (fs::exists(target)) throw std::runtime_error(target.string() + " already exists");
+  if (fs::exists(target)) throw trash::Refused(target.filename().string() + " is there now", "taken");
   if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
   std::ifstream source(file);
   const std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
@@ -826,11 +835,12 @@ json op_delete_class(const json& in) {
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   if (file.extension() != ".mo") throw std::runtime_error("only .mo files can be deleted");
   refuse_in_example(file);
-  if (!fs::exists(file)) throw std::runtime_error("no file " + file.string());
+  if (!fs::exists(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything goes
-  fs::remove(file);
+  json out = trash_here().put(in_root(file));   // to the trash: it can come back
   if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) order_remove(file.parent_path(), name);
-  return json::object();
+  out["file"] = file.string();
+  return out;
 }
 
 // Delete a package folder and everything under it. `root` is the workspace the UI shows, so a
@@ -848,8 +858,41 @@ json op_delete_package(const json& in) {
   auto a = dir.begin(), b = root.begin();
   for (; b != root.end(); ++a, ++b)
     if (a == dir.end() || *a != *b) throw std::runtime_error(dir.string() + " is outside " + root.string());
-  fs::remove_all(dir);
-  return json{{"dir", dir.string()}};
+  json out = trash_here().put(in_root(dir));   // to the trash, with everything in it: it can come back
+  out["dir"] = dir.string();
+  return out;
+}
+
+// What is in the trash, newest first, and how long it keeps things (ms; null: until emptied).
+json op_trash_list() { return {{"list", trash_here().list()}, {"keep", trash_keep()}}; }
+
+// Back where it was (beside a newcomer as "name (restored)"), and into its package's package.order again.
+json op_trash_restore(const json& in) {
+  const std::string id = in.value("id", "");
+  refuse_in_example(workspace_root());
+  trash::Folder bin = trash_here();
+  json out = bin.restore(id);
+  const fs::path abs = real_path(bin.root() / fs::path(out["path"].get<std::string>()));
+  const fs::path dir = abs.parent_path();
+  const bool mo_file = abs.extension() == ".mo" && abs.stem() != "package";
+  const bool package = fs::is_regular_file(abs / "package.mo");
+  // a name beside a newcomer ("Tank (restored).mo") isn't a class name: it stays out of package.order till renamed
+  const std::string name = mo_file ? abs.stem().string() : abs.filename().string();
+  if ((mo_file || package) && identifier(name) && fs::exists(dir / "package.mo")) order_add(dir, name);
+  out["file"] = abs.string();
+  return out;
+}
+
+json op_trash_delete(const json& in) {
+  refuse_in_example(workspace_root());
+  trash_here().purge(in.value("id", ""));
+  return json::object();
+}
+
+json op_trash_empty() {
+  refuse_in_example(workspace_root());
+  trash_here().purge();
+  return json::object();
 }
 
 // The user's config file, articula.toml: $XDG_CONFIG_HOME/paperboat (else ~/.config/paperboat) on
@@ -931,13 +974,13 @@ json op_move_class(const json& in) {
   if (file_name.empty() || target_dir_name.empty()) throw std::runtime_error("move_class needs a file and a target folder");
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   const fs::path target_dir = refuse_outside_workspace(fs::absolute(target_dir_name), true);
-  if (file.extension() != ".mo" || !fs::is_regular_file(file)) throw std::runtime_error("no .mo file " + file.string());
-  if (!fs::is_directory(target_dir)) throw std::runtime_error("no folder " + target_dir.string());
+  if (file.extension() != ".mo" || !fs::is_regular_file(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
+  if (!fs::is_directory(target_dir)) throw trash::Refused(target_dir.filename().string() + " isn't there now", "missing");
   const fs::path target = refuse_outside_workspace(target_dir / file.filename());
   refuse_in_example(file);
   refuse_in_example(target);
   if (target == file) return {{"file", file.string()}, {"model", within.empty() ? file.stem().string() : within + "." + file.stem().string()}};
-  if (fs::exists(target)) throw std::runtime_error(target.string() + " already exists");
+  if (fs::exists(target)) throw trash::Refused(in_root(target) + " is there now", "taken");
   for (const fs::path& d : {file.parent_path(), target_dir})  // both package.order files, before anything is written
     if (fs::exists(d / "package.mo")) order_of(d);
   std::ifstream source(file);
@@ -2391,6 +2434,23 @@ Place current_place() {
   return place;
 }
 fs::path workspace_root() { return current_place().root; }
+trash::Folder trash_here() {
+  const Place p = current_place();
+  if (p.root.empty()) throw std::runtime_error("open a folder first");
+  const fs::path root = real_path(p.root);
+  return trash::Folder(root, p.kind == "hub" ? root / ".malachite" / "trash" : root / ".articula" / "trash", "Articula");
+}
+json trash_keep() {
+  const Place p = current_place();
+  if (p.kind != "hub") return 30LL * 86400000LL;
+  std::ifstream in(p.root / ".malachite" / "hub.toml");
+  static const std::regex keep_line(R"re(^\s*keep\s*=\s*"([^"]*)".*)re");
+  std::string k = "always";
+  std::smatch m;
+  for (std::string line; std::getline(in, line);)
+    if (std::regex_match(line, m, keep_line)) { k = m.str(1); break; }
+  return k == "90d" ? json(90LL * 86400000LL) : k == "1y" ? json(365LL * 86400000LL) : json(nullptr);
+}
 
 // A write into an example that paperboatd refused (omc's lease is read-only, paperboat#91): omc and a model's code
 // say only "Permission denied" (Landlock) or "Read-only file system" (a container's `:ro`); add what paperboat's
@@ -2606,6 +2666,15 @@ json work_in(Omc& omc, const Place& given) {
     place = next;
   }
   omc.set_project(next.root, !next.example);
+  // what the trash has kept longer than it keeps things leaves as the folder opens
+  if (!next.kind.empty() && !next.example) {
+    try {
+      const json keep = trash_keep();
+      if (keep.is_number()) trash_here().clear(std::chrono::milliseconds(keep.get<long long>()));
+    } catch (const std::exception& e) {
+      std::cerr << "articula: trash: " << e.what() << "\n";
+    }
+  }
   ++places_opened;
   if (!next.kind.empty() && !next.example) remember(next.kind, next.root, next.hub);
   return place_json(next);
@@ -3029,6 +3098,14 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_move_class(in);
     } else if (op == "delete_package") {
       out["result"] = op_delete_package(in);
+    } else if (op == "trash_list") {
+      out["result"] = op_trash_list();
+    } else if (op == "trash_restore") {
+      out["result"] = op_trash_restore(in);
+    } else if (op == "trash_delete") {
+      out["result"] = op_trash_delete(in);
+    } else if (op == "trash_empty") {
+      out["result"] = op_trash_empty();
     } else if (op == "read_file") {
       out["result"] = op_read_file(omc, in);
     } else if (op == "save") {
@@ -3063,10 +3140,15 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_simulate(omc, in, session);
     } else {
       out["ok"] = false;
-      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, add_graphic, set_icon, generate, export, simulate, cancel";
+      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, add_graphic, set_icon, generate, export, simulate, cancel";
       return wire(out);
     }
     out["ok"] = true;
+  } catch (const trash::Refused& e) {
+    // undo in Files reads the reason: something in the way, gone, not in the trash any more, refused
+    out["ok"] = false;
+    out["error"] = e.what();
+    out["reason"] = e.reason;
   } catch (const std::exception& e) {
     out["ok"] = false;
     out["error"] = readonly_hint(e.what(), current_place(), omc.workdir());

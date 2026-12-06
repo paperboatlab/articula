@@ -5,7 +5,7 @@
 // a component click, the interface sheet on Alt V.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, AskDialog, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, AskDialog, Dialog, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { afterClose, DocStates, EditorSettingsPane, EditorTabs, orderTabs, tabMenu } from "@paperboatlab/ui/editor";
 import { ExampleBanner, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
 import { AppSwitcher, AskOpen, Morph, baseName, focusFiles, hubCommands, openAnywhere, openElsewhere, switchItems, type AppEntry, type AppSession, type SwitchItem, fileMenu, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
-import type { FileEntry } from "@paperboatlab/ui/files";
+import { Trash, editUndoLabels, fileStepMenu, undoFocus, useFileHistory, type FileEntry, type FileOps, type FileStep, type TrashItem } from "@paperboatlab/ui/files";
 import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./dock/index.tsx";
@@ -47,7 +47,7 @@ import { Rail, type RailTab } from "./shell/Rail.tsx";
 import { TextStage, type TextEditorHandle } from "./shell/TextStage.tsx";
 import { NewClassSheet } from "./shell/NewClassSheet.tsx";
 import type { NewClassSpec } from "./shell/newClass.ts";
-import { closeDoc, inside, neighbour, openClassKind, openDoc, type Doc, type GitState, type Workspace, type WorkspaceEntry } from "./shell/workspace.ts";
+import { inside, neighbour, openClassKind, openDoc, type Doc, type GitState, type Workspace, type WorkspaceEntry } from "./shell/workspace.ts";
 import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
@@ -95,6 +95,9 @@ const settingsIO = (omc: OmcClient): SettingsIO => ({
   legacy: () => omc.op<{ text: string | null }>("config").then((c) => editorFromToml(c.text)),
   legacyName: "articula.toml",   // moved once, then never read again
 });
+
+/** How long the trash keeps things, in words ("kept 30 days"). */
+const keptFor = (ms: number | null) => (ms === null ? "kept until emptied" : ms >= 365 * 86400_000 ? "kept a year" : `kept ${Math.round(ms / 86400_000)} days`);
 
 export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
@@ -733,14 +736,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     const targetDir = parentOf(target);
     if (!targetDir) return;
     const within = target ? withinOf(target) : "";
+    const fromDir = source.path.slice(0, source.path.lastIndexOf("/")), fromWithin = withinOf(source);
     try {
-      const made = await actions.moveClass({ file: source.path, targetDir, within });
-      modelCache.current.delete(source.path);
-      modelCache.current.delete(made.file);
-      setDocs((list) => list.map((doc) => (doc.file === source.path ? { file: made.file, name: made.model } : doc)));
-      await openDocument(made.file);
-      refreshWorkspace();
+      const made = await moveTo(source.path, targetDir, within);
       say(`Moved ${source.name} to ${within || "the workspace root"}`);
+      let at = made.file;
+      step({ kind: "custom", label: `move of ${source.name}`,
+        undo: async () => { at = (await moveTo(at, fromDir, fromWithin)).file; },
+        redo: async () => { at = (await moveTo(at, targetDir, within)).file; } });
     } catch (err) {
       fail(err as Error);
     }
@@ -767,6 +770,88 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     });
   };
 
+  // undo in Files (articula#213, paperboat-ui#205): Move to trash, a class rename and a move are the window's steps;
+  // Ctrl Z in the tree, the toast's Undo and Edit › Undo (while Files has the focus) take them back. The trash is the
+  // server's (the format every app writes), so a step names its path in the folder or hub.
+  const docsRef = useRef(docs);
+  docsRef.current = docs;
+  const shownFile = useRef(model?.file);
+  shownFile.current = model?.file;
+  const abs = (p: string) => `${workspace?.root ?? ""}/${p}`;
+  const within_ = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
+  const wasOpen = useRef(new Set<string>());
+  const [trashVersion, setTrashVersion] = useState(0);
+  /** What follows the trash: its documents close (remembered, to open again if it comes back), their kept states go. */
+  const trashedHere = async (rel: string) => {
+    const p = abs(rel);
+    const gone = docsRef.current.filter((d) => within_(d.file, p));
+    for (const d of gone) { wasOpen.current.add(d.file); modelCache.current.delete(d.file); }
+    docStates.drop(p);
+    const survivors = docsRef.current.filter((d) => !within_(d.file, p));
+    setDocs(survivors);
+    // the shown model went: the next open one shows, else another class of the folder
+    const next = survivors[0]?.file ?? workspace?.entries.find((one) => one.kind === "class" && !within_(one.path, p))?.path;
+    if (shownFile.current && within_(shownFile.current, p) && next) await openDocument(next);
+    setTrashVersion((n) => n + 1);
+    refreshWorkspace();
+  };
+  const restoredHere = (rel: string) => {
+    setTrashVersion((n) => n + 1);
+    refreshWorkspace();
+    const p = abs(rel);
+    for (const f of [...wasOpen.current]) if (within_(f, p)) { wasOpen.current.delete(f); void openDocument(f); }
+  };
+  /** A class renamed: its documents, cache and kept text states follow. */
+  const renameTo = async (file: string, name: string, newName: string, within: string) => {
+    const made = await actions.renameClass({ file, name, newName, within });
+    modelCache.current.delete(file);
+    modelCache.current.delete(made.file);
+    docStates.rename(file, made.file);   // its text keeps its undo under the new name
+    setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
+    if (file === shownFile.current) await openDocument(made.file);
+    refreshWorkspace();
+    return made;
+  };
+  /** A class moved into another package: the same. */
+  const moveTo = async (file: string, targetDir: string, within: string) => {
+    const made = await actions.moveClass({ file, targetDir, within });
+    modelCache.current.delete(file);
+    modelCache.current.delete(made.file);
+    docStates.rename(file, made.file);
+    setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
+    await openDocument(made.file);
+    refreshWorkspace();
+    return made;
+  };
+  const fileOps: FileOps = {
+    move: () => Promise.reject(new Error("Articula moves a class as a step of its own")),
+    // a redo of Move to trash: a class file or a package folder, by its path in the folder or hub
+    trash: async (rel) => {
+      const p = abs(rel);
+      const r = p.endsWith(".mo") ? await actions.deleteClass({ file: p, name: baseName(p).replace(/\.mo$/, "") }) : await actions.deletePackage({ dir: p, root: workspace?.root ?? "" });
+      return { id: r.id, path: r.path };
+    },
+    restore: async (id) => { const r = await actions.trashRestore(id); return { path: r.path }; },
+  };
+  const fileSteps = useFileHistory(fileOps, {
+    show,
+    follow: { trashed: (rel) => void trashedHere(rel), restored: restoredHere, done: refreshWorkspace },
+  });
+  const step = (st: FileStep) => { fileSteps.record(st); show(fileSteps.toast(st)); };
+  useEffect(() => { fileSteps.clear(); wasOpen.current.clear(); }, [workspace?.root]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Edit › Undo follows the focus: Files' step while the tree had it last, else the model's
+  const [, setFocusIn] = useState(undoFocus());
+  useEffect(() => {
+    const f = () => queueMicrotask(() => setFocusIn(undoFocus()));
+    addEventListener("focusin", f);
+    return () => removeEventListener("focusin", f);
+  }, []);
+  const undoWords = editUndoLabels(fileSteps);
+  // the trash, for Files › ⋯ › Trash (n)…: read as the folder opens and after every step
+  const [trashList, setTrashList] = useState<{ list: TrashItem[]; keep: number | null } | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
+  useEffect(() => { if (workspace && !readOnly) actions.trashList().then(setTrashList, () => setTrashList(null)); }, [workspace, readOnly, trashVersion]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   const rename = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") {
       say("Studio renames classes; rename a package folder outside it for now", "error");
@@ -779,15 +864,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       ok: "Rename",
       run: async (name) => {
         if (name === entry.name) return;
+        const within = withinOf(entry);
         try {
-          const made = await actions.renameClass({ file: entry.path, name: entry.name, newName: name, within: withinOf(entry) });
-          modelCache.current.delete(entry.path);
-          modelCache.current.delete(made.file);
-          docStates.rename(entry.path, made.file);   // its text keeps its undo under the new name
-          setDocs((list) => list.map((doc) => (doc.file === entry.path ? { file: made.file, name: made.model } : doc)));
-          if (entry.path === model?.file) await openDocument(made.file);
-          refreshWorkspace();
+          const made = await renameTo(entry.path, entry.name, name, within);
           say(`Renamed ${entry.name} to ${made.model}; classes that use it are not changed`);
+          // a step of Files': undone by renaming it back (a class rename, not a file move)
+          let at = made.file;
+          step({ kind: "custom", label: `rename of ${entry.name}`,
+            undo: async () => { at = (await renameTo(at, name, entry.name, within)).file; },
+            redo: async () => { at = (await renameTo(at, entry.name, name, within)).file; } });
         } catch (err) {
           fail(err as Error);
         }
@@ -802,56 +887,36 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       say("create another class first; the last document stays open", "error");
       return;
     }
-    setQuestion({
-      title: `Delete ${entry.name}?`,
-      danger: true,
-      ok: "Delete",
-      note: `${entry.path} is removed from disk. This cannot be undone.`,
-      run: async () => {
-        try {
-          await actions.deleteClass({ file: entry.path, name: entry.name });
-          modelCache.current.delete(entry.path);
-          docStates.drop(entry.path);
-          setDocs((list) => closeDoc(list, entry.path));
-          if (entry.path === model?.file && next) await openDocument(next);
-          refreshWorkspace();
-          say(`Deleted ${entry.name}`);
-        } catch (err) {
-          fail(err as Error);
-        }
-      },
-    });
+    // Move to trash: no question, it comes back (Ctrl Z in Files, the toast's Undo, Files › ⋯ › Trash)
+    void (async () => {
+      try {
+        const r = await actions.deleteClass({ file: entry.path, name: entry.name });
+        await trashedHere(r.path);
+        step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
+      } catch (err) {
+        fail(err as Error);
+      }
+    })();
   };
 
   const removePackage = (entry: WorkspaceEntry) => {
     if (entry.kind !== "package" || !workspace) return;
     const inside = (file: string) => file === entry.path || file.startsWith(`${entry.path}/`);
-    const gone = workspace.entries.filter((one) => inside(one.path) && one.kind === "class").length;
     const survivors = docs.filter((doc) => !inside(doc.file));
     const outside = survivors[0]?.file ?? workspace.entries.find((one) => one.kind === "class" && !inside(one.path))?.path;
     if (docs.length > 0 && !outside) {
       say("create a class outside this package first; the last document stays open", "error");
       return;
     }
-    setQuestion({
-      title: `Delete package ${entry.name}?`,
-      danger: true,
-      ok: "Delete",
-      note: `${entry.path} and everything in it (${gone} class${gone === 1 ? "" : "es"}) is removed from disk. This cannot be undone.`,
-      run: async () => {
-        try {
-          await actions.deletePackage({ dir: entry.path, root: workspace.root });
-          docStates.drop(entry.path);
-          for (const doc of docs) if (inside(doc.file)) modelCache.current.delete(doc.file);
-          setDocs(survivors);
-          if (model?.file && inside(model.file) && outside) await openDocument(outside);
-          refreshWorkspace();
-          say(`Deleted package ${entry.name}`);
-        } catch (err) {
-          fail(err as Error);
-        }
-      },
-    });
+    void (async () => {
+      try {
+        const r = await actions.deletePackage({ dir: entry.path, root: workspace.root });
+        await trashedHere(r.path);
+        step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
+      } catch (err) {
+        fail(err as Error);
+      }
+    })();
   };
 
   const logErrors = logs.filter((l) => l.level === "error").length;
@@ -1047,8 +1112,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     { ...transferMenu("import", importKinds(model), openTransfer), menu: "model", group: "export", enabled: !!model && !!place, why: "open a model first" },
 
     // Edit menu
-    { id: "undo", label: "Undo", menu: "edit", group: "history", shortcut: "Ctrl Z", enabled: actions.canUndo, run: actions.undo },
-    { id: "redo", label: "Redo", menu: "edit", group: "history", shortcut: "Ctrl Shift Z", enabled: actions.canRedo, run: actions.redo },
+    // Files' step while the tree had the focus last ("Undo rename of Tank"), else the model's
+    undoWords.files
+      ? { id: "undo", label: undoWords.undo, menu: "edit", group: "history", shortcut: "Ctrl Z", enabled: fileSteps.canUndo, why: "nothing to undo in Files", run: () => { void fileSteps.undo(); } }
+      : { id: "undo", label: "Undo", menu: "edit", group: "history", shortcut: "Ctrl Z", enabled: actions.canUndo, run: actions.undo },
+    undoWords.files
+      ? { id: "redo", label: undoWords.redo, menu: "edit", group: "history", shortcut: "Ctrl Shift Z", enabled: fileSteps.canRedo, why: "nothing to redo in Files", run: () => { void fileSteps.redo(); } }
+      : { id: "redo", label: "Redo", menu: "edit", group: "history", shortcut: "Ctrl Shift Z", enabled: actions.canRedo, run: actions.redo },
     ...editorKeyCommands(editor, setEditor),  // Editor keys: Standard, Vim, Helix (Settings › Editor › Keys)
 
     // Model menu (#68)
@@ -1188,6 +1258,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onRename={rename}
               onDelete={(entry) => (entry.kind === "package" ? removePackage(entry) : removeClass(entry))}
               onMove={(source, target) => void moveEntry(source, target)}
+              onUndo={() => void fileSteps.undo()}
+              onRedo={() => void fileSteps.redo()}
+              filesMenu={readOnly ? undefined : [...fileStepMenu(fileSteps), "-", { id: "files.trash", label: `Trash (${trashList?.list.length ?? 0})…`, icon: "trash", run: () => setTrashOpen(true) }]}
               nested={nested}
               marks={checkMarks}
               checkCount={(entry) => (entry.kind === "class" ? nested[entry.path]?.filter((c) => c.kind !== "package" && !c.partial).length : checkable[entry.path])}
@@ -1313,6 +1386,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         )}
 
         {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}
+        {trashOpen && workspace && (
+          <Dialog title="Trash" className="trash-dialog" onClose={() => setTrashOpen(false)}
+            aside={[tilde(workspace.root, home), trashList ? keptFor(trashList.keep) : ""].filter(Boolean).join(" · ")}>
+            <Trash list={trashList?.list ?? null}
+              onRestore={(t) => actions.trashRestore(t.id).then((r) => restoredHere(r.path), (e: Error) => fail(e))}
+              onDelete={(t) => actions.trashDelete(t.id).then(() => setTrashVersion((n) => n + 1), (e: Error) => fail(e))}
+              onEmpty={() => actions.trashEmpty().then(() => setTrashVersion((n) => n + 1), (e: Error) => fail(e))} />
+          </Dialog>
+        )}
 
         {ask === "open" && <AskOpen what="a model" types={["mo"]} hubs={hubs?.length ?? 0} onLocal={() => (setAsk(null), pickLocal())} onConnect={openConnect} onClose={() => setAsk(null)} />}
         {ask === "connect" && hubs && <ConnectHub app="Articula" hubs={hubs} opening={opener.opening} onConnect={(id) => (setAsk(null), connect(id))} onNew={() => (setAsk(null), newHub())} onClose={() => setAsk(null)} />}

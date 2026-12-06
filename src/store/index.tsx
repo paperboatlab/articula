@@ -3,6 +3,7 @@
 // shared undo.ts over the model's parts and wires; going back replays the difference through omc.
 
 import type { Shape } from "../viewport3d/shapes.ts";
+import type { TrashItem } from "@paperboatlab/ui/files";
 import { fmuSolver, loadSolver, type SolverChoice } from "../simulate/solver.ts";
 import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
 import { type Message } from "@paperboatlab/ui";
@@ -100,8 +101,15 @@ export type Actions = {
   newPackage(parent: string, name: string, within: string): Promise<{ path: string; name: string }>;
   duplicateClass(spec: { file: string; name: string; newName: string; within: string }): Promise<{ file: string; model: string }>;
   renameClass(spec: { file: string; name: string; newName: string; within: string }): Promise<{ file: string; model: string }>;
-  deleteClass(spec: { file: string; name: string }): Promise<void>;
-  deletePackage(spec: { dir: string; root: string }): Promise<void>;
+  /** Delete…: to the trash (it can come back); `path` is the trash's, in the folder or hub. */
+  deleteClass(spec: { file: string; name: string }): Promise<Trashed>;
+  deletePackage(spec: { dir: string; root: string }): Promise<Trashed>;
+  /** The trash, newest first, and how long it keeps things (ms; null: until emptied). */
+  trashList(): Promise<{ list: TrashItem[]; keep: number | null }>;
+  /** Back where it was (beside a newcomer as "name (restored)"); `file`: where it is now. */
+  trashRestore(id: string): Promise<{ path: string; kind: "file" | "folder"; file: string }>;
+  trashDelete(id: string): Promise<void>;
+  trashEmpty(): Promise<void>;
   moveClass(spec: { file: string; targetDir: string; within: string }): Promise<{ file: string; model: string }>;
   /** The .mo file itself, for the text editor (list() is the class body only). */
   fileText(): Promise<string>;
@@ -111,6 +119,9 @@ export type Actions = {
   saveText(text: string): Promise<void>;
   loadLibrary(lib: string): Promise<void>;
 };
+
+/** Delete…'s answer: the trash entry, its path in the folder or hub, and whether a file or a folder went. */
+export type Trashed = { id: string; path: string; kind: "file" | "folder" };
 
 const asGraph = (m: StudioModel): Graph => ({
   parts: Object.fromEntries(m.components.map((c) => [c.name, { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) }])),
@@ -513,10 +524,22 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         return writable().then(() => enqueue(() => omc.op<{ file: string; model: string }>("rename_class", spec)));
       },
       deleteClass(spec) {
-        return writable().then(() => enqueue(() => omc.op<void>("delete_class", spec)));
+        return writable().then(() => enqueue(() => omc.op<Trashed>("delete_class", spec)));
       },
       deletePackage(spec) {
-        return writable().then(() => enqueue(() => omc.op<void>("delete_package", spec)));
+        return writable().then(() => enqueue(() => omc.op<Trashed>("delete_package", spec)));
+      },
+      trashList() {
+        return omc.op<{ list: TrashItem[]; keep: number | null }>("trash_list");
+      },
+      trashRestore(id) {
+        return writable().then(() => enqueue(() => omc.op<{ path: string; kind: "file" | "folder"; file: string }>("trash_restore", { id })));
+      },
+      trashDelete(id) {
+        return writable().then(() => enqueue(() => omc.op<void>("trash_delete", { id })));
+      },
+      trashEmpty() {
+        return writable().then(() => enqueue(() => omc.op<void>("trash_empty")));
       },
       moveClass(spec) {
         return writable().then(() => enqueue(() => omc.op<{ file: string; model: string }>("move_class", spec)));

@@ -1,0 +1,225 @@
+// The trash every Paperboat app writes: see articula/trash.hpp. Each rule here is one of the kit's trash-server.js.
+#include "articula/trash.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <ctime>
+#include <fstream>
+#include <random>
+#include <regex>
+#include <sstream>
+#include <vector>
+
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+
+namespace articula::trash {
+namespace {
+
+/** `p` is `dir` or inside it. */
+bool under(const fs::path& p, const fs::path& dir) {
+  const fs::path rel = p.lexically_normal().lexically_relative(dir.lexically_normal());
+  return !rel.empty() && *rel.begin() != "..";
+}
+
+/** Something is at `p` (a broken symlink too: it is there, and in the way). */
+bool present(const fs::path& p) {
+  std::error_code ec;
+  return fs::exists(fs::symlink_status(p, ec));
+}
+
+/** Where a write at `abs` lands: the real path of its deepest existing parent, with the rest after it (the last part
+ *  isn't followed: a symlink there is moved as the link). */
+fs::path landing(const fs::path& abs) {
+  std::vector<fs::path> rest{abs.filename()};
+  for (fs::path dir = abs.parent_path();;) {
+    std::error_code ec;
+    fs::path r = fs::canonical(dir, ec);
+    if (!ec) {
+      for (auto it = rest.rbegin(); it != rest.rend(); ++it) r /= *it;
+      return r;
+    }
+    const fs::path up = dir.parent_path();
+    if (up == dir) return abs;
+    rest.push_back(dir.filename());
+    dir = up;
+  }
+}
+
+/** A folder's real path, or where it would land while it doesn't exist. */
+fs::path real(const fs::path& dir) {
+  std::error_code ec;
+  const fs::path r = fs::canonical(dir, ec);
+  return ec ? landing(dir) : r;
+}
+
+bool id_ok(const std::string& id) {
+  static const std::regex word(R"(^[\w-]+$)");
+  return !id.empty() && std::regex_match(id, word);
+}
+
+std::string iso(std::chrono::system_clock::time_point t) {
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t.time_since_epoch()).count();
+  const std::time_t secs = static_cast<std::time_t>(ms / 1000);
+  std::tm tm{};
+#ifdef _WIN32
+  gmtime_s(&tm, &secs);
+#else
+  gmtime_r(&secs, &tm);
+#endif
+  char buf[32];
+  std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%S", &tm);
+  char out[40];
+  std::snprintf(out, sizeof out, "%s.%03dZ", buf, static_cast<int>(ms % 1000));
+  return out;
+}
+
+std::string generic(const fs::path& p) { return p.generic_string(); }
+
+std::optional<json> meta_of(const fs::path& at) {
+  std::ifstream in(at / "trashed.json");
+  if (!in) return std::nullopt;
+  try {
+    json m = json::parse(in);
+    if (m.is_object()) return m;
+  } catch (const std::exception&) {
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+std::pair<std::string, std::string> split_ext(const std::string& p) {
+  static const std::regex dbl(R"(\.tar\.(gz|bz2|xz|zst)$)", std::regex::icase);
+  const std::string base = fs::path(p).filename().string();
+  std::smatch m;
+  std::string ext;
+  if (std::regex_search(base, m, dbl) && m.position(0) > 0) ext = m.str(0);
+  else ext = fs::path(base).extension().string();
+  return {p.substr(0, p.size() - ext.size()), ext};
+}
+
+Folder::Folder(fs::path root, fs::path dir, std::string actor)
+    : root_(fs::absolute(std::move(root)).lexically_normal()), dir_(fs::absolute(std::move(dir)).lexically_normal()), actor_(std::move(actor)) {}
+
+fs::path Folder::inside(const std::string& rel) const {
+  if (rel.empty() || rel.find('\0') != std::string::npos || fs::path(rel).is_absolute())
+    throw Refused(rel + " is outside the folder", "refused");
+  const fs::path abs = (root_ / fs::path(rel)).lexically_normal();
+  if (!under(abs, root_) || !under(landing(abs), real(root_))) throw Refused(rel + " is outside the folder", "refused");
+  if (under(landing(abs), real(dir_))) throw Refused(rel + " is inside the trash", "refused");
+  return abs;
+}
+
+fs::path Folder::entry(const std::string& id) const { return id_ok(id) ? dir_ / id : fs::path(); }
+
+json Folder::put(const std::string& rel, std::chrono::system_clock::time_point now) {
+  const fs::path abs = inside(rel);
+  if (abs == root_) throw Refused("the folder itself can't go to the trash", "refused");
+  if (under(real(dir_), landing(abs))) throw Refused(rel + " holds the trash", "refused");
+  if (!present(abs)) throw Refused(rel + " isn't there now", "missing");
+  const std::string p = generic(abs.lexically_relative(root_));
+  // a path that starts with trashed.json would meet the entry's own: it sits one folder down, and trashed.json says so
+  const bool collides = generic(*fs::path(p).begin()) == "trashed.json";
+  const std::string stored = collides ? "_/" + p : p;
+  // the time, and a random part: an id is never used twice, so an undo step's id can't reach a later entry
+  static std::mt19937 rng{std::random_device{}()};
+  std::string id;
+  do {
+    std::string t = iso(now);
+    std::replace(t.begin(), t.end(), ':', '-');
+    std::replace(t.begin(), t.end(), '.', '-');
+    char hex[8];
+    std::snprintf(hex, sizeof hex, "%06x", static_cast<unsigned>(rng() & 0xffffff));
+    id = t + "-" + hex;
+  } while (present(dir_ / id));
+  const fs::path dest = dir_ / id / fs::path(stored);
+  fs::create_directories(dest.parent_path());
+  std::error_code ec;
+  const std::string kind = fs::is_directory(fs::symlink_status(abs, ec)) ? "folder" : "file";
+  fs::rename(abs, dest);
+  json m{{"path", p}, {"kind", kind}, {"time", iso(now)}, {"actor", actor_}};
+  if (collides) m["stored"] = stored;
+  std::ofstream(dir_ / id / "trashed.json") << m.dump() << "\n";
+  return {{"id", id}, {"path", p}, {"kind", kind}};
+}
+
+json Folder::list() const {
+  json out = json::array();
+  std::error_code ec;
+  if (!fs::is_directory(dir_, ec)) return out;
+  for (const auto& e : fs::directory_iterator(dir_, ec)) {
+    const std::string id = e.path().filename().string();
+    if (!id_ok(id) || !e.is_directory()) continue;
+    if (const auto m = meta_of(e.path()); m && (*m)["path"].is_string()) {
+      out.push_back({{"id", id}, {"path", (*m)["path"]}, {"kind", m->value("kind", "file")}, {"time", m->value("time", "")}, {"actor", m->value("actor", "")}});
+      continue;
+    }
+    // an older entry (Julix's `<time>/<path>`): the path is the one thing it holds, down its single folders
+    fs::path rel;
+    auto names = [&](const fs::path& d) { std::vector<fs::path> n; for (const auto& x : fs::directory_iterator(e.path() / d, ec)) n.push_back(x.path().filename()); return n; };
+    auto here = names(rel);
+    while (here.size() == 1 && fs::is_directory(e.path() / rel / here[0])) { rel /= here[0]; here = names(rel); }
+    const fs::path one = here.size() == 1 ? rel / here[0] : rel;
+    if (one.empty()) continue;
+    const auto when = std::chrono::system_clock::now() + std::chrono::duration_cast<std::chrono::system_clock::duration>(fs::last_write_time(e.path(), ec) - fs::file_time_type::clock::now());
+    out.push_back({{"id", id}, {"path", generic(one)}, {"kind", fs::is_directory(e.path() / one) ? "folder" : "file"}, {"time", iso(when)}, {"actor", ""}});
+  }
+  std::sort(out.begin(), out.end(), [](const json& a, const json& b) { return a["time"].get<std::string>() > b["time"].get<std::string>(); });
+  return out;
+}
+
+json Folder::restore(const std::string& id, const std::optional<std::string>& to) {
+  const fs::path at = entry(id);
+  json t;
+  if (!at.empty())
+    for (const auto& x : list())
+      if (x["id"] == id) t = x;
+  if (t.is_null()) throw Refused("it isn't in the trash any more", "trash-gone");
+  const std::string path = t["path"];
+  // where the entry says it is: inside the entry, never its own trashed.json (a bad or hand-edited entry)
+  const auto m = meta_of(at);
+  const std::string stored = m && (*m).contains("stored") && (*m)["stored"].is_string() ? (*m)["stored"].get<std::string>() : path;
+  const fs::path item = (at / fs::path(stored)).lexically_normal();
+  if (fs::path(path).is_absolute() || fs::path(stored).is_absolute() || item == at.lexically_normal() || !under(item, at) ||
+      (m && item == (at / "trashed.json").lexically_normal()) || !under(landing(item), real(at)))
+    throw Refused(path + ": its trash entry names a path outside it", "refused");
+  if (!present(item)) throw Refused(path + " isn't in the trash any more", "trash-gone");
+  std::string dest = to.value_or(path);
+  inside(dest);
+  const auto [stem, ext] = split_ext(dest);
+  for (int n = 1; present(inside(dest)); n++) dest = stem + " (restored" + (n > 1 ? " " + std::to_string(n) : "") + ")" + ext;
+  const fs::path abs = inside(dest);
+  fs::create_directories(abs.parent_path());
+  fs::rename(item, abs);
+  std::error_code ec;
+  fs::remove(at / "trashed.json", ec);
+  for (fs::path d = item.parent_path(); under(d, at); d = d.parent_path())   // the folders left empty, the entry's too
+    if (!fs::is_empty(d, ec) || ec || !fs::remove(d, ec)) break;
+  return {{"path", generic(fs::path(dest).lexically_normal())}, {"kind", t["kind"]}};
+}
+
+void Folder::purge(const std::optional<std::string>& id) {
+  const json all = list();
+  bool found = false;
+  for (const auto& t : all) {
+    if (id && t["id"] != *id) continue;
+    found = true;
+    fs::remove_all(dir_ / t["id"].get<std::string>());
+  }
+  if (id && !found) throw Refused("it isn't in the trash any more", "trash-gone");
+}
+
+int Folder::clear(std::chrono::milliseconds keep, std::chrono::system_clock::time_point now) {
+  const std::string cutoff = iso(now - keep);   // the same ISO form: older sorts first
+  int n = 0;
+  for (const auto& t : list()) {
+    const std::string time = t["time"];
+    if (time.empty() || time >= cutoff) continue;
+    fs::remove_all(dir_ / t["id"].get<std::string>());
+    n++;
+  }
+  return n;
+}
+
+}  // namespace articula::trash

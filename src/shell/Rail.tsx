@@ -1,8 +1,8 @@
 // The left card (REBRAND card panels): Files (the workspace's classes and packages) and Library (the
 // component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
 // FileTree; a class row shows its kind as a letter.
-import { Icon, Panel, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
-import { useRef, type ReactNode } from "react";
+import { Icon, Key, Menu, Panel, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
+import { useRef, useState, type ReactNode } from "react";
 import { FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { emptyFiles, gitMark, visibleEntries, workspaceName, type GitState, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
@@ -44,6 +44,9 @@ export function Rail({
   marks = {},
   checkCount,
   onCheckAll,
+  onUndo,
+  onRedo,
+  filesMenu,
   children,
 }: {
   tab: RailTab;
@@ -73,9 +76,15 @@ export function Rail({
   /** Hidden to its slim bar. */
   collapsed?: boolean;
   onToggle?: (hidden: boolean) => void;
+  /** Undo in Files (paperboat-ui#205): Ctrl Z and Ctrl Shift Z in the tree. */
+  onUndo?: () => void;
+  onRedo?: () => void;
+  /** Files › ⋯: the steps' Undo and Redo, and Trash (n)…. */
+  filesMenu?: MenuEntry[];
   children: ReactNode;
 }) {
   const tree = useRef<FileTreeHandle>(null);
+  const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const mark = (cls: string) => (marks[cls] === undefined ? undefined : marks[cls] ? "✓" : "✗");
   const entries: FileEntry[] = visibleEntries(workspace?.entries ?? [], new Set()).flatMap((entry): FileEntry[] => {
     const inner = nested[entry.path];
@@ -110,7 +119,7 @@ export function Rail({
       ...(readOnly ? [] : [item("new", "New class…", () => onNewClass(holder(one))), item("package", "New package…", () => onNewPackage(holder(one)))]),
       ...(entry && one && one.kind === "class" ? [item("open", "Open", () => onOpen(one.path))] : []),
       ...(entry && one && own && !readOnly ? ["-" as const, item("rename", "Rename…", () => onRename(one)), ...(one.kind === "class" ? [item("duplicate", "Duplicate…", () => onDuplicate(one))] : []),
-        "-" as const, item("delete", "Delete…", () => onDelete(one))] : []),
+        "-" as const, item("delete", "Move to trash", () => onDelete(one), { icon: "trash", shortcut: "Del" })] : []),
       ...(entry && one ? ["-" as const, item("copy", "Copy path", () => onCopyPath(one))] : []),
     ];
   };
@@ -120,14 +129,18 @@ export function Rail({
     <Panel name={workspaceName(workspace)} showName={false} side="left" icon={tab === "files" ? "folder" : "a-library"} width={272}
       hidden={collapsed} onHidden={(h) => onToggle?.(h)} className="side-files"
       count={tab === "files" ? `${classes} ${classes === 1 ? "class" : "classes"}` : undefined}
-      head={<Tabs label="Files and library" value={tab} onChange={onTab} tabs={[{ value: "files", label: "Files" }, { value: "library", label: "Library" }]} />}>
+      head={<Tabs label="Files and library" value={tab} onChange={onTab} tabs={[{ value: "files", label: "Files" }, { value: "library", label: "Library" }]} />}
+      tools={tab === "files" && filesMenu ? <Key size="sm" kind="quiet" round icon="kebab-vertical" label="More in Files"
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 4 }); }} /> : undefined}>
+      {more && filesMenu && <div className="file-menu own" style={{ position: "fixed", left: Math.min(more.x, innerWidth - 290), top: more.y, zIndex: 120 }}>
+        <Menu label="Files" items={filesMenu} onClose={() => setMore(null)} /></div>}
       <div className="rail-body" hidden={tab !== "files"} title={workspace?.root}>
         <FileTree
           ref={tree}
           entries={entries}
           active={active}
           ariaLabel="Workspace"
-          labels={{ newFile: "New class…", newFolder: "New package…", rename: "Rename…", duplicate: "Duplicate…", delete: "Delete…", copyPath: "Copy path", empty: emptyFiles(workspace?.loose) }}
+          labels={{ newFile: "New class…", newFolder: "New package…", rename: "Rename…", duplicate: "Duplicate…", delete: "Move to trash", copyPath: "Copy path", empty: emptyFiles(workspace?.loose) }}
           menu={menu}
           actions={{
             onOpen: (entry) => onOpen(fileOf(entry.path)),
@@ -141,6 +154,7 @@ export function Rail({
               onDuplicate: (entry: FileEntry) => { const one = find(entry); if (one) onDuplicate(one); },
               onDelete: (entry: FileEntry) => { const one = find(entry); if (one) onDelete(one); },
               onMove: (source: FileEntry, target?: FileEntry) => { const one = find(source); if (one) onMove(one, find(target)); },
+              onUndo, onRedo,
             }),
           }}
         />

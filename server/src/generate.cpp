@@ -1427,11 +1427,11 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       // so the model isn't at parity: auto keeps it on the FMU); pre() reads d, which holds through the solve.
       const Hybrid* outer = t_hybrid;
       const Hybrid direct{
-          .relation = [&](const std::string& a, std::string_view op, const std::string& b, const std::string& text) {
+          .relation = [&](const std::string& lhs, std::string_view op, const std::string& rhs, const std::string& text) {
             if (std::find(s.unheld.begin(), s.unheld.end(), text) == s.unheld.end()) s.unheld.push_back(text);
-            return "(" + a + " " + std::string(op) + " " + b + ")";
+            return "(" + lhs + " " + std::string(op) + " " + rhs + ")";
           },
-          .pre = [outer](std::string_view n) { return outer->pre(n); }};
+          .pre = [outer](std::string_view var) { return outer->pre(var); }};
       const Holding holding_direct(outer ? &direct : nullptr);
       // Damped Newton (solve_newton) from the unknowns' start values, with the Jacobian derived here
       const auto zspell = [&](std::string_view name, bool der) -> std::string {

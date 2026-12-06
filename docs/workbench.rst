@@ -71,6 +71,11 @@ The stage shows the model as a **diagram** (the canvas), as **text** (its ``.mo`
 ``Modelica.Mechanics.MultiBody`` model that has been simulated, in **3d**: its shapes played back
 against the run's time. Try :kbd:`Ctrl K`, **Open example: 05 Double pendulum**.
 
+On the canvas, :kbd:`/` opens quick add, the same floating search as :kbd:`Ctrl K`, over the class
+library: type a part's name, then :kbd:`Enter` places it in the middle of the diagram. With a wire
+selected, it splices the part into that wire, and the line under the list shows the connections it will
+make, or, in red, why that part can't go there.
+
 Checking a model
 ----------------
 

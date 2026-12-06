@@ -3,9 +3,8 @@
 // run's ring and time, an export's progress. Open (hover, focus, its key, Ctrl . or a run's start): Simulate or Stop with the
 // stop time and the solver (Simulate's own, in `onSlot`), the check (the balance, or an error with its Fix; 2 or more in a
 // popover), and ⋯ (Export station…, Start in Simplicial, Check). It never covers the canvas tools; the minimap steps aside.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
-import { createPortal } from "react-dom";
-import { Key, Menu, Notch, NotchKey, pageZoom, useDismiss, type MenuEntry, type NotchAvoid, type NotchHandle } from "@paperboatlab/ui";
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { MenuKey, Notch, NotchKey, Popover, type MenuEntry, type NotchAvoid, type NotchHandle } from "@paperboatlab/ui";
 import { useStudio, type ExportMode, type ExportProgress } from "../model/types.ts";
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
 import {
@@ -282,23 +281,10 @@ export function RunNotch({
   const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed} stopped={stopped} unchecked={unchecked} unparsed={!!waits}
     building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null} />;
 
-  // ⋯ and the errors' list float over the page (portals, fixed, as Simplicial's ⋯): the notch's content may scroll and clip them
-  const [pop, setPop] = useState<null | "more" | "errors">(null);
-  const [popAt, setPopAt] = useState<CSSProperties>({});
-  const popRef = useRef<HTMLDivElement>(null), moreRef = useRef<HTMLDivElement>(null), errKey = useRef<HTMLButtonElement>(null), moreKey = useRef<HTMLSpanElement>(null);
-  useDismiss(popRef, () => setPop(null), { enabled: pop === "errors", triggerRef: errKey });
-  const openPop = (which: "more" | "errors", key: HTMLElement | null) => {
-    if (pop === which) return setPop(null);
-    const r = key?.getBoundingClientRect(), z = pageZoom();
-    if (r) setPopAt({ left: r.right / z, top: r.top / z, visibility: "hidden" });
-    setPop(which);
-  };
-  // it ends at its key's right edge, held inside the window (a narrow one: it would run off its left)
-  useLayoutEffect(() => {
-    const el = (pop === "more" ? moreRef : popRef).current;
-    if (!el || popAt.visibility !== "hidden") return;
-    setPopAt({ ...popAt, left: Math.max(8, Number(popAt.left) - el.offsetWidth), visibility: undefined });
-  }, [pop, popAt]);
+  // ⋯ (a MenuKey) and the errors' list (a Popover) float over the page above their keys, ending at their right edge:
+  // the notch's content may scroll and clip them
+  const [errorsOpen, setErrorsOpen] = useState(false);
+  const errKey = useRef<HTMLButtonElement>(null);
   const fixKey = (item: DanglingPort) => item.fix && (
     <button type="button" className="run-fix" onClick={() => void handleFix(item)}>Fix: {item.fix.buttonLabel.replace(/^Fix:\s*/, "")}</button>
   );
@@ -320,7 +306,7 @@ export function RunNotch({
     </output>
   );
   const errorsKey = (
-    <button ref={errKey} type="button" className={`run-errors${isBalanced ? " hint" : ""}`} aria-expanded={pop === "errors"} aria-label={`${dangling.length} unconnected: Fix them`} onClick={() => openPop("errors", errKey.current)}>
+    <button ref={errKey} type="button" className={`run-errors${isBalanced ? " hint" : ""}`} aria-expanded={errorsOpen} aria-label={`${dangling.length} unconnected: Fix them`} onClick={() => setErrorsOpen((o) => !o)}>
       {dangling.length}<span className="run-word"> unconnected</span> ▾
     </button>
   );
@@ -369,18 +355,13 @@ export function RunNotch({
             </span>
           )}
           </span>
-          <span ref={moreKey} className="run-more">
-            <Key kind="quiet" round icon="kebab-vertical" label="More: Export station…, Start in Simplicial, Check" aria-expanded={pop === "more"} onClick={() => openPop("more", moreKey.current)} />
-          </span>
+          <MenuKey kind="quiet" round icon="kebab-vertical" label="More: Export station…, Start in Simplicial, Check" menu="Station and check" items={more} side="above" align="end" gap={12} />
         </span>
       </Notch>
-      {pop === "more" && createPortal(
-        <div ref={moreRef} className="run-pop" style={popAt}><Menu label="Station and check" items={more} triggerRef={moreKey} onClose={() => setPop(null)} /></div>, document.body,
-      )}
-      {pop === "errors" && createPortal(
-        <div ref={popRef} className="popover run-pop run-errs" role="group" aria-label="Unconnected connectors" style={popAt}>
+      {errorsOpen && dangling.length > 0 && (
+        <Popover anchor={errKey} label="Unconnected connectors" side="above" align="end" gap={12} className="run-errs" onClose={() => setErrorsOpen(false)}>
           {dangling.map((item) => <span key={item.portPath} className={`run-err${isBalanced ? " hint" : ""}`}><span>{item.label}</span>{fixKey(item)}</span>)}
-        </div>, document.body,
+        </Popover>
       )}
     </>
   );

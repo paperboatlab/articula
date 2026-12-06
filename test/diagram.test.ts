@@ -84,7 +84,7 @@ test("the diagram draws an array as a stack and a conditional with its condition
     assert.equal(await node("ground").locator(".part-if").innerText(), "if useGround");
     // ⋯ says so: all drawn as declared
     await page.keyboard.press("Control+.");
-    await page.locator(".notch-full .run-more .key").click();
+    await page.locator('.notch-full button[aria-label^="More: Export"]').click();
     await page.getByText("all drawn as declared · R[3] an array of 3 · ground if useGround").waitFor();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+.");

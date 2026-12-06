@@ -22,7 +22,7 @@
 .run-errors { all: unset; flex: none; height: 24px; padding: 0 9px; border-radius: var(--radius-round); border: 1px solid var(--danger); font: 500 var(--size-2xs) var(--font-mono); color: var(--danger-text); cursor: pointer; white-space: nowrap; }
 /* what fits its room (index.tsx measures it): Simulate, the stop time, the solver and ⋯ keep their size, the check in
    the middle shrinks last; data-drop says what is dropped */
-.run-notch .key, .run-notch .sim-stop, .run-notch .select-wrap, .run-solver, .run-more, .run-notch .sep { flex: none; }
+.run-notch .key, .run-notch .sim-stop, .run-notch .select-wrap, .run-solver, .run-notch .sep { flex: none; }
 .run-mid { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .run-mid > * { flex: none; }
 .run-err-narrow { display: none; }
@@ -36,10 +36,8 @@
 .run-stage { font: 500 var(--size-2xs) var(--font-mono); color: var(--accent-text); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .run-stage.station-failed { color: var(--danger-text); }
 .run-stage .wave { margin-right: var(--space-2); }
-.run-more { display: inline-flex; flex: none; }
 
-/* ⋯ and the errors float over the page above their key (portals, fixed): the notch's content may scroll and clip them */
-.run-pop, .popover.run-pop { position: fixed; right: auto; z-index: 50; transform: translateY(calc(-100% - 12px)); }
+/* the errors' list: the kit's Popover over its key (⋯ is a MenuKey), floating out of the notch */
 .run-errs { display: grid; gap: 6px; padding: 8px 10px; }
 
 /* at rest: a ring that turns while it checks, simulates or builds; still with reduced motion */

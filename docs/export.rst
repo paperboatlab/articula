@@ -151,14 +151,24 @@ model's discrete state.** Until one ships, **Path** ``Auto`` takes the FMU for a
 **Path** ``Equations`` makes the station all the same, and it builds only with that Simplicial: the
 build stops at a message saying so.
 
+A ``when`` clause runs at the event where its condition becomes true. Its first branch (``when``, then each
+``elsewhen``) whose condition rises runs. It assigns discrete variables from ``pre`` values, and its
+``reinit(x, e)`` sets a state once the round ends, with ``pre(x)`` in ``e`` reading x before the event. A
+discrete variable a ``when`` clause assigns holds its value between events. At the start, only a ``when
+initial()`` clause runs; a condition that is already true then runs only when it becomes true again, as
+in OpenModelica. ``assert`` in a ``when`` clause is a check and is skipped. omc's equation dump keeps only
+the first branch of a clause, so Articula reads the clauses from the flattened model.
+
 The equations path doesn't take these yet. Each refuses it with its reason, and Auto takes the FMU:
 
-- ``when`` clauses (with ``reinit``), which come next;
+- ``terminate``;
+- a ``when`` clause inside an ``if``- or ``for``-equation, or an ``if`` or ``for`` inside a ``when`` clause;
+- a ``when`` on a vector of conditions (``when {a, b}``), and a ``when`` statement in an algorithm;
 - ``sample`` and clocked partitions;
 - ``delay`` and ``spatialDistribution``;
-- ``initial()`` and ``terminal()`` in the equations;
+- ``initial()`` outside a ``when`` condition, and ``terminal()``;
 - ``floor``, ``ceil``, ``integer``, ``div``, ``mod`` and ``rem`` outside ``noEvent``, whose jumps are
-  events.
+  events. In a ``when`` clause's body, which runs only at events, they are taken as they are.
 
 A relation inside a nonlinear torn set is evaluated as it is, without an event, since the Newton
 solve reads it at each iterate. OpenModelica makes an event of it, so Auto takes the FMU for such a

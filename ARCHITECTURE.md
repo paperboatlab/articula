@@ -75,7 +75,7 @@ flowchart LR
   (`initial_equations`), and the generated `start()` solves them for the states not fixed by `solve_newton` over `eval`;
   events (F3): a relation the equations read outside `noEvent` is held in the station's discrete state (the
   Translator's `Hybrid` hook while the BLT is translated), its `a − b` an event function, and the generated `settle`
-  runs Modelica's event iteration in `on_event`; a model with events stays on the FMU under `auto` until Simplicial
+  runs Modelica's event iteration in `on_event`, with the `when` clauses read from the flat model (`when_clauses`: omc's dump keeps a clause's first branch only) and their `reinit`s; a model with events stays on the FMU under `auto` until Simplicial
   ships a Model's discrete state;
   MultiBody shapes become its `scene` and `scene.patch`).
 - `server/src/main.cpp`: the `articula-server` binary: the server, and `check`, `generate`, `icon`.

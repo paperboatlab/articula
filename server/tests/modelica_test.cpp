@@ -373,8 +373,9 @@ end Bounce;
   REQUIRE(name == "decay");
   CHECK(read_text(dir / "decay-cpp" / "main.cpp").find("paperboat::main({.engine = \"" + *name + "\",") != std::string::npos);
 
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .path = "ode"}),
-                    Catch::Matchers::ContainsSubstring("it has a when-clause"));  // its reinit is among omc's simple equations
+  // a when-clause takes the ODE path (F3b, #183): its reinit, among omc's simple equations, from the flat model
+  const auto bounce = mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .path = "ode", .dry = true});
+  CHECK(bounce.files.at("domain/bounce.cpp").find("xr[1] = ") != std::string::npos);
   CHECK(mo::check(omc, dir / "Bounce.mo", "Bounce").ok);
   fs::remove_all(dir);
 }
@@ -758,6 +759,115 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
   std::string quiet = xml;
   quiet.replace(quiet.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "noEvent(floor(x))");
   CHECK_NOTHROW(mo::ode_from_dae(quiet, "Relay"));
+}
+
+// When-clauses on the ODE path (F3b, #183): a ball that bounces (reinit, pre), counts its bounces until an elsewhen
+// resets the count at 2 s, and marks at the start (when initial()) whether it began low. omc's dump of Ball2 drops
+// the elsewhen, so the clauses come from its flat model.
+static const char* kBallFlat = R"(class Ball2 "A bouncing ball that counts its bounces"
+  parameter Real e = 0.8;
+  parameter Real g = 9.81;
+  Real h(start = 1.0, fixed = true);
+  Real v(start = 0.0, fixed = true);
+  Integer n(start = 0, fixed = true);
+  Boolean fell(start = false, fixed = true);
+  discrete Real hit(start = 0.0, fixed = true);
+  output Real y;
+equation
+  der(h) = v;
+  der(v) = -g;
+  when h < 0.0 then
+    reinit(v, -e * pre(v));
+    n = pre(n) + 1;
+    hit = time;
+  elsewhen time >= 2.0 then
+    n = 0;
+    hit = -1.0;
+  end when;
+  when initial() then
+    fell = h < 1.5;
+  end when;
+  y = h + /*Real*/(n);
+end Ball2;
+)";
+
+TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre and initial() (#183)", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "ball.xml");  // omc's dump of Ball2
+  REQUIRE(xml.find("elsewhen") == std::string::npos);
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2"), Catch::Matchers::ContainsSubstring("whose branches need the flat model"));
+  const std::string code = mo::ode_from_dae(xml, "Ball2", kBallFlat);
+  INFO(code);
+  CHECK(code.find("xr[1] = (-(p_.e * x[1]));") != std::string::npos);  // reinit(v, -e * pre(v)): v before the event
+  CHECK(code.find("} else if (rose(1)) {  // elsewhen time >= 2.0") != std::string::npos);
+  CHECK(code.find("v.n = d[0];") != std::string::npos);  // held between events
+#ifndef _WIN32
+  if (const auto run = run_events("ball2", code, R"({"e", 0.8}, {"g", 9.81}, {"h_start", 1.0}, {"v_start", 0.0})", {1.9, 2.1, 3.0})) {
+    INFO(run->out);
+    // impacts: t1 = sqrt(2h0/g), then every 2·e^k·v1/g
+    const double g = 9.81, e = 0.8, v1 = std::sqrt(2 * g);
+    std::vector<double> impact = {v1 / g};
+    for (int k = 1; k < 6; ++k) impact.push_back(impact.back() + 2 * std::pow(e, k) * v1 / g);
+    REQUIRE(impact[2] < 1.9);
+    REQUIRE(impact[3] > 2.1);
+    REQUIRE(impact[5] < 3.0);
+    // d: n, fell, hit; then the relations h < 0, time >= 10 (omc's own), time >= 2; then the when-conditions
+    CHECK(run->d.at(0.0)[0] == 0.0);
+    CHECK(run->d.at(0.0)[1] == 1.0);  // when initial(): h < 1.5
+    CHECK(run->d.at(1.9)[0] == 3.0);
+    CHECK(run->d.at(1.9)[2] == Catch::Approx(impact[2]).margin(1e-9));
+    CHECK(run->d.at(2.1)[0] == 0.0);  // the elsewhen at 2 s
+    CHECK(run->d.at(2.1)[2] == -1.0);
+    CHECK(run->d.at(3.0)[0] == 3.0);
+    CHECK(run->d.at(3.0)[2] == Catch::Approx(impact[5]).margin(1e-9));
+    CHECK(run->d.at(3.0)[1] == 1.0);  // initial() ran once
+    const double up = std::pow(e, 6) * v1, after = 3.0 - impact[5];
+    CHECK(run->x.at(3.0)[0] == Catch::Approx(up * after - g / 2 * after * after).margin(1e-9));
+    CHECK(run->x.at(3.0)[1] == Catch::Approx(up - g * after).margin(1e-9));
+  }
+  // steps of 0.25 s, one ending exactly at t = 2 (#210's review): time >= 2 turns true there once and stays true, so
+  // the elsewhen runs once. Flipped on each event, it went back to false and ran again a step later.
+  if (const auto run = run_events("ball2", code, R"({"e", 0.8}, {"g", 9.81}, {"h_start", 1.0}, {"v_start", 0.0})", {2.5, 3.0}, 0.25)) {
+    INFO(run->out);
+    const double g = 9.81, e = 0.8, v1 = std::sqrt(2 * g);
+    std::vector<double> impact = {v1 / g};
+    for (int k = 1; k < 6; ++k) impact.push_back(impact.back() + 2 * std::pow(e, k) * v1 / g);
+    REQUIRE(impact[3] > 2.0);
+    REQUIRE(impact[4] > 2.5);
+    CHECK(run->at(2, 2.0, 1e-6));  // the relation time >= 2, d[5]
+    CHECK(std::count_if(run->events.begin(), run->events.end(), [](const auto& ev) { return ev.first == 2; }) == 1);
+    CHECK(run->d.at(2.5)[5] == 1.0);
+    CHECK(run->d.at(3.0)[5] == 1.0);
+    CHECK(run->d.at(2.5)[0] == 1.0);  // reset to 0 at 2 s, one bounce since
+    CHECK(run->d.at(2.5)[2] == Catch::Approx(impact[3]).margin(1e-9));
+    CHECK(run->d.at(3.0)[0] == 3.0);
+    const double up = std::pow(e, 6) * v1, after = 3.0 - impact[5];
+    CHECK(run->x.at(3.0)[0] == Catch::Approx(up * after - g / 2 * after * after).margin(1e-9));
+  }
+#endif
+  // an integer function in a body runs as it is (a body runs only at events); in a condition its jumps are events
+  const auto changed = [&](const std::string& from, const std::string& to) {
+    std::string f = kBallFlat;
+    f.replace(f.find(from), from.size(), to);
+    return f;
+  };
+  CHECK(mo::ode_from_dae(xml, "Ball2", changed("    hit = time;\n", "    hit = floor(time);\n")).find("std::floor(t)") != std::string::npos);
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen floor(time) >= 2.0 then")),
+                    Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
+  // what the ODE path doesn't take in a when-clause, with its reason
+  const auto refused = [&](const std::string& from, const std::string& to) {
+    std::string f = kBallFlat;
+    f.replace(f.find(from), from.size(), to);
+    return f;
+  };
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    terminate(\"done\");\n")),
+                    Catch::Matchers::ContainsSubstring("terminate()"));
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("when h < 0.0 then", "when {h < 0.0, time > 5.0} then")),
+                    Catch::Matchers::ContainsSubstring("a vector of conditions"));
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    if h < 0.0 then\n      hit = time;\n    end if;\n")),
+                    Catch::Matchers::ContainsSubstring("an if inside a when-clause"));
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    y = time;\n")),
+                    Catch::Matchers::ContainsSubstring("assigns no discrete variable"));
+  CHECK_NOTHROW(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    hit = time;\n    assert(h > -1.0, \"below\");\n")));
 }
 
 // The damped Newton a station solves its nonlinear torn sets with (F2, #182), compiled as the station compiles it.

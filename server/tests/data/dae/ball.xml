@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dae xmlns:p1="http://www.w3.org/1998/Math/MathML"
+                                                xmlns:xlink="http://www.w3.org/1999/xlink"
+                                                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                                                xsi:noNamespaceSchemaLocation="http://home.dei.polimi.it/donida/Projects/AutoEdit/Images/DAE.xsd">
+<variables dimension="10">
+<orderedVariables dimension="8">
+<variablesList>
+<variable id="1" name="h" variability="continuousState" direction="none" type="Real" differentiatedIndex="1" derivativeName="v" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="1.0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="2" name="v" variability="continuousState" direction="none" type="Real" differentiatedIndex="1" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<stateSelect>
+Always
+</stateSelect>
+<initialValue string="0.0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="3" name="n" variability="discrete" direction="none" type="Integer" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="4" name="fell" variability="discrete" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="false">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="5" name="hit" variability="discrete" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="0.0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="6" name="y" variability="continuous" direction="output" type="Real" fixed="false" flow="NonFlow" stream="NonStream">
+</variable>
+<variable id="7" name="$whenCondition2" variability="discrete" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="h &lt; 0.0">
+<attributesValues>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="8" name="$whenCondition1" variability="discrete" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="time &gt;= 10.0">
+<attributesValues>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+</variablesList>
+</orderedVariables>
+<knownVariables dimension="2">
+<variablesList>
+<variable id="1" name="g" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<bindExpression string="9.81">
+</bindExpression>
+</variable>
+<variable id="2" name="e" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<bindExpression string="0.8">
+</bindExpression>
+</variable>
+</variablesList>
+</knownVariables>
+</variables>
+<equations dimension="8">
+<equation id="1">der(h) = v
+</equation>
+<equation id="2">der(v) = -g
+</equation>
+<equation id="3">y = h + /*Real*/(n)
+</equation>
+<whenEquation id="4">
+<WhenOperator>
+fell := h &lt; 0.5
+</WhenOperator>
+<whenEquationCondition>
+false
+</whenEquationCondition>
+</whenEquation>
+<whenEquation id="5">
+<WhenOperator>
+hit := time
+</WhenOperator>
+<whenEquationCondition>
+$whenCondition2
+</whenEquationCondition>
+</whenEquation>
+<whenEquation id="6">
+<WhenOperator>
+n := 1 + pre(n)
+</WhenOperator>
+<whenEquationCondition>
+$whenCondition2
+</whenEquationCondition>
+</whenEquation>
+<equation id="7">$whenCondition2 = h &lt; 0.0
+</equation>
+<equation id="8">$whenCondition1 = time &gt;= 10.0
+</equation>
+</equations>
+<simpleEquations dimension="1">
+<whenEquation id="1">
+<WhenOperator>
+reinit(v, (-e) * pre(v))
+</WhenOperator>
+<whenEquationCondition>
+$whenCondition2
+</whenEquationCondition>
+</whenEquation>
+</simpleEquations>
+<zeroCrossingList dimension="2">
+<zeroCrossingElement string="h &lt; 0.0">
+<involvedEquations>
+<equationId>
+7
+</equationId>
+</involvedEquations>
+</zeroCrossingElement>
+<zeroCrossingElement string="time &gt;= 10.0">
+<involvedEquations>
+<equationId>
+8
+</equationId>
+</involvedEquations>
+</zeroCrossingElement>
+</zeroCrossingList>
+<additionalInfo>
+<solvingInfo>
+<matchingAlgorithm>
+<solvedIn variableId="1" equationId="1" />
+<solvedIn variableId="2" equationId="2" />
+<solvedIn variableId="3" equationId="6" />
+<solvedIn variableId="4" equationId="4" />
+<solvedIn variableId="5" equationId="5" />
+<solvedIn variableId="6" equationId="3" />
+<solvedIn variableId="7" equationId="7" />
+<solvedIn variableId="8" equationId="8" />
+</matchingAlgorithm>
+<bltRepresentation>
+<bltRepresentation>
+<bltBlock id="1">
+<involvedEquation equationId="8" />
+</bltBlock>
+<bltBlock id="2">
+<involvedEquation equationId="7" />
+</bltBlock>
+<bltBlock id="3">
+<involvedEquation equationId="6" />
+</bltBlock>
+<bltBlock id="4">
+<involvedEquation equationId="5" />
+</bltBlock>
+<bltBlock id="5">
+<involvedEquation equationId="4" />
+</bltBlock>
+<bltBlock id="6">
+<involvedEquation equationId="3" />
+</bltBlock>
+<bltBlock id="7">
+<involvedEquation equationId="2" />
+</bltBlock>
+<bltBlock id="8">
+<involvedEquation equationId="1" />
+</bltBlock>
+</bltRepresentation>
+</bltRepresentation>
+</solvingInfo>
+</additionalInfo>
+</dae>

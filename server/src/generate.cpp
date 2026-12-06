@@ -136,7 +136,8 @@ struct Dae {
   std::map<int, std::string> equations;  // id → `lhs = rhs`
   std::map<int, int> solved;             // variable id → equation id
   std::vector<std::vector<int>> blt;     // equation ids per block, in solving order
-  std::vector<std::string> events;       // what the ODE path can't take of its hybrid part (a when-clause)
+  std::vector<std::string> events;       // a when-clause: its branches come from the flat model (when_clauses())
+  std::set<int> when_equations;          // the equations a when-clause assigns (their variables are held)
   std::vector<std::string> unsupported;  // equation kinds an ODE can't hold
   std::vector<std::string> externals;    // external functions / tables
 };
@@ -221,6 +222,7 @@ Dae parse_dae(std::string_view xml) {
     if (in_equations) {
       if (depth == 0 && n == "equation") d.equations[std::stoi(attr("id"))] = trim(t.text);
       else if (depth == 0 && n == "whenEquation") {
+        d.when_equations.insert(std::stoi(attr("id")));
         if (std::find(d.events.begin(), d.events.end(), "a when-clause") == d.events.end()) d.events.push_back("a when-clause");
       }
       else if (depth == 0) d.unsupported.push_back("<" + n + ">");
@@ -278,6 +280,10 @@ std::vector<Tok> lex(std::string_view e) {
     const char c = e[i];
     if (std::isspace(static_cast<unsigned char>(c))) {
       ++i;
+    } else if (e.substr(i, 2) == "/*") {  // omc's casts: /*Real*/(n)
+      const std::size_t close = e.find("*/", i + 2);
+      if (close == std::string_view::npos) throw GenerateError("unclosed /* in `" + std::string(e) + "`");
+      i = close + 2;
     } else if (std::isdigit(static_cast<unsigned char>(c)) ||
                (c == '.' && i + 1 < e.size() && std::isdigit(static_cast<unsigned char>(e[i + 1])))) {
       std::size_t j = i;
@@ -329,6 +335,7 @@ struct Hybrid {
   // a relation `text`, a op b in C++ → its held value
   std::function<std::string(const std::string& a, std::string_view op, const std::string& b, const std::string& text)> relation;
   std::function<std::string(std::string_view name)> pre;
+  std::string initial;  // what initial() reads, in a when-condition; empty elsewhere: refused
 };
 thread_local const Hybrid* t_hybrid = nullptr;
 // For a scope: the equations eval() runs hold their relations; nothing else does.
@@ -340,13 +347,14 @@ struct Holding {
   const Hybrid* was;
 };
 
-// Calls the ODE path refuses, with the reason (F3).
-std::optional<std::string> refused_call(std::string_view id) {
+// Calls the ODE path refuses, with the reason (F3). An integer function's jumps are events where relations make
+// them (`events`); in a when-clause's body, which runs only at events, it is taken as it is.
+std::optional<std::string> refused_call(std::string_view id, bool events = true) {
   static const std::set<std::string_view> clocked = {"sample", "Clock", "hold", "subSample", "superSample", "shiftSample",
                                                      "backSample", "noClock", "previous", "interval", "firstTick"};
   static const std::set<std::string_view> integer = {"floor", "ceil", "integer", "div", "mod", "rem"};
   if (clocked.contains(id)) return "it uses " + std::string(id) + "(), a sampled or clocked part, which the ODE path doesn't take";
-  if (integer.contains(id))
+  if (events && integer.contains(id))
     return "it calls " + std::string(id) + "() outside noEvent(), whose jumps are events the ODE path doesn't take yet";
   if (id == "delay" || id == "spatialDistribution") return "it uses " + std::string(id) + "(), which the ODE path doesn't take";
   if (id == "initial" || id == "terminal") return "it reads " + std::string(id) + "(), which the ODE path doesn't take yet";
@@ -415,7 +423,7 @@ class Translator {
     for (std::string_view op : {"<=", ">=", "==", "<>", "<", ">"}) {
       if (!eat(op)) continue;
       std::string b = arithmetic();
-      if (t_hybrid && quiet_ == 0 && op != "==" && op != "<>") {  // held (F3)
+      if (t_hybrid && t_hybrid->relation && quiet_ == 0 && op != "==" && op != "<>") {  // held (F3)
         std::string text;
         for (std::size_t k = from; k < i_; ++k) text += (text.empty() || t_[k].s == ")" || t_[k].s == "," || t_[k - 1].s == "(" ? "" : " ") + t_[k].s;
         return t_hybrid->relation(a, op, b, text);
@@ -501,8 +509,13 @@ class Translator {
       if (id == "edge") return "(" + now + " != 0.0 && " + before + " == 0.0)";
       return "(" + now + " != " + before + ")";
     }
+    if (id == "initial" && t_hybrid && !t_hybrid->initial.empty()) {  // a when-condition: true at the start only
+      want("(");
+      want(")");
+      return t_hybrid->initial;
+    }
     if (t_hybrid && quiet_ == 0)  // in the equations eval() runs (a parameter's binding is computed once)
-      if (const auto why = refused_call(id)) throw GenerateError(*why);
+      if (const auto why = refused_call(id, static_cast<bool>(t_hybrid->relation))) throw GenerateError(*why);
     const bool quiet = id == "noEvent" || id == "smooth";  // omc makes no events inside smooth() either
     if (quiet) ++quiet_;
     static const std::map<std::string_view, std::pair<std::string_view, std::size_t>> fns = {
@@ -1177,7 +1190,13 @@ struct Spec {
   };
   std::vector<std::string> discrete_fields, discrete_names, discrete_starts;  // eval()'s v.<field>, its name, its start
   std::vector<Relation> relations;
-  bool hybrid() const { return !discrete_fields.empty() || !relations.empty(); }
+  // The when-clauses (F3b): each branch's condition (C++, in d after the relations), whether it may run at the start
+  // (it reads initial()), and settle()'s code running them
+  std::vector<std::string> conditions, condition_texts;
+  std::vector<bool> at_start;
+  std::string when_code;
+  bool reinit = false;
+  bool hybrid() const { return !discrete_fields.empty() || !relations.empty() || !conditions.empty(); }
   // Relations inside a nonlinear torn set: the Newton evaluates them as they are, with no event (omc makes one)
   std::vector<std::string> unheld;
   std::vector<std::string> notices;
@@ -1188,11 +1207,10 @@ struct Spec {
 
 bool top_level(const Var& v) { return v.name.find('.') == std::string::npos && v.name.find('$') == std::string::npos; }
 
-// The model's initial equations in `flat`, the model as instantiateModel prints it (omc's back-end dump has none): each
-// statement of its `initial equation` sections but assert() and terminate() (checks, not equations), string comments
-// dropped. The model is the last class at column 0, the functions it calls before it; its sections start at column 0
-// too. An initial algorithm throws: not on the ODE path.
-std::vector<std::string> initial_equations(std::string_view flat) {
+// The model's sections in `flat`, the model as instantiateModel prints it: each section's header (`equation`,
+// `initial equation`, `algorithm`, …) and its text, in order. The model is the last class at column 0, the functions
+// it calls before it; its sections start at column 0 too.
+std::vector<std::pair<std::string, std::string>> flat_sections(std::string_view flat) {
   std::vector<std::string_view> lines;
   for (std::size_t at = 0; at < flat.size();) {
     std::size_t end = flat.find('\n', at);
@@ -1201,31 +1219,28 @@ std::vector<std::string> initial_equations(std::string_view flat) {
     lines.push_back(flat.substr(at, end - at));
     at = end + 1;
   }
-  std::string text;
-  bool in = false;
+  std::vector<std::pair<std::string, std::string>> out;
   for (const auto line : lines) {
     if (line.empty()) continue;
-    if (line.front() != ' ' && line.front() != '\t') {
-      const std::string head = trim(line);
-      if (head == "initial algorithm") throw GenerateError("it has an initial algorithm");
-      in = head == "initial equation";
-      continue;
-    }
-    if (in) text += std::string(line) + "\n";
+    if (line.front() != ' ' && line.front() != '\t') out.emplace_back(trim(line), std::string());
+    else if (!out.empty()) out.back().second += std::string(line) + "\n";
   }
+  return out;
+}
+
+// A section's statements, split at each `;` outside brackets: strings kept inside a call (assert's message), dropped
+// at the top (a comment).
+std::vector<std::string> flat_statements(const std::string& text) {
   std::vector<std::string> out;
-  // an assert() or terminate() is a check, not an equation (#203's review)
-  const auto keep = [&](std::string eq) {
-    const auto call = [&](std::string_view f) {
-      return eq.starts_with(f) && trim(std::string_view(eq).substr(f.size())).starts_with("(");
-    };
-    if (!eq.empty() && !call("assert") && !call("terminate")) out.push_back(std::move(eq));
-  };
   std::string now;
   int depth = 0;
+  const auto keep = [&] {
+    if (std::string st = trim(now); !st.empty()) out.push_back(std::move(st));
+    now.clear();
+  };
   for (std::size_t i = 0; i < text.size(); ++i) {
     const char c = text[i];
-    if (c == '"') {  // a string: kept inside a call (assert's message), dropped at the top (a comment)
+    if (c == '"') {
       std::size_t j = i + 1;
       while (j < text.size() && text[j] != '"') j += text[j] == '\\' ? 2 : 1;
       if (depth > 0) now += text.substr(i, j + 1 - i);
@@ -1235,13 +1250,102 @@ std::vector<std::string> initial_equations(std::string_view flat) {
     if (c == '(' || c == '[' || c == '{') ++depth;
     if (c == ')' || c == ']' || c == '}') --depth;
     if (c == ';' && depth == 0) {
-      keep(trim(now));
-      now.clear();
+      keep();
       continue;
     }
     now += c == '\n' ? ' ' : c;
   }
-  keep(trim(now));
+  keep();
+  return out;
+}
+
+// Whether `st` is a call of `f`: `assert(…)`.
+bool is_call(std::string_view st, std::string_view f) {
+  return st.starts_with(f) && trim(st.substr(f.size())).starts_with("(");
+}
+
+// The model's initial equations in `flat` (omc's back-end dump has none): each statement of its `initial equation`
+// sections but assert() and terminate() (checks, not equations). An initial algorithm throws: not on the ODE path.
+std::vector<std::string> initial_equations(std::string_view flat) {
+  std::vector<std::string> out;
+  for (const auto& [head, text] : flat_sections(flat)) {
+    if (head == "initial algorithm") throw GenerateError("it has an initial algorithm");
+    if (head != "initial equation") continue;
+    for (auto& st : flat_statements(text))
+      if (!is_call(st, "assert") && !is_call(st, "terminate")) out.push_back(std::move(st));  // #203's review
+  }
+  return out;
+}
+
+// A when-clause of the model's equations (F3b): its branches, `when` then each `elsewhen`, each a condition and the
+// statements it runs, as Modelica text. omc's back-end dump keeps only a clause's first branch, so they come from
+// `flat`. What the ODE path doesn't take throws, with its reason.
+struct WhenBranch {
+  std::string condition;
+  std::vector<std::string> body;
+};
+using WhenClause = std::vector<WhenBranch>;
+
+// `cond then rest` at the `then` no `if` of cond pairs with.
+std::pair<std::string, std::string> split_then(std::string_view st) {
+  int depth = 0, ifs = 0;
+  const auto word = [&](std::size_t i, std::string_view w) {
+    const auto edge = [&](std::size_t k) { return k >= st.size() || !(std::isalnum(static_cast<unsigned char>(st[k])) || st[k] == '_'); };
+    return st.substr(i, w.size()) == w && (i == 0 || edge(i - 1)) && edge(i + w.size());
+  };
+  for (std::size_t i = 0; i < st.size(); ++i) {
+    const char c = st[i];
+    if (c == '(' || c == '[' || c == '{') ++depth;
+    else if (c == ')' || c == ']' || c == '}') --depth;
+    else if (depth == 0 && word(i, "if")) ++ifs;
+    else if (depth == 0 && word(i, "then")) {
+      if (ifs == 0) return {trim(st.substr(0, i)), trim(st.substr(i + 4))};
+      --ifs;
+    }
+  }
+  throw GenerateError("a when-clause without `then`: `" + std::string(st) + "`");
+}
+
+std::vector<WhenClause> when_clauses(std::string_view flat) {
+  std::vector<WhenClause> out;
+  const auto first = [](const std::string& st) {
+    std::size_t k = 0;
+    while (k < st.size() && (std::isalnum(static_cast<unsigned char>(st[k])) || st[k] == '_')) ++k;
+    return st.substr(0, k);
+  };
+  for (const auto& [head, text] : flat_sections(flat)) {
+    if (head == "algorithm" && text.find("when ") != std::string::npos)
+      throw GenerateError("it has a when-statement in an algorithm, which the ODE path doesn't take");
+    if (head != "equation") continue;
+    WhenClause* open = nullptr;
+    int nest = 0;  // inside an if- or for-equation
+    for (const auto& st : flat_statements(text)) {
+      const std::string w = first(st);
+      if (!open) {
+        if (w == "if" || w == "for") ++nest;
+        else if (st == "end if" || st == "end for") --nest;
+        if (w != "when") continue;
+        if (nest > 0) throw GenerateError("it has a when-clause inside an if- or for-equation, which the ODE path doesn't take");
+        auto [cond, rest] = split_then(std::string_view(st).substr(4));
+        out.push_back({{std::move(cond), {}}});
+        open = &out.back();
+        if (!rest.empty()) open->back().body.push_back(std::move(rest));
+      } else if (w == "elsewhen") {
+        auto [cond, rest] = split_then(std::string_view(st).substr(8));
+        open->push_back({std::move(cond), {}});
+        if (!rest.empty()) open->back().body.push_back(std::move(rest));
+      } else if (st == "end when") {
+        open = nullptr;
+      } else if (w == "if" || w == "for" || w == "when") {
+        throw GenerateError("it has an " + w + " inside a when-clause, which the ODE path doesn't take yet");
+      } else {
+        open->back().body.push_back(st);
+      }
+    }
+  }
+  for (const auto& clause : out)
+    for (const auto& b : clause)
+      if (b.condition.starts_with("{")) throw GenerateError("it has a when-clause on a vector of conditions, which the ODE path doesn't take yet");
   return out;
 }
 
@@ -1259,10 +1363,11 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   s.id = snake(s.name);
   s.cls = ident(s.label);
 
-  for (const auto& e : d.events) {
-    s.ode_blocker = "it has " + e + ", which the ODE path doesn't take yet";
-    break;
-  }
+  if (flat.empty())  // a when-clause's branches are in the flat model only (omc's dump keeps the first)
+    for (const auto& e : d.events) {
+      s.ode_blocker = "it has " + e + ", whose branches need the flat model";
+      break;
+    }
   if (!s.ode_blocker && !d.externals.empty()) s.ode_blocker = "it calls externals (" + d.externals.front() + ")";
   if (!s.ode_blocker && !d.unsupported.empty()) s.ode_blocker = "it has " + d.unsupported.front() + " equations";
 
@@ -1431,7 +1536,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
             if (std::find(s.unheld.begin(), s.unheld.end(), text) == s.unheld.end()) s.unheld.push_back(text);
             return "(" + lhs + " " + std::string(op) + " " + rhs + ")";
           },
-          .pre = [outer](std::string_view var) { return outer->pre(var); }};
+          .pre = [outer](std::string_view var) { return outer->pre(var); },
+          .initial = ""};
       const Holding holding_direct(outer ? &direct : nullptr);
       // Damped Newton (solve_newton) from the unknowns' start values, with the Jacobian derived here
       const auto zspell = [&](std::string_view name, bool der) -> std::string {
@@ -1501,7 +1607,7 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   // The discrete state (F3): the discrete variables, read by pre(); then each relation the equations hold.
   std::map<std::string, std::size_t> discrete_slot;
   for (const auto& v : d.ordered)
-    if (v.variability == "discrete") {
+    if (v.variability == "discrete" && !v.name.starts_with("$")) {  // not omc's $whenCondition: eval() has it
       discrete_slot.emplace(v.name, discrete_slot.size());
       s.discrete_fields.push_back(cname(v.name));
       s.discrete_names.push_back(v.name);
@@ -1518,7 +1624,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       .pre = [&](std::string_view n) -> std::string {
         if (const auto it = discrete_slot.find(std::string(n)); it != discrete_slot.end()) return "d[" + std::to_string(it->second) + "]";
         return spell(n, false);  // a continuous variable: its value, as between events
-      }};
+      },
+      .initial = {}};
 
   try {
     for (const auto& p : s.inputs) s.var_fields.push_back(cname(p.modelica));
@@ -1534,6 +1641,16 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       for (const auto& [v, e] : d.solved)
         if (e == eq_id) var_id = v;
       const Var* var = by_id.contains(var_id) ? by_id[var_id] : nullptr;
+      if (d.when_equations.contains(eq_id)) {  // a when-clause assigns it: held in d between events
+        const auto slot = var ? discrete_slot.find(var->name) : discrete_slot.end();
+        if (slot == discrete_slot.end()) {
+          s.ode_blocker = "equation " + std::to_string(eq_id) + ", a when-clause's, assigns no discrete variable";
+          break;
+        }
+        s.var_fields.push_back(cname(var->name));
+        s.eq_lines.push_back("v." + cname(var->name) + " = d[" + std::to_string(slot->second) + "];");
+        continue;
+      }
       const auto text = d.equations.contains(eq_id) ? d.equations.at(eq_id) : std::string();
       const auto sides = split_equation(text);
       if (!var || !sides) {
@@ -1553,11 +1670,62 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       s.var_fields.push_back(field);
       s.eq_lines.push_back("v." + field + " = " + to_cpp(rhs, spell) + ";");
     }
+    // The when-clauses, from the flat model: a branch runs when its condition rises, the first of its clause
+    if (!s.ode_blocker) {
+      const Hybrid in_condition{.relation = hybrid.relation, .pre = hybrid.pre, .initial = "initial_"};
+      const Hybrid in_body{.relation = nullptr, .pre = hybrid.pre, .initial = ""};  // run at events: as they are
+      for (const auto& clause : when_clauses(flat)) {
+        s.when_code += "    ";
+        for (std::size_t j = 0; j < clause.size(); ++j) {
+          const auto& b = clause[j];
+          const std::size_t c = s.conditions.size();
+          {
+            const Holding h(&in_condition);
+            s.conditions.push_back(to_cpp(b.condition, spell));
+          }
+          s.condition_texts.push_back(b.condition);
+          s.at_start.push_back(b.condition.find("initial()") != std::string::npos);
+          std::string body;
+          const Holding h(&in_body);
+          for (const auto& st : b.body) {
+            if (is_call(st, "assert")) continue;
+            if (is_call(st, "terminate")) throw GenerateError("it calls terminate(), which the ODE path doesn't take");
+            if (is_call(st, "reinit")) {
+              const std::size_t open = st.find('('), close = st.rfind(')');
+              const std::string args = st.substr(open + 1, close - open - 1);
+              int depth = 0;
+              std::size_t comma = std::string::npos;
+              for (std::size_t k = 0; k < args.size() && comma == std::string::npos; ++k) {
+                if (args[k] == '(' || args[k] == '[' || args[k] == '{') ++depth;
+                else if (args[k] == ')' || args[k] == ']' || args[k] == '}') --depth;
+                else if (args[k] == ',' && depth == 0) comma = k;
+              }
+              const std::string target = trim(std::string_view(args).substr(0, comma));
+              const auto it = state_index.find(target);
+              if (comma == std::string::npos || it == state_index.end())
+                throw GenerateError("`" + st + "` reinitialises no state omc's back end keeps");
+              body += "      xr[" + std::to_string(it->second) + "] = " + to_cpp(trim(std::string_view(args).substr(comma + 1)), spell) + ";\n";
+              s.reinit = true;
+              continue;
+            }
+            const auto sides = split_equation(st);
+            const auto slot = sides ? discrete_slot.find(sides->first) : discrete_slot.end();
+            if (slot == discrete_slot.end())
+              throw GenerateError("the when-clause's `" + st + "` assigns no discrete variable omc's back end keeps");
+            body += "      next[" + std::to_string(slot->second) + "] = static_cast<double>(" + to_cpp(sides->second, spell) + ");\n";
+          }
+          s.when_code += std::string(j ? " else " : "") + "if (rose(" + std::to_string(c) + ")) {  // " +
+                         std::string(j ? "elsewhen " : "when ") + b.condition + "\n" + body + "    }";
+        }
+        s.when_code += "\n";
+      }
+    }
     holding.reset();
     for (auto& start : s.discrete_starts) start = to_cpp(start, spell);
     if (s.hybrid())
       s.notices.push_back("events: " + std::to_string(s.relations.size()) + " relations held, " +
-                          std::to_string(s.discrete_fields.size()) + " discrete variables (articula#183)");
+                          std::to_string(s.discrete_fields.size()) + " discrete variables, " + std::to_string(s.conditions.size()) +
+                          " when-branches (articula#183)");
     for (const auto& text : s.unheld)
       s.notices.push_back("events: " + text + " is inside a nonlinear torn set, so the ODE station evaluates it as it is, with no event");
     std::vector<std::string> initial = s.ode_blocker ? std::vector<std::string>() : initial_equations(flat);
@@ -1731,8 +1899,8 @@ std::string ode_cpp(const Spec& s) {
   const std::string with_d = hybrid ? ", d" : "", own_d = hybrid ? ", d()" : "";
   std::string events, members, construct;
   if (hybrid) {
-    const std::size_t nd = s.discrete_fields.size(), nr = s.relations.size();
-    std::string d0, next, gs, above, equal, names;
+    const std::size_t nd = s.discrete_fields.size(), nr = s.relations.size(), nc = s.conditions.size();
+    std::string d0, next, gs, above, equal, names, cs, starts_at;
     for (std::size_t i = 0; i < nd; ++i) {
       d0 += (i ? ", " : "") + ("static_cast<double>(" + s.discrete_starts[i] + ")");
       next += "    next[" + std::to_string(i) + "] = static_cast<double>(v." + s.discrete_fields[i] + ");\n";
@@ -1746,6 +1914,20 @@ std::string ode_cpp(const Spec& s) {
       equal += std::string(k ? ", " : "") + (r.equal ? "true" : "false");
       names += (nd + k ? ", " : "") + ("{" + cpp_string(r.text) + ", \"\"}");
     }
+    for (std::size_t j = 0; j < nc; ++j) {
+      d0 += (nd + nr + j ? ", " : "") + std::string("0.0");
+      cs += "      " + s.conditions[j] + (j + 1 < nc ? "," : "") + "  // " + s.condition_texts[j] + "\n";
+      starts_at += std::string(j ? ", " : "") + (s.at_start[j] ? "true" : "false");
+      names += (nd + nr + j ? ", " : "") + ("{" + cpp_string("when " + s.condition_texts[j]) + ", \"\"}");
+    }
+    const std::string when_settle =
+        nc == 0 ? std::string()
+                : "    // the when-clauses: a branch runs when its condition rises (c and not pre(c)), the first of its clause;\n"
+                  "    // at the start only one reading initial()\n"
+                  "    const bool c[] = {\n" + cs + "    };\n"
+                  "    const auto rose = [&](std::size_t j) {\n"
+                  "      return c[j] && d[kWhen + j] == 0.0 && (crossed != kStart || kAtStart[j]);\n    };\n"
+                  "    for (std::size_t j = 0; j < kConditions; ++j) next[kWhen + j] = c[j] ? 1.0 : 0.0;\n" + s.when_code;
     const std::string relations_settle =
         nr == 0 ? std::string()
                 : "    const double g[] = {\n" + gs + "    };\n"
@@ -1759,7 +1941,9 @@ std::string ode_cpp(const Spec& s) {
         "// relation holds its value between events; a sign change of its function g = a − b is an event.\n"
         "template <class M>\nconstexpr bool kHasDiscrete = requires(const M& m) { m.d(); };\n"
         "static_assert(kHasDiscrete<paperboat::Model>, \"this station's events need Simplicial with a Model's discrete state (articula#183)\");\n"
-        "constexpr std::size_t kDiscrete = " + std::to_string(nd) + ", kRelations = " + std::to_string(nr) + ";\n"
+        "constexpr std::size_t kDiscrete = " + std::to_string(nd) + ", kRelations = " + std::to_string(nr) +
+        ", kWhen = kDiscrete + kRelations, kConditions = " + std::to_string(nc) + ";\n" +
+        (nc ? "constexpr bool kAtStart[] = {" + starts_at + "};  // a condition reading initial()\n" : "") +
         "constexpr std::size_t kStart = static_cast<std::size_t>(-1);  // settle() at the start: no relation has crossed\n"
         "constexpr int kEventRounds = 100;\n" +
         (nr ? "constexpr bool kAbove[] = {" + above + "};  // true when g > 0\nconstexpr bool kEqual[] = {" + equal + "};  // true at g = 0\n\n"
@@ -1767,18 +1951,23 @@ std::string ode_cpp(const Spec& s) {
               "State crossings(double t, const State& x, const Values& in, const Params& p_, const State& d) {\n"
               "  [[maybe_unused]] const Vars v = eval(t, x, in, p_, d);\n  return {\n" + gs + "  };\n}\n\n"
             : std::string("\n")) +
-        "// Modelica's event iteration at t: the discrete variables and the relations, from the equations, until none\n"
-        "// changes (pre() reads the last round's); the relation that crossed keeps the side it took, one at exactly 0\n"
-        "// keeps its value. At most kEventRounds, else it throws, and the run ends.\n"
-        "void settle(double t, const State& x, const Values& in, const Params& p_, State& d, [[maybe_unused]] std::size_t crossed) {\n"
+        "// Modelica's event iteration at t: the discrete variables, the relations and the when-clauses, from the equations,\n"
+        "// until none changes (pre() reads the last round's), each round's reinit() applied after it; the relation that\n"
+        "// crossed keeps the side it took, one at exactly 0 keeps its value. At most kEventRounds, else it throws, and the\n"
+        "// run ends.\n"
+        "void settle(double t, [[maybe_unused]] State& x, const Values& in, const Params& p_, State& d, [[maybe_unused]] std::size_t crossed) {\n"
+        "  [[maybe_unused]] const bool initial_ = crossed == kStart;\n"
         "  for (int round = 0; round < kEventRounds; ++round) {\n"
         "    [[maybe_unused]] const Vars v = eval(t, x, in, p_, d);\n"
-        "    State next = d;\n" + next + relations_settle +
-        "    if (next == d) return;\n    d = std::move(next);\n  }\n"
+        "    State next = d;\n" + (s.reinit ? "    State xr = x;\n" : "") + next + relations_settle + when_settle +
+        (s.reinit ? "    const bool moved = xr != x;\n    x = std::move(xr);\n    if (next == d && !moved) return;\n"
+                  : "    if (next == d) return;\n") +
+        "    d = std::move(next);\n  }\n"
         "  char when[32];\n  std::snprintf(when, sizeof when, \"%.17g\", t);\n"
         "  throw std::runtime_error(std::string(\"the event iteration at t = \") + when + \" did not settle in \" + std::to_string(kEventRounds) + \" rounds\");\n}\n\n"
-        "// The discrete state at the start, at the state x: the discrete variables' starts, then the event iteration.\n"
-        "State discrete_start(const State& x, const Params& p_) {\n  State d = {" + d0 + "};\n"
+        "// The discrete state at the start, at the state x: the discrete variables' starts, then the event iteration\n"
+        "// (a when initial() may reinit x).\n"
+        "State discrete_start(State& x, const Params& p_) {\n  State d = {" + d0 + "};\n"
         "  settle(0.0, x, {}, p_, d, kStart);\n  return d;\n}\n\n";
     members =
         (nr ? "  // The relations' functions; one at exactly 0 is put on the side its held value has (±1e-300), as Simplicial\n"
@@ -1799,7 +1988,7 @@ std::string ode_cpp(const Spec& s) {
               "    settle(t, x, in, p_, d, which);\n  }\n\n"
             : std::string()) +
         "  std::vector<paperboat::toolkit::StateDef> discrete_states() const override { return {" + names + "}; }\n\n";
-    construct = " discrete() = discrete_start(x(), p_); ";
+    construct = " discrete() = discrete_start(state(), p_); ";  // a when initial() may reinit the state
   }
   std::string start = "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" + starts + "}; }\n\n";
   if (const std::size_t n = s.init_states.size(); n > 0) {
@@ -1817,7 +2006,10 @@ std::string ode_cpp(const Spec& s) {
             "// their start values, at t = 0 with the inputs at 0.\n"
             "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) {\n"
             "  State x0 = {" + starts + "};\n" +
-            (hybrid ? "  const State d = discrete_start(x0, p_);  // at the start values\n" : "") +
+            (hybrid ? "  // the discrete state the initial equations read: from a copy at the start values, then dropped. The\n"
+                     "  // constructor settles again at the solved state, so a when initial() runs twice and only that second\n"
+                     "  // pass (its d and its reinit) counts; this first one must change nothing it keeps.\n"
+                     "  State xd = x0;\n  const State d = discrete_start(xd, p_);\n" : "") +
             "  const auto init_r = [&](const double* z, double* out) {\n"
             "    State x = x0;\n" + place +
             "    [[maybe_unused]] const double t = 0.0;\n"

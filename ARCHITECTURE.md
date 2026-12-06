@@ -64,7 +64,8 @@ flowchart LR
   (a C++ station for Simplicial's engine, from omc's back-end equations; the props omc folds as structural are
   kept parameters by a temporary copy of the class marked `Evaluate = false`, which goes when the export ends;
   a linear torn set (a BLT block of several equations) is read as affine in its unknowns (`Affine`) and solved at each
-  evaluation by `solve_torn`, Gaussian elimination emitted into the station (`kTornSolver`); a nonlinear one blocks the ODE path;
+  evaluation by `solve_torn`, Gaussian elimination emitted into the station (`kTornSolver`); a nonlinear one is solved by
+  `solve_newton`, damped Newton from the start values with a Jacobian the generator derives (`Sym`, `diff`);
   MultiBody shapes become its `scene` and `scene.patch`).
 - `server/src/main.cpp`: the `articula-server` binary: the server, and `check`, `generate`, `icon`.
 - `src/App.tsx`: the window (REBRAND: the kit's `.win > .bar`, the frame (the bar, Files/Library and Simulate one surface, the stage and the console in the kit's `.bay`), the kit's `EditorTabs` for the

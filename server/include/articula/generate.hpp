@@ -76,7 +76,10 @@ std::string station_name(std::string_view model);
 // The dense LU a station's linear torn sets are solved with (F1, articula#181), as C++ the generator puts in each
 // station that has one: solve_torn(a, b, n, set, t) solves the n×n row-major a·z = b in place (b becomes z), with
 // row partial pivoting in a fixed order; a pivot that isn't finite or is at most 1e-12 of its row's largest |entry| throws
-// std::runtime_error("the torn set of equations <set> is singular at t = <t>").
+// std::runtime_error("the torn set of equations <set> is singular at t = <t>"). With it (F2, articula#182),
+// solve_newton(z, n, residual, jacobian, set, t): damped Newton on a nonlinear set from z, fixed tolerances and at most
+// 50 iterations, else "the nonlinear torn set of equations <set> did not converge at t = <t> …"; and fd_jacobian(),
+// forward differences in a fixed order. Needs <cmath>, <cstdio>, <stdexcept>, <string>, <utility> and <vector>.
 std::string torn_solver_cpp();
 
 // For tests: the ODE path's domain C++ for a back-end DAE as dumpXMLDAE writes it (no props from the class itself).

@@ -7,7 +7,7 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { About, AppMark, AskDialog, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
-import { EditorSettingsPane, EditorTabs, keepCommand, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
+import { DocStates, EditorSettingsPane, EditorTabs, keepCommand, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
 import { ExampleBanner, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
 import { ArticulaTransfer, exportKinds, importKinds, type Run as TransferRun } from "./transfer/Transfer.tsx";
 import { omHelp } from "./shell/help.ts";
@@ -181,6 +181,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [workspaceTick, setWorkspaceTick] = useState(0);
   // Documents and their folder listings read once: switching back is a state restore, not omc again.
   const modelCache = useRef(new Map<string, StudioModel>());
+  // the window's kept editor states (paperboat-ui#205): each file's text keeps its undo, cursor and scroll while
+  // another shows; another folder or hub keeps none of this one's
+  const [docStates] = useState(() => new DocStates());
+  const shownRoot = workspace?.root;
+  useEffect(() => () => docStates.clear(), [shownRoot, docStates]);
   const [shapeRun, setShapeRun] = useState<ShapeRun | null>(null);
   // Export as ▸ / Import ▸ (the kit's TransferDialog): open on a kind, else the one used last (Ctrl E)
   const [transfer, setTransfer] = useState<{ mode: TransferMode; kind?: string } | null>(null);
@@ -822,6 +827,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           const made = await actions.renameClass({ file: entry.path, name: entry.name, newName: name, within: withinOf(entry) });
           modelCache.current.delete(entry.path);
           modelCache.current.delete(made.file);
+          docStates.rename(entry.path, made.file);   // its text keeps its undo under the new name
           setDocs((list) => list.map((doc) => (doc.file === entry.path ? { file: made.file, name: made.model } : doc)));
           if (entry.path === model?.file) await openDocument(made.file);
           refreshWorkspace();
@@ -849,6 +855,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         try {
           await actions.deleteClass({ file: entry.path, name: entry.name });
           modelCache.current.delete(entry.path);
+          docStates.drop(entry.path);
           setDocs((list) => closeDoc(list, entry.path));
           if (entry.path === model?.file && next) await openDocument(next);
           refreshWorkspace();
@@ -878,6 +885,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       run: async () => {
         try {
           await actions.deletePackage({ dir: entry.path, root: workspace.root });
+          docStates.drop(entry.path);
           for (const doc of docs) if (inside(doc.file)) modelCache.current.delete(doc.file);
           setDocs(survivors);
           if (model?.file && inside(model.file) && outside) await openDocument(outside);
@@ -1290,6 +1298,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   <div className="stage-pane" hidden={stageView !== "text"}>
                     <TextStage
                       model={model}
+                      states={docStates}
                       readOnly={readOnly}
                       keys={textKeys}
                       onRefused={(why) => show({ title: "Not saved: the example is read-only", detail: why, state: "failed" })}

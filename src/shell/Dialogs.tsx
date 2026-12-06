@@ -1,72 +1,7 @@
-// The Studio's small dialogs, each the shared Modal (Esc, a press outside, focus back to the opener).
-import { useEffect, useRef, useState, type FormEvent } from "react";
+// The Studio's Load a library dialog, on the kit Dialog (Esc, a press outside, focus back to the opener). Its prompts
+// and confirms are the kit's AskDialog.
+import { useRef, useState, type FormEvent } from "react";
 import { Dialog, Key } from "@paperboatlab/ui";
-
-export function PromptModal({
-  title,
-  label,
-  value: initialValue = "",
-  placeholder = "",
-  confirmLabel = "OK",
-  onConfirm,
-  onClose,
-}: {
-  title: string;
-  label: string;
-  value?: string;
-  placeholder?: string;
-  confirmLabel?: string;
-  onConfirm: (val: string) => void | Promise<void>;
-  onClose: () => void;
-}) {
-  const [val, setVal] = useState(initialValue);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, []);
-
-  const handleSubmit = (e?: FormEvent) => {
-    e?.preventDefault();
-    if (!val.trim()) return;
-    void onConfirm(val.trim());
-    onClose();
-  };
-
-  return (
-    <Dialog title={title} onClose={onClose}
-      actions={<><Key kind="primary" disabled={!val.trim()} onClick={() => handleSubmit()}>{confirmLabel}</Key><Key onClick={onClose}>Cancel</Key></>}>
-      <form onSubmit={handleSubmit}>
-        <label className="well ask">
-          <input ref={inputRef} value={val} placeholder={placeholder} aria-label={label} onChange={(e) => setVal(e.target.value)} />
-          <em>{label}</em>
-        </label>
-      </form>
-    </Dialog>
-  );
-}
-
-export function ConfirmModal({
-  title,
-  body,
-  confirmLabel = "Delete",
-  onConfirm,
-  onClose,
-}: {
-  title: string;
-  body: string;
-  confirmLabel?: string;
-  onConfirm: () => void | Promise<void>;
-  onClose: () => void;
-}) {
-  return (
-    <Dialog title={title} onClose={onClose}
-      actions={<><Key kind="danger" onClick={() => { void onConfirm(); onClose(); }}>{confirmLabel}</Key><Key onClick={onClose}>Cancel</Key></>}>
-      <p>{body}</p>
-    </Dialog>
-  );
-}
 
 const COMMON_LIBRARIES = [
   { name: "Modelica", desc: "Modelica Standard Library (MSL)" },

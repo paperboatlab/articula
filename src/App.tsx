@@ -5,7 +5,7 @@
 // a component click, the interface sheet on Alt V.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, AskDialog, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { afterClose, EditorSettingsPane, EditorTabs, orderTabs, tabMenu } from "@paperboatlab/ui/editor";
 import { ExampleBanner, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
@@ -34,7 +34,7 @@ import { atom, parseValue } from "./omc/parse.ts";
 import type { Nested } from "./shell/Rail.tsx";
 import { InterfaceSheet } from "./sheet/index.tsx";
 import { IconView } from "./icon/IconView.tsx";
-import { ConfirmModal, LibraryModal, PromptModal } from "./shell/Dialogs.tsx";
+import { LibraryModal } from "./shell/Dialogs.tsx";
 import { commandItems, MENUS } from "./shell/menus.ts";
 import { STUDIO_VERSION } from "./version.ts";
 import { THEMES, useTheme } from "@paperboatlab/ui";
@@ -113,27 +113,11 @@ export function App() {
   ) : null;
 }
 
-type PromptSpec = {
-  title: string;
-  label: string;
-  value?: string;
-  placeholder?: string;
-  confirmLabel?: string;
-  onConfirm: (val: string) => void | Promise<void>;
-};
-
 /** What the server says of a workspace that is an example: its id and name, where its exports go, GitHub's copy. */
 type PlaceExample = { id: string; name: string; exports?: string; cache?: boolean };
 
 /** A hub as the server lists it (`paperboat hub list --json`): the kit's Hub and its folder on this computer. */
 type AppHub = Hub & { root: string };
-
-type ConfirmSpec = {
-  title: string;
-  body: string;
-  confirmLabel?: string;
-  onConfirm: () => void | Promise<void>;
-};
 
 // About's "Built on": Articula's own; the kit's (React, @xyflow/react, CodeMirror, uPlot, ...) follow.
 const CREDITS: Credit[] = [
@@ -204,8 +188,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     return sh.pickSave(name, types, "Export as").then((p) => (p && p.startsWith(`${place.root}/`) ? p.slice(place.root.length + 1) : p));
   };
   const shown = useTheme(theme);
-  const [promptModal, setPromptModal] = useState<PromptSpec | null>(null);
-  const [confirmModal, setConfirmModal] = useState<ConfirmSpec | null>(null);
+  const [question, setQuestion] = useState<Ask | null>(null);   // a name to type, or a yes (the kit's AskDialog)
   const [libraryModalOpen, setLibraryModalOpen] = useState(false);
   const [packagesOpen, setPackagesOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -605,12 +588,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     }, (e: Error) => fail(e, "Couldn't save"));
   };
   const newHub = () =>
-    setPromptModal({
+    setQuestion({
       title: "New hub",
       label: "Name",
       placeholder: "e.g. tank-lab",
-      confirmLabel: "Make",
-      onConfirm: (name) => omc.op<AppHub[] | null>("hub_new", { name }).then((list) => {
+      ok: "Make",
+      run: (name) => omc.op<AppHub[] | null>("hub_new", { name }).then((list) => {
         setHubs(Array.isArray(list) ? list : null);
         const made = Array.isArray(list) ? list.find((h) => h.name === name) : undefined;
         if (made) connect(made.id);
@@ -706,12 +689,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const newPackage = (entry?: WorkspaceEntry) => {
     const parent = parentOf(entry);
     if (!parent) return;
-    setPromptModal({
+    setQuestion({
       title: "New Package",
       label: "Package name",
       value: "NewPackage",
-      confirmLabel: "Create",
-      onConfirm: async (name) => {
+      ok: "Create",
+      run: async (name) => {
         try {
           await actions.newPackage(parent, name, withinOf(entry));
           refreshWorkspace();
@@ -743,12 +726,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   const duplicate = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") return;
-    setPromptModal({
+    setQuestion({
       title: `Duplicate ${entry.name}`,
       label: "New class name",
       value: `${entry.name}Copy`,
-      confirmLabel: "Duplicate",
-      onConfirm: async (name) => {
+      ok: "Duplicate",
+      run: async (name) => {
         try {
           const made = await actions.duplicateClass({ file: entry.path, name: entry.name, newName: name, within: withinOf(entry) });
           modelCache.current.delete(made.file);
@@ -767,12 +750,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       say("Studio renames classes; rename a package folder outside it for now", "error");
       return;
     }
-    setPromptModal({
+    setQuestion({
       title: `Rename ${entry.name}`,
       label: "New class name",
       value: entry.name,
-      confirmLabel: "Rename",
-      onConfirm: async (name) => {
+      ok: "Rename",
+      run: async (name) => {
         if (name === entry.name) return;
         try {
           const made = await actions.renameClass({ file: entry.path, name: entry.name, newName: name, within: withinOf(entry) });
@@ -796,10 +779,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       say("create another class first; the last document stays open", "error");
       return;
     }
-    setConfirmModal({
+    setQuestion({
       title: `Delete ${entry.name}?`,
-      body: `${entry.path} is removed from disk. This cannot be undone.`,
-      onConfirm: async () => {
+      danger: true,
+      ok: "Delete",
+      note: `${entry.path} is removed from disk. This cannot be undone.`,
+      run: async () => {
         try {
           await actions.deleteClass({ file: entry.path, name: entry.name });
           modelCache.current.delete(entry.path);
@@ -824,10 +809,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       say("create a class outside this package first; the last document stays open", "error");
       return;
     }
-    setConfirmModal({
+    setQuestion({
       title: `Delete package ${entry.name}?`,
-      body: `${entry.path} and everything in it (${gone} class${gone === 1 ? "" : "es"}) is removed from disk. This cannot be undone.`,
-      onConfirm: async () => {
+      danger: true,
+      ok: "Delete",
+      note: `${entry.path} and everything in it (${gone} class${gone === 1 ? "" : "es"}) is removed from disk. This cannot be undone.`,
+      run: async () => {
         try {
           await actions.deletePackage({ dir: entry.path, root: workspace.root });
           for (const doc of docs) if (inside(doc.file)) modelCache.current.delete(doc.file);
@@ -971,12 +958,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     // File: the same items in the same order in every app (the kit's fileMenu); the model's own below
     ...fileMenu({
       noun: "model", workspace: place ?? null, file: !!model, hubs: malachite, recent: recentItems,
-      onNew: () => setPromptModal({
+      onNew: () => setQuestion({
         title: "New model",
         label: "Model name",
         value: "NewModel",
-        confirmLabel: "Create",
-        onConfirm: async (name) => {
+        ok: "Create",
+        run: async (name) => {
           if (editorHandle.current?.dirty) await editorHandle.current.save();
           else if (actions.dirty) await actions.save();
           await actions.newModel(name.endsWith(".mo") ? name : `${name}.mo`).catch((e) => fail(e, "Couldn't make the model"));
@@ -1299,15 +1286,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           </main>
         )}
 
-        {confirmModal && (
-          <ConfirmModal
-            title={confirmModal.title}
-            body={confirmModal.body}
-            confirmLabel={confirmModal.confirmLabel}
-            onConfirm={confirmModal.onConfirm}
-            onClose={() => setConfirmModal(null)}
-          />
-        )}
+        {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}
 
         {ask === "open" && <AskOpen what="a model" types={["mo"]} hubs={hubs?.length ?? 0} onLocal={() => (setAsk(null), pickLocal())} onConnect={openConnect} onClose={() => setAsk(null)} />}
         {ask === "connect" && hubs && <ConnectHub app="Articula" hubs={hubs} opening={opener.opening} onConnect={(id) => (setAsk(null), connect(id))} onNew={() => (setAsk(null), newHub())} onClose={() => setAsk(null)} />}
@@ -1342,17 +1321,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         {exportPick && place && hub && (
           <SaveFile what="the export" types={exportPick.types} hub={hub} list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })} name={exportPick.name}
             onClose={() => (exportPick.done(null), setExportPick(null))} onSave={(path) => (exportPick.done(path), setExportPick(null))} />
-        )}
-        {promptModal && (
-          <PromptModal
-            title={promptModal.title}
-            label={promptModal.label}
-            value={promptModal.value}
-            placeholder={promptModal.placeholder}
-            confirmLabel={promptModal.confirmLabel}
-            onConfirm={promptModal.onConfirm}
-            onClose={() => setPromptModal(null)}
-          />
         )}
 
         {libraryModalOpen && (

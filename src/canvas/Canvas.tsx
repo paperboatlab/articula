@@ -270,6 +270,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const wireKey = wire ? `${wire.a}|${wire.b}` : "";
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const plan = useCallback((cls: string) => latest.current.planSplice(wire!, cls), [wireKey]);
+  const refused = useCallback((why: string) => latest.current.say(why, true), []);
 
   return (
     <div ref={root} className="canvas" tabIndex={0} onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={onDrop} data-testid="canvas">
@@ -382,7 +383,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
             ]} />
         </div>
       )}
-      {quick && <QuickAdd names={classes} wire={selectedWire} plan={plan} onPlace={(cls) => place(cls)} onClose={() => (setQuick(false), root.current?.focus())} />}
+      {quick && <QuickAdd names={classes} wire={selectedWire} plan={plan} onPlace={place} onRefused={refused} at={root.current?.getBoundingClientRect()} onClose={() => (setQuick(false), root.current?.focus())} />}
     </div>
   );
 }

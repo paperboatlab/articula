@@ -39,9 +39,6 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .stage-opening .mono { font-family: var(--font-mono); font-size: 12px; }
 
 /* dialogs: a labelled well */
-.well.ask { display: flex; flex-direction: column-reverse; gap: 4px; padding: 8px 10px; }
-.well.ask input { all: unset; font: var(--size-sm) var(--font-sans); color: var(--text); }
-.well.ask em { font: normal var(--size-3xs) var(--font-sans); color: var(--text-muted); }
 .lib-quick-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; max-height: 180px; overflow: auto; }
 .lib-quick-item { all: unset; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; text-align: left; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-raised); cursor: pointer; }
 .lib-quick-item:hover { background: var(--surface-sunken); border-color: var(--line-ink); }
@@ -427,17 +424,6 @@ body.dragging-card .library {
 .canvas .react-flow__handle.ip-filled, .canvas .react-flow__handle.ip-triangle { background: var(--ip-color, var(--ink, var(--line-ink))); }
 .canvas .react-flow__handle.ip-ring2 { box-shadow: 0 0 0 2px var(--surface-raised), 0 0 0 3.5px var(--ip-color, var(--ink, var(--line-ink))); }
 .notice { position: absolute; left: var(--space-3); top: var(--space-3); margin: 0; padding: 4px 10px; background: var(--surface-panel); border: 1.5px solid var(--danger); border-radius: var(--radius-md); color: var(--text); font: 400 var(--size-xs) var(--font-sans); max-width: 70%; white-space: pre-wrap; }
-.quick-add { position: absolute; z-index: 60; top: 18%; left: 50%; transform: translateX(-50%); width: 340px; background: var(--surface-raised); border: 1.5px solid var(--line-ink); border-radius: var(--radius-lg); box-shadow: 0 12px 30px rgb(0 0 0 / 0.2); overflow: hidden; }
-.quick-add input { display: block; width: calc(100% - 2 * var(--space-2)); margin: var(--space-2); height: 30px; background: var(--surface-well); box-shadow: var(--well-shadow); border: 0; border-radius: var(--radius-md); padding: 0 var(--space-2); font: 400 var(--size-sm) var(--font-sans); }
-.quick-add ul { list-style: none; margin: 0; padding: 0 var(--space-1) var(--space-1); max-height: 260px; overflow: auto; }
-.quick-add li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); padding: 5px 8px; border-radius: var(--radius-md); border: 1.5px solid transparent; cursor: pointer; }
-.quick-add li b { font-weight: 500; }
-.quick-add li span { color: var(--text-muted); font: 400 var(--size-2xs) var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quick-add li.on { border-color: var(--line-ink); }
-.quick-add li.on b { font-weight: 600; }
-.quick-add li.none { cursor: default; color: var(--text-muted); }
-.quick-foot { margin: 0; padding: 6px 10px; border-top: 1px solid var(--line); font: 400 var(--size-xs) var(--font-mono); }
-.quick-foot.refused { color: var(--danger-text); font-family: var(--font-sans); }
 
 /* ---- Code View (#6) ------------------------------------------- */
 /* A read-only view is the shared editor (CodeView.tsx): it scrolls and draws itself. */

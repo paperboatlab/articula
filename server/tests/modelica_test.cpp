@@ -448,6 +448,73 @@ TEST_CASE("a torn set's dummy derivative is its unknown whether written $DER.y o
   CHECK(mo::ode_from_dae(as_der, "Dd") == code);
 }
 
+// The damped Newton a station solves its nonlinear torn sets with (F2, #182), compiled as the station compiles it.
+TEST_CASE("a station's torn-set Newton converges from the start values and says when it can't", "[articula]") {
+#ifdef _WIN32
+  SKIP("compiles with the host's c++");
+#endif
+  if (std::system("command -v c++ >/dev/null 2>&1") != 0) SKIP("no c++ on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-torn-newton-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "newton.cpp") << "#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
+                                    << mo::torn_solver_cpp() << R"(
+int main() {
+  // z0 + z1^3 = 1, z0 = z1: z1^3 + z1 − 1 = 0
+  const auto r = [](const double* z, double* out) { out[0] = z[0] + z[1] * z[1] * z[1] - 1.0; out[1] = z[0] - z[1]; };
+  const auto j = [](const double* z, const double*, double* jac) { jac[0] = 1.0, jac[1] = 3.0 * z[1] * z[1], jac[2] = 1.0, jac[3] = -1.0; };
+  double z[2] = {0.0, 0.0};
+  solve_newton(z, 2, r, j, "2, 1", 0.0);
+  std::printf("%.17g %.17g\n", z[0], z[1]);
+  // the same by forward differences
+  double w[2] = {0.0, 0.0};
+  solve_newton(w, 2, r, [&](const double* at, const double* ra, double* jac) { fd_jacobian(r, at, ra, jac, 2); }, "2, 1", 0.0);
+  std::printf("%.17g\n", w[1]);
+  // a NaN residual before a finite one (#202's review): sqrt(z0) = 0.1 from z0 = 4, whose full step lands at −3.6
+  const auto root = [](const double* z, double* out) { out[0] = std::sqrt(z[0]) - 0.1; out[1] = z[1] - 1.0; };
+  const auto droot = [](const double* z, const double*, double* jac) { jac[0] = 0.5 / std::sqrt(z[0]), jac[1] = 0.0, jac[2] = 0.0, jac[3] = 1.0; };
+  double q[2] = {4.0, 0.0};
+  solve_newton(q, 2, root, droot, "3, 4", 0.0);
+  std::printf("%.17g %.17g\n", q[0], q[1]);
+  // ill-conditioned (cond ≈ 4e6): the step's rounding stays above 1e-12 of z at the root, yet it has converged
+  const auto ill = [](const double* z, double* out) { out[0] = 1e3 * z[0] + 1e3 * z[1] - 2e3; out[1] = z[0] + (1.0 + 1e-6) * z[1] - 2.0 - 1e-6; };
+  double c[2] = {0.3, 0.1};
+  solve_newton(c, 2, ill, [&](const double* at, const double* ra, double* jac) { fd_jacobian(ill, at, ra, jac, 2); }, "5, 6", 0.0);
+  std::printf("%.17g %.17g\n", c[0], c[1]);
+  // z^2 + 1 = 0 has no real root
+  const auto none = [](const double* z, double* out) { out[0] = z[0] * z[0] + 1.0; };
+  const auto dnone = [](const double* z, const double*, double* jac) { jac[0] = 2.0 * z[0]; };
+  double y[1] = {0.5};
+  try {
+    solve_newton(y, 1, none, dnone, "7", 1.5);
+    std::printf("solved\n");
+  } catch (const std::runtime_error& e) {
+    std::printf("%s\n", e.what());
+  }
+}
+)";
+  const std::string q = "'" + dir.string() + "'";
+  REQUIRE(std::system(("c++ -std=c++20 -O2 -o " + q + "/newton " + q + "/newton.cpp > " + q + "/cc.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system((q + "/newton > " + q + "/out.txt").c_str()) == 0);
+  std::ifstream out(dir / "out.txt");
+  double z0 = 0, z1 = 0, w1 = 0;
+  out >> z0 >> z1 >> w1;
+  CHECK(z1 == Catch::Approx(0.6823278038280193).margin(1e-14));
+  CHECK(z0 == z1);
+  CHECK(w1 == Catch::Approx(0.6823278038280193).margin(1e-12));
+  double q0 = 0, q1 = 0, c0 = 0, c1 = 0;
+  out >> q0 >> q1 >> c0 >> c1;
+  CHECK(q0 == Catch::Approx(0.01).margin(1e-14));  // not −3.6, where sqrt is NaN
+  CHECK(q1 == 1.0);
+  CHECK(c0 == Catch::Approx(1.0).margin(1e-6));
+  CHECK(c1 == Catch::Approx(1.0).margin(1e-6));
+  std::string line;
+  std::getline(out, line);
+  std::getline(out, line);
+  CHECK_THAT(line, Catch::Matchers::StartsWith("the nonlinear torn set of equations 7 did not converge at t = 1.5 in 50 iterations (|r| = "));
+  fs::remove_all(dir);
+}
+
 // QA's MotorMSD (2026-12-05): the rotor's inertia geared rigidly to the mass makes a linear torn set of 4 (F1, #181).
 static const char* kMotorMSD = R"(model MotorMSD "DC motor driving a mass-spring-damper through a rack and pinion"
   parameter Real R = 1, L = 0.01, kt = 0.05, J = 1e-4, r = 0.01, m = 1, ks = 100, b = 2;
@@ -474,7 +541,7 @@ equation
 end MotorMSD;
 )";
 
-TEST_CASE("a linear torn set takes the ODE path; a nonlinear one says so", "[articula][omc]") {
+TEST_CASE("a torn set takes the ODE path: a linear one as A·z = b, a nonlinear one by Newton", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-torn-test";
   fs::remove_all(dir);
@@ -498,8 +565,15 @@ end Knot;
   INFO(motor);
   CHECK(motor.find("void solve_torn(") != std::string::npos);
   CHECK(motor.find("_b, 4, \"") != std::string::npos);  // one set of four
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Knot.mo", .model = "Knot", .out = dir / "knot-cpp", .path = "ode"}),
-                    Catch::Matchers::ContainsSubstring("nonlinear torn set"));
+  // F2 (#182): y + z^3 = x is nonlinear in z; Newton with the Jacobian the generator derives
+  const auto knot = mo::generate(omc, {.source = dir / "Knot.mo", .model = "Knot", .out = dir / "knot-cpp"});
+  CHECK(knot.path == "ode");
+  const std::string k = read_text(dir / "knot-cpp" / "domain" / "knot.cpp");
+  INFO(k);
+  CHECK(k.find("solve_newton(") != std::string::npos);
+  CHECK(k.find("nonlinear in") != std::string::npos);
+  CHECK(k.find("jac[") != std::string::npos);  // analytic, not finite differences
+  CHECK(k.find("3.0 * std::pow(") != std::string::npos);  // d(z^3)/dz
   fs::remove_all(dir);
 }
 
@@ -659,6 +733,58 @@ end Pinch;
   const std::string run = read_text(dir / "pinch" / "run.jsonl");
   INFO(run);
   CHECK(run.find("is singular at t = 1") != std::string::npos);
+  fs::remove_all(dir);
+}
+
+// A nonlinear torn set run on the ODE path matches the same ODE integrated here, with its set solved by bisection
+// (F2, #182): y + z^3 = x, z + 2y = sin(x), x' = −y, RK4 at 10 ms.
+TEST_CASE("a nonlinear torn set runs as its ODE (#182)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-newton-run-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Knot.mo") << R"(model Knot
+  Real x(start = 1, fixed = true);
+  Real y, z;
+  Modelica.Blocks.Interfaces.RealOutput xo;
+  Modelica.Blocks.Interfaces.RealOutput w;
+equation
+  der(x) = -y;
+  y + z^3 = x;
+  z + 2 * y = sin(x);
+  w = z;
+  xo = x;
+end Knot;
+)";
+  std::ofstream(dir / "knot.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "knot-1", "type": "knot", "pos": [0, 0], "params": {}},
+    {"id": "graph-x", "type": "graph", "pos": [260, 0], "params": {}}],
+  "edges": [{"from": ["knot-1", "xo"], "to": ["graph-x", "in"]}]},
+  "run": {"duration": 3.0, "dt": 0.01, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  REQUIRE(mo::generate(omc, {.source = dir / "Knot.mo", .model = "Knot", .out = dir / "knot", .path = "ode"}).path == "ode");
+  const auto x = run_station(dir / "knot", "knot", dir / "knot.psf", "graph-x");
+  REQUIRE(x.size() > 290);
+  // y from x: z = sin(x) − 2y and y + z^3 = x, so g(y) = y + (sin(x) − 2y)^3 − x = 0
+  const auto y_of = [](double xv) {
+    const auto g = [&](double y) { const double z = std::sin(xv) - 2 * y; return y + z * z * z - xv; };
+    double lo = -10, hi = 10;
+    for (int i = 0; i < 200; ++i) (g(0.5 * (lo + hi)) > 0 ? lo : hi) = 0.5 * (lo + hi);  // g(−10) > 0 > g(10), one root for x ≥ 1
+    return 0.5 * (lo + hi);
+  };
+  double s = 1, h = 0.01, worst = 0, at = 0;
+  std::map<long, double> ref;
+  for (long k = 0; k <= 300; ++k) {
+    ref[k] = s;
+    const double k1 = -y_of(s), k2 = -y_of(s + h / 2 * k1), k3 = -y_of(s + h / 2 * k2), k4 = -y_of(s + h * k3);
+    s += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
+  }
+  for (const auto& [t, v] : x)
+    if (const auto it = ref.find(std::lround(t * 100)); it != ref.end() && std::abs(v - it->second) > worst) worst = std::abs(v - it->second), at = t;
+  INFO("the largest difference, " << worst << ", is at t = " << at << " s");
+  CHECK(worst < 1e-9);
   fs::remove_all(dir);
 }
 #endif

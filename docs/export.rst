@@ -27,8 +27,7 @@ hub's history.
    * - Station
      - ``stations/<model>.pst``
      - The model as it is, for Simplicial (see below). **Path**: Auto takes equations unless the model has
-       events, external functions or a nonlinear torn set, else an FMU; **FMU solver**: CVODE or Euler
-       inside the FMU.
+       events or external functions, else an FMU; **FMU solver**: CVODE or Euler inside the FMU.
    * - Linear station
      - ``stations/<model>-linear.pst``
      - The model linearised at an **operating point** (parameters changed for the linearisation only,
@@ -79,10 +78,22 @@ forces in the gear) that each need the others. omc groups these as a *torn set*.
 On the equations path a torn set that is **linear** in its unknowns is solved at each evaluation of the
 equations: the station assembles it as A·z = b, its coefficients computed from the state, the inputs and
 the props, and solves it by Gaussian elimination with partial pivoting, in a fixed order, in its own code.
-The station's ``domain/<model>.cpp`` shows each set and the equations it comes from. Each unknown may
-appear only added, subtracted, multiplied by an expression free of the set's unknowns or divided by one.
-A set with an unknown under a function, a power, an ``if`` or a product of two unknowns is *nonlinear*:
-**Path** ``Equations`` refuses it and names the equations, and Auto takes the FMU.
+The station's ``domain/<model>.cpp`` shows each set and the equations it comes from. A set is linear when
+each unknown appears only added, subtracted, multiplied by an expression free of the set's unknowns or
+divided by one.
+
+A **nonlinear** set (an unknown under a function, a power, an ``if`` or in a product of two) is solved at
+each evaluation by damped Newton's method. It starts from each unknown's ``start`` value (0 when it has
+none), every time, so f is a function of the time, the state, the inputs and the props alone: the same
+values give the same result, bit for bit, whatever called it before. The Jacobian is derived from the
+equations by the generator. A step halves while it doesn't lower the largest residual, at most 10 times.
+The solve has converged when a full Newton step would move no unknown by more than 1e-12 of its size (or
+1e-12 near zero), or by no more than 1e-8 once that step no longer lowers the largest residual (the
+rounding floor of an ill-conditioned set); a residual that isn't a number is never taken as lower. It
+gives up after 50 iterations. Then the run stops, and its log says ``the nonlinear torn set of equations …
+did not converge at t = … in 50 iterations (|r| = …)``. A model whose start values are far from the
+solution can fail where a better ``start`` would not, as in OpenModelica. A set calling a function the
+generator can't differentiate is refused on **Path** ``Equations``, and Auto takes the FMU.
 
 A set can be singular at some states (a mechanism at a dead point). There the run stops, and its log
 says ``the torn set of equations … is singular at t = …``: a pivot was zero, not a number, or at most

@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -684,11 +685,295 @@ class Affine {
   int depth_;
 };
 
-// Gaussian elimination with row partial pivoting, emitted into each station that has a linear torn set.
-constexpr std::string_view kTornSolver = R"(
+// --- nonlinear torn sets (F2, articula#182) ---
+
+// An expression tree, for the Jacobian of a nonlinear torn set: the generator differentiates each residual by the
+// set's unknowns. Printed back as Modelica text, which to_cpp() translates.
+struct Sym;
+using SymP = std::shared_ptr<const Sym>;
+struct Sym {
+  enum Kind { Num, Name, Der, Neg, Add, Sub, Mul, Div, Pow, Call, If, Rel, Not } kind = Num;
+  std::string s;          // a number's text, a name, a function, a relation's operator
+  std::vector<SymP> a;    // operands; If: cond, value, …, else
+};
+struct NoRule {
+  std::string fn;
+};
+
+SymP sym(Sym::Kind k, std::string s, std::vector<SymP> a = {}) { return std::make_shared<const Sym>(Sym{k, std::move(s), std::move(a)}); }
+SymP num_sym(const std::string& t) { return sym(Sym::Num, t); }
+bool is_num(const SymP& e, double v) {
+  if (!e || e->kind != Sym::Num) return false;
+  double d = 0;
+  return std::from_chars(e->s.data(), e->s.data() + e->s.size(), d).ec == std::errc{} && d == v;
+}
+// Constructors that drop zeros (nullptr) and ones, so a Jacobian stays readable.
+SymP add_sym(const SymP& a, const SymP& b) { return !a ? b : !b ? a : sym(Sym::Add, "", {a, b}); }
+SymP neg_sym(const SymP& a) { return a ? sym(Sym::Neg, "", {a}) : nullptr; }
+SymP sub_sym(const SymP& a, const SymP& b) { return !b ? a : !a ? neg_sym(b) : sym(Sym::Sub, "", {a, b}); }
+SymP mul_sym(const SymP& a, const SymP& b) {
+  if (!a || !b) return nullptr;
+  if (is_num(a, 1)) return b;
+  if (is_num(b, 1)) return a;
+  return sym(Sym::Mul, "", {a, b});
+}
+SymP div_sym(const SymP& a, const SymP& b) { return a ? sym(Sym::Div, "", {a, b}) : nullptr; }
+SymP call_sym(const std::string& f, std::vector<SymP> a) { return sym(Sym::Call, f, std::move(a)); }
+
+std::string print(const SymP& e) {
+  if (!e) return "0.0";
+  const auto p = [](const SymP& x) { return "(" + print(x) + ")"; };
+  switch (e->kind) {
+    case Sym::Num: return e->s;
+    case Sym::Name: return e->s;
+    case Sym::Der: return "der(" + e->s + ")";
+    case Sym::Neg: return "(-" + p(e->a[0]) + ")";
+    case Sym::Add: return "(" + p(e->a[0]) + " + " + p(e->a[1]) + ")";
+    case Sym::Sub: return "(" + p(e->a[0]) + " - " + p(e->a[1]) + ")";
+    case Sym::Mul: return "(" + p(e->a[0]) + " * " + p(e->a[1]) + ")";
+    case Sym::Div: return "(" + p(e->a[0]) + " / " + p(e->a[1]) + ")";
+    case Sym::Pow: return "(" + p(e->a[0]) + " ^ " + p(e->a[1]) + ")";
+    case Sym::Rel: return "(" + p(e->a[0]) + " " + e->s + " " + p(e->a[1]) + ")";
+    case Sym::Not: return "(not " + p(e->a[0]) + ")";
+    case Sym::Call: {
+      std::string out = e->s + "(";
+      for (std::size_t i = 0; i < e->a.size(); ++i) out += (i ? ", " : "") + print(e->a[i]);
+      return out + ")";
+    }
+    case Sym::If: {
+      std::string out = "(if " + print(e->a[0]) + " then " + print(e->a[1]);
+      std::size_t i = 2;
+      for (; i + 1 < e->a.size(); i += 2) out += " elseif " + print(e->a[i]) + " then " + print(e->a[i + 1]);
+      return out + " else " + print(e->a[i]) + ")";
+    }
+  }
+  return "0.0";
+}
+
+// Reads Modelica text into a Sym; alias variables become their bindings (so an unknown behind one is seen).
+class SymParser {
+ public:
+  using Alias = std::function<std::optional<std::string>(std::string_view)>;
+  SymParser(std::string_view src, const Alias& alias, int depth = 0) : src_(src), t_(lex(src)), alias_(alias), depth_(depth) {}
+  SymP run() {
+    SymP out = expr();
+    if (peek().kind != Tok::End) fail("unexpected `" + peek().s + "`");
+    return out;
+  }
+
+ private:
+  [[noreturn]] void fail(const std::string& what) const { throw GenerateError(what + " in `" + std::string(src_) + "`"); }
+  const Tok& peek() const { return t_[i_]; }
+  bool at(std::string_view s) const { return (peek().kind == Tok::Sym || peek().kind == Tok::Id) && peek().s == s; }
+  bool eat(std::string_view s) {
+    if (!at(s)) return false;
+    ++i_;
+    return true;
+  }
+  void want(std::string_view s) {
+    if (!eat(s)) fail("expected `" + std::string(s) + "`");
+  }
+  SymP expr() {
+    if (!eat("if")) return logical_or();
+    std::vector<SymP> a{expr()};
+    want("then");
+    a.push_back(expr());
+    while (eat("elseif")) {
+      a.push_back(expr());
+      want("then");
+      a.push_back(expr());
+    }
+    want("else");
+    a.push_back(expr());
+    return sym(Sym::If, "", std::move(a));
+  }
+  SymP logical_or() {
+    SymP a = logical_and();
+    while (eat("or")) a = sym(Sym::Rel, "or", {a, logical_and()});
+    return a;
+  }
+  SymP logical_and() {
+    SymP a = logical_not();
+    while (eat("and")) a = sym(Sym::Rel, "and", {a, logical_not()});
+    return a;
+  }
+  SymP logical_not() { return eat("not") ? sym(Sym::Not, "", {logical_not()}) : relation(); }
+  SymP relation() {
+    SymP a = arithmetic();
+    for (std::string_view op : {"<=", ">=", "==", "<>", "<", ">"})
+      if (eat(op)) return sym(Sym::Rel, std::string(op), {a, arithmetic()});
+    return a;
+  }
+  SymP arithmetic() {
+    SymP a;
+    if (eat("-")) a = sym(Sym::Neg, "", {term()});
+    else {
+      eat("+");
+      a = term();
+    }
+    for (;;) {
+      if (eat("+")) a = sym(Sym::Add, "", {a, term()});
+      else if (eat("-")) a = sym(Sym::Sub, "", {a, term()});
+      else return a;
+    }
+  }
+  SymP term() {
+    SymP a = factor();
+    for (;;) {
+      if (eat("*")) a = sym(Sym::Mul, "", {a, factor()});
+      else if (eat("/")) a = sym(Sym::Div, "", {a, factor()});
+      else return a;
+    }
+  }
+  SymP factor() {
+    if (eat("-")) return sym(Sym::Neg, "", {factor()});  // omc prints `x + -1.0`
+    SymP a = primary();
+    if (eat("^")) return sym(Sym::Pow, "", {a, primary()});
+    return a;
+  }
+  SymP primary() {
+    const Tok tok = peek();
+    if (tok.kind == Tok::Num) {
+      ++i_;
+      return num_sym(tok.s);
+    }
+    if (eat("(")) {
+      SymP a = expr();
+      want(")");
+      return a;
+    }
+    if (tok.kind != Tok::Id) fail("unexpected `" + tok.s + "`");
+    ++i_;
+    const std::string& id = tok.s;
+    if (!at("(")) {
+      if (const auto bind = alias_(id)) {
+        if (depth_ > 32) fail("alias loop at " + id);
+        return SymParser(*bind, alias_, depth_ + 1).run();
+      }
+      return sym(Sym::Name, id);
+    }
+    if (id == "der") {
+      want("(");
+      const Tok v = peek();
+      if (v.kind != Tok::Id) fail("der() of an expression");
+      ++i_;
+      want(")");
+      return sym(Sym::Der, v.s);
+    }
+    want("(");
+    std::vector<SymP> a;
+    if (!eat(")")) {
+      do a.push_back(expr());
+      while (eat(","));
+      want(")");
+    }
+    return call_sym(id, std::move(a));
+  }
+
+  std::string_view src_;
+  std::vector<Tok> t_;
+  std::size_t i_ = 0;
+  const Alias& alias_;
+  int depth_;
+};
+
+// d e / d z, z an unknown (`is_z`: a Name or Der node is it); nullptr is zero. Throws NoRule for a call it has no rule for.
+SymP diff(const SymP& e, const std::function<bool(const Sym&)>& is_z) {
+  const auto d = [&](const SymP& x) { return diff(x, is_z); };
+  const auto n = [](const char* t) { return num_sym(t); };
+  switch (e->kind) {
+    case Sym::Num: case Sym::Rel: case Sym::Not: return nullptr;
+    case Sym::Name: case Sym::Der: return is_z(*e) ? n("1.0") : nullptr;
+    case Sym::Neg: return neg_sym(d(e->a[0]));
+    case Sym::Add: return add_sym(d(e->a[0]), d(e->a[1]));
+    case Sym::Sub: return sub_sym(d(e->a[0]), d(e->a[1]));
+    case Sym::Mul: return add_sym(mul_sym(d(e->a[0]), e->a[1]), mul_sym(e->a[0], d(e->a[1])));
+    case Sym::Div: {
+      const SymP &u = e->a[0], &v = e->a[1];
+      const SymP du = d(u), dv = d(v);
+      return sub_sym(div_sym(du, v), div_sym(mul_sym(u, dv), sym(Sym::Mul, "", {v, v})));
+    }
+    case Sym::Pow: {
+      const SymP &u = e->a[0], &v = e->a[1];
+      const SymP du = d(u), dv = d(v);
+      if (!dv) return mul_sym(mul_sym(v, sym(Sym::Pow, "", {u, sym(Sym::Sub, "", {v, n("1.0")})})), du);
+      return mul_sym(e, add_sym(mul_sym(dv, call_sym("log", {u})), div_sym(mul_sym(v, du), u)));
+    }
+    case Sym::If: {
+      std::vector<SymP> a;
+      bool any = false;
+      for (std::size_t i = 0; i < e->a.size(); ++i) {
+        const bool value = i + 1 == e->a.size() || i % 2 == 1;
+        if (!value) {
+          a.push_back(e->a[i]);
+          continue;
+        }
+        SymP di = d(e->a[i]);
+        any = any || di;
+        a.push_back(di ? di : n("0.0"));
+      }
+      return any ? sym(Sym::If, "", std::move(a)) : nullptr;
+    }
+    case Sym::Call: {
+      const std::string& f = e->s;
+      const auto& a = e->a;
+      const auto one = [&](std::size_t k) {
+        if (a.size() != k) throw NoRule{f};
+      };
+      if (f == "noEvent" || f == "homotopy") return one(f == "noEvent" ? 1 : 2), d(a[0]);
+      if (f == "smooth") return one(2), d(a[1]);
+      if (f == "sign") return one(1), nullptr;
+      if (f == "atan2") {
+        one(2);
+        const SymP &y = a[0], &x = a[1];
+        return div_sym(sub_sym(mul_sym(x, d(y)), mul_sym(y, d(x))),
+                       sym(Sym::Add, "", {sym(Sym::Mul, "", {x, x}), sym(Sym::Mul, "", {y, y})}));
+      }
+      if (f == "min" || f == "max") {
+        one(2);
+        const SymP da = d(a[0]), db = d(a[1]);
+        if (!da && !db) return nullptr;
+        return sym(Sym::If, "", {sym(Sym::Rel, f == "min" ? "<" : ">", {a[0], a[1]}), da ? da : n("0.0"), db ? db : n("0.0")});
+      }
+      one(1);
+      const SymP u = a[0], du = d(u);
+      if (!du) return nullptr;
+      const auto sq = [](const SymP& x) { return sym(Sym::Mul, "", {x, x}); };
+      SymP g;  // d f / d u
+      if (f == "sin") g = call_sym("cos", {u});
+      else if (f == "cos") g = neg_sym(call_sym("sin", {u}));
+      else if (f == "tan") g = div_sym(n("1.0"), sq(call_sym("cos", {u})));
+      else if (f == "asin") g = div_sym(n("1.0"), call_sym("sqrt", {sym(Sym::Sub, "", {n("1.0"), sq(u)})}));
+      else if (f == "acos") g = neg_sym(div_sym(n("1.0"), call_sym("sqrt", {sym(Sym::Sub, "", {n("1.0"), sq(u)})})));
+      else if (f == "atan") g = div_sym(n("1.0"), sym(Sym::Add, "", {n("1.0"), sq(u)}));
+      else if (f == "sinh") g = call_sym("cosh", {u});
+      else if (f == "cosh") g = call_sym("sinh", {u});
+      else if (f == "tanh") g = sym(Sym::Sub, "", {n("1.0"), sq(call_sym("tanh", {u}))});
+      else if (f == "exp") g = e;
+      else if (f == "log") g = div_sym(n("1.0"), u);
+      else if (f == "log10") g = div_sym(n("1.0"), sym(Sym::Mul, "", {u, call_sym("log", {n("10.0")})}));
+      else if (f == "sqrt") g = div_sym(n("1.0"), sym(Sym::Mul, "", {n("2.0"), e}));
+      else if (f == "abs") g = call_sym("sign", {u});
+      else throw NoRule{f};
+      return mul_sym(g, du);
+    }
+  }
+  return nullptr;
+}
+
+// Gaussian elimination with row partial pivoting, and damped Newton on it, emitted into each station that has a torn set.
+constexpr std::string_view kTornSolver = R"cpp(
+// The torn sets' tolerances and limits, all fixed (the same inputs give the same bits):
+constexpr double kTornPivot = 1e-12;   // singular: a pivot at most this of its row's largest |entry|
+constexpr double kNewtonStep = 1e-12;  // converged: every full Newton step |Δ_i| ≤ this·max(1, |z_i|)
+constexpr double kNewtonStall = 1e-8;  // or ≤ this·max(1, |z_i|) when the full step no longer lowers max|r|: rounding
+                                       // (an ill-conditioned set's step stays at about cond(J)·ε·|z| at its root)
+constexpr int kNewtonHalvings = 10;    // a step halves at most this often while it doesn't lower max|r|
+constexpr int kNewtonIterations = 50;
+
 // Solves the n×n row-major a·z = b in place (b becomes z): a linear torn set of the model's equations. Gaussian
 // elimination with row partial pivoting (the lowest row on a tie), in a fixed order; no BLAS. A pivot that isn't
-// finite or is at most 1e-12 of its row's largest |entry| in a (as given) makes the set singular here: it throws,
+// finite or is at most kTornPivot of its row's largest |entry| in a (as given) makes the set singular here: it throws,
 // and the run ends. Relative to each row, so an equation written in small units isn't taken for a singular one.
 // A NaN in a always ends at a non-finite pivot (0·NaN spreads); a NaN in b gives NaN unknowns, as any equation would.
 [[maybe_unused]] void solve_torn(double* a, double* b, int n, const char* set, double t) {
@@ -701,7 +986,7 @@ constexpr std::string_view kTornSolver = R"(
     for (int i = k + 1; i < n; ++i)
       if (std::fabs(a[i * n + k]) > std::fabs(a[p * n + k])) p = i;
     const double pivot = a[p * n + k];
-    if (!std::isfinite(pivot) || !(std::fabs(pivot) > 1e-12 * row[p])) {
+    if (!std::isfinite(pivot) || !(std::fabs(pivot) > kTornPivot * row[p])) {
       char when[32];
       std::snprintf(when, sizeof when, "%.17g", t);
       throw std::runtime_error(std::string("the torn set of equations ") + set + " is singular at t = " + when);
@@ -723,7 +1008,77 @@ constexpr std::string_view kTornSolver = R"(
     b[k] = s / a[k * n + k];
   }
 }
-)";
+
+// The Jacobian of `residual` at z by forward differences, column by column in order: h = √ε·max(1, |z_j|).
+template <class Residual>
+[[maybe_unused]] void fd_jacobian(const Residual& residual, const double* z, const double* r, double* jac, int n) {
+  std::vector<double> at(z, z + n), rh(static_cast<std::size_t>(n));
+  for (int j = 0; j < n; ++j) {
+    const double zj = at[j], h = (zj + 1.4901161193847656e-08 * std::fmax(1.0, std::fabs(zj))) - zj;
+    at[j] = zj + h;
+    residual(at.data(), rh.data());
+    at[j] = zj;
+    for (int i = 0; i < n; ++i) jac[i * n + j] = (rh[i] - r[i]) / h;
+  }
+}
+
+// Solves residual(z) = 0 in place from z (the unknowns' start values): a nonlinear torn set of the model's equations.
+// Damped Newton: J·Δ = −r by solve_torn; the step halves while it doesn't lower max|r|, at most kNewtonHalvings times.
+// Converged when r is 0, or every full step |Δ_i| ≤ kNewtonStep·max(1, |z_i|), or ≤ kNewtonStall·max(1, |z_i|) once the
+// full step no longer lowers max|r|; at most kNewtonIterations, else it throws, and the run ends. A NaN residual is never
+// lower, nor converged. Nothing carries over from the last call, so the same inputs give the same bits.
+template <class Residual, class Jacobian>
+[[maybe_unused]] void solve_newton(double* z, int n, const Residual& residual, const Jacobian& jacobian, const char* set, double t) {
+  const std::size_t m = static_cast<std::size_t>(n);
+  std::vector<double> r(m), trial(m), rt(m), jac(m * m), dz(m);
+  const auto norm = [](const std::vector<double>& v) {
+    double out = 0.0;
+    for (const double e : v) {
+      if (std::isnan(e)) return e;  // wherever it is: never lower than a finite max|r|, never 0
+      out = std::fmax(out, std::fabs(e));
+    }
+    return out;
+  };
+  const auto say = [&](const char* what, double value) {
+    char text[64];
+    std::snprintf(text, sizeof text, what, value);
+    return std::string(text);
+  };
+  residual(z, r.data());
+  for (int it = 0; it < kNewtonIterations; ++it) {
+    const double rn = norm(r);
+    if (rn == 0.0) return;
+    jacobian(z, r.data(), jac.data());
+    for (std::size_t i = 0; i < m; ++i) dz[i] = -r[i];
+    solve_torn(jac.data(), dz.data(), n, set, t);
+    bool small = true, settled = true;  // the full step, against kNewtonStep and kNewtonStall
+    for (std::size_t i = 0; i < m; ++i) {
+      const double scale = std::fmax(1.0, std::fabs(z[i]));
+      if (!(std::fabs(dz[i]) <= kNewtonStep * scale)) small = false;
+      if (!(std::fabs(dz[i]) <= kNewtonStall * scale)) settled = false;
+    }
+    double lambda = 1.0;
+    bool lower = false;
+    for (int halved = 0;; ++halved) {
+      for (std::size_t i = 0; i < m; ++i) trial[i] = z[i] + lambda * dz[i];
+      residual(trial.data(), rt.data());
+      if (norm(rt) < rn) {
+        lower = true;
+        break;
+      }
+      if (halved == kNewtonHalvings) break;
+      lambda *= 0.5;
+    }
+    if (settled && !small && !(lower && lambda == 1.0) && std::isfinite(rn)) return;  // at the rounding floor
+    for (std::size_t i = 0; i < m; ++i) z[i] = trial[i];
+    std::swap(r, rt);
+    if (small && std::isfinite(norm(r))) return;
+  }
+  throw std::runtime_error(std::string("the nonlinear torn set of equations ") + set + " did not converge at t = " +
+                           say("%.17g", t) + " in " + std::to_string(kNewtonIterations) + " iterations (|r| = " +
+                           say("%.3g", norm(r)) + ")");
+}
+)cpp";
 
 // --- the station's interface, and the ODE ---
 
@@ -902,6 +1257,7 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     };
     const std::size_t n = z.size();
     std::vector<std::string> a(n * n, "0.0"), b(n, "0.0");
+    bool nonlinear = false;
     for (std::size_t i = 0; i < n; ++i) {
       const std::string& text = d.equations.at(block[i]);
       const auto sides = split_equation(text);
@@ -910,19 +1266,71 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         return false;
       }
       Lin r;
+      if (nonlinear) continue;
       try {
         const Lin lhs = Affine(sides->first, unknown, aliased).run(), rhs = Affine(sides->second, unknown, aliased).run();
         r = lhs;
         r.c = rhs.c.empty() ? lhs.c : lhs.c.empty() ? "-(" + rhs.c + ")" : "(" + lhs.c + ") - (" + rhs.c + ")";
         for (const auto& [j, t] : rhs.k) r.k[j] = r.k.contains(j) ? "(" + r.k[j] + ") - (" + t + ")" : "-(" + t + ")";
-      } catch (const Nonlinear& e) {
-        s.ode_blocker = "equations " + set + " form a nonlinear torn set (" + e.why + ")";
-        return false;
+      } catch (const Nonlinear&) {
+        nonlinear = true;  // Newton, below
+        continue;
       }
       for (const auto& [j, t] : r.k) a[i * n + j] = to_cpp(t, spell);
       if (!r.c.empty()) b[i] = "-(" + to_cpp(r.c, spell) + ")";
     }
     const std::string id = "torn_" + std::to_string(block.front());
+    const auto field_of = [&](std::size_t j) {
+      return state_index.contains(z[j]->name) ? "der_" + cname(z[j]->name) : cname(z[j]->name);
+    };
+    if (nonlinear) {
+      // Damped Newton (solve_newton) from the unknowns' start values, with the Jacobian derived here
+      const auto zspell = [&](std::string_view name, bool der) -> std::string {
+        if (const auto j = unknown(name, der)) return "z[" + std::to_string(*j) + "]";
+        return spell(name, der);
+      };
+      const auto is_z = [&](const Sym& e) { return unknown(e.s, e.kind == Sym::Der).has_value(); };
+      std::string residuals, jacobian;
+      for (std::size_t i = 0; i < n; ++i) {
+        const auto sides = split_equation(d.equations.at(block[i]));
+        const SymP res = sym(Sym::Sub, "", {SymParser(sides->first, aliased).run(), SymParser(sides->second, aliased).run()});
+        residuals += "    out[" + std::to_string(i) + "] = " + to_cpp(print(res), zspell) + ";\n";
+        for (std::size_t j = 0; j < n; ++j) {
+          SymP dj;
+          try {
+            dj = diff(res, [&](const Sym& e) { return is_z(e) && unknown(e.s, e.kind == Sym::Der) == j; });
+          } catch (const NoRule& e) {
+            s.ode_blocker = "equations " + set + " form a nonlinear torn set with a call the generator can't differentiate (" + e.fn + ")";
+            return false;
+          }
+          jacobian += "    jac[" + std::to_string(i * n + j) + "] = " + (dj ? to_cpp(print(dj), zspell) : std::string("0.0")) + ";\n";
+        }
+      }
+      std::string starts;
+      for (std::size_t j = 0; j < n; ++j) {
+        std::string guess = "0.0";
+        if (!state_index.contains(z[j]->name) && !z[j]->start.empty()) {
+          try {
+            guess = to_cpp(z[j]->start, spell);
+          } catch (const GenerateError&) {
+          }
+        }
+        starts += (j ? ", " : "") + guess;
+      }
+      std::string line = "// the torn set of equations " + set + ", nonlinear in";
+      for (const Var* v : z) line += " " + (state_index.contains(v->name) ? "der(" + v->name + ")" : v->name);
+      line += "\n  const auto " + id + "_r = [&](const double* z, double* out) {\n" + residuals + "  };\n" +
+              "  const auto " + id + "_j = [&]([[maybe_unused]] const double* z, const double*, double* jac) {\n" + jacobian + "  };\n" +
+              "  double " + id + "_z[] = {" + starts + "};\n" +
+              "  solve_newton(" + id + "_z, " + std::to_string(n) + ", " + id + "_r, " + id + "_j, " + cpp_string(set) + ", t);";
+      s.eq_lines.push_back(line);
+      for (std::size_t j = 0; j < n; ++j) {
+        s.var_fields.push_back(field_of(j));
+        s.eq_lines.push_back("v." + field_of(j) + " = " + id + "_z[" + std::to_string(j) + "];");
+      }
+      s.torn = true;
+      return true;
+    }
     std::string line = "// the torn set of equations " + set + ", linear in";
     for (const Var* v : z) line += " " + (state_index.contains(v->name) ? "der(" + v->name + ")" : v->name);
     line += "\n  double " + id + "_a[] = {";
@@ -1991,7 +2399,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   r.path = fmu ? "fmu" : "ode";
   r.reason = o.path != "auto" ? "asked for --path " + o.path
              : fmu            ? "FMU: " + *spec.ode_blocker
-                              : "ODE: no events, no nonlinear torn sets, no external functions";
+                              : "ODE: no events, no external functions";
 
   constexpr int port = 51311;  // Simplicial stations: 51301 up, the tutorials hold 51301..51310
   progress("generate", 0.5);

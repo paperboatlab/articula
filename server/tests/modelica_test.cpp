@@ -2338,6 +2338,26 @@ end Kw;
   INFO(kw);
   CHECK(kw.find("v.switch_") != std::string::npos);
   CHECK(kw.find("bool feedthrough() const override { return true; }") != std::string::npos);
+
+  // a torn set whose b reads the input, and an output that reads one of its unknowns: feedthrough (#201's review)
+  std::ofstream(dir / "TornIn.mo") << R"(model TornIn
+  Real x(start = -2, fixed = true);
+  Real a, c, e;
+  Modelica.Blocks.Interfaces.RealInput u;
+  Modelica.Blocks.Interfaces.RealOutput y;
+equation
+  der(x) = 1;
+  c - 2 * e = x * a;
+  a + c = e;
+  a + c + e = u;
+  y = a;
+end TornIn;
+)";
+  mo::generate(omc, {.source = dir / "TornIn.mo", .model = "TornIn", .out = dir / "tornin-cpp", .path = "ode"});
+  const std::string tin = read_text(dir / "tornin-cpp" / "domain" / "torn_in.cpp");
+  INFO(tin);
+  CHECK(tin.find("solve_torn(") != std::string::npos);
+  CHECK(tin.find("bool feedthrough() const override { return true; }") != std::string::npos);
   fs::remove_all(dir);
 }
 

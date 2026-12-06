@@ -327,7 +327,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     // the model loaded under a lock tab keeps its tab: a library class looked at never takes the loaded model's place
     // (that preview is kept instead)
     const replaces = preview && strip.includes(preview) && !(isLib(id) && preview === model?.file) ? preview : null;
-    const next = openTab({ tabs: strip, current, preview: replaces }, id, { keep: !look || !editor.previewTabs, pinned });
+    const next = openTab({ tabs: strip, current, preview: replaces }, id, { keep: !look || !editor.previewTabs, pinned,
+      dirty: (f) => f === model?.file && (actions.dirty || textDirty) });   // an edited preview the effect hasn't kept yet stays
     setOrder(next.tabs);
     setPreview(next.preview);
     if (!next.closed.length) return;

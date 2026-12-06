@@ -585,8 +585,8 @@ struct Registry {
 
 #ifndef _WIN32
 // A station's domain `code` (namespace and register_<id>), compiled with the SDK's warnings against kDiscreteSdk and
-// run as Simplicial runs events (Run::advance, simplicial#284): RK4 steps of `dt`; a function crosses when it goes
-// from one side into or through 0 (`across`), never out of an exact 0, and one an event left at exactly 0 is on the
+// run as Simplicial runs events (Run::advance, simplicial#284): RK4 steps on a clock of `dt`; a function crosses when it
+// goes from one side into or through 0 (`across`), never out of an exact 0, and one an event left at exactly 0 is on the
 // side it came from (`rest_side`); a crossing is located by bisection on the step from its start, then on_event
 // for each function that crossed. Its x and d at the start and at each target time, and its events. None without a
 // c++ on PATH.
@@ -610,7 +610,7 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
   std::ofstream(dir / (id + ".cpp")) << code;
   std::string list;
   for (const double t : targets) list += (list.empty() ? "" : ", ") + std::to_string(t);
-  std::ofstream(dir / "run.cpp") << "#include <algorithm>\n#include <cstdio>\n#include \"" << id << ".hpp\"\n"
+  std::ofstream(dir / "run.cpp") << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include \"" << id << ".hpp\"\n"
                                  << "using State = paperboat::solve::State;\nint main() {\n  paperboat::Registry registry;\n  " << id
                                  << "::register_" << id << "(registry);\n  auto m = registry.make({" << props << "});\n"
                                  << "  const double targets[] = {" << list << "};\n  const double dt = " << dt << ";\n" << R"(
@@ -634,7 +634,8 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
   double t = 0;
   for (const double target : targets) {
     while (t < target - 1e-12) {
-      const double h = std::min(dt, target - t);
+      // to the clock's next tick (an event's short step doesn't move the clock), or the target
+      const double h = std::min((std::floor(t / dt + 1e-9) + 1) * dt, target) - t;
       const State x0 = m->x();
       State g0 = m->events(t, x0, {});
       if (rest_side.size() != g0.size()) rest_side.assign(g0.size(), 0.0);

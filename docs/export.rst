@@ -246,16 +246,18 @@ it overrides:
      - g at the time, the state and the inputs the run passes: the block's outputs.
    * - ``feedthrough()``
      - Whether an output reads an input, through the model's equations (an output equal to a state, or
-       to a state times a parameter, does not). With feedthrough the run passes each pass's inputs to
-       ``outputs()`` and counts the block in an algebraic loop; without, it reads the outputs before the
-       pass and passes no inputs.
+       to a state times a parameter, does not); on a **Linear station**, whether D has a nonzero entry,
+       from its props as they are. With feedthrough the run passes each pass's inputs to ``outputs()``
+       and counts the block in an algebraic loop; without, it reads the outputs before the pass and
+       passes no inputs, so a strictly proper plant (D = 0) closes a loop with a controller as an ODE.
    * - ``states()``
      - Each state's name and unit, in the order the state vector holds them (omc's order, which is not
        always the declaration's).
    * - ``linear()``
      - Only on a station exported as **Linear station**: its exact A, B, C and D, row by row over the
        states as ``states()`` names them and the block's inputs and outputs, so Simplicial need not
-       linearise it again.
+       linearise it again. They are read from its props (``A[1,1]`` …), so a changed entry changes
+       ``linear()`` as it changes f and g.
    * - ``read()``
      - A readout of the state alone, g at t = 0 with no inputs (the end of a run, a log). Runs read
        ``outputs()``.
@@ -283,8 +285,9 @@ Station** and **Linear station** pack it, and the ``.pst``'s ``PACKAGE.json`` ge
    * - ``build_image``
      - What built it: the wasi-sdk and Paperboat versions, such as ``wasi-sdk-34.0 + paperboat 0.1.7``.
 
-Each export generates the station afresh and removes an older ``build-wasm/``, so a module built from the
-last export's sources is never packed with this one's. Without a module the ``.pst`` is as before: it
+Each export generates the station afresh and removes an older ``build-wasm/``, so a module built there from
+the last export's sources is never packed with this one's. (``paperboat pack`` also packs a
+``station.wasm`` put at the station's top by hand, as it is.) Without a module the ``.pst`` is as before: it
 runs as a station, but not in Julix. Articula does not build the module itself yet.
 
 Import

@@ -500,6 +500,53 @@ end Loop;
   fs::remove_all(dir);
 }
 
+TEST_CASE("a parameter bound to a prop follows it, though omc folds the prop as structural (#179)", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-bound-param-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  // As MSL's LimPID: limiter.uMax = yMax = umax, and an if-equation checks a start value against yMax, so omc's
+  // front end evaluates yMax as structural and folds umax with it. r decides a conditional component: it must
+  // be evaluated, so it can't be a prop.
+  const std::string source = R"(model Clamp
+  parameter Real umax = 24 "Limit";
+  parameter Real lim = umax "Bound to umax";
+  parameter Real r = 2 "Decides the structure";
+  input Real u;
+  output Real y;
+  Real x(start = 0, fixed = true);
+  Real w = 1 if r > 1;
+equation
+  if lim < 0 then
+    assert(false, "the limit is negative");
+  end if;
+  der(x) = u - x;
+  y = lim * x;
+end Clamp;
+)";
+  std::ofstream(dir / "Clamp.mo") << source;
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Clamp.mo", .out = dir / "clamp-cpp", .path = "ode"});
+  CHECK(r.path == "ode");
+  const std::string domain = read_text(dir / "clamp-cpp" / "domain" / "clamp.cpp");
+  INFO(domain);
+  CHECK(domain.find(R"({.id = "umax", .default_value = 24.0})") != std::string::npos);
+  CHECK(domain.find("p_.umax = get_or(in, \"umax\");") != std::string::npos);
+  CHECK(domain.find("p_.lim = p_.umax;") != std::string::npos);  // not the folded 24.0
+  CHECK(domain.find(R"({.id = "r")") == std::string::npos);
+  const auto named = [&](std::string_view what) {
+    return std::any_of(r.notices.begin(), r.notices.end(), [&](const std::string& n) { return n.find(what) != std::string::npos; });
+  };
+  CHECK(named("parameter r = 2"));
+  CHECK_FALSE(named("parameter umax"));
+  // The model itself is as it was: in omc and on disk.
+  CHECK(read_text(dir / "Clamp.mo") == source);
+  CHECK(mo::parse_value(omc.call("list(Clamp)")).atom.find("Evaluate") == std::string::npos);
+  const auto names = mo::parse_value(omc.call("getClassNames()"));
+  CHECK(std::none_of(names.items.begin(), names.items.end(), [](const mo::OmValue& v) { return v.atom.find("Clamp") != std::string::npos && v.atom != "Clamp"; }));
+  fs::remove_all(dir);
+}
+
 #if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
 // bin/articula runs `articula-server --app <dist> "$@"`: a command after --app is still the command.
 TEST_CASE("a command after a leading --app runs the command, not the server (#46)", "[cli]") {

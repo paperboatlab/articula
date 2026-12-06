@@ -521,9 +521,10 @@ struct Spec {
 bool top_level(const Var& v) { return v.name.find('.') == std::string::npos && v.name.find('$') == std::string::npos; }
 
 // `components`: the model's top-level components in declaration order; probes among them;
-// `hidden`: the protected ones (private variables: computed inside, never props).
+// `hidden`: the protected ones (private variables: computed inside, never props); `fixed`: parameters omc
+// evaluated, so no prop can change them (unfold()).
 Spec build(const Dae& d, const std::string& model, const std::vector<std::string>& components,
-           const std::set<std::string>& probes, const std::set<std::string>& hidden) {
+           const std::set<std::string>& probes, const std::set<std::string>& hidden, const std::set<std::string>& fixed = {}) {
   Spec s;
   s.model = model;
   s.label = short_name(model);
@@ -577,6 +578,12 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     if (!top_level(v) || v.variability != "parameter" || v.direction == "input" || hidden.contains(v.name)) continue;
     if (v.type != "Real" && v.type != "Integer" && v.type != "Boolean") continue;
     const auto value = number(v.bind.empty() ? v.start : v.bind);
+    if (fixed.contains(v.name)) {
+      s.notices.push_back("parameter " + v.name + " = " + (v.bind.empty() ? v.start : v.bind) +
+                          " is fixed in the station, not a prop: omc evaluates it, as it decides the model's structure "
+                          "(change it in the model and export again)");
+      continue;
+    }
     if (!value) {
       s.notices.push_back("parameter " + v.name + " = " + v.bind + " is computed, not a prop");
       continue;
@@ -1417,6 +1424,102 @@ std::set<std::string> probes(Omc& omc, const std::string& model, std::vector<std
   return out;
 }
 
+// omc's front end evaluates a parameter that decides the model's structure (an if-equation's condition, as
+// LimPID's check of y_start against yMax), with every parameter its binding reads, up to the model's own: the
+// flat model has them `final`, their values folded in, and a prop for one would change nothing (#179). A copy
+// of the class, `model` = the copy, marks the model's own folded Real parameters annotation(Evaluate = false),
+// so omc keeps them parameters and the bindings that read them (`kept`); one it must evaluate all the same (a
+// conditional component's condition) stays folded (`fixed`), as do folded Integer and Boolean ones. The model
+// itself, in omc and on disk, is left as it is; the copy goes with this object.
+struct Unfolded {
+  Omc& omc;
+  std::string model, copy;
+  std::set<std::string> kept, fixed;
+  Unfolded(Omc& o, std::string m) : omc(o), model(std::move(m)) {}
+  Unfolded(const Unfolded&) = delete;
+  Unfolded& operator=(const Unfolded&) = delete;
+  ~Unfolded() {
+    if (!copy.empty()) omc.call("deleteClass(" + copy + ")"), omc.errors();
+  }
+};
+
+// The model's own parameters a flat model has `final`, each with its base type (Real, Integer, Boolean, …).
+std::map<std::string, std::string> final_parameters(std::string_view flat, const std::map<std::string, std::string>& own) {
+  std::map<std::string, std::string> out;
+  std::size_t at = 0;
+  while (at < flat.size()) {
+    std::size_t end = flat.find('\n', at);
+    if (end == std::string_view::npos) end = flat.size();
+    const std::string line = trim(flat.substr(at, end - at));
+    at = end + 1;
+    constexpr std::string_view lead = "final parameter ";
+    if (!line.starts_with(lead)) continue;
+    const std::size_t type_end = line.find(' ', lead.size());
+    if (type_end == std::string::npos) continue;
+    std::size_t k = type_end + 1;
+    while (k < line.size() && (std::isalnum(static_cast<unsigned char>(line[k])) || line[k] == '_')) ++k;
+    const std::string name = line.substr(type_end + 1, k - type_end - 1);
+    if (own.contains(name)) out[name] = line.substr(lead.size(), type_end - lead.size());
+  }
+  return out;
+}
+
+void unfold(Unfolded& u) {
+  Omc& omc = u.omc;
+  // The model's own public parameters, not final and not Evaluate = true: their declared types.
+  std::map<std::string, std::string> type_of;
+  const OmValue comps = parse_value(omc.call("getComponents(" + u.model + ")"));
+  const OmValue notes = parse_value(omc.call("getComponentAnnotations(" + u.model + ")"));
+  for (std::size_t i = 0; i < comps.size(); ++i) {
+    const OmValue& c = comps[i];
+    if (c.size() < 9 || c[3].atom != "public" || c[4].atom != "false" || c[8].atom != "parameter") continue;
+    std::string note;
+    if (i < notes.size())
+      for (const auto& a : notes[i].items)
+        for (const char ch : a.atom)
+          if (!std::isspace(static_cast<unsigned char>(ch))) note += ch;
+    if (note.find("Evaluate=true") != std::string::npos) continue;
+    type_of[c[1].atom] = c[0].atom;
+  }
+  if (type_of.empty()) return;
+  const std::string flat = parse_value(omc.call("instantiateModel(" + u.model + ")", std::chrono::minutes(2))).atom;
+  omc.errors();
+  std::set<std::string> reals;
+  for (const auto& [n, type] : final_parameters(flat, type_of)) (type == "Real" ? reals : u.fixed).insert(n);
+  if (reals.empty()) return;
+
+  const auto dot = u.model.rfind('.');  // the copy goes beside the class, so its names resolve as they do there
+  const std::string name = short_name(u.model) + "__articula_station";
+  const std::string copy = dot == std::string::npos ? name : u.model.substr(0, dot) + "." + name;
+  const std::string within = dot == std::string::npos ? "" : ", " + u.model.substr(0, dot);  // omc's TopLevel fails
+  // A copy with `these` marked; whether omc then keeps every one of them a parameter.
+  const auto attempt = [&](const std::set<std::string>& these) {
+    omc.call("deleteClass(" + copy + ")");
+    if (omc.call("copyClass(" + u.model + ", " + quote(name) + within + ")") != "true") return omc.errors(), false;
+    for (const auto& n : these)
+      if (omc.call("updateComponent(" + n + ", " + type_of.at(n) + ", " + copy + ", annotate=Evaluate(false))") != "true")
+        return omc.errors(), false;
+    const std::string text = parse_value(omc.call("instantiateModel(" + copy + ")", std::chrono::minutes(2))).atom;
+    omc.errors();
+    if (text.empty()) return false;
+    const auto still = final_parameters(text, type_of);
+    return std::none_of(these.begin(), these.end(), [&](const std::string& n) { return still.contains(n); });
+  };
+  u.copy = copy;  // deleted with u, whatever happens here
+  if (attempt(reals)) u.kept = reals;
+  else {
+    for (const auto& n : reals) {
+      std::set<std::string> more = u.kept;
+      more.insert(n);
+      if (attempt(more)) u.kept = std::move(more);
+    }
+    if (!u.kept.empty() && !attempt(u.kept)) u.kept.clear();
+  }
+  for (const auto& n : reals)
+    if (!u.kept.contains(n)) u.fixed.insert(n);
+  if (!u.kept.empty()) u.model = copy;
+}
+
 std::string run_tool(const std::string& command) {
   if (std::system(command.c_str()) != 0) throw GenerateError("failed: " + command);
   return {};
@@ -1488,15 +1591,28 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   }
 
   progress("flatten", 0.25);
-  const OmValue dump = parse_value(ok_call(
-      omc, "dumpXMLDAE(" + r.model + ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
-           "fileNamePrefix=\"" + station_name(r.model) + "_dae\")"));
-  if (!dump.is_list || dump.size() < 2 || dump[0].atom != "true") throw GenerateError("dumpXMLDAE failed: " + omc.errors());
-  const Dae dae = parse_dae(read_file(dump[1].atom));
   std::vector<std::string> components;
   std::set<std::string> hidden;
   const std::set<std::string> probed = probes(omc, r.model, components, hidden);
-  Spec spec = build(dae, r.model, components, probed, hidden);
+  // The equations of `model`, r.model or its unfolded copy: the same names either way.
+  const auto equations = [&](const std::string& model, const std::set<std::string>& fixed) {
+    const OmValue dump = parse_value(ok_call(
+        omc, "dumpXMLDAE(" + model + ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
+             "fileNamePrefix=\"" + station_name(r.model) + "_dae\")"));
+    if (!dump.is_list || dump.size() < 2 || dump[0].atom != "true") throw GenerateError("dumpXMLDAE failed: " + omc.errors());
+    return build(parse_dae(read_file(dump[1].atom)), r.model, components, probed, hidden, fixed);
+  };
+  Unfolded unfolded(omc, r.model);
+  unfold(unfolded);
+  std::string model = unfolded.model;  // what the station is built from
+  Spec spec = equations(model, unfolded.fixed);
+  if (spec.ode_blocker && model != r.model && o.path != "fmu") {
+    // Kept a parameter, a structural if-equation stays one, and the model can't be an ODE: it can as it was,
+    // with those parameters fixed.
+    std::set<std::string> all = unfolded.fixed;
+    all.insert(unfolded.kept.begin(), unfolded.kept.end());
+    if (Spec as_was = equations(r.model, all); !as_was.ode_blocker) spec = std::move(as_was), model = r.model;
+  }
   const OmValue description = parse_value(omc.call("getClassComment(" + r.model + ")"));
   spec.description = trim(description.atom);
 
@@ -1586,7 +1702,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     if (o.fmu_solver != "cvode" && o.fmu_solver != "euler") throw GenerateError("the FMU solver is cvode or euler, not " + o.fmu_solver);
     omc.call("setCommandLineOptions(\"--fmiFlags=s:" + o.fmu_solver + "\")");
     const OmValue built = parse_value(ok_call(
-        omc, "buildModelFMU(" + r.model + ", version=\"2.0\", fmuType=\"cs\", fileNamePrefix=\"" + spec.label +
+        omc, "buildModelFMU(" + model + ", version=\"2.0\", fmuType=\"cs\", fileNamePrefix=\"" + spec.label +
                  "\", platforms={\"static\"})",
         std::chrono::minutes(10)));  // a compile: a MultiBody FMU takes minutes, not omc's 30 s
     const fs::path fmu_file = built.atom;

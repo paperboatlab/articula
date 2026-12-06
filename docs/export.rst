@@ -141,3 +141,12 @@ edited on the Station page; the Flow block carries only the inputs and outputs. 
 ``station.toml``, is the model's short name in kebab case (``MotorMSD`` is ``motor-msd``), and the station
 announces that same name as its engine, so Simplicial opens a flow saved on it without asking. See the
 `Simplicial manual <https://paperboatlab.org/apps/simplicial/>`_ for running it.
+
+A parameter bound to a prop follows it, however deep: in a ``LimPID`` with ``yMax = umax``, changing
+``umax`` changes the limit. omc evaluates a parameter that decides the model's structure, and every
+parameter its binding reads, up to the model's own (``LimPID`` checks ``y_start`` against ``yMax`` in an
+``if``, so it would evaluate ``umax``). The export keeps the model's own such Real parameters props, by
+building from a copy of the class that marks them ``annotation(Evaluate = false)``; your model and its
+file stay as they are. One omc must evaluate all the same (a conditional component's condition), or an
+Integer or Boolean one, is fixed at its value in the station: it is no prop, and the export's notes name
+it, so change it in the model and export again.

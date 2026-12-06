@@ -8,3 +8,7 @@ dist/
 server/build/
 build/
 
+
+# Agent instruction files stay local
+AGENTS.md
+CLAUDE.md

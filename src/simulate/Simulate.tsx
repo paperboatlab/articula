@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Icon, Key, MessageCard, NumberField, Segmented, Select, SettingRow, SettingsSection, Spinner, Switch, Tabs, VariableGroup, VariableRow, readStored, writeStored, type Toast } from "@paperboatlab/ui";
+import { formatNumber, Icon, Key, MessageCard, minus, NumberField, Segmented, Select, SettingRow, SettingsSection, Spinner, Switch, Tabs, VariableGroup, VariableRow, readStored, writeStored, type Toast } from "@paperboatlab/ui";
 import { Plot2D, type Plot2DLayer, type PlotAxes } from "@paperboatlab/ui/plot";
 import { isPlots, KEEP, pick, setAxis, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "./plots.ts";
 import { SolverSettings } from "./SolverSettings.tsx";
@@ -128,7 +128,8 @@ export function leafOf(n: string): string {
   const rest = g ? i.slice(g.length + 1) : i;
   return i === n ? rest : `der(${rest})`;
 }
-const fmt = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "–" : Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(3) : String(+v.toPrecision(5)));
+/** A value as the setup and the results read it, with the kit's true minus: far ones in exponent form, "–" for none. */
+const fmt = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "–" : Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 1e-3) ? minus(v.toExponential(3)) : formatNumber(v, 5));
 
 /** Simulation setup ▸ Output (articula#111): the result's format and filter, and what it keeps. */
 function OutputPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>) => void }) {

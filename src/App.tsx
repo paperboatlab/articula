@@ -21,6 +21,7 @@ import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./dock/index.tsx";
 import { overdetermined } from "./dock/dock.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
+import { libraryNews } from "./library/news.ts";
 import { ExtendDialog, LibraryClass, classOfLibraryFile } from "./library/LibraryClass.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
 import { Packages } from "./library/Packages.tsx";
@@ -259,6 +260,22 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     say(e.message, "error");
     show({ title, detail: e.message, state: "failed" });
   };
+  // a Modelica library installed or removed anywhere (paperboat#258): an added one is loaded at once and the Library
+  // reads it again, with no restart; the toast says what and from where
+  const [libraries, setLibraries] = useState(0);  // bumped by each library loaded: the Library reads omc again
+  const loadLibrary = useRef(actions.loadLibrary);
+  loadLibrary.current = actions.loadLibrary;
+  useEffect(() => omc.onPackages((change) => {
+    const news = libraryNews(change);
+    const id = show({ title: news.title, detail: news.detail, state: news.load.length ? "working" : "done" });
+    void Promise.allSettled(news.load.map((lib) => loadLibrary.current(lib))).then((done) => {
+      setLibraries((n) => n + 1);
+      if (!news.load.length) return;
+      const failed = done.flatMap((d, i) => (d.status === "rejected" ? [news.load[i]] : []));
+      show({ id, title: news.title, state: failed.length ? "failed" : "done",
+        detail: failed.length ? `${failed.join(", ")} couldn't be loaded: open it from Load library` : news.detail });
+    });
+  }), [omc, show]);
   // omc's session: a loss after it was up stays until dismissed; its return turns the same toast done.
   const session = useRef<{ up: boolean; id?: number }>({ up: false });
   useEffect(() => {
@@ -1172,7 +1189,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 say(`Copied ${entry.path}`);
               }}
             >
-              <Library omc={omc} model={model?.name ?? ""}
+              <Library omc={omc} model={model?.name ?? ""} loaded={libraries}
                 onPlace={(cls) => model && api && void actions.place(cls, freeSpot(model)).then((name) => {
                   // a double-click adds: it says so, and Remove takes that part back (not whatever was done last: Undo would),
                   // in the model it was added to: the toast goes when that model does, and after a while
@@ -1328,7 +1345,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             onLoad={(lib) => {
               const id = show({ title: `Loading ${lib}`, state: "working" });
               return actions.loadLibrary(lib).then(
-                () => void show({ id, title: `Loaded ${lib}`, detail: "in the Library", state: "done" }),
+                () => (setLibraries((n) => n + 1), void show({ id, title: `Loaded ${lib}`, detail: "in the Library", state: "done" })),
                 (e: Error) => (say(e.message, "error"), void show({ id, title: `Couldn't load ${lib}`, detail: e.message, state: "failed" })),
               );
             }}

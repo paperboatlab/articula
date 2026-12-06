@@ -8,12 +8,16 @@
 // libraries and files it had loaded), and after 3 restarts in a row the bridge is `failed`.
 
 #include <chrono>
+
+#include <nlohmann/json.hpp>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -141,6 +145,28 @@ void load_packages(Omc& omc, const std::filesystem::path& file, bool force = fal
 void load_class_file(Omc& omc, const std::filesystem::path& file);
 // The class `file` defines among the loaded user classes (`Pkg.Sub.B` too), or "" when none does.
 std::string class_in_file(Omc& omc, const std::filesystem::path& file);
+
+// Package changes (paperboat#258): paperboatd passes on `packages.changed` after every install, update or remove,
+// wherever it was made. The kinds Articula uses: PAPERBOAT_USES (`paperboat app open` sets it from apps.toml), else
+// "modelica-library".
+std::vector<std::string> used_kinds();
+// What a `packages.changed` changed of `kinds` (paperboat's eventForApp rule), else nothing: {added: [{name, version}],
+// removed: [...], package: {name, version, was} or null, from}. A refusal (packages.failed) changed nothing.
+std::optional<nlohmann::json> package_change(const nlohmann::json& event, const std::vector<std::string>& kinds);
+
+// While it lives, follows a running paperboatd's events (never starts one: the CLI tells only a running one) and passes
+// each change of the kinds Articula uses to `on_change`, on its own thread. No paperboatd yet: it looks again every few
+// seconds.
+class PackageWatch {
+ public:
+  explicit PackageWatch(std::function<void(const nlohmann::json& change)> on_change);
+  ~PackageWatch();
+  PackageWatch(const PackageWatch&) = delete;
+  PackageWatch& operator=(const PackageWatch&) = delete;
+
+ private:
+  std::jthread thread_;
+};
 
 }  // namespace articula
 

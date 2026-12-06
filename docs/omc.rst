@@ -14,7 +14,7 @@ workspace (Paperboat's user scope for omc), which every session reads.
   the network is allowed for that step only.
 
 In Articula, the runtimes key in the bar shows omc's state; its Libraries… opens the library list: your
-libraries (``paperboat package list omc``), each installed with ``paperboat package add omc <name>@<version>``,
+libraries, in every workspace, as the window's tag, the key's footer and Settings say (``paperboat package list omc``), each installed with ``paperboat package add omc <name>@<version>``,
 and Upgrade all adds each one's newest version from the OpenModelica index. A workspace's libraries from
 before (in its own package volume) still load first in it; the newest version of each is installed for you
 once, and one that can't be is not tried again.

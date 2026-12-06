@@ -1142,7 +1142,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               id: "omc", name: `OpenModelica${omcVersion ? ` ${omcVersion}` : ""}`, lang: "omc", via: status.mode,
               state: running ? "busy" : status.state === "checking" ? "starting" : status.state === "failed" ? "failed" : "idle",
               now: running ? "simulating" : "working", note: status.state === "failed" ? "the next call starts a new session" : undefined,
-            }]} footer={(close) => <><span>Libraries live with this workspace.</span><Key size="sm" kind="quiet" icon="package" onClick={() => { close(); setPackagesOpen(true); }}>Libraries…</Key></>} />
+            }]} footer={(close) => <><span>Your libraries are in every workspace.</span><Key size="sm" kind="quiet" icon="package" onClick={() => { close(); setPackagesOpen(true); }}>Libraries…</Key></>} />
             <Notifications {...notes} />
             <PanelsKey panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: !hidden[p.side] }))} layout={LAYOUT} onToggle={(id) => toggle(id as Side)} />
             <WindowKeys />
@@ -1354,7 +1354,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         )}
 
         {packagesOpen && (
-          <PackageWindow title="Modelica libraries" tags={[status.version || "omc", "this workspace"]} onClose={() => setPackagesOpen(false)}>
+          <PackageWindow title="Modelica libraries" tags={[status.version || "omc", "yours, in every workspace"]} onClose={() => setPackagesOpen(false)}>
             <Packages omc={omc} onInstalled={(name) => show({ title: `Installed ${name}`, detail: "load it from the Library", state: "done" })} />
           </PackageWindow>
         )}
@@ -1370,7 +1370,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 <SettingRow label="omc" hint={`${status.state === "ready" ? "Running" : status.state === "failed" ? "Stopped: the next call starts a new session" : "Starting"}${status.mode ? `, ${status.mode === "native" ? "on this computer" : `in ${status.mode}`}` : ""}; one session per workspace`}>
                   <span className="well">{omcVersion ?? "…"}</span>
                 </SettingRow>
-                <SettingRow label="Libraries" hint="Modelica libraries live with this workspace">
+                <SettingRow label="Libraries" hint="Modelica libraries are yours, in every workspace">
                   <Key size="sm" icon="package" onClick={() => (setSettingsPage(null), setPackagesOpen(true))}>Libraries…</Key>
                 </SettingRow>
               </SettingsSection>

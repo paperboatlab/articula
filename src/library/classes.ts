@@ -1,6 +1,7 @@
 // The class library behind the component browser and `/` quick-add: Modelica's packages, read
 // lazily from omc one package at a time (`getClassNames(P)`), and one flat list of every part for searching.
 
+import { rank } from "@paperboatlab/ui";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 
@@ -286,30 +287,9 @@ export function searchComponents(items: ComponentCardItem[], query: string, cate
 
   const filtered = items.filter(byCategory);
   if (!q) return filtered;
-
-  const score = (it: ComponentCardItem): number => {
-    const name = it.name.toLowerCase();
-    const full = it.full.toLowerCase();
-    if (name === q) return 0;
-    if (name.startsWith(q)) return 1;
-    if (name.split(/[\s\-_]+/).some((w) => w.startsWith(q))) return 2;
-    if (name.includes(q)) return 3;
-    if (full.includes(q)) return 4;
-    const rest = [
-      it.comment,
-      it.category,
-      it.subpackage,
-      ...(it.ports?.map((p) => p.id) ?? []),
-      ...(it.ports?.map((p) => p.class ?? "") ?? []),
-    ].join(" ").toLowerCase();
-    return rest.includes(q) ? 5 : 9;
-  };
-
-  return filtered
-    .map((it) => [score(it), it] as const)
-    .filter(([s]) => s < 9)
-    .sort((a, b) => a[0] - b[0] || a[1].name.length - b[1].name.length || a[1].full.localeCompare(b[1].full))
-    .map(([, it]) => it);
+  // the kit's rank: the short name, then the full path, then the rest; shorter names first, then by path
+  return rank(filtered, q, (it) => [it.name, it.full, [it.comment, it.category, it.subpackage, ...(it.ports?.map((p) => p.id) ?? []), ...(it.ports?.map((p) => p.class ?? "") ?? [])].filter((x): x is string => !!x)],
+    { tie: (a, b) => a.name.length - b.name.length || a.full.localeCompare(b.full) });
 }
 
 /** How many parts sit under each package of `names`, at every depth: `A.B.C` counts for A and A.B. */
@@ -381,14 +361,6 @@ async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {
 
 /** Matches of `query` among `names` by short name first, then by path: "res" finds Resistor. */
 export function search(names: string[], query: string, limit = 40): string[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  const short = (n: string) => n.slice(n.lastIndexOf(".") + 1).toLowerCase();
-  const rank = (n: string) => (short(n) === q ? 0 : short(n).startsWith(q) ? 1 : short(n).includes(q) ? 2 : n.toLowerCase().includes(q) ? 3 : 4);
-  return names
-    .map((n) => [rank(n), n] as const)
-    .filter(([r]) => r < 4)
-    .sort((a, b) => a[0] - b[0] || a[1].length - b[1].length)
-    .slice(0, limit)
-    .map(([, n]) => n);
+  if (!query.trim()) return [];
+  return rank(names, query, (n) => [n.slice(n.lastIndexOf(".") + 1), n], { limit, tie: (a, b) => a.length - b.length });
 }

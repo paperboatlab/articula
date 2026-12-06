@@ -1160,6 +1160,12 @@ json op_generate(Omc& omc, const json& in, const Session& session) {
   GenerateOptions o{.source = in.value("source", ""), .model = in.value("model", ""), .out = in.value("out", ""),
                     .path = in.value("path", "auto"), .dry = in.value("dry", false), .live = true,
                     .fmu_solver = in.value("fmu_solver", "cvode")};
+  if (const json l = in.value("linear", json()); l.is_object()) {  // a linear station: Model::linear()'s matrices
+    using M = std::vector<std::vector<double>>;
+    using N = std::vector<std::string>;
+    o.linear = LinearSpec{.states = l.value("states", N{}), .inputs = l.value("inputs", N{}), .outputs = l.value("outputs", N{}),
+                          .A = l.value("A", M{}), .B = l.value("B", M{}), .C = l.value("C", M{}), .D = l.value("D", M{})};
+  }
   if (o.source.empty()) throw std::runtime_error("generate needs a source .mo");
   if (!o.dry && o.out.empty()) throw std::runtime_error("generate needs an out folder");
   if (!o.dry) refuse_in_example(o.out);
@@ -2847,6 +2853,12 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     g["model"] = stem;
     g["source"] = file.string();
     g["path"] = "ode";
+    // the exact matrices, so the station gives them (Model::linear()) over the ports and states it names
+    json ins = json::array(), outs = json::array(), states = json::array();
+    for (const auto& u : l.inputs) ins.push_back(ident(u));
+    for (const auto& y : l.outputs) outs.push_back(ident(y));
+    for (std::size_t k = 0; k < l.A.size(); ++k) states.push_back(k < l.states.size() ? l.states[k] : "x[" + std::to_string(k + 1) + "]");
+    g["linear"] = {{"states", states}, {"inputs", ins}, {"outputs", outs}, {"A", l.A}, {"B", l.B}, {"C", l.C}, {"D", l.D}};
     try {
       const json r = op_export(omc, g, session);
       copy(r.at("pst_path").get<std::string>());

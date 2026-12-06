@@ -1178,6 +1178,8 @@ struct Spec {
   std::vector<std::string> discrete_fields, discrete_names, discrete_starts;  // eval()'s v.<field>, its name, its start
   std::vector<Relation> relations;
   bool hybrid() const { return !discrete_fields.empty() || !relations.empty(); }
+  // Relations inside a nonlinear torn set: the Newton evaluates them as they are, with no event (omc makes one)
+  std::vector<std::string> unheld;
   std::vector<std::string> notices;
   std::optional<std::string> ode_blocker;  // why this can't be an ODE
   nlohmann::json icon = nlohmann::json::object();
@@ -1421,7 +1423,16 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       return state_index.contains(z[j]->name) ? "der_" + cname(z[j]->name) : cname(z[j]->name);
     };
     if (nonlinear) {
-      const Holding direct(nullptr);  // its relations read z, so they are evaluated as they are, never held
+      // Its relations read z, so they are evaluated as they are, never held, and noted (omc makes an event of each,
+      // so the model isn't at parity: auto keeps it on the FMU); pre() reads d, which holds through the solve.
+      const Hybrid* outer = t_hybrid;
+      const Hybrid direct{
+          .relation = [&](const std::string& a, std::string_view op, const std::string& b, const std::string& text) {
+            if (std::find(s.unheld.begin(), s.unheld.end(), text) == s.unheld.end()) s.unheld.push_back(text);
+            return "(" + a + " " + std::string(op) + " " + b + ")";
+          },
+          .pre = [outer](std::string_view n) { return outer->pre(n); }};
+      const Holding holding_direct(outer ? &direct : nullptr);
       // Damped Newton (solve_newton) from the unknowns' start values, with the Jacobian derived here
       const auto zspell = [&](std::string_view name, bool der) -> std::string {
         if (const auto j = unknown(name, der)) return "z[" + std::to_string(*j) + "]";
@@ -1547,6 +1558,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     if (s.hybrid())
       s.notices.push_back("events: " + std::to_string(s.relations.size()) + " relations held, " +
                           std::to_string(s.discrete_fields.size()) + " discrete variables (articula#183)");
+    for (const auto& text : s.unheld)
+      s.notices.push_back("events: " + text + " is inside a nonlinear torn set, so the ODE station evaluates it as it is, with no event");
     std::vector<std::string> initial = s.ode_blocker ? std::vector<std::string>() : initial_equations(flat);
     // a variable other than a state with fixed = true is held at its start too (a mass's position, when omc picked
     // a spring's stretch for the state), as omc's initial problem holds it
@@ -1768,10 +1781,21 @@ std::string ode_cpp(const Spec& s) {
         "State discrete_start(const State& x, const Params& p_) {\n  State d = {" + d0 + "};\n"
         "  settle(0.0, x, {}, p_, d, kStart);\n  return d;\n}\n\n";
     members =
-        (nr ? "  State events(double t, const State& x, const Values& in) const override { return crossings(t, x, in, p_, d()); }\n\n"
-              "  // A relation crossed: it takes its other side, then the event iteration.\n"
+        (nr ? "  // The relations' functions; one at exactly 0 is put on the side its held value has (±1e-300), as Simplicial\n"
+              "  // puts a function an event left at 0 on the side it came from: a run fires on a sign change into or through\n"
+              "  // 0, never on one out of an exact 0, so a relation at 0 is on its held side and crosses when g leaves it.\n"
+              "  State events(double t, const State& x, const Values& in) const override {\n"
+              "    State g = crossings(t, x, in, p_, d());\n"
+              "    for (std::size_t k = 0; k < kRelations; ++k)\n"
+              "      if (g[k] == 0.0) g[k] = ((d()[kDiscrete + k] != 0.0) == kAbove[k] ? 1.0 : -1.0) * 1e-300;\n"
+              "    return g;\n  }\n\n"
+              "  // A relation crossed: it takes the side its function is on now (at exactly 0, the other side from the one\n"
+              "  // it held: it came from there), then the event iteration. Another relation's event at the same time may\n"
+              "  // have settled it already, so it is not simply flipped.\n"
               "  void on_event(std::size_t which, double t, State& x, const Values& in) override {\n"
-              "    State& d = discrete();\n    d[kDiscrete + which] = d[kDiscrete + which] != 0.0 ? 0.0 : 1.0;\n"
+              "    State& d = discrete();\n"
+              "    const double g = crossings(t, x, in, p_, d)[which];\n"
+              "    d[kDiscrete + which] = g != 0.0 ? ((g > 0.0) == kAbove[which] ? 1.0 : 0.0) : d[kDiscrete + which] != 0.0 ? 0.0 : 1.0;\n"
               "    settle(t, x, in, p_, d, which);\n  }\n\n"
             : std::string()) +
         "  std::vector<paperboat::toolkit::StateDef> discrete_states() const override { return {" + names + "}; }\n\n";
@@ -1817,7 +1841,7 @@ std::string ode_cpp(const Spec& s) {
          "Vars eval([[maybe_unused]] double t, [[maybe_unused]] const State& x, [[maybe_unused]] const Values& in,\n"
          "          [[maybe_unused]] const Params& p_" + d_param + ") {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n" + events + start +
          "// The outputs, g(t, x, in): a function of the time, the state and the inputs, as f is.\n"
-         "Values outputs(double t, const State& x, const Values& in, const Params& p_" + (hybrid ? ", const State& d" : "") + ") {\n"
+         "Values outputs_of(double t, const State& x, const Values& in, const Params& p_" + (hybrid ? ", const State& d" : "") + ") {\n"
          "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" + with_d + ");\n" + outputs + "}\n\n"
          "class " + s.cls + " final : public paperboat::Model {\n public:\n"
          "  explicit " + s.cls + "(const Values& props) : " + s.cls + "(props, params_of(props)) {}\n\n"
@@ -1828,7 +1852,7 @@ std::string ode_cpp(const Spec& s) {
          "    Model::step(ctx, in);\n    evaluated(ctx.t + ctx.dt, in);\n  }\n\n"
          "  // The outputs at the state now, and at the time and inputs the equations were last evaluated at: on the\n"
          "  // run's solver (\"auto\") the run integrates the state and never calls step(), so only derivatives() has them.\n"
-         "  Values read() const override { return outputs(t_, x(), in_, p_" + own_d + "); }\n\n"
+         "  Values read() const override { return outputs_of(t_, x(), in_, p_" + own_d + "); }\n\n"
          "  std::vector<paperboat::Entity> entities(const std::string&, double) const override { return {}; }\n\n"
          " private:\n"
          "  " + s.cls + "(const Values& props, Params p) : Model(start(props, p)), p_(p) {" + construct + "}  // the run's solver (Run menu)\n\n"
@@ -2684,11 +2708,17 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   r.out = o.out.empty() ? fs::path(spec.name + "-cpp") : o.out;
   r.notices = spec.notices;
   if (o.path == "ode" && spec.ode_blocker) throw GenerateError("can't be an ODE: " + *spec.ode_blocker);
-  // Events need Simplicial's discrete state (articula#183): until it ships, auto keeps a hybrid model on the FMU
-  const bool waits = o.path == "auto" && !spec.ode_blocker && spec.hybrid();
+  // Events need Simplicial's discrete state (articula#183): until it ships, auto keeps a hybrid model on the FMU. A
+  // relation inside a nonlinear torn set makes no event on the ODE path, where omc makes one: auto keeps it there too.
+  std::string unheld;
+  for (const auto& text : spec.unheld) unheld += (unheld.empty() ? "" : ", ") + text;
+  const bool at_parity = spec.unheld.empty();
+  const bool waits = o.path == "auto" && !spec.ode_blocker && (spec.hybrid() || !at_parity);
   const bool fmu = o.path == "fmu" || (o.path == "auto" && spec.ode_blocker) || waits;
   r.path = fmu ? "fmu" : "ode";
   r.reason = o.path != "auto" ? "asked for --path " + o.path
+             : waits && !at_parity
+                 ? "FMU: a relation inside a nonlinear torn set (" + unheld + ") would make no event on the ODE path; --path ode takes it without one"
              : waits          ? "FMU: its events need Simplicial with a Model's discrete state (articula#183); --path ode makes it an ODE station"
              : fmu            ? "FMU: " + *spec.ode_blocker
                               : "ODE: no events, no external functions";

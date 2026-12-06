@@ -54,13 +54,13 @@ test("a model in a hub's plain folder, opened by ?open=: Export station and Star
     await page.locator(".notch-peek").getByText("balanced").waitFor({ timeout: 180_000 });
     // ⋯: the station's items on, not "only a model or a block can be exported"
     await page.keyboard.press("Control+.");
-    await page.locator(".notch-full .run-more .key").click();
+    await page.locator('.notch-full button[aria-label^="More: Export"]').click();
     for (const name of [/^Export station/, /^Start in Simplicial/]) {
       const item = page.getByRole("menuitem", { name });
       await item.waitFor();
       assert.notEqual(await item.getAttribute("aria-disabled"), "true", `${name} on`);
     }
-    assert.doesNotMatch(await page.locator(".run-pop").innerText(), /only a model or a block/);
+    assert.doesNotMatch(await page.getByRole("menu", { name: "Station and check" }).innerText(), /only a model or a block/);
     // the tree has no row for it, and says where it is
     assert.match(await page.getByRole("tree", { name: "Workspace" }).locator("xpath=..").innerText(), /In its folders: pedal\/ToneFilter\.mo/);
   } finally {

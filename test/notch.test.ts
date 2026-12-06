@@ -26,7 +26,7 @@ const skip = process.platform !== "linux" ? "Linux only"
   : !omc ? "no omc (paperboat's omc runtime)"
   : !chrome && "no Chrome (set CHROME)";
 
-const SIMULATE = ".notch-full .run-sim .key", MORE = ".notch-full .run-more .key";
+const SIMULATE = ".notch-full .run-sim .key", MORE = '.notch-full button[aria-label^="More: Export"]';  // ⋯, a kit MenuKey
 const at = (x: number) => `annotation(Placement(transformation(origin = {${x}, 0}, extent = {{-10, -10}, {10, 10}})))`;
 // r2.n and r3.n are left unconnected: legal (their current is zero), so two hints, not errors (#147), each fixed by a Ground
 const MODEL = `model Divider

@@ -11,7 +11,7 @@ the left. A change applies at once; there is no Save.
 - **Articula**: OpenModelica (omc's version and how it runs; **Libraries…**, your Modelica
   libraries, in every workspace), Simulation (**Simulation setup…**, kept per model or in the model) and Export (**Export station…**).
 - **Editor**: the text editor's look (theme, font, size, line height), typing (tab size, wrap lines,
-  autocomplete, close brackets, lint) and **Keys**: Standard, Vim or Helix. In Vim and Helix, ``:w`` saves
+  autocomplete, close brackets, lint), **Preview tabs** (on by default) and **Keys**: Standard, Vim or Helix. In Vim and Helix, ``:w`` saves
   the model's ``.mo`` (in an example it says the example is read-only), and Articula's own shortcuts
   (:kbd:`Ctrl B`, :kbd:`Ctrl R`, :kbd:`Ctrl K`…) still go first. They live in the user config file ``articula.toml``:
   ``~/.config/paperboat/`` (``$XDG_CONFIG_HOME``) on Linux and macOS, ``%APPDATA%\paperboat\`` on

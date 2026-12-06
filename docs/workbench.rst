@@ -22,6 +22,15 @@ The left card switches between **Files**, the workspace as packages and classes
 (``package.order`` included), and **Library**, the package tree over the chosen package's components. Opening a ``.mo`` adds a tab above the stage; a model outside a package needs no package
 at all, and a class inside a package is opened with its package loaded first.
 
+**Preview tabs.** A model you only look at opens in a *preview* tab, its name in italic: a click or
+:kbd:`Enter` on it in Files, a class picked in search (:kbd:`Ctrl K`), a stopped run's line in another file. The
+next one opened that way takes its place; with no preview, it opens right of the shown tab. A library class
+opened read-only (the Library's **Open (read-only)**, a stopped run's line in a library) is a preview too, with
+its lock. The preview becomes a normal tab, where it is, when you edit the model (in the diagram or the text),
+run it, double-click its tab or the file in Files, pin it, or choose **Keep open** (the tab's menu,
+:kbd:`Ctrl K`, or :kbd:`Enter` on the shown preview tab). Kept library classes stand side by side, each
+read-only. New class, Open file… and Save as open kept. **Settings › Editor › Preview tabs** turns previews off.
+
 A Modelica library installed anywhere (the Launcher's Packages page, ``paperboat package install`` in a
 terminal, another app) is loaded into the session at once and shows in the Library with no restart; a
 notification says which and where it came from ("Modelica library Buildings 10.0.0 added · from the

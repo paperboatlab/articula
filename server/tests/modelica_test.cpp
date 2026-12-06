@@ -279,6 +279,28 @@ TEST_CASE("Modelica expressions become C++", "[modelica]") {
   CHECK_THROWS_AS(mo::to_cpp("a .+ b", name), mo::GenerateError);
 }
 
+// The stations shipped in examples/ as generate writes them: each announces its station.toml name as its engine
+// (articula#180), and imports only packages Simplicial has.
+TEST_CASE("the example stations announce their own names", "[modelica]") {
+  const fs::path examples = fs::path(ARTICULA_TEST_DATA) / ".." / ".." / ".." / "examples";
+  int stations = 0;
+  for (const auto& entry : fs::directory_iterator(examples)) {
+    if (!fs::is_regular_file(entry.path() / "station.toml")) continue;
+    ++stations;
+    INFO(entry.path().filename().string());
+    const auto station = toml::parse_file((entry.path() / "station.toml").string());
+    const auto name = station["station"]["name"].value<std::string>();
+    REQUIRE(name);
+    const std::string main = read_text(entry.path() / "main.cpp");
+    CHECK(main.find(".engine = \"" + *name + "\"") != std::string::npos);
+    CHECK(main.find(".engine = \"cpp-") == std::string::npos);
+    const auto desc = toml::parse_file((entry.path() / "descriptor.toml").string());
+    if (const auto* imports = desc["import"].as_array())
+      for (const auto& p : *imports) CHECK(p.value<std::string>() != "control");  // continuous, since Simplicial 0.1
+  }
+  CHECK(stations > 0);
+}
+
 TEST_CASE("station names come from the class's short name", "[modelica]") {
   CHECK(mo::station_name("DCMotor") == "dc-motor");
   CHECK(mo::station_name("Modelica.Mechanics.Rotational.Components.Inertia") == "inertia");
@@ -341,6 +363,12 @@ end Bounce;
   CHECK(desc["connectors"]["RealInput"]["kind"].value<std::string>() == "input");
   CHECK(desc["connectors"]["RealOutput"]["handle"].value<std::string>() == "circle");
   CHECK(desc["connectors"]["RealOutput"]["kind"].value<std::string>() == "output");
+  // The engine the station announces is its station.toml name: Simplicial's page compares them when it opens a
+  // saved flow, and a mismatch started copy after copy of the station (articula#180).
+  const auto station = toml::parse_file((dir / "decay-cpp" / "station.toml").string());
+  const auto name = station["station"]["name"].value<std::string>();
+  REQUIRE(name == "decay");
+  CHECK(read_text(dir / "decay-cpp" / "main.cpp").find("paperboat::main({.engine = \"" + *name + "\",") != std::string::npos);
 
   CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .path = "ode"}),
                     Catch::Matchers::ContainsSubstring("events"));

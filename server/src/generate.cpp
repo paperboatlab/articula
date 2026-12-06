@@ -1196,7 +1196,7 @@ int main(int argc, char** argv) {
     return r;
   }();
   static const paperboat::Catalog catalog = paperboat::load_descriptor_file(PAPERBOAT_DESCRIPTOR, registry);
-  return paperboat::main({.engine = "cpp-)" + s.name + R"(", .catalog = &catalog)" +
+  return paperboat::main({.engine = ")" + s.name + R"(", .catalog = &catalog)" +
          (view.is_null() ? "" : ", .view = nlohmann::json::parse(R\"(" + view.dump() + ")\")") + R"(}, argc, argv, )" + std::to_string(port) + R"();
 }
 )";

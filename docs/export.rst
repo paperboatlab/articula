@@ -246,7 +246,7 @@ it overrides:
      - g at the time, the state and the inputs the run passes: the block's outputs.
    * - ``feedthrough()``
      - Whether an output reads an input, through the model's equations (an output equal to a state, or
-       to a state times a parameter, does not); on a **Linear station**, whether D has a nonzero entry,
+       to a state times a parameter, does not; each unknown of a torn set reads all that the set reads); on a **Linear station**, whether D has a nonzero entry,
        from its props as they are. With feedthrough the run passes each pass's inputs to ``outputs()``
        and counts the block in an algebraic loop; without, it reads the outputs before the pass and
        passes no inputs, so a strictly proper plant (D = 0) closes a loop with a controller as an ODE.

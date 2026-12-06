@@ -1356,9 +1356,24 @@ bool reads_inputs(const Spec& s) {
     }
     return false;
   };
+  // A torn set is one entry ("// the torn set …", then its assembly and solve, all of torn_<n>…) followed by a line per
+  // unknown, "v.<field> = torn_<n>_b[j];" (or _z): each unknown reads all that the set reads.
+  const auto torn_id = [](std::string_view code) -> std::string {
+    const auto at = code.find("torn_");
+    if (at == std::string_view::npos) return {};
+    std::size_t end = at + 5;
+    while (end < code.size() && std::isdigit(static_cast<unsigned char>(code[end]))) ++end;
+    return end > at + 5 ? std::string(code.substr(at, end - at)) : std::string();
+  };
   for (const auto& line : s.eq_lines) {  // "v.<field> = <expr>;", in solving order
+    if (line.starts_with("// the torn set")) {
+      if (reads(line)) from.insert(torn_id(line));
+      continue;
+    }
     const auto eq = line.find(" = ");
-    if (eq != std::string::npos && reads(std::string_view(line).substr(eq + 3))) from.insert(line.substr(2, eq - 2));
+    if (eq == std::string::npos) continue;
+    const std::string_view rhs = std::string_view(line).substr(eq + 3);
+    if (reads(rhs) || (!torn_id(rhs).empty() && from.contains(torn_id(rhs)))) from.insert(line.substr(2, eq - 2));
   }
   return std::any_of(s.output_exprs.begin(), s.output_exprs.end(), [&](const std::string& e) { return reads(e); });
 }

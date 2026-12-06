@@ -2361,6 +2361,101 @@ end TornIn;
   fs::remove_all(dir);
 }
 
+// The opt-in host build of station.wasm (until Paperboat's build image, paperboat#300): Simplicial's
+// scripts/build_station_module.sh, faked here, as a real one would need wasi-sdk and the engine's sources.
+TEST_CASE("an export builds the station module when Simplicial's sources and wasi-sdk are there, else says why", "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-module-test";
+  fs::remove_all(dir);
+  const fs::path engine = dir / "simplicial", sdk = dir / "wasi-sdk", bin = dir / "bin", station = dir / "station";
+  fs::create_directories(station);
+  // the environment as it was, back whatever happens (a failed REQUIRE included), so later tests don't see ours
+  struct Env {
+    std::vector<std::pair<std::string, std::optional<std::string>>> was;
+    explicit Env(std::initializer_list<const char*> names) {
+      for (const char* n : names) was.emplace_back(n, std::getenv(n) ? std::optional<std::string>(std::getenv(n)) : std::nullopt);
+    }
+    ~Env() {
+      for (const auto& [n, v] : was) v ? setenv(n.c_str(), v->c_str(), 1) : unsetenv(n.c_str());
+    }
+  } const env({"PAPERBOAT_ENGINE_DIR", "WASI_SDK_PREFIX", "WASM_TOOLS", "PATH", "Paperboat_DIR"});
+  const std::optional<std::string> path0 = env.was[3].second;
+  const auto script = [&](const std::string& body) {
+    fs::create_directories(engine / "scripts");
+    std::ofstream(engine / "scripts" / "build_station_module.sh") << "#!/usr/bin/env bash\nset -e\n" << body;
+  };
+  const fs::path log = dir / "module.log";
+
+  unsetenv("PAPERBOAT_ENGINE_DIR");
+  mo::ModuleTools t = mo::module_tools();
+  CHECK_THAT(t.missing, Catch::Matchers::ContainsSubstring("PAPERBOAT_ENGINE_DIR"));
+  mo::ModuleBuild b = mo::build_station_module(station, t, log);
+  CHECK_FALSE(b.built);
+  CHECK(b.note == t.missing);  // the export still packs, and says why there is no module
+
+  setenv("PAPERBOAT_ENGINE_DIR", engine.c_str(), 1);
+  CHECK_THAT(mo::module_tools().missing, Catch::Matchers::ContainsSubstring("build_station_module.sh"));
+
+  // the sources' engine against the SDK the native station builds with: the same version, or no module
+  script("exit 1\n");
+  fs::create_directories(engine / "engine");
+  std::ofstream(engine / "engine" / "CMakeLists.txt") << "cmake_minimum_required(VERSION 3.25)\nproject(paperboat VERSION 0.1.9 LANGUAGES CXX)\n";
+  const fs::path pb_sdk = dir / "sdk" / "lib" / "cmake" / "Paperboat";
+  fs::create_directories(pb_sdk);
+  std::ofstream(pb_sdk / "PaperboatConfigVersion.cmake") << "set(PACKAGE_VERSION \"0.1.7\")\n";
+  setenv("Paperboat_DIR", pb_sdk.c_str(), 1);
+  t = mo::module_tools();
+  CHECK(t.engine_version == "0.1.9");
+  CHECK(t.sdk_version == "0.1.7");
+  CHECK_THAT(t.missing, Catch::Matchers::ContainsSubstring("paperboat 0.1.9"));
+  CHECK_THAT(t.missing, Catch::Matchers::ContainsSubstring("is 0.1.7"));
+  std::ofstream(pb_sdk / "PaperboatConfigVersion.cmake") << "set(PACKAGE_VERSION \"0.1.9\")\n";
+
+  script("mkdir -p \"$1/build-wasm\"\necho \"building $1\"\nprintf wasm > \"$1/build-wasm/station.wasm\"\n"
+         "echo \"{\\\"build_image\\\": \\\"$WASI_SDK_PREFIX\\\"}\" > \"$1/build-wasm/station.wasm.json\"\n");
+  setenv("WASI_SDK_PREFIX", sdk.c_str(), 1);
+  CHECK_THAT(mo::module_tools().missing, Catch::Matchers::ContainsSubstring("wasi-sdk 34"));
+  fs::create_directories(sdk / "share" / "cmake");
+  std::ofstream(sdk / "share" / "cmake" / "wasi-sdk-p1.cmake") << "";
+
+  // cmake and ninja on PATH: stand-ins, so the check doesn't depend on this host
+  setenv("PATH", "", 1);
+  CHECK_THAT(mo::module_tools().missing, Catch::Matchers::ContainsSubstring("cmake and ninja"));
+  fs::create_directories(bin);
+  for (const char* tool : {"cmake", "ninja"}) {
+    std::ofstream(bin / tool) << "#!/bin/sh\n";
+    fs::permissions(bin / tool, fs::perms::owner_all);
+  }
+  setenv("PATH", (bin.string() + ":" + path0.value_or("/usr/bin:/bin")).c_str(), 1);
+  t = mo::module_tools();
+  REQUIRE(t.missing.empty());
+  CHECK(t.engine == engine);
+  CHECK(t.wasi_sdk == sdk);
+
+  std::vector<std::string> lines;
+  b = mo::build_station_module(station, t, log, [&](const std::string& l) { lines.push_back(l); });
+  CHECK(b.built);
+  CHECK(b.note.empty());
+  CHECK(fs::exists(station / "build-wasm" / "station.wasm"));  // where pack takes it
+  CHECK(read_text(station / "build-wasm" / "station.wasm.json").find(sdk.string()) != std::string::npos);  // never a download
+  CHECK(std::find(lines.begin(), lines.end(), "building " + station.string()) != lines.end());
+
+  script("mkdir -p \"$1/build-wasm\"\necho half > \"$1/build-wasm/station.wasm\"\nexit 1\n");
+  b = mo::build_station_module(station, t, log);
+  CHECK_FALSE(b.built);
+  CHECK_THAT(b.note, Catch::Matchers::ContainsSubstring("its build failed"));
+  CHECK_FALSE(fs::exists(station / "build-wasm"));  // nothing half-built is packed
+
+  // without WASI_SDK_PREFIX: the pinned toolchain where simplicial's wasm_toolchain.sh unpacks it
+  unsetenv("WASI_SDK_PREFIX");
+  const fs::path cached = dir / "wasm-tools" / "wasi-sdk-34.0-x86_64-linux";
+  fs::create_directories(cached / "share" / "cmake");
+  std::ofstream(cached / "share" / "cmake" / "wasi-sdk-p1.cmake") << "";
+  setenv("WASM_TOOLS", (dir / "wasm-tools").c_str(), 1);
+  CHECK(mo::module_tools().wasi_sdk == cached);
+
+  fs::remove_all(dir);
+}
+
 TEST_CASE("icon, generate (dry, with progress) and simulate answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-test";

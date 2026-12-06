@@ -78,7 +78,9 @@ flowchart LR
   runs Modelica's event iteration in `on_event`, with the `when` clauses read from the flat model (`when_clauses`: omc's dump keeps a clause's first branch only) and their `reinit`s; a model with events stays on the FMU under `auto` until Simplicial
   ships a Model's discrete state;
   MultiBody shapes become its `scene` and `scene.patch`; its `Model` gives g, feedthrough, the states and, for a linear
-  station, `linear()`; a `build-wasm/` module is removed on each generate, and `paperboat pack` packs one built since).
+  station, `linear()`; a `build-wasm/` module is removed on each generate, and `paperboat pack` packs one built since; `op_export` builds
+  it first with Simplicial's `scripts/build_station_module.sh` when `PAPERBOAT_ENGINE_DIR` (at the SDK's version) and wasi-sdk 34 are there:
+  `module_tools()`, `build_station_module()` in `server.cpp`, temporary until Paperboat's build image, paperboat#300).
 - `server/src/main.cpp`: the `articula-server` binary: the server, and `check`, `generate`, `icon`.
 - `src/App.tsx`: the window (REBRAND: the kit's `.win > .bar`, the frame (the bar, Files/Library and Simulate one surface, the stage and the console in the kit's `.bay`), the kit's `EditorTabs` for the
   open models and `RuntimesKey` for omc, the Panels key, Ctrl K (with the kit's `exampleCommands`: Open example: <name>), menus from the command registry, the

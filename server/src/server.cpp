@@ -1384,6 +1384,94 @@ int run_paperboat_streaming(const std::vector<std::string>& args, const fs::path
   return run_process_streaming(paperboat_bin(), args, log, on_line);
 }
 
+std::string home_dir();  // below
+
+}  // namespace
+
+// The station module's host build (temporary: W3, paperboat#300, builds it in Paperboat's build image instead).
+ModuleTools module_tools() {
+  ModuleTools t;
+  const auto env = [](const char* name) { const char* v = std::getenv(name); return std::string(v ? v : ""); };
+  const auto on_path = [&](const std::string& tool) {
+    std::stringstream path(env("PATH"));
+    for (std::string dir; std::getline(path, dir, ':');)
+      if (!dir.empty() && ::access((fs::path(dir) / tool).c_str(), X_OK) == 0) return true;
+    return false;
+  };
+  const std::string engine = env("PAPERBOAT_ENGINE_DIR");
+  if (engine.empty()) {
+    t.missing = "no station module: Articula builds one when PAPERBOAT_ENGINE_DIR names Simplicial's sources";
+    return t;
+  }
+  t.engine = engine;
+  if (!fs::is_regular_file(t.engine / "scripts" / "build_station_module.sh")) {
+    t.missing = "no station module: " + engine + " (PAPERBOAT_ENGINE_DIR) has no scripts/build_station_module.sh";
+    return t;
+  }
+  // The module must run the engine the native station builds with (`paperboat pack`: $Paperboat_DIR, else the
+  // installed Simplicial's SDK), or the two differ: the sources' version against the SDK's.
+  const auto version_in = [](const fs::path& file, const std::regex& re) {
+    std::ifstream in(file);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::smatch m;
+    return std::regex_search(text, m, re) ? m[1].str() : std::string();
+  };
+  t.engine_version = version_in(t.engine / "engine" / "CMakeLists.txt", std::regex(R"(project\(paperboat\s+VERSION\s+([0-9][0-9A-Za-z.+-]*))"));
+  if (const std::string given = env("Paperboat_DIR"); !given.empty()) t.sdk = given;
+  else
+    for (const char* lib : {"lib", "lib64"})
+      if (const fs::path dir = paperboat_home() / "apps" / "simplicial" / lib / "cmake" / "Paperboat"; fs::is_directory(dir)) {
+        t.sdk = dir;
+        break;
+      }
+  if (!t.sdk.empty()) t.sdk_version = version_in(t.sdk / "PaperboatConfigVersion.cmake", std::regex(R"re(set\(PACKAGE_VERSION\s+"([^"]+)"\))re"));
+  if (t.engine_version.empty() || t.sdk_version.empty() || t.engine_version != t.sdk_version) {
+    const auto shown = [](const std::string& v) { return v.empty() ? std::string("unknown") : v; };
+    t.missing = "no station module: Simplicial's sources are paperboat " + shown(t.engine_version) + " (" + engine +
+                "), the SDK the station builds with is " + shown(t.sdk_version) + " (" +
+                (t.sdk.empty() ? std::string("none installed") : t.sdk.string()) + "): the module must run the same engine";
+    return t;
+  }
+  if (const std::string given = env("WASI_SDK_PREFIX"); !given.empty()) {
+    t.wasi_sdk = given;
+  } else {
+    const std::string tools = env("WASM_TOOLS");
+    const fs::path cache = tools.empty() ? fs::path(home_dir()) / ".cache" / "simplicial-wasm" : fs::path(tools);
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(cache, ec))
+      if (e.path().filename().string().starts_with("wasi-sdk-34.0-") && e.is_directory()) t.wasi_sdk = e.path();
+  }
+  if (t.wasi_sdk.empty() || !fs::is_regular_file(t.wasi_sdk / "share" / "cmake" / "wasi-sdk-p1.cmake")) {
+    t.missing = "no station module: no wasi-sdk 34 (run " + (t.engine / "scripts" / "wasm_toolchain.sh").string() +
+                ", or set WASI_SDK_PREFIX)";
+    return t;
+  }
+  if (!on_path("cmake") || !on_path("ninja")) t.missing = "no station module: its build needs cmake and ninja on PATH";
+  return t;
+}
+
+ModuleBuild build_station_module(const fs::path& station, const ModuleTools& tools, const fs::path& log,
+                                 const std::function<void(const std::string&)>& on_line) {
+  if (!tools.missing.empty()) return {false, tools.missing};
+#ifdef _WIN32
+  return {false, "no station module: its build runs on Linux"};
+#else
+  const fs::path script = tools.engine / "scripts" / "build_station_module.sh";
+  // the script nices its build and runs two jobs; WASI_SDK_PREFIX so it never downloads a toolchain itself
+  const int code = run_process_streaming("env", {"WASI_SDK_PREFIX=" + tools.wasi_sdk.string(), "JOBS=2", "bash", script.string(),
+                                                 station.string()},
+                                         log, [&](const std::string& line) { if (on_line) on_line(line); });
+  if (code == 0 && fs::is_regular_file(station / "build-wasm" / "station.wasm") &&
+      fs::is_regular_file(station / "build-wasm" / "station.wasm.json"))
+    return {true, ""};
+  std::error_code ec;
+  fs::remove_all(station / "build-wasm", ec);  // nothing half-built is packed
+  return {false, "no station module: its build failed (" + log.string() + ")"};
+#endif
+}
+
+namespace {
+
 // The last lines of a log, for an error the user can act on.
 std::string log_tail(const fs::path& log, std::size_t lines = 12) {
   std::ifstream f(log);
@@ -1512,6 +1600,15 @@ json op_export(Omc& omc, const json& in, const Session& session) {
   const fs::path log = dir.string() + ".log";
   if (mode == "pst") {
     const fs::path pst = dir.string() + ".pst";
+    // the station module for Julix, when this host can build it (until Paperboat's build image does: paperboat#300)
+    const ModuleTools tools = module_tools();
+    if (tools.missing.empty() && session.push)
+      session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", "building the station module (station.wasm)…"}}));
+    const ModuleBuild module = build_station_module(dir, tools, dir.string() + ".module.log", [&](const std::string& line) {
+      if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
+    });
+    out["module"] = module.built;
+    if (!module.built) out["module_note"] = module.note;
     // pack verifies first, and the catalog check builds a C++ station: minutes on a cold build/
     const auto say = [&](const std::string& line) {
       if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
@@ -2836,6 +2933,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const json r = op_export(omc, g, session);
     copy(r.at("pst_path").get<std::string>());
     notes.push_back(r.value("reason", ""));
+    notes.push_back(r.value("module", false) ? "with its station module (station.wasm)" : r.value("module_note", std::string()));
   } else if (kind == "linear") {
     stage("linearizing");
     copy(linearize(omc, model, in, in.value("lang", "julia")));
@@ -2862,6 +2960,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     try {
       const json r = op_export(omc, g, session);
       copy(r.at("pst_path").get<std::string>());
+      notes.push_back(r.value("module", false) ? "with its station module (station.wasm)" : r.value("module_note", std::string()));
     } catch (...) {
       omc.call("deleteClass(" + stem + ")");
       throw;

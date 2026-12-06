@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { formatNumber, Icon, Key, MessageCard, minus, NumberField, Segmented, Select, SettingRow, SettingsSection, Spinner, Switch, Tabs, VariableGroup, VariableRow, readStored, writeStored, type Toast } from "@paperboatlab/ui";
+import { formatNumber, Icon, Key, MessageCard, minus, NotchChip, NumberField, Segmented, Select, SettingRow, SettingsSection, Spinner, Switch, Tabs, VariableGroup, VariableRow, readStored, useTicker, writeStored, type Toast } from "@paperboatlab/ui";
 import { Plot2D, type Plot2DLayer, type PlotAxes } from "@paperboatlab/ui/plot";
 import { isPlots, KEEP, pick, setAxis, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "./plots.ts";
 import { SolverSettings } from "./SolverSettings.tsx";
@@ -359,6 +359,7 @@ export function Simulate({
   const setOver = (f: (o: Overrides) => Overrides) => patch(target, (s) => ({ over: f(s.over) }));
   // omc runs one model at a time: Stop shows on every tab while one runs
   const running = Object.values(sessions).some((s) => s.phase.state === "running");
+  const now = useTicker(running);
   // the Messages list, the notch, the 3D view and Export have the shown model's run; one that ends under another tab keeps to its own
   const shownModel = useRef(target);
   shownModel.current = target;
@@ -379,7 +380,6 @@ export function Simulate({
   }, [changes.length > 0, model, runVersion, target]); // eslint-disable-line react-hooks/exhaustive-deps
   const pending = fresh ? changes : [];
   useEffect(() => onChanged?.(pending.length), [pending.length, onChanged]);
-  const [now, setNow] = useState(0);
   const ticket = useRef(0);
   const toastId = useRef<number | undefined>(undefined);
   // the plots, kept per model (articula#119): a tab each; the first one's picks were the one plot's (articula.plot:)
@@ -398,11 +398,6 @@ export function Simulate({
     return () => onRunningChange?.(false);
   }, [running, onRunningChange]);
 
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(timer);
-  }, [running]);
 
   /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
   const go = async (rerun = false) => {
@@ -412,7 +407,6 @@ export function Simulate({
     if (!(t > 0)) return patch(m, { error: "stop time must be above 0" });
     const mine = ++ticket.current;
     const since = Date.now();
-    setNow(since);
     patch(m, { phase: { state: "running", since, stage: "starting" }, error: "" });
     onStop?.(null);
     const using = own ? over : {};
@@ -502,7 +496,7 @@ export function Simulate({
         </>}
       {models.length > 1 && <Select label="Model to simulate" size="sm" value={target} options={models.map((m) => ({ value: m, label: m }))} onChange={setTarget} />}
       <label className="well sm sim-stop" title="Stop time"><span>stop</span><input value={stop} inputMode="decimal" aria-label="Stop time" onChange={(e) => setStop(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} /><span>s</span></label>
-      <button type="button" className="run-solver" title="Simulation setup" aria-haspopup="dialog" onClick={() => setSolverOpen(true)}>{summary(solver)}</button>
+      <NotchChip className="run-solver" title="Simulation setup" aria-haspopup="dialog" onClick={() => setSolverOpen(true)}>{summary(solver)}</NotchChip>
     </>
   );
   const series = plotSeries(plot, runs, shown, seriesColor);

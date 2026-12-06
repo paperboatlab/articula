@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dae xmlns:p1="http://www.w3.org/1998/Math/MathML"
+                                                xmlns:xlink="http://www.w3.org/1999/xlink"
+                                                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                                                xsi:noNamespaceSchemaLocation="http://home.dei.polimi.it/donida/Projects/AutoEdit/Images/DAE.xsd">
+<variables dimension="6">
+<orderedVariables dimension="4">
+<variablesList>
+<variable id="1" name="y" variability="continuous" direction="output" type="Real" fixed="false" flow="NonFlow" stream="NonStream">
+</variable>
+<variable id="2" name="s" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector">
+</variable>
+<variable id="3" name="on" variability="discrete" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="false">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="4" name="x" variability="continuousState" direction="none" type="Real" differentiatedIndex="1" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="0.0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+</variablesList>
+</orderedVariables>
+<knownVariables dimension="2">
+<variablesList>
+<variable id="1" name="hi" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<bindExpression string="1.0">
+</bindExpression>
+</variable>
+<variable id="2" name="lo" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<bindExpression string="0.2">
+</bindExpression>
+</variable>
+</variablesList>
+</knownVariables>
+</variables>
+<equations dimension="4">
+<equation id="1">on = not pre(on) and x &lt; lo or pre(on) and x &lt; hi
+</equation>
+<equation id="2">der(x) = if on then 1.0 else -0.5
+</equation>
+<equation id="3">s = if noEvent(x &gt; 0.6) then 1.0 else 0.0
+</equation>
+<equation id="4">y = x + s
+</equation>
+</equations>
+<zeroCrossingList dimension="1">
+<zeroCrossingElement string="not pre(on) and x &lt; lo or pre(on) and x &lt; hi">
+<involvedEquations>
+<equationId>
+1
+</equationId>
+</involvedEquations>
+</zeroCrossingElement>
+</zeroCrossingList>
+<additionalInfo>
+<solvingInfo>
+<matchingAlgorithm>
+<solvedIn variableId="1" equationId="4" />
+<solvedIn variableId="2" equationId="3" />
+<solvedIn variableId="3" equationId="1" />
+<solvedIn variableId="4" equationId="2" />
+</matchingAlgorithm>
+<bltRepresentation>
+<bltRepresentation>
+<bltBlock id="1">
+<involvedEquation equationId="3" />
+</bltBlock>
+<bltBlock id="2">
+<involvedEquation equationId="4" />
+</bltBlock>
+<bltBlock id="3">
+<involvedEquation equationId="1" />
+</bltBlock>
+<bltBlock id="4">
+<involvedEquation equationId="2" />
+</bltBlock>
+</bltRepresentation>
+</bltRepresentation>
+</solvingInfo>
+</additionalInfo>
+</dae>

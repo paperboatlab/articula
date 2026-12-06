@@ -127,6 +127,44 @@ model has an ``initial algorithm``, it can't take **Path** ``Equations``, and Au
 state not fixed at its ``start`` value, as OpenModelica does (with a warning), and the export's notes
 name each one.
 
+Events
+~~~~~~
+
+On the equations path a relation outside ``noEvent`` and ``smooth`` (``x < lo``, ``time >= 2``) holds
+its value between events, as in OpenModelica, so the equations stay smooth inside a solver step. A sign
+change of its ``a - b`` is an event:
+Simplicial locates it inside the step and ends the step there. At an event the station runs Modelica's
+event iteration. It takes the discrete variables and the relations from the equations, with ``pre(v)``
+reading the round before, until none changes. The relation that crossed takes the side it crossed to,
+and one exactly at zero keeps its value. After 100 rounds the run stops, and its log says ``the event
+iteration at t = … did not settle in 100 rounds``. ``edge(b)`` and ``change(v)`` read ``pre`` too.
+
+Simplicial fires an event when a function goes from one side into or through zero, never when it
+leaves an exact zero that no event put there. So the station reports a relation whose ``a - b`` is
+exactly zero on the side its held value has. A relation at zero on a step's end (``time >= 1`` with
+steps of 0.25 s) then turns at the start of the next step, at most 1e-12 s later. One that starts at
+zero (``v > 0`` with ``v`` starting at 0) turns as ``v`` leaves zero.
+
+The discrete variables and the held relations are the station's discrete state. A solver doesn't see
+them, and the model's states don't include them (articula#183). **That needs a Simplicial that keeps a
+model's discrete state.** Until one ships, **Path** ``Auto`` takes the FMU for a model with events.
+**Path** ``Equations`` makes the station all the same, and it builds only with that Simplicial: the
+build stops at a message saying so.
+
+The equations path doesn't take these yet. Each refuses it with its reason, and Auto takes the FMU:
+
+- ``when`` clauses (with ``reinit``), which come next;
+- ``sample`` and clocked partitions;
+- ``delay`` and ``spatialDistribution``;
+- ``initial()`` and ``terminal()`` in the equations;
+- ``floor``, ``ceil``, ``integer``, ``div``, ``mod`` and ``rem`` outside ``noEvent``, whose jumps are
+  events.
+
+A relation inside a nonlinear torn set is evaluated as it is, without an event, since the Newton
+solve reads it at each iterate. OpenModelica makes an event of it, so Auto takes the FMU for such a
+model and names the relation. **Path** ``Equations`` makes the station all the same, with a notice.
+``pre(v)`` there reads the discrete state, which holds through the solve.
+
 Outputs on the equations path
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

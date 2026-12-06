@@ -38,7 +38,8 @@ flowchart LR
   downloads; `user`: in paperboat's user scope, for the package index). Libraries are yours, in every workspace
   (the owner, 2026-12-06): `paperboat_package()` runs `paperboat package list|add omc` (the MSL for a first model,
   the Libraries panel), and a session whose workspace volume kept libraries from before installs each for you
-  once in a background thread (`move_libraries`; nothing removed). Also the allow-list (`allowed`) and omc's value parser, and
+  once in a background thread (`move_libraries`: each library's newest version; nothing removed; one that can't
+  move is noted in `<PAPERBOAT_HOME>/articula/libraries-not-moved.txt` with its folder and not tried again). Also the allow-list (`allowed`) and omc's value parser, and
   `PackageWatch` (paperboat#258): a thread that follows a running paperboatd (`subscribe`; it never starts one)
   and passes each `packages.changed` touching a kind Articula uses (`PAPERBOAT_USES`, else `modelica-library`;
   `package_change`) on. `server.cpp` pushes it to every page as `{op: "packages", added, removed, package, from}`;

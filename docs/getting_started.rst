@@ -21,7 +21,9 @@ The Modelica Standard Library is one of your packages, installed once for every 
 Articula's **Libraries** panel lists and installs yours, the same packages: what it installs is there in every
 workspace, and ``paperboat addon list`` shows it. A first model with no Modelica Standard Library installs it
 for you the same way. A workspace that had libraries of its own from before keeps them (they still load
-first there); Articula installs each for you once, in the background, and removes nothing.
+first there); Articula installs the newest version of each for you once, in the background, and removes
+nothing. One that can't be installed is noted (``articula/libraries-not-moved.txt`` in Paperboat's home) and
+not tried again.
 
 Your first model
 ----------------

@@ -3037,19 +3037,40 @@ TEST_CASE("a workspace's libraries from before are installed for you; the folder
   std::ofstream(listed) << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "Buildings", "version": "10.0.0"}], "note": ""})";
   const SetEnv fake("FAKE_PACKAGES", listed.string());
   const fs::path libs = store.home.parent_path() / "deps" / ".openmodelica" / "libraries";
-  for (const char* d : {"Modelica 4.1.0+maint.om", "Buildings 10.0.0", "BadLib 1.0", "Complex 4.1.0+maint.om"}) fs::create_directories(libs / d / "x");
+  // two versions of one library: only the newest moves (by version: 10.0.0 after 9.1.0, never as text), the newest
+  // you have already (Buildings 10.0.0) none of it
+  for (const char* d : {"Modelica 4.1.0+maint.om", "Modelica 3.2.3", "Buildings 10.0.0", "Buildings 9.1.0", "BadLib 1.0", "Complex 4.1.0+maint.om",
+                        "Twice 9.1.0", "Twice 10.0.0"})
+    fs::create_directories(libs / d / "x");
   std::ofstream(libs / "index.json") << "{}";
   fs::create_directories(libs / ".cache");
-  const auto [moved, failed] = mo::move_libraries(libs);
-  CHECK(moved == std::vector<std::string>{"Complex@4.1.0+maint.om", "Modelica@4.1.0+maint.om"});
+  const fs::path tried = store.home.parent_path() / "tried.txt";
+  const auto [moved, failed] = mo::move_libraries(libs, tried);
+  CHECK(moved == std::vector<std::string>{"Complex@4.1.0+maint.om", "Modelica@4.1.0+maint.om", "Twice@10.0.0"});
   CHECK(failed == std::vector<std::string>{"BadLib@1.0"});
   const std::string added = read_text(args);
   CHECK_THAT(added, Catch::Matchers::ContainsSubstring("package add omc Modelica@4.1.0+maint.om\n"));
   CHECK_THAT(added, !Catch::Matchers::ContainsSubstring("Buildings"));
-  for (const char* d : {"Modelica 4.1.0+maint.om", "Buildings 10.0.0", "BadLib 1.0"}) CHECK(fs::is_directory(libs / d / "x"));
+  CHECK_THAT(added, !Catch::Matchers::ContainsSubstring("3.2.3"));
+  CHECK_THAT(added, !Catch::Matchers::ContainsSubstring("Twice@9.1.0"));
+  for (const char* d : {"Modelica 4.1.0+maint.om", "Modelica 3.2.3", "Buildings 9.1.0", "BadLib 1.0"}) CHECK(fs::is_directory(libs / d / "x"));
+
+  // the next start of the server: what moved is yours now, and what couldn't move is not tried again (no bell each time)
+  std::ofstream(listed) << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "Buildings", "version": "10.0.0"},
+    {"name": "Complex", "version": "4.1.0+maint.om"}, {"name": "Modelica", "version": "4.1.0+maint.om"}, {"name": "Twice", "version": "10.0.0"}], "note": ""})";
+  fs::remove(args);
+  const auto [again, failed_again] = mo::move_libraries(libs, tried);
+  CHECK(again.empty());
+  CHECK(failed_again.empty());
+  CHECK_THAT(read_text(args), !Catch::Matchers::ContainsSubstring("package add"));
+  // another workspace's BadLib is its own: tried there
+  const fs::path other = store.home.parent_path() / "deps2" / ".openmodelica" / "libraries";
+  fs::create_directories(other / "BadLib 1.0");
+  CHECK(mo::move_libraries(other, tried).second == std::vector<std::string>{"BadLib@1.0"});
+
   // none there, or no folder: nothing to do, and paperboat isn't asked
   fs::remove(args);
-  CHECK(mo::move_libraries(store.home.parent_path() / "none").first.empty());
+  CHECK(mo::move_libraries(store.home.parent_path() / "none", tried).first.empty());
   CHECK_FALSE(fs::exists(args));
 }
 #endif

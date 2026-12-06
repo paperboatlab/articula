@@ -86,8 +86,10 @@ A **nonlinear** set (an unknown under a function, a power, an ``if`` or in a pro
 each evaluation by damped Newton's method. It starts from each unknown's ``start`` value (0 when it has
 none), every time, so f is a function of the time, the state, the inputs and the props alone: the same
 values give the same result, bit for bit, whatever called it before. The Jacobian is derived from the
-equations by the generator. A step halves while it doesn't lower the largest residual, at most 10 times;
-the solve has converged when no unknown moves by more than 1e-12 of its size (or 1e-12 near zero), and
+equations by the generator. A step halves while it doesn't lower the largest residual, at most 10 times.
+The solve has converged when a full Newton step would move no unknown by more than 1e-12 of its size (or
+1e-12 near zero), or by no more than 1e-8 once that step no longer lowers the largest residual (the
+rounding floor of an ill-conditioned set); a residual that isn't a number is never taken as lower. It
 gives up after 50 iterations. Then the run stops, and its log says ``the nonlinear torn set of equations …
 did not converge at t = … in 50 iterations (|r| = …)``. A model whose start values are far from the
 solution can fail where a better ``start`` would not, as in OpenModelica. A set calling a function the

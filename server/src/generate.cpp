@@ -963,9 +963,17 @@ SymP diff(const SymP& e, const std::function<bool(const Sym&)>& is_z) {
 
 // Gaussian elimination with row partial pivoting, and damped Newton on it, emitted into each station that has a torn set.
 constexpr std::string_view kTornSolver = R"cpp(
+// The torn sets' tolerances and limits, all fixed (the same inputs give the same bits):
+constexpr double kTornPivot = 1e-12;   // singular: a pivot at most this of its row's largest |entry|
+constexpr double kNewtonStep = 1e-12;  // converged: every full Newton step |Δ_i| ≤ this·max(1, |z_i|)
+constexpr double kNewtonStall = 1e-8;  // or ≤ this·max(1, |z_i|) when the full step no longer lowers max|r|: rounding
+                                       // (an ill-conditioned set's step stays at about cond(J)·ε·|z| at its root)
+constexpr int kNewtonHalvings = 10;    // a step halves at most this often while it doesn't lower max|r|
+constexpr int kNewtonIterations = 50;
+
 // Solves the n×n row-major a·z = b in place (b becomes z): a linear torn set of the model's equations. Gaussian
 // elimination with row partial pivoting (the lowest row on a tie), in a fixed order; no BLAS. A pivot that isn't
-// finite or is at most 1e-12 of its row's largest |entry| in a (as given) makes the set singular here: it throws,
+// finite or is at most kTornPivot of its row's largest |entry| in a (as given) makes the set singular here: it throws,
 // and the run ends. Relative to each row, so an equation written in small units isn't taken for a singular one.
 // A NaN in a always ends at a non-finite pivot (0·NaN spreads); a NaN in b gives NaN unknowns, as any equation would.
 [[maybe_unused]] void solve_torn(double* a, double* b, int n, const char* set, double t) {
@@ -978,7 +986,7 @@ constexpr std::string_view kTornSolver = R"cpp(
     for (int i = k + 1; i < n; ++i)
       if (std::fabs(a[i * n + k]) > std::fabs(a[p * n + k])) p = i;
     const double pivot = a[p * n + k];
-    if (!std::isfinite(pivot) || !(std::fabs(pivot) > 1e-12 * row[p])) {
+    if (!std::isfinite(pivot) || !(std::fabs(pivot) > kTornPivot * row[p])) {
       char when[32];
       std::snprintf(when, sizeof when, "%.17g", t);
       throw std::runtime_error(std::string("the torn set of equations ") + set + " is singular at t = " + when);
@@ -1015,17 +1023,20 @@ template <class Residual>
 }
 
 // Solves residual(z) = 0 in place from z (the unknowns' start values): a nonlinear torn set of the model's equations.
-// Damped Newton: J·Δ = −r by solve_torn; the step halves while it doesn't lower max|r|, at most 10 times. Converged
-// when every |step_i| ≤ 1e-12·max(1, |z_i|), or r is 0; at most 50 iterations, else it throws, and the run ends.
-// Every constant is fixed and nothing carries over from the last call, so the same inputs give the same bits.
+// Damped Newton: J·Δ = −r by solve_torn; the step halves while it doesn't lower max|r|, at most kNewtonHalvings times.
+// Converged when r is 0, or every full step |Δ_i| ≤ kNewtonStep·max(1, |z_i|), or ≤ kNewtonStall·max(1, |z_i|) once the
+// full step no longer lowers max|r|; at most kNewtonIterations, else it throws, and the run ends. A NaN residual is never
+// lower, nor converged. Nothing carries over from the last call, so the same inputs give the same bits.
 template <class Residual, class Jacobian>
 [[maybe_unused]] void solve_newton(double* z, int n, const Residual& residual, const Jacobian& jacobian, const char* set, double t) {
   const std::size_t m = static_cast<std::size_t>(n);
   std::vector<double> r(m), trial(m), rt(m), jac(m * m), dz(m);
   const auto norm = [](const std::vector<double>& v) {
     double out = 0.0;
-    for (const double e : v)
-      if (!(std::fabs(e) <= out)) out = std::fabs(e);  // a NaN stays NaN
+    for (const double e : v) {
+      if (std::isnan(e)) return e;  // wherever it is: never lower than a finite max|r|, never 0
+      out = std::fmax(out, std::fabs(e));
+    }
     return out;
   };
   const auto say = [&](const char* what, double value) {
@@ -1034,29 +1045,38 @@ template <class Residual, class Jacobian>
     return std::string(text);
   };
   residual(z, r.data());
-  for (int it = 0; it < 50; ++it) {
+  for (int it = 0; it < kNewtonIterations; ++it) {
     const double rn = norm(r);
     if (rn == 0.0) return;
     jacobian(z, r.data(), jac.data());
     for (std::size_t i = 0; i < m; ++i) dz[i] = -r[i];
     solve_torn(jac.data(), dz.data(), n, set, t);
+    bool small = true, settled = true;  // the full step, against kNewtonStep and kNewtonStall
+    for (std::size_t i = 0; i < m; ++i) {
+      const double scale = std::fmax(1.0, std::fabs(z[i]));
+      if (!(std::fabs(dz[i]) <= kNewtonStep * scale)) small = false;
+      if (!(std::fabs(dz[i]) <= kNewtonStall * scale)) settled = false;
+    }
     double lambda = 1.0;
+    bool lower = false;
     for (int halved = 0;; ++halved) {
       for (std::size_t i = 0; i < m; ++i) trial[i] = z[i] + lambda * dz[i];
       residual(trial.data(), rt.data());
-      if (norm(rt) < rn || halved == 10) break;
+      if (norm(rt) < rn) {
+        lower = true;
+        break;
+      }
+      if (halved == kNewtonHalvings) break;
       lambda *= 0.5;
     }
-    bool small = true;
-    for (std::size_t i = 0; i < m; ++i) {
-      if (!(std::fabs(trial[i] - z[i]) <= 1e-12 * std::fmax(1.0, std::fabs(z[i])))) small = false;
-      z[i] = trial[i];
-    }
+    if (settled && !small && !(lower && lambda == 1.0) && std::isfinite(rn)) return;  // at the rounding floor
+    for (std::size_t i = 0; i < m; ++i) z[i] = trial[i];
     std::swap(r, rt);
     if (small && std::isfinite(norm(r))) return;
   }
   throw std::runtime_error(std::string("the nonlinear torn set of equations ") + set + " did not converge at t = " +
-                           say("%.17g", t) + " in 50 iterations (|r| = " + say("%.3g", norm(r)) + ")");
+                           say("%.17g", t) + " in " + std::to_string(kNewtonIterations) + " iterations (|r| = " +
+                           say("%.3g", norm(r)) + ")");
 }
 )cpp";
 

@@ -470,6 +470,17 @@ int main() {
   double w[2] = {0.0, 0.0};
   solve_newton(w, 2, r, [&](const double* at, const double* ra, double* jac) { fd_jacobian(r, at, ra, jac, 2); }, "2, 1", 0.0);
   std::printf("%.17g\n", w[1]);
+  // a NaN residual before a finite one (#202's review): sqrt(z0) = 0.1 from z0 = 4, whose full step lands at −3.6
+  const auto root = [](const double* z, double* out) { out[0] = std::sqrt(z[0]) - 0.1; out[1] = z[1] - 1.0; };
+  const auto droot = [](const double* z, const double*, double* jac) { jac[0] = 0.5 / std::sqrt(z[0]), jac[1] = 0.0, jac[2] = 0.0, jac[3] = 1.0; };
+  double q[2] = {4.0, 0.0};
+  solve_newton(q, 2, root, droot, "3, 4", 0.0);
+  std::printf("%.17g %.17g\n", q[0], q[1]);
+  // ill-conditioned (cond ≈ 4e6): the step's rounding stays above 1e-12 of z at the root, yet it has converged
+  const auto ill = [](const double* z, double* out) { out[0] = 1e3 * z[0] + 1e3 * z[1] - 2e3; out[1] = z[0] + (1.0 + 1e-6) * z[1] - 2.0 - 1e-6; };
+  double c[2] = {0.3, 0.1};
+  solve_newton(c, 2, ill, [&](const double* at, const double* ra, double* jac) { fd_jacobian(ill, at, ra, jac, 2); }, "5, 6", 0.0);
+  std::printf("%.17g %.17g\n", c[0], c[1]);
   // z^2 + 1 = 0 has no real root
   const auto none = [](const double* z, double* out) { out[0] = z[0] * z[0] + 1.0; };
   const auto dnone = [](const double* z, const double*, double* jac) { jac[0] = 2.0 * z[0]; };
@@ -491,6 +502,12 @@ int main() {
   CHECK(z1 == Catch::Approx(0.6823278038280193).margin(1e-14));
   CHECK(z0 == z1);
   CHECK(w1 == Catch::Approx(0.6823278038280193).margin(1e-12));
+  double q0 = 0, q1 = 0, c0 = 0, c1 = 0;
+  out >> q0 >> q1 >> c0 >> c1;
+  CHECK(q0 == Catch::Approx(0.01).margin(1e-14));  // not −3.6, where sqrt is NaN
+  CHECK(q1 == 1.0);
+  CHECK(c0 == Catch::Approx(1.0).margin(1e-6));
+  CHECK(c1 == Catch::Approx(1.0).margin(1e-6));
   std::string line;
   std::getline(out, line);
   std::getline(out, line);

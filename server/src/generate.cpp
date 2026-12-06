@@ -405,6 +405,7 @@ class Translator {
     }
   }
   std::string factor() {
+    if (eat("-")) return "(-" + factor() + ")";  // omc prints `x + -1.0`
     std::string a = primary();
     if (eat("^")) return "std::pow(" + a + ", " + primary() + ")";
     return a;
@@ -494,6 +495,232 @@ std::optional<std::pair<std::string, std::string>> split_equation(std::string_vi
   return std::nullopt;
 }
 
+// --- linear torn sets (F1, articula#181) ---
+
+// An expression affine in a torn set's unknowns, as Modelica text: c + Σ k[j]·z[j]. Empty text is zero.
+struct Lin {
+  std::string c;
+  std::map<std::size_t, std::string> k;
+};
+
+struct Nonlinear {
+  std::string why;
+};
+
+// Reads one side of an equation as a Lin over the set's unknowns (`unknown`: a name, or der() of one, → its index;
+// `alias`: an alias variable's binding, read in its place). An unknown anywhere but under +, −, a product with an
+// expression free of unknowns or a division by one throws Nonlinear; everything free of unknowns is kept as text.
+class Affine {
+ public:
+  using Unknown = std::function<std::optional<std::size_t>(std::string_view, bool)>;
+  using Alias = std::function<std::optional<std::string>(std::string_view)>;
+  Affine(std::string_view src, const Unknown& unknown, const Alias& alias, int depth = 0)
+      : src_(src), t_(lex(src)), unknown_(unknown), alias_(alias), depth_(depth) {}
+
+  Lin run() {
+    Lin out = expr();
+    if (peek().kind != Tok::End) fail("unexpected `" + peek().s + "`");
+    return out;
+  }
+
+ private:
+  [[noreturn]] void fail(const std::string& what) const { throw GenerateError(what + " in `" + std::string(src_) + "`"); }
+  [[noreturn]] void nonlinear(const std::string& how) const { throw Nonlinear{how + " in `" + std::string(src_) + "`"}; }
+  const Tok& peek() const { return t_[i_]; }
+  bool at(std::string_view s) const { return (peek().kind == Tok::Sym || peek().kind == Tok::Id) && peek().s == s; }
+  bool eat(std::string_view s) {
+    if (!at(s)) return false;
+    ++i_;
+    return true;
+  }
+  void want(std::string_view s) {
+    if (!eat(s)) fail("expected `" + std::string(s) + "`");
+  }
+
+  static std::string par(const std::string& t) { return "(" + t + ")"; }
+  static Lin constant(std::string c) { return {std::move(c), {}}; }
+  // The text of an expression free of unknowns; `how` names the place an unknown can't be.
+  std::string fixed(const Lin& a, const std::string& how) const {
+    if (!a.k.empty()) nonlinear("an unknown " + how);
+    return a.c.empty() ? "0" : a.c;
+  }
+  static std::string sum(const std::string& a, const std::string& b, bool minus) {
+    if (b.empty()) return a;
+    if (a.empty()) return minus ? "-" + par(b) : b;
+    return par(a) + (minus ? " - " : " + ") + par(b);
+  }
+  static Lin add(Lin a, const Lin& b, bool minus) {
+    a.c = sum(a.c, b.c, minus);
+    for (const auto& [j, t] : b.k) a.k[j] = sum(a.k.contains(j) ? a.k[j] : "", t, minus);
+    return a;
+  }
+  static Lin scaled(Lin a, const std::string& s, const char* op) {
+    if (!a.c.empty()) a.c = par(a.c) + op + par(s);
+    for (auto& [j, t] : a.k) t = par(t) + op + par(s);
+    return a;
+  }
+
+  Lin expr() {
+    if (!eat("if")) return logical_or();
+    std::string out = "if " + fixed(expr(), "in an if-expression") + " then ";
+    want("then");
+    out += fixed(expr(), "in an if-expression");
+    while (eat("elseif")) {
+      out += " elseif " + fixed(expr(), "in an if-expression");
+      want("then");
+      out += " then " + fixed(expr(), "in an if-expression");
+    }
+    want("else");
+    return constant(par(out + " else " + fixed(expr(), "in an if-expression")));
+  }
+  Lin logical_or() {
+    Lin a = logical_and();
+    while (eat("or")) a = constant(par(fixed(a, "in a condition") + " or " + fixed(logical_and(), "in a condition")));
+    return a;
+  }
+  Lin logical_and() {
+    Lin a = logical_not();
+    while (eat("and")) a = constant(par(fixed(a, "in a condition") + " and " + fixed(logical_not(), "in a condition")));
+    return a;
+  }
+  Lin logical_not() {
+    if (eat("not")) return constant(par("not " + fixed(logical_not(), "in a condition")));
+    return relation();
+  }
+  Lin relation() {
+    Lin a = arithmetic();
+    for (std::string_view op : {"<=", ">=", "==", "<>", "<", ">"})
+      if (eat(op)) return constant(par(fixed(a, "in a relation") + " " + std::string(op) + " " + fixed(arithmetic(), "in a relation")));
+    return a;
+  }
+  Lin arithmetic() {
+    Lin a;
+    if (eat("-")) a = add(Lin{}, term(), true);
+    else {
+      eat("+");
+      a = term();
+    }
+    for (;;) {
+      if (eat("+")) a = add(std::move(a), term(), false);
+      else if (eat("-")) a = add(std::move(a), term(), true);
+      else return a;
+    }
+  }
+  Lin term() {
+    Lin a = factor();
+    for (;;) {
+      if (eat("*")) {
+        Lin b = factor();
+        if (!a.k.empty() && !b.k.empty()) nonlinear("a product of unknowns");
+        if (a.k.empty()) std::swap(a, b);  // a holds the unknowns, if any; b is free of them
+        a = b.c.empty() ? Lin{} : scaled(std::move(a), b.c, " * ");
+      } else if (eat("/")) {
+        a = scaled(std::move(a), fixed(factor(), "in a divisor"), " / ");
+      } else {
+        return a;
+      }
+    }
+  }
+  Lin factor() {
+    if (eat("-")) return add(Lin{}, factor(), true);  // omc prints `x + -1.0`
+    Lin a = primary();
+    if (eat("^")) {
+      const std::string base = fixed(a, "under a power");
+      return constant(par(base) + " ^ " + par(fixed(primary(), "in an exponent")));
+    }
+    return a;
+  }
+  Lin primary() {
+    const Tok tok = peek();
+    if (tok.kind == Tok::Num) {
+      ++i_;
+      return constant(tok.s);
+    }
+    if (eat("(")) {
+      Lin a = expr();
+      want(")");
+      return a;
+    }
+    if (tok.kind != Tok::Id) fail("unexpected `" + tok.s + "`");
+    ++i_;
+    const std::string& id = tok.s;
+    if (!at("(")) {
+      if (const auto j = unknown_(id, false)) return {"", {{*j, "1"}}};
+      if (const auto bind = alias_(id)) {
+        if (depth_ > 32) fail("alias loop at " + id);
+        return par_lin(Affine(*bind, unknown_, alias_, depth_ + 1).run());
+      }
+      return constant(id);
+    }
+    if (id == "der") {
+      want("(");
+      const Tok v = peek();
+      if (v.kind != Tok::Id) fail("der() of an expression");
+      ++i_;
+      want(")");
+      if (const auto j = unknown_(v.s, true)) return {"", {{*j, "1"}}};
+      return constant("der(" + v.s + ")");
+    }
+    want("(");
+    std::string call = id + "(";
+    if (!eat(")")) {
+      do call += (call.back() == '(' ? "" : ", ") + fixed(expr(), "in " + id + "()");
+      while (eat(","));
+      want(")");
+    }
+    return constant(call + ")");
+  }
+  static Lin par_lin(Lin a) {
+    if (!a.c.empty()) a.c = par(a.c);
+    for (auto& [j, t] : a.k) t = par(t);
+    return a;
+  }
+
+  std::string_view src_;
+  std::vector<Tok> t_;
+  std::size_t i_ = 0;
+  const Unknown& unknown_;
+  const Alias& alias_;
+  int depth_;
+};
+
+// Gaussian elimination with row partial pivoting, emitted into each station that has a linear torn set.
+constexpr std::string_view kTornSolver = R"(
+// Solves the n×n row-major a·z = b in place (b becomes z): a linear torn set of the model's equations. Gaussian
+// elimination with row partial pivoting (the lowest row on a tie), in a fixed order; no BLAS. A pivot that isn't
+// finite or is at most 1e-12 of a's largest |entry| makes the set singular here: it throws, and the run ends.
+[[maybe_unused]] void solve_torn(double* a, double* b, int n, const char* set, double t) {
+  double scale = 0.0;
+  for (int i = 0; i < n * n; ++i)
+    if (!(std::fabs(a[i]) <= scale)) scale = std::fabs(a[i]);  // a NaN entry makes scale NaN: singular below
+  for (int k = 0; k < n; ++k) {
+    int p = k;
+    for (int i = k + 1; i < n; ++i)
+      if (std::fabs(a[i * n + k]) > std::fabs(a[p * n + k])) p = i;
+    const double pivot = a[p * n + k];
+    if (!std::isfinite(pivot) || !(std::fabs(pivot) > 1e-12 * scale)) {
+      char when[32];
+      std::snprintf(when, sizeof when, "%.17g", t);
+      throw std::runtime_error(std::string("the torn set of equations ") + set + " is singular at t = " + when);
+    }
+    if (p != k) {
+      for (int j = 0; j < n; ++j) std::swap(a[k * n + j], a[p * n + j]);
+      std::swap(b[k], b[p]);
+    }
+    for (int i = k + 1; i < n; ++i) {
+      const double f = a[i * n + k] / pivot;
+      for (int j = k; j < n; ++j) a[i * n + j] -= f * a[k * n + j];
+      b[i] -= f * b[k];
+    }
+  }
+  for (int k = n - 1; k >= 0; --k) {
+    double s = b[k];
+    for (int j = k + 1; j < n; ++j) s -= a[k * n + j] * b[j];
+    b[k] = s / a[k * n + k];
+  }
+}
+)";
+
 // --- the station's interface, and the ODE ---
 
 struct Prop {
@@ -513,6 +740,7 @@ struct Spec {
   std::vector<std::string> var_fields, eq_lines;       // Vars, computed by eval()
   std::vector<std::string> start_exprs, der_fields;    // per state
   std::vector<std::string> output_exprs;
+  bool torn = false;  // a linear torn set: eval() calls solve_torn()
   std::vector<std::string> notices;
   std::optional<std::string> ode_blocker;  // why this can't be an ODE
   nlohmann::json icon = nlohmann::json::object();
@@ -539,9 +767,6 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   }
   if (!s.ode_blocker && !d.externals.empty()) s.ode_blocker = "it calls externals (" + d.externals.front() + ")";
   if (!s.ode_blocker && !d.unsupported.empty()) s.ode_blocker = "it has " + d.unsupported.front() + " equations";
-  for (const auto& b : d.blt)
-    if (!s.ode_blocker && b.size() > 1)
-      s.ode_blocker = "equations " + std::to_string(b.front()) + "… form a torn system of " + std::to_string(b.size());
 
   std::map<std::string, const Var*> ordered, known, alias;
   std::map<int, const Var*> by_id;
@@ -643,10 +868,80 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     throw GenerateError("unknown variable " + n);
   };
 
+  // A torn set of equations (a BLT block of more than one): linear in its unknowns, it is assembled as A·z = b at each
+  // pass and solved with solve_torn(); else it can't be an ODE yet (F2). False when it set ode_blocker.
+  const auto torn_set = [&](const std::vector<int>& block) {
+    std::string set;
+    for (const int e : block) set += (set.empty() ? "" : ", ") + std::to_string(e);
+    std::vector<const Var*> z;
+    for (const int e : block) {
+      const Var* var = nullptr;
+      for (const auto& [v, eq] : d.solved)
+        if (eq == e && by_id.contains(v)) var = by_id[v];
+      if (!var || !d.equations.contains(e)) {
+        s.ode_blocker = "equation " + std::to_string(e) + " of the torn set " + set + " solves for nothing";
+        return false;
+      }
+      z.push_back(var);
+    }
+    const Affine::Unknown unknown = [&](std::string_view n, bool der) -> std::optional<std::size_t> {
+      for (std::size_t j = 0; j < z.size(); ++j)
+        if (z[j]->name == n && state_index.contains(z[j]->name) == der) return j;
+      return std::nullopt;
+    };
+    const Affine::Alias aliased = [&](std::string_view n) -> std::optional<std::string> {
+      const auto it = alias.find(std::string(n));
+      if (it == alias.end()) return std::nullopt;
+      return it->second->bind;
+    };
+    const std::size_t n = z.size();
+    std::vector<std::string> a(n * n, "0.0"), b(n, "0.0");
+    for (std::size_t i = 0; i < n; ++i) {
+      const std::string& text = d.equations.at(block[i]);
+      const auto sides = split_equation(text);
+      if (!sides) {
+        s.ode_blocker = "equation " + std::to_string(block[i]) + " isn't an equation of two sides";
+        return false;
+      }
+      Lin r;
+      try {
+        const Lin lhs = Affine(sides->first, unknown, aliased).run(), rhs = Affine(sides->second, unknown, aliased).run();
+        r = lhs;
+        r.c = rhs.c.empty() ? lhs.c : lhs.c.empty() ? "-(" + rhs.c + ")" : "(" + lhs.c + ") - (" + rhs.c + ")";
+        for (const auto& [j, t] : rhs.k) r.k[j] = r.k.contains(j) ? "(" + r.k[j] + ") - (" + t + ")" : "-(" + t + ")";
+      } catch (const Nonlinear& e) {
+        s.ode_blocker = "equations " + set + " form a nonlinear torn set (" + e.why + ")";
+        return false;
+      }
+      for (const auto& [j, t] : r.k) a[i * n + j] = to_cpp(t, spell);
+      if (!r.c.empty()) b[i] = "-(" + to_cpp(r.c, spell) + ")";
+    }
+    const std::string id = "torn_" + std::to_string(block.front());
+    std::string line = "// the torn set of equations " + set + ", linear in";
+    for (const Var* v : z) line += " " + (state_index.contains(v->name) ? "der(" + v->name + ")" : v->name);
+    line += "\n  double " + id + "_a[] = {";
+    for (std::size_t k = 0; k < a.size(); ++k) line += (k ? ", " : "") + a[k];
+    line += "};\n  double " + id + "_b[] = {";
+    for (std::size_t k = 0; k < b.size(); ++k) line += (k ? ", " : "") + b[k];
+    line += "};\n  solve_torn(" + id + "_a, " + id + "_b, " + std::to_string(n) + ", " + cpp_string(set) + ", t);";
+    s.eq_lines.push_back(line);
+    for (std::size_t j = 0; j < n; ++j) {
+      const std::string field = state_index.contains(z[j]->name) ? "der_" + cname(z[j]->name) : cname(z[j]->name);
+      s.var_fields.push_back(field);
+      s.eq_lines.push_back("v." + field + " = " + id + "_b[" + std::to_string(j) + "];");
+    }
+    s.torn = true;
+    return true;
+  };
+
   try {
     for (const auto& p : s.inputs) s.var_fields.push_back(cname(p.modelica));
     for (const auto& block : d.blt) {
       if (s.ode_blocker) break;
+      if (block.size() > 1) {
+        if (!torn_set(block)) break;
+        continue;
+      }
       const int eq_id = block.front();
       int var_id = -1;
       for (const auto& [v, e] : d.solved)
@@ -809,8 +1104,10 @@ std::string ode_cpp(const Spec& s) {
   for (const auto& l : s.param_lines) params += "  " + l + "\n";
   for (std::size_t i = 0; i < s.start_exprs.size(); ++i) starts += std::string(i ? ", " : "") + s.start_exprs[i];
   for (std::size_t i = 0; i < s.der_fields.size(); ++i) ders += std::string(i ? ", " : "") + "v." + s.der_fields[i];
-  return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n#include <cmath>\n\nnamespace " + s.id +
-         " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n\n"
+  return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n#include <cmath>\n" +
+         (s.torn ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n" : "") + "\nnamespace " + s.id +
+         " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
+         (s.torn ? std::string(kTornSolver) : std::string()) + "\n"
          "// " + s.label + "'s parameters and constants, computed once from the props.\nstruct Params {\n" +
          fields(s.param_fields) + "};\n\n"
          "// One pass over the equations: the inputs, then each unknown in solving order.\nstruct Vars {\n" +
@@ -1688,7 +1985,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   r.path = fmu ? "fmu" : "ode";
   r.reason = o.path != "auto" ? "asked for --path " + o.path
              : fmu            ? "FMU: " + *spec.ode_blocker
-                              : "ODE: no events, no torn systems, no external functions";
+                              : "ODE: no events, no nonlinear torn sets, no external functions";
 
   constexpr int port = 51311;  // Simplicial stations: 51301 up, the tutorials hold 51301..51310
   progress("generate", 0.5);
@@ -1761,4 +2058,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   return r;
 }
 
+}  // namespace articula
+
+namespace articula {
+std::string torn_solver_cpp() { return std::string(kTornSolver); }
 }  // namespace articula

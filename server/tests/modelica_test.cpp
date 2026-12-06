@@ -2192,6 +2192,88 @@ end Init;
 }
 #endif
 
+// The station ABI (simplicial#256, W2) reads a Model's g, feedthrough, states and a linear one's matrices from
+// the SDK's overrides: the generated class gives them, and never packs a module built from older sources.
+TEST_CASE("the generated Model gives g, its feedthrough, its states and a linear station's matrices", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-model-overrides-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Leak.mo") << R"(model Leak
+  parameter Real k = 2;
+  Modelica.Blocks.Interfaces.RealInput u;
+  Modelica.Blocks.Interfaces.RealOutput y(unit = "m");
+  Modelica.Blocks.Interfaces.RealOutput z;
+  Real h(start = 1, fixed = true, unit = "m");
+  Real q(start = 0, fixed = true, unit = "m3");
+equation
+  der(h) = u - k * h;
+  der(q) = k * h;
+  y = h;
+  z = 3 * u + h;
+end Leak;
+)";
+  std::ofstream(dir / "Still.mo") << R"(model Still
+  Modelica.Blocks.Interfaces.RealInput u;
+  Modelica.Blocks.Interfaces.RealOutput y;
+  Real h(start = 1, fixed = true);
+equation
+  der(h) = u - h;
+  y = 2 * h;
+end Still;
+)";
+  // A linear station's class, as transfer_export writes it: x the states, its matrices given beside it.
+  std::ofstream(dir / "TwoLinear.mo") << R"(model TwoLinear
+  parameter Real A[2, 2] = [-1, 2; 0, -3];
+  parameter Real B[2, 1] = [0; 4];
+  parameter Real C[1, 2] = [5, 0];
+  parameter Real D[1, 1] = [6];
+  Real x[2](each start = 0, each fixed = true);
+  Modelica.Blocks.Interfaces.RealInput f;
+  Modelica.Blocks.Interfaces.RealOutput s;
+equation
+  der(x) = A * x + B * {f};
+  {s} = C * x + D * {f};
+end TwoLinear;
+)";
+  fs::create_directories(dir / "leak-cpp" / "build-wasm");
+  std::ofstream(dir / "leak-cpp" / "build-wasm" / "station.wasm") << "a module built from older sources";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Leak.mo", .model = "Leak", .out = dir / "leak-cpp", .path = "ode"});
+  REQUIRE(r.path == "ode");
+  CHECK_FALSE(fs::exists(dir / "leak-cpp" / "build-wasm"));  // pack would take it as this station's module
+  const std::string leak = read_text(dir / "leak-cpp" / "domain" / "leak.cpp");
+  INFO(leak);
+  CHECK(leak.find("Values outputs(double t, const State& x, const Values& in) const override") != std::string::npos);
+  CHECK(leak.find("bool feedthrough() const override { return true; }") != std::string::npos);  // z reads u
+  // the states in x()'s order (omc's), each with its name and unit
+  CHECK(leak.find(R"({.id = "h", .unit = "m"})") != std::string::npos);
+  CHECK(leak.find(R"({.id = "q", .unit = "m3"})") != std::string::npos);
+  CHECK(leak.find("linear()") == std::string::npos);
+  CHECK(leak.find("mutable") == std::string::npos);  // no time or inputs cached for read()
+
+  mo::generate(omc, {.source = dir / "Still.mo", .model = "Still", .out = dir / "still-cpp", .path = "ode"});
+  CHECK(read_text(dir / "still-cpp" / "domain" / "still.cpp").find("bool feedthrough() const override { return false; }") != std::string::npos);
+
+  const auto lin = mo::generate(omc, {.source = dir / "TwoLinear.mo", .model = "TwoLinear", .out = dir / "two-cpp", .path = "ode",
+                                      .linear = mo::LinearSpec{.states = {"tank.h", "tank.q"}, .inputs = {"f"}, .outputs = {"s"},
+                                                               .A = {{-1, 2}, {0, -3}}, .B = {{0}, {4}}, .C = {{5, 0}}, .D = {{6}}}});
+  REQUIRE(lin.path == "ode");
+  const std::string two = read_text(dir / "two-cpp" / "domain" / "two_linear.cpp");
+  INFO(two);
+  CHECK(two.find("std::optional<paperboat::toolkit::LinearModel> linear() const override") != std::string::npos);
+  CHECK(two.find(R"(.inputs = {"f"}, .outputs = {"s"}, .states = 2)") != std::string::npos);
+  // the matrices over the states in x()'s order: as given, or swapped when omc orders x[2] first
+  if (two.find(R"({.id = "tank.h", .unit = ""}, {.id = "tank.q", .unit = ""})") != std::string::npos)
+    CHECK(two.find(".A = {-1.0, 2.0, 0.0, -3.0}, .B = {0.0, 4.0}, .C = {5.0, 0.0}, .D = {6.0}") != std::string::npos);
+  else {
+    CHECK(two.find(R"({.id = "tank.q", .unit = ""}, {.id = "tank.h", .unit = ""})") != std::string::npos);
+    CHECK(two.find(".A = {-3.0, 0.0, 2.0, -1.0}, .B = {4.0, 0.0}, .C = {0.0, 5.0}, .D = {6.0}") != std::string::npos);
+  }
+  CHECK(two.find("bool feedthrough() const override { return true; }") != std::string::npos);  // D ≠ 0
+  fs::remove_all(dir);
+}
+
 TEST_CASE("icon, generate (dry, with progress) and simulate answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-test";

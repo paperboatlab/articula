@@ -181,24 +181,68 @@ Outputs on the equations path
 On the equations path the station is the model's ODE: its state x, the derivatives f(t, x, u) and the
 outputs g(t, x, u), each a function of the time, the state and the inputs u. On the run's solver (the
 default) Simplicial integrates x with the flow's other states and evaluates f at each of the solver's
-stages. The block's outputs are g at the state there, and at the time and inputs of the last of those
-evaluations: for a fixed-step solver such as RK4, the end of the step. When the run steps the model
-instead (under a Step flow), they are g at the end of each step, with the inputs it held.
+stages. The block's outputs are g, evaluated by the run at each pass's own time and state, and at its own
+inputs when an output reads one: an adaptive solver's trial points and rejected steps, a stage's order or
+a discrete input changing at a hit (a Step at 0.5 s) don't change them. When the run steps the model
+instead (under a Step flow), they are g at the end of each step. On the FMU path the FMU evaluates its
+outputs itself.
 
-An output that reads only the state (a position) is exact either way. One that reads an input (a
-controller's command, from its set point) takes the inputs f last saw, which is not always the step the
-output belongs to:
+The generated model class
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- A block that reads it within the same solver stage sees it one stage late.
-- On an adaptive solver (RK45, CVODE), or an implicit one estimating its Jacobian, the last evaluation can
-  be a trial point, or a step the solver then rejected: the time and inputs are that point's.
-- When a discrete input changes at a hit (a Step at 0.5 s), the output sampled at that hit still has the
-  input from before it, until the equations are next evaluated: compared with an FMU, that one sample
-  differs.
+The station's ``domain/<model>.cpp`` holds the model as a ``paperboat::Model``. Besides the derivatives,
+it overrides:
 
-Simplicial's station interface gives a station object no inputs when it reads its outputs; the exact form,
-g evaluated at each pass's own inputs, comes with the station module's ``outputs(t, x, in)``. On the FMU
-path the FMU evaluates its outputs itself.
+.. list-table::
+   :header-rows: 1
+   :widths: 24 76
+
+   * - Override
+     - What it gives the run
+   * - ``outputs(t, x, in)``
+     - g at the time, the state and the inputs the run passes: the block's outputs.
+   * - ``feedthrough()``
+     - Whether an output reads an input, through the model's equations (an output equal to a state, or
+       to a state times a parameter, does not). With feedthrough the run passes each pass's inputs to
+       ``outputs()`` and counts the block in an algebraic loop; without, it reads the outputs before the
+       pass and passes no inputs.
+   * - ``states()``
+     - Each state's name and unit, in the order the state vector holds them (omc's order, which is not
+       always the declaration's).
+   * - ``linear()``
+     - Only on a station exported as **Linear station**: its exact A, B, C and D, row by row over the
+       states as ``states()`` names them and the block's inputs and outputs, so Simplicial need not
+       linearise it again.
+   * - ``read()``
+     - A readout of the state alone, g at t = 0 with no inputs (the end of a run, a log). Runs read
+       ``outputs()``.
+
+The station module
+~~~~~~~~~~~~~~~~~~
+
+Simplicial runs a station in Julix from its module, ``station.wasm``: the generated sources compiled to
+WebAssembly with Simplicial's ``scripts/build_station_module.sh <station dir>``, which puts it in the
+station's ``build-wasm/`` folder with ``station.wasm.json`` beside it. When it is there, **Export ▸
+Station** and **Linear station** pack it, and the ``.pst``'s ``PACKAGE.json`` gets a ``module`` entry:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 76
+
+   * - Key
+     - Meaning
+   * - ``path``
+     - The module in the archive: ``station.wasm``, at its top.
+   * - ``sha256``
+     - The module's SHA-256; unpacking refuses a module whose bytes differ.
+   * - ``abi``
+     - The station module interface it exports (``paperboat/system.h``): 1.
+   * - ``build_image``
+     - What built it: the wasi-sdk and Paperboat versions, such as ``wasi-sdk-34.0 + paperboat 0.1.7``.
+
+Each export generates the station afresh and removes an older ``build-wasm/``, so a module built from the
+last export's sources is never packed with this one's. Without a module the ``.pst`` is as before: it
+runs as a station, but not in Julix. Articula does not build the module itself yet.
 
 Import
 ------

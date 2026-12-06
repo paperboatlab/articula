@@ -7,7 +7,7 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { About, AppMark, AskDialog, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
-import { afterClose, DocStates, EditorSettingsPane, EditorTabs, orderTabs, tabMenu } from "@paperboatlab/ui/editor";
+import { DocStates, EditorSettingsPane, EditorTabs, keepCommand, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
 import { ExampleBanner, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
 import { ArticulaTransfer, exportKinds, importKinds, type Run as TransferRun } from "./transfer/Transfer.tsx";
 import { omHelp } from "./shell/help.ts";
@@ -48,6 +48,7 @@ import { TextStage, type TextEditorHandle } from "./shell/TextStage.tsx";
 import { NewClassSheet } from "./shell/NewClassSheet.tsx";
 import type { NewClassSpec } from "./shell/newClass.ts";
 import { closeDoc, inside, neighbour, openClassKind, openDoc, type Doc, type GitState, type Workspace, type WorkspaceEntry } from "./shell/workspace.ts";
+import { afterTabsClose, classOf, isLib, lastModel, libId, reconcile } from "./shell/strip.ts";
 import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
@@ -144,8 +145,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const { api, actions, error, stage } = useStudioStore(omc, status, readOnly);
   const [popover, setPopover] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);  // the component dialog's part
-  // a library class opened read-only from a card (gap 08): its tab, and whether it is the one shown; Extend…'s class
-  const [libClass, setLibClass] = useState<{ cls: string; shown: boolean; file?: string; line?: number } | null>(null);
+  // library classes opened read-only (gap 08), each a lock tab (`lib:<class>`, shell/strip.ts), and the one shown (null:
+  // the model shows); one looked at is the strip's preview, kept they stand side by side; Extend…'s class
+  const [libs, setLibs] = useState<{ cls: string; file?: string; line?: number }[]>([]);
+  const [shownLib, setShownLib] = useState<string | null>(null);
+  const libClass = shownLib ? libs.find((l) => l.cls === shownLib) ?? null : null;
   const [extending, setExtending] = useState<{ cls: string; as: "copy" | "extend" } | null>(null);
   const [sheet, setSheet] = useState(false);
   // which cards are hidden (the Panels key, Ctrl B / Ctrl Alt B), kept between visits
@@ -165,6 +169,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // the workspace and its open documents (#43): the rail lists the folder, the tabs switch files
   const [docs, setDocs] = useState<Doc[]>([]);
   const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+  // the strip's order and its preview (the kit's openTab, the hub's Preview tabs note): models and lock tabs alike
+  const [order, setOrder] = useState<string[]>([]);
+  const [preview, setPreview] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   // The rail opens on the files of the Studio's folder, as MX does; the library is a click away.
   const [rail, setRail] = useState<RailTab>("files");
@@ -315,6 +322,35 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   const model = api?.model;
   const modelFile = model?.file ?? "";
+
+  // ── The strip (shell/strip.ts): the models and the lock tabs in their order, the one shown, the preview ──
+  const strip = orderTabs(reconcile(order, [...docs.map((d) => d.file), ...libs.map((l) => libId(l.cls))]), pinned);
+  const current = shownLib ? libId(shownLib) : model?.file ?? null;
+  /** Puts `id` in the strip by the kit's openTab: a look (`look`) in the preview tab, else kept (Settings › Editor ›
+   *  Preview tabs off: always kept). The preview it replaces closes; it is never unsaved (the first edit keeps it). */
+  const placeTab = (id: string, look: boolean) => {
+    // the model loaded under a lock tab keeps its tab: a library class looked at never takes the loaded model's place
+    // (that preview is kept instead)
+    const replaces = preview && strip.includes(preview) && !(isLib(id) && preview === model?.file) ? preview : null;
+    const next = openTab({ tabs: strip, current, preview: replaces }, id, { keep: !look || !editor.previewTabs, pinned,
+      dirty: (f) => f === model?.file && (actions.dirty || textDirty) });   // an edited preview the effect hasn't kept yet stays
+    setOrder(next.tabs);
+    setPreview(next.preview);
+    if (!next.closed.length) return;
+    setDocs((list) => list.filter((d) => !next.closed.includes(d.file)));
+    setLibs((list) => list.filter((l) => !next.closed.includes(libId(l.cls))));
+  };
+  /** The preview becomes a normal tab, where it is: an edit, a run, a double click, Pin, Keep open. */
+  const keep = useCallback((id: string | null) => setPreview((p) => (id !== null && p === id ? null : p)), []);
+  /** A library class read-only, in a lock tab (the Library's Open (read-only), a stop in a library's file): a look. */
+  const openLib = (lib: { cls: string; file?: string; line?: number }) => {
+    const id = libId(lib.cls), open = libs.some((l) => l.cls === lib.cls);
+    setLibs((list) => (open ? list.map((l) => (l.cls === lib.cls ? { ...l, ...lib } : l)) : [...list, lib]));
+    placeTab(id, true);
+    setShownLib(lib.cls);
+  };
+  // editing the model (its diagram or its text) or running it keeps it
+  useEffect(() => { if (model?.file && (actions.dirty || textDirty || running)) keep(model.file); }, [model?.file, actions.dirty, textDirty, running, keep]);
 
   // ── The workspace (the one file workflow): a folder, a hub, or none (the Start page); the server
   // switches it, and keeps the recent list every app shares. undefined: not read yet.
@@ -470,8 +506,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   /** Switch documents: save the current one first (unless it is being let go), so a tab is never a stale
    *  buffer. A file from outside the workspace switches it: the server says where to. */
-  const openDocument = async (file: string, content?: string, autosave = true) => {
-    setLibClass((l) => l && { ...l, shown: false });  // a model picked comes in front of a lock tab (articula#154)
+  const openDocument = async (file: string, content?: string, autosave = true, look = false) => {
+    setShownLib(null);  // a model picked comes in front of a lock tab (articula#154)
+    if (docs.some((d) => d.file === file)) placeTab(file, look);
     if (file === model?.file) return;
     const cached = content === undefined ? modelCache.current.get(file) : undefined;
     if (!cached) setFileOpen({ file });  // before the autosave: it waits on omc too
@@ -484,6 +521,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         await actions.openFile(file, content, (step) => setFileOpen((o) => (o?.file === file ? { file, step } : o)));
         await readPlace();
       }
+      if (!docs.some((d) => d.file === file)) placeTab(file, look);
     } catch (err) {
       fail(err as Error, "Couldn't open the model");
     } finally {
@@ -493,14 +531,18 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   /** Close tabs (the kit's rules: the right neighbour shows, else the left; none left: no model). The
    *  shown one is saved by openDocument before it goes, unless `autosave` is off (Don't save). */
-  const closeDocuments = async (paths: string[], autosave = true) => {
-    const current = model?.file ?? null;
-    const after = afterClose(orderTabs(docs.map((d) => d.file), pinned), current, paths);
+  const closeDocuments = async (asked: string[], autosave = true) => {
+    const loaded = model?.file ?? null;
+    // the last model stays open (one model at a time in OMC): with one model open, a close that would take it leaves it
+    const paths = docs.length < 2 && lastModel(strip, asked) && loaded ? asked.filter((p) => p !== loaded) : asked;
+    const after = afterTabsClose(strip, current, loaded, paths);
     setDocs((list) => list.filter((d) => !paths.includes(d.file)));
+    setLibs((list) => list.filter((l) => !paths.includes(libId(l.cls))));
     setPinned((now) => new Set([...now].filter((f) => !paths.includes(f))));
     for (const f of paths) if (!autosave) modelCache.current.delete(f);
-    if (after.current && after.current !== current) await openDocument(after.current, undefined, autosave);
-    else if (!after.current) actions.close();
+    if (after.load && after.load !== loaded) await openDocument(after.load, undefined, autosave, true);
+    else if (!after.load) actions.close();
+    setShownLib(after.current && isLib(after.current) ? classOf(after.current) : null);
   };
 
   /** Before the window goes to another app (Switch app…, another app's file, Back through a morph): Unsaved asks
@@ -673,11 +715,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     void f.text().then((text) => openDocument(f.name, text));
   };
   const shownDocs = orderTabs(docs.map((d) => d.file), pinned).map((f) => docs.find((d) => d.file === f)!);
-  const docMenu = (file: string) => tabMenu(file, { tabs: shownDocs.map((d) => d.file), pinned, dirty: (f) => f === model?.file && (actions.dirty || textDirty) }, {
-    close: (paths) => void closeDocuments(paths),
+  const tabSet = { tabs: strip, pinned, preview, dirty: (f: string) => f === model?.file && (actions.dirty || textDirty) };
+  const docMenu = (file: string) => tabMenu(file, tabSet, {
+    close: (paths) => void closeDocuments(paths), keep,
     pin: (f, on) => setPinned((now) => { const next = new Set(now); if (on) next.add(f); else next.delete(f); return next; }),
-    reveal: () => (setRail("files"), toggle("l", false)),
-  }).map((item) => (shownDocs.length < 2 && typeof item === "object" && "run" in item && /^tab-(this|others|right|saved|all)$/.test(item.id)
+    reveal: isLib(file) ? undefined : () => (setRail("files"), toggle("l", false)),
+  }).map((item) => (typeof item === "object" && "run" in item && /^tab-(this|others|right|saved|all)$/.test(item.id)
+    && !item.disabled && shownDocs.length < 2 && lastModel(strip, tabsToClose(item.id.slice(4) as TabClose, file, tabSet))
     ? { ...item, disabled: true, why: "The last model stays open" } : item));
 
   /** Write the class, then open it as a document; the Files rail picks it up from the new model. */
@@ -949,11 +993,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
    *  a library's file opens read-only, in the lock tab, at its line. */
   const openStop = (f: RunFailure) => {
     if (!f.line) return;
-    if (f.readonly && f.file) return setLibClass({ cls: classOfLibraryFile(f.file), shown: true, file: f.file, line: f.line });
+    if (f.readonly && f.file) return openLib({ cls: classOfLibraryFile(f.file), file: f.file, line: f.line });
     if (f.file && model?.file && f.file !== model.file) {
       pendingLine.current = f.line;
       setStageView("text");
-      return void openDocument(f.file);
+      return void openDocument(f.file, undefined, true, true);
     }
     openMessage({ level: "error", text: f.text, line: f.line, column: f.column });
   };
@@ -1107,6 +1151,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     { id: "help.shortcuts", label: "Keyboard shortcuts", menu: "help", group: "help", shortcut: "Ctrl /", chord: { key: "/", ctrl: true },
       enabled: () => !document.activeElement?.closest(".cm-editor"), run: () => setSettingsPage("shortcuts") },
     { id: "about", label: "About Articula", menu: "help", group: "about", run: () => setAboutOpen(true) },
+    keepCommand({ current, preview }, keep),   // Keep open: Ctrl K only, as the examples
     ...exampleCommands(examples, (id) => void omc.op("example_open", copyTo ? { id, to: copyTo } : { id }).catch((e) => fail(e, "Couldn't open the example"))),
   ];
   commands.push(...hubCommands({ onFiles: showFiles, onSwitch: openSwitcher }).map((c) => ({ ...c, enabled: !!place, why: "no folder open" })));
@@ -1125,7 +1170,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   const searchItems = useMemo<SearchItem[]>(() => [
     ...commandItems(commands),
-    ...(workspace?.entries ?? []).filter((e) => e.kind === "class").map((e): SearchItem => ({ id: `file:${e.path}`, label: e.name, group: "Files", detail: e.path.slice((workspace?.root.length ?? 0) + 1), run: () => void openDocument(e.path) })),
+    ...(workspace?.entries ?? []).filter((e) => e.kind === "class").map((e): SearchItem => ({ id: `file:${e.path}`, label: e.name, group: "Files", detail: e.path.slice((workspace?.root.length ?? 0) + 1), run: () => void openDocument(e.path, undefined, true, true) })),
   ], [commands, workspace]);
   const live = running || status.state === "checking";
   const omcVersion = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
@@ -1150,7 +1195,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               id: "omc", name: `OpenModelica${omcVersion ? ` ${omcVersion}` : ""}`, lang: "omc", via: status.mode,
               state: running ? "busy" : status.state === "checking" ? "starting" : status.state === "failed" ? "failed" : "idle",
               now: running ? "simulating" : "working", note: status.state === "failed" ? "the next call starts a new session" : undefined,
-            }]} footer={(close) => <><span>Libraries live with this workspace.</span><Key size="sm" kind="quiet" icon="package" onClick={() => { close(); setPackagesOpen(true); }}>Libraries…</Key></>} />
+            }]} footer={(close) => <><span>Your libraries are in every workspace.</span><Key size="sm" kind="quiet" icon="package" onClick={() => { close(); setPackagesOpen(true); }}>Libraries…</Key></>} />
             <Notifications {...notes} />
             <PanelsKey panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: !hidden[p.side] }))} layout={LAYOUT} onToggle={(id) => toggle(id as Side)} />
             <WindowKeys />
@@ -1181,7 +1226,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               git={git}
               active={model?.file}
               opening={spinning}
-              onOpen={(file) => void openDocument(file)}
+              onOpen={(file, kept) => void openDocument(file, undefined, true, !kept)}
               onNewClass={openNewClass}
               onNewPackage={newPackage}
               onDuplicate={duplicate}
@@ -1210,7 +1255,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   added.current = { id, ...where };
                   setTimeout(() => notes.dismiss(id), 10_000);
                 })}
-                onOpenClass={(cls) => setLibClass({ cls, shown: true })} onExtend={(cls, as = "extend") => setExtending({ cls, as })} onHelp={(cls) => setHelpQuery(cls)} />
+                onOpenClass={(cls) => openLib({ cls })} onExtend={(cls, as = "extend") => setExtending({ cls, as })} onHelp={(cls) => setHelpQuery(cls)} />
             </Rail>
             {!api || !model ? (
               <div className="mid bay empty-bay">
@@ -1227,17 +1272,20 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             <div className="mid bay">
               {banner}
               <main className="panel stage" aria-label={model.name} data-focus>
-                <EditorTabs label="Open models" current={libClass?.shown ? `lib:${libClass.cls}` : model.file} menu={docMenu}
-                  tabs={[...shownDocs.map((d) => ({ id: d.file, label: d.name, icon: <span className="ck ck-model">M</span>, dirty: d.file === model.file && (actions.dirty || textDirty), pinned: pinned.has(d.file), closable: shownDocs.length > 1 })),
-                    ...(libClass ? [{ id: `lib:${libClass.cls}`, label: libClass.cls.slice(libClass.cls.lastIndexOf(".") + 1), icon: <Icon name="lock" />, closable: true }] : [])]}
-                  onShow={(f) => (f.startsWith("lib:") ? setLibClass((l) => l && { ...l, shown: true }) : (setLibClass((l) => l && { ...l, shown: false }), void openDocument(f)))}
-                  onClose={(f) => (f.startsWith("lib:") ? setLibClass(null) : void closeDocuments([f]))}>
+                <EditorTabs label="Open models" current={current} menu={docMenu} onKeep={keep}
+                  tabs={strip.map((id) => {
+                    const d = docs.find((x) => x.file === id), cls = classOf(id);
+                    return d ? { id, label: d.name, icon: <span className="ck ck-model">M</span>, dirty: id === model.file && (actions.dirty || textDirty), pinned: pinned.has(id), closable: shownDocs.length > 1, preview: id === preview }
+                      : { id, label: cls.slice(cls.lastIndexOf(".") + 1), icon: <Icon name="lock" />, pinned: pinned.has(id), closable: true, preview: id === preview };
+                  })}
+                  onShow={(f) => (isLib(f) ? setShownLib(classOf(f)) : void openDocument(f, undefined, true, true))}
+                  onClose={(f) => void closeDocuments([f])}>
                   <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
                   {/* a lock tab has its own Diagram/Text (articula#154) */}
-                  {!libClass?.shown && <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />}
+                  {!libClass && <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />}
                 </EditorTabs>
-                {libClass?.shown && <LibraryClass omc={omc} cls={libClass.cls} file={libClass.file} line={libClass.line} settings={editor} appTheme={shown} onDuplicate={() => setExtending({ cls: libClass.cls, as: "copy" })} onExtend={() => setExtending({ cls: libClass.cls, as: "extend" })} onClose={() => setLibClass(null)} />}
-                <div className="stage-view" hidden={!!libClass?.shown}>
+                {libClass && <LibraryClass key={libClass.cls} omc={omc} cls={libClass.cls} file={libClass.file} line={libClass.line} settings={editor} appTheme={shown} onDuplicate={() => setExtending({ cls: libClass.cls, as: "copy" })} onExtend={() => setExtending({ cls: libClass.cls, as: "extend" })} onClose={() => void closeDocuments([libId(libClass.cls)])} />}
+                <div className="stage-view" hidden={!!libClass}>
                   <div className="stage-pane" hidden={stageView !== "diagram"}>
                     <Canvas api={api} actions={actions} classes={classes} onOpen={setPopover} onEdit={(n) => (setPopover(null), setEditing(n))} />
                   </div>
@@ -1307,7 +1355,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             <InterfaceSheet open={sheet} onOpen={() => setSheet(true)} onClose={() => setSheet(false)} canExport={canExport} />
             </>}
             {extending && <ExtendDialog key={`${extending.cls}:${extending.as}`} omc={omc} cls={extending.cls} as={extending.as} workspace={workspace} onClose={() => setExtending(null)}
-              onCreate={async (spec) => { await createNewClass(spec); setLibClass((l) => l && { ...l, shown: false }); }} />}
+              onCreate={async (spec) => { await createNewClass(spec); setShownLib(null); }} />}
             {newClassOpen && <NewClassSheet workspace={workspace} model={model} defaultWithin={newClassWithin} onClose={() => setNewClassOpen(false)} onCreate={createNewClass} />}
           </main>
         )}
@@ -1363,7 +1411,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         )}
 
         {packagesOpen && (
-          <PackageWindow title="Modelica libraries" tags={[status.version || "omc", "this workspace"]} onClose={() => setPackagesOpen(false)}>
+          <PackageWindow title="Modelica libraries" tags={[status.version || "omc", "yours, in every workspace"]} onClose={() => setPackagesOpen(false)}>
             <Packages omc={omc} onInstalled={(name) => show({ title: `Installed ${name}`, detail: "load it from the Library", state: "done" })} />
           </PackageWindow>
         )}
@@ -1379,7 +1427,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 <SettingRow label="omc" hint={`${status.state === "ready" ? "Running" : status.state === "failed" ? "Stopped: the next call starts a new session" : "Starting"}${status.mode ? `, ${status.mode === "native" ? "on this computer" : `in ${status.mode}`}` : ""}; one session per workspace`}>
                   <span className="well">{omcVersion ?? "…"}</span>
                 </SettingRow>
-                <SettingRow label="Libraries" hint="Modelica libraries live with this workspace">
+                <SettingRow label="Libraries" hint="Modelica libraries are yours, in every workspace">
                   <Key size="sm" icon="package" onClick={() => (setSettingsPage(null), setPackagesOpen(true))}>Libraries…</Key>
                 </SettingRow>
               </SettingsSection>

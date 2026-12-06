@@ -79,8 +79,19 @@ evaluations: for a fixed-step solver such as RK4, the end of the step. When the 
 instead (under a Step flow), they are g at the end of each step, with the inputs it held.
 
 An output that reads only the state (a position) is exact either way. One that reads an input (a
-controller's command, from its set point) takes the inputs f last saw, so a block that reads it within
-the same solver stage sees it one stage late. On the FMU path the FMU evaluates its outputs itself.
+controller's command, from its set point) takes the inputs f last saw, which is not always the step the
+output belongs to:
+
+- A block that reads it within the same solver stage sees it one stage late.
+- On an adaptive solver (RK45, CVODE), or an implicit one estimating its Jacobian, the last evaluation can
+  be a trial point, or a step the solver then rejected: the time and inputs are that point's.
+- When a discrete input changes at a hit (a Step at 0.5 s), the output sampled at that hit still has the
+  input from before it, until the equations are next evaluated: compared with an FMU, that one sample
+  differs.
+
+Simplicial's station interface gives a station object no inputs when it reads its outputs; the exact form,
+g evaluated at each pass's own inputs, comes with the station module's ``outputs(t, x, in)``. On the FMU
+path the FMU evaluates its outputs itself.
 
 Import
 ------

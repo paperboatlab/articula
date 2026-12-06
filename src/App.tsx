@@ -256,9 +256,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const { show } = notes;
   // a double-click's "added" toast (gap 08): its Remove is for the model it was made in, and it goes with that model
   const added = useRef<{ id: number; model: string; file?: string } | null>(null);
-  const fail = (e: Error, title = "Couldn't do that") => {
+  const fail = (e: Error, title?: string) => {
     say(e.message, "error");
-    show({ title, detail: e.message, state: "failed" });
+    notes.fail(e, title);
   };
   // a Modelica library installed or removed anywhere (paperboat#258): an added one is loaded at once and the Library
   // reads it again, with no restart; the toast says what and from where

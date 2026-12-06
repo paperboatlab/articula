@@ -74,16 +74,17 @@ CheckResult check(Omc& omc, const std::filesystem::path& source, const std::stri
 std::string station_name(std::string_view model);
 
 // The dense LU a station's linear torn sets are solved with (F1, articula#181), as C++ the generator puts in each
-// station that has one: solve_torn(a, b, n, set, t) solves the n×n row-major a·z = b in place (b becomes z), with
+// station that has one: solve_torn(a, b, n, what, t) solves the n×n row-major a·z = b in place (b becomes z), with
 // row partial pivoting in a fixed order; a pivot that isn't finite or is at most 1e-12 of its row's largest |entry| throws
-// std::runtime_error("the torn set of equations <set> is singular at t = <t>"). With it (F2, articula#182),
-// solve_newton(z, n, residual, jacobian, set, t): damped Newton on a nonlinear set from z, fixed tolerances (kNewton*) and at most
-// 50 iterations, else "the nonlinear torn set of equations <set> did not converge at t = <t> …"; and fd_jacobian(),
+// std::runtime_error("<what> is singular at t = <t>"), `what` naming the set ("the torn set of equations 3, 4"). With
+// it (F2, articula#182), solve_newton(z, n, residual, jacobian, what, t): damped Newton on a nonlinear set or the
+// initial problem from z, fixed tolerances (kNewton*) and at most 50 iterations, else "<what> did not converge at t = <t> …"; and fd_jacobian(),
 // forward differences in a fixed order. Needs <cmath>, <cstdio>, <stdexcept>, <string>, <utility> and <vector>.
 std::string torn_solver_cpp();
 
-// For tests: the ODE path's domain C++ for a back-end DAE as dumpXMLDAE writes it (no props from the class itself).
-std::string ode_from_dae(std::string_view xml, const std::string& model);
+// For tests: the ODE path's domain C++ for a back-end DAE as dumpXMLDAE writes it (no props from the class itself), with
+// the initial equations of `flat`, the model as instantiateModel prints it (none when empty).
+std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat = {});
 
 // A Modelica expression as omc prints it (backend DAE) → C++. `name(var, der)` spells a
 // variable (der: its derivative). Throws GenerateError naming what it can't translate.

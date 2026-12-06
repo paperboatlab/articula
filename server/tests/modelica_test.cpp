@@ -392,12 +392,12 @@ TEST_CASE("a station's torn-set LU pivots, solves and refuses a singular set", "
 int main() {
   // a zero first pivot: the rows must swap; z = (1, 2, 3)
   double a[9] = {0, 2, 1, 1, 1, 1, 2, 1, 0}, b[3] = {7, 6, 4};
-  solve_torn(a, b, 3, "1, 2, 3", 0.0);
+  solve_torn(a, b, 3, "the torn set of equations 1, 2, 3", 0.0);
   std::printf("%.17g %.17g %.17g\n", b[0], b[1], b[2]);
   for (int k = 0; k < 2; ++k) {
     double s[4] = {1, 2, 2, 4}, near[4] = {1, 1, 1, 1 + 1e-15}, c[2] = {1, 1};
     try {
-      solve_torn(k ? near : s, c, 2, "15, 14", 0.5);
+      solve_torn(k ? near : s, c, 2, "the torn set of equations 15, 14", 0.5);
       std::printf("solved\n");
     } catch (const std::runtime_error& e) {
       std::printf("%s\n", e.what());
@@ -405,7 +405,7 @@ int main() {
   }
   // one equation in small units: well conditioned, though its second pivot is 1e-15 beside entries of 1e2; z = (1, 1)
   double small[4] = {1e-15, 2e-15, 1e2, 3e2}, c[2] = {3e-15, 4e2};
-  solve_torn(small, c, 2, "3, 4", 0.0);
+  solve_torn(small, c, 2, "the torn set of equations 3, 4", 0.0);
   std::printf("%.17g %.17g\n", c[0], c[1]);
 }
 )";
@@ -448,6 +448,39 @@ TEST_CASE("a torn set's dummy derivative is its unknown whether written $DER.y o
   CHECK(mo::ode_from_dae(as_der, "Dd") == code);
 }
 
+// The initial equations (F2, #182): omc's back end drops them, so the generator reads them from the flat model, and
+// start() solves them for the states not fixed, by Newton from their start values. Init's flat model, as omc prints it,
+// with a function before the class (its own algorithm section isn't the model's).
+static std::string init_flat(const std::string& initial) {
+  return "function Twice\n  input Real u;\n  output Real y;\nalgorithm\n  y := 2.0 * u;\nend Twice;\n\n"
+         "class Init\n  parameter Real k = 2.0;\n  Real x(start = 0.5);\n  Real y(start = 1.0, fixed = true);\n"
+         "  Real z(start = 1.0);\n  Real w(start = 0.3);\n  output Real o;\n" + initial +
+         "equation\n  der(x) = 1.0 - k * x - z;\n  der(y) = z - y;\n  z + w ^ 3.0 = x;\n  w - z = sin(y);\n  o = z;\nend Init;\n";
+}
+
+TEST_CASE("start() solves the initial equations for the states not fixed, and refuses a count that doesn't match", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
+  const std::string code = mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  der(x) = 0.0 \"steady\";\n"));
+  INFO(code);
+  // x (state 1) from its start value; y is fixed, so it stays a prop
+  CHECK(code.find("State x0 = {get_or(in, \"y_start\"), 0.5};") != std::string::npos);
+  CHECK(code.find("x[1] = z[0];") != std::string::npos);
+  CHECK(code.find("out[0] = (v.der_x) - (0.0);") != std::string::npos);
+  CHECK(code.find("fd_jacobian(init_r, ") != std::string::npos);
+  CHECK(code.find("\"the initial problem for x\", 0.0);") != std::string::npos);
+  CHECK(code.find("x0[1] = init_z[0];") != std::string::npos);
+  CHECK(code.find("Vars eval(") < code.find("State start("));  // start() evaluates the equations
+  // none: x starts at its start value, as omc's own would (with a warning)
+  const std::string none = mo::ode_from_dae(xml, "Init", init_flat(""));
+  CHECK(none.find("init_r") == std::string::npos);
+  CHECK(none.find("State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {get_or(in, \"y_start\"), 0.5}; }") != std::string::npos);
+  // more equations than states to solve for, or an initial algorithm: not on the ODE path
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  der(x) = 0.0;\n  z = 0.0;\n")),
+                    Catch::Matchers::ContainsSubstring("2 initial equations for 1 state not fixed (x)"));
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial algorithm\n  x := 1.0;\n")),
+                    Catch::Matchers::ContainsSubstring("an initial algorithm"));
+}
+
 // The damped Newton a station solves its nonlinear torn sets with (F2, #182), compiled as the station compiles it.
 TEST_CASE("a station's torn-set Newton converges from the start values and says when it can't", "[articula]") {
 #ifdef _WIN32
@@ -464,29 +497,29 @@ int main() {
   const auto r = [](const double* z, double* out) { out[0] = z[0] + z[1] * z[1] * z[1] - 1.0; out[1] = z[0] - z[1]; };
   const auto j = [](const double* z, const double*, double* jac) { jac[0] = 1.0, jac[1] = 3.0 * z[1] * z[1], jac[2] = 1.0, jac[3] = -1.0; };
   double z[2] = {0.0, 0.0};
-  solve_newton(z, 2, r, j, "2, 1", 0.0);
+  solve_newton(z, 2, r, j, "the nonlinear torn set of equations 2, 1", 0.0);
   std::printf("%.17g %.17g\n", z[0], z[1]);
   // the same by forward differences
   double w[2] = {0.0, 0.0};
-  solve_newton(w, 2, r, [&](const double* at, const double* ra, double* jac) { fd_jacobian(r, at, ra, jac, 2); }, "2, 1", 0.0);
+  solve_newton(w, 2, r, [&](const double* at, const double* ra, double* jac) { fd_jacobian(r, at, ra, jac, 2); }, "the nonlinear torn set of equations 2, 1", 0.0);
   std::printf("%.17g\n", w[1]);
   // a NaN residual before a finite one (#202's review): sqrt(z0) = 0.1 from z0 = 4, whose full step lands at −3.6
   const auto root = [](const double* z, double* out) { out[0] = std::sqrt(z[0]) - 0.1; out[1] = z[1] - 1.0; };
   const auto droot = [](const double* z, const double*, double* jac) { jac[0] = 0.5 / std::sqrt(z[0]), jac[1] = 0.0, jac[2] = 0.0, jac[3] = 1.0; };
   double q[2] = {4.0, 0.0};
-  solve_newton(q, 2, root, droot, "3, 4", 0.0);
+  solve_newton(q, 2, root, droot, "the nonlinear torn set of equations 3, 4", 0.0);
   std::printf("%.17g %.17g\n", q[0], q[1]);
   // ill-conditioned (cond ≈ 4e6): the step's rounding stays above 1e-12 of z at the root, yet it has converged
   const auto ill = [](const double* z, double* out) { out[0] = 1e3 * z[0] + 1e3 * z[1] - 2e3; out[1] = z[0] + (1.0 + 1e-6) * z[1] - 2.0 - 1e-6; };
   double c[2] = {0.3, 0.1};
-  solve_newton(c, 2, ill, [&](const double* at, const double* ra, double* jac) { fd_jacobian(ill, at, ra, jac, 2); }, "5, 6", 0.0);
+  solve_newton(c, 2, ill, [&](const double* at, const double* ra, double* jac) { fd_jacobian(ill, at, ra, jac, 2); }, "the nonlinear torn set of equations 5, 6", 0.0);
   std::printf("%.17g %.17g\n", c[0], c[1]);
   // z^2 + 1 = 0 has no real root
   const auto none = [](const double* z, double* out) { out[0] = z[0] * z[0] + 1.0; };
   const auto dnone = [](const double* z, const double*, double* jac) { jac[0] = 2.0 * z[0]; };
   double y[1] = {0.5};
   try {
-    solve_newton(y, 1, none, dnone, "7", 1.5);
+    solve_newton(y, 1, none, dnone, "the nonlinear torn set of equations 7", 1.5);
     std::printf("solved\n");
   } catch (const std::runtime_error& e) {
     std::printf("%s\n", e.what());
@@ -1630,6 +1663,64 @@ TEST_CASE("set_icon round-trips the Wave 2 icon goldens through omc", "[articula
     fs::remove(file);
   }
 }
+
+#ifndef _WIN32
+// The initial problem solved in start() (F2, #182) gives the state omc's own initialisation does: der(x) = 0 with
+// y fixed, through a nonlinear torn set (z + w^3 = x, w − z = sin(y)). x is the one root of 1 − 2x − z(x) = 0 (z
+// increases with x); the station's output o = z at t = 0 matches it and omc's simulate.
+TEST_CASE("a station starts where its initial equations put it (#182)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-init-run-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Init.mo";
+  std::ofstream(file) << R"(model Init
+  parameter Real k = 2;
+  Real x(start = 0.5);
+  Real y(start = 1, fixed = true);
+  Real z(start = 1);
+  Real w(start = 0.3);
+  Modelica.Blocks.Interfaces.RealOutput o;
+initial equation
+  der(x) = 0;
+equation
+  der(x) = 1 - k * x - z;
+  der(y) = -y + z;
+  z + w ^ 3 = x;
+  w - z = sin(y);
+  o = z;
+end Init;
+)";
+  std::ofstream(dir / "init.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "init-1", "type": "init", "pos": [0, 0], "params": {}},
+    {"id": "graph-o", "type": "graph", "pos": [260, 0], "params": {}}],
+  "edges": [{"from": ["init-1", "o"], "to": ["graph-o", "in"]}]},
+  "run": {"duration": 0.1, "dt": 0.01, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = file, .model = "Init", .out = dir / "init", .path = "ode"});
+  REQUIRE(r.path == "ode");
+  const auto o = run_station(dir / "init", "init", dir / "init.psf", "graph-o");
+  REQUIRE(o.contains(0.0));
+  const auto bisect = [](const auto& f, double lo, double hi) {  // f(lo) > 0 > f(hi)
+    for (int i = 0; i < 200; ++i) (f(0.5 * (lo + hi)) > 0 ? lo : hi) = 0.5 * (lo + hi);
+    return 0.5 * (lo + hi);
+  };
+  const auto z_of = [&](double x) { return bisect([&](double z) { const double w = z + std::sin(1.0); return x - z - w * w * w; }, -20, 20); };
+  const double x0 = bisect([&](double x) { return 1 - 2 * x - z_of(x); }, -20, 20);
+  INFO("x(0) = " << x0 << ", z(0) = " << z_of(x0) << ", the station's o(0) = " << o.at(0.0));
+  CHECK(std::abs(o.at(0.0) - z_of(x0)) < 1e-9);
+  // omc's own initialisation
+  const mo::Session session{[](const std::string&) {}, file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const json sim = op(omc, {{"id", 2}, {"op", "simulate"}, {"model", "Init"}, {"stop", 0.1}, {"vars", {"o"}}}, session);
+  INFO(sim.dump());
+  REQUIRE(sim["ok"] == true);
+  CHECK(std::abs(sim["result"]["series"]["o"].front().get<double>() - o.at(0.0)) < 1e-6);
+  fs::remove_all(dir);
+}
+#endif
 
 TEST_CASE("icon, generate (dry, with progress) and simulate answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");

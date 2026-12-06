@@ -65,7 +65,9 @@ flowchart LR
   kept parameters by a temporary copy of the class marked `Evaluate = false`, which goes when the export ends;
   a linear torn set (a BLT block of several equations) is read as affine in its unknowns (`Affine`) and solved at each
   evaluation by `solve_torn`, Gaussian elimination emitted into the station (`kTornSolver`); a nonlinear one is solved by
-  `solve_newton`, damped Newton from the start values with a Jacobian the generator derives (`Sym`, `diff`);
+  `solve_newton`, damped Newton from the start values with a Jacobian the generator derives (`Sym`, `diff`); the
+  initial equations, which the back-end dump leaves out, come from `instantiateModel`'s flat model
+  (`initial_equations`), and the generated `start()` solves them for the states not fixed by `solve_newton` over `eval`;
   MultiBody shapes become its `scene` and `scene.patch`).
 - `server/src/main.cpp`: the `articula-server` binary: the server, and `check`, `generate`, `icon`.
 - `src/App.tsx`: the window (REBRAND: the kit's `.win > .bar`, the frame (the bar, Files/Library and Simulate one surface, the stage and the console in the kit's `.bay`), the kit's `EditorTabs` for the

@@ -327,6 +327,13 @@ TEST_CASE("the trash keeps a user's trashed.json whole, never follows a symlink 
   bin.put("old.mo", std::chrono::system_clock::now() - std::chrono::hours(24 * 40));
   CHECK(bin.clear(std::chrono::hours(24 * 30)) == 1);
   CHECK(bin.list().empty());
+  // a hand-edited entry whose kind or actor isn't a string: the list still reads, and the entry restores
+  std::ofstream(root / "odd.mo") << "x";
+  const json odd = bin.put("odd.mo");
+  std::ofstream(root / ".articula" / "trash" / odd["id"].get<std::string>() / "trashed.json") << R"({"path":"odd.mo","kind":3,"time":"2026-12-06T00:00:00.000Z","actor":null})";
+  REQUIRE(bin.list().size() == 1);
+  CHECK(bin.list()[0]["kind"] == "file");
+  CHECK(bin.restore(odd["id"])["path"] == "odd.mo");
   fs::remove_all(root);
 }
 

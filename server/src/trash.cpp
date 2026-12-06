@@ -152,7 +152,9 @@ json Folder::list() const {
     const std::string id = e.path().filename().string();
     if (!id_ok(id) || !e.is_directory()) continue;
     if (const auto m = meta_of(e.path()); m && (*m)["path"].is_string()) {
-      out.push_back({{"id", id}, {"path", (*m)["path"]}, {"kind", m->value("kind", "file")}, {"time", m->value("time", "")}, {"actor", m->value("actor", "")}});
+      // a field that isn't a string (a hand-edited entry, another app's bad one) reads as missing: the list still reads
+      const auto text = [&](const char* k, const char* none) { const auto it = m->find(k); return it != m->end() && it->is_string() ? it->get<std::string>() : std::string(none); };
+      out.push_back({{"id", id}, {"path", (*m)["path"]}, {"kind", text("kind", "file") == "folder" ? "folder" : "file"}, {"time", text("time", "")}, {"actor", text("actor", "")}});
       continue;
     }
     // an older entry (Julix's `<time>/<path>`): the path is the one thing it holds, down its single folders

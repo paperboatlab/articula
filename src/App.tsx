@@ -781,6 +781,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const within_ = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
   const wasOpen = useRef(new Set<string>());
   const [trashVersion, setTrashVersion] = useState(0);
+  /** Before a step: the shown model's unsaved text or edits are saved, so a trash, rename or move never leaves them
+   *  behind for a later save to write back at the old path. A save that fails stops the step: nothing changes. */
+  const saveFirst = async () => {
+    if (editorHandle.current?.dirty) await editorHandle.current.save();
+    else if (actions.dirty) await actions.save();
+  };
   /** What follows the trash: its documents close (remembered, to open again if it comes back), their kept states go. */
   const trashedHere = async (rel: string) => {
     const p = abs(rel);
@@ -803,6 +809,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   };
   /** A class renamed: its documents, cache and kept text states follow. */
   const renameTo = async (file: string, name: string, newName: string, within: string) => {
+    await saveFirst();
     const made = await actions.renameClass({ file, name, newName, within });
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
@@ -814,6 +821,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   };
   /** A class moved into another package: the same. */
   const moveTo = async (file: string, targetDir: string, within: string) => {
+    await saveFirst();
     const made = await actions.moveClass({ file, targetDir, within });
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
@@ -834,7 +842,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     restore: async (id) => { const r = await actions.trashRestore(id); return { path: r.path }; },
   };
   const fileSteps = useFileHistory(fileOps, {
-    show,
+    show, before: saveFirst,
     follow: { trashed: (rel) => void trashedHere(rel), restored: restoredHere, done: refreshWorkspace },
   });
   const step = (st: FileStep) => { fileSteps.record(st); show(fileSteps.toast(st)); };
@@ -890,6 +898,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     // Move to trash: no question, it comes back (Ctrl Z in Files, the toast's Undo, Files › ⋯ › Trash)
     void (async () => {
       try {
+        await saveFirst();
         const r = await actions.deleteClass({ file: entry.path, name: entry.name });
         await trashedHere(r.path);
         step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
@@ -910,6 +919,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     }
     void (async () => {
       try {
+        await saveFirst();
         const r = await actions.deletePackage({ dir: entry.path, root: workspace.root });
         await trashedHere(r.path);
         step({ kind: "trash", items: [{ path: r.path, id: r.id }] });

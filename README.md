@@ -42,7 +42,7 @@ Pushing a tag `v<version>` (package.json's) publishes the release `app install` 
 
 ```sh
 paperboat app open articula ~/models        # or: bin/articula ~/models
-paperboat package add omc Modelica --project ~/models   # the Modelica Standard Library, once per folder
+paperboat package add omc Modelica                      # the Modelica Standard Library, yours in every folder
 ```
 
 Opens at `http://127.0.0.1:30472/`. omc needs `paperboatd` (the `paperboat-cli` package, or

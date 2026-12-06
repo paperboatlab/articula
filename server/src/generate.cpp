@@ -1202,6 +1202,7 @@ struct Spec {
   bool hybrid() const { return !discrete_fields.empty() || !relations.empty() || !conditions.empty(); }
   // Relations inside a nonlinear torn set: the Newton evaluates them as they are, with no event (omc makes one)
   std::vector<std::string> unheld;
+  std::string linear_feedthrough;  // a linear station: whether D has a nonzero entry, as C++
   std::vector<std::string> notices;
   std::optional<std::string> ode_blocker;  // why this can't be an ODE
   nlohmann::json icon = nlohmann::json::object();
@@ -1210,8 +1211,8 @@ struct Spec {
 
 // Whether an output reads an input, through the equations: the fields of Vars (v.<field>) each line reads.
 bool reads_inputs(const Spec& s) {
-  std::set<std::string> from;  // the fields that depend on an input
-  for (const auto& p : s.inputs) from.insert(ident(p.modelica));
+  // the fields that depend on an input: first the inputs' own, which build() puts first in Vars
+  std::set<std::string> from(s.var_fields.begin(), s.var_fields.begin() + static_cast<std::ptrdiff_t>(std::min(s.inputs.size(), s.var_fields.size())));
   const auto reads = [&](std::string_view code) {
     for (std::size_t at = code.find("v."); at != std::string_view::npos; at = code.find("v.", at + 2)) {
       if (at > 0 && (std::isalnum(static_cast<unsigned char>(code[at - 1])) || code[at - 1] == '_' || code[at - 1] == '.')) continue;
@@ -1929,22 +1930,42 @@ void linearize(Spec& s, const LinearSpec& l) {
   }
   for (const auto& p : s.inputs) us.push_back(at(l.inputs, p.id, "input"));
   for (const auto& p : s.outputs) ys.push_back(at(l.outputs, p.id, "output"));
-  const auto flat = [](const std::vector<std::vector<double>>& m, const std::vector<std::size_t>& rows,
-                       const std::vector<std::size_t>& cols, const char* what) {
+  // A, B, C and D are props (A[i,j] … of the class transfer_export writes): an entry reads its field of Params, so
+  // linear() follows a changed prop as f and g do; one omc didn't keep as a parameter is its exported number.
+  std::map<std::string, std::string> field_of;  // prop → p_.<field>, from params_of()'s `p_.<field> = get_or(in, "<prop>");`
+  for (const auto& line : s.param_lines) {
+    const auto eq = line.find(" = get_or(in, \"");
+    if (line.rfind("p_.", 0) != 0 || eq == std::string::npos || !line.ends_with("\");")) continue;
+    field_of[line.substr(eq + 15, line.size() - eq - 15 - 3)] = line.substr(0, eq);
+  }
+  const auto entry = [&](const std::vector<std::vector<double>>& m, char name, std::size_t r, std::size_t c) {
+    if (r >= m.size() || c >= m[r].size()) throw GenerateError(std::string("the linear station's ") + name + " is too small");
+    const auto it = field_of.find(std::string(1, name) + "[" + std::to_string(r + 1) + "," + std::to_string(c + 1) + "]");
+    return it != field_of.end() ? it->second : num(m[r][c]);
+  };
+  const auto flat = [&](const std::vector<std::vector<double>>& m, const std::vector<std::size_t>& rows,
+                        const std::vector<std::size_t>& cols, char name) {
     std::string out;
     for (const std::size_t r : rows)
-      for (const std::size_t c : cols) {
-        if (r >= m.size() || c >= m[r].size()) throw GenerateError(std::string("the linear station's ") + what + " is too small");
-        out += (out.empty() ? "" : ", ") + num(m[r][c]);
-      }
+      for (const std::size_t c : cols) out += (out.empty() ? "" : ", ") + entry(m, name, r, c);
     return "{" + out + "}";
   };
+  // feedthrough: D has a nonzero entry (a strictly proper plant has none, so a loop through it is no algebraic loop)
+  std::string d_nonzero;
+  for (const std::size_t r : ys)
+    for (const std::size_t c : us) {
+      const std::string e = entry(l.D, 'D', r, c);
+      if (e.rfind("p_.", 0) == 0) d_nonzero += (d_nonzero.empty() ? "" : " || ") + e + " != 0.0";
+      else if (l.D[r][c] != 0.0) d_nonzero = "true";
+      if (d_nonzero == "true") break;
+    }
+  s.linear_feedthrough = d_nonzero.empty() ? "false" : d_nonzero.find("true") != std::string::npos ? "true" : d_nonzero;
   std::string ins, outs;
   for (const auto& p : s.inputs) ins += (ins.empty() ? "" : ", ") + cpp_string(p.id);
   for (const auto& p : s.outputs) outs += (outs.empty() ? "" : ", ") + cpp_string(p.id);
   s.linear = ".inputs = {" + ins + "}, .outputs = {" + outs + "}, .states = " + std::to_string(xs.size()) +
-             ",\n                                         .A = " + flat(l.A, xs, xs, "A") + ", .B = " + flat(l.B, xs, us, "B") +
-             ", .C = " + flat(l.C, ys, xs, "C") + ", .D = " + flat(l.D, ys, us, "D");
+             ",\n                                         .A = " + flat(l.A, xs, xs, 'A') + ", .B = " + flat(l.B, xs, us, 'B') +
+             ", .C = " + flat(l.C, ys, xs, 'C') + ", .D = " + flat(l.D, ys, us, 'D');
 }
 
 std::string ode_cpp(const Spec& s) {
@@ -1953,7 +1974,8 @@ std::string ode_cpp(const Spec& s) {
     outputs += std::string(i ? ", " : "") + "{" + cpp_string(s.outputs[i].id) + ", " + s.output_exprs[i] + "}";
   outputs += "};\n";
   std::string inputs, eqs, params, starts, ders;
-  for (const auto& p : s.inputs) inputs += "  v." + ident(p.modelica) + " = get_or(in, " + cpp_string(p.id) + ");\n";
+  for (std::size_t i = 0; i < s.inputs.size(); ++i)  // the inputs' fields come first in Vars (build())
+    inputs += "  v." + s.var_fields[i] + " = get_or(in, " + cpp_string(s.inputs[i].id) + ");\n";
   for (const auto& l : s.eq_lines) eqs += "  " + l + "\n";
   for (const auto& l : s.param_lines) params += "  " + l + "\n";
   for (std::size_t i = 0; i < s.start_exprs.size(); ++i) starts += std::string(i ? ", " : "") + s.start_exprs[i];
@@ -2106,10 +2128,13 @@ std::string ode_cpp(const Spec& s) {
          "  State derivatives(double t, const State& x, const Values& in) const override {\n"
          "    const Vars v = eval(t, x, in, p_" + own_d + ");\n    return {" + ders + "};\n  }\n\n" + members +
          "  // g, at the run's time and state, and its inputs when it has feedthrough (else none).\n"
-         "  Values outputs(double t, const State& x, const Values& in) const override { return outputs_of(t, x, in, p_" + own_d + "); }\n\n"
-         "  // " + (s.feedthrough ? "An output reads an input: the run gives this pass's inputs to outputs()."
-                                  : "No output reads an input: the run reads the outputs before the pass.") + "\n"
-         "  bool feedthrough() const override { return " + (s.feedthrough ? "true" : "false") + "; }\n\n"
+         "  Values outputs(double t, const State& x, const Values& in) const override { return outputs_of(t, x, in, p_" + own_d + "); }\n\n" +
+         (!s.linear.empty()
+              ? "  // A linear station: an output reads an input when D has a nonzero entry (its props).\n"
+                "  bool feedthrough() const override { return " + s.linear_feedthrough + "; }\n\n"
+              : "  // " + std::string(s.feedthrough ? "An output reads an input: the run gives this pass's inputs to outputs()."
+                                                   : "No output reads an input: the run reads the outputs before the pass.") +
+                    "\n  bool feedthrough() const override { return " + (s.feedthrough ? "true" : "false") + "; }\n\n") +
          "  // The states, as x() holds them: the model's names and units.\n"
          "  std::vector<paperboat::toolkit::StateDef> states() const override { return {" + states + "}; }\n\n" +
          (s.linear.empty() ? std::string()

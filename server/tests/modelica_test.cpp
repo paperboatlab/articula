@@ -1269,6 +1269,54 @@ end Knot;
   CHECK(worst < 1e-9);
   fs::remove_all(dir);
 }
+
+// A strictly proper linear station (D = 0) has no feedthrough: under a P controller the loop is no algebraic loop, so the
+// run integrates it continuously and matches the closed loop's x' = −3x + 2r exactly (W2 review of #199). Claiming
+// feedthrough, the loop would be solved at the hits only, with u held over each step.
+TEST_CASE("a linear station without feedthrough closes a loop with a controller", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-linear-loop-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "PlantLinear.mo") << R"(model PlantLinear
+  parameter Real A[1, 1] = [-1];
+  parameter Real B[1, 1] = [1];
+  parameter Real C[1, 1] = [1];
+  parameter Real D[1, 1] = [0];
+  Real x[1](each start = 0, each fixed = true);
+  Modelica.Blocks.Interfaces.RealInput u;
+  Modelica.Blocks.Interfaces.RealOutput y;
+equation
+  der(x) = A * x + B * {u};
+  {y} = C * x + D * {u};
+end PlantLinear;
+)";
+  std::ofstream(dir / "loop.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "r", "type": "step", "pos": [0, 0], "params": {"at": 0.0, "value": 1.0}},
+    {"id": "e", "type": "sum", "pos": [130, 0], "params": {"signs": "+-"}},
+    {"id": "c", "type": "pid", "pos": [260, 0], "params": {"kp": 2.0}},
+    {"id": "plant-linear-1", "type": "plant-linear", "pos": [390, 0], "params": {}},
+    {"id": "graph-y", "type": "graph", "pos": [520, 0], "params": {}}],
+  "edges": [{"from": ["r", "y"], "to": ["e", "a"]}, {"from": ["plant-linear-1", "y"], "to": ["e", "b"]},
+    {"from": ["e", "y"], "to": ["c", "e"]}, {"from": ["c", "u"], "to": ["plant-linear-1", "u"]},
+    {"from": ["plant-linear-1", "y"], "to": ["graph-y", "in"]}]},
+  "run": {"duration": 2.0, "dt": 0.01, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  REQUIRE(mo::generate(omc, {.source = dir / "PlantLinear.mo", .model = "PlantLinear", .out = dir / "plant", .path = "ode",
+                             .linear = mo::LinearSpec{.states = {"plant.x"}, .inputs = {"u"}, .outputs = {"y"},
+                                                      .A = {{-1}}, .B = {{1}}, .C = {{1}}, .D = {{0}}}})
+              .path == "ode");
+  const auto y = run_station(dir / "plant", "plant-linear", dir / "loop.psf", "graph-y");
+  REQUIRE(y.size() > 150);
+  double worst = 0, at = 0;
+  for (const auto& [t, v] : y)
+    if (const double exact = 2.0 / 3.0 * (1 - std::exp(-3 * t)); std::abs(v - exact) > worst) worst = std::abs(v - exact), at = t;
+  INFO("the largest difference, " << worst << ", is at t = " << at << " s; log: " << read_text(dir / "plant" / "run.log"));
+  CHECK(worst < 1e-6);
+  fs::remove_all(dir);
+}
 #endif
 
 TEST_CASE("check finds a class inside a package and loads no MSL it doesn't use (#47)", "[modelica][omc]") {
@@ -2264,13 +2312,32 @@ end TwoLinear;
   CHECK(two.find("std::optional<paperboat::toolkit::LinearModel> linear() const override") != std::string::npos);
   CHECK(two.find(R"(.inputs = {"f"}, .outputs = {"s"}, .states = 2)") != std::string::npos);
   // the matrices over the states in x()'s order: as given, or swapped when omc orders x[2] first
+  // from the props, so a changed A[1,1] changes linear() as it changes f and g
   if (two.find(R"({.id = "tank.h", .unit = ""}, {.id = "tank.q", .unit = ""})") != std::string::npos)
-    CHECK(two.find(".A = {-1.0, 2.0, 0.0, -3.0}, .B = {0.0, 4.0}, .C = {5.0, 0.0}, .D = {6.0}") != std::string::npos);
+    CHECK(two.find(".A = {p_.A_1_1, p_.A_1_2, p_.A_2_1, p_.A_2_2}, .B = {p_.B_1_1, p_.B_2_1}, .C = {p_.C_1_1, p_.C_1_2}, .D = {p_.D_1_1}") !=
+          std::string::npos);
   else {
     CHECK(two.find(R"({.id = "tank.q", .unit = ""}, {.id = "tank.h", .unit = ""})") != std::string::npos);
-    CHECK(two.find(".A = {-3.0, 0.0, 2.0, -1.0}, .B = {4.0, 0.0}, .C = {0.0, 5.0}, .D = {6.0}") != std::string::npos);
+    CHECK(two.find(".A = {p_.A_2_2, p_.A_2_1, p_.A_1_2, p_.A_1_1}, .B = {p_.B_2_1, p_.B_1_1}, .C = {p_.C_1_2, p_.C_1_1}, .D = {p_.D_1_1}") !=
+          std::string::npos);
   }
-  CHECK(two.find("bool feedthrough() const override { return true; }") != std::string::npos);  // D ≠ 0
+  CHECK(two.find("bool feedthrough() const override { return p_.D_1_1 != 0.0; }") != std::string::npos);  // from D, not g's text
+
+  // an input named after a C++ keyword: its field is switch_, and g still reads it
+  std::ofstream(dir / "Kw.mo") << R"(model Kw
+  Modelica.Blocks.Interfaces.RealInput switch;
+  Modelica.Blocks.Interfaces.RealOutput y;
+  Real h(start = 1, fixed = true);
+equation
+  der(h) = -h;
+  y = h + 2 * switch;
+end Kw;
+)";
+  mo::generate(omc, {.source = dir / "Kw.mo", .model = "Kw", .out = dir / "kw-cpp", .path = "ode"});
+  const std::string kw = read_text(dir / "kw-cpp" / "domain" / "kw.cpp");
+  INFO(kw);
+  CHECK(kw.find("v.switch_") != std::string::npos);
+  CHECK(kw.find("bool feedthrough() const override { return true; }") != std::string::npos);
   fs::remove_all(dir);
 }
 

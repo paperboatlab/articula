@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dae xmlns:p1="http://www.w3.org/1998/Math/MathML"
+                                                xmlns:xlink="http://www.w3.org/1999/xlink"
+                                                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                                                xsi:noNamespaceSchemaLocation="http://home.dei.polimi.it/donida/Projects/AutoEdit/Images/DAE.xsd">
+<variables dimension="3">
+<orderedVariables dimension="3">
+<variablesList>
+<variable id="1" name="s" variability="continuous" direction="output" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector">
+</variable>
+<variable id="2" name="y" variability="continuous" direction="output" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector">
+</variable>
+<variable id="3" name="x" variability="continuousState" direction="none" type="Real" differentiatedIndex="1" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="1.0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+</variablesList>
+</orderedVariables>
+</variables>
+<equations dimension="3">
+<equation id="1">der(x) = Ext.scaled(x, 2, true) + Ext.cube(time) + Ext.halve(x)
+</equation>
+<equation id="2">y = Ext.twice(x)
+</equation>
+<equation id="3">s = Ext.total({x, 2.0 * x})
+</equation>
+</equations>
+<functions>
+<function name="Ext.cube">
+<ModelicaImplementation>impure function Ext.cube
+  input Real x;
+  output Real y;
+
+  external &quot;C&quot; y = cube(x);
+end Ext.cube;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Ext.halve">
+<ModelicaImplementation>impure function Ext.halve
+  input Real x;
+  output Real y;
+
+  external &quot;C&quot; ext_halve(x, y);
+end Ext.halve;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Ext.scaled">
+<ModelicaImplementation>impure function Ext.scaled
+  input Real x;
+  input Integer n;
+  input Boolean neg;
+  output Real y;
+
+  external &quot;C&quot; y = ext_scaled(x, n, neg);
+end Ext.scaled;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Ext.total">
+<ModelicaImplementation>impure function Ext.total
+  input Real[:] x;
+  output Real y;
+
+  external &quot;C&quot; y = ext_total(x, size(x, 1));
+end Ext.total;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Ext.twice">
+<ModelicaImplementation>impure function Ext.twice
+  input Real x;
+  output Real y;
+
+  external &quot;C&quot; y = ext_twice(x);
+end Ext.twice;
+
+
+</ModelicaImplementation>
+</function>
+</functions>
+<additionalInfo>
+<solvingInfo>
+<matchingAlgorithm>
+<solvedIn variableId="1" equationId="3" />
+<solvedIn variableId="2" equationId="2" />
+<solvedIn variableId="3" equationId="1" />
+</matchingAlgorithm>
+<bltRepresentation>
+<bltRepresentation>
+<bltBlock id="1">
+<involvedEquation equationId="3" />
+</bltBlock>
+<bltBlock id="2">
+<involvedEquation equationId="2" />
+</bltBlock>
+<bltBlock id="3">
+<involvedEquation equationId="1" />
+</bltBlock>
+</bltRepresentation>
+</bltRepresentation>
+</solvingInfo>
+</additionalInfo>
+</dae>

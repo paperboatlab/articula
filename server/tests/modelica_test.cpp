@@ -826,6 +826,73 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
 }
 #endif
 
+// External "C" functions on the ODE path (F4, #184): each is called through a wrapper in C, which passes its Integer
+// and Boolean inputs as int and an output by pointer as the external clause says; one the ODE path can't take is
+// refused with its reason. `dae/externals.xml` is omc's dump of Ext.UsesC (scaled, cube, halve, twice, and total, whose
+// input is an array).
+TEST_CASE("an external C function is called through its C wrapper; one the ODE path can't take is refused naming it (#184)", "[articula]") {
+  using Catch::Matchers::ContainsSubstring;
+  std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "externals.xml");
+  const auto replace = [](std::string text, const std::string& from, const std::string& to) {
+    text.replace(text.find(from), from.size(), to);
+    return text;
+  };
+  const std::string all = xml;
+  xml = replace(xml, "s = Ext.total({x, 2.0 * x})", "s = x");
+  const std::string code = mo::ode_from_dae(xml, "Ext.UsesC");
+  INFO(code);
+  // wrappers in name order: cube 0, halve 1, scaled 2, total 3, twice 4
+  CHECK(code.find("v.der_x = ((::uses_c_external_2(x[0], static_cast<int>(std::lround(2.0)), ((1.0) != 0.0 ? 1 : 0)) + "
+                  "::uses_c_external_0(t)) + ::uses_c_external_1(x[0]));") != std::string::npos);
+  CHECK(code.find("v.y = ::uses_c_external_4(x[0]);") != std::string::npos);
+  CHECK(code.find("double uses_c_external_2(double, int, int);  // Ext.scaled\n") != std::string::npos);
+  CHECK(code.find("uses_c_external_3") == std::string::npos);  // total isn't called
+  CHECK(code.find("[[noreturn]] void ModelicaError(const char* string) { throw std::runtime_error(string); }") != std::string::npos);
+  const auto files = mo::ode_externals_from_dae(xml, "Ext.UsesC");
+  REQUIRE(files.size() == 1);
+  const std::string c = files.at("externals/uses_c_externals.c");
+  INFO(c);
+  CHECK(c.find("double cube(double);\n/* Ext.cube */\ndouble uses_c_external_0(double x) {\n  double y = 0;\n  y = cube(x);\n  return (double)y;\n}\n") !=
+        std::string::npos);
+  CHECK(c.find("void ext_halve(double, double*);\n/* Ext.halve */\ndouble uses_c_external_1(double x) {\n  double y = 0;\n  ext_halve(x, &y);\n") !=
+        std::string::npos);
+  CHECK(c.find("double uses_c_external_2(double x, int n, int neg) {") != std::string::npos);
+#ifndef _WIN32
+  // the wrappers compile as C, warnings as errors, and pass what the clause says
+  if (std::system("command -v cc >/dev/null 2>&1") == 0) {
+    const fs::path dir = fs::temp_directory_path() / "articula-externals-c-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    std::ofstream(dir / "externals.c") << c;
+    std::ofstream(dir / "main.c") << R"(#include <stdio.h>
+double cube(double x) { return x * x * x; }
+void ext_halve(double x, double* y) { *y = x / 2; }
+double ext_scaled(double x, int n, int neg) { return neg ? -x * n : x * n; }
+double ext_twice(double x) { return 2 * x; }
+double uses_c_external_0(double);
+double uses_c_external_1(double);
+double uses_c_external_2(double, int, int);
+double uses_c_external_4(double);
+int main(void) {
+  printf("%g %g %g %g %g\n", uses_c_external_0(3), uses_c_external_1(3), uses_c_external_2(3, 2, 1), uses_c_external_2(3, 2, 0), uses_c_external_4(3));
+  return 0;
+}
+)";
+    const std::string q = "'" + dir.string() + "'";
+    REQUIRE(std::system(("cc -std=c11 -Wall -Wextra -Wpedantic -Werror -o " + q + "/run " + q + "/externals.c " + q + "/main.c > " + q +
+                         "/cc.log 2>&1").c_str()) == 0);
+    REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
+    CHECK(read_text(dir / "out.txt") == "27 1.5 -6 6 6\n");
+    fs::remove_all(dir);
+  }
+#endif
+  // what the ODE path refuses, named: an array input, another language; and a call it can't make an argument for
+  CHECK_THROWS_WITH(mo::ode_from_dae(replace(all, "s = Ext.total({x, 2.0 * x})", "s = Ext.total(x)"), "Ext.UsesC"),
+                    ContainsSubstring("it calls the external function Ext.total: its input x is an array"));
+  CHECK_THROWS_WITH(mo::ode_from_dae(replace(xml, "external &quot;C&quot; y = cube(x)", "external &quot;FORTRAN 77&quot; y = cube(x)"), "Ext.UsesC"),
+                    ContainsSubstring("it calls the external function Ext.cube: it is external \"FORTRAN 77\""));
+}
+
 // Relations, pre() and a discrete variable on the ODE path (F3, #183): a relay with hysteresis, its relations held
 // in the discrete state and their crossings events; the rest of the hybrid part refused with its reason.
 TEST_CASE("a station holds its relations and discrete variables between events, and refuses what it can't take", "[articula]") {
@@ -1399,6 +1466,181 @@ end Knot;
   fs::remove_all(dir);
 }
 #endif
+
+// A package whose functions are external "C" (F4, #184): their C from an Include and the files it includes
+// (IncludeDirectory's default, Resources/Include, one in a subfolder, ModelicaUtilities.h given by Articula), inline in an
+// Include (a static function, an Integer and a Boolean input, an output passed by pointer), and from a Library's source
+// (Resources/Source/cubelib.c); the C is C, not C++ (a variable named `new`, malloc's void* unconverted). `closed`'s
+// library has no source: a binary only.
+static void write_ext_package(const fs::path& dir) {
+  fs::create_directories(dir / "Ext" / "Resources" / "Include" / "sub");
+  fs::create_directories(dir / "Ext" / "Resources" / "Source");
+  std::ofstream(dir / "Ext" / "package.mo") << R"(package Ext
+  function twice
+    input Real x;
+    output Real y;
+  external "C" y = ext_twice(x) annotation(Include = "#include \"twice.c\"");
+  end twice;
+  function cube
+    input Real x;
+    output Real y;
+  external "C" annotation(Library = {"cubelib", "m"});
+  end cube;
+  function scaled
+    input Real x;
+    input Integer n;
+    input Boolean neg;
+    output Real y;
+  external "C" y = ext_scaled(x, n, neg) annotation(Include = "static double ext_scaled(double x, int n, int neg) { return neg ? -x * n : x * n; }");
+  end scaled;
+  function halve
+    input Real x;
+    output Real y;
+  external "C" ext_halve(x, y) annotation(Include = "static void ext_halve(double x, double* y) { *y = x / 2; }");
+  end halve;
+  function closed
+    input Real x;
+    output Real y;
+  external "C" y = closed_f(x) annotation(Library = "closedlib");
+  end closed;
+  function stray
+    input Real x;
+    output Real y;
+  external "C" y = ext_stray(x) annotation(Include = "#include \"stray.h\"");
+  end stray;
+  model UsesC
+    Real x(start = 1, fixed = true);
+    Modelica.Blocks.Interfaces.RealOutput y;
+  equation
+    der(x) = scaled(x, 2, true) + cube(time) + halve(x);
+    y = twice(x);
+  end UsesC;
+  model UsesClosed
+    Real x(start = 1, fixed = true);
+    Modelica.Blocks.Interfaces.RealOutput y;
+  equation
+    der(x) = -closed(x);
+    y = x;
+  end UsesClosed;
+  model UsesStray
+    Real x(start = 1, fixed = true);
+    Modelica.Blocks.Interfaces.RealOutput y;
+  equation
+    der(x) = -stray(x);
+    y = x;
+  end UsesStray;
+end Ext;
+)";
+  std::ofstream(dir / "Ext" / "Resources" / "Include" / "twice.c") << R"(#include "ModelicaUtilities.h"
+#include "sub/factor.h"
+
+double ext_twice(double x) {
+  double new = FACTOR * x;
+  if (new != new) ModelicaError("twice: x is not a number");
+  return new;
+}
+)";
+  std::ofstream(dir / "Ext" / "Resources" / "Include" / "sub" / "factor.h") << "#define FACTOR 2.0\n";
+  // a header that includes a file beside the package, outside its Resources: never left for the build to find
+  std::ofstream(dir / "Ext" / "Resources" / "Include" / "stray.h") << "#include \"../../../outside.h\"\n";
+  std::ofstream(dir / "outside.h") << "static double ext_stray(double x) { return x; }\n";
+  std::ofstream(dir / "Ext" / "Resources" / "Source" / "cubelib.h") << "double cube(double x);\n";
+  std::ofstream(dir / "Ext" / "Resources" / "Source" / "cubelib.c") << R"(#include <stdlib.h>
+#include "cubelib.h"
+
+double cube(double x) {
+  double* p = malloc(sizeof *p);
+  double r;
+  *p = x * x * x;
+  r = *p;
+  free(p);
+  return r;
+}
+)";
+}
+
+#ifndef _WIN32
+// The model with C externals exports on the ODE path, its C copied in and compiled as C, and runs as its ODE:
+// x' = −2x + t³ + x/2, y = 2x, the same RK4 at 10 ms here.
+TEST_CASE("a model's external C functions are compiled into the station, which runs as its ODE (#184)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-externals-run-test";
+  fs::remove_all(dir);
+  write_ext_package(dir);
+  std::ofstream(dir / "uses.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "uses-c-1", "type": "uses-c", "pos": [0, 0], "params": {}},
+    {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}}],
+  "edges": [{"from": ["uses-c-1", "y"], "to": ["graph-y", "in"]}]},
+  "run": {"duration": 2.0, "dt": 0.01, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  const fs::path source = dir / "Ext" / "package.mo";
+  const auto dry = mo::generate(omc, {.source = source, .model = "Ext.UsesC", .out = dir / "auto", .dry = true});
+  CHECK(dry.path == "ode");  // Auto takes it on the ODE path
+  CHECK(dry.reason == "ODE: no events; its external functions compiled from their C sources");
+  const auto r = mo::generate(omc, {.source = source, .model = "Ext.UsesC", .out = dir / "ode", .path = "ode"});
+  REQUIRE(r.path == "ode");
+  const fs::path ext = dir / "ode" / "domain" / "externals";
+  CHECK(fs::is_regular_file(ext / "uses_c_externals.c"));
+  CHECK(fs::is_regular_file(ext / "Ext" / "include" / "twice.c.inc"));  // included, not compiled on its own
+  CHECK(fs::is_regular_file(ext / "Ext" / "include" / "sub" / "factor.h"));
+  CHECK(fs::is_regular_file(ext / "Ext" / "lib" / "cubelib.c"));
+  CHECK(fs::is_regular_file(ext / "Ext" / "lib" / "cubelib.h"));
+  CHECK(fs::is_regular_file(ext / "ModelicaUtilities.h"));
+  CHECK(read_text(ext / "uses_c_externals.c").find("#include \"Ext/include/twice.c.inc\"") != std::string::npos);
+  CHECK(read_text(ext / "Ext" / "include" / "twice.c.inc").find("#include \"../../ModelicaUtilities.h\"") != std::string::npos);
+  CHECK(read_text(dir / "ode" / "CMakeLists.txt").find("LANGUAGES C CXX") != std::string::npos);
+  CHECK(std::any_of(r.notices.begin(), r.notices.end(), [](const std::string& n) { return n.find("Ext.cube, Ext.halve, Ext.scaled, Ext.twice") != std::string::npos; }));
+  const auto y = run_station(dir / "ode", "uses-c", dir / "uses.psf", "graph-y");
+  REQUIRE(y.size() > 190);
+  const double h = 0.01;
+  const auto f = [](double t, double x) { return -1.5 * x + t * t * t; };
+  std::map<long, double> ref;
+  double x = 1;
+  for (long k = 0; k <= 200; ++k) {
+    ref[k] = 2 * x;
+    const double t = static_cast<double>(k) * h;
+    const double k1 = f(t, x), k2 = f(t + h / 2, x + h / 2 * k1), k3 = f(t + h / 2, x + h / 2 * k2), k4 = f(t + h, x + h * k3);
+    x += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
+  }
+  double worst = 0, at = 0;
+  for (const auto& [t, v] : y)
+    if (const auto it = ref.find(std::lround(t * 100)); it != ref.end() && std::abs(v - it->second) > worst) worst = std::abs(v - it->second), at = t;
+  INFO("the largest difference, " << worst << ", is at t = " << at << " s");
+  CHECK(worst < 1e-9);
+  // exported again without the externals, nothing of them stays to be compiled into the module
+  std::ofstream(dir / "Plain.mo") << "model Plain\n  Real x(start = 1, fixed = true);\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n  der(x) = -x;\n  y = x;\nend Plain;\n";
+  mo::generate(omc, {.source = dir / "Plain.mo", .model = "Plain", .out = dir / "ode", .path = "ode"});
+  CHECK(!fs::exists(ext));
+  fs::remove_all(dir);
+}
+#endif
+
+// A function whose library comes as a binary only can't be compiled into a station: --path ode refuses it, naming the
+// function and the library; Auto keeps it on the FMU, saying why (F4, #184).
+TEST_CASE("a binary-only external function is refused on the ODE path, naming it (#184)", "[modelica][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-externals-binary-test";
+  fs::remove_all(dir);
+  write_ext_package(dir);
+  mo::Omc omc(in_tmp());
+  const fs::path source = dir / "Ext" / "package.mo";
+  const std::string why = "it calls the external function Ext.closed: its library closedlib comes as a binary only (no closedlib.c in "
+                          "modelica://Ext/Resources/Source, modelica://Ext/Resources/C-Sources), and the ODE path compiles an external "
+                          "function from its C sources";
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "ode", .path = "ode", .dry = true}),
+                    ContainsSubstring("can't be an ODE: " + why));
+  const auto r = mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "auto", .dry = true});
+  CHECK(r.path == "fmu");
+  CHECK(r.reason == "FMU: " + why);
+  // C that includes a file outside the library's include and source folders: refused, naming the function and the file
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesStray", .out = dir / "ode", .path = "ode", .dry = true}),
+                    ContainsSubstring("can't be an ODE: it calls the external function Ext.stray: its C includes \"../../../outside.h\" (") &&
+                        ContainsSubstring("outside.h), outside Ext's include and source folders"));
+  fs::remove_all(dir);
+}
 
 TEST_CASE("check finds a class inside a package and loads no MSL it doesn't use (#47)", "[modelica][omc]") {
   if (!have_omc()) SKIP("omc not installed");

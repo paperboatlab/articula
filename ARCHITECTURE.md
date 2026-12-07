@@ -89,6 +89,12 @@ flowchart LR
   Translator's `Hybrid` hook while the BLT is translated), its `a − b` an event function, and the generated `settle`
   runs Modelica's event iteration in `on_event`, with the `when` clauses read from the flat model (`when_clauses`: omc's dump keeps a clause's first branch only) and their `reinit`s; a model with events stays on the FMU under `auto` until Simplicial
   ships a Model's discrete state;
+  external "C" functions (F4, articula#184): their C found through omc wherever the library lies (`find_c`: the
+  `Include` and its quoted includes, `IncludeDirectory`, a `Library`'s `<name>.c` in its source folder), copied into
+  `domain/externals/` and compiled as C, in the station's program and its module (simplicial#346), each called
+  through a C wrapper (`externals_c`) the generated C++ declares `extern "C"`, with `ModelicaUtilities.h`'s functions
+  in the C++; a binary-only library, an array, string or record argument, an external object (MSL tables, #231) or
+  another language is refused with its reason;
   MultiBody shapes become its `scene` and `scene.patch`).
 - `server/src/main.cpp`: the `articula-server` binary: the server, and `check`, `generate`, `icon`.
 - `src/App.tsx`: the window (REBRAND: the kit's `.win > .bar`, the frame (the bar, Files/Library and Simulate one surface, the stage and the console in the kit's `.bay`), the kit's `EditorTabs` for the

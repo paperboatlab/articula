@@ -27,7 +27,8 @@ hub's history.
    * - Station
      - ``stations/<model>.pst``
      - The model as it is, for Simplicial (see below). **Path**: Auto takes equations unless the model has
-       events or external functions, else an FMU; **FMU solver**: CVODE or Euler inside the FMU.
+       events, or an external function with no C source, else an FMU; **FMU solver**: CVODE or Euler
+       inside the FMU.
    * - Linear station
      - ``stations/<model>-linear.pst``
      - The model linearised at an **operating point** (parameters changed for the linearisation only,
@@ -174,6 +175,48 @@ A relation inside a nonlinear torn set is evaluated as it is, without an event, 
 solve reads it at each iterate. OpenModelica makes an event of it, so Auto takes the FMU for such a
 model and names the relation. **Path** ``Equations`` makes the station all the same, with a notice.
 ``pre(v)`` there reads the discrete state, which holds through the solve.
+
+External functions
+~~~~~~~~~~~~~~~~~~
+
+A function declared ``external "C"`` runs in the station as C, compiled from its sources into the
+station (`articula#184 <https://github.com/paperboatlab/articula/issues/184>`_). The export finds its C
+where Modelica says, wherever its library lies:
+
+- its ``Include`` annotation, and each file it includes with a quoted ``#include "…"``, found beside the
+  including file or in its ``IncludeDirectory`` (by default ``modelica://<Library>/Resources/Include``);
+- each name in its ``Library`` annotation as a source file, ``<name>.c``, in its ``SourceDirectory``, else
+  ``modelica://<Library>/Resources/Source``, else ``Resources/C-Sources`` (where the Modelica Standard
+  Library keeps its own), with what it includes. ``m``, the C maths library, is the C library's own.
+
+Each file is copied into the station's ``domain/externals/``, under ``<Library>/include/`` or
+``<Library>/lib/``, its includes pointed at the copies. A ``.c`` file pulled in by an ``#include`` is
+renamed ``.c.inc``, so only a library's sources are compiled on their own. Beside them,
+``domain/externals/<station>_externals.c`` holds the model's ``Include`` texts and one wrapper per
+function, which calls it as its external clause says: an Integer or Boolean input passed as ``int``, an
+output passed by pointer when the clause names it. A library that includes ``ModelicaUtilities.h`` and
+has none of its own gets Articula's. All of this is C, compiled as C, both into the station's program
+and into its module, so it may use C that isn't C++. ``domain/externals/`` is rewritten on every export.
+
+``ModelicaUtilities.h``'s functions are the station's: ``ModelicaMessage`` and ``ModelicaWarning`` write to
+the station's log, and ``ModelicaError`` ends the run with its message, as a singular torn set does.
+
+The equations path takes an external function whose inputs and one output are ``Real``, ``Integer`` or
+``Boolean`` scalars. These it refuses, naming the function and the reason, and Auto takes the FMU:
+
+- a function whose library comes as a binary only: no ``<name>.c`` in any of the folders above (the
+  message names the library and the folders);
+- a function whose C includes a file lying outside its library's include and source folders (the
+  message names the file): the station carries only what is copied into it, so nothing is read from
+  this computer when it is built;
+- an array, ``String`` or record argument, an external object (an MSL table's ``tableID``), or more
+  than one output;
+- a language other than C (``external "FORTRAN 77"``);
+- an external call passing an expression (``size(x, 1)``) rather than an input or output as it is.
+
+The Modelica Standard Library's tables (``CombiTable1Ds``, ``CombiTimeTable``) are external objects with
+array and string arguments, so they stay on the FMU path for now
+(`articula#231 <https://github.com/paperboatlab/articula/issues/231>`_).
 
 Outputs on the equations path
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

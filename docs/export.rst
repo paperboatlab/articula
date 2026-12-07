@@ -355,12 +355,11 @@ sources on this computer: only podman or docker, which omc needs here already. T
 same ``station.wasm`` on every computer. Its output shows in the log and stays in
 ``articula_<model>.module.log`` in the temporary folder.
 
-When the module can't be built (no podman or docker, or the build fails), the export's notes say why, in
-Paperboat's words, and nothing half-built is left behind. Simplicial's ``pack`` after 0.2.0
-(simplicial#348) then tries the build itself and refuses the station when it fails too, naming the cause
-and the fix (with no podman or docker: install podman): a C++ station's ``.pst`` always carries its
-module. With Simplicial 0.2.0 or older, the ``.pst`` is still written, without a module, and the note says
-so; that note goes once every station runs from its module (paperboat#301).
+When the module can't be built (no podman or docker, or the build fails), the export fails and says why, in
+Paperboat's words (with no podman or docker: install podman), and writes no ``.pst``: a station runs from its
+module, in Simplicial and in Julix alike (`paperboat#301 <https://github.com/paperboatlab/paperboat/issues/301>`_),
+so a ``.pst`` always carries one. Nothing half-built is left behind. Until the Articula release after 0.1.1 an
+export without a module still wrote the ``.pst`` and said so in its notes.
 
 The two paths differ here:
 
@@ -379,8 +378,9 @@ The two paths differ here:
   on a compiler error. The FMU path also reads the FMU's ``modelDescription.xml`` with ``cmake -E
   tar``, so it needs ``cmake`` on ``PATH`` here.
 
-**Start in Simplicial** builds no module: ``paperboat run`` compiles the station for this computer, so it
-needs CMake and a C++ compiler here.
+**Start in Simplicial** runs the station as ``paperboat run`` does: from Simplicial 0.4.0, in Paperboat's
+station host from its module, built in the build image if it isn't already, so it needs podman or docker here and
+no compiler. Simplicial 0.3 and older compile the station for this computer, with CMake and a C++ compiler.
 
 Import
 ------

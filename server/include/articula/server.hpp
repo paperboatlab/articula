@@ -126,7 +126,8 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const std::fi
 // The station module (station.wasm, simplicial#256) for Julix: `paperboat module build <station>`, in Paperboat's build
 // image (paperboat#300), into <station>/build-wasm where `paperboat pack` takes it; its output to `log` and `on_line`.
 // {built, note}: note says why there is none (what paperboat said: no podman or docker, a failed build), and then
-// build-wasm/ goes. Until W4 an export without a module still packs where the installed pack allows it, and says so.
+// build-wasm/ goes. An export without a module packs nothing and fails with the note: a station runs from its module
+// (paperboat#301).
 struct ModuleBuild {
   bool built = false;
   std::string note;

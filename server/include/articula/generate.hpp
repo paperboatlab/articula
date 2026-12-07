@@ -87,6 +87,12 @@ CheckResult check(Omc& omc, const std::filesystem::path& source, const std::stri
 // "DCMotor" → "dc-motor"; "Modelica.Mechanics.X" → "x".
 std::string station_name(std::string_view model);
 
+// A station.toml with its `native` line set to `native` under [station], or none when it is empty: why the station has
+// no module (the FMU path's reason), which Simplicial's Start reads to build and start it natively instead of in
+// Paperboat's station host (paperboat#301). The file's other lines, a user's edits included, are kept. Goes with the
+// FMU path in F6 (articula#186).
+std::string with_native(std::string station_toml, const std::string& native);
+
 // The dense LU a station's linear torn sets are solved with (F1, articula#181), as C++ the generator puts in each
 // station that has one: solve_torn(a, b, n, what, t) solves the n×n row-major a·z = b in place (b becomes z), with
 // row partial pivoting in a fixed order; a pivot that isn't finite or is at most 1e-12 of its row's largest |entry| throws

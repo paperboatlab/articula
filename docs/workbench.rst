@@ -8,7 +8,7 @@ The bar holds the menus, the workspace (a folder or a hub, its menu under the ch
 **Console** key (:kbd:`Ctrl \``, its count of errors on it), the runtimes key (omc's state) and the Panels key;
 in a Paperboat window the window's own keys end it. Below it, three cards: **Files** and **Library** at the
 left (:kbd:`Ctrl B`), the model in the middle, the source and **Simulate**'s plots at the right
-(:kbd:`Ctrl Alt B`). Each card hides to a slim bar. **Focus mode** (:kbd:`Ctrl Shift Enter`, :kbd:`Cmd Shift Enter`
+(:kbd:`Ctrl Alt B`). Each card hides to a slim bar. **Focus mode** (:kbd:`Ctrl Shift F`, :kbd:`Cmd Shift F`
 on a Mac, View › Focus mode) hides both side cards and the Variables sheet at once, so the model has the window; the same key opens them again as
 they were, Simulate's width included. It works with the focus in the Text view too, and :kbd:`Esc` doesn't leave it. The **run notch** sits in the middle card's foot, as in
 Simplicial (see Simulating); the Console is a window over the page, closed by :kbd:`Esc`. The tab above the model names its file.
@@ -182,7 +182,7 @@ The run notch counts equations and unknowns as you edit: at rest it says **balan
 there are (an unbalanced model, a flow connector left unconnected). Open, it shows the balance, or the
 unconnected connector with its **Fix** (a Ground, a Fixed: two or more are in a list behind their key).
 **Model › Check** runs ``checkModel`` and shows its messages as cards in the Console's **Messages**
-tab; **Show the flat model** opens ``instantiateModel`` in the source card. The Console's **Log** tab
+tab; **Show the flat model** (Model menu or Ctrl K; no key) opens ``instantiateModel`` in the source card. The Console's **Log** tab
 streams omc's own log as it works; **Copy all** copies the tab shown.
 
 Simulating

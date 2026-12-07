@@ -43,11 +43,12 @@ Articula follows ``paperboatd`` while it runs and never starts it for this.
 
 **What a model needs.** When a ``.mo`` opens, the libraries its ``uses()`` annotation names are asked of
 ``paperboat package check``, the one version rule every Paperboat app shares, and what you don't have shows in
-a line at the top of the bay: "PumpStation.mo uses 2 libraries you don't have". The model opens either way.
+a line at the top of the bay: "PumpStation.mo uses 2 libraries you don't have", or with one, "PumpStation.mo uses
+Buildings, which you don't have". The model opens either way.
 There is a row per library: what it wants (``Buildings 10.0.0``; a version such as ``3.2`` is read as
 ``3.2.0``, and one that isn't numbers wants any), its state in words, and the one install known to fit:
 **Install buildings 10.0.0** (a library is offered by the package that has it), **Update ibpsa to 3.0.1**,
-and **Install all** with several. A library no index has offers **Find in Packages…** (the Launcher's
+and **Install all (2)** with two or more. A library no index has offers **Find in Packages…** (the Launcher's
 Packages page); a newer major version than the model was made with is said and nothing is offered. A library
 you have shows only beside one you don't; the MSL omc has loaded says "loaded (comes with omc)".
 
@@ -65,20 +66,29 @@ and that you can share:
    :kbd:`Esc` do the same from the keys. A plain click still opens a model. A class inside a one-file package
    brings its file; a package row brings none (choose its models).
 2. Open the menu on one of them (a right click) and choose **Make a package from these…**; it says how many
-   files. :kbd:`Ctrl K` has it too while models are chosen. With none chosen, the menu's item is for the row
-   pressed.
-3. The dialog shows each file and what takes it (a ``.mo`` is a Modelica library, omc's), and what it becomes:
-   one library named after the package, each part between ``-`` or ``_`` capitalised (``my-tools`` is
-   ``MyTools``). A single model is wrapped in a ``package.mo``; several go each ``within MyTools``. Name it; it
-   starts at 0.1.0 and CC-BY-4.0, which you can change.
-4. **Where:** in a hub, its ``packages/<name>/`` (added to the hub's ``hub.toml``, so it travels with the hub);
-   otherwise a folder you choose (the last one is remembered). **Install it for me now** is on unless you turn it
-   off.
+   files. :kbd:`Ctrl K` has it too while models are chosen; with none it is greyed: "choose models in Files
+   first: Shift or Ctrl click". A right click on a row that isn't chosen makes it from that row alone. An example
+   is read-only, so it has no Make a package.
+3. The dialog, "Make a package from 2 files", lists each file, ticked, and what takes it (a ``.mo`` is a
+   Modelica library, omc's); untick one to leave it out. **It becomes** shows what the package will hold: one
+   library named after the package, each part between ``-`` or ``_`` capitalised (``my-tools`` is ``MyTools``).
+   A single model is wrapped in a ``package.mo``; several go each ``within MyTools``. It is asked of
+   ``paperboat package make --dry-run`` again as the name and the files change, and only the latest answer
+   counts. Articula has no **Add files…**: a package from Articula holds only the models you chose.
+4. **Name** it: a-z, 0-9 and ``-``, at most 64; until it is one, **Make package** is off, and a name it
+   can't take says why. When a package of that name is installed already, a warning says where it came from: yours would be a
+   second one from another source. Pick another name, or make it anyway and choose which to keep when it
+   installs. It starts at 0.1.0 and CC-BY-4.0, which you can change.
+5. **Where:** in a hub, its ``packages/<name>/`` (added to the hub's ``hub.toml``, so it travels with the hub
+   and everyone who opens the hub is offered it); otherwise a folder you choose (**Choose…**, then
+   **Change…**; the last one is remembered, and in a browser you type its path). **Install it for me now** is on
+   unless you turn it off.
 
 **Make package** runs ``paperboat package make``, which copies the files and never moves them. Installed, the
 library is loaded into the session at once (``loadModel(MyTools)``), and one notification says how it went, with
-**Show in Packages** and **Save as .pbpkg…** (``paperboat package pack``, one file to share). A refusal is
-``make``'s own words, and nothing is written. The dialog is the kit's, the same in every Paperboat app.
+**Show in Packages** and **Save as .pbpkg…** (``paperboat package pack``, one file to share). A package made
+but not installed says so, with the reason. A refusal is ``make``'s own words ("my-tools can't be made · … ·
+nothing was written"), and nothing is written. The dialog is the kit's, the same in every Paperboat app.
 
 **Move to trash, and undo in Files.** A class or a package you delete (**Move to trash**, or :kbd:`Del`)
 goes to the trash, with no question: it can come back. A note at the bottom right says so, with **Undo**.

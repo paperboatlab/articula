@@ -25,6 +25,10 @@ first there); Articula installs the newest version of each for you once, in the 
 nothing. One that can't be installed is noted (``articula/libraries-not-moved.txt`` in Paperboat's home) and
 not tried again.
 
+A model whose ``uses()`` names a library you don't have says so in a line at the top of its stage, with the
+install that fits; the model opens either way. Your own models can become a package of yours: choose them in
+**Files** and right-click, **Make a package from these…** (see The workbench).
+
 Your first model
 ----------------
 

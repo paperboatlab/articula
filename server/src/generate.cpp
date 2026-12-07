@@ -16,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace articula {
 namespace {
@@ -3001,7 +3002,9 @@ std::string quoted_include(std::string_view line) {
 // (default modelica://<top>/Resources/Source, or Resources/C-Sources, where the MSL keeps its own), with what it
 // includes. Each file is copied under <top>/include/ or <top>/lib/ in domain/externals/, its includes pointed at the
 // copies; an included .c is renamed .c.inc, so only a Library's sources are compiled on their own. A Library with no
-// C source is a binary only: its function is refused, naming it. libm ("m") is the C library's own.
+// C source is a binary only: its function is refused, naming it. libm ("m") is the C library's own. So is a function
+// whose C includes a file that lies outside those folders: the station would build from this computer's file (or not
+// at all in the build image), and the module's sources hash wouldn't cover it.
 void find_c(Omc& omc, Externals& ex) {
   struct Root {
     std::string dir, prefix;  // as omc sees it; under domain/externals/
@@ -3018,6 +3021,8 @@ void find_c(Omc& omc, Externals& ex) {
     return yes;
   };
   std::map<std::string, std::set<std::string>> needs;  // a copied file → the copies it includes
+  std::map<std::string, std::vector<std::string>> strays;  // a copied file → what it includes from outside every root
+  std::vector<std::string> stray;  // the same for the text rewrite() is given (each file's own, while it is rewritten)
   // `text` with each quoted #include found pointed at its copy (copied first), from a file in omc's `from` (or none)
   // copied to `at` (a folder under domain/externals/); `deps` gets the copies it includes.
   std::function<std::string(const std::string&, const std::string&, const std::string&, const std::vector<Root>&, std::set<std::string>&)> rewrite =
@@ -3028,6 +3033,7 @@ void find_c(Omc& omc, Externals& ex) {
           const std::string x = quoted_include(line);
           std::string copy;
           if (!x.empty()) {
+            std::string outside;  // the first file found that lies in no root
             std::vector<std::pair<std::string, const Root*>> tries;
             if (!from.empty()) tries.emplace_back((fs::path(from) / x).lexically_normal().generic_string(), nullptr);
             for (const auto& r : roots)
@@ -3041,17 +3047,23 @@ void find_c(Omc& omc, Externals& ex) {
                 copy = r.prefix + "/" + rel + (rel.ends_with(".c") ? ".inc" : "");
                 break;
               }
-              if (copy.empty()) continue;  // outside every root: left as it is
+              if (copy.empty()) {  // outside every root: refused, unless another try finds it inside one
+                if (outside.empty()) outside = p;
+                continue;
+              }
               if (!ex.files.contains(copy)) {
                 ex.files[copy] = "";  // an include loop stops here
                 std::set<std::string> mine;
                 const std::string text_of = parse_value(omc.call("readFile(" + quote(p) + ")")).atom;
                 omc.errors();
+                std::vector<std::string> theirs = std::exchange(stray, {});
                 ex.files[copy] = rewrite(text_of, fs::path(p).parent_path().generic_string(), fs::path(copy).parent_path().generic_string(), roots, mine);
                 needs[copy] = std::move(mine);
+                strays[copy] = std::exchange(stray, std::move(theirs));
               }
               break;
             }
+            if (copy.empty() && !outside.empty()) stray.push_back("\"" + x + "\" (" + outside + ")");
             if (copy.empty() && x == "ModelicaUtilities.h") {  // the tool's to give, when the library has none
               copy = "ModelicaUtilities.h";
               ex.files[copy] = kModelicaUtilitiesH;
@@ -3097,6 +3109,7 @@ void find_c(Omc& omc, Externals& ex) {
       roots.push_back({source_dirs.back(), top + "/lib"});
     }
     std::set<std::string> deps;
+    stray.clear();
     for (const auto& s : ann["Include"]) f.include += rewrite(s, {}, {}, roots, deps);
     for (const auto& lib : ann["Library"]) {
       if (lib == "m") continue;
@@ -3108,6 +3121,7 @@ void find_c(Omc& omc, Externals& ex) {
         if (!ex.files.contains(found)) {
           ex.files[found] = "";
           std::set<std::string> mine;
+          std::vector<std::string> theirs = std::exchange(stray, {});
           const std::string text = parse_value(omc.call("readFile(" + quote(p) + ")")).atom;
           omc.errors();
           // its own folder's root first, so what it includes beside it lands beside it
@@ -3115,6 +3129,7 @@ void find_c(Omc& omc, Externals& ex) {
           std::rotate(its.begin(), its.begin() + static_cast<std::ptrdiff_t>(1 + k), its.begin() + static_cast<std::ptrdiff_t>(2 + k));
           ex.files[found] = rewrite(text, source_dirs[k], fs::path(found).parent_path().generic_string(), its, mine);
           needs[found] = std::move(mine);
+          strays[found] = std::exchange(stray, std::move(theirs));
         }
         ex.sources.insert(found);
         deps.insert(found);
@@ -3128,6 +3143,10 @@ void find_c(Omc& omc, Externals& ex) {
       }
     }
     f.files = closure(deps);
+    for (const auto& file : f.files)
+      if (const auto it = strays.find(file); it != strays.end()) stray.insert(stray.end(), it->second.begin(), it->second.end());
+    if (!f.why && !stray.empty())
+      f.why = "its C includes " + stray.front() + ", outside " + top + "'s include and source folders, and the station carries only what lies in them";
   }
 }
 

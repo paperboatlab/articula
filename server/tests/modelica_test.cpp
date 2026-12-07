@@ -1503,6 +1503,11 @@ static void write_ext_package(const fs::path& dir) {
     output Real y;
   external "C" y = closed_f(x) annotation(Library = "closedlib");
   end closed;
+  function stray
+    input Real x;
+    output Real y;
+  external "C" y = ext_stray(x) annotation(Include = "#include \"stray.h\"");
+  end stray;
   model UsesC
     Real x(start = 1, fixed = true);
     Modelica.Blocks.Interfaces.RealOutput y;
@@ -1517,6 +1522,13 @@ static void write_ext_package(const fs::path& dir) {
     der(x) = -closed(x);
     y = x;
   end UsesClosed;
+  model UsesStray
+    Real x(start = 1, fixed = true);
+    Modelica.Blocks.Interfaces.RealOutput y;
+  equation
+    der(x) = -stray(x);
+    y = x;
+  end UsesStray;
 end Ext;
 )";
   std::ofstream(dir / "Ext" / "Resources" / "Include" / "twice.c") << R"(#include "ModelicaUtilities.h"
@@ -1529,6 +1541,9 @@ double ext_twice(double x) {
 }
 )";
   std::ofstream(dir / "Ext" / "Resources" / "Include" / "sub" / "factor.h") << "#define FACTOR 2.0\n";
+  // a header that includes a file beside the package, outside its Resources: never left for the build to find
+  std::ofstream(dir / "Ext" / "Resources" / "Include" / "stray.h") << "#include \"../../../outside.h\"\n";
+  std::ofstream(dir / "outside.h") << "static double ext_stray(double x) { return x; }\n";
   std::ofstream(dir / "Ext" / "Resources" / "Source" / "cubelib.h") << "double cube(double x);\n";
   std::ofstream(dir / "Ext" / "Resources" / "Source" / "cubelib.c") << R"(#include <stdlib.h>
 #include "cubelib.h"
@@ -1620,6 +1635,10 @@ TEST_CASE("a binary-only external function is refused on the ODE path, naming it
   const auto r = mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "auto", .dry = true});
   CHECK(r.path == "fmu");
   CHECK(r.reason == "FMU: " + why);
+  // C that includes a file outside the library's include and source folders: refused, naming the function and the file
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesStray", .out = dir / "ode", .path = "ode", .dry = true}),
+                    ContainsSubstring("can't be an ODE: it calls the external function Ext.stray: its C includes \"../../../outside.h\" (") &&
+                        ContainsSubstring("outside.h), outside Ext's include and source folders"));
   fs::remove_all(dir);
 }
 

@@ -206,6 +206,9 @@ The equations path takes an external function whose inputs and one output are ``
 
 - a function whose library comes as a binary only: no ``<name>.c`` in any of the folders above (the
   message names the library and the folders);
+- a function whose C includes a file lying outside its library's include and source folders (the
+  message names the file): the station carries only what is copied into it, so nothing is read from
+  this computer when it is built;
 - an array, ``String`` or record argument, an external object (an MSL table's ``tableID``), or more
   than one output;
 - a language other than C (``external "FORTRAN 77"``);

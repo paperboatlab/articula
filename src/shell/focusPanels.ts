@@ -1,4 +1,4 @@
-// Focus mode's panels (Ctrl Shift Enter, View › Focus mode; paperboat-ui#67): the record the kit's useFocusMode
+// Focus mode's panels (Ctrl Shift F, View › Focus mode; paperboat-ui#67): the record the kit's useFocusMode
 // collapses and restores, true while collapsed. Files and library (l), Simulate (r) and the Variables sheet, which
 // floats over the model and has its own collapse key: focus mode shuts it too, and the same key opens it again
 // (QA 0.4.0 N3). A focus mode remembered from before the sheet was in it leaves the sheet as it is.

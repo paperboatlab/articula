@@ -164,7 +164,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [simWidth, setSimWidth] = useState(() => readStored("articula.simWidth", (v): v is number => typeof v === "number") ?? 420);
   useEffect(() => writeStored("articula.simWidth", simWidth), [simWidth]);
   const toggle = (side: Side, h?: boolean) => setHidden((now) => ({ ...now, [side]: h ?? !now[side] }));
-  // Focus mode (Ctrl Shift Enter, View › Focus mode; paperboat-ui#67): Files and library, Source, Simulate and the Variables sheet collapse, the
+  // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files and library, Source, Simulate and the Variables sheet collapse, the
   // model stays; the same key opens them again as they were (Simulate's width is kept while collapsed)
   const focusMode = useFocusMode({ hidden: focusPanels(hidden, sheet), remember: "articula.focus",
     onHidden: (h) => { const p = fromFocusPanels(h); setHidden(p.hidden); setSheet(p.sheet); } });
@@ -1247,8 +1247,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       label: "Show the flat model",
       menu: "model",
       group: "check",
-      shortcut: "Ctrl Shift F",
-      chord: { key: "f", ctrl: true, shift: true },
+      // no key: Ctrl Shift F is focus mode's in every app (the owner's choice 2026-12-07); the Model menu and Ctrl K have it
       enabled: Boolean(model),
       run: () => (setView("flat"), setSide(() => true)),
     },

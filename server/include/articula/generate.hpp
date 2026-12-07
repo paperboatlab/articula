@@ -96,6 +96,9 @@ std::string torn_solver_cpp();
 // For tests: the ODE path's domain C++ for a back-end DAE as dumpXMLDAE writes it (no props from the class itself), with
 // the initial equations of `flat`, the model as instantiateModel prints it (none when empty).
 std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat = {});
+// The same with MultiBody shapes (F5, articula#185): `shapes` as visual_shapes() reads omc's _visual.xml, crefs left as
+// names, in JSON.
+std::string ode_from_dae_with_shapes(std::string_view xml, const std::string& model, std::string_view shapes);
 
 // For tests: the files under domain/ the same DAE's external functions need (F4, articula#184), their C not looked for:
 // externals/<id>_externals.c, each called function's wrapper after its C function's prototype.

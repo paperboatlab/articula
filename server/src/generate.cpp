@@ -1289,6 +1289,95 @@ char* ModelicaDuplicateStringWithErrorReturn(const char* str);
 #endif
 )";
 
+// --- the MultiBody shapes (visual_shapes(): numbers, and crefs as names), on either path ---
+
+// A shape's 24 values in shape_entity()'s order: T (world → frame, row-major), r, r_shape, lengthDir, widthDir, length,
+// width, height; a missing one is 0.
+void for_each_shape_value(const nlohmann::json& sh, const std::function<void(const nlohmann::json&)>& fn) {
+  for (const char* k : {"T", "r", "r_shape", "lengthDir", "widthDir"})
+    for (std::size_t i = 0; i < (std::string_view(k) == "T" ? 9u : 3u); ++i) fn(i < sh[k].size() ? sh[k][i] : nlohmann::json(0.0));
+  for (const char* k : {"length", "width", "height"}) fn(sh[k]);
+}
+
+std::string shape_color(const nlohmann::json& sh) {
+  char color[8] = "#888888";
+  if (sh["color"].size() == 3 && sh["color"][0].is_number() && sh["color"][1].is_number() && sh["color"][2].is_number())
+    std::snprintf(color, sizeof color, "#%02x%02x%02x", std::clamp(sh["color"][0].get<int>(), 0, 255), std::clamp(sh["color"][1].get<int>(), 0, 255),
+                  std::clamp(sh["color"][2].get<int>(), 0, 255));
+  return color;
+}
+
+// 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too); ponytail: CAD parts draw as their box
+int shape_kind(const nlohmann::json& sh) {
+  const std::string type = sh["type"];
+  return type == "sphere" ? 1 : (type == "cylinder" || type == "pipecylinder" || type == "pipe" || type == "gearwheel" || type == "spring" || type == "cone") ? 2 : 0;
+}
+
+// The C++ both paths' stations draw a shape with: its look, and its entity from its 24 values.
+constexpr const char* kShapeEntity = R"(
+// Its MultiBody shapes (omc's _visual.xml), each drawn from 24 values: T (world → frame, row-major), r, r_shape,
+// lengthDir, widthDir, length, width, height.
+struct Look {
+  const char* id;
+  int kind;  // 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too); ponytail: CAD parts draw as their box
+  const char* color;
+};
+
+paperboat::Entity shape_entity(const std::string& id, const Look& look, const std::array<double, 24>& v) {
+  using V = std::array<double, 3>;
+  const auto dot = [](const V& a, const V& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+  const auto unit = [](V a) {
+    const double n = std::hypot(a[0], a[1], a[2]);
+    return n > 1e-12 ? V{a[0] / n, a[1] / n, a[2] / n} : V{0, 0, 0};
+  };
+  const auto cross = [](const V& a, const V& b) { return V{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
+  const double* T = v.data();
+  const auto world = [&](const V& u) {  // Tᵀu: a frame vector in world
+    return V{T[0] * u[0] + T[3] * u[1] + T[6] * u[2], T[1] * u[0] + T[4] * u[1] + T[7] * u[2], T[2] * u[0] + T[5] * u[1] + T[8] * u[2]};
+  };
+  const V r{v[9], v[10], v[11]}, rs{v[12], v[13], v[14]}, ld{v[15], v[16], v[17]}, wd{v[18], v[19], v[20]};
+  const double L = v[21], W = v[22], H = v[23];
+  const V ex = unit(ld);
+  const double k = dot(wd, ex);
+  V ey = unit(V{wd[0] - k * ex[0], wd[1] - k * ex[1], wd[2] - k * ex[2]});
+  if (std::hypot(ey[0], ey[1], ey[2]) == 0) ey = unit(cross(ex, std::abs(ex[0]) < 0.9 ? V{1, 0, 0} : V{0, 1, 0}));
+  const V X = world(ex), Y = world(ey), Z = world(cross(ex, ey)), p = world(rs);
+  // the shape runs from its origin along the length: its centre is half a length on
+  paperboat::Entity e;
+  e.id = id + "/" + look.id;
+  e.color = look.color;
+  e.pos = {r[0] + p[0] + X[0] * L / 2, r[1] + p[1] + X[1] * L / 2, r[2] + p[2] + X[2] * L / 2};
+  // a rotation with columns a, b, c (unit) as Euler angles, x then y then z (three.js's XYZ order)
+  const auto euler = [](const V& a, const V& b, const V& c) {
+    const double s13 = std::clamp(c[0], -1.0, 1.0);
+    if (std::abs(s13) < 0.9999999) return V{std::atan2(-c[1], c[2]), std::asin(s13), std::atan2(-b[0], a[0])};
+    return V{std::atan2(b[2], b[1]), std::asin(s13), 0.0};
+  };
+  const auto u = [&](const V& a) { return unit(a); };
+  if (look.kind == 1) {
+    e.shape = "sphere";
+    e.size = {L / 2, L / 2, L / 2};
+  } else if (look.kind == 2) {
+    // the Station's cylinder runs along its y: length on y, the width the diameter
+    e.shape = "cylinder";
+    e.size = {W / 2, L, W / 2};
+    const V nz = u(Z);
+    e.rot = euler(u(Y), u(X), V{-nz[0], -nz[1], -nz[2]});
+  } else {
+    e.size = {L, W, H};
+    e.rot = euler(u(X), u(Y), u(Z));
+  }
+  return e;
+}
+)";
+
+// The shapes' looks, as kShapes.
+std::string looks_cpp(const std::vector<std::string>& rows) {
+  std::string out = "const std::array<Look, " + std::to_string(rows.size()) + "> kShapes = {{\n";
+  for (const auto& r : rows) out += "    " + r + ",\n";
+  return out + "}};\n";
+}
+
 // --- the station's interface, and the ODE ---
 
 struct Prop {
@@ -1334,6 +1423,14 @@ struct Spec {
   // Relations inside a nonlinear torn set: the Newton evaluates them as they are, with no event (omc makes one)
   std::vector<std::string> unheld;
   std::string linear_feedthrough;  // a linear station: whether D has a nonzero entry, as C++
+  // The MultiBody shapes (F5, articula#185): each one's look and its 24 values (shape_entity()'s order) as C++ through
+  // eval()'s v, x and Params
+  struct Shape {
+    std::string ident, color;
+    int kind = 0;
+    std::vector<std::string> values;
+  };
+  std::vector<Shape> shapes;
   std::vector<std::string> notices;
   std::optional<std::string> ode_blocker;  // why this can't be an ODE
   // The external functions (F4, articula#184), and those eval() or params_of() call, through their C wrappers
@@ -1684,7 +1781,7 @@ std::map<std::string, std::string> wrappers(const Spec& s) {
 // `externals`: the model's external functions with their C found (generate()); without, externals_of(d).
 Spec build(const Dae& d, const std::string& model, const std::vector<std::string>& components,
            const std::set<std::string>& probes, const std::set<std::string>& hidden, const std::set<std::string>& fixed = {},
-           std::string_view flat = {}, const Externals* externals = nullptr) {
+           std::string_view flat = {}, const Externals* externals = nullptr, const nlohmann::json& shapes = nlohmann::json::array()) {
   Spec s;
   s.model = model;
   s.label = short_name(model);
@@ -2094,6 +2191,22 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     if (!s.ode_blocker) {
       for (const auto& o : s.outputs) s.output_exprs.push_back(spell(o.modelica, false));
       s.feedthrough = reads_inputs(s);
+      // The MultiBody shapes, each value as the equations spell its variable: before the parameters, which they may read
+      for (const auto& sh : shapes) {
+        if (sh["ident"].get<std::string>().starts_with("world.")) continue;  // the World's arrows and letters
+        Spec::Shape shape{.ident = sh["ident"].get<std::string>(), .color = shape_color(sh), .kind = shape_kind(sh), .values = {}};
+        for_each_shape_value(sh, [&](const nlohmann::json& v) {
+          std::string value = "0.0";
+          if (v.is_number()) value = num(v.get<double>());
+          else try {
+            value = spell(v.get<std::string>(), false);
+          } catch (const GenerateError&) {
+            s.notices.push_back("the ODE has no " + v.get<std::string>() + "; its shape uses 0");
+          }
+          shape.values.push_back(std::move(value));
+        });
+        s.shapes.push_back(std::move(shape));
+      }
       for (const auto& v : d.ordered) {
         if (!state_index.contains(v.name)) continue;
         s.states.emplace_back(v.name, v.unit);
@@ -2437,6 +2550,31 @@ std::string ode_cpp(const Spec& s) {
   }
   const bool solver = s.torn || !s.init_states.empty();
   const std::string d_param = hybrid ? ",\n          [[maybe_unused]] const State& d" : "";
+  // The MultiBody shapes (F5, articula#185): their values from one pass over the equations, from the state now, as
+  // read() reads the outputs (t = 0, no inputs: entities() is given neither)
+  std::string shapes, entities = "  std::vector<paperboat::Entity> entities(const std::string&, double) const override { return {}; }\n\n";
+  if (!s.shapes.empty()) {
+    std::vector<std::string> looks;
+    std::string rows;
+    for (const auto& sh : s.shapes) {
+      looks.push_back("Look{" + cpp_string(sh.ident) + ", " + std::to_string(sh.kind) + ", " + cpp_string(sh.color) + "}");
+      std::string values;
+      for (const auto& v : sh.values) values += (values.empty() ? "" : ", ") + v;
+      rows += "      {" + values + "},  // " + sh.ident + "\n";
+    }
+    const std::string n = std::to_string(s.shapes.size());
+    shapes = std::string(kShapeEntity) + "\n" + looks_cpp(looks) + "\n"
+             "// Each shape's values at (t, x, in), from the equations' variables.\n"
+             "std::array<std::array<double, 24>, " + n + "> shape_values(double t, const State& x, const Values& in, const Params& p_" +
+             (hybrid ? ", const State& d" : "") + ") {\n"
+             "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" + with_d + ");\n  return {{\n" + rows + "  }};\n}\n\n";
+    entities = "  // Its shapes at the state now, as read() reads the outputs: g at t = 0 with no inputs.\n"
+               "  std::vector<paperboat::Entity> entities(const std::string& id, double) const override {\n"
+               "    const auto values = shape_values(0.0, x(), {}, p_" + own_d + ");\n"
+               "    std::vector<paperboat::Entity> out;\n"
+               "    for (std::size_t i = 0; i < kShapes.size(); ++i) out.push_back(shape_entity(id, kShapes[i], values[i]));\n"
+               "    return out;\n  }\n\n";
+  }
   std::string externs;  // the external functions' C wrappers (F4, articula#184), and the functions their C may call
   if (!s.calls.empty()) {
     const auto wrapper = wrappers(s);
@@ -2452,7 +2590,8 @@ std::string ode_cpp(const Spec& s) {
   }
   std::string states;
   for (const auto& [id, unit] : s.states) states += (states.empty() ? "{.id = " : ", {.id = ") + cpp_string(id) + ", .unit = " + cpp_string(unit) + "}";
-  return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n#include <cmath>\n#include <optional>\n#include <vector>\n" +
+  return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n" + (shapes.empty() ? "" : "#include <array>\n") +
+         "#include <cmath>\n#include <optional>\n" + (shapes.empty() || solver || hybrid || !externs.empty() ? "" : "#include <string>\n") + "#include <vector>\n" +
          (solver || hybrid || !externs.empty() ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n" : "") +
          (externs.empty() ? "" : "#include <cstdarg>\n#include <cstdlib>\n#include <cstring>\n" + externs) + "\nnamespace " + s.id +
          " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
@@ -2467,7 +2606,7 @@ std::string ode_cpp(const Spec& s) {
          "          [[maybe_unused]] const Params& p_" + d_param + ") {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n" + events + start +
          "// The outputs, g(t, x, in): a function of the time, the state and the inputs, as f is.\n"
          "Values outputs_of(double t, const State& x, const Values& in, const Params& p_" + (hybrid ? ", const State& d" : "") + ") {\n"
-         "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" + with_d + ");\n" + outputs + "}\n\n"
+         "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" + with_d + ");\n" + outputs + "}\n\n" + shapes +
          "class " + s.cls + " final : public paperboat::Model {\n public:\n"
          "  explicit " + s.cls + "(const Values& props) : " + s.cls + "(props, params_of(props)) {}\n\n"
          "  State derivatives(double t, const State& x, const Values& in) const override {\n"
@@ -2487,8 +2626,8 @@ std::string ode_cpp(const Spec& s) {
                              "  std::optional<paperboat::toolkit::LinearModel> linear() const override {\n    return paperboat::toolkit::LinearModel{" +
                                  s.linear + "};\n  }\n\n") +
          "  // A readout of the state alone (the run's end, a log): g at t = 0 with no inputs. Runs read outputs().\n"
-         "  Values read() const override { return outputs_of(0.0, x(), {}, p_" + own_d + "); }\n\n"
-         "  std::vector<paperboat::Entity> entities(const std::string&, double) const override { return {}; }\n\n"
+         "  Values read() const override { return outputs_of(0.0, x(), {}, p_" + own_d + "); }\n\n" +
+         entities +
          " private:\n"
          "  " + s.cls + "(const Values& props, Params p) : Model(start(props, p)), p_(p) {" + construct + "}  // the run's solver (Run menu)\n\n"
          "  Params p_;\n};\n\n}  // namespace\n\n" + register_cpp(s) +
@@ -2527,107 +2666,48 @@ Fmu read_model_description(const std::string& xml) {
 // The MultiBody shapes (visual_shapes(), crefs already FMU variable names) as the adapter's
 // table: each value a constant or a value reference, read through the FMU every frame.
 std::string shapes_cpp(const nlohmann::json& shapes, const Fmu& f, std::vector<std::string>& notices) {
+  std::vector<std::string> looks;
   std::string rows;
-  std::size_t n = 0;
   for (const auto& sh : shapes) {
     const std::string ident = sh["ident"];
     if (ident.starts_with("world.")) continue;  // the World's arrows and letters
     std::string slots;
-    const auto slot = [&](const nlohmann::json& v) {
+    for_each_shape_value(sh, [&](const nlohmann::json& v) {
       std::string text;
-      if (v.is_number()) text = "{false, 0u, " + std::to_string(v.get<double>()) + "}";
+      if (v.is_number()) text = "{false, 0u, " + num(v.get<double>()) + "}";
       else if (const auto it = f.vars.find(v.get<std::string>()); it != f.vars.end()) text = "{true, " + std::to_string(it->second.vr) + "u, 0.0}";
       else {
         notices.push_back("the FMU has no " + v.get<std::string>() + "; its shape uses 0");
         text = "{false, 0u, 0.0}";
       }
       slots += (slots.empty() ? "" : ", ") + text;
-    };
-    for (const char* k : {"T", "r", "r_shape", "lengthDir", "widthDir"})
-      for (std::size_t i = 0; i < (std::string_view(k) == "T" ? 9u : 3u); ++i) slot(i < sh[k].size() ? sh[k][i] : nlohmann::json(0.0));
-    for (const char* k : {"length", "width", "height"}) slot(sh[k]);
-    char color[8] = "#888888";
-    if (sh["color"].size() == 3 && sh["color"][0].is_number() && sh["color"][1].is_number() && sh["color"][2].is_number())
-      std::snprintf(color, sizeof color, "#%02x%02x%02x", std::clamp(sh["color"][0].get<int>(), 0, 255), std::clamp(sh["color"][1].get<int>(), 0, 255),
-                    std::clamp(sh["color"][2].get<int>(), 0, 255));
-    const std::string type = sh["type"];
-    const char* kind = type == "sphere" ? "1" : (type == "cylinder" || type == "pipecylinder" || type == "pipe" || type == "gearwheel" || type == "spring" || type == "cone") ? "2" : "0";
-    rows += "    Look{" + cpp_string(ident) + ", " + kind + ", " + cpp_string(color) + ", {{" + slots + "}}},\n";
-    ++n;
+    });
+    looks.push_back("Look{" + cpp_string(ident) + ", " + std::to_string(shape_kind(sh)) + ", " + cpp_string(shape_color(sh)) + "}");
+    rows += "    {{" + slots + "}},  // " + ident + "\n";
   }
-  if (!n) return "";
-  return R"(
-// Its MultiBody shapes (omc's _visual.xml): T (world → frame, row-major), r, r_shape, lengthDir,
-// widthDir, length, width, height; each a constant or an FMU variable.
+  if (looks.empty()) return "";
+  return std::string(kShapeEntity) + "\n" + looks_cpp(looks) + R"(
+// Each shape's values: a constant, or an FMU variable read every frame.
 struct Slot {
   bool var;
   Ref vr;
   double k;
 };
-struct Look {
-  const char* id;
-  int kind;  // 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too); ponytail: CAD parts draw as their box
-  const char* color;
-  std::array<Slot, 24> s;
-};
-const std::array<Look, )" + std::to_string(n) + R"(> kShapes = {{
+const std::array<std::array<Slot, 24>, )" + std::to_string(looks.size()) + R"(> kSlots = {{
 )" + rows + "}};\n";
 }
 
-// The C++ that turns kShapes into Station entities, in the adapter's entities().
+// The adapter's entities(): each shape's values read through the FMU.
 constexpr const char* kShapeEntities = R"(
   std::vector<paperboat::Entity> entities(const std::string& id, double) const override {
     std::vector<paperboat::Entity> out;
-    for (const auto& look : kShapes) {
+    for (std::size_t i = 0; i < kShapes.size(); ++i) {
       std::array<double, 24> v{};
-      for (std::size_t i = 0; i < v.size(); ++i) {
-        v[i] = look.s[i].k;
-        if (look.s[i].var) get_real_(c_, &look.s[i].vr, 1, &v[i]);  // ponytail: one call a value; batch if it shows
+      for (std::size_t j = 0; j < v.size(); ++j) {
+        v[j] = kSlots[i][j].k;
+        if (kSlots[i][j].var) get_real_(c_, &kSlots[i][j].vr, 1, &v[j]);  // ponytail: one call a value; batch if it shows
       }
-      using V = std::array<double, 3>;
-      const auto dot = [](const V& a, const V& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
-      const auto unit = [](V a) {
-        const double n = std::hypot(a[0], a[1], a[2]);
-        return n > 1e-12 ? V{a[0] / n, a[1] / n, a[2] / n} : V{0, 0, 0};
-      };
-      const auto cross = [](const V& a, const V& b) { return V{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
-      const double* T = v.data();
-      const auto world = [&](const V& u) {  // Tᵀu: a frame vector in world
-        return V{T[0] * u[0] + T[3] * u[1] + T[6] * u[2], T[1] * u[0] + T[4] * u[1] + T[7] * u[2], T[2] * u[0] + T[5] * u[1] + T[8] * u[2]};
-      };
-      const V r{v[9], v[10], v[11]}, rs{v[12], v[13], v[14]}, ld{v[15], v[16], v[17]}, wd{v[18], v[19], v[20]};
-      const double L = v[21], W = v[22], H = v[23];
-      const V ex = unit(ld);
-      const double k = dot(wd, ex);
-      V ey = unit(V{wd[0] - k * ex[0], wd[1] - k * ex[1], wd[2] - k * ex[2]});
-      if (std::hypot(ey[0], ey[1], ey[2]) == 0) ey = unit(cross(ex, std::abs(ex[0]) < 0.9 ? V{1, 0, 0} : V{0, 1, 0}));
-      const V X = world(ex), Y = world(ey), Z = world(cross(ex, ey)), p = world(rs);
-      // the shape runs from its origin along the length: its centre is half a length on
-      paperboat::Entity e;
-      e.id = id + "/" + look.id;
-      e.color = look.color;
-      e.pos = {r[0] + p[0] + X[0] * L / 2, r[1] + p[1] + X[1] * L / 2, r[2] + p[2] + X[2] * L / 2};
-      // a rotation with columns a, b, c (unit) as Euler angles, x then y then z (three.js's XYZ order)
-      const auto euler = [](const V& a, const V& b, const V& c) {
-        const double s13 = std::clamp(c[0], -1.0, 1.0);
-        if (std::abs(s13) < 0.9999999) return V{std::atan2(-c[1], c[2]), std::asin(s13), std::atan2(-b[0], a[0])};
-        return V{std::atan2(b[2], b[1]), std::asin(s13), 0.0};
-      };
-      const auto u = [&](const V& a) { return unit(a); };
-      if (look.kind == 1) {
-        e.shape = "sphere";
-        e.size = {L / 2, L / 2, L / 2};
-      } else if (look.kind == 2) {
-        // the Station's cylinder runs along its y: length on y, the width the diameter
-        e.shape = "cylinder";
-        e.size = {W / 2, L, W / 2};
-        const V nz = u(Z);
-        e.rot = euler(u(Y), u(X), V{-nz[0], -nz[1], -nz[2]});
-      } else {
-        e.size = {L, W, H};
-        e.rot = euler(u(X), u(Y), u(Z));
-      }
-      out.push_back(e);
+      out.push_back(shape_entity(id, kShapes[i], v));
     }
     return out;
   }
@@ -2996,6 +3076,7 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   const std::string prefix = label + "_visual";
   omc.call("setCommandLineOptions(\"-d=visxml\")");
   const std::string answer = omc.call("simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix + "\")", std::chrono::minutes(5));
+  omc.call("setCommandLineOptions(\"-d=-visxml\")");
   const auto at = answer.find("resultFile = \"");
   const std::string mat = at == std::string::npos ? "" : answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
   const std::string xml = read_file(fs::path(omc.workdir()) / (prefix + "_visual.xml"));
@@ -3511,6 +3592,9 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   std::set<std::string> hidden;
   const std::set<std::string> probed = probes(omc, r.model, components, hidden);
   // The equations of `model`, r.model or its unfolded copy: the same names either way.
+  // A MultiBody model's shapes, for either path (F5, articula#185): a build of its own with -d=visxml, turned off again
+  // so the equations below are the model's own. The FMU path's dry run builds nothing, so it reads none.
+  const Multibody mb = o.path == "fmu" && o.dry ? Multibody{} : multibody_shapes(omc, r.model, short_name(r.model));
   const auto equations = [&](const std::string& model, const std::set<std::string>& fixed) {
     const OmValue dump = parse_value(ok_call(
         omc, "dumpXMLDAE(" + model + ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
@@ -3523,7 +3607,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     const Dae dae = parse_dae(read_file(dump[1].atom));
     Externals externals = externals_of(dae);  // their C, found through omc (articula#184)
     find_c(omc, externals);
-    return build(dae, r.model, components, probed, hidden, fixed, flat, &externals);
+    return build(dae, r.model, components, probed, hidden, fixed, flat, &externals, mb.shapes);
   };
   Unfolded unfolded(omc, r.model);
   unfold(unfolded);
@@ -3632,10 +3716,10 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   if (fmu) {
     progress("build", 0.6);
     // a MultiBody model's shapes read protected variables: the FMU exposes them too, for this build only
-    const Multibody mb = multibody_shapes(omc, r.model, spec.label);
     const nlohmann::json& shapes = mb.shapes;
     view = mb.view;
     omc.call(std::string("setCommandLineOptions(\"--fmiFilter=") + (shapes.empty() ? "protected" : "internal") + "\")");
+    if (!shapes.empty()) omc.call("setCommandLineOptions(\"-d=visxml\")");
     // CVODE inside the FMU unless asked: explicit Euler at Paperboat's step gains energy (a
     // pendulum spins up from rest)
     if (o.fmu_solver != "cvode" && o.fmu_solver != "euler") throw GenerateError("the FMU solver is cvode or euler, not " + o.fmu_solver);
@@ -3646,6 +3730,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
         std::chrono::minutes(10)));  // a compile: a MultiBody FMU takes minutes, not omc's 30 s
     const fs::path fmu_file = built.atom;
     omc.call("setCommandLineOptions(\"--fmiFilter=protected\")");
+    if (!shapes.empty()) omc.call("setCommandLineOptions(\"-d=-visxml\")");
     if (!fs::is_regular_file(fmu_file)) throw GenerateError("buildModelFMU failed: " + omc.errors());
     fs::create_directories(r.out / "fmu");
     fs::copy_file(fmu_file, r.out / "fmu" / (spec.label + ".fmu"), fs::copy_options::overwrite_existing);
@@ -3665,6 +3750,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
       for (const auto& n : spec.calls) names += (names.empty() ? "" : ", ") + n;
       r.notices.push_back("external functions " + names + ": their C, copied into domain/externals/, compiled as C (articula#184)");
     }
+    scene = !spec.shapes.empty();
+    if (scene) view = mb.view;
     std::error_code ec;
     if (!o.dry) fs::remove(r.out / "fmu" / (spec.label + ".fmu"), ec);
   }
@@ -3711,5 +3798,11 @@ std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, 
   Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, {});
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
   return external_files(s);
+}
+
+std::string ode_from_dae_with_shapes(std::string_view xml, const std::string& model, std::string_view shapes) {
+  Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, {}, nullptr, nlohmann::json::parse(shapes));
+  if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
+  return ode_cpp(s);
 }
 }  // namespace articula

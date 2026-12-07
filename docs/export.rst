@@ -29,7 +29,8 @@ hub's history.
      - The model as it is, for Simplicial (see below). **Path**: Auto takes equations, events included,
        unless the model has something the equations path can't take yet (an external function with no C
        source, a relation inside a nonlinear torn set, and the others below), else an FMU; **FMU
-       solver**: CVODE or Euler inside the FMU.
+       solver**: CVODE or Euler inside the FMU. Only the equations path gives the station a module
+       (`The station module`_).
    * - Linear station
      - ``stations/<model>-linear.pst``
      - The model linearised at an **operating point** (parameters changed for the linearisation only,
@@ -297,18 +298,38 @@ runs as a station, but not in Julix.
 Building the module
 ^^^^^^^^^^^^^^^^^^^
 
+This applies from the Articula release after 0.1.1, with the Paperboat release after 0.3.1. Articula 0.1.1
+packs the station without a module. Paperboat 0.3.1 has no build image yet, so its ``module build``
+refuses (*this Paperboat has no build image (wasm-build), so it can't build a station's module yet*) and
+the export's notes say so.
+
 The export runs ``paperboat module build`` on the generated station before it packs it. The build runs in
 Paperboat's build image (the ``wasm-build`` runtime: wasi-sdk, CMake, Ninja and Simplicial's WebAssembly
-SDK, pulled on first use, then offline), so this computer needs no compiler, CMake or Simplicial sources:
-only podman or docker, which omc needs here already. The same sources give the same ``station.wasm`` on
-every computer. Its output shows in the log and stays in ``articula_<model>.module.log`` in the temporary
-folder.
+SDK, pulled on first use, then offline), so packing a station needs no compiler, CMake or Simplicial
+sources on this computer: only podman or docker, which omc needs here already. The same sources give the
+same ``station.wasm`` on every computer. Its output shows in the log and stays in
+``articula_<model>.module.log`` in the temporary folder.
 
 When the module can't be built (no podman or docker, or the build fails), the export's notes say why, in
-Paperboat's words, and nothing half-built is left behind. Simplicial's ``pack`` from 0.2.0 on then refuses
-the station too: a C++ station's ``.pst`` always carries its module. With an older Simplicial, the ``.pst``
-is still written, without a module, and the note says so; that note goes once every station runs from its
-module (paperboat#301).
+Paperboat's words, and nothing half-built is left behind. Simplicial's ``pack`` after 0.2.0
+(simplicial#348) then tries the build itself and refuses the station when it fails too, naming the cause
+and the fix (with no podman or docker: install podman): a C++ station's ``.pst`` always carries its
+module. With Simplicial 0.2.0 or older, the ``.pst`` is still written, without a module, and the note says
+so; that note goes once every station runs from its module (paperboat#301).
+
+The two paths differ here:
+
+- **Path** ``Equations`` (``--path ode``), and Auto when it takes the equations: the module is built
+  from the station's ``main.cpp`` and ``domain/``, the external functions' C included.
+- **Path** ``FMU`` (``--path fmu``), and Auto when it takes the FMU: the export still runs ``paperboat
+  module build``, but the station's code loads the FMU's binary for this computer at run time, which a
+  module can't do, so the build fails. With Simplicial after 0.2.0, ``pack`` then refuses the station;
+  with 0.2.0, the ``.pst`` is written without a module and runs as a station, but not in Julix. The FMU
+  path also reads the FMU's ``modelDescription.xml`` with ``cmake -E tar``, so it needs ``cmake`` on
+  ``PATH`` here.
+
+**Start in Simplicial** builds no module: ``paperboat run`` compiles the station for this computer, so it
+needs CMake and a C++ compiler here.
 
 Import
 ------
@@ -345,8 +366,10 @@ into the workspace, as any export), and **Start in Simplicial** builds the stati
 port and opens Simplicial on it, on the station's starter flow (**Open in Simplicial** opens it again,
 **Restart the station** rebuilds, **Stop the station** ends it), writing no file of yours. Both generate into ``<tmp>/articula_<model>`` and
 run Simplicial's ``paperboat pack`` or ``paperboat run`` there, through ``$PAPERBOAT_BIN`` or
-``paperboat`` on PATH, so Simplicial must be installed (``paperboat app install simplicial``). The first
-build of a station compiles it, which takes a minute or so; a model with MultiBody shapes is first built
+``paperboat`` on PATH, so Simplicial must be installed (``paperboat app install simplicial``). The export
+builds the station's module in Paperboat's build image (`Building the module`_), with podman or docker;
+**Start in Simplicial** compiles the station on this computer, with CMake and a C++ compiler. The first
+build of a station takes a minute or so; a model with MultiBody shapes is first built
 by omc once to find its shapes (and on the FMU path built again as the FMU), which takes longer. Linear
 station packs the same way.
 

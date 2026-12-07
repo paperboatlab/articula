@@ -22,6 +22,7 @@ import { RunNotch } from "./dock/index.tsx";
 import { overdetermined } from "./dock/dock.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
 import { libraryNews } from "./library/news.ts";
+import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { ExtendDialog, LibraryClass, classOfLibraryFile } from "./library/LibraryClass.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
 import { Packages } from "./library/Packages.tsx";
@@ -278,6 +279,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // a Modelica library installed or removed anywhere (paperboat#258): an added one is loaded at once and the Library
   // reads it again, with no restart; the toast says what and from where
   const [libraries, setLibraries] = useState(0);  // bumped by each library loaded: the Library reads omc again
+  const recheckNeeds = useRef(() => {});
   const loadLibrary = useRef(actions.loadLibrary);
   loadLibrary.current = actions.loadLibrary;
   useEffect(() => omc.onPackages((change) => {
@@ -289,6 +291,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       const failed = done.flatMap((d, i) => (d.status === "rejected" ? [news.load[i]] : []));
       show({ id, title: news.title, state: failed.length ? "failed" : "done",
         detail: failed.length ? `${failed.join(", ")} couldn't be loaded: open it from Load library` : news.detail });
+      recheckNeeds.current();  // a model's needs notice: a library it lacked may be here now
     });
   }), [omc, show]);
   // omc's session: a loss after it was up stays until dismissed; its return turns the same toast done.
@@ -325,6 +328,18 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   const model = api?.model;
   const modelFile = model?.file ?? "";
+
+  // What the model shown needs (paperboat#259, articula#204): its uses() checked with `paperboat package check` as its
+  // file opens, what isn't met in the kit's NeedsNotice at the top of the bay; an install loads the library at once
+  const needsIO = useMemo(() => omcNeeds(omc, (lib) => loadLibrary.current(lib).then(() => setLibraries((n) => n + 1))), [omc]);
+  const needs = useModelNeeds(needsIO, !libClass && model?.file ? { file: model.file, model: model.name } : null, docs.map((d) => d.file), {
+    onDetails: (why) => {
+      for (const line of why.split("\n").filter(Boolean)) say(line, "error");
+      openConsole("log");
+    },
+    onError: (e) => fail(e, "Can't open the Launcher"),
+  });
+  recheckNeeds.current = needs.recheck;
 
   // ── The strip (shell/strip.ts): the models and the lock tabs in their order, the one shown, the preview ──
   const strip = orderTabs(reconcile(order, [...docs.map((d) => d.file), ...libs.map((l) => libId(l.cls))]), pinned);
@@ -1354,6 +1369,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onSize={(w) => (setSimWidth(w), hidden.r && toggle("r", false))} onHidden={() => toggle("r", true)}>
             <div className="mid bay">
               {banner}
+              {needs.notice}
               <main className="panel stage" aria-label={model.name} data-focus>
                 <EditorTabs label="Open models" current={current} menu={docMenu} onKeep={keep}
                   tabs={strip.map((id) => {

@@ -2235,6 +2235,31 @@ TEST_CASE("set_icon writes tokens as fixed Modelica values and refuses what it c
   CHECK(op(omc, {{"id", 3}, {"op", "simulate"}, {"model", "M"}, {"stop", -1}})["ok"] == false);
 }
 
+// A model's uses() (paperboat#259, articula#204): each library with the version it asks for, and the version loaded
+// when this session has it (omc's own Modelica); one it hasn't has no `have`, and the model opens either way.
+TEST_CASE("uses: a model's libraries, each with its version and what is loaded", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  const fs::path file = fs::temp_directory_path() / "articula-uses" / "UsesTwo.mo";
+  fs::create_directories(file.parent_path());
+  std::ofstream(file) << "model UsesTwo\n  Real x(start = 1);\nequation\n  der(x) = -x;\n"
+                      << "  annotation(uses(Modelica(version=\"4.0.0\"), NoSuchLibraryP7(version=\"10.0.0\")));\nend UsesTwo;\n";
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const json uses = op(omc, {{"id", 2}, {"op", "uses"}, {"model", "UsesTwo"}});
+  INFO(uses.dump());
+  REQUIRE(uses["ok"] == true);
+  const json r = uses["result"];
+  REQUIRE(r.size() == 2);
+  CHECK(r[0]["name"] == "Modelica");
+  CHECK(r[0]["version"] == "4.0.0");
+  // the MSL, when this session has it (an open loads it when there is one): the version loaded
+  if (const std::string msl = mo::parse_value(omc.call("getVersion(Modelica)")).atom; !msl.empty()) CHECK(r[0]["have"] == msl);
+  else CHECK_FALSE(r[0].contains("have"));
+  CHECK(r[1] == json{{"name", "NoSuchLibraryP7"}, {"version", "10.0.0"}});
+  CHECK(op(omc, {{"id", 3}, {"op", "uses"}, {"model", "UsesTwo); system(\"x\""}})["ok"] == false);  // a name only
+  fs::remove_all(file.parent_path());
+}
+
 TEST_CASE("set_icon round-trips the Wave 2 icon goldens through omc", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   mo::Omc omc(in_tmp());
@@ -3001,6 +3026,60 @@ TEST_CASE("manage_runtimes: the Launcher on Runtimes › omc, or why not", "[art
   CHECK(args == "launcher --page runtimes --runtime omc");
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
   CHECK(op(omc, {{"op", "manage_runtimes"}})["ok"] == false);
+}
+
+// What a model needs (paperboat#259, P7, articula#204): the page asks the CLI (`package check --needs`, the one version
+// rule) and installs what it offers (`package install <package>@<version>`, in the background: a connection answers
+// one op at a time); a refusal is the CLI's words; Find in Packages… is the Launcher on its Packages page.
+TEST_CASE("package_check, package_install and open_packages: the CLI asked, its words when it refuses", "[articula]") {
+  const Store store;
+  mo::Omc omc;  // never started: none of these asks omc
+  const fs::path dir = store.home.parent_path(), cli = dir / "needs-paperboat", said = dir / "needs-said";
+  std::ofstream(cli) << "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " << said.string() << "\ncase \"$1 $2 $3\" in\n"
+                     << "  \"package check --needs\") echo 'reading the indexes' >&2; echo '[{\"kind\":\"modelica-library\",\"name\":\"Buildings\",\"range\":\"10.0.0\","
+                     << "\"state\":\"missing\",\"have\":null,\"from\":null,\"install\":{\"package\":\"buildings\",\"version\":\"10.0.0\",\"update\":false}}]' ;;\n"
+                     << "  \"package install buildings@10.0.0\") echo 'installing buildings 10.0.0'; exit 0 ;;\n"
+                     << "  \"package install ibpsa@3.0.1\") echo 'resolving'; echo \"paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\" >&2; echo 'you have 4.0.0 (loose)' >&2; exit 1 ;;\n"
+                     << "  \"launcher --page packages\") exit 0 ;;\n"
+                     << "  *) exit 1 ;;\nesac\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+
+  const json needs = json::array({{{"kind", "modelica-library"}, {"name", "Buildings"}, {"range", "10.0.0"}}});
+  const json checked = op(omc, {{"op", "package_check"}, {"needs", needs}});
+  INFO(checked.dump());
+  REQUIRE(checked["ok"] == true);
+  CHECK(checked["result"][0]["install"]["package"] == "buildings");
+  CHECK(op(omc, {{"op", "package_check"}, {"needs", "Buildings"}})["ok"] == false);  // not a list: the CLI never asked
+
+  const auto wait = [&](const json& started) {
+    REQUIRE(started["ok"] == true);
+    json state;
+    for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
+      if (state = op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"]; state.value("state", "") != "working") break;
+    return state;
+  };
+  const json done = wait(op(omc, {{"op", "package_install"}, {"package", "buildings"}, {"version", "10.0.0"}}));
+  CHECK(done["state"] == "done");
+  CHECK(done["line"] == "installing buildings 10.0.0");
+  const json refused = wait(op(omc, {{"op", "package_install"}, {"package", "ibpsa"}, {"version", "3.0.1"}}));
+  CHECK(refused["state"] == "failed");
+  CHECK(refused["error"] == "paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\n");  // its words, not its progress
+  // words that would be an option or a path: refused, and the CLI never asked
+  CHECK(op(omc, {{"op", "package_install"}, {"package", "--from"}, {"version", "1.0.0"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "package_install"}, {"package", "ibpsa"}, {"version", "../x"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "package_install_state"}, {"job", 9999}})["ok"] == false);
+
+  CHECK(op(omc, {{"op", "open_packages"}})["ok"] == true);
+  std::ifstream in(said);
+  std::vector<std::string> lines;
+  for (std::string line; std::getline(in, line);) lines.push_back(line);
+  CHECK(lines == std::vector<std::string>{"package check --needs " + needs.dump() + " --json", "package install buildings@10.0.0",
+                                          "package install ibpsa@3.0.1", "launcher --page packages"});
+
+  setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
+  CHECK(op(omc, {{"op", "package_check"}, {"needs", needs}})["ok"] == false);
+  CHECK(op(omc, {{"op", "open_packages"}})["ok"] == false);
 }
 
 TEST_CASE("examples: paperboat example list and open, [] without paperboat", "[articula]") {

@@ -10,6 +10,9 @@
 .sheet-slot { position: relative; flex: none; width: 38px; }
 .sheet-slot > .panel.side { position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; }
 .sheet-slot > .panel.side:not(.hidden) { box-shadow: var(--shadow-2); }
+/* opaque over what it floats on: the kit lays a docked side panel flat on the frame (`.frame .panel.side:not(.bay
+   .panel) { background: none }`), which would let the model and the Simulate bar show through (QA 0.4.0 N4) */
+.frame .sheet-slot > .panel.side:not(.hidden):not(.bay .panel) { background: var(--surface-panel); }
 .studio-sheet { font: 400 var(--size-xs) var(--font-sans); }
 
 .studio-sheet-body {

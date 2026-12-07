@@ -15,8 +15,11 @@ workspace (Paperboat's user scope for omc), which every session reads.
 
 In Articula, the runtimes key in the bar shows omc's state; its Libraries… opens the library list: your
 libraries, in every workspace, as the window's tag, the key's footer and Settings say (``paperboat package list omc``), each installed with ``paperboat package add omc <name>@<version>``,
-and Upgrade all adds each one's newest version from the OpenModelica index. A workspace's libraries from
+and Upgrade all adds each one's newest version from the OpenModelica index. A library that came with a package
+(``paperboat addon list modelica-library`` names its owner) changes only with that package: Switch to refuses it,
+naming the package (``paperboat package update <package>``), and Upgrade all leaves it as it is. A workspace's libraries from
 before (in its own package volume) still load first in it; the newest version of each is installed for you
 once, and one that can't be is not tried again.
 Model › Manage runtimes… opens the Launcher on Runtimes › omc (``paperboat launcher --page runtimes --runtime omc``).
-A session that fails starts again with the next call, loading again what the last one had.
+A session that fails starts again with the next call, loading again what the last one had; so does one whose
+answer can't be read (an omc the system's out-of-memory killer ended).

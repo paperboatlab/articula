@@ -231,6 +231,24 @@ std::string user_index(Omc& omc) {
 // you with the network for that step).
 // status: omc's version and your libraries with their versions; index: the OpenModelica package index (its
 // index.json); install: one library at one version; upgrade: each of yours to its newest version in the index.
+std::string paperboat_output(const std::string& args);
+
+// The Modelica libraries a package owns, each with its package: `paperboat addon list modelica-library --json`'s rows
+// with an owner (`loose` or none: added by hand). None when it can't be read (an older paperboat): nothing refused.
+std::map<std::string, std::string> owned_libraries() {
+  std::map<std::string, std::string> out;
+  const json rows = json::parse(paperboat_output("addon list modelica-library --json"), nullptr, false);
+  if (!rows.is_array()) return out;
+  for (const auto& r : rows) {
+    if (!r.is_object() || r.value("kind", "") != "modelica-library") continue;
+    std::string owner;
+    if (const auto o = r.find("owners"); o != r.end() && o->is_array() && !o->empty() && o->front().is_string()) owner = o->front();
+    else if (const std::string one = r.value("owner", ""); one != "loose") owner = one;
+    if (!owner.empty()) out.emplace(r.value("name", ""), owner);
+  }
+  return out;
+}
+
 json op_packages(Omc& omc, const json& in) {
   const std::string action = in.value("action", "status");
   const auto quoted = [](const std::string& s) {
@@ -295,12 +313,20 @@ json op_packages(Omc& omc, const json& in) {
     return {{"libraries", out}};
   }
   const std::string name = in.value("name", "");
+  // A library a package owns changes with that package (articula#239): Switch to refuses it, Upgrade all leaves it.
+  const auto refuse_owned = [](const std::string& library) {
+    const std::map<std::string, std::string> owned = owned_libraries();
+    if (const auto o = owned.find(library); o != owned.end())
+      throw std::runtime_error(library + " came with the package " + o->second + ": it changes with that package (paperboat package update " +
+                               o->second + ", or Packages in the Launcher)");
+  };
   if (action == "install") {
     if (name.empty() || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos)
       throw std::runtime_error("install: a library name, like Buildings");
     const std::string version = in.value("version", "");
     if (version.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.+-") != std::string::npos)
       throw std::runtime_error("install: a version, like 10.0.0");
+    refuse_owned(name);
     add(version.empty() ? name : name + "@" + version);
     return op_packages(omc, {{"action", "status"}});
   }
@@ -312,7 +338,9 @@ json op_packages(Omc& omc, const json& in) {
     } catch (const std::exception&) {  // none read yet: fetch it
       index = op_packages(omc, {{"action", "index"}})["libraries"];
     }
-    for (const auto& spec : library_upgrades(yours, index)) add(spec);
+    const std::map<std::string, std::string> owned = owned_libraries();
+    for (const auto& spec : library_upgrades(yours, index))
+      if (!owned.contains(spec.substr(0, spec.find('@')))) add(spec);
     return op_packages(omc, {{"action", "status"}});
   }
   throw std::runtime_error("packages: unknown action \"" + action + "\"");
@@ -867,8 +895,9 @@ json op_delete_package(const json& in) {
 json op_trash_list() { return {{"list", trash_here().list()}, {"keep", trash_keep()}}; }
 
 // Back where it was (beside a newcomer as "name (restored)"), and into its package's package.order again.
+// `entry`: the trash entry's id (never `id`, the message's own: articula#236).
 json op_trash_restore(const json& in) {
-  const std::string id = in.value("id", "");
+  const std::string id = in.value("entry", "");
   refuse_in_example(workspace_root());
   trash::Folder bin = trash_here();
   json out = bin.restore(id);
@@ -885,7 +914,7 @@ json op_trash_restore(const json& in) {
 
 json op_trash_delete(const json& in) {
   refuse_in_example(workspace_root());
-  trash_here().purge(in.value("id", ""));
+  trash_here().purge(in.value("entry", ""));
   return json::object();
 }
 
@@ -2473,9 +2502,10 @@ json op_examples() {
   }
 }
 
-// An example id goes through a shell (paperboat_output): plain path words only, never an option.
+// An example id goes through a shell (paperboat_output): plain path words only, never an option. It is `example`, never
+// `id`, the message's own (articula#236).
 std::string example_id(const json& in) {
-  const std::string id = in.value("id", "");
+  const std::string id = in.value("example", "");
   if (id.empty() || id[0] == '-' || id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-") != std::string::npos)
     throw std::runtime_error("no example " + id);
   return id;
@@ -3286,6 +3316,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   const bool errors_read = op == "omc" && in.contains("expr") && in["expr"].is_string() &&
                            in["expr"].get<std::string>() == "getErrorString()";
   if (!errors_read) omc.clear_messages();
+  bool restarted = false;
   try {
     if (errors_read) {
       out["result"] = omc.take_errors();
@@ -3439,6 +3470,13 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     out["ok"] = false;
     out["error"] = e.what();
     out["reason"] = e.reason;
+  } catch (const OmcAnswerError& e) {
+    // omc answered something that can't be read (empty or cut short: an omc the OOM killer took, articula#237): its
+    // session is suspect, so the next call starts a new one, with what this one had loaded
+    omc.restart();
+    restarted = true;
+    out["ok"] = false;
+    out["error"] = std::string(e.what()) + "; OpenModelica restarts for the next call";
   } catch (const std::exception& e) {
     out["ok"] = false;
     out["error"] = readonly_hint(e.what(), current_place(), omc.workdir());
@@ -3452,9 +3490,12 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
                                                   "manage_runtimes", "examples", "example_open", "example_copy",
                                                   "package_check", "package_install", "package_install_state", "open_packages",
                                                   "package_make", "package_install_made", "package_pack"};
-  if (!errors_read && !disk_only.contains(op) && !omc.version().empty()) {  // a never-started omc has said nothing
+  // a never-started omc has said nothing, nor has one just ended (the next call starts it)
+  if (!errors_read && !restarted && !disk_only.contains(op) && !omc.version().empty()) {
     try {
       if (omc.last_messages().empty()) omc.messages();
+    } catch (const OmcAnswerError&) {
+      omc.restart();  // as above: a new session for the next call
     } catch (...) {
       // omc failed: the reply already says so
     }

@@ -533,10 +533,10 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         return omc.op<{ list: TrashItem[]; keep: number | null }>("trash_list");
       },
       trashRestore(id) {
-        return writable().then(() => enqueue(() => omc.op<{ path: string; kind: "file" | "folder"; file: string }>("trash_restore", { id })));
+        return writable().then(() => enqueue(() => omc.op<{ path: string; kind: "file" | "folder"; file: string }>("trash_restore", { entry: id })));
       },
       trashDelete(id) {
-        return writable().then(() => enqueue(() => omc.op<void>("trash_delete", { id })));
+        return writable().then(() => enqueue(() => omc.op<void>("trash_delete", { entry: id })));
       },
       trashEmpty() {
         return writable().then(() => enqueue(() => omc.op<void>("trash_empty")));

@@ -8,6 +8,7 @@
 #include "articula/trash.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -170,6 +171,95 @@ TEST_CASE("an omc session that ends at start says why, at once (#69)", "[omc-sta
   fs::remove_all(dir);
   CHECK(error == "omc@1.27.1 exited with code 0: omc exited at start");
 }
+
+// #237: an answer omc gives that can't be read (empty, cut short: an omc the OOM killer took) fails its op, and the next
+// op runs on a new session, with the libraries the old one had loaded. A fake paperboatd leases a fake runtime whose
+// first session answers getErrorString() with nothing.
+TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-start]") {
+  const fs::path dir = fs::temp_directory_path() / ("articula-pbd-answer-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "ipc");
+  const auto listen_on = [](const fs::path& path) {
+    const int s = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    std::snprintf(a.sun_path, sizeof a.sun_path, "%s", path.c_str());
+    REQUIRE(::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+    REQUIRE(::listen(s, 4) == 0);
+    return s;
+  };
+  const int control = listen_on(dir / "control.sock");
+  const int runtime = listen_on(dir / "ipc" / "runtime.sock");
+  std::atomic<int> acquires{0};
+  std::mutex seen_mutex;
+  std::vector<std::string> seen;  // "<session>: <code>"
+  std::thread daemon([&] {
+    for (int c; (c = ::accept(control, nullptr, nullptr)) >= 0;) {
+      std::string line;
+      for (char ch; ::read(c, &ch, 1) == 1;) {
+        if (ch != '\n') { line += ch; continue; }
+        const json m = json::parse(line);
+        line.clear();
+        json result = json::object();
+        if (m["op"] == "acquire") result = {{"id", "x-" + std::to_string(++acquires)}, {"backend", "native"}, {"work", dir.string()}, {"ipc", (dir / "ipc").string()}};
+        if (m["op"] == "ps") result = json::array();
+        const std::string reply = json{{"id", m["id"]}, {"ok", true}, {"result", result}}.dump() + "\n";
+        if (::write(c, reply.data(), reply.size()) < 0) break;
+      }
+      ::close(c);
+    }
+  });
+  std::thread omc_runtime([&] {
+    const auto frame = [](int c, const json& m) {
+      const std::string b = m.dump();
+      const std::uint32_t n = static_cast<std::uint32_t>(b.size());
+      const char len[4] = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16), static_cast<char>(n >> 24)};
+      return ::write(c, len, 4) == 4 && ::write(c, b.data(), b.size()) == static_cast<ssize_t>(b.size());
+    };
+    for (int c, session = 1; (c = ::accept(runtime, nullptr, nullptr)) >= 0; ++session) {
+      frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
+      int drains = 0;
+      for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
+        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
+        const json m = json::parse(body);
+        const std::string code = m["args"].value("code", "");
+        {
+          std::lock_guard lock(seen_mutex);
+          seen.push_back(std::to_string(session) + ": " + code);
+        }
+        // the first session's omc goes after its first drain: its getErrorString() comes back empty
+        const std::string text = code != "getErrorString()" ? "true" : session == 1 && drains++ > 0 ? "" : "\"\"";
+        if (!frame(c, {{"id", m["id"]}, {"ok", true}, {"result", {{"data", {{"text/plain", text}}}}}})) break;
+      }
+      ::close(c);
+    }
+  });
+  std::optional<SetEnv> runtime_dir(std::in_place, "PAPERBOAT_RUNTIME_DIR", dir.string());
+  {
+    mo::Omc omc(mo::Omc::Options{.project = dir});
+    const auto op = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+    REQUIRE(op({{"id", 1}, {"op", "omc"}, {"expr", "loadModel(Modelica)"}})["ok"] == true);
+    const json broken = op({{"id", 2}, {"op", "get_messages"}});
+    CHECK(broken["ok"] == false);
+    CHECK_THAT(broken["error"].get<std::string>(), Catch::Matchers::ContainsSubstring("omc answer ended early"));
+    CHECK(acquires == 1);
+    const json next = op({{"id", 3}, {"op", "get_messages"}});
+    CHECK(next["ok"] == true);
+    CHECK(acquires == 2);
+    omc.shutdown();
+  }
+  runtime_dir.reset();
+  ::shutdown(control, SHUT_RDWR);
+  ::shutdown(runtime, SHUT_RDWR);
+  ::close(control);
+  ::close(runtime);
+  daemon.join();
+  omc_runtime.join();
+  fs::remove_all(dir);
+  // the new session loaded again what the old one had
+  CHECK(std::ranges::count(seen, std::string("2: loadModel(Modelica)")) == 1);
+}
 #endif
 
 TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
@@ -240,22 +330,24 @@ TEST_CASE("Delete moves a class or a package to the trash, the format every app 
   CHECK(listed["list"][0]["id"] == id);
   CHECK(listed["keep"] == 30LL * 86400000LL);
 
-  // restore: back where it was, into package.order again; the entry leaves
-  const json back = call({{"op", "trash_restore"}, {"id", id}});
+  // restore: back where it was, into package.order again; the entry leaves. The entry is `entry`: the reply carries
+  // the message's own id, which the page matches it by (articula#236)
+  const json back = call({{"id", 41}, {"op", "trash_restore"}, {"entry", id}});
   REQUIRE(back["ok"] == true);
+  CHECK(back["id"] == 41);
   CHECK(back["result"]["path"] == "P/A.mo");
   CHECK(read(dir / "P" / "A.mo") == "within P;\nmodel A\nend A;\n");
   CHECK(read(dir / "P" / "package.order") == "B\nA\n");
   CHECK_FALSE(fs::exists(dir / ".articula" / "trash" / id));
   // the same id again: not in the trash any more, with its reason
-  const json twice = call({{"op", "trash_restore"}, {"id", id}});
+  const json twice = call({{"op", "trash_restore"}, {"entry", id}});
   CHECK(twice["ok"] == false);
   CHECK(twice["reason"] == "trash-gone");
 
   // beside a newcomer that took its name: "A (restored).mo", which isn't a class name, so not in package.order
   const std::string again = call({{"op", "delete_class"}, {"file", (dir / "P" / "A.mo").string()}, {"name", "A"}})["result"]["id"];
   std::ofstream(dir / "P" / "A.mo") << "within P;\nmodel A \"new\"\nend A;\n";
-  CHECK(call({{"op", "trash_restore"}, {"id", again}})["result"]["path"] == "P/A (restored).mo");
+  CHECK(call({{"op", "trash_restore"}, {"entry", again}})["result"]["path"] == "P/A (restored).mo");
   CHECK(read(dir / "P" / "A.mo") == "within P;\nmodel A \"new\"\nend A;\n");
   CHECK(read(dir / "P" / "package.order") == "B\n");
 
@@ -269,23 +361,25 @@ TEST_CASE("Delete moves a class or a package to the trash, the format every app 
   REQUIRE(pkg["ok"] == true);
   CHECK(pkg["result"]["kind"] == "folder");
   CHECK_FALSE(fs::exists(dir / "P"));
-  REQUIRE(call({{"op", "trash_restore"}, {"id", pkg["result"]["id"]}})["ok"] == true);
+  REQUIRE(call({{"op", "trash_restore"}, {"entry", pkg["result"]["id"]}})["ok"] == true);
   CHECK(fs::exists(dir / "P" / "package.mo"));
   CHECK(fs::exists(dir / "P" / "B.mo"));
 
   // an entry whose trashed.json names a path out of it (hand-edited, or another app's bad one): refused, nothing moves
   fs::create_directories(dir / ".articula" / "trash" / "bad-1");
   std::ofstream(dir / ".articula" / "trash" / "bad-1" / "trashed.json") << R"({"path":"../../../P/B.mo","kind":"file","time":"2026-12-06T00:00:00.000Z"})";
-  const json bad = call({{"op", "trash_restore"}, {"id", "bad-1"}});
+  const json bad = call({{"op", "trash_restore"}, {"entry", "bad-1"}});
   CHECK(bad["ok"] == false);
   CHECK(bad["reason"] == "refused");
   CHECK(fs::exists(dir / "P" / "B.mo"));
-  CHECK(call({{"op", "trash_restore"}, {"id", "../../etc"}})["reason"] == "trash-gone");
+  CHECK(call({{"op", "trash_restore"}, {"entry", "../../etc"}})["reason"] == "trash-gone");
 
   // Delete forever and Empty trash
   call({{"op", "delete_class"}, {"file", (dir / "P" / "B.mo").string()}, {"name", "B"}});
   CHECK(call({{"op", "trash_list"}})["result"]["list"].size() == 2);   // B, and the bad entry
-  REQUIRE(call({{"op", "trash_delete"}, {"id", "bad-1"}})["ok"] == true);
+  const json purged = call({{"id", 42}, {"op", "trash_delete"}, {"entry", "bad-1"}});
+  REQUIRE(purged["ok"] == true);
+  CHECK(purged["id"] == 42);
   CHECK(call({{"op", "trash_list"}})["result"]["list"].size() == 1);
   REQUIRE(call({{"op", "trash_empty"}})["ok"] == true);
   CHECK(call({{"op", "trash_list"}})["result"]["list"].empty());
@@ -1264,9 +1358,9 @@ end KnotPre;
   fs::remove_all(dir);
 }
 
-// Auto keeps a model with events on the FMU until Simplicial ships a Model's discrete state (F3, #183); asked for
-// the ODE path, it gets one that holds its relations.
-TEST_CASE("a model with events: Auto takes the FMU for now, --path ode an ODE that holds its relations (#183)", "[articula][omc]") {
+// A model with events takes the ODE path under Auto, on the Model's discrete state (F3, #183; Simplicial v0.2.0), and
+// holds its relations (#238).
+TEST_CASE("a model with events: Auto takes the ODE path, which holds its relations (#183, #238)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-relay-generate-test";
   fs::remove_all(dir);
@@ -1284,8 +1378,9 @@ end Relay;
 )";
   mo::Omc omc(in_tmp());
   const auto r = mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "auto", .dry = true});
-  CHECK(r.path == "fmu");
-  CHECK_THAT(r.reason, Catch::Matchers::ContainsSubstring("discrete state (articula#183)"));
+  CHECK(r.path == "ode");
+  CHECK(r.reason == "ODE: its events on the Model's discrete state");
+  CHECK(r.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
   const auto ode = mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "ode", .path = "ode", .dry = true});
   CHECK(ode.path == "ode");
   CHECK(ode.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
@@ -2637,6 +2732,8 @@ struct Store {
                        << "[ \"$1 $2\" = \"settings set\" ] && { stat -L -c %a /proc/self/fd/0 > " << (home.parent_path() / "settings-mode").string() << "; cat > " << (home.parent_path() / "settings-patch").string() << "; echo \"$*\" > "
                        << (home.parent_path() / "settings-args").string() << "; grep -q refuse " << (home.parent_path() / "settings-patch").string()
                        << " && echo '{\"error\": \"refused\"}' && exit 2; grep -q hang " << (home.parent_path() / "settings-patch").string() << " && exec sleep 60; cp " << (home.parent_path() / "settings-next").string() << " \"$PAPERBOAT_HOME/settings.json\"; echo '{}'; exit 0; }\n"
+                       // the add-ons, with their owners (articula#239): $FAKE_ADDONS is `addon list modelica-library --json`
+                       << "[ -n \"$FAKE_ADDONS\" ] && [ \"$*\" = \"addon list modelica-library --json\" ] && { cat \"$FAKE_ADDONS\"; exit 0; }\n"
                        // the libraries (the owner, 2026-12-06: the user's, in every workspace): with $FAKE_PACKAGES, `package list omc`
                        // is that file and a `package add` is written down (a name starting Bad can't go in); else the real paperboat's
                        << "if [ -n \"$FAKE_PACKAGES\" ] && [ \"$1\" = package ]; then echo \"$*\" >> " << (home.parent_path() / "package-args").string() << "; "
@@ -3817,17 +3914,17 @@ TEST_CASE("examples: paperboat example list and open, [] without paperboat", "[a
   const json list = op(omc, {{"op", "examples"}})["result"];
   REQUIRE(list.size() == 1);
   CHECK(list[0]["name"] == "01 Decay");
-  const json opened = op(omc, {{"op", "example_open"}, {"id", "modelica/01-decay"}});
+  const json opened = op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}});
   REQUIRE(opened["ok"] == true);
   CHECK(opened["result"]["path"] == "/home/modelica/01-decay");
-  const json missing = op(omc, {{"op", "example_open"}, {"id", "modelica/99-none"}});
+  const json missing = op(omc, {{"op", "example_open"}, {"example", "modelica/99-none"}});
   CHECK(missing["ok"] == false);
   CHECK(missing["error"] == "no example modelica/99-none");
-  CHECK(op(omc, {{"op", "example_open"}, {"id", "x; rm -rf /"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_open"}, {"example", "x; rm -rf /"}})["ok"] == false);
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
   CHECK(op(omc, {{"op", "examples"}})["result"] == json::array());
-  CHECK(op(omc, {{"op", "example_open"}, {"id", "modelica/01-decay"}})["ok"] == false);
-  CHECK(op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", "/work"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", "/work"}})["ok"] == false);
 }
 
 TEST_CASE("examples: open --to the current folder and the banner's copy, the folder one quoted argument (paperboat#75)", "[articula]") {
@@ -3844,28 +3941,28 @@ TEST_CASE("examples: open --to the current folder and the banner's copy, the fol
   // a folder the shell would split, unquote or expand: a space, a ', $HOME, a backtick and $(…)
   const fs::path to = store.home.parent_path() / "it's my $HOME `id` $(echo x) work";
   fs::create_directories(to);
-  const json opened = op(omc, {{"op", "example_open"}, {"id", "modelica/01-decay"}, {"to", to.string()}});
+  const json opened = op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}, {"to", to.string()}});
   REQUIRE(opened["ok"] == true);
   CHECK(args() == std::vector<std::string>{"example", "open", "modelica/01-decay", "--to", to.string(), "--json"});
 
-  const json copied = op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", to.string()}});
+  const json copied = op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", to.string()}});
   REQUIRE(copied["ok"] == true);
   CHECK(copied["result"]["path"] == (to / "01-decay").string());
   CHECK(args() == std::vector<std::string>{"example", "copy", "modelica/01-decay", "--to", to.string(), "--open", "--json"});
   CHECK(fs::is_directory(to / "01-decay"));
   // copied once: the CLI refuses the second, and its words reach the page
-  const json again = op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", to.string()}});
+  const json again = op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", to.string()}});
   CHECK(again["ok"] == false);
   CHECK(again["error"] == (to / "01-decay").string() + " is there already; copy it to another folder");
 
   // never an option, never relative, never empty, and the id stays plain words: the CLI isn't run
   args();
   for (const std::string bad : {"", "work", "-rf", "--open", "./x"})
-    CHECK(op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", bad}})["ok"] == false);
-  CHECK(op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}})["ok"] == false);
-  CHECK(op(omc, {{"op", "example_copy"}, {"id", "--to"}, {"to", to.string()}})["ok"] == false);
-  CHECK(op(omc, {{"op", "example_copy"}, {"id", "x;id"}, {"to", to.string()}})["ok"] == false);
-  CHECK(op(omc, {{"op", "example_open"}, {"id", "modelica/01-decay"}, {"to", "-rf"}})["ok"] == false);
+    CHECK(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", bad}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_copy"}, {"example", "--to"}, {"to", to.string()}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_copy"}, {"example", "x;id"}, {"to", to.string()}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}, {"to", "-rf"}})["ok"] == false);
   CHECK_FALSE(fs::exists(args_file));
 }
 
@@ -3925,7 +4022,7 @@ TEST_CASE("an example opened in place is read-only: every write is refused, a ru
   refused({{"op", "open"}, {"file", "Fresh.mo"}});  // New model: a bare name lands in the workspace
   refused({{"op", "generate"}, {"source", plant}, {"model", "Plant"}, {"out", (ex / "build").string()}});
   refused({{"op", "transfer"}, {"mode", "export"}, {"kind", "results"}, {"model", "Plant"}, {"out", plant}, {"text", "t\n0\n"}, {"replace", true}});
-  refused({{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", ex.string()}});
+  refused({{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", ex.string()}});
   // the canvas's edits, through the allow-list: none on an example's model
   refused({{"op", "omc"}, {"expr", "addComponent(r1, Modelica.Electrical.Analog.Basic.Resistor, Plant)"}});
   refused({{"op", "omc"}, {"expr", "setComponentModifierValue(Plant, x.start, $Code(=2))"}});
@@ -3962,7 +4059,7 @@ TEST_CASE("an example opened in place is read-only: every write is refused, a ru
   // its copy is the user's: a normal folder, written as any other, and recorded
   const fs::path mine = store.home.parent_path() / "mine";
   fs::create_directories(mine);
-  REQUIRE(op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", mine.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", mine.string()}})["ok"] == true);
   fs::copy(ex, mine / "01-decay", fs::copy_options::recursive | fs::copy_options::overwrite_existing);  // what the CLI copies
   const json copy = op(omc, {{"op", "open_folder"}, {"path", (mine / "01-decay").string()}})["result"];
   CHECK_FALSE(copy.contains("example"));
@@ -4401,6 +4498,29 @@ TEST_CASE("the Libraries panel lists and installs the user's libraries through p
   // only a library's name and version reach the command line
   CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "x; rm"}})["ok"] == false);
   CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "1 $(x)"}})["ok"] == false);
+}
+
+// #239: a library a package owns changes with that package. Switch to refuses it, naming the package, and adds nothing;
+// a library added by hand (loose) still switches.
+TEST_CASE("Switch to refuses a library a package owns, naming the package (#239)", "[articula]") {
+  const Store store;
+  const fs::path listed = store.home.parent_path() / "listed.json", addons = store.home.parent_path() / "addons.json";
+  const fs::path args = store.home.parent_path() / "package-args";
+  std::ofstream(listed) << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "SystemDynamics", "version": "2.1.2"},
+    {"name": "Buildings", "version": "10.0.0"}], "note": ""})";
+  // pretty-printed, as paperboat 0.3.1 writes it
+  std::ofstream(addons) << json::parse(R"([{"kind": "modelica-library", "name": "SystemDynamics", "owner": "qa-sysdyn", "owners": ["qa-sysdyn"]},
+    {"kind": "modelica-library", "name": "Buildings", "owner": "loose", "owners": []}])").dump(2);
+  const SetEnv fake("FAKE_PACKAGES", listed.string()), fake_addons("FAKE_ADDONS", addons.string());
+  mo::Omc omc;
+  const json refused = op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "SystemDynamics"}, {"version", "2.1.1"}});
+  CHECK(refused["ok"] == false);
+  CHECK(refused["error"] == "SystemDynamics came with the package qa-sysdyn: it changes with that package "
+                            "(paperboat package update qa-sysdyn, or Packages in the Launcher)");
+  const bool added = fs::exists(args) && read_text(args).find("package add") != std::string::npos;
+  CHECK_FALSE(added);
+  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "11.0.0"}})["ok"] == true);
+  CHECK_THAT(read_text(args), Catch::Matchers::ContainsSubstring("package add omc Buildings@11.0.0\n"));
 }
 
 TEST_CASE("Upgrade all installs each of your libraries' newest version in the index, if it isn't there", "[articula]") {

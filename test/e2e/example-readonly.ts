@@ -34,9 +34,9 @@ await new Promise((ok) => (ws.onopen = ok));
 let n = 0;
 const waiting = new Map<number | string, (r: { ok: boolean; result?: unknown; error?: string }) => void>();
 ws.onmessage = (m) => { const r = JSON.parse(String(m.data)); if (r.id && "ok" in r && waiting.has(r.id)) { waiting.get(r.id)!(r); waiting.delete(r.id); } };
-// an op's own `id` (example_copy's example) stands for the message's, as it does for the page
+// the message's `id` last, as the page sends it: no op argument stands for it (articula#236)
 const op = (o: Record<string, unknown>) => new Promise<{ ok: boolean; result?: any; error?: string }>((ok) => {
-  const msg = { id: ++n, ...o };
+  const msg = { ...o, id: ++n };
   waiting.set(msg.id as number | string, ok);
   ws.send(JSON.stringify(msg));
 });
@@ -75,7 +75,7 @@ try {
     { op: "generate", source: file, model, out: path.join(ex, "build") },
     { op: "transfer", mode: "export", kind: "flat", model, out: path.join(ex, "flat.mo"), replace: true },
     { op: "omc", expr: `setParameterValue(${model}, x, 1)` },
-    { op: "example_copy", id, to: ex },
+    { op: "example_copy", example: id, to: ex },
   ]) {
     const r = await op(o);
     assert.equal(r.ok, false, `${o.op} was let through`);

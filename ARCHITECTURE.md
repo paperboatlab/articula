@@ -67,8 +67,8 @@ flowchart LR
   `?station=ws://localhost:<port>`, from `paperboat app open simplicial --start --no-open --json`), the hubs: `hubs` from `paperboat hub list --json`, `hub_files`, `hub_new`,
   `hub_open_malachite`), `manage_runtimes` (Model › Manage runtimes…: `paperboat launcher --page runtimes --runtime omc`,
   the Launcher on Runtimes › omc, paperboat#69), the examples (`examples` from `paperboat example list --app
-  articula --json`, [] without paperboat; `example_open`: `paperboat example open <id> [--to <folder>] --json`, the
-  example in place in a new window, `--to` the folder it was opened from; `example_copy`: the banner's Copy,
+  articula --json`, [] without paperboat; `example_open` (`example`, `to`): `paperboat example open <id> [--to <folder>] --json`, the
+  example in place in a new window, `--to` the folder it was opened from; `example_copy` (`example`, `to`): the banner's Copy,
   `paperboat example copy <id> --to <folder> --open --json`; the folder goes through the shell quoted, ids as
   plain words; paperboat#72, paperboat#75), and the one file workflow: the workspace (`workspace`, `open_folder`, `connect`,
   `close_workspace`, `tree`; `Omc::set_project` moves the lease with it, and an `open` from outside switches
@@ -119,7 +119,9 @@ flowchart LR
   row menu, `onMake`), Articula's words and `omcMake`, the server's ops as the kit's `MakeCalls`; App.tsx shows the
   kit's `MakePackage` and loads the library it made.
 - `src/store/`: `useStudioStore`, the `StudioApi` the views share (omc is the only source of truth: an
-  edit is omc calls, then the model is read again); `src/omc/omc.ts` the `articula/0` client.
+  edit is omc calls, then the model is read again); `src/omc/omc.ts` the `articula/0` client. A message's `id` is the
+  client's, matched by the reply, so no op takes an argument named `id` (`op()` refuses one; articula#236): the trash's
+  `trash_restore`/`trash_delete` take `entry`, the examples' ops `example`.
 - `src/canvas/` the diagram (the kit's canvas and its `CanvasTools`), `src/icon/` the icon editor and `art.tsx`
   (a library class's `art` drawn whole and restyled by rule, in the kit plate's place), `src/library/` the
   library browser, `src/split/` the flat model and the generated C++, `src/simulate/` setup, plot and the

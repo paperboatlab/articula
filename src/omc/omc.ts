@@ -17,6 +17,9 @@ export type LibraryChange = {added: {name: string; version: string}[]; removed: 
 type Reply = {id?: number; ok?: boolean; result?: unknown; error?: string; reason?: string; op?: string; stage?: string; fraction?: number; level?: OmcLog['level']; text?: string; file?: string; line?: number; column?: number} & Partial<OmcStatus>;
 type Waiter = {resolve: (result: unknown) => void; reject: (error: Error) => void; progress?: (stage: string, fraction: number) => void};
 
+/** An op's arguments: anything but `id`, the message's own. */
+export type OpArgs = Record<string, unknown> & {id?: never};
+
 /** The two calls the store makes; tests give it a fake. */
 export type OmcCalls = Pick<OmcClient, 'call' | 'op'>;
 
@@ -70,8 +73,10 @@ export class OmcClient {
   }
 
   // One of Studio's own squero/0 ops (open, save, icon, set_icon, generate, simulate); `progress`
-  // hears the server's {op: "progress"} pushes for this call.
-  async op<T = unknown>(op: string, args: Record<string, unknown> = {}, progress?: (stage: string, fraction: number) => void): Promise<T> {
+  // hears the server's {op: "progress"} pushes for this call. `id` is the message's own (the reply is matched by
+  // it), so no op takes an argument of that name (articula#236: the trash's entry, an example).
+  async op<T = unknown>(op: string, args: OpArgs = {}, progress?: (stage: string, fraction: number) => void): Promise<T> {
+    if ('id' in args) throw new TypeError(`${op}: "id" is the message's own, name the argument`);
     return (await this.send({op, ...args}, progress)) as T;
   }
 
@@ -80,7 +85,7 @@ export class OmcClient {
     const id = this.next++;
     return new Promise((resolve, reject) => {
       this.waiting.set(id, {resolve, reject, progress});
-      this.ws.send(JSON.stringify({id, ...message}));
+      this.ws.send(JSON.stringify({...message, id}));   // last: nothing in the message can stand for it
     });
   }
 

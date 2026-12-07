@@ -239,22 +239,24 @@ TEST_CASE("Delete moves a class or a package to the trash, the format every app 
   CHECK(listed["list"][0]["id"] == id);
   CHECK(listed["keep"] == 30LL * 86400000LL);
 
-  // restore: back where it was, into package.order again; the entry leaves
-  const json back = call({{"op", "trash_restore"}, {"id", id}});
+  // restore: back where it was, into package.order again; the entry leaves. The entry is `entry`: the reply carries
+  // the message's own id, which the page matches it by (articula#236)
+  const json back = call({{"id", 41}, {"op", "trash_restore"}, {"entry", id}});
   REQUIRE(back["ok"] == true);
+  CHECK(back["id"] == 41);
   CHECK(back["result"]["path"] == "P/A.mo");
   CHECK(read(dir / "P" / "A.mo") == "within P;\nmodel A\nend A;\n");
   CHECK(read(dir / "P" / "package.order") == "B\nA\n");
   CHECK_FALSE(fs::exists(dir / ".articula" / "trash" / id));
   // the same id again: not in the trash any more, with its reason
-  const json twice = call({{"op", "trash_restore"}, {"id", id}});
+  const json twice = call({{"op", "trash_restore"}, {"entry", id}});
   CHECK(twice["ok"] == false);
   CHECK(twice["reason"] == "trash-gone");
 
   // beside a newcomer that took its name: "A (restored).mo", which isn't a class name, so not in package.order
   const std::string again = call({{"op", "delete_class"}, {"file", (dir / "P" / "A.mo").string()}, {"name", "A"}})["result"]["id"];
   std::ofstream(dir / "P" / "A.mo") << "within P;\nmodel A \"new\"\nend A;\n";
-  CHECK(call({{"op", "trash_restore"}, {"id", again}})["result"]["path"] == "P/A (restored).mo");
+  CHECK(call({{"op", "trash_restore"}, {"entry", again}})["result"]["path"] == "P/A (restored).mo");
   CHECK(read(dir / "P" / "A.mo") == "within P;\nmodel A \"new\"\nend A;\n");
   CHECK(read(dir / "P" / "package.order") == "B\n");
 
@@ -268,23 +270,25 @@ TEST_CASE("Delete moves a class or a package to the trash, the format every app 
   REQUIRE(pkg["ok"] == true);
   CHECK(pkg["result"]["kind"] == "folder");
   CHECK_FALSE(fs::exists(dir / "P"));
-  REQUIRE(call({{"op", "trash_restore"}, {"id", pkg["result"]["id"]}})["ok"] == true);
+  REQUIRE(call({{"op", "trash_restore"}, {"entry", pkg["result"]["id"]}})["ok"] == true);
   CHECK(fs::exists(dir / "P" / "package.mo"));
   CHECK(fs::exists(dir / "P" / "B.mo"));
 
   // an entry whose trashed.json names a path out of it (hand-edited, or another app's bad one): refused, nothing moves
   fs::create_directories(dir / ".articula" / "trash" / "bad-1");
   std::ofstream(dir / ".articula" / "trash" / "bad-1" / "trashed.json") << R"({"path":"../../../P/B.mo","kind":"file","time":"2026-12-06T00:00:00.000Z"})";
-  const json bad = call({{"op", "trash_restore"}, {"id", "bad-1"}});
+  const json bad = call({{"op", "trash_restore"}, {"entry", "bad-1"}});
   CHECK(bad["ok"] == false);
   CHECK(bad["reason"] == "refused");
   CHECK(fs::exists(dir / "P" / "B.mo"));
-  CHECK(call({{"op", "trash_restore"}, {"id", "../../etc"}})["reason"] == "trash-gone");
+  CHECK(call({{"op", "trash_restore"}, {"entry", "../../etc"}})["reason"] == "trash-gone");
 
   // Delete forever and Empty trash
   call({{"op", "delete_class"}, {"file", (dir / "P" / "B.mo").string()}, {"name", "B"}});
   CHECK(call({{"op", "trash_list"}})["result"]["list"].size() == 2);   // B, and the bad entry
-  REQUIRE(call({{"op", "trash_delete"}, {"id", "bad-1"}})["ok"] == true);
+  const json purged = call({{"id", 42}, {"op", "trash_delete"}, {"entry", "bad-1"}});
+  REQUIRE(purged["ok"] == true);
+  CHECK(purged["id"] == 42);
   CHECK(call({{"op", "trash_list"}})["result"]["list"].size() == 1);
   REQUIRE(call({{"op", "trash_empty"}})["ok"] == true);
   CHECK(call({{"op", "trash_list"}})["result"]["list"].empty());
@@ -3634,17 +3638,17 @@ TEST_CASE("examples: paperboat example list and open, [] without paperboat", "[a
   const json list = op(omc, {{"op", "examples"}})["result"];
   REQUIRE(list.size() == 1);
   CHECK(list[0]["name"] == "01 Decay");
-  const json opened = op(omc, {{"op", "example_open"}, {"id", "modelica/01-decay"}});
+  const json opened = op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}});
   REQUIRE(opened["ok"] == true);
   CHECK(opened["result"]["path"] == "/home/modelica/01-decay");
-  const json missing = op(omc, {{"op", "example_open"}, {"id", "modelica/99-none"}});
+  const json missing = op(omc, {{"op", "example_open"}, {"example", "modelica/99-none"}});
   CHECK(missing["ok"] == false);
   CHECK(missing["error"] == "no example modelica/99-none");
-  CHECK(op(omc, {{"op", "example_open"}, {"id", "x; rm -rf /"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_open"}, {"example", "x; rm -rf /"}})["ok"] == false);
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
   CHECK(op(omc, {{"op", "examples"}})["result"] == json::array());
-  CHECK(op(omc, {{"op", "example_open"}, {"id", "modelica/01-decay"}})["ok"] == false);
-  CHECK(op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", "/work"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", "/work"}})["ok"] == false);
 }
 
 TEST_CASE("examples: open --to the current folder and the banner's copy, the folder one quoted argument (paperboat#75)", "[articula]") {
@@ -3661,28 +3665,28 @@ TEST_CASE("examples: open --to the current folder and the banner's copy, the fol
   // a folder the shell would split, unquote or expand: a space, a ', $HOME, a backtick and $(…)
   const fs::path to = store.home.parent_path() / "it's my $HOME `id` $(echo x) work";
   fs::create_directories(to);
-  const json opened = op(omc, {{"op", "example_open"}, {"id", "modelica/01-decay"}, {"to", to.string()}});
+  const json opened = op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}, {"to", to.string()}});
   REQUIRE(opened["ok"] == true);
   CHECK(args() == std::vector<std::string>{"example", "open", "modelica/01-decay", "--to", to.string(), "--json"});
 
-  const json copied = op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", to.string()}});
+  const json copied = op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", to.string()}});
   REQUIRE(copied["ok"] == true);
   CHECK(copied["result"]["path"] == (to / "01-decay").string());
   CHECK(args() == std::vector<std::string>{"example", "copy", "modelica/01-decay", "--to", to.string(), "--open", "--json"});
   CHECK(fs::is_directory(to / "01-decay"));
   // copied once: the CLI refuses the second, and its words reach the page
-  const json again = op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", to.string()}});
+  const json again = op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", to.string()}});
   CHECK(again["ok"] == false);
   CHECK(again["error"] == (to / "01-decay").string() + " is there already; copy it to another folder");
 
   // never an option, never relative, never empty, and the id stays plain words: the CLI isn't run
   args();
   for (const std::string bad : {"", "work", "-rf", "--open", "./x"})
-    CHECK(op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", bad}})["ok"] == false);
-  CHECK(op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}})["ok"] == false);
-  CHECK(op(omc, {{"op", "example_copy"}, {"id", "--to"}, {"to", to.string()}})["ok"] == false);
-  CHECK(op(omc, {{"op", "example_copy"}, {"id", "x;id"}, {"to", to.string()}})["ok"] == false);
-  CHECK(op(omc, {{"op", "example_open"}, {"id", "modelica/01-decay"}, {"to", "-rf"}})["ok"] == false);
+    CHECK(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", bad}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_copy"}, {"example", "--to"}, {"to", to.string()}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_copy"}, {"example", "x;id"}, {"to", to.string()}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}, {"to", "-rf"}})["ok"] == false);
   CHECK_FALSE(fs::exists(args_file));
 }
 
@@ -3742,7 +3746,7 @@ TEST_CASE("an example opened in place is read-only: every write is refused, a ru
   refused({{"op", "open"}, {"file", "Fresh.mo"}});  // New model: a bare name lands in the workspace
   refused({{"op", "generate"}, {"source", plant}, {"model", "Plant"}, {"out", (ex / "build").string()}});
   refused({{"op", "transfer"}, {"mode", "export"}, {"kind", "results"}, {"model", "Plant"}, {"out", plant}, {"text", "t\n0\n"}, {"replace", true}});
-  refused({{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", ex.string()}});
+  refused({{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", ex.string()}});
   // the canvas's edits, through the allow-list: none on an example's model
   refused({{"op", "omc"}, {"expr", "addComponent(r1, Modelica.Electrical.Analog.Basic.Resistor, Plant)"}});
   refused({{"op", "omc"}, {"expr", "setComponentModifierValue(Plant, x.start, $Code(=2))"}});
@@ -3779,7 +3783,7 @@ TEST_CASE("an example opened in place is read-only: every write is refused, a ru
   // its copy is the user's: a normal folder, written as any other, and recorded
   const fs::path mine = store.home.parent_path() / "mine";
   fs::create_directories(mine);
-  REQUIRE(op(omc, {{"op", "example_copy"}, {"id", "modelica/01-decay"}, {"to", mine.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", mine.string()}})["ok"] == true);
   fs::copy(ex, mine / "01-decay", fs::copy_options::recursive | fs::copy_options::overwrite_existing);  // what the CLI copies
   const json copy = op(omc, {{"op", "open_folder"}, {"path", (mine / "01-decay").string()}})["result"];
   CHECK_FALSE(copy.contains("example"));

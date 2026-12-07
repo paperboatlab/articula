@@ -867,8 +867,9 @@ json op_delete_package(const json& in) {
 json op_trash_list() { return {{"list", trash_here().list()}, {"keep", trash_keep()}}; }
 
 // Back where it was (beside a newcomer as "name (restored)"), and into its package's package.order again.
+// `entry`: the trash entry's id (never `id`, the message's own: articula#236).
 json op_trash_restore(const json& in) {
-  const std::string id = in.value("id", "");
+  const std::string id = in.value("entry", "");
   refuse_in_example(workspace_root());
   trash::Folder bin = trash_here();
   json out = bin.restore(id);
@@ -885,7 +886,7 @@ json op_trash_restore(const json& in) {
 
 json op_trash_delete(const json& in) {
   refuse_in_example(workspace_root());
-  trash_here().purge(in.value("id", ""));
+  trash_here().purge(in.value("entry", ""));
   return json::object();
 }
 
@@ -2473,9 +2474,10 @@ json op_examples() {
   }
 }
 
-// An example id goes through a shell (paperboat_output): plain path words only, never an option.
+// An example id goes through a shell (paperboat_output): plain path words only, never an option. It is `example`, never
+// `id`, the message's own (articula#236).
 std::string example_id(const json& in) {
-  const std::string id = in.value("id", "");
+  const std::string id = in.value("example", "");
   if (id.empty() || id[0] == '-' || id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-") != std::string::npos)
     throw std::runtime_error("no example " + id);
   return id;

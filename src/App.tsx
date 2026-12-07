@@ -632,7 +632,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       if (!sh) return setAsk("copyTo");
       return void sh.pickFolder("Copy the example to").then((p) => p && copyExample(p));
     }
-    void omc.op<{ path: string }>("example_copy", { id: example.id, to }).then(
+    void omc.op<{ path: string }>("example_copy", { example: example.id, to }).then(
       (r) => show({ title: `Copied ${example.name}`, detail: `to ${tilde(r.path, home)}, opening in a new window`, state: "done" }),
       (e) => fail(e, "Couldn't copy the example"));
   };
@@ -1256,7 +1256,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       enabled: () => !document.activeElement?.closest(".cm-editor"), run: () => setSettingsPage("shortcuts") },
     { id: "about", label: "About Articula", menu: "help", group: "about", run: () => setAboutOpen(true) },
     keepCommand({ current, preview }, keep),   // Keep open: Ctrl K only, as the examples
-    ...exampleCommands(examples, (id) => void omc.op("example_open", copyTo ? { id, to: copyTo } : { id }).catch((e) => fail(e, "Couldn't open the example"))),
+    ...exampleCommands(examples, (id) => void omc.op("example_open", copyTo ? { example: id, to: copyTo } : { example: id }).catch((e) => fail(e, "Couldn't open the example"))),
   ];
   commands.push(...hubCommands({ onFiles: showFiles, onSwitch: openSwitcher }).map((c) => ({ ...c, enabled: !!place, why: "no folder open" })));
   // the command search's, not a menu's: the models are chosen in Files

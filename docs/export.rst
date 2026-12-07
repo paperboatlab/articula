@@ -29,8 +29,8 @@ hub's history.
      - The model as it is, for Simplicial (see below). **Path**: Auto takes equations, events included,
        unless the model has something the equations path can't take yet (an external function with no C
        source, a relation inside a nonlinear torn set, and the others below), else an FMU; **FMU
-       solver**: CVODE or Euler inside the FMU. Only the equations path gives the station a module
-       (`The station module`_).
+       solver**: CVODE or Euler inside the FMU. Only the equations path packs: a station on the FMU path is refused
+       with why (`The station module`_).
    * - Linear station
      - ``stations/<model>-linear.pst``
      - The model linearised at an **operating point** (parameters changed for the linearisation only,
@@ -321,12 +321,18 @@ The two paths differ here:
 
 - **Path** ``Equations`` (``--path ode``), and Auto when it takes the equations: the module is built
   from the station's ``main.cpp`` and ``domain/``, the external functions' C included.
-- **Path** ``FMU`` (``--path fmu``), and Auto when it takes the FMU: the export still runs ``paperboat
-  module build``, but the station's code loads the FMU's binary for this computer at run time, which a
-  module can't do, so the build fails. With Simplicial after 0.2.0, ``pack`` then refuses the station;
-  with 0.2.0, the ``.pst`` is written without a module and runs as a station, but not in Julix. The FMU
-  path also reads the FMU's ``modelDescription.xml`` with ``cmake -E tar``, so it needs ``cmake`` on
-  ``PATH`` here.
+- **Path** ``FMU`` (``--path fmu``), and Auto when it takes the FMU: no ``.pst``. A station runs as
+  WebAssembly, and an FMU is native code, loaded from its binary for this computer, which a module can't
+  do. The export refuses such a station before omc builds anything, naming why the equations path
+  refuses the model (*Ends takes the FMU path, which can't be packed into a .pst: stations run as
+  WebAssembly, and an FMU is native code. The equations path refuses it: it calls terminate(), …*), or,
+  for **Path** ``FMU`` on a model the equations path takes, to export it on Auto or Equations
+  (`articula#244 <https://github.com/paperboatlab/articula/issues/244>`_). The FMU path goes in F6
+  (`articula#186 <https://github.com/paperboatlab/articula/issues/186>`_). **Start in Simplicial** still
+  runs such a station on this computer. Its ``domain/<model>.cpp`` starts with the same reason as an
+  ``#error``, so a module build of it, as Simplicial's ``pack`` runs, stops on that reason rather than
+  on a compiler error. The FMU path also reads the FMU's ``modelDescription.xml`` with ``cmake -E
+  tar``, so it needs ``cmake`` on ``PATH`` here.
 
 **Start in Simplicial** builds no module: ``paperboat run`` compiles the station for this computer, so it
 needs CMake and a C++ compiler here.

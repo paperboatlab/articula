@@ -3100,6 +3100,62 @@ TEST_CASE("an export builds the station module with paperboat module build, else
   fs::remove_all(dir);
 }
 
+// A station's .pst runs as WebAssembly (simplicial#256), which an FMU, native code, can't: an FMU-path station's
+// module build fails (PAPERBOAT_FMU_DIR is never defined there). Until F6 removes the FMU path, a .pst export refuses
+// such a station up front, before omc builds the FMU, naming why the equations path refused the model; and Simplicial's
+// pack of the station, which builds the module, stops on the same reason, not on a compiler error (articula#244).
+TEST_CASE("a station on the FMU path isn't packed: the export and the module build say why (#244)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-fmu-pack-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Ends.mo") << R"(model Ends
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+  when x < 0.5 then
+    terminate("half way");
+  end when;
+end Ends;
+)";
+  std::ofstream(dir / "Decay.mo") << "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n";
+  mo::Omc omc(in_tmp());
+
+  // Auto takes the FMU, for the equations path's reason: refused before anything is built or written
+  try {
+    mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends", .pack = true});
+    FAIL("an FMU-path station was packed");
+  } catch (const mo::GenerateError& e) {
+    const std::string said = e.what();
+    CHECK_THAT(said, Catch::Matchers::StartsWith("Ends takes the FMU path, which can't be packed into a .pst: stations run as WebAssembly, and an FMU is native code"));
+    CHECK_THAT(said, Catch::Matchers::ContainsSubstring("The equations path refuses it: it calls terminate()"));
+    CHECK_THAT(said, Catch::Matchers::ContainsSubstring("F6 (articula#186)"));
+  }
+  CHECK_FALSE(fs::exists(dir / "ends"));
+  // Path FMU asked for, on a model the equations path takes: says to export it on that path
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Decay.mo", .model = "Decay", .out = dir / "decay", .path = "fmu", .pack = true}),
+                    Catch::Matchers::StartsWith("Path FMU can't be packed into a .pst") &&
+                        Catch::Matchers::ContainsSubstring("The equations path takes Decay: export it on Path Auto or Equations"));
+  CHECK_FALSE(fs::exists(dir / "decay"));
+  // the equations path packs, as before
+  CHECK(mo::generate(omc, {.source = dir / "Decay.mo", .model = "Decay", .out = dir / "decay", .pack = true}).path == "ode");
+
+  // generated without a .pst (Start in Simplicial builds it for this computer, with PAPERBOAT_FMU_DIR): its module build,
+  // where nothing defines PAPERBOAT_FMU_DIR, stops first on the same reason
+  REQUIRE(mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends"}).path == "fmu");
+  const std::string domain = read_text(dir / "ends" / "domain" / "ends.cpp");
+  CHECK_THAT(domain, Catch::Matchers::ContainsSubstring("#ifndef PAPERBOAT_FMU_DIR\n#error \"Ends takes the FMU path, which can't be packed into a .pst"));
+  CHECK(domain.find("#ifndef PAPERBOAT_FMU_DIR") < domain.find("#include"));
+  if (std::system("command -v c++ >/dev/null 2>&1") == 0) {
+    const std::string q = "'" + (dir / "ends").string() + "'";
+    std::system(("c++ -std=c++20 -fsyntax-only " + q + "/domain/ends.cpp > " + q + "/cc.log 2>&1").c_str());
+    const std::string cc = read_text(dir / "ends" / "cc.log");
+    CHECK_THAT(cc, Catch::Matchers::ContainsSubstring("#error"));
+    CHECK_THAT(cc, Catch::Matchers::ContainsSubstring("stations run as WebAssembly, and an FMU is native code"));
+  }
+  fs::remove_all(dir);
+}
+
 TEST_CASE("icon, generate (dry, with progress) and simulate answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-test";

@@ -50,6 +50,9 @@ struct GenerateOptions {
   // Studio: generate the class as loaded in omc (unsaved edits included), never reloading `source`;
   // a loadFile would build the stale file and wipe the edits from the session.
   bool live = false;
+  // For a .pst, whose station runs as WebAssembly (simplicial#256): an FMU, native code, can't be in one, so the FMU
+  // path is refused, with why the equations path refused the model, before omc builds anything (articula#244).
+  bool pack = false;
   // The solver inside an FMU (OpenModelica's CS FMUs have two): "cvode" or "euler".
   std::string fmu_solver = "cvode";
   // Called as the stages go by: "check", "flatten", "generate", "build", fraction 0..1.

@@ -1034,7 +1034,8 @@ int main(void) {
 // The MSL's tables on the ODE path (F4b, #231). `dae/combi_table_1d.xml` is omc's dump of a CombiTable1Ds given
 // inline (table = [0, 0, 1; 1, 2, 3; 2, 3, 1], columns = {2, 3}), u the model's input, y and y2 its columns: its
 // tableID, an external object, is made once in params_of() by its constructor (the matrix omc scalarised, its sizes,
-// Strings, enumerations) and held by the Params; its destructor runs when the last of them goes.
+// Strings, enumerations) and held by the Params; its destructor runs when the last of them goes. A CombiTable2Ds
+// (`combi_table_2d.xml`) the same way.
 TEST_CASE("an MSL table's external object is made from the props and passed to its functions (#231)", "[articula]") {
   using Catch::Matchers::ContainsSubstring;
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_1d.xml");
@@ -1111,6 +1112,12 @@ int main(void) {
     fs::remove_all(dir);
   }
 #endif
+  // a CombiTable2Ds the same way (`dae/combi_table_2d.xml`, table = [0, 1, 2; 0, 0, 1; 1, 2, 4], u1 and u2 its inputs)
+  const std::string two = mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_2d.xml"), "Tab.T2");
+  INFO(two);
+  CHECK(two.find("std::vector<double>{p_.tab_table_1_1, p_.tab_table_1_2, p_.tab_table_1_3, p_.tab_table_2_1, p_.tab_table_2_2, "
+                 "p_.tab_table_2_3, p_.tab_table_3_1, p_.tab_table_3_2, p_.tab_table_3_3}.data(), std::size_t{3}, std::size_t{3}") != std::string::npos);
+  CHECK(two.find("v.y = ::t2_external_2((p_.tab_tableID).get(), v.u1, v.u2);") != std::string::npos);
   // a table read from a file: refused with its reason (`dae/combi_table_file.xml`, tableOnFile = true)
   CHECK_THROWS_WITH(mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_file.xml"), "Tab.TF"),
                     "can't be an ODE: the table tab is read from a file (tableOnFile = true), and a station's module has no file access: "
@@ -2080,6 +2087,168 @@ TEST_CASE("a binary-only external function is refused on the ODE path, naming it
   CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesStray", .out = dir / "ode", .path = "ode", .dry = true}),
                     ContainsSubstring("can't be an ODE: it calls the external function Ext.stray: its C includes \"../../../outside.h\" (") &&
                         ContainsSubstring("outside.h), outside Ext's include and source folders"));
+  fs::remove_all(dir);
+}
+
+#ifndef _WIN32
+// Each sample of `node`'s signal in a run run_station() made in `out`, by time.
+static std::map<double, double> signal_of(const fs::path& out, const std::string& node) {
+  std::map<double, double> v;
+  std::ifstream in(out / "run.jsonl");
+  for (std::string line; std::getline(in, line);) {
+    const json m = json::parse(line, nullptr, false);
+    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node) v[m["t"].get<double>()] = m["v"].get<double>();
+  }
+  return v;
+}
+
+// The largest difference of `run` from `ref` at the run's samples, and where.
+static std::pair<double, double> worst_of(const std::map<double, double>& run, const std::function<double(double)>& ref) {
+  std::pair<double, double> w{0.0, 0.0};
+  for (const auto& [t, v] : run)
+    if (std::abs(v - ref(t)) > w.first) w = {std::abs(v - ref(t)), t};
+  return w;
+}
+
+// The MSL's CombiTable1Ds given inline exports on the ODE path under Auto (F4b, #231): its tableID made by the MSL's
+// own C (ModelicaStandardTables, its file reading compiled out), and the run reads the table's linear interpolation,
+// its two columns, and the extrapolation through the last two points on either side.
+TEST_CASE("an MSL CombiTable1Ds given inline runs on the ODE path, matching its interpolation (#231)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-table1d-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Lookup.mo") << R"(model Lookup "A table read along a ramp"
+  Modelica.Blocks.Tables.CombiTable1Ds lin(table = [0, 0, 1; 1, 2, 3; 2, 3, 1], columns = {2, 3});
+  Real u(start = -0.5, fixed = true);
+  Modelica.Blocks.Interfaces.RealOutput y1;
+  Modelica.Blocks.Interfaces.RealOutput y2;
+equation
+  der(u) = 1;
+  lin.u = u;
+  y1 = lin.y[1];
+  y2 = lin.y[2];
+end Lookup;
+)";
+  std::ofstream(dir / "lookup.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "lookup-1", "type": "lookup", "pos": [0, 0], "params": {}},
+    {"id": "graph-y1", "type": "graph", "pos": [260, 0], "params": {}},
+    {"id": "graph-y2", "type": "graph", "pos": [260, 120], "params": {}}],
+  "edges": [{"from": ["lookup-1", "y1"], "to": ["graph-y1", "in"]}, {"from": ["lookup-1", "y2"], "to": ["graph-y2", "in"]}]},
+  "run": {"duration": 3.0, "dt": 0.01, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Lookup.mo", .model = "Lookup", .out = dir / "ode"});
+  INFO(r.reason);
+  REQUIRE(r.path == "ode");  // Auto takes it on the ODE path
+  CHECK(r.reason == "ODE: no events; its external functions compiled from their C sources");
+  // the tables' C, whole, built without a file system; nothing of the file libraries
+  const fs::path lib = dir / "ode" / "domain" / "externals" / "Modelica" / "lib";
+  CHECK(read_text(lib / "ModelicaStandardTables.c").starts_with("/* Articula (articula#231)"));
+  CHECK(read_text(lib / "ModelicaStandardTables.c").find("#define NO_FILE_SYSTEM\n") != std::string::npos);
+  CHECK(read_text(lib / "ModelicaStandardTablesUsertab.c").find("#define DUMMY_FUNCTION_USERTAB\n") != std::string::npos);
+  CHECK(fs::is_regular_file(lib / "ModelicaStandardTables.h"));
+  CHECK(!fs::exists(lib / "ModelicaIO.c"));
+  CHECK(!fs::exists(lib / "ModelicaMatIO.c"));
+  CHECK(!fs::exists(lib / "zlib"));
+  CHECK(std::any_of(r.notices.begin(), r.notices.end(), [](const std::string& n) {
+    return n.find("Modelica.Blocks.Tables.Internal.getTable1DValueNoDer2") != std::string::npos;
+  }));
+  run_station(dir / "ode", "lookup", dir / "lookup.psf", "graph-y1");
+  const auto y1 = signal_of(dir / "ode", "graph-y1"), y2 = signal_of(dir / "ode", "graph-y2");
+  REQUIRE(y1.size() > 290);
+  REQUIRE(y2.size() > 290);
+  // u = t − 0.5; the table's points (0, 0, 1), (1, 2, 3), (2, 3, 1), and past them the line through the last two
+  const auto lin = [](double u, double a0, double a1, double a2) {
+    return u < 1 ? a0 + (a1 - a0) * u : a1 + (a2 - a1) * (u - 1);
+  };
+  const auto [w1, at1] = worst_of(y1, [&](double t) { return lin(t - 0.5, 0, 2, 3); });
+  const auto [w2, at2] = worst_of(y2, [&](double t) { return lin(t - 0.5, 1, 3, 1); });
+  INFO("the largest differences: " << w1 << " at t = " << at1 << ", " << w2 << " at t = " << at2);
+  CHECK(w1 < 1e-9);
+  CHECK(w2 < 1e-9);
+  CHECK(y1.at(2.5) == Catch::Approx(3.0).margin(1e-9));  // u = 2, the last point
+  fs::remove_all(dir);
+}
+
+// A CombiTimeTable given inline (F4b, #231): a ramp to 1 at 0.505 s, a jump to 3 there, a ramp down to 0 at 1.255 s,
+// then held. Its time events (when {time >= pre(nextTimeEvent), initial()}) end the run's steps at 0.505 and 1.255 s,
+// off its 10 ms clock, so x' = y integrates each piece exactly; without them RK4 would step over the jump.
+TEST_CASE("an MSL CombiTimeTable runs on the ODE path with its time events (#231)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-timetable-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Profile.mo") << R"(model Profile "A time table, integrated"
+  Modelica.Blocks.Sources.CombiTimeTable tab(table = [0, 0; 0.505, 1; 0.505, 3; 1.255, 0],
+    extrapolation = Modelica.Blocks.Types.Extrapolation.HoldLastPoint);
+  Real x(start = 0, fixed = true);
+  Modelica.Blocks.Interfaces.RealOutput y;
+  Modelica.Blocks.Interfaces.RealOutput area;
+equation
+  der(x) = tab.y[1];
+  y = tab.y[1];
+  area = x;
+end Profile;
+)";
+  std::ofstream(dir / "profile.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "profile-1", "type": "profile", "pos": [0, 0], "params": {}},
+    {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}},
+    {"id": "graph-area", "type": "graph", "pos": [260, 120], "params": {}}],
+  "edges": [{"from": ["profile-1", "y"], "to": ["graph-y", "in"]}, {"from": ["profile-1", "area"], "to": ["graph-area", "in"]}]},
+  "run": {"duration": 2.0, "dt": 0.01, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Profile.mo", .model = "Profile", .out = dir / "ode"});
+  INFO(r.reason);
+  REQUIRE(r.path == "ode");
+  CHECK(r.reason == "ODE: its events on the Model's discrete state; its external functions compiled from their C sources");
+  run_station(dir / "ode", "profile", dir / "profile.psf", "graph-y");
+  const auto y = signal_of(dir / "ode", "graph-y"), area = signal_of(dir / "ode", "graph-area");
+  REQUIRE(y.size() > 190);
+  REQUIRE(area.size() > 190);
+  const auto table = [](double t) { return t < 0.505 ? t / 0.505 : t < 1.255 ? 3 - 3 * (t - 0.505) / 0.75 : 0.0; };
+  const auto integral = [](double t) {
+    if (t < 0.505) return t * t / (2 * 0.505);
+    const double s = std::min(t, 1.255) - 0.505;
+    return 0.2525 + 3 * s - 1.5 * s * s / 0.75;
+  };
+  const auto [wy, aty] = worst_of(y, table);
+  const auto [wx, atx] = worst_of(area, integral);
+  INFO("the largest differences: y " << wy << " at t = " << aty << ", its integral " << wx << " at t = " << atx);
+  CHECK(wy < 1e-9);
+  CHECK(wx < 1e-9);
+  CHECK(area.rbegin()->second == Catch::Approx(1.3775).margin(1e-9));
+  fs::remove_all(dir);
+}
+#endif
+
+// A table read from a file can't be in a station: its module has no file access. --path ode refuses it with the
+// reason; Auto keeps it on the FMU, saying why (F4b, #231).
+TEST_CASE("an MSL table read from a file is refused on the ODE path, with its reason (#231)", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-table-file-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "OnFile.mo") << R"(model OnFile
+  Modelica.Blocks.Tables.CombiTable1Ds tab(tableOnFile = true, tableName = "tab1", fileName = "tab.txt");
+  Modelica.Blocks.Interfaces.RealInput u;
+  Modelica.Blocks.Interfaces.RealOutput y;
+equation
+  tab.u = u;
+  y = tab.y[1];
+end OnFile;
+)";
+  mo::Omc omc(in_tmp());
+  const std::string why = "the table tab is read from a file (tableOnFile = true), and a station's module has no file access: give the "
+                          "table in the model (table = [...], tableOnFile = false)";
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "ode", .path = "ode", .dry = true}),
+                    Catch::Matchers::ContainsSubstring("can't be an ODE: " + why));
+  const auto r = mo::generate(omc, {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "auto", .dry = true});
+  CHECK(r.path == "fmu");
+  CHECK(r.reason == "FMU: " + why);
   fs::remove_all(dir);
 }
 

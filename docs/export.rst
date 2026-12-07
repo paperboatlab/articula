@@ -159,13 +159,17 @@ A ``when`` clause runs at the event where its condition becomes true. Its first 
 discrete variable a ``when`` clause assigns holds its value between events. At the start, only a ``when
 initial()`` clause runs; a condition that is already true then runs only when it becomes true again, as
 in OpenModelica. ``assert`` in a ``when`` clause is a check and is skipped. omc's equation dump keeps only
-the first branch of a clause, so Articula reads the clauses from the flattened model.
+the first branch of a clause, so Articula reads the clauses from the flattened model. A ``when`` on a
+vector of conditions (``when {a, b}``) runs when any of them becomes true. A clause's equations hold
+together: each reads the new value of a variable another of them assigns (a ``CombiTimeTable``'s
+``nextTimeEvent`` from the ``nextTimeEventScaled`` just found), so they run in the order they read each
+other, and equations that read each other in a loop are refused.
 
 The equations path doesn't take these yet. Each refuses it with its reason, and Auto takes the FMU:
 
 - ``terminate``;
 - a ``when`` clause inside an ``if``- or ``for``-equation, or an ``if`` or ``for`` inside a ``when`` clause;
-- a ``when`` on a vector of conditions (``when {a, b}``), and a ``when`` statement in an algorithm;
+- a ``when`` statement in an algorithm;
 - ``sample`` and clocked partitions;
 - ``delay`` and ``spatialDistribution``;
 - ``initial()`` outside a ``when`` condition, and ``terminal()``;
@@ -189,35 +193,76 @@ where Modelica says, wherever its library lies:
 - each name in its ``Library`` annotation as a source file, ``<name>.c``, in its ``SourceDirectory``, else
   ``modelica://<Library>/Resources/Source``, else ``Resources/C-Sources`` (where the Modelica Standard
   Library keeps its own), with what it includes. ``m``, the C maths library, is the C library's own.
+- the Modelica Standard Library's own libraries are several files each, as its
+  ``Resources/C-Sources/readme.txt`` lists them: ``ModelicaStandardTables`` is
+  ``ModelicaStandardTables.c`` and ``ModelicaStandardTablesUsertab.c``, ``ModelicaExternalC`` is
+  ``ModelicaFFT.c``, ``ModelicaInternal.c``, ``ModelicaRandom.c`` and ``ModelicaStrings.c``
+  (`articula#231 <https://github.com/paperboatlab/articula/issues/231>`_). Each is copied whole, and
+  begins with the switches the MSL's C offers for a place with no file system, clock or process id
+  (``NO_FILE_SYSTEM``, ``NO_TIME``, ``NO_PID``, and ``DUMMY_FUNCTION_USERTAB``: a table comes from the
+  model, never from ``usertab()``), since a station's module has none of them. ``ModelicaIO``,
+  ``ModelicaMatIO`` and ``zlib`` read and write files: a table reaches them only to read itself from a
+  file, which those switches compile out, so they aren't copied. A function of their own is refused.
 
 Each file is copied into the station's ``domain/externals/``, under ``<Library>/include/`` or
 ``<Library>/lib/``, its includes pointed at the copies. A ``.c`` file pulled in by an ``#include`` is
 renamed ``.c.inc``, so only a library's sources are compiled on their own. Beside them,
 ``domain/externals/<station>_externals.c`` holds the model's ``Include`` texts and one wrapper per
-function, which calls it as its external clause says: an Integer or Boolean input passed as ``int``, an
-output passed by pointer when the clause names it. A library that includes ``ModelicaUtilities.h`` and
+function, which calls it as its external clause says, with the types Modelica's external interface
+gives (MLS 12.9.1): a ``Real`` input passed as ``double``, an ``Integer``, ``Boolean`` or enumeration input
+as ``int``, a ``String`` as ``const char*``, an array as a pointer to its elements in row-major order
+(``const double*``, ``const int*``) with its sizes (``size(a, k)``, a ``size_t``), an external object as
+``void*``, and an output passed by pointer when the clause names it. A library that includes ``ModelicaUtilities.h`` and
 has none of its own gets Articula's. All of this is C, compiled as C, both into the station's program
 and into its module, so it may use C that isn't C++. ``domain/externals/`` is rewritten on every export.
 
 ``ModelicaUtilities.h``'s functions are the station's: ``ModelicaMessage`` and ``ModelicaWarning`` write to
 the station's log, and ``ModelicaError`` ends the run with its message, as a singular torn set does.
 
-The equations path takes an external function whose inputs and one output are ``Real``, ``Integer`` or
-``Boolean`` scalars. These it refuses, naming the function and the reason, and Auto takes the FMU:
+The equations path takes an external function whose inputs are ``Real``, ``Integer``, ``Boolean`` or
+enumeration scalars or arrays, ``String`` values and external objects, with one ``Real``, ``Integer`` or
+``Boolean`` output. An array argument is a parameter array omc has scalarised (``table[1,1]`` …), or an
+array written out (``{a, b}``, ``[a, b; c, d]``). A ``String`` argument is a constant: a literal, or a
+parameter bound to one. These it refuses, naming the function and the reason, and Auto takes the FMU:
 
 - a function whose library comes as a binary only: no ``<name>.c`` in any of the folders above (the
   message names the library and the folders);
 - a function whose C includes a file lying outside its library's include and source folders (the
   message names the file): the station carries only what is copied into it, so nothing is read from
   this computer when it is built;
-- an array, ``String`` or record argument, an external object (an MSL table's ``tableID``), or more
-  than one output;
+- a record argument, an array or ``String`` output, more than one output, or a ``String`` argument
+  computed from other values;
 - a language other than C (``external "FORTRAN 77"``);
-- an external call passing an expression (``size(x, 1)``) rather than an input or output as it is.
+- an external call passing an expression other than an input, an output or an array's size
+  (``size(x, 1)``).
 
-The Modelica Standard Library's tables (``CombiTable1Ds``, ``CombiTimeTable``) are external objects with
-array and string arguments, so they stay on the FMU path for now
-(`articula#231 <https://github.com/paperboatlab/articula/issues/231>`_).
+External objects
+^^^^^^^^^^^^^^^^
+
+An external object (``ExternalObject``, an MSL table's ``tableID``) is made once, when the station's
+model is made from its props: its constructor runs with the parameters it is bound to, and the object
+is held with them. Its destructor runs when the model goes. Each function the equations call with it
+gets the object's pointer. An object's C may keep state between calls, as a ``CombiTimeTable`` keeps
+the interval its last time event left it in.
+
+The Modelica Standard Library's tables
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``CombiTable1Ds`` and ``CombiTimeTable`` take the equations path when their table is given in the
+model (``table = [0, 0; 1, 2]``, ``tableOnFile = false``,
+`articula#231 <https://github.com/paperboatlab/articula/issues/231>`_), and so do the other tables built
+the same way (``CombiTable1Dv``, ``CombiTable2Ds``). They run the MSL's own C, so a station
+interpolates and extrapolates as OpenModelica does.
+
+A ``CombiTimeTable`` makes its time events through a ``when`` on a vector of conditions, ``when {time >=
+pre(nextTimeEvent), initial()}``. The relation ``time >= pre(nextTimeEvent)`` is held like any other, so
+the run ends a step where time reaches the table's next point (to within 1e-12 s of it), and the event
+iteration finds the next point. A jump in the table falls between two steps, as in OpenModelica,
+wherever the run's clock lies.
+
+A table read from a file (``tableOnFile = true``) is refused: a station's module has no file access, so
+the message asks for the table in the model. Auto takes the FMU for it until the FMU path goes
+(`articula#186 <https://github.com/paperboatlab/articula/issues/186>`_).
 
 Outputs on the equations path
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -357,7 +402,9 @@ It reads a file in the workspace.
      - Adds a ``CombiTimeTable`` that plays a ``.csv`` back: time is the first column, the outputs the
        columns chosen, held, linear or smooth between rows. Its file is written as
        ``Modelica.Utilities.Files.loadResource("modelica://<Model>/…")``, a path from the model's own
-       folder, so the model runs wherever omc does and the ``.mo`` stays portable.
+       folder, so the model runs wherever omc does and the ``.mo`` stays portable. A table read from a
+       file can't be in a station (its module has no file access), so a model with one exports on the
+       FMU path only (`articula#231 <https://github.com/paperboatlab/articula/issues/231>`_).
    * - Linear model
      - Adds a block from a ``.toml``'s matrices: ``K`` alone becomes a ``MatrixGain`` with u = −K x (a state
        feedback designed in Julix), ``A``, ``B``, ``C`` and ``D`` a ``StateSpace``.

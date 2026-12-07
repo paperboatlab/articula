@@ -3007,6 +3007,12 @@ struct Store {
                        << "\"kind\": \"modelica\", \"name\": \"01 Decay\", \"description\": \"exponential decay\", \"path\": \"/ex/modelica/01-decay\"}]'\n"
                        << "[ \"$*\" = \"example open modelica/01-decay --json\" ] && echo '{\"id\": \"modelica/01-decay\", \"path\": \"/home/modelica/01-decay\", \"session\": \"s1\"}'\n"
                        << "[ \"$*\" = \"example open modelica/99-none --json\" ] && echo '{\"error\": \"no example modelica/99-none\"}' && exit 2\n"
+                       // paperboat#296, once index-on is there: a paperboat with --index, and a package you don't have
+                       << "[ -e \"$(dirname \"$0\")/index-on\" ] && [ \"$*\" = \"example list --app articula --index --json\" ] && echo '[{\"id\": \"msl/lotka\", \"app\": \"articula\", "
+                       << "\"name\": \"Lotka\", \"source\": \"index\", \"package\": \"msl\", \"version\": \"4.0.0\", \"index\": \"paperboatlab\", \"path\": null}]' && exit 0\n"
+                       << "[ \"$*\" = \"example open msl/lotka --json\" ] && echo '{\"error\": \"msl/lotka is in msl, which you do not have\", \"install\": "
+                       << "{\"package\": \"msl\", \"version\": \"4.0.0\", \"command\": \"paperboat package install msl\"}}' && exit 2\n"
+                       << "[ \"$*\" = \"package install msl --dry-run --json\" ] && echo '{\"dry_run\": true, \"ok\": true, \"package\": \"msl\", \"addons\": [{\"kind\": \"modelica-library\", \"name\": \"Modelica\", \"state\": \"install\"}]}' && exit 0\n"
                        << "[ \"$1 $2 $4 $6\" = \"example open --to --json\" ] && printf '{\"id\": \"%s\", \"path\": \"/ex/modelica/01-decay\"}\\n' \"$3\"\n"
                        << "[ \"$1 $2 $4 $6 $7\" = \"example copy --to --open --json\" ] && { [ -e \"$5/01-decay\" ] && echo \"{\\\"error\\\": \\\"$5/01-decay is there already; copy it to another folder\\\"}\" && exit 2; "
                        << "mkdir \"$5/01-decay\" && printf '{\"id\": \"%s\", \"path\": \"%s/01-decay\", \"cache\": false}\\n' \"$3\" \"$5\"; }\n"
@@ -4331,6 +4337,30 @@ TEST_CASE("examples: paperboat example list and open, [] without paperboat", "[a
   CHECK(op(omc, {{"op", "examples"}})["result"] == json::array());
   CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}})["ok"] == false);
   CHECK(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", "/work"}})["ok"] == false);
+}
+
+TEST_CASE("examples of packages you don't have: listed with --index, open says the install, the plan (paperboat#296)", "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  // a paperboat without --index: its list as before
+  CHECK(op(omc, {{"op", "examples"}})["result"][0]["id"] == "modelica/01-decay");
+  std::ofstream(store.home.parent_path() / "index-on") << "";
+  const json list = op(omc, {{"op", "examples"}})["result"];
+  REQUIRE(list.size() == 1);
+  CHECK(list[0]["source"] == "index");
+  CHECK(list[0]["package"] == "msl");
+  const json opened = op(omc, {{"op", "example_open"}, {"example", "msl/lotka"}});
+  REQUIRE(opened["ok"] == true);  // not a failure: the page offers the install
+  CHECK(opened["result"]["install"]["package"] == "msl");
+  CHECK(opened["result"]["install"]["version"] == "4.0.0");
+  const json plan = op(omc, {{"op", "package_plan"}, {"package", "msl"}});
+  REQUIRE(plan["ok"] == true);
+  CHECK(plan["result"]["addons"][0]["kind"] == "modelica-library");
+  for (const std::string bad : {"", "-x", "msl; id", "MSL", "a b"})  // through a shell: a package's name only
+    CHECK(op(omc, {{"op", "package_plan"}, {"package", bad}})["ok"] == false);
+  // the others still fail as they did
+  CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/99-none"}})["error"] == "no example modelica/99-none");
+  CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}})["result"]["session"] == "s1");
 }
 
 TEST_CASE("examples: open --to the current folder and the banner's copy, the folder one quoted argument (paperboat#75)", "[articula]") {

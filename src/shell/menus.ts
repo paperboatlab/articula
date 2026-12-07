@@ -1,5 +1,5 @@
 // The menu bar (REBRAND "Menu bar"): File, Edit, View, the app's own menu (Model), Help.
-import type { Command, CommandMenu, SearchItem } from "@paperboatlab/ui";
+import { EXAMPLES_TO_INSTALL, EXAMPLES_TO_INSTALL_LABEL, type Command, type CommandMenu, type SearchItem } from "@paperboatlab/ui";
 
 export const MENUS: CommandMenu[] = [
   { id: "file", label: "File" },
@@ -9,6 +9,8 @@ export const MENUS: CommandMenu[] = [
   { id: "help", label: "Help" },
 ];
 
-/** Ctrl K's Commands: every command but the quiet ones, the examples' (menu "examples", in no menu) among them. */
+/** Ctrl K's Commands: every command but the quiet ones, the examples' (menu "examples", in no menu) among them; those of
+ *  packages you don't have (paperboat#296) under their own heading, each saying what Enter installs. */
 export const commandItems = (commands: Command[]): SearchItem[] =>
-  commands.filter((c) => !c.quiet).map((c) => ({ id: c.id, label: c.label, group: "Commands", shortcut: c.shortcut, disabled: c.enabled === false, why: c.why, run: c.run }));
+  commands.filter((c) => !c.quiet).map((c) => ({ id: c.id, label: c.label, group: c.group === EXAMPLES_TO_INSTALL ? EXAMPLES_TO_INSTALL_LABEL : "Commands", scope: "Commands",
+    shortcut: c.shortcut, disabled: c.enabled === false, why: c.why, run: c.run, ...(c.meta ? { detail: c.meta } : {}) }));

@@ -1,0 +1,48 @@
+class Tab.TT
+  final parameter Integer tab.nout(min = 1) = 1 "Number of outputs";
+  Real tab.y[1] "Connector of Real output signals";
+  final parameter Boolean tab.tableOnFile = false "= true, if table is defined on file or in function usertab";
+  parameter Real tab.table[1,1] = 0.0 "Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])";
+  parameter Real tab.table[1,2] = 0.0 "Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])";
+  parameter Real tab.table[2,1] = 1.0 "Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])";
+  parameter Real tab.table[2,2] = 1.0 "Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])";
+  parameter Real tab.table[3,1] = 1.0 "Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])";
+  parameter Real tab.table[3,2] = 3.0 "Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])";
+  parameter Real tab.table[4,1] = 2.0 "Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])";
+  parameter Real tab.table[4,2] = 0.0 "Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])";
+  parameter String tab.tableName = "NoName" "Table name on file or in function usertab (see docu)";
+  parameter String tab.fileName = "NoName" "File where matrix is stored";
+  parameter String tab.delimiter = "," "Column delimiter character for CSV file";
+  parameter Integer tab.nHeaderLines = 0 "Number of header lines to ignore for CSV file";
+  parameter Boolean tab.verboseRead = true "= true, if info message that file is loading is to be printed";
+  parameter Integer tab.columns[1] = 2 "Columns of table to be interpolated";
+  final parameter enumeration(LinearSegments, ContinuousDerivative, ConstantSegments, MonotoneContinuousDerivative1, MonotoneContinuousDerivative2, ModifiedContinuousDerivative) tab.smoothness = Modelica.Blocks.Types.Smoothness.LinearSegments "Smoothness of table interpolation";
+  final parameter enumeration(HoldLastPoint, LastTwoPoints, Periodic, NoExtrapolation) tab.extrapolation = Modelica.Blocks.Types.Extrapolation.HoldLastPoint "Extrapolation of data outside the definition range";
+  final parameter Real tab.timeScale(quantity = "Time", unit = "s", min = 2.220446049250313e-16) = 1.0 "Time scale of first table column";
+  parameter Real tab.offset[1] = 0.0 "Offsets of output signals";
+  parameter Real tab.startTime(quantity = "Time", unit = "s") = 0.0 "Output = offset for time < startTime";
+  parameter Real tab.shiftTime(quantity = "Time", unit = "s") = tab.startTime "Shift time of first table column";
+  parameter enumeration(Always, AtDiscontinuities, NoTimeEvents) tab.timeEvents = Modelica.Blocks.Types.TimeEvents.Always "Time event handling of table interpolation";
+  final parameter Boolean tab.verboseExtrapolation = false "= true, if warning messages are to be printed if time is outside the table definition range";
+  final parameter Real tab.t_min(quantity = "Time", unit = "s") = tab.t_minScaled "Minimum abscissa value defined in table";
+  final parameter Real tab.t_max(quantity = "Time", unit = "s") = tab.t_maxScaled "Maximum abscissa value defined in table";
+  final parameter Real tab.t_minScaled = Modelica.Blocks.Tables.Internal.getTimeTableTmin(tab.tableID) "Minimum (scaled) abscissa value defined in table";
+  final parameter Real tab.t_maxScaled = Modelica.Blocks.Tables.Internal.getTimeTableTmax(tab.tableID) "Maximum (scaled) abscissa value defined in table";
+  protected final parameter Real tab.p_offset[1] = tab.offset[1] "Offsets of output signals";
+  protected parameter Modelica.Blocks.Types.ExternalCombiTimeTable tab.tableID = Modelica.Blocks.Types.ExternalCombiTimeTable.constructor("NoName", "NoName", tab.table, tab.startTime, tab.columns, Modelica.Blocks.Types.Smoothness.LinearSegments, Modelica.Blocks.Types.Extrapolation.HoldLastPoint, tab.shiftTime, tab.timeEvents, false, tab.delimiter, tab.nHeaderLines) "External table object";
+  protected discrete Real tab.nextTimeEvent(quantity = "Time", unit = "s", start = 0.0, fixed = true) "Next time event instant";
+  protected discrete Real tab.nextTimeEventScaled(start = 0.0, fixed = true) "Next scaled time event instant";
+  protected Real tab.timeScaled "Scaled time";
+  protected final parameter Boolean tab.isCsvExt = false;
+  Real x(start = 0.0, fixed = true);
+  output Real y;
+equation
+  tab.timeScaled = time;
+  when {time >= pre(tab.nextTimeEvent), initial()} then
+    tab.nextTimeEventScaled = Modelica.Blocks.Tables.Internal.getNextTimeEvent(tab.tableID, tab.timeScaled);
+    tab.nextTimeEvent = if tab.nextTimeEventScaled < 1e60 then tab.nextTimeEventScaled else 1e60;
+  end when;
+  tab.y[1] = tab.p_offset[1] + Modelica.Blocks.Tables.Internal.getTimeTableValueNoDer2(tab.tableID, 1, tab.timeScaled, tab.nextTimeEventScaled, pre(tab.nextTimeEventScaled));
+  der(x) = tab.y[1];
+  y = tab.y[1];
+end Tab.TT;

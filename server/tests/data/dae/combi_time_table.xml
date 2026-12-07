@@ -1,0 +1,412 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dae xmlns:p1="http://www.w3.org/1998/Math/MathML"
+                                                xmlns:xlink="http://www.w3.org/1999/xlink"
+                                                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                                                xsi:noNamespaceSchemaLocation="http://home.dei.polimi.it/donida/Projects/AutoEdit/Images/DAE.xsd">
+<variables dimension="40">
+<orderedVariables dimension="7">
+<variablesList>
+<variable id="1" name="y" variability="continuous" direction="output" type="Real" fixed="false" flow="NonFlow" stream="NonStream">
+</variable>
+<variable id="2" name="x" variability="continuousState" direction="none" type="Real" differentiatedIndex="1" derivativeName="y" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="0.0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="3" name="tab.timeScaled" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector" comment="Scaled time">
+</variable>
+<variable id="4" name="tab.nextTimeEventScaled" variability="discrete" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Next scaled time event instant">
+<attributesValues>
+<initialValue string="0.0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="5" name="tab.nextTimeEvent" variability="discrete" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Next time event instant">
+<attributesValues>
+<quantity string="&quot;Time&quot;">
+</quantity>
+<unit string="&quot;s&quot;">
+</unit>
+<initialValue string="0.0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="6" name="$whenCondition1" variability="discrete" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="time &gt;= pre(tab.nextTimeEvent)">
+<attributesValues>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="7" name="$cse1" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector">
+</variable>
+</variablesList>
+</orderedVariables>
+<knownVariables dimension="31">
+<variablesList>
+<variable id="1" name="tab.table[1,1]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="0.0">
+</bindExpression>
+</variable>
+<variable id="2" name="tab.table[1,2]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="0.0">
+</bindExpression>
+</variable>
+<variable id="3" name="tab.table[2,1]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="1.0">
+</bindExpression>
+</variable>
+<variable id="4" name="tab.table[2,2]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="1.0">
+</bindExpression>
+</variable>
+<variable id="5" name="tab.table[3,1]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="1.0">
+</bindExpression>
+</variable>
+<variable id="6" name="tab.table[3,2]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="3.0">
+</bindExpression>
+</variable>
+<variable id="7" name="tab.table[4,1]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="2.0">
+</bindExpression>
+</variable>
+<variable id="8" name="tab.table[4,2]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (time = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="0.0">
+</bindExpression>
+</variable>
+<variable id="9" name="tab.delimiter" variability="parameter" direction="none" type="String" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Column delimiter character for CSV file">
+<bindExpression string="&quot;,&quot;">
+</bindExpression>
+</variable>
+<variable id="10" name="tab.nHeaderLines" variability="parameter" direction="none" type="Integer" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Number of header lines to ignore for CSV file">
+<bindExpression string="0">
+</bindExpression>
+</variable>
+<variable id="11" name="tab.columns[1]" variability="parameter" direction="none" type="Integer" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Columns of table to be interpolated">
+<bindExpression string="2">
+</bindExpression>
+</variable>
+<variable id="12" name="tab.startTime" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Output = offset for time &lt; startTime">
+<bindExpression string="0.0">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;Time&quot;">
+</quantity>
+<unit string="&quot;s&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="13" name="tab.shiftTime" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Shift time of first table column">
+<bindExpression string="tab.startTime">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;Time&quot;">
+</quantity>
+<unit string="&quot;s&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="14" name="tab.timeEvents" variability="parameter" direction="none" type="enumeration(Always, AtDiscontinuities, NoTimeEvents)" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Time event handling of table interpolation">
+<bindExpression string="Modelica.Blocks.Types.TimeEvents.Always">
+</bindExpression>
+<attributesValues>
+<minValue string="Modelica.Blocks.Types.TimeEvents.Always">
+</minValue>
+<maxValue string="Modelica.Blocks.Types.TimeEvents.NoTimeEvents">
+</maxValue>
+</attributesValues>
+</variable>
+<variable id="15" name="tab.tableID" variability="externalObject:Modelica.Blocks.Types.ExternalCombiTimeTable" direction="none" type="ExternalObject" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="External table object">
+<bindExpression string="Modelica.Blocks.Types.ExternalCombiTimeTable.constructor(&quot;NoName&quot;, &quot;NoName&quot;, tab.table, tab.startTime, tab.columns, Modelica.Blocks.Types.Smoothness.LinearSegments, Modelica.Blocks.Types.Extrapolation.HoldLastPoint, tab.shiftTime, tab.timeEvents, false, tab.delimiter, tab.nHeaderLines)">
+</bindExpression>
+<attributesValues>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="16" name="tab.isCsvExt" variability="parameter" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<bindExpression string="false">
+</bindExpression>
+</variable>
+<variable id="17" name="tab.offset[1]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Offsets of output signals">
+<bindExpression string="0.0">
+</bindExpression>
+</variable>
+<variable id="18" name="tab.p_offset[1]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Offsets of output signals">
+<bindExpression string="tab.offset[1]">
+</bindExpression>
+</variable>
+<variable id="19" name="tab.t_maxScaled" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Maximum (scaled) abscissa value defined in table">
+<bindExpression string="Modelica.Blocks.Tables.Internal.getTimeTableTmax(tab.tableID)">
+</bindExpression>
+</variable>
+<variable id="20" name="tab.t_minScaled" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Minimum (scaled) abscissa value defined in table">
+<bindExpression string="Modelica.Blocks.Tables.Internal.getTimeTableTmin(tab.tableID)">
+</bindExpression>
+</variable>
+<variable id="21" name="tab.t_max" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Maximum abscissa value defined in table">
+<bindExpression string="tab.t_maxScaled">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;Time&quot;">
+</quantity>
+<unit string="&quot;s&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="22" name="tab.t_min" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Minimum abscissa value defined in table">
+<bindExpression string="tab.t_minScaled">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;Time&quot;">
+</quantity>
+<unit string="&quot;s&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="23" name="tab.verboseExtrapolation" variability="parameter" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="= true, if warning messages are to be printed if time is outside the table definition range">
+<bindExpression string="false">
+</bindExpression>
+</variable>
+<variable id="24" name="tab.timeScale" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Time scale of first table column">
+<bindExpression string="1.0">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;Time&quot;">
+</quantity>
+<unit string="&quot;s&quot;">
+</unit>
+<minValue string="2.220446049250313e-16">
+</minValue>
+</attributesValues>
+</variable>
+<variable id="25" name="tab.extrapolation" variability="parameter" direction="none" type="enumeration(HoldLastPoint, LastTwoPoints, Periodic, NoExtrapolation)" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Extrapolation of data outside the definition range">
+<bindExpression string="Modelica.Blocks.Types.Extrapolation.HoldLastPoint">
+</bindExpression>
+<attributesValues>
+<minValue string="Modelica.Blocks.Types.Extrapolation.HoldLastPoint">
+</minValue>
+<maxValue string="Modelica.Blocks.Types.Extrapolation.NoExtrapolation">
+</maxValue>
+</attributesValues>
+</variable>
+<variable id="26" name="tab.smoothness" variability="parameter" direction="none" type="enumeration(LinearSegments, ContinuousDerivative, ConstantSegments, MonotoneContinuousDerivative1, MonotoneContinuousDerivative2, ModifiedContinuousDerivative)" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Smoothness of table interpolation">
+<bindExpression string="Modelica.Blocks.Types.Smoothness.LinearSegments">
+</bindExpression>
+<attributesValues>
+<minValue string="Modelica.Blocks.Types.Smoothness.LinearSegments">
+</minValue>
+<maxValue string="Modelica.Blocks.Types.Smoothness.ModifiedContinuousDerivative">
+</maxValue>
+</attributesValues>
+</variable>
+<variable id="27" name="tab.verboseRead" variability="parameter" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="= true, if info message that file is loading is to be printed">
+<bindExpression string="true">
+</bindExpression>
+</variable>
+<variable id="28" name="tab.fileName" variability="parameter" direction="none" type="String" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="File where matrix is stored">
+<bindExpression string="&quot;NoName&quot;">
+</bindExpression>
+</variable>
+<variable id="29" name="tab.tableName" variability="parameter" direction="none" type="String" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table name on file or in function usertab (see docu)">
+<bindExpression string="&quot;NoName&quot;">
+</bindExpression>
+</variable>
+<variable id="30" name="tab.tableOnFile" variability="parameter" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="= true, if table is defined on file or in function usertab">
+<bindExpression string="false">
+</bindExpression>
+</variable>
+<variable id="31" name="tab.nout" variability="parameter" direction="none" type="Integer" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Number of outputs">
+<bindExpression string="1">
+</bindExpression>
+<attributesValues>
+<minValue string="1">
+</minValue>
+</attributesValues>
+</variable>
+</variablesList>
+</knownVariables>
+<externalVariables dimension="1">
+<variablesList>
+<variable id="1" name="tab.tableID" variability="externalObject:Modelica.Blocks.Types.ExternalCombiTimeTable" direction="none" type="ExternalObject" fixed="false" flow="NonConnector" stream="NonStreamConnector" comment="External table object">
+<bindExpression string="Modelica.Blocks.Types.ExternalCombiTimeTable.constructor(&quot;NoName&quot;, &quot;NoName&quot;, tab.table, tab.startTime, tab.columns, Modelica.Blocks.Types.Smoothness.LinearSegments, Modelica.Blocks.Types.Extrapolation.HoldLastPoint, tab.shiftTime, tab.timeEvents, false, tab.delimiter, tab.nHeaderLines)">
+</bindExpression>
+</variable>
+</variablesList>
+</externalVariables>
+<aliasVariables dimension="1">
+<variablesList>
+<variable id="1" name="tab.y[1]" variability="continuous" direction="none" type="Real" fixed="false" flow="NonFlow" stream="NonStream" comment="Connector of Real output signals">
+<bindExpression string="y">
+</bindExpression>
+</variable>
+</variablesList>
+</aliasVariables>
+</variables>
+<equations dimension="7">
+<whenEquation id="1">
+<WhenOperator>
+tab.nextTimeEvent := if tab.nextTimeEventScaled &lt; 1e60 then tab.nextTimeEventScaled else 1e60
+</WhenOperator>
+<whenEquationCondition>
+{$whenCondition1, false}
+</whenEquationCondition>
+</whenEquation>
+<whenEquation id="2">
+<WhenOperator>
+tab.nextTimeEventScaled := Modelica.Blocks.Tables.Internal.getNextTimeEvent(tab.tableID, tab.timeScaled)
+</WhenOperator>
+<whenEquationCondition>
+{$whenCondition1, false}
+</whenEquationCondition>
+</whenEquation>
+<equation id="3">der(x) = y
+</equation>
+<equation id="4">y = tab.p_offset[1] + $cse1
+</equation>
+<equation id="5">tab.timeScaled = time
+</equation>
+<equation id="6">$whenCondition1 = time &gt;= pre(tab.nextTimeEvent)
+</equation>
+<equation id="7">$cse1 = Modelica.Blocks.Tables.Internal.getTimeTableValueNoDer2(tab.tableID, 1, tab.timeScaled, tab.nextTimeEventScaled, pre(tab.nextTimeEventScaled))
+</equation>
+</equations>
+<zeroCrossingList dimension="1">
+<zeroCrossingElement string="time &gt;= pre(tab.nextTimeEvent)">
+<involvedEquations>
+<equationId>
+6
+</equationId>
+</involvedEquations>
+</zeroCrossingElement>
+</zeroCrossingList>
+<functions>
+<function name="Modelica.Blocks.Tables.Internal.getNextTimeEvent">
+<ModelicaImplementation>function Modelica.Blocks.Tables.Internal.getNextTimeEvent &quot;Return next time event value of 1-dim. table where first column is time&quot;
+  input ExternalObject Modelica.Blocks.Types.ExternalCombiTimeTable tableID &quot;External table object&quot;;
+  input Real timeIn &quot;(Scaled) time value&quot;;
+  output Real nextTimeEvent &quot;(Scaled) next time event in table&quot;;
+
+  external &quot;C&quot; nextTimeEvent = ModelicaStandardTables_CombiTimeTable_nextTimeEvent(tableID, timeIn);
+end Modelica.Blocks.Tables.Internal.getNextTimeEvent;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Modelica.Blocks.Tables.Internal.getTimeTableTmax">
+<ModelicaImplementation>function Modelica.Blocks.Tables.Internal.getTimeTableTmax &quot;Return maximum abscissa value of 1-dim. table where first column is time&quot;
+  input ExternalObject Modelica.Blocks.Types.ExternalCombiTimeTable tableID &quot;External table object&quot;;
+  output Real timeMax &quot;Maximum abscissa value in table&quot;;
+
+  external &quot;C&quot; timeMax = ModelicaStandardTables_CombiTimeTable_maximumTime(tableID);
+end Modelica.Blocks.Tables.Internal.getTimeTableTmax;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Modelica.Blocks.Tables.Internal.getTimeTableTmin">
+<ModelicaImplementation>function Modelica.Blocks.Tables.Internal.getTimeTableTmin &quot;Return minimum abscissa value of 1-dim. table where first column is time&quot;
+  input ExternalObject Modelica.Blocks.Types.ExternalCombiTimeTable tableID &quot;External table object&quot;;
+  output Real timeMin &quot;Minimum abscissa value in table&quot;;
+
+  external &quot;C&quot; timeMin = ModelicaStandardTables_CombiTimeTable_minimumTime(tableID);
+end Modelica.Blocks.Tables.Internal.getTimeTableTmin;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Modelica.Blocks.Tables.Internal.getTimeTableValueNoDer2">
+<ModelicaImplementation>function Modelica.Blocks.Tables.Internal.getTimeTableValueNoDer2 &quot;Interpolate 1-dim. table where first column is time (but do not provide a second derivative function)&quot;
+  input ExternalObject Modelica.Blocks.Types.ExternalCombiTimeTable tableID &quot;External table object&quot;;
+  input Integer icol &quot;Column number&quot;;
+  input Real timeIn &quot;(Scaled) time value&quot;;
+  input Real nextTimeEvent &quot;(Scaled) next time event in table&quot;;
+  input Real pre_nextTimeEvent &quot;Pre-value of (scaled) next time event in table&quot;;
+  output Real y &quot;Interpolated value&quot;;
+
+  external &quot;C&quot; y = ModelicaStandardTables_CombiTimeTable_getValue(tableID, icol, timeIn, nextTimeEvent, pre_nextTimeEvent);
+end Modelica.Blocks.Tables.Internal.getTimeTableValueNoDer2;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Modelica.Blocks.Types.ExternalCombiTimeTable.constructor">
+<ModelicaImplementation>impure function Modelica.Blocks.Types.ExternalCombiTimeTable.constructor &quot;Initialize 1-dim. table where first column is time&quot;
+  input String tableName &quot;Table name&quot;;
+  input String fileName &quot;File name&quot;;
+  input Real[:, :] table;
+  input Real startTime;
+  input Integer[:] columns;
+  input enumeration(LinearSegments, ContinuousDerivative, ConstantSegments, MonotoneContinuousDerivative1, MonotoneContinuousDerivative2, ModifiedContinuousDerivative) smoothness;
+  input enumeration(HoldLastPoint, LastTwoPoints, Periodic, NoExtrapolation) extrapolation;
+  input Real shiftTime = 0.0;
+  input enumeration(Always, AtDiscontinuities, NoTimeEvents) timeEvents = Modelica.Blocks.Types.TimeEvents.Always;
+  input Boolean verboseRead = true &quot;= true: Print info message; = false: No info message&quot;;
+  input String delimiter = &quot;,&quot; &quot;Column delimiter character for CSV file&quot;;
+  input Integer nHeaderLines = 0 &quot;Number of header lines to ignore for CSV file&quot;;
+  output ExternalObject Modelica.Blocks.Types.ExternalCombiTimeTable externalCombiTimeTable;
+
+  external &quot;C&quot; externalCombiTimeTable = ModelicaStandardTables_CombiTimeTable_init3(fileName, tableName, table, size(table, 1), size(table, 2), startTime, columns, size(columns, 1), smoothness, extrapolation, shiftTime, timeEvents, verboseRead, delimiter, nHeaderLines);
+end Modelica.Blocks.Types.ExternalCombiTimeTable.constructor;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Modelica.Blocks.Types.ExternalCombiTimeTable.destructor">
+<ModelicaImplementation>impure function Modelica.Blocks.Types.ExternalCombiTimeTable.destructor &quot;Terminate 1-dim. table where first column is time&quot;
+  input ExternalObject Modelica.Blocks.Types.ExternalCombiTimeTable externalCombiTimeTable;
+
+  external &quot;C&quot; ModelicaStandardTables_CombiTimeTable_close(externalCombiTimeTable);
+end Modelica.Blocks.Types.ExternalCombiTimeTable.destructor;
+
+
+</ModelicaImplementation>
+</function>
+</functions>
+<additionalInfo>
+<solvingInfo>
+<matchingAlgorithm>
+<solvedIn variableId="1" equationId="4" />
+<solvedIn variableId="2" equationId="3" />
+<solvedIn variableId="3" equationId="5" />
+<solvedIn variableId="4" equationId="2" />
+<solvedIn variableId="5" equationId="1" />
+<solvedIn variableId="6" equationId="6" />
+<solvedIn variableId="7" equationId="7" />
+</matchingAlgorithm>
+<bltRepresentation>
+<bltRepresentation>
+<bltBlock id="1">
+<involvedEquation equationId="6" />
+</bltBlock>
+<bltBlock id="2">
+<involvedEquation equationId="5" />
+</bltBlock>
+<bltBlock id="3">
+<involvedEquation equationId="2" />
+</bltBlock>
+<bltBlock id="4">
+<involvedEquation equationId="7" />
+</bltBlock>
+<bltBlock id="5">
+<involvedEquation equationId="4" />
+</bltBlock>
+<bltBlock id="6">
+<involvedEquation equationId="3" />
+</bltBlock>
+<bltBlock id="7">
+<involvedEquation equationId="1" />
+</bltBlock>
+</bltRepresentation>
+</bltRepresentation>
+</solvingInfo>
+</additionalInfo>
+</dae>

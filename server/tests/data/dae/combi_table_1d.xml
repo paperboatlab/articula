@@ -1,0 +1,256 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dae xmlns:p1="http://www.w3.org/1998/Math/MathML"
+                                                xmlns:xlink="http://www.w3.org/1999/xlink"
+                                                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                                                xsi:noNamespaceSchemaLocation="http://home.dei.polimi.it/donida/Projects/AutoEdit/Images/DAE.xsd">
+<variables dimension="32">
+<orderedVariables dimension="2">
+<variablesList>
+<variable id="1" name="y2" variability="continuous" direction="output" type="Real" fixed="false" flow="NonFlow" stream="NonStream">
+</variable>
+<variable id="2" name="y" variability="continuous" direction="output" type="Real" fixed="false" flow="NonFlow" stream="NonStream">
+</variable>
+</variablesList>
+</orderedVariables>
+<knownVariables dimension="26">
+<variablesList>
+<variable id="1" name="tab.table[1,1]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (grid = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="0.0">
+</bindExpression>
+</variable>
+<variable id="2" name="tab.table[1,2]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (grid = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="0.0">
+</bindExpression>
+</variable>
+<variable id="3" name="tab.table[1,3]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (grid = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="1.0">
+</bindExpression>
+</variable>
+<variable id="4" name="tab.table[2,1]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (grid = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="1.0">
+</bindExpression>
+</variable>
+<variable id="5" name="tab.table[2,2]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (grid = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="2.0">
+</bindExpression>
+</variable>
+<variable id="6" name="tab.table[2,3]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (grid = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="3.0">
+</bindExpression>
+</variable>
+<variable id="7" name="tab.table[3,1]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (grid = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="2.0">
+</bindExpression>
+</variable>
+<variable id="8" name="tab.table[3,2]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (grid = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="3.0">
+</bindExpression>
+</variable>
+<variable id="9" name="tab.table[3,3]" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table matrix (grid = first column; e.g., table=[0, 0; 1, 1; 2, 4])">
+<bindExpression string="1.0">
+</bindExpression>
+</variable>
+<variable id="10" name="tab.delimiter" variability="parameter" direction="none" type="String" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Column delimiter character for CSV file">
+<bindExpression string="&quot;,&quot;">
+</bindExpression>
+</variable>
+<variable id="11" name="tab.nHeaderLines" variability="parameter" direction="none" type="Integer" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Number of header lines to ignore for CSV file">
+<bindExpression string="0">
+</bindExpression>
+</variable>
+<variable id="12" name="tab.columns[1]" variability="parameter" direction="none" type="Integer" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Columns of table to be interpolated">
+<bindExpression string="2">
+</bindExpression>
+</variable>
+<variable id="13" name="tab.columns[2]" variability="parameter" direction="none" type="Integer" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Columns of table to be interpolated">
+<bindExpression string="3">
+</bindExpression>
+</variable>
+<variable id="14" name="tab.tableID" variability="externalObject:Modelica.Blocks.Types.ExternalCombiTable1D" direction="none" type="ExternalObject" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="External table object">
+<bindExpression string="Modelica.Blocks.Types.ExternalCombiTable1D.constructor(&quot;NoName&quot;, &quot;NoName&quot;, tab.table, tab.columns, Modelica.Blocks.Types.Smoothness.LinearSegments, Modelica.Blocks.Types.Extrapolation.LastTwoPoints, false, tab.delimiter, tab.nHeaderLines)">
+</bindExpression>
+<attributesValues>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="15" name="u" variability="continuous" direction="input" type="Real" fixed="true" flow="NonFlow" stream="NonStream">
+<attributesValues>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="16" name="tab.isCsvExt" variability="parameter" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<bindExpression string="false">
+</bindExpression>
+</variable>
+<variable id="17" name="tab.u_max" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Maximum abscissa value defined in table">
+<bindExpression string="Modelica.Blocks.Tables.Internal.getTable1DAbscissaUmax(tab.tableID)">
+</bindExpression>
+</variable>
+<variable id="18" name="tab.u_min" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Minimum abscissa value defined in table">
+<bindExpression string="Modelica.Blocks.Tables.Internal.getTable1DAbscissaUmin(tab.tableID)">
+</bindExpression>
+</variable>
+<variable id="19" name="tab.verboseExtrapolation" variability="parameter" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="= true, if warning messages are to be printed if table input is outside the definition range">
+<bindExpression string="false">
+</bindExpression>
+</variable>
+<variable id="20" name="tab.extrapolation" variability="parameter" direction="none" type="enumeration(HoldLastPoint, LastTwoPoints, Periodic, NoExtrapolation)" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Extrapolation of data outside the definition range">
+<bindExpression string="Modelica.Blocks.Types.Extrapolation.LastTwoPoints">
+</bindExpression>
+<attributesValues>
+<minValue string="Modelica.Blocks.Types.Extrapolation.HoldLastPoint">
+</minValue>
+<maxValue string="Modelica.Blocks.Types.Extrapolation.NoExtrapolation">
+</maxValue>
+</attributesValues>
+</variable>
+<variable id="21" name="tab.smoothness" variability="parameter" direction="none" type="enumeration(LinearSegments, ContinuousDerivative, ConstantSegments, MonotoneContinuousDerivative1, MonotoneContinuousDerivative2, ModifiedContinuousDerivative)" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Smoothness of table interpolation">
+<bindExpression string="Modelica.Blocks.Types.Smoothness.LinearSegments">
+</bindExpression>
+<attributesValues>
+<minValue string="Modelica.Blocks.Types.Smoothness.LinearSegments">
+</minValue>
+<maxValue string="Modelica.Blocks.Types.Smoothness.ModifiedContinuousDerivative">
+</maxValue>
+</attributesValues>
+</variable>
+<variable id="22" name="tab.verboseRead" variability="parameter" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="= true, if info message that file is loading is to be printed">
+<bindExpression string="true">
+</bindExpression>
+</variable>
+<variable id="23" name="tab.fileName" variability="parameter" direction="none" type="String" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="File where matrix is stored">
+<bindExpression string="&quot;NoName&quot;">
+</bindExpression>
+</variable>
+<variable id="24" name="tab.tableName" variability="parameter" direction="none" type="String" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Table name on file or in function usertab (see docu)">
+<bindExpression string="&quot;NoName&quot;">
+</bindExpression>
+</variable>
+<variable id="25" name="tab.tableOnFile" variability="parameter" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="= true, if table is defined on file or in function usertab">
+<bindExpression string="false">
+</bindExpression>
+</variable>
+<variable id="26" name="tab.nout" variability="parameter" direction="none" type="Integer" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Number of outputs">
+<bindExpression string="2">
+</bindExpression>
+</variable>
+</variablesList>
+</knownVariables>
+<externalVariables dimension="1">
+<variablesList>
+<variable id="1" name="tab.tableID" variability="externalObject:Modelica.Blocks.Types.ExternalCombiTable1D" direction="none" type="ExternalObject" fixed="false" flow="NonConnector" stream="NonStreamConnector" comment="External table object">
+<bindExpression string="Modelica.Blocks.Types.ExternalCombiTable1D.constructor(&quot;NoName&quot;, &quot;NoName&quot;, tab.table, tab.columns, Modelica.Blocks.Types.Smoothness.LinearSegments, Modelica.Blocks.Types.Extrapolation.LastTwoPoints, false, tab.delimiter, tab.nHeaderLines)">
+</bindExpression>
+</variable>
+</variablesList>
+</externalVariables>
+<aliasVariables dimension="3">
+<variablesList>
+<variable id="1" name="tab.y[2]" variability="continuous" direction="none" type="Real" fixed="false" flow="NonFlow" stream="NonStream" comment="Connector of Real output signals">
+<bindExpression string="y2">
+</bindExpression>
+</variable>
+<variable id="2" name="tab.y[1]" variability="continuous" direction="none" type="Real" fixed="false" flow="NonFlow" stream="NonStream" comment="Connector of Real output signals">
+<bindExpression string="y">
+</bindExpression>
+</variable>
+<variable id="3" name="tab.u" variability="continuous" direction="none" type="Real" fixed="false" flow="NonFlow" stream="NonStream" comment="Connector of Real input signal">
+<bindExpression string="u">
+</bindExpression>
+</variable>
+</variablesList>
+</aliasVariables>
+</variables>
+<equations dimension="2">
+<equation id="1">y = Modelica.Blocks.Tables.Internal.getTable1DValueNoDer2(tab.tableID, 1, u)
+</equation>
+<equation id="2">y2 = Modelica.Blocks.Tables.Internal.getTable1DValueNoDer2(tab.tableID, 2, u)
+</equation>
+</equations>
+<functions>
+<function name="Modelica.Blocks.Tables.Internal.getTable1DAbscissaUmax">
+<ModelicaImplementation>function Modelica.Blocks.Tables.Internal.getTable1DAbscissaUmax &quot;Return maximum abscissa value of 1-dim. table defined by matrix&quot;
+  input ExternalObject Modelica.Blocks.Types.ExternalCombiTable1D tableID &quot;External table object&quot;;
+  output Real uMax &quot;Maximum abscissa value in table&quot;;
+
+  external &quot;C&quot; uMax = ModelicaStandardTables_CombiTable1D_maximumAbscissa(tableID);
+end Modelica.Blocks.Tables.Internal.getTable1DAbscissaUmax;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Modelica.Blocks.Tables.Internal.getTable1DAbscissaUmin">
+<ModelicaImplementation>function Modelica.Blocks.Tables.Internal.getTable1DAbscissaUmin &quot;Return minimum abscissa value of 1-dim. table defined by matrix&quot;
+  input ExternalObject Modelica.Blocks.Types.ExternalCombiTable1D tableID &quot;External table object&quot;;
+  output Real uMin &quot;Minimum abscissa value in table&quot;;
+
+  external &quot;C&quot; uMin = ModelicaStandardTables_CombiTable1D_minimumAbscissa(tableID);
+end Modelica.Blocks.Tables.Internal.getTable1DAbscissaUmin;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Modelica.Blocks.Tables.Internal.getTable1DValueNoDer2">
+<ModelicaImplementation>function Modelica.Blocks.Tables.Internal.getTable1DValueNoDer2 &quot;Interpolate 1-dim. table defined by matrix (but do not provide a second derivative function)&quot;
+  input ExternalObject Modelica.Blocks.Types.ExternalCombiTable1D tableID &quot;External table object&quot;;
+  input Integer icol &quot;Column number&quot;;
+  input Real u &quot;Abscissa value&quot;;
+  output Real y &quot;Interpolated value&quot;;
+
+  external &quot;C&quot; y = ModelicaStandardTables_CombiTable1D_getValue(tableID, icol, u);
+end Modelica.Blocks.Tables.Internal.getTable1DValueNoDer2;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Modelica.Blocks.Types.ExternalCombiTable1D.constructor">
+<ModelicaImplementation>impure function Modelica.Blocks.Types.ExternalCombiTable1D.constructor &quot;Initialize 1-dim. table defined by matrix&quot;
+  input String tableName &quot;Table name&quot;;
+  input String fileName &quot;File name&quot;;
+  input Real[:, :] table;
+  input Integer[:] columns;
+  input enumeration(LinearSegments, ContinuousDerivative, ConstantSegments, MonotoneContinuousDerivative1, MonotoneContinuousDerivative2, ModifiedContinuousDerivative) smoothness;
+  input enumeration(HoldLastPoint, LastTwoPoints, Periodic, NoExtrapolation) extrapolation = Modelica.Blocks.Types.Extrapolation.LastTwoPoints;
+  input Boolean verboseRead = true &quot;= true: Print info message; = false: No info message&quot;;
+  input String delimiter = &quot;,&quot; &quot;Column delimiter character for CSV file&quot;;
+  input Integer nHeaderLines = 0 &quot;Number of header lines to ignore for CSV file&quot;;
+  output ExternalObject Modelica.Blocks.Types.ExternalCombiTable1D externalCombiTable1D;
+
+  external &quot;C&quot; externalCombiTable1D = ModelicaStandardTables_CombiTable1D_init3(fileName, tableName, table, size(table, 1), size(table, 2), columns, size(columns, 1), smoothness, extrapolation, verboseRead, delimiter, nHeaderLines);
+end Modelica.Blocks.Types.ExternalCombiTable1D.constructor;
+
+
+</ModelicaImplementation>
+</function>
+<function name="Modelica.Blocks.Types.ExternalCombiTable1D.destructor">
+<ModelicaImplementation>impure function Modelica.Blocks.Types.ExternalCombiTable1D.destructor &quot;Terminate 1-dim. table defined by matrix&quot;
+  input ExternalObject Modelica.Blocks.Types.ExternalCombiTable1D externalCombiTable1D;
+
+  external &quot;C&quot; ModelicaStandardTables_CombiTable1D_close(externalCombiTable1D);
+end Modelica.Blocks.Types.ExternalCombiTable1D.destructor;
+
+
+</ModelicaImplementation>
+</function>
+</functions>
+<additionalInfo>
+<solvingInfo>
+<matchingAlgorithm>
+<solvedIn variableId="1" equationId="2" />
+<solvedIn variableId="2" equationId="1" />
+</matchingAlgorithm>
+<bltRepresentation>
+<bltRepresentation>
+<bltBlock id="1">
+<involvedEquation equationId="2" />
+</bltBlock>
+<bltBlock id="2">
+<involvedEquation equationId="1" />
+</bltBlock>
+</bltRepresentation>
+</bltRepresentation>
+</solvingInfo>
+</additionalInfo>
+</dae>

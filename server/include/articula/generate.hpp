@@ -105,7 +105,7 @@ std::string ode_from_dae_with_shapes(std::string_view xml, const std::string& mo
 
 // For tests: the files under domain/ the same DAE's external functions need (F4, articula#184), their C not looked for:
 // externals/<id>_externals.c, each called function's wrapper after its C function's prototype.
-std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, const std::string& model);
+std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, const std::string& model, std::string_view flat = {});
 
 // A Modelica expression as omc prints it (backend DAE) → C++. `name(var, der)` spells a
 // variable (der: its derivative). Throws GenerateError naming what it can't translate.

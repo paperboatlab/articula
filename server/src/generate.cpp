@@ -140,7 +140,7 @@ struct Dae {
   std::vector<std::string> events;       // a when-clause: its branches come from the flat model (when_clauses())
   std::set<int> when_equations;          // the equations a when-clause assigns (their variables are held)
   std::vector<std::string> unsupported;  // equation kinds an ODE can't hold
-  std::vector<std::string> externals;    // external objects (a table's ID): the ODE path doesn't take them yet
+  std::vector<std::string> externals;    // external objects (an MSL table's ID), made by their constructors (articula#231)
   std::map<std::string, std::string> functions;  // the functions the model calls: name → their Modelica text
 };
 
@@ -271,8 +271,8 @@ Dae parse_dae(std::string_view xml) {
 // --- Modelica expressions → C++ ---
 
 struct Tok {
-  enum Kind { Num, Id, Sym, End } kind = End;
-  std::string s;
+  enum Kind { Num, Id, Sym, Str, End } kind = End;
+  std::string s;  // a Str's text, unescaped
 };
 
 std::vector<Tok> lex(std::string_view e) {
@@ -315,12 +315,26 @@ std::vector<Tok> lex(std::string_view e) {
       }
       out.push_back({Tok::Id, std::string(e.substr(i, j - i))});
       i = j;
+    } else if (c == '"') {  // a String: an external function's argument (articula#231)
+      std::string s;
+      std::size_t j = i + 1;
+      for (; j < e.size() && e[j] != '"'; ++j) {
+        if (e[j] == '\\' && j + 1 < e.size()) {
+          const char n = e[++j];
+          s += n == 'n' ? '\n' : n == 't' ? '\t' : n;
+        } else {
+          s += e[j];
+        }
+      }
+      if (j >= e.size()) throw GenerateError("unclosed \" in `" + std::string(e) + "`");
+      out.push_back({Tok::Str, std::move(s)});
+      i = j + 1;
     } else {
       static const std::string_view two[] = {"<=", ">=", "==", "<>"};
       std::string s(1, c);
       for (auto t : two)
         if (e.substr(i, 2) == t) s = std::string(t);
-      if (s.size() == 1 && std::string_view("+-*/^()<>,").find(c) == std::string_view::npos)
+      if (s.size() == 1 && std::string_view("+-*/^()<>,{}[];").find(c) == std::string_view::npos)
         throw GenerateError("can't translate `" + std::string(1, c) + "` in `" + std::string(e) + "`");
       out.push_back({Tok::Sym, s});
       i += s.size();
@@ -344,7 +358,11 @@ thread_local const Hybrid* t_hybrid = nullptr;
 // call to one is a call to its C wrapper, or the reason the ODE path doesn't take it.
 struct Calls {
   std::function<std::string(std::string_view id)> builtin;  // an external "builtin" function's own name, else ""
-  // a call to `id` with these C++ arguments → C++; nullopt: not an external function; throws its refusal
+  // which of `id`'s arguments the call takes as Modelica text, untranslated: an array, a String, an enumeration
+  // (articula#231); empty when none, or when `id` is no external function
+  std::function<std::vector<bool>(std::string_view id)> raw;
+  // a call to `id` with these C++ arguments (Modelica text where raw() says so) → C++; nullopt: not an external
+  // function; throws its refusal
   std::function<std::optional<std::string>(std::string_view id, const std::vector<std::string>& args)> call;
 };
 thread_local const Calls* t_calls = nullptr;
@@ -485,6 +503,29 @@ class Translator {
     want(")");
     return out;
   }
+  // A call's arguments, each translated, or as Modelica text where `raw` says so (its tokens, a String quoted again).
+  std::vector<std::string> raw_args(const std::vector<bool>& raw) {
+    want("(");
+    std::vector<std::string> out;
+    if (eat(")")) return out;
+    do {
+      if (out.size() < raw.size() && raw[out.size()]) {
+        std::string text;
+        for (int depth = 0; peek().kind != Tok::End; ++i_) {
+          const Tok& t = peek();
+          if (t.kind == Tok::Sym && (t.s == "(" || t.s == "{" || t.s == "[")) ++depth;
+          if (t.kind == Tok::Sym && (t.s == ")" || t.s == "}" || t.s == "]") && depth-- == 0) break;
+          if (t.kind == Tok::Sym && t.s == "," && depth == 0) break;
+          text += (text.empty() ? "" : " ") + (t.kind == Tok::Str ? cpp_string(t.s) : t.s);
+        }
+        out.push_back(std::move(text));
+      } else {
+        out.push_back(expr());
+      }
+    } while (eat(","));
+    want(")");
+    return out;
+  }
   std::string primary() {
     const Tok tok = peek();
     if (tok.kind == Tok::Num) {
@@ -535,6 +576,11 @@ class Translator {
     }
     if (t_hybrid && quiet_ == 0)  // in the equations eval() runs (a parameter's binding is computed once)
       if (const auto why = refused_call(id, static_cast<bool>(t_hybrid->relation))) throw GenerateError(*why);
+    if (t_calls && t_calls->raw && t_calls->call)  // an external function taking an array, a String or an enumeration
+      if (const std::vector<bool> raw = t_calls->raw(id); !raw.empty()) {
+        std::vector<std::string> a = raw_args(raw);
+        if (auto c = t_calls->call(id, a)) return *c;
+      }
     const bool quiet = id == "noEvent" || id == "smooth";  // omc makes no events inside smooth() either
     if (quiet) ++quiet_;
     static const std::map<std::string_view, std::pair<std::string_view, std::size_t>> fns = {
@@ -1182,10 +1228,14 @@ template <class Residual, class Jacobian>
 // --- external functions (F4, articula#184) ---
 
 // An external function as the model's functions declare it (omc's back-end dump keeps each one's Modelica text): what
-// the station passes it and gets back. The ODE path takes an external "C" function of Real, Integer and Boolean
-// scalars with one output, compiled from its C sources; anything else is refused with `why`.
+// the station passes it and gets back. The ODE path takes an external "C" function compiled from its C sources: inputs
+// of Real, Integer, Boolean and enumeration scalars, arrays of these, Strings and external objects (articula#231), and
+// one output, a scalar or an external object (a constructor), or none (a destructor); anything else is refused with
+// `why`.
 struct ExternalArg {
-  std::string name, type;  // type: Real, Integer or Boolean
+  std::string name, type;  // type: Real, Integer, Boolean, String, ExternalObject or enumeration
+  std::size_t dims = 0;    // an array's dimensions; 0 for a scalar
+  std::vector<std::string> literals;  // an enumeration's, in order (its values are 1, 2, …)
 };
 struct ExternalFunction {
   std::string name;              // as the equations call it: Ext.twice
@@ -1436,6 +1486,7 @@ struct Spec {
   // The external functions (F4, articula#184), and those eval() or params_of() call, through their C wrappers
   Externals externals;
   std::set<std::string> calls;
+  std::set<std::string> object_fields;  // the Params holding an external object (articula#231): std::shared_ptr<void>
   nlohmann::json icon = nlohmann::json::object();
   std::map<std::string, ConnectorDef> connectors;
 };
@@ -1529,9 +1580,46 @@ std::vector<std::string> flat_statements(const std::string& text) {
   return out;
 }
 
+// `a, f(b, c), {d, e}` split at its commas outside brackets and strings, each part trimmed.
+std::vector<std::string> split_list(std::string_view text) {
+  std::vector<std::string> out;
+  int depth = 0;
+  std::size_t from = 0;
+  for (std::size_t i = 0; i <= text.size(); ++i) {
+    const char c = i < text.size() ? text[i] : ',';
+    if (c == '"') {
+      for (++i; i < text.size() && text[i] != '"'; ++i)
+        if (text[i] == '\\') ++i;
+      continue;
+    }
+    if (c == '(' || c == '[' || c == '{') ++depth;
+    else if (c == ')' || c == ']' || c == '}') --depth;
+    else if (c == ',' && depth == 0) {
+      if (std::string part = trim(text.substr(from, i - from)); !part.empty() || i < text.size()) out.push_back(std::move(part));
+      from = i + 1;
+    }
+  }
+  return out;
+}
+
 // Whether `st` is a call of `f`: `assert(…)`.
 bool is_call(std::string_view st, std::string_view f) {
   return st.starts_with(f) && trim(st.substr(f.size())).starts_with("(");
+}
+
+// `size(a, k)` in an external clause, for an array input a of `f`: a and k, else nullopt.
+std::optional<std::pair<const ExternalArg*, std::size_t>> size_arg(const ExternalFunction& f, std::string_view text) {
+  std::string t = trim(text);
+  if (!t.starts_with("size") || !t.ends_with(")")) return std::nullopt;
+  t = trim(std::string_view(t).substr(4));
+  if (!t.starts_with("(")) return std::nullopt;
+  const auto parts = split_list(std::string_view(t).substr(1, t.size() - 2));
+  if (parts.size() != 2) return std::nullopt;
+  const std::string a = trim(parts[0]), k = trim(parts[1]);
+  if (k.empty() || !std::all_of(k.begin(), k.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) return std::nullopt;
+  for (const auto& in : f.inputs)
+    if (in.name == a && in.dims > 0) return std::pair{&in, static_cast<std::size_t>(std::stoul(k))};
+  return std::nullopt;
 }
 
 // An external function's declaration, from its Modelica text as omc prints it (`impure function Ext.twice … external
@@ -1569,25 +1657,45 @@ std::optional<ExternalFunction> parse_external(const std::string& name, std::str
       continue;
     }
     if (!in && !out) continue;
-    // `input Real x(unit = "m")`: the type, then the name; brackets on either make an array
+    // `input Real x(unit = "m")`: the type, then the name; brackets on either make an array. omc prints an external
+    // object's type as `ExternalObject <its class>`, an enumeration's as `enumeration(a, b)`.
     const std::string decl = trim(std::string_view(st).substr(in ? 5 : 6));
     std::string_view rest = decl;
     std::size_t k = 0;
-    while (k < rest.size() && !std::isspace(static_cast<unsigned char>(rest[k])) && rest[k] != '[') ++k;
-    const std::string type(rest.substr(0, k));
-    const bool array_type = k < rest.size() && rest[k] == '[';
-    if (array_type) k = rest.find(']', k) + 1;
-    const std::string named = trim(rest.substr(std::min(k, rest.size())));
+    while (k < rest.size() && !std::isspace(static_cast<unsigned char>(rest[k])) && rest[k] != '[' && rest[k] != '(') ++k;
+    std::string type(rest.substr(0, k));
+    std::vector<std::string> literals;
+    if (type == "enumeration" && k < rest.size() && rest[k] == '(') {
+      const std::size_t close = rest.find(')', k);
+      for (const auto& lit : split_list(rest.substr(k + 1, close == std::string_view::npos ? std::string_view::npos : close - k - 1)))
+        literals.push_back(trim(lit.substr(0, lit.find_first_of(" \t"))));
+      k = close == std::string_view::npos ? rest.size() : close + 1;
+    }
+    std::size_t dims = 0;
+    const auto count_dims = [&](std::string_view at) {  // `[:, :]` → 2
+      const std::size_t close = at.find(']');
+      dims += 1 + static_cast<std::size_t>(std::count(at.begin(), at.begin() + static_cast<std::ptrdiff_t>(std::min(close, at.size())), ','));
+      return close == std::string_view::npos ? at.size() : close + 1;
+    };
+    if (k < rest.size() && rest[k] == '[') k += count_dims(rest.substr(k));
+    std::string named = trim(rest.substr(std::min(k, rest.size())));
+    if (type == "ExternalObject") {  // its class's name, then the variable's
+      std::size_t c = 0;
+      while (c < named.size() && !std::isspace(static_cast<unsigned char>(named[c]))) ++c;
+      named = trim(std::string_view(named).substr(c));
+    }
     k = 0;
     while (k < named.size() && (std::isalnum(static_cast<unsigned char>(named[k])) || named[k] == '_')) ++k;
     const std::string var = named.substr(0, k);
-    const bool array = array_type || trim(std::string_view(named).substr(k)).starts_with("[");
-    (in ? f.inputs : f.outputs).push_back({var, type});
+    if (const std::string after = trim(std::string_view(named).substr(k)); after.starts_with("[")) count_dims(after);
+    (in ? f.inputs : f.outputs).push_back({.name = var, .type = type, .dims = dims, .literals = std::move(literals)});
     const std::string what = std::string(in ? "its input " : "its output ") + var;
     if (f.why) continue;
-    if (array) f.why = what + " is an array";
-    else if (type == "String") f.why = what + " is a String";
-    else if (type != "Real" && type != "Integer" && type != "Boolean") f.why = what + " is a " + type;
+    const bool scalar = type == "Real" || type == "Integer" || type == "Boolean" || type == "enumeration";
+    if (out && dims > 0) f.why = what + " is an array";
+    else if (out && type == "String") f.why = what + " is a String";
+    else if (dims > 0 && !scalar) f.why = what + " is an array of " + type;
+    else if (!scalar && type != "String" && type != "ExternalObject") f.why = what + " is a " + type;
   }
   const auto refuse = [&](const std::string& why) {
     if (!f.why) f.why = why;
@@ -1624,52 +1732,90 @@ std::optional<ExternalFunction> parse_external(const std::string& name, std::str
     }
   }
   if (f.why) return f;
-  if (f.outputs.size() != 1)
+  if (f.outputs.size() > 1 || (f.outputs.empty() && !f.name.ends_with(".destructor")))
     return refuse("it has " + std::to_string(f.outputs.size()) + " outputs; the ODE path calls an external function with one");
   const auto named = [](const std::vector<ExternalArg>& v, const std::string& n) {
     return std::any_of(v.begin(), v.end(), [&](const ExternalArg& a) { return a.name == n; });
   };
   if (!f.result.empty() && !named(f.outputs, f.result)) return refuse("its external clause sets `" + f.result + "`, not its output");
-  for (const auto& a : f.call)
-    if (!named(f.inputs, a) && !named(f.outputs, a))
-      return refuse("its external clause passes `" + a + "`; the ODE path passes inputs and outputs as they are");
-  if (f.result.empty() && std::find(f.call.begin(), f.call.end(), f.outputs.front().name) == f.call.end())
-    return refuse("its external clause never sets its output " + f.outputs.front().name);
+  for (const auto& a : f.call) {
+    if (named(f.inputs, a) || named(f.outputs, a)) continue;
+    if (const auto d = size_arg(f, a); d && d->second <= d->first->dims) continue;  // size(table, 1)
+    return refuse("its external clause passes `" + a + "`; the ODE path passes inputs, outputs and their sizes as they are");
+  }
+  for (const auto& o : f.outputs) {
+    if (o.type == "ExternalObject" && (!f.name.ends_with(".constructor") || f.result != o.name))
+      return refuse("its output " + o.name + " is an external object, which only a constructor returns");
+    if (f.result.empty() && std::find(f.call.begin(), f.call.end(), o.name) == f.call.end())
+      return refuse("its external clause never sets its output " + o.name);
+  }
   return f;
 }
 
-// The C type Modelica's external interface gives a scalar of `type`.
-std::string c_type(const std::string& type) { return type == "Real" ? "double" : "int"; }
-
-// The wrapper the station's C++ calls for `f`: the inputs in declaration order, as C types, the output back as a
-// double. In C, beside the function's Include, so a static function the Include defines is in reach.
-std::string external_wrapper(const ExternalFunction& f, const std::string& wrapper) {
-  std::string params, args;
-  for (std::size_t k = 0; k < f.inputs.size(); ++k)
-    params += (k ? ", " : "") + c_type(f.inputs[k].type) + " " + f.inputs[k].name;
-  const ExternalArg& out = f.outputs.front();
-  for (std::size_t k = 0; k < f.call.size(); ++k)
-    args += (k ? ", " : "") + (f.call[k] == out.name ? "&" + out.name : f.call[k]);
-  std::string s = "/* " + f.name + " */\ndouble " + wrapper + "(" + (params.empty() ? "void" : params) + ") {\n  " +
-                  c_type(out.type) + " " + out.name + " = 0;\n  ";
-  if (!f.result.empty()) s += out.name + " = ";
-  s += f.c_name + "(" + args + ");\n";
-  if (out.type == "Boolean") return s + "  return " + out.name + " != 0 ? 1.0 : 0.0;\n}\n";
-  return s + "  return (double)" + out.name + ";\n}\n";
+// The C type Modelica's external interface gives an input `a` (MLS 12.9.1): a scalar's, an array's element pointer, a
+// String's const char*, an external object's void*.
+std::string c_type(const ExternalArg& a) {
+  if (a.type == "ExternalObject") return "void*";
+  if (a.type == "String") return "const char*";
+  const std::string scalar = a.type == "Real" ? "double" : "int";  // Integer, Boolean and enumeration: int
+  return a.dims > 0 ? "const " + scalar + "*" : scalar;
 }
 
-// The C prototype Modelica's external interface gives `f`'s C function, for one with no Include to declare it.
+// What the wrapper of `f` returns: its output as a double (a scalar), void* (an external object), or void (none).
+std::string wrapper_return(const ExternalFunction& f) {
+  if (f.outputs.empty()) return "void";
+  return f.outputs.front().type == "ExternalObject" ? "void*" : "double";
+}
+
+// The wrapper's parameters, type and name: the inputs in declaration order, each array followed by its sizes.
+std::vector<std::pair<std::string, std::string>> wrapper_params(const ExternalFunction& f) {
+  std::vector<std::pair<std::string, std::string>> out;
+  for (const auto& a : f.inputs) {
+    out.emplace_back(c_type(a), a.name);
+    for (std::size_t k = 1; k <= a.dims; ++k) out.emplace_back("size_t", a.name + "_size_" + std::to_string(k));
+  }
+  return out;
+}
+
+// The wrapper the station's C++ calls for `f`: the inputs in declaration order, as C types (an array with its sizes),
+// the output back as wrapper_return() says. In C, beside the function's Include, so a static function the Include
+// defines is in reach.
+std::string external_wrapper(const ExternalFunction& f, const std::string& wrapper) {
+  std::string params, args;
+  for (const auto& [type, name] : wrapper_params(f)) params += (params.empty() ? "" : ", ") + type + " " + name;
+  const ExternalArg* out = f.outputs.empty() ? nullptr : &f.outputs.front();
+  for (std::size_t k = 0; k < f.call.size(); ++k) {
+    std::string arg = f.call[k];
+    if (out && arg == out->name) arg = "&" + out->name;
+    else if (const auto d = size_arg(f, arg)) arg = d->first->name + "_size_" + std::to_string(d->second);
+    args += (k ? ", " : "") + arg;
+  }
+  std::string s = "/* " + f.name + " */\n" + wrapper_return(f) + " " + wrapper + "(" + (params.empty() ? "void" : params) + ") {\n";
+  if (!out && !f.inputs.empty() && f.inputs.front().type == "ExternalObject")  // a destructor: of nothing, nothing to do
+    s += "  if (!" + f.inputs.front().name + ") return;\n";
+  if (!out) return s + "  " + f.c_name + "(" + args + ");\n}\n";
+  if (out->type == "ExternalObject") return s + "  return " + f.c_name + "(" + args + ");\n}\n";
+  s += "  " + c_type(*out) + " " + out->name + " = 0;\n  ";
+  if (!f.result.empty()) s += out->name + " = ";
+  s += f.c_name + "(" + args + ");\n";
+  if (out->type == "Boolean") return s + "  return " + out->name + " != 0 ? 1.0 : 0.0;\n}\n";
+  return s + "  return (double)" + out->name + ";\n}\n";
+}
+
+// The C prototype Modelica's external interface gives `f`'s C function, for one with no Include to declare it: an
+// array as its element pointer, size(a, k) as size_t.
 std::string external_prototype(const ExternalFunction& f) {
   std::string params;
   for (std::size_t k = 0; k < f.call.size(); ++k) {
     std::string type;
     for (const auto& a : f.inputs)
-      if (a.name == f.call[k]) type = c_type(a.type);
+      if (a.name == f.call[k]) type = c_type(a);
     for (const auto& a : f.outputs)
-      if (a.name == f.call[k]) type = c_type(a.type) + "*";
+      if (a.name == f.call[k]) type = c_type(a) + "*";
+    if (type.empty() && size_arg(f, f.call[k])) type = "size_t";
     params += (k ? ", " : "") + type;
   }
-  const std::string ret = f.result.empty() ? "void" : c_type(f.outputs.front().type);
+  const std::string ret = f.result.empty() ? "void" : c_type(f.outputs.front());
   return ret + " " + f.c_name + "(" + (params.empty() ? "void" : params) + ");\n";
 }
 
@@ -1752,9 +1898,6 @@ std::vector<WhenClause> when_clauses(std::string_view flat) {
       }
     }
   }
-  for (const auto& clause : out)
-    for (const auto& b : clause)
-      if (b.condition.starts_with("{")) throw GenerateError("it has a when-clause on a vector of conditions, which the ODE path doesn't take yet");
   return out;
 }
 
@@ -1794,14 +1937,23 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       s.ode_blocker = "it has " + e + ", whose branches need the flat model";
       break;
     }
-  if (!s.ode_blocker && !d.externals.empty())
-    s.ode_blocker = "it has an external object (" + d.externals.front() + ", as an MSL table's), which the ODE path doesn't take yet";
   s.externals = externals ? *externals : externals_of(d);
   const std::map<std::string, std::string> wrapper = wrappers(s);
+  // An array or a String argument of an external function, from its Modelica text (articula#231); set below, once the
+  // variables can be spelled. `binding`: the parameter whose binding is being translated, for a refusal's words.
+  std::function<std::string(const ExternalFunction&, const ExternalArg&, const std::string&)> raw_arg;
+  std::string binding;
   const Calls calls{
       .builtin = [&](std::string_view id) -> std::string {
         const auto it = s.externals.functions.find(std::string(id));
         return it != s.externals.functions.end() && it->second.language == "builtin" ? it->second.c_name : std::string();
+      },
+      .raw = [&](std::string_view id) -> std::vector<bool> {
+        const auto it = s.externals.functions.find(std::string(id));
+        if (it == s.externals.functions.end() || it->second.why || it->second.language != "C") return {};
+        std::vector<bool> raw;
+        for (const auto& a : it->second.inputs) raw.push_back(a.dims > 0 || a.type == "String");
+        return std::find(raw.begin(), raw.end(), true) == raw.end() ? std::vector<bool>() : raw;
       },
       .call = [&](std::string_view id, const std::vector<std::string>& a) -> std::optional<std::string> {
         const auto it = s.externals.functions.find(std::string(id));
@@ -1810,15 +1962,41 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         if (f.why) throw GenerateError("it calls the external function " + f.name + ": " + *f.why);
         if (a.size() != f.inputs.size())
           throw GenerateError(f.name + "() with " + std::to_string(a.size()) + " arguments, for its " + std::to_string(f.inputs.size()) + " inputs");
+        // an MSL table read from a file (or usertab()): a station's module has no file access (articula#231)
+        if (f.c_name.starts_with("ModelicaStandardTables_"))
+          for (std::size_t k = 0; k < a.size(); ++k)
+            if (f.inputs[k].name == "fileName" || f.inputs[k].name == "tableName") {
+              std::string value;
+              try {
+                value = raw_arg(f, f.inputs[k], a[k]);
+              } catch (const GenerateError&) {  // not a constant: computed from the file's name
+              }
+              if (value == cpp_string("NoName")) continue;
+              std::string table = binding.ends_with(".tableID") ? binding.substr(0, binding.size() - 8) : binding;
+              throw GenerateError("the table " + (table.empty() ? std::string() : table + " ") +
+                                  "is read from a file (tableOnFile = true), and a station's module has no file access: give "
+                                  "the table in the model (table = [...], tableOnFile = false)");
+            }
         s.calls.insert(f.name);
         std::string out = "::" + wrapper.at(f.name) + "(";
         for (std::size_t k = 0; k < a.size(); ++k) {
-          const std::string& type = f.inputs[k].type;
-          out += (k ? ", " : "") + (type == "Real"      ? a[k]
-                                    : type == "Integer" ? "static_cast<int>(std::lround(" + a[k] + "))"
-                                                        : "((" + a[k] + ") != 0.0 ? 1 : 0)");
+          const ExternalArg& in = f.inputs[k];
+          out += k ? ", " : "";
+          if (in.dims > 0 || in.type == "String") out += raw_arg(f, in, a[k]);
+          else if (in.type == "Real") out += a[k];
+          else if (in.type == "ExternalObject") out += "(" + a[k] + ").get()";
+          else if (in.type == "Boolean") out += "((" + a[k] + ") != 0.0 ? 1 : 0)";
+          else out += "static_cast<int>(std::lround(" + a[k] + "))";  // Integer, enumeration
         }
-        return out + ")";
+        out += ")";
+        if (f.outputs.empty() || f.outputs.front().type != "ExternalObject") return out;
+        // a constructor: the object held by the Params, its destructor called when the last of them goes
+        std::string type = f.name.substr(0, f.name.size() - std::string_view(".constructor").size());
+        const auto dtor = s.externals.functions.find(type + ".destructor");
+        if (dtor == s.externals.functions.end()) throw GenerateError("the external object " + type + " has no destructor");
+        if (dtor->second.why) throw GenerateError("it calls the external function " + dtor->second.name + ": " + *dtor->second.why);
+        s.calls.insert(dtor->second.name);
+        return "std::shared_ptr<void>(" + out + ", ::" + wrapper.at(dtor->second.name) + ")";
       }};
   if (!s.ode_blocker && !d.unsupported.empty()) s.ode_blocker = "it has " + d.unsupported.front() + " equations";
 
@@ -1832,6 +2010,45 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   }
   for (const auto& v : d.known) known[v.name] = &v;
   for (const auto& v : d.alias) alias[v.name] = &v;
+
+  // An enumeration literal (Modelica.Blocks.Types.Smoothness.LinearSegments, articula#231) as its value, 1 for the first:
+  // by its type's literals, known from a parameter of that type bound to one of them, else from the external functions'
+  // enumeration inputs when the literal's name has one value in all of them.
+  std::map<std::string, std::vector<std::string>> enum_types;  // its type's name → its literals
+  std::vector<std::vector<std::string>> enum_lists;
+  const auto literals_of = [](std::string_view type) {
+    std::vector<std::string> out;
+    if (!type.starts_with("enumeration(") || !type.ends_with(")")) return out;
+    for (const auto& lit : split_list(type.substr(12, type.size() - 13))) out.push_back(trim(lit.substr(0, lit.find_first_of(" \t"))));
+    return out;
+  };
+  for (const auto& v : d.known)
+    if (auto lits = literals_of(v.type); !lits.empty()) {
+      const std::string bound = trim(v.bind.empty() ? v.start : v.bind);
+      if (const auto dot = bound.rfind('.'); dot != std::string::npos) enum_types[bound.substr(0, dot)] = lits;
+      enum_lists.push_back(std::move(lits));
+    }
+  for (const auto& [n, f] : s.externals.functions)
+    for (const auto& a : f.inputs)
+      if (!a.literals.empty()) enum_lists.push_back(a.literals);
+  const auto enum_literal = [&](const std::string& n) -> std::optional<std::size_t> {
+    const auto dot = n.rfind('.');
+    if (dot == std::string::npos) return std::nullopt;
+    const std::string type = n.substr(0, dot), lit = n.substr(dot + 1);
+    const auto at = [&](const std::vector<std::string>& lits) -> std::optional<std::size_t> {
+      const auto it = std::find(lits.begin(), lits.end(), lit);
+      if (it == lits.end()) return std::nullopt;
+      return static_cast<std::size_t>(it - lits.begin()) + 1;
+    };
+    if (const auto it = enum_types.find(type); it != enum_types.end()) return at(it->second);
+    std::optional<std::size_t> found;
+    for (const auto& lits : enum_lists)
+      if (const auto i = at(lits)) {
+        if (found && *found != *i) return std::nullopt;  // the name means two values: unknown
+        found = i;
+      }
+    return found;
+  };
 
   // C++ names, unique.
   std::map<std::string, std::string> idents;
@@ -1919,7 +2136,87 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       --alias_depth;
       return out;
     }
+    if (const auto index = enum_literal(n)) return num(static_cast<double>(*index));
     throw GenerateError("unknown variable " + n);
+  };
+
+  // An array argument (articula#231): a variable omc scalarised (table → table[1,1], table[1,2], …), a vector {a, b} or
+  // a matrix [a, b; c, d], as a temporary array of its elements in row-major order, Modelica's external layout, then
+  // its sizes. A String: a literal, or a parameter bound to one.
+  raw_arg = [&](const ExternalFunction& f, const ExternalArg& in, const std::string& text) -> std::string {
+    const auto refuse = [&](const std::string& why) -> std::string {
+      throw GenerateError("it calls the external function " + f.name + ": its input " + in.name + " is `" + text + "`, " + why);
+    };
+    if (in.type == "String") {
+      if (text.starts_with("\"")) return text;  // a literal, as the Translator quotes it
+      const auto it = known.find(text);
+      if (it == known.end() || it->second->type != "String") return refuse("which isn't a constant String");
+      const std::string bound = trim(it->second->bind.empty() ? it->second->start : it->second->bind);
+      const auto toks = lex(bound);
+      if (toks.size() != 2 || toks[0].kind != Tok::Str) return refuse("bound to `" + bound + "`, which isn't a constant String");
+      return cpp_string(toks[0].s);
+    }
+    std::vector<std::vector<std::string>> rows;  // its elements as Modelica text, by row (a vector: one row)
+    std::size_t dims = 1;
+    if (text.starts_with("{") || text.starts_with("[")) {
+      const std::string inner = text.substr(1, text.size() - 2);
+      std::size_t from = 0;
+      for (std::size_t i = 0; i <= inner.size(); ++i)  // a matrix's rows at its ;
+        if (i == inner.size() || (inner[i] == ';' && text.starts_with("["))) {
+          rows.push_back(split_list(std::string_view(inner).substr(from, i - from)));
+          from = i + 1;
+        }
+      dims = text.starts_with("[") ? 2 : 1;
+      if (rows.size() == 1 && rows[0].empty()) rows.clear();
+    } else {
+      // the scalarised elements: name[i] or name[i,j], wherever omc keeps them
+      std::map<std::vector<std::size_t>, std::string> at;
+      for (const auto* list : {&d.known, &d.ordered, &d.alias})
+        for (const auto& v : *list) {
+          if (!v.name.starts_with(text + "[") || !v.name.ends_with("]")) continue;
+          std::vector<std::size_t> index;
+          for (const auto& i : split_list(std::string_view(v.name).substr(text.size() + 1, v.name.size() - text.size() - 2))) {
+            if (i.empty() || !std::all_of(i.begin(), i.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) {
+              index.clear();
+              break;
+            }
+            index.push_back(std::stoul(i));
+          }
+          if (!index.empty()) at[index] = v.name;
+        }
+      if (at.empty()) return refuse("which the ODE path can't find as an array");
+      dims = at.begin()->first.size();
+      std::size_t n = 0, m = 1;
+      for (const auto& [index, name] : at) {
+        if (index.size() != dims || dims > 2) return refuse("an array of " + std::to_string(dims) + " dimensions");
+        n = std::max(n, index[0]);
+        if (dims == 2) m = std::max(m, index[1]);
+      }
+      rows.assign(dims == 2 ? n : 1, {});
+      for (std::size_t i = 1; i <= n; ++i)
+        for (std::size_t j = 1; j <= m; ++j) {
+          const auto it = at.find(dims == 2 ? std::vector<std::size_t>{i, j} : std::vector<std::size_t>{i});
+          if (it == at.end()) return refuse("an array with no element [" + std::to_string(i) + (dims == 2 ? ", " + std::to_string(j) : "") + "]");
+          rows[dims == 2 ? i - 1 : 0].push_back(it->second);
+        }
+    }
+    if (dims != in.dims) return refuse("an array of " + std::to_string(dims) + " dimensions, for one of " + std::to_string(in.dims));
+    std::size_t cols = rows.empty() ? 0 : rows.front().size();
+    for (const auto& r : rows)
+      if (r.size() != cols) return refuse("a matrix whose rows differ in length");
+    if (rows.empty() || cols == 0) return refuse("an empty array");
+    const bool real = in.type == "Real";
+    std::string elements;
+    for (const auto& r : rows)
+      for (const auto& e : r) {
+        const std::string v = to_cpp(e, spell);
+        elements += (elements.empty() ? "" : ", ") +
+                    (real ? v : in.type == "Boolean" ? "((" + v + ") != 0.0 ? 1 : 0)" : "static_cast<int>(std::lround(" + v + "))");
+      }
+    std::string out = std::string(real ? "std::vector<double>{" : "std::vector<int>{") + elements + "}.data()";
+    if (dims == 2) out += ", std::size_t{" + std::to_string(rows.size()) + "}, std::size_t{" + std::to_string(cols) + "}";
+    else out += ", std::size_t{" + std::to_string(rows.size() * cols) + "}";
+    return out;
   };
 
   // A torn set of equations (a BLT block of more than one): linear in its unknowns, it is assembled as A·z = b at each
@@ -2130,44 +2427,81 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         s.when_code += "    ";
         for (std::size_t j = 0; j < clause.size(); ++j) {
           const auto& b = clause[j];
-          const std::size_t c = s.conditions.size();
-          {
-            const Holding h(&in_condition);
-            s.conditions.push_back(to_cpp(b.condition, spell));
+          // a vector of conditions, when {a, b} (a CombiTimeTable's time events, articula#231): it runs when any rises
+          std::vector<std::string> parts = {b.condition};
+          if (b.condition.starts_with("{") && b.condition.ends_with("}"))
+            parts = split_list(std::string_view(b.condition).substr(1, b.condition.size() - 2));
+          std::string rose;
+          for (const auto& part : parts) {
+            rose += (rose.empty() ? "" : " || ") + ("rose(" + std::to_string(s.conditions.size()) + ")");
+            {
+              const Holding h(&in_condition);
+              s.conditions.push_back(to_cpp(part, spell));
+            }
+            s.condition_texts.push_back(part);
+            s.at_start.push_back(part.find("initial()") != std::string::npos);
           }
-          s.condition_texts.push_back(b.condition);
-          s.at_start.push_back(b.condition.find("initial()") != std::string::npos);
-          std::string body;
+          // The body's equations, sorted so each reads the new values of those it needs (a when-clause's equations hold
+          // together: nextTimeEvent from nextTimeEventScaled); the reinits last, from the new values too.
+          struct Assign {
+            std::string st, rhs;
+            std::size_t slot = 0;
+            std::set<std::string> reads;
+          };
+          std::vector<Assign> assigns;
+          std::vector<std::string> reinits;
           const Holding h(&in_body);
           for (const auto& st : b.body) {
             if (is_call(st, "assert")) continue;
             if (is_call(st, "terminate")) throw GenerateError("it calls terminate(), which the ODE path doesn't take");
             if (is_call(st, "reinit")) {
-              const std::size_t open = st.find('('), close = st.rfind(')');
-              const std::string args = st.substr(open + 1, close - open - 1);
-              int depth = 0;
-              std::size_t comma = std::string::npos;
-              for (std::size_t k = 0; k < args.size() && comma == std::string::npos; ++k) {
-                if (args[k] == '(' || args[k] == '[' || args[k] == '{') ++depth;
-                else if (args[k] == ')' || args[k] == ']' || args[k] == '}') --depth;
-                else if (args[k] == ',' && depth == 0) comma = k;
-              }
-              const std::string target = trim(std::string_view(args).substr(0, comma));
-              const auto it = state_index.find(target);
-              if (comma == std::string::npos || it == state_index.end())
-                throw GenerateError("`" + st + "` reinitialises no state omc's back end keeps");
-              body += "      xr[" + std::to_string(it->second) + "] = " + to_cpp(trim(std::string_view(args).substr(comma + 1)), spell) + ";\n";
-              s.reinit = true;
+              reinits.push_back(st);
               continue;
             }
             const auto sides = split_equation(st);
             const auto slot = sides ? discrete_slot.find(sides->first) : discrete_slot.end();
             if (slot == discrete_slot.end())
               throw GenerateError("the when-clause's `" + st + "` assigns no discrete variable omc's back end keeps");
-            body += "      next[" + std::to_string(slot->second) + "] = static_cast<double>(" + to_cpp(sides->second, spell) + ");\n";
+            Assign a{.st = st, .rhs = sides->second, .slot = slot->second, .reads = {}};
+            const std::function<std::string(std::string_view, bool)> recording = [&](std::string_view n, bool der) {
+              a.reads.insert(std::string(n));
+              return spell(n, der);
+            };
+            to_cpp(a.rhs, recording);
+            assigns.push_back(std::move(a));
           }
-          s.when_code += std::string(j ? " else " : "") + "if (rose(" + std::to_string(c) + ")) {  // " +
-                         std::string(j ? "elsewhen " : "when ") + b.condition + "\n" + body + "    }";
+          std::map<std::string, std::size_t> now;  // a variable this branch has assigned → its slot in next
+          const std::function<std::string(std::string_view, bool)> body_spell = [&](std::string_view n, bool der) {
+            if (const auto it = now.find(std::string(n)); !der && it != now.end()) return "next[" + std::to_string(it->second) + "]";
+            return spell(n, der);
+          };
+          std::string body;
+          for (std::vector<bool> done(assigns.size(), false); std::find(done.begin(), done.end(), false) != done.end();) {
+            bool moved = false;
+            for (std::size_t k = 0; k < assigns.size(); ++k) {
+              if (done[k]) continue;
+              const bool waits = std::any_of(assigns.begin(), assigns.end(), [&](const Assign& o) {
+                const std::size_t i = static_cast<std::size_t>(&o - assigns.data());
+                return i != k && !done[i] && assigns[k].reads.contains(s.discrete_names[o.slot]);
+              });
+              if (waits) continue;
+              body += "      next[" + std::to_string(assigns[k].slot) + "] = static_cast<double>(" + to_cpp(assigns[k].rhs, body_spell) + ");\n";
+              now[s.discrete_names[assigns[k].slot]] = assigns[k].slot;
+              done[k] = moved = true;
+            }
+            if (!moved) throw GenerateError("the when-clause's equations read each other in a loop, which the ODE path doesn't take");
+          }
+          for (const auto& st : reinits) {
+            const std::size_t open = st.find('('), close = st.rfind(')');
+            const std::string args = st.substr(open + 1, close - open - 1);
+            const auto parts_of = split_list(args);
+            const auto it = parts_of.size() == 2 ? state_index.find(parts_of[0]) : state_index.end();
+            if (it == state_index.end()) throw GenerateError("`" + st + "` reinitialises no state omc's back end keeps");
+            body += "      xr[" + std::to_string(it->second) + "] = " + to_cpp(parts_of[1], body_spell) + ";\n";
+            s.reinit = true;
+          }
+          s.when_code += std::string(j ? " else " : "") + "if (" + rose + ") {  // " + std::string(j ? "elsewhen " : "when ") + b.condition +
+                         "\n" + body + "    }";
         }
         s.when_code += "\n";
       }
@@ -2257,8 +2591,15 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
           if (expr.empty()) s.notices.push_back(n + " has no value; using 0");
           std::set<std::string> mine, *outer = reads;
           reads = &mine;
+          const std::string outer_binding = std::exchange(binding, n);
           value = expr.empty() ? "0.0" : to_cpp(expr, spell);
+          binding = outer_binding;
           reads = outer;
+          if (v.type == "ExternalObject") {  // an MSL table's ID: its constructor's object (articula#231)
+            if (!value.starts_with("std::shared_ptr<void>("))
+              throw GenerateError("the external object " + n + " is bound to `" + expr + "`, not to its constructor");
+            s.object_fields.insert(cname(n));
+          }
           for (const auto& m : mine) emit(m);
         }
         visiting.erase(n);
@@ -2347,9 +2688,9 @@ std::string register_cpp(const Spec& s) {
          "}));\n}\n";
 }
 
-std::string fields(const std::vector<std::string>& names) {
+std::string fields(const std::vector<std::string>& names, const std::set<std::string>& objects = {}) {
   std::string out;
-  for (const auto& n : names) out += "  double " + n + " = 0.0;\n";
+  for (const auto& n : names) out += objects.contains(n) ? "  std::shared_ptr<void> " + n + ";  // an external object\n" : "  double " + n + " = 0.0;\n";
   return out;
 }
 
@@ -2583,8 +2924,8 @@ std::string ode_cpp(const Spec& s) {
     for (const auto& n : s.calls) {
       const ExternalFunction& f = s.externals.functions.at(n);
       std::string types;
-      for (std::size_t k = 0; k < f.inputs.size(); ++k) types += (k ? ", " : "") + c_type(f.inputs[k].type);
-      externs += "double " + wrapper.at(n) + "(" + types + ");  // " + n + "\n";
+      for (const auto& [type, name] : wrapper_params(f)) types += (types.empty() ? "" : ", ") + (type == "size_t" ? "std::size_t" : type);
+      externs += wrapper_return(f) + " " + wrapper.at(n) + "(" + types + ");  // " + n + "\n";
     }
     externs += "}\n" + std::string(kModelicaUtilities);
   }
@@ -2593,11 +2934,11 @@ std::string ode_cpp(const Spec& s) {
   return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n" + (shapes.empty() ? "" : "#include <array>\n") +
          "#include <cmath>\n#include <optional>\n" + (shapes.empty() || solver || hybrid || !externs.empty() ? "" : "#include <string>\n") + "#include <vector>\n" +
          (solver || hybrid || !externs.empty() ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n" : "") +
-         (externs.empty() ? "" : "#include <cstdarg>\n#include <cstdlib>\n#include <cstring>\n" + externs) + "\nnamespace " + s.id +
+         (externs.empty() ? "" : "#include <cstdarg>\n#include <cstddef>\n#include <cstdlib>\n#include <cstring>\n" + std::string(s.object_fields.empty() ? "" : "#include <memory>\n") + externs) + "\nnamespace " + s.id +
          " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
          (solver ? std::string(kTornSolver) : std::string()) + "\n"
          "// " + s.label + "'s parameters and constants, computed once from the props.\nstruct Params {\n" +
-         fields(s.param_fields) + "};\n\n"
+         fields(s.param_fields, s.object_fields) + "};\n\n"
          "// One pass over the equations: the inputs, then each unknown in solving order.\nstruct Vars {\n" +
          fields(s.var_fields) + "};\n\n"
          "[[maybe_unused]] Params params_of([[maybe_unused]] const Values& in) {\n  Params p_;\n" + params +
@@ -2872,6 +3213,13 @@ std::string externals_c(const Spec& s) {
   std::string out = "/* Generated by `articula generate` from modelica/" + s.label + ".mo: the model's external functions (articula#184),\n"
                     "   each called through a wrapper the station's C++ declares. Rewritten on every generate, as is all of\n"
                     "   domain/externals/. */\n";
+  for (const auto& n : s.calls) {  // an array's sizes are size_t
+    const auto& in = s.externals.functions.at(n).inputs;
+    if (std::any_of(in.begin(), in.end(), [](const ExternalArg& a) { return a.dims > 0; })) {
+      out += "\n#include <stddef.h>\n";
+      break;
+    }
+  }
   std::set<std::string> included;
   for (const auto& n : s.calls) {
     const ExternalFunction& f = s.externals.functions.at(n);
@@ -3189,6 +3537,23 @@ std::string quoted_include(std::string_view line) {
   return close == std::string::npos ? std::string() : l.substr(1, close - 1);
 }
 
+// The MSL's C libraries (Modelica/Resources/C-Sources/readme.txt), each its files there (articula#231). ModelicaIO,
+// ModelicaMatIO and zlib (none listed) read and write files: the tables reach them only for a table on a file, which
+// kMslPrefix compiles out.
+const std::map<std::string, std::vector<std::string>> kMslLibraries = {
+    {"ModelicaExternalC", {"ModelicaFFT.c", "ModelicaInternal.c", "ModelicaRandom.c", "ModelicaStrings.c"}},
+    {"ModelicaStandardTables", {"ModelicaStandardTables.c", "ModelicaStandardTablesUsertab.c"}},
+    {"ModelicaIO", {}},
+    {"ModelicaMatIO", {}},
+    {"zlib", {}}};
+
+// What each MSL C file is compiled with, its own switches (C-Sources): a station's module has no file system, no
+// clock and no process id, and its tables come from the model (usertab() says it has none).
+constexpr const char* kMslPrefix =
+    "/* Articula (articula#231): a station's module has no file access, no clock and no process id, so the MSL's C is built\n"
+    "   without them, as its own switches allow. */\n"
+    "#define NO_FILE_SYSTEM\n#define NO_TIME\n#define NO_PID\n#define DUMMY_FUNCTION_USERTAB\n\n";
+
 // Finds each external "C" function's C through omc (F4, articula#184), which reads every library wherever it lies:
 // its Include and each file that includes by a quoted #include, found beside the including file or in its
 // IncludeDirectory (default modelica://<top>/Resources/Include); and each Library's <name>.c, in its SourceDirectory
@@ -3304,33 +3669,47 @@ void find_c(Omc& omc, Externals& ex) {
     std::set<std::string> deps;
     stray.clear();
     for (const auto& s : ann["Include"]) f.include += rewrite(s, {}, {}, roots, deps);
-    for (const auto& lib : ann["Library"]) {
+    const auto& libs = ann["Library"];
+    const bool tables = top == "Modelica" && std::find(libs.begin(), libs.end(), "ModelicaStandardTables") != libs.end();
+    for (const auto& lib : libs) {
       if (lib == "m") continue;
+      // The MSL's libraries (articula#231): several files each, by its C-Sources/readme.txt
+      const auto msl = top == "Modelica" ? kMslLibraries.find(lib) : kMslLibraries.end();
+      if (msl != kMslLibraries.end() && msl->second.empty()) {  // ModelicaIO, ModelicaMatIO, zlib: the files' own
+        if (tables) continue;  // the tables' C reaches them only to read a table from a file, compiled out
+        f.why = "its library " + lib + " reads and writes files, and a station's module has no file access";
+        break;
+      }
+      const std::vector<std::string> files = msl != kMslLibraries.end() ? msl->second : std::vector<std::string>{lib + ".c"};
       std::string found;
       for (std::size_t k = 0; k < source_dirs.size() && found.empty(); ++k) {
-        const std::string p = source_dirs[k].empty() ? std::string() : (fs::path(source_dirs[k]) / (lib + ".c")).generic_string();
-        if (!exists(p)) continue;
-        found = top + "/lib/" + fs::path(p).lexically_relative(source_dirs[k]).generic_string();
-        if (!ex.files.contains(found)) {
-          ex.files[found] = "";
-          std::set<std::string> mine;
-          std::vector<std::string> theirs = std::exchange(stray, {});
-          const std::string text = parse_value(omc.call("readFile(" + quote(p) + ")")).atom;
-          omc.errors();
-          // its own folder's root first, so what it includes beside it lands beside it
-          std::vector<Root> its = roots;
-          std::rotate(its.begin(), its.begin() + static_cast<std::ptrdiff_t>(1 + k), its.begin() + static_cast<std::ptrdiff_t>(2 + k));
-          ex.files[found] = rewrite(text, source_dirs[k], fs::path(found).parent_path().generic_string(), its, mine);
-          needs[found] = std::move(mine);
-          strays[found] = std::exchange(stray, std::move(theirs));
+        if (source_dirs[k].empty() || !exists((fs::path(source_dirs[k]) / files.front()).generic_string())) continue;
+        for (const auto& file : files) {
+          const std::string p = (fs::path(source_dirs[k]) / file).generic_string();
+          found = top + "/lib/" + fs::path(p).lexically_relative(source_dirs[k]).generic_string();
+          if (!ex.files.contains(found)) {
+            ex.files[found] = "";
+            std::set<std::string> mine;
+            std::vector<std::string> theirs = std::exchange(stray, {});
+            const std::string text = parse_value(omc.call("readFile(" + quote(p) + ")")).atom;
+            omc.errors();
+            if (text.empty()) throw GenerateError("can't read " + p + ", " + lib + "'s C (" + f.name + ")");
+            // its own folder's root first, so what it includes beside it lands beside it
+            std::vector<Root> its = roots;
+            std::rotate(its.begin(), its.begin() + static_cast<std::ptrdiff_t>(1 + k), its.begin() + static_cast<std::ptrdiff_t>(2 + k));
+            ex.files[found] = (msl != kMslLibraries.end() ? std::string(kMslPrefix) : std::string()) +
+                              rewrite(text, fs::path(p).parent_path().generic_string(), fs::path(found).parent_path().generic_string(), its, mine);
+            needs[found] = std::move(mine);
+            strays[found] = std::exchange(stray, std::move(theirs));
+          }
+          ex.sources.insert(found);
+          deps.insert(found);
         }
-        ex.sources.insert(found);
-        deps.insert(found);
       }
       if (found.empty()) {
         std::string where;
         for (const auto& uri : source_uris) where += (where.empty() ? "" : ", ") + uri;
-        f.why = "its library " + lib + " comes as a binary only (no " + lib + ".c in " + where +
+        f.why = "its library " + lib + " comes as a binary only (no " + files.front() + " in " + where +
                 "), and the ODE path compiles an external function from its C sources";
         break;
       }
@@ -3707,9 +4086,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     else {
       const std::string why = waits ? "a relation inside a nonlinear torn set (" + unheld + ") would make no event on it; Path Equations packs it without one"
                                     : *spec.ode_blocker;
-      const bool table = !waits && why.find("external object") != std::string::npos;
       unpackable = self + " takes the FMU path, which" + native + " The equations path refuses it: " + why + ". It packs once that path takes it" +
-                   (table ? " (articula#231)" : "") + "; the FMU path goes in F6 (articula#186)";
+                   "; the FMU path goes in F6 (articula#186)";
     }
     if (o.pack) throw GenerateError(unpackable);
   }
@@ -3814,8 +4192,8 @@ std::string ode_from_dae(std::string_view xml, const std::string& model, std::st
   return ode_cpp(s);
 }
 
-std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, const std::string& model) {
-  Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, {});
+std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, const std::string& model, std::string_view flat) {
+  Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, flat);
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
   return external_files(s);
 }

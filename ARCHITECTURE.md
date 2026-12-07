@@ -52,7 +52,8 @@ flowchart LR
   `package_check` (`paperboat package check --needs <json> --json`: the CLI holds the one version rule),
   `package_install` (`package install <package>@<version>` in a background thread: `{job}`, then
   `package_install_state {job}` for its state, latest line and words; `job`, never `id`, which is the message's own),
-  and `open_packages` (`paperboat launcher --page packages`, Find in Packages…).
+  and `open_packages` (`paperboat launcher --page packages`, Find in Packages…). The CLI's `--json` answer is read
+  whole, at the end of what it said (`json_at_end`): one line or pretty-printed over many, as paperboat 0.3.1 writes it.
   Make a package from these… (paperboat#259, articula#204): `package_make` (`paperboat package make <name> <files>`, the
   workspace's own files only; `dry` adds `--dry-run` and the answer's `installed`, `package list --json`'s row of
   that name or null, for the kit's name-taken warning (articula#225; the CLI's own since paperboat#375, `package list` asked only for an older CLI); otherwise `--to` the folder given, else `--hub` the hub it works

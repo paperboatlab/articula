@@ -1421,6 +1421,19 @@ int run_paperboat_streaming(const std::vector<std::string>& args, const fs::path
   return run_process_streaming(paperboat_bin(), args, log, on_line);
 }
 
+// The CLI's --json answer at the end of what it said (stdout and stderr share the log): on one line, or pretty-printed over
+// many (paperboat 0.3.1 writes dump(2): QA A), its first line starting at the margin with { or [. What it said before
+// (on stderr) comes first and is skipped. Discarded when there is none.
+json json_at_end(const std::vector<std::string>& lines) {
+  for (std::size_t i = lines.size(); i-- > 0;) {
+    if (lines[i].empty() || (lines[i][0] != '{' && lines[i][0] != '[')) continue;
+    std::string text;
+    for (std::size_t k = i; k < lines.size(); ++k) text += lines[k] + "\n";
+    if (json j = json::parse(text, nullptr, false); !j.is_discarded()) return j;
+  }
+  return json(json::value_t::discarded);
+}
+
 // The last lines of a log, for an error the user can act on.
 std::string log_tail(const fs::path& log, std::size_t lines = 12) {
   std::ifstream f(log);
@@ -2348,14 +2361,14 @@ json op_package_check(const json& in) {
   const json needs = in.value("needs", json());
   if (!needs.is_array()) throw std::runtime_error("package_check: the needs, a list");
   const fs::path log = private_file("check");
-  std::string last;  // its JSON is its last line (stdout and stderr share the log)
+  std::vector<std::string> said_lines;
   const int code = run_paperboat_streaming({"package", "check", "--needs", needs.dump(), "--json"}, log, [&](const std::string& line) {
-    if (!line.empty()) last = line;
+    said_lines.push_back(line);
   });
   const std::string said = log_tail(log, 6);
   std::error_code ec;
   fs::remove(log, ec);
-  const json rows = code == 0 ? json::parse(last, nullptr, false) : json();
+  const json rows = code == 0 ? json_at_end(said_lines) : json();
   if (!rows.is_array()) throw std::runtime_error(said.empty() ? "can't run " + paperboat_bin() : said);
   return rows;
 }
@@ -2912,13 +2925,11 @@ bool is_package(const std::optional<fs::path>& p) {
 // only an older one.
 json installed_named(const std::string& name) {
   const fs::path log = private_file("list");
-  std::string last;  // its JSON is its last line
-  const int code = run_paperboat_streaming({"package", "list", "--json"}, log, [&](const std::string& line) {
-    if (!line.empty()) last = line;
-  });
+  std::vector<std::string> lines;
+  const int code = run_paperboat_streaming({"package", "list", "--json"}, log, [&](const std::string& line) { lines.push_back(line); });
   std::error_code ec;
   fs::remove(log, ec);
-  const json rows = code == 0 ? json::parse(last, nullptr, false) : json();
+  const json rows = code == 0 ? json_at_end(lines) : json();
   for (const auto& row : rows.is_array() ? rows : json::array())
     if (row.is_object() && row.value("name", "") == name) return row;
   return nullptr;
@@ -2957,14 +2968,12 @@ json op_package_make(const json& in) {
   if (!dry && !licence.empty()) args.insert(args.end(), {"--license", licence});
   args.push_back("--json");
   const fs::path log = private_file("make");
-  std::string last;  // its JSON is its last line
-  const int code = run_paperboat_streaming(args, log, [&](const std::string& line) {
-    if (!line.empty()) last = line;
-  });
+  std::vector<std::string> lines;
+  const int code = run_paperboat_streaming(args, log, [&](const std::string& line) { lines.push_back(line); });
   std::string said = log_tail(log, 6);
   std::error_code ec;
   fs::remove(log, ec);
-  json out = code == 0 ? json::parse(last, nullptr, false) : json();
+  json out = code == 0 ? json_at_end(lines) : json();
   if (!out.is_object()) {
     // its words: from the CLI's own "paperboat: …" on
     if (const auto at = said.find("paperboat:"); at != std::string::npos) said = said.substr(at);

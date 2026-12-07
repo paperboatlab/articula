@@ -3036,8 +3036,8 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
   mo::Omc omc;  // never started: none of these asks omc
   const fs::path dir = store.home.parent_path(), cli = dir / "needs-paperboat", said = dir / "needs-said";
   std::ofstream(cli) << "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " << said.string() << "\ncase \"$1 $2 $3\" in\n"
-                     << "  \"package check --needs\") echo 'reading the indexes' >&2; echo '[{\"kind\":\"modelica-library\",\"name\":\"Buildings\",\"range\":\"10.0.0\","
-                     << "\"state\":\"missing\",\"have\":null,\"from\":null,\"install\":{\"package\":\"buildings\",\"version\":\"10.0.0\",\"update\":false}}]' ;;\n"
+                     << "  \"package check --needs\") echo 'reading the indexes' >&2; echo '['; echo '  {\"kind\":\"modelica-library\",\"name\":\"Buildings\",\"range\":\"10.0.0\","
+                     << "\"state\":\"missing\",\"have\":null,\"from\":null,\"install\":{\"package\":\"buildings\",\"version\":\"10.0.0\",\"update\":false}}'; echo ']' ;;\n"
                      << "  \"package install buildings@10.0.0\") echo 'installing buildings 10.0.0'; exit 0 ;;\n"
                      << "  \"package install ibpsa@3.0.1\") echo 'resolving'; echo \"paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\" >&2; echo 'you have 4.0.0 (loose)' >&2; exit 1 ;;\n"
                      << "  \"launcher --page packages\") exit 0 ;;\n"
@@ -3108,9 +3108,9 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
                      << "    *--hub*) echo '{\"name\":\"hubtools\",\"folder\":\"" << (store.hub / "packages" / "hubtools").string() << "\",\"files\":1,\"hub\":\"h\"}' ;;\n"
                      << "    *) echo '{\"name\":\"mytools\",\"folder\":\"" << made.string() << "\",\"files\":1,\"hub\":null}' ;; esac ;;\n"
                      << "  \"package make taken\") echo 'checking'; echo 'paperboat: a package folder taken is already there' >&2; exit 2 ;;\n"
-                     << "  \"package make given\") echo '{\"name\":\"given\",\"folder\":\"/x/given\",\"files\":[],\"addons\":[],\"installed\":{\"name\":\"given\",\"version\":\"2.0.0\",\"source\":\"index:paperboat-index\",\"hub\":null}}' ;;\n"
+                     << "  \"package make given\") echo 'reading the kinds' >&2; echo '{'; echo '  \"name\": \"given\",'; echo '  \"folder\": \"/x/given\",'; echo '  \"files\": [],'; echo '  \"addons\": [],'; echo '  \"installed\": {\"name\":\"given\",\"version\":\"2.0.0\",\"source\":\"index:paperboat-index\",\"hub\":null}'; echo '}' ;;\n"
                      << "  \"package make control\") echo '{\"name\":\"control\",\"folder\":\"/x/control\",\"files\":[],\"addons\":[]}' ;;\n"
-                     << "  \"package list --json\") echo '[{\"name\":\"control\",\"version\":\"1.2.0\",\"source\":\"index:paperboat-index\",\"hub\":null}]' ;;\n"
+                     << "  \"package list --json\") echo '['; echo '  {'; echo '    \"name\": \"control\",'; echo '    \"version\": \"1.2.0\",'; echo '    \"source\": \"index:paperboat-index\",'; echo '    \"hub\": null'; echo '  }'; echo ']' ;;\n"
                      << "  \"package install --from\") echo 'installing mytools 0.1.0'; exit 0 ;;\n"
                      << "  \"package pack " << made.string() << "\") echo 'packed " << (dir / "mytools-0.1.0.pbpkg").string() << "' ;;\n"
                      << "  *) exit 1 ;;\nesac\n";
@@ -3131,7 +3131,8 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   REQUIRE(control["ok"] == true);
   CHECK(control["result"].value("installed", json()).is_object());
   CHECK((control["result"]["installed"].is_object() && control["result"]["installed"].value("source", "") == "index:paperboat-index"));
-  // a CLI whose dry run says it itself (paperboat#375): as it is, package list never asked
+  // a CLI whose dry run says it itself (paperboat#375): as it is, package list never asked. Its answer and the list's
+  // come pretty-printed over many lines, as paperboat 0.3.1's --json does (QA A): the whole of it is read
   const json given = op(omc, {{"op", "package_make"}, {"name", "given"}, {"files", {valve}}, {"dry", true}});
   REQUIRE(given["ok"] == true);
   CHECK(given["result"].value("installed", json()) == json{{"name", "given"}, {"version", "2.0.0"}, {"source", "index:paperboat-index"}, {"hub", nullptr}});

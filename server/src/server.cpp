@@ -2886,9 +2886,21 @@ std::optional<fs::path> given_folder(const std::string& typed) {
   return user_path(typed);
 }
 
+// The folders this server's make wrote: Install it for me now and Save as .pbpkg… take only these, so the page can
+// install or pack nothing but what was just made from its own files.
+std::mutex made_lock;
+std::set<fs::path> made_folders;
+fs::path made_key(const fs::path& p) {
+  std::error_code ec;
+  const fs::path c = fs::weakly_canonical(p, ec);
+  return ec ? p.lexically_normal() : c;
+}
+
 bool is_package(const std::optional<fs::path>& p) {
   std::error_code ec;
-  return p && fs::is_regular_file(*p / "paperboat-package.toml", ec);
+  if (!p || !fs::is_regular_file(*p / "paperboat-package.toml", ec)) return false;
+  std::lock_guard lock(made_lock);
+  return made_folders.contains(made_key(*p));
 }
 
 // {name, files: [paths in the folder or hub], dry?, to? (the folder it goes in; none in a hub: its packages/), license?}:
@@ -2940,6 +2952,10 @@ json op_package_make(const json& in) {
     if (const auto at = said.find("paperboat:"); at != std::string::npos) said = said.substr(at);
     throw std::runtime_error(said.empty() ? "can't run " + paperboat_bin() : said);
   }
+  if (!dry && out.contains("folder") && out["folder"].is_string()) {
+    std::lock_guard lock(made_lock);
+    made_folders.insert(made_key(out["folder"].get<std::string>()));
+  }
   return out;
 }
 
@@ -2947,7 +2963,7 @@ json op_package_make(const json& in) {
 // the background as any install.
 json op_package_install_made(const json& in) {
   const auto from = given_folder(in.value("folder", ""));
-  if (!is_package(from)) throw std::runtime_error("not a package's folder");
+  if (!is_package(from)) throw std::runtime_error("not a package made here");
   const Place now = current_place();
   std::vector<std::string> args = {"package", "install", "--from", from->string()};
   if (now.kind == "hub" && inside(*from, now.root / "packages")) args.insert(args.end(), {"--hub", now.root.string()});

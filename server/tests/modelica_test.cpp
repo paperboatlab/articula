@@ -3105,6 +3105,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   std::ofstream(cli) << "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " << said.string() << "\ncase \"$1 $2 $3\" in\n"
                      << "  \"package make mytools\"|\"package make hubtools\") case \"$*\" in *--dry-run*) echo 'reading the kinds' >&2; "
                      << "echo '{\"name\":\"mytools\",\"folder\":\"/x/mytools\",\"files\":[],\"addons\":[]}' ;;\n"
+                     << "    *--hub*) echo '{\"name\":\"hubtools\",\"folder\":\"" << (store.hub / "packages" / "hubtools").string() << "\",\"files\":1,\"hub\":\"h\"}' ;;\n"
                      << "    *) echo '{\"name\":\"mytools\",\"folder\":\"" << made.string() << "\",\"files\":1,\"hub\":null}' ;; esac ;;\n"
                      << "  \"package make taken\") echo 'checking'; echo 'paperboat: a package folder taken is already there' >&2; exit 2 ;;\n"
                      << "  \"package install --from\") echo 'installing mytools 0.1.0'; exit 0 ;;\n"
@@ -3145,6 +3146,13 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
     INFO(bad.dump());
     CHECK(op(omc, ask)["ok"] == false);
   }
+
+  // a package folder this server didn't make (another package of yours, say): never installed or packed from here
+  const fs::path other = dir / "other";
+  fs::create_directories(other);
+  std::ofstream(other / "paperboat-package.toml") << "paperboat-package = 1\n";
+  CHECK(op(omc, {{"op", "package_install_made"}, {"folder", other.string()}})["ok"] == false);
+  CHECK(op(omc, {{"op", "package_pack"}, {"folder", other.string()}, {"to", dir.string()}})["ok"] == false);
 
   // Install it for me now: from the made folder, in the background as any install
   const json started = op(omc, {{"op", "package_install_made"}, {"folder", made.string()}});

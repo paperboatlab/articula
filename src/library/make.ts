@@ -1,6 +1,7 @@
 // Make a package from these… (paperboat#259, P7, articula#204): the models chosen in Files, made into a package with the
 // kit's MakePackage over the server's ops (package_make, package_install_made, package_pack, open_packages). Articula's
-// own part: which rows are files to make it from, its words, and its server's calls.
+// own part: which rows are files to make it from, its words, and its server's calls. The name-taken warning is the dry
+// run's `installed` (package_make); Add files… is `others`, the folder's .mo files (articula#225).
 import type { MakeCalls, MakeDry } from "@paperboatlab/ui/packages";
 import type { OmcCalls } from "../omc/omc.ts";
 
@@ -34,8 +35,9 @@ export async function waitJob(omc: Pick<OmcCalls, "op">, job: number, onLine: (l
   }
 }
 
-/** The kit's MakeCalls over the server's ops. */
-export function omcMake(omc: Pick<OmcCalls, "op">): MakeCalls {
+/** The kit's MakeCalls over the server's ops. `root`, the open folder or hub: Add files… offers its other .mo files
+ *  (`hub_files`, paths in it; the kit dry-runs them and adds what something takes, unticked). None open, no Add files…. */
+export function omcMake(omc: Pick<OmcCalls, "op">, root: string | undefined): MakeCalls {
   return {
     make: (body) => omc.op<MakeDry>("package_make", body),
     install: async (folder, onLine) => {
@@ -44,5 +46,7 @@ export function omcMake(omc: Pick<OmcCalls, "op">): MakeCalls {
     },
     pack: async (folder, to) => (await omc.op<{ line: string }>("package_pack", { folder, to })).line,
     openPackages: () => omc.op("open_packages").then(() => {}),
+    others: root ? async () => (await omc.op<{ path: string; kind: string }[]>("hub_files", { root }))
+      .filter((e) => e.kind === "file" && e.path.endsWith(".mo")).map((e) => e.path) : undefined,
   };
 }

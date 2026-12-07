@@ -74,7 +74,7 @@ and that you can share:
    library named after the package, each part between ``-`` or ``_`` capitalised (``my-tools`` is ``MyTools``).
    A single model is wrapped in a ``package.mo``; several go each ``within MyTools``. It is asked of
    ``paperboat package make --dry-run`` again as the name and the files change, and only the latest answer
-   counts. Articula has no **Add files…**: a package from Articula holds only the models you chose.
+   counts. **Add files…** lists the folder's other ``.mo`` files, unticked: tick those to put in too.
 4. **Name** it: a-z, 0-9 and ``-``, at most 64; until it is one, **Make package** is off, and a name it
    can't take says why. Articula doesn't warn when a package of that name is installed already (``package make
    --dry-run`` doesn't say so). If the install is then refused, the notification says the package was made but

@@ -2,6 +2,8 @@
 // row menu offers the item with "2 files"; the kit's dialog shows each file and what takes it (`package make --dry-run`),
 // what it becomes (a Modelica library, the package's module name) and, in a hub, its packages/ first; Make package runs
 // `package make`, then `package install --from` it, the session loads the library, and one toast says how it went.
+// A name you have a package of already is warned of (the dry run's `installed`), and Add files… offers the folder's
+// other .mo files unticked (articula#225).
 // PB_SHOTS=<dir> keeps the menu and the dialog in light and dark, against the mockup (make-package-p7-3a9f).
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -58,8 +60,23 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
     const dialog = page.locator(".make-package");
     await dialog.getByText("Make a package from 2 files").waitFor();
     await dialog.getByText("From Articula: the models you selected.").waitFor();
+    // a name you have a package of already: warned, from where it came, Make still on; another name, no warning
+    await page.keyboard.type("control");
+    const taken = dialog.locator(".make-taken");
+    await taken.waitFor();
+    assert.match(await taken.textContent() ?? "", /A package named control is installed.*from paperboat-index/);
+    assert.equal(await dialog.getByRole("button", { name: "Make package" }).isEnabled(), true, "a warning, never a refusal");
+    await page.keyboard.press("Control+A");
     await page.keyboard.type("my-tools");
     await dialog.getByText("MyTools").waitFor();
+    assert.equal(await taken.count(), 0);
+    // Add files…: the folder's other .mo files, unticked (Pipe.mo, Tank.mo); notes.md isn't a model, so not offered
+    await dialog.getByRole("button", { name: "Add files…" }).click();
+    const pipe = dialog.locator(".make-file", { hasText: "models/Pipe.mo" });
+    await pipe.waitFor();
+    assert.equal(await pipe.locator("input").isChecked(), false, "added unticked");
+    assert.equal(await dialog.locator(".make-file", { hasText: "notes.md" }).count(), 0);
+    assert.equal(await dialog.locator(".make-file").count(), 4, "the two chosen, then Pipe.mo and Tank.mo");
     const text = await dialog.textContent() ?? "";
     assert.match(text, /Modelica library · omc/);
     assert.match(text, /2 \.mo/);
@@ -73,7 +90,7 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
     assert.match(await page.locator(".toast", { hasText: "my-tools 0.1.0 made" }).textContent() ?? "", /in Pump study\/packages\/my-tools · installed for you · 1 add-on/);
     assert.equal(await dialog.count(), 0, "the dialog closed");
     const asked = (await calls()).filter((c) => !c.includes("--dry-run"));
-    assert.deepEqual(asked, ["make my-tools models/PumpStation.mo models/Valve.mo --license CC-BY-4.0", "install --from /hubs/pump-study/packages/my-tools", "load MyTools"]);
+    assert.deepEqual(asked, ["files /w", "make my-tools models/PumpStation.mo models/Valve.mo --license CC-BY-4.0", "install --from /hubs/pump-study/packages/my-tools", "load MyTools"]);
     await shot("make-made");
     // one model's menu, nothing chosen: the item for it alone
     await page.keyboard.press("Escape");

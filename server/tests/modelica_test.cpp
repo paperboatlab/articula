@@ -1465,6 +1465,7 @@ end Knot;
   CHECK(worst < 1e-9);
   fs::remove_all(dir);
 }
+#endif
 
 // A package whose functions are external "C" (F4, #184): their C from an Include and the files it includes
 // (IncludeDirectory's default, Resources/Include, one in a subfolder, ModelicaUtilities.h given by Articula), inline in an
@@ -1543,6 +1544,7 @@ double cube(double x) {
 )";
 }
 
+#ifndef _WIN32
 // The model with C externals exports on the ODE path, its C copied in and compiled as C, and runs as its ODE:
 // x' = −2x + t³ + x/2, y = 2x, the same RK4 at 10 ms here.
 TEST_CASE("a model's external C functions are compiled into the station, which runs as its ODE (#184)", "[modelica][omc][station]") {

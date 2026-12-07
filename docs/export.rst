@@ -270,9 +270,9 @@ The station module
 ~~~~~~~~~~~~~~~~~~
 
 Simplicial runs a station in Julix from its module, ``station.wasm``: the generated sources compiled to
-WebAssembly with Simplicial's ``scripts/build_station_module.sh <station dir>``, which puts it in the
-station's ``build-wasm/`` folder with ``station.wasm.json`` beside it. When it is there, **Export ▸
-Station** and **Linear station** pack it, and the ``.pst``'s ``PACKAGE.json`` gets a ``module`` entry:
+WebAssembly in Paperboat's build image by ``paperboat module build <station dir>``, which puts it in the
+station's ``build-wasm/`` folder with ``station.wasm.json`` beside it. **Export ▸ Station** and **Linear
+station** build it, then pack it, and the ``.pst``'s ``PACKAGE.json`` gets a ``module`` entry:
 
 .. list-table::
    :header-rows: 1
@@ -287,12 +287,28 @@ Station** and **Linear station** pack it, and the ``.pst``'s ``PACKAGE.json`` ge
    * - ``abi``
      - The station module interface it exports (``paperboat/system.h``): 1.
    * - ``build_image``
-     - What built it: the wasi-sdk and Paperboat versions, such as ``wasi-sdk-34.0 + paperboat 0.1.7``.
+     - What built it: the build image's name and version, such as ``paperboat-runtime-wasm-build:0.2.0-r1``.
 
 Each export generates the station afresh and removes an older ``build-wasm/``, so a module built there from
 the last export's sources is never packed with this one's. (``paperboat pack`` also packs a
 ``station.wasm`` put at the station's top by hand, as it is.) Without a module the ``.pst`` is as before: it
-runs as a station, but not in Julix. Articula does not build the module itself yet.
+runs as a station, but not in Julix.
+
+Building the module
+^^^^^^^^^^^^^^^^^^^
+
+The export runs ``paperboat module build`` on the generated station before it packs it. The build runs in
+Paperboat's build image (the ``wasm-build`` runtime: wasi-sdk, CMake, Ninja and Simplicial's WebAssembly
+SDK, pulled on first use, then offline), so this computer needs no compiler, CMake or Simplicial sources:
+only podman or docker, which omc needs here already. The same sources give the same ``station.wasm`` on
+every computer. Its output shows in the log and stays in ``articula_<model>.module.log`` in the temporary
+folder.
+
+When the module can't be built (no podman or docker, or the build fails), the export's notes say why, in
+Paperboat's words, and nothing half-built is left behind. Simplicial's ``pack`` from 0.2.0 on then refuses
+the station too: a C++ station's ``.pst`` always carries its module. With an older Simplicial, the ``.pst``
+is still written, without a module, and the note says so; that note goes once every station runs from its
+module (paperboat#301).
 
 Import
 ------

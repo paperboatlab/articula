@@ -102,7 +102,8 @@ flowchart LR
   are spelled through the equations' variables (`Spec::shapes`, the generated `shape_values` over `eval`, from the state
   as `read()` reads), on the FMU path read through value references; both draw them with the same `shape_entity`
   (`kShapeEntity`); its `Model` gives g, feedthrough, the states and, for a linear station, `linear()`; a `build-wasm/`
-  module is removed on each generate, and `paperboat pack` packs one built since).
+  module is removed on each generate, and `paperboat pack` packs one built since; `op_export` builds it first with
+  `paperboat module build`, in Paperboat's build image (`build_station_module()` in `server.cpp`, paperboat#300)).
 - `server/src/main.cpp`: the `articula-server` binary: the server, and `check`, `generate`, `icon`.
 - `src/App.tsx`: the window (REBRAND: the kit's `.win > .bar`, the frame (the bar, Files/Library and Simulate one surface, the stage and the console in the kit's `.bay`), the kit's `EditorTabs` for the
   open models and `RuntimesKey` for omc, the Panels key, Ctrl K (with the kit's `exampleCommands`: Open example: <name>), menus from the command registry, the

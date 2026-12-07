@@ -3037,6 +3037,69 @@ end TornIn;
   fs::remove_all(dir);
 }
 
+// The station module through `paperboat module build` (paperboat#300): a stand-in paperboat (PAPERBOAT_BIN), as the
+// real one needs podman and the build image.
+TEST_CASE("an export builds the station module with paperboat module build, else says why", "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-module-test";
+  fs::remove_all(dir);
+  const fs::path bin = dir / "paperboat", station = dir / "station", log = dir / "module.log", calls = dir / "calls.txt";
+  fs::create_directories(station);
+  // PAPERBOAT_BIN as it was, back whatever happens (a failed REQUIRE included), so later tests don't see ours
+  struct Env {
+    std::optional<std::string> was = std::getenv("PAPERBOAT_BIN") ? std::optional<std::string>(std::getenv("PAPERBOAT_BIN")) : std::nullopt;
+    ~Env() { was ? setenv("PAPERBOAT_BIN", was->c_str(), 1) : unsetenv("PAPERBOAT_BIN"); }
+  } const env;
+  const auto paperboat = [&](const std::string& body) {
+    std::ofstream(bin) << "#!/usr/bin/env bash\necho \"$*\" >> " << calls.string() << "\n" << body;
+    fs::permissions(bin, fs::perms::owner_all);
+  };
+  setenv("PAPERBOAT_BIN", bin.c_str(), 1);
+
+  // built: in the image, by paperboat, where pack takes it; its output streamed
+  paperboat("mkdir -p \"$3/build-wasm\"\necho \"building $3's module in the build image…\" >&2\nprintf wasm > \"$3/build-wasm/station.wasm\"\n"
+            "echo '{\"abi\": 1}' > \"$3/build-wasm/station.wasm.json\"\necho \"$3/build-wasm/station.wasm\"\n");
+  std::vector<std::string> lines;
+  mo::ModuleBuild b = mo::build_station_module(station, log, [&](const std::string& l) { lines.push_back(l); });
+  CHECK(b.built);
+  CHECK(b.note.empty());
+  CHECK(read_text(calls) == "module build " + station.string() + "\n");  // no compiler, CMake or engine sources here
+  CHECK(fs::exists(station / "build-wasm" / "station.wasm"));
+  CHECK(std::find(lines.begin(), lines.end(), "building " + station.string() + "'s module in the build image…") != lines.end());
+
+  // no podman or docker: the note says what paperboat said, the cause and the fix
+  paperboat("echo \"paperboat: a station's module is built in Paperboat's build image, which needs podman or docker, and neither is "
+            "here: install podman (podman.io), then try again\" >&2\nexit 1\n");
+  b = mo::build_station_module(station, log);
+  CHECK_FALSE(b.built);
+  CHECK_THAT(b.note, Catch::Matchers::StartsWith("no station module: a station's module is built in Paperboat's build image"));
+  CHECK_THAT(b.note, Catch::Matchers::ContainsSubstring("install podman"));
+  CHECK_FALSE(fs::exists(station / "build-wasm"));  // the earlier module isn't packed as this export's
+
+  // PAPERBOAT_BACKENDS leaves no backend it can use: paperboat's message is followed by the daemon's own line, and
+  // the note is still paperboat's, not that last line
+  paperboat("printf '%s\\n%s\\n' \"paperboat: a station's module is built in Paperboat's build image, which needs podman or docker, and "
+            "neither is here: install podman (podman.io), then try again\" '(runtime paperboat-runtime-wasm-build: no backend can run it)' >&2\n"
+            "exit 1\n");
+  b = mo::build_station_module(station, log);
+  CHECK_FALSE(b.built);
+  CHECK_THAT(b.note, Catch::Matchers::StartsWith("no station module: a station's module is built in Paperboat's build image"));
+  CHECK_THAT(b.note, Catch::Matchers::ContainsSubstring("install podman"));
+
+  // a failed build leaves nothing half-built
+  paperboat("mkdir -p \"$3/build-wasm\"\necho half > \"$3/build-wasm/station.wasm\"\necho 'paperboat: the module didn'\"'\"'t build (exit 1)' >&2\nexit 1\n");
+  b = mo::build_station_module(station, log);
+  CHECK_FALSE(b.built);
+  CHECK_THAT(b.note, Catch::Matchers::ContainsSubstring("didn't build"));
+  CHECK_FALSE(fs::exists(station / "build-wasm"));
+
+  // no paperboat at all
+  setenv("PAPERBOAT_BIN", (dir / "none").c_str(), 1);
+  b = mo::build_station_module(station, log);
+  CHECK_FALSE(b.built);
+  CHECK_THAT(b.note, Catch::Matchers::ContainsSubstring("paperboat can't be run"));
+  fs::remove_all(dir);
+}
+
 TEST_CASE("icon, generate (dry, with progress) and simulate answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-test";

@@ -9,7 +9,7 @@ The bar holds the menus, the workspace (a folder or a hub, its menu under the ch
 in a Paperboat window the window's own keys end it. Below it, three cards: **Files** and **Library** at the
 left (:kbd:`Ctrl B`), the model in the middle, the source and **Simulate**'s plots at the right
 (:kbd:`Ctrl Alt B`). Each card hides to a slim bar. **Focus mode** (:kbd:`Ctrl Shift Enter`, :kbd:`Cmd Shift Enter`
-on a Mac, View › Focus mode) hides both side cards at once, so the model has the window; the same key opens them again as
+on a Mac, View › Focus mode) hides both side cards and the Variables sheet at once, so the model has the window; the same key opens them again as
 they were, Simulate's width included. It works with the focus in the Text view too, and :kbd:`Esc` doesn't leave it. The **run notch** sits in the middle card's foot, as in
 Simplicial (see Simulating); the Console is a window over the page, closed by :kbd:`Esc`. The tab above the model names its file.
 The folder key in the bar's well (:kbd:`Ctrl Shift E`) shows **Files** and puts the focus in it;

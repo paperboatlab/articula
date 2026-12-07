@@ -37,6 +37,7 @@ import { checkTargets, classesIn, passes, resultMessages, summary, type CheckRes
 import { atom, parseValue } from "./omc/parse.ts";
 import type { Nested } from "./shell/Rail.tsx";
 import { InterfaceSheet } from "./sheet/index.tsx";
+import { focusPanels, fromFocusPanels } from "./shell/focusPanels.ts";
 import { IconView } from "./icon/IconView.tsx";
 import { LibraryModal } from "./shell/Dialogs.tsx";
 import { commandItems, MENUS } from "./shell/menus.ts";
@@ -163,9 +164,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [simWidth, setSimWidth] = useState(() => readStored("articula.simWidth", (v): v is number => typeof v === "number") ?? 420);
   useEffect(() => writeStored("articula.simWidth", simWidth), [simWidth]);
   const toggle = (side: Side, h?: boolean) => setHidden((now) => ({ ...now, [side]: h ?? !now[side] }));
-  // Focus mode (Ctrl Shift Enter, View › Focus mode; paperboat-ui#67): Files and library, Source and Simulate collapse, the
+  // Focus mode (Ctrl Shift Enter, View › Focus mode; paperboat-ui#67): Files and library, Source, Simulate and the Variables sheet collapse, the
   // model stays; the same key opens them again as they were (Simulate's width is kept while collapsed)
-  const focusMode = useFocusMode({ hidden, onHidden: (h) => setHidden(h as Record<Side, boolean>), remember: "articula.focus" });
+  const focusMode = useFocusMode({ hidden: focusPanels(hidden, sheet), remember: "articula.focus",
+    onHidden: (h) => { const p = fromFocusPanels(h); setHidden(p.hidden); setSheet(p.sheet); } });
   const side = !hidden.r;
   const setSide = (f: (shown: boolean) => boolean) => toggle("r", !f(side));
   const [running, setRunning] = useState(false);

@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { NeedsNotice, needShown, type NeedCheck, type NeedRow } from "@paperboatlab/ui/packages";
 import type { OmcCalls } from "../omc/omc.ts";
+import { waitJob } from "./make.ts";
 import { moNeeds, needRows, needsText, needsTitle, refusedWords, type Need, type Use } from "./needs.ts";
 
 /** What the notice asks of the server and the session; a stand-in in the page test. */
@@ -31,13 +32,7 @@ export function omcNeeds(omc: Pick<OmcCalls, "op">, load: (library: string) => P
     check: (needs) => omc.op<NeedCheck[]>("package_check", { needs }),
     install: async (pkg, version, onLine) => {
       const { job } = await omc.op<{ job: number }>("package_install", { package: pkg, version });
-      for (let said = ""; ;) {
-        const j = await omc.op<{ state: string; line: string; error: string }>("package_install_state", { job });
-        if (j.line && j.line !== said) onLine((said = j.line));
-        if (j.state === "done") return;
-        if (j.state === "failed") throw new Error(j.error || `${pkg} can't be installed`);
-        await new Promise((r) => setTimeout(r, 500));
-      }
+      await waitJob(omc, job, onLine, pkg);
     },
     load,
     openPackages: () => omc.op("open_packages").then(() => {}),

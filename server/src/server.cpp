@@ -2541,13 +2541,14 @@ json op_open_packages() {
 
 // The examples (paperboat#72): paperboat-examples' `modelica/` group, `[{id, name, description, path, …}]`
 // for Ctrl K's Open example: <name>; [] without paperboat or when it fails (Articula works without it).
+// With the examples of packages you don't have (--index, paperboat#296: source "index", package, version, index,
+// install); a paperboat without --index answers an error, and its list without them is read instead.
 json op_examples() {
-  try {
-    json list = json::parse(paperboat_output("example list --app articula --json"));
-    return list.is_array() ? list : json::array();
-  } catch (const json::exception&) {
-    return json::array();
+  for (const char* args : {"example list --app articula --index --json", "example list --app articula --json"}) {
+    const json list = json::parse(paperboat_output(args), nullptr, /*allow_exceptions=*/false);
+    if (list.is_array()) return list;
   }
+  return json::array();
 }
 
 // An example id goes through a shell (paperboat_output): plain path words only, never an option. It is `example`, never
@@ -2625,10 +2626,28 @@ json op_app_open(const json& in) {
 // Open example (paperboat#75): `paperboat example open <id> [--to <folder>]` opens it where it is (its
 // examples checkout or GitHub's cached copy) in a new window, whose banner offers to copy it into `to`,
 // the folder it was opened from; its entry, or why not.
+// One of a package you don't have (paperboat#296): {error, install} ({package, version, command}), not thrown, so the
+// page offers to install it (the kit's ExampleOffer).
 json op_example_open(const json& in) {
   const std::string id = example_id(in);
   const std::string to = in.value("to", "");
-  return paperboat_json("example open " + id + (to.empty() ? "" : " --to " + quoted_folder(to)), "example open");
+  const std::string args = "example open " + id + (to.empty() ? "" : " --to " + quoted_folder(to));
+  const json said = json::parse(paperboat_output(args + " --json"), nullptr, /*allow_exceptions=*/false);
+  if (!said.is_object()) throw std::runtime_error("paperboat example open failed; is paperboat on PATH or PAPERBOAT_BIN set?");
+  if (said.contains("error")) {
+    if (said.contains("install") && said["install"].is_object()) return {{"error", said["error"]}, {"install", said["install"]}};
+    throw std::runtime_error(said["error"].is_string() ? said["error"].get<std::string>() : wire(said["error"]));
+  }
+  return said;
+}
+
+// What installing an example's package would add (`paperboat package install <name> --dry-run`), for the offer. The
+// name goes through a shell: a package's name only.
+json op_package_plan(const json& in) {
+  static const std::regex kName("[a-z0-9][a-z0-9-]{0,63}");
+  const std::string name = in.value("package", "");
+  if (!std::regex_match(name, kName)) throw std::runtime_error("package_plan: no package named");
+  return paperboat_json("package install " + name + " --dry-run", "package install");
 }
 
 // The banner's Copy: `paperboat example copy <id> --to <folder> --open` copies it into <folder>/<its
@@ -3455,6 +3474,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_examples();
     } else if (op == "example_open") {
       out["result"] = op_example_open(in);
+    } else if (op == "package_plan") {
+      out["result"] = op_package_plan(in);
     } else if (op == "example_copy") {
       out["result"] = op_example_copy(in);
     } else if (op == "create_class") {
@@ -3541,7 +3562,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
                                                   "git", "hubs", "hub_files", "hub_new", "hub_open_malachite", "open_simplicial", "read_data",
                                                   "manage_runtimes", "examples", "example_open", "example_copy",
                                                   "package_check", "package_install", "package_install_state", "open_packages",
-                                                  "package_make", "package_install_made", "package_pack"};
+                                                  "package_make", "package_install_made", "package_pack", "package_plan"};
   // a never-started omc has said nothing, nor has one just ended (the next call starts it)
   if (!errors_read && !restarted && !disk_only.contains(op) && !omc.version().empty()) {
     try {

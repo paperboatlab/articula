@@ -8,7 +8,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { About, AppMark, AskDialog, focusCommand, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useFocusMode, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { DocStates, EditorSettingsPane, EditorTabs, keepCommand, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
-import { ExampleBanner, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
+import { ExampleBanner, ExampleOffer, EXAMPLES_TO_INSTALL_LABEL, exampleLine, examplePackage, installOffer, offeredAddons, type OfferedAddon, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
 import { ArticulaTransfer, exportKinds, importKinds, type Run as TransferRun } from "./transfer/Transfer.tsx";
 import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
@@ -23,7 +23,7 @@ import { checkedBalance, overdetermined } from "./dock/dock.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
 import { libraryNews } from "./library/news.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
-import { MAKE_LEAD, MAKE_WHY, madeLibraries, makeLicenceHint, omcMake } from "./library/make.ts";
+import { MAKE_LEAD, MAKE_WHY, madeLibraries, makeLicenceHint, omcMake, waitJob } from "./library/make.ts";
 import { MakePackage, MAKE_LABEL } from "@paperboatlab/ui/packages";
 import { ExtendDialog, LibraryClass, classOfLibraryFile } from "./library/LibraryClass.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
@@ -326,7 +326,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   useEffect(() => void readHubs(), [readHubs]);
   // Ctrl K's Open example: <name> (paperboat#72): paperboat-examples' Modelica ones, read once; [] without Paperboat
   const [examples, setExamples] = useState<Example[]>([]);
-  useEffect(() => void omc.op<Example[]>("examples").then((l) => setExamples(Array.isArray(l) ? l : []), () => {}), [omc]);
+  const readExamples = useCallback(() => omc.op<Example[]>("examples").then((l) => setExamples(Array.isArray(l) ? l : []), () => {}), [omc]);
+  useEffect(() => void readExamples(), [readExamples]);
+  // the offer to install the package of an example you don't have (paperboat#296): which, and what the package adds
+  const [offer, setOffer] = useState<{ id: string; name: string; pkg: string; version?: string; index?: string; adds?: OfferedAddon[] } | null>(null);
   const classes = useClassIndex(omc);
 
   const model = api?.model;
@@ -641,7 +644,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   };
   // its Copy goes to the folder it was opened from (the URL's `to`), else one the user picks
   const exampleTo = opened?.id === example?.id ? opened?.to : undefined;
-  const banner = example && <ExampleBanner name={example.name} folder={exampleTo && tilde(exampleTo, home)} cache={example.cache} onCopy={() => copyExample(exampleTo)} />;
+  const banner = example && <ExampleBanner name={example.name} pkg={examplePackage(examples.find((x) => x.id === example.id && x.source !== "index") ?? { package: null, version: null })} folder={exampleTo && tilde(exampleTo, home)} cache={example.cache} onCopy={() => copyExample(exampleTo)} />;
   /** A local .mo: the system's dialog in a Paperboat window, a typed path in a browser. */
   const pickLocal = () => {
     const sh = shell();
@@ -1125,6 +1128,30 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // every render: the File menu's handlers close over the workspace and the open model
   // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
   const copyTo = example ? exampleTo : place?.root;
+  // Open example: where it is, in a new window (paperboat example open). One of a package you don't have, from the
+  // indexes or a link, is offered first (paperboat#296, the kit's ExampleOffer: what the package adds, from its
+  // install's dry run); Install and open installs it as every install does (package_install), then opens it.
+  type Offer = NonNullable<typeof offer>;
+  const offerExample = (o: Offer) => {
+    setOffer(o);
+    const said = (adds: OfferedAddon[]) => setOffer((x) => (x && x.id === o.id ? { ...x, adds } : x));
+    omc.op("package_plan", { package: o.pkg }).then((plan) => said(offeredAddons(plan)), () => said([]));
+  };
+  const openExample = (id: string) => omc.op("example_open", copyTo ? { example: id, to: copyTo } : { example: id }).then((r) => {
+    const i = installOffer(r);
+    if (i) offerExample({ id, name: examples.find((x) => x.id === id)?.name ?? id.split("/").pop()!, pkg: i.package, version: i.version || undefined });
+  }, (e) => fail(e, "Couldn't open the example"));
+  const installAndOpen = (o: Offer) => {
+    const version = o.version ?? examples.find((x) => x.id === o.id)?.version ?? "";
+    const t = show({ title: `Installing ${o.pkg}`, detail: `for the example ${o.name}`, state: "working" });
+    omc.op<{ job: number }>("package_install", { package: o.pkg, version })
+      .then(({ job }) => waitJob(omc, job, (line) => show({ id: t, title: `Installing ${o.pkg}`, detail: line, state: "working" }), o.pkg))
+      .then(async () => {
+        await readExamples();
+        show({ id: t, title: `${o.pkg}${version ? ` ${version}` : ""} installed`, detail: `opening ${o.name}`, state: "done" });
+        await openExample(o.id);
+      }, (e) => show({ id: t, title: `${o.pkg} wasn't installed`, detail: e instanceof Error ? e.message : String(e), state: "failed" }));
+  };
   const commands: Command[] = [
     // File: the same items in the same order in every app (the kit's fileMenu); the model's own below
     ...fileMenu({
@@ -1260,7 +1287,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       enabled: () => !document.activeElement?.closest(".cm-editor"), run: () => setSettingsPage("shortcuts") },
     { id: "about", label: "About Articula", menu: "help", group: "about", run: () => setAboutOpen(true) },
     keepCommand({ current, preview }, keep),   // Keep open: Ctrl K only, as the examples
-    ...exampleCommands(examples, (id) => void omc.op("example_open", copyTo ? { example: id, to: copyTo } : { example: id }).catch((e) => fail(e, "Couldn't open the example"))),
+    ...exampleCommands(examples, (id) => void openExample(id),
+      (e) => offerExample({ id: e.id, name: e.name, pkg: e.package!, version: e.version ?? undefined, index: e.index ?? undefined })),
   ];
   commands.push(...hubCommands({ onFiles: showFiles, onSwitch: openSwitcher }).map((c) => ({ ...c, enabled: !!place, why: "no folder open" })));
   // the command search's, not a menu's: the models are chosen in Files
@@ -1283,6 +1311,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     ...commandItems(commands),
     ...(workspace?.entries ?? []).filter((e) => e.kind === "class").map((e): SearchItem => ({ id: `file:${e.path}`, label: e.name, group: "Files", detail: e.path.slice((workspace?.root.length ?? 0) + 1), run: () => void openDocument(e.path, undefined, true, true) })),
   ], [commands, workspace]);
+  // Ctrl K's line over the keys for an example of a package you don't have: what Enter does
+  const exampleFooter = (sel: SearchItem | undefined) => {
+    const e = sel?.group === EXAMPLES_TO_INSTALL_LABEL ? examples.find((x) => `example:${x.id}` === sel.id && x.source === "index") : undefined;
+    return e ? exampleLine(e) : undefined;
+  };
   const live = running || status.state === "checking";
   const omcVersion = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
 
@@ -1603,7 +1636,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         {switcher && <AppSwitcher items={switcher} labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))} onClose={() => setSwitcher(null)}
           onFile={(p) => { setSwitcher(null); switchFile(p); }}
           onApp={(it) => { setSwitcher(null); void settle().then(async (ok) => { if (ok) await openElsewhere(it.url, { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file }, shared.open); went(); }).catch((e) => stay(e, "Couldn't switch")); }} />}
-        {searchOpen && <Search items={searchItems} scopes={["All", "Commands", "Files"]} placeholder={`Search ${place ? place.name : "the commands"}, or run a command`} onClose={() => setSearchOpen(false)} />}
+        {searchOpen && <Search items={searchItems} footer={exampleFooter} scopes={["All", "Commands", "Files"]} placeholder={`Search ${place ? place.name : "the commands"}, or run a command`} onClose={() => setSearchOpen(false)} />}
+        {offer && <ExampleOffer name={offer.name} pkg={offer.pkg} version={offer.version} index={offer.index} adds={offer.adds}
+          onInstall={() => installAndOpen(offer)} onClose={() => setOffer(null)} />}
 
       </div>
     </StudioContext.Provider>

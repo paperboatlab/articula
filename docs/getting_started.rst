@@ -56,6 +56,11 @@ example's name there and opens in its own window; it is refused when that folder
 An example from GitHub's copy is replaced after a day, so changes made to it there aren't kept.
 Without the Paperboat CLI the list is empty.
 
+An example that came with a package shows the package's name beside it, in the search and on that line. The examples
+of packages you don't have yet are listed after the rest, under **Examples in packages to install**
+(``paperboat example list --app articula --index``, with Paperboat 0.5.0 or later). Opening one says what its
+package adds and offers **Install and open**: the package installs as any install does, then the example opens.
+
 The workspace
 -------------
 

@@ -41,6 +41,22 @@ version ("Modelica library Buildings updated to 10.0.0 · reloaded in this sessi
 one stays loaded until Articula starts again.
 Articula follows ``paperboatd`` while it runs and never starts it for this.
 
+**What a model needs.** When a ``.mo`` opens, the libraries its ``uses()`` annotation names are asked of
+``paperboat package check``, the one version rule every Paperboat app shares, and what you don't have shows in
+a line at the top of the bay: "PumpStation.mo uses 2 libraries you don't have". The model opens either way.
+There is a row per library: what it wants (``Buildings 10.0.0``; a version such as ``3.2`` is read as
+``3.2.0``, and one that isn't numbers wants any), its state in words, and the one install known to fit:
+**Install buildings 10.0.0** (a library is offered by the package that has it), **Update ibpsa to 3.0.1**,
+and **Install all** with several. A library no index has offers **Find in Packages…** (the Launcher's
+Packages page); a newer major version than the model was made with is said and nothing is offered. A library
+you have shows only beside one you don't; the MSL omc has loaded says "loaded (comes with omc)".
+
+Installing runs ``paperboat package install`` (in the background: the window stays yours; the bell and the
+other apps hear it came from Articula), then loads the library into the session, as one installed anywhere
+is, and the model's needs are checked again: a met row ticks, and the line goes once every need is met. A
+refusal says the resolver's words on its row ("can't be installed · … · nothing was changed"), with
+**Details** in the Console. **×** hides the line until the file opens again (its tab closed and opened).
+
 **Move to trash, and undo in Files.** A class or a package you delete (**Move to trash**, or :kbd:`Del`)
 goes to the trash, with no question: it can come back. A note at the bottom right says so, with **Undo**.
 :kbd:`Ctrl Z` in the Files tree undoes the last step there and :kbd:`Ctrl Shift Z` does it again. Three

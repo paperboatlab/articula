@@ -2317,6 +2317,127 @@ json op_manage_runtimes() {
   return json::object();
 }
 
+// ── What a model needs (paperboat#259, P7, articula#204): its uses() asked of `paperboat package check`, the one
+// version rule every app shares; what the kit's NeedsNotice offers installed with `paperboat package install`.
+
+fs::path private_file(const std::string& what);
+
+// A model's uses(): each library its top-level class names, with the version it asks for (omc's getUses) and, when
+// this session has that library loaded, the version loaded (`have`: what omc has that Paperboat may not know, such as
+// its own Modelica). `[{name, version, have?}]`.
+json op_uses(Omc& omc, const json& in) {
+  static const std::regex name(R"([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*)");
+  const std::string model = in.value("model", "");
+  if (!std::regex_match(model, name)) throw std::runtime_error("uses: which model?");
+  const std::string top = model.substr(0, model.find('.'));
+  std::set<std::string> loaded;
+  for (const auto& v : parse_value(omc.call("getClassNames()")).items) loaded.insert(v.atom);
+  json out = json::array();
+  for (const auto& u : parse_value(omc.call("getUses(" + top + ")")).items) {
+    if (!u.is_list || u.size() == 0 || !std::regex_match(u[0].atom, name)) continue;
+    json one{{"name", u[0].atom}, {"version", u.size() > 1 ? u[1].atom : ""}};
+    if (loaded.contains(u[0].atom))
+      if (const std::string have = text_of(omc.call("getVersion(" + u[0].atom + ")")); !have.empty()) one["have"] = have;
+    out.push_back(one);
+  }
+  return out;
+}
+
+// `paperboat package check --needs <needs> --json`: a row per need, as the CLI answers; its words when it refuses.
+json op_package_check(const json& in) {
+  const json needs = in.value("needs", json());
+  if (!needs.is_array()) throw std::runtime_error("package_check: the needs, a list");
+  const fs::path log = private_file("check");
+  std::string last;  // its JSON is its last line (stdout and stderr share the log)
+  const int code = run_paperboat_streaming({"package", "check", "--needs", needs.dump(), "--json"}, log, [&](const std::string& line) {
+    if (!line.empty()) last = line;
+  });
+  const std::string said = log_tail(log, 6);
+  std::error_code ec;
+  fs::remove(log, ec);
+  const json rows = code == 0 ? json::parse(last, nullptr, false) : json();
+  if (!rows.is_array()) throw std::runtime_error(said.empty() ? "can't run " + paperboat_bin() : said);
+  return rows;
+}
+
+// One install in the background (it may build for minutes, and a connection answers one op at a time): `{job}`, then
+// `package_install_state {job}` for its state, the CLI's latest line, and its words when it fails (`job`, not `id`: a
+// message's own id is its reply's).
+struct PackageJob {
+  std::string package, version, state, line, error;
+};
+std::mutex package_jobs_lock;
+std::map<int, PackageJob> package_jobs;
+int package_jobs_next = 1;
+
+json op_package_install(const json& in) {
+  const std::string package = in.value("package", ""), version = in.value("version", "");
+  const auto word = [](const std::string& w, const char* also) {
+    return !w.empty() && w.size() <= 128 && w.front() != '-' &&
+           std::ranges::all_of(w, [&](char c) { return std::isalnum(static_cast<unsigned char>(c)) || std::strchr(also, c); });
+  };
+  if (!word(package, "-_") || !word(version, ".-+")) throw std::runtime_error("package_install: which package, at which version?");
+  std::lock_guard lock(package_jobs_lock);
+  for (const auto& [id, j] : package_jobs)
+    if (j.package == package && j.version == version && j.state == "working") return {{"job", id}};
+  const int id = package_jobs_next++;
+  package_jobs[id] = PackageJob{package, version, "working", "", ""};
+  while (package_jobs.size() > 32) package_jobs.erase(package_jobs.begin());
+  std::thread([package, version, id] {
+    const auto set = [&](auto&& change) {
+      std::lock_guard l(package_jobs_lock);
+      if (const auto it = package_jobs.find(id); it != package_jobs.end()) change(it->second);
+    };
+    try {
+      const fs::path log = private_file("install");
+      std::vector<std::string> lines;
+      const int code = run_paperboat_streaming({"package", "install", package + "@" + version}, log, [&](const std::string& raw) {
+        std::string t = raw;
+        while (!t.empty() && (t.back() == '\r' || t.back() == ' ')) t.pop_back();
+        if (t.empty()) return;
+        lines.push_back(t);
+        set([&](PackageJob& j) { j.line = t; });
+      });
+      std::error_code ec;
+      fs::remove(log, ec);
+      // its words: from the CLI's own "paperboat: …" on, else all it said
+      std::string said;
+      const auto from = std::ranges::find_if(lines, [](const std::string& l) { return l.starts_with("paperboat:"); });
+      for (auto it = from == lines.end() ? lines.begin() : from; it != lines.end(); ++it) said += *it + "\n";
+      set([&](PackageJob& j) {
+        if (code == 0) return void(j.state = "done");
+        j.state = "failed";
+        j.error = code == 127 ? "can't run " + paperboat_bin() + "\n" : said.empty() ? "paperboat package install failed\n" : said;
+      });
+    } catch (const std::exception& e) {
+      set([&](PackageJob& j) { j.state = "failed", j.error = std::string("the install stopped: ") + e.what(); });
+    }
+  }).detach();
+  return {{"job", id}};
+}
+
+json op_package_install_state(const json& in) {
+  std::lock_guard lock(package_jobs_lock);
+  const int job = in.contains("job") && in["job"].is_number_integer() ? in["job"].get<int>() : 0;
+  const auto it = package_jobs.find(job);
+  if (it == package_jobs.end()) throw std::runtime_error("no install " + std::to_string(job));
+  const PackageJob& j = it->second;
+  return {{"package", j.package}, {"version", j.version}, {"state", j.state}, {"line", j.line}, {"error", j.error}};
+}
+
+// Find in Packages… (a need no index has): the Paperboat Launcher on its Packages page.
+json op_open_packages() {
+  const fs::path log = private_file("launcher");
+  const int code = run_paperboat({"launcher", "--page", "packages"}, log, {}, std::chrono::seconds(20));
+  std::ifstream f(log);
+  const std::string why((std::istreambuf_iterator<char>(f)), {});
+  f.close();
+  std::error_code ec;
+  fs::remove(log, ec);
+  if (code != 0) throw std::runtime_error(why.empty() ? "paperboat launcher failed" : why);
+  return json::object();
+}
+
 // The examples (paperboat#72): paperboat-examples' `modelica/` group, `[{id, name, description, path, …}]`
 // for Ctrl K's Open example: <name>; [] without paperboat or when it fails (Articula works without it).
 json op_examples() {
@@ -3076,6 +3197,16 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = cli_list("session list");
     } else if (op == "app_open") {
       out["result"] = op_app_open(in);
+    } else if (op == "uses") {
+      out["result"] = op_uses(omc, in);
+    } else if (op == "package_check") {
+      out["result"] = op_package_check(in);
+    } else if (op == "package_install") {
+      out["result"] = op_package_install(in);
+    } else if (op == "package_install_state") {
+      out["result"] = op_package_install_state(in);
+    } else if (op == "open_packages") {
+      out["result"] = op_open_packages();
     } else if (op == "manage_runtimes") {
       out["result"] = op_manage_runtimes();
     } else if (op == "examples") {
@@ -3159,7 +3290,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   static const std::set<std::string> disk_only = {"workspace", "open_folder", "connect", "close_workspace", "tree", "recent",
                                                   "recent_forget", "settings", "settings_write", "config", "about",
                                                   "git", "hubs", "hub_files", "hub_new", "hub_open_malachite", "open_simplicial", "read_data",
-                                                  "manage_runtimes", "examples", "example_open", "example_copy"};
+                                                  "manage_runtimes", "examples", "example_open", "example_copy",
+                                                  "package_check", "package_install", "package_install_state", "open_packages"};
   if (!errors_read && !disk_only.contains(op) && !omc.version().empty()) {  // a never-started omc has said nothing
     try {
       if (omc.last_messages().empty()) omc.messages();

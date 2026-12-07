@@ -42,12 +42,3 @@ export function needsTitle(file: string, rows: NeedCheck[]): string {
 
 /** What happens meanwhile (after "Read from its uses() annotation."): the model opens either way. */
 export const needsText = (rows: NeedCheck[]) => `The model opens; it checks once ${unmet(rows).length === 1 ? "it is" : "they are"} loaded.`;
-
-/** A refused install on its row, as the mockup words it: "can't be installed · <the resolver's reason> · nothing was
- *  changed". The reason is the CLI's first two lines, without its own "paperboat: ibpsa can't be installed:" lead-in;
- *  Details has all of it. Simplicial's words (simplicial#323). */
-export function refusedWords(name: string, why: string): string {
-  const lead = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} can't be installed:\\s*`);
-  const lines = why.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 2).map((l) => l.replace(/^paperboat:\s*/, "").replace(lead, ""));
-  return `can't be installed · ${lines.join("; ")} · nothing was changed`;
-}

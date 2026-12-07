@@ -5,7 +5,7 @@
 // a component click, the interface sheet on Alt V.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, AskDialog, Dialog, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, AskDialog, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { DocStates, EditorSettingsPane, EditorTabs, keepCommand, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
 import { ExampleBanner, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
 import { AppSwitcher, AskOpen, Morph, baseName, focusFiles, hubCommands, openAnywhere, openElsewhere, switchItems, type AppEntry, type AppSession, type SwitchItem, fileMenu, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
-import { Trash, editUndoLabels, fileStepMenu, undoFocus, useFileHistory, type FileEntry, type FileOps, type FileStep, type TrashItem } from "@paperboatlab/ui/files";
+import { TrashDialog, editUndoLabels, fileStepMenu, trashMenuItem, undoFocus, useFileHistory, type FileEntry, type FileOps, type FileStep, type TrashItem } from "@paperboatlab/ui/files";
 import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./dock/index.tsx";
@@ -100,8 +100,6 @@ const settingsIO = (omc: OmcClient): SettingsIO => ({
   legacyName: "articula.toml",   // moved once, then never read again
 });
 
-/** How long the trash keeps things, in words ("kept 30 days"). */
-const keptFor = (ms: number | null) => (ms === null ? "kept until emptied" : ms >= 365 * 86400_000 ? "kept a year" : `kept ${Math.round(ms / 86400_000)} days`);
 
 export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
@@ -1346,7 +1344,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onRedo={() => void fileSteps.redo()}
               onChoose={setChosenFiles}
               onMake={setMaking}
-              filesMenu={readOnly ? undefined : [...fileStepMenu(fileSteps), "-", { id: "files.trash", label: `Trash (${trashList?.list.length ?? 0})…`, icon: "trash", run: () => setTrashOpen(true) }]}
+              filesMenu={readOnly ? undefined : [...fileStepMenu(fileSteps), "-", trashMenuItem(trashList?.list.length ?? 0, () => setTrashOpen(true))]}
               nested={nested}
               marks={checkMarks}
               checkCount={(entry) => (entry.kind === "class" ? nested[entry.path]?.filter((c) => c.kind !== "package" && !c.partial).length : checkable[entry.path])}
@@ -1477,13 +1475,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
         {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}
         {trashOpen && workspace && (
-          <Dialog title="Trash" className="trash-dialog" onClose={() => setTrashOpen(false)}
-            aside={[tilde(workspace.root, home), trashList ? keptFor(trashList.keep) : ""].filter(Boolean).join(" · ")}>
-            <Trash list={trashList?.list ?? null}
-              onRestore={(t) => actions.trashRestore(t.id).then((r) => restoredHere(r.path), (e: Error) => fail(e))}
-              onDelete={(t) => actions.trashDelete(t.id).then(() => setTrashVersion((n) => n + 1), (e: Error) => fail(e))}
-              onEmpty={() => actions.trashEmpty().then(() => setTrashVersion((n) => n + 1), (e: Error) => fail(e))} />
-          </Dialog>
+          <TrashDialog where={tilde(workspace.root, home)} keep={trashList?.keep} list={trashList?.list ?? null} onClose={() => setTrashOpen(false)}
+            onRestore={(t) => actions.trashRestore(t.id).then((r) => restoredHere(r.path), (e: Error) => fail(e))}
+            onDelete={(t) => actions.trashDelete(t.id).then(() => setTrashVersion((n) => n + 1), (e: Error) => fail(e))}
+            onEmpty={() => actions.trashEmpty().then(() => setTrashVersion((n) => n + 1), (e: Error) => fail(e))} />
         )}
 
         {ask === "open" && <AskOpen what="a model" types={["mo"]} hubs={hubs?.length ?? 0} onLocal={() => (setAsk(null), pickLocal())} onConnect={openConnect} onClose={() => setAsk(null)} />}

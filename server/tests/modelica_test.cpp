@@ -535,6 +535,20 @@ TEST_CASE("station names come from the class's short name", "[modelica]") {
   CHECK(mo::station_name("mass_spring") == "mass-spring");
 }
 
+TEST_CASE("an FMU-path station's station.toml says why it has no module: native, under [station] (paperboat#301)", "[modelica]") {
+  const std::string toml = "# mine\n[station]\nformat = 0\nname = \"ends\"\nport = 51311 # my port\n";
+  const std::string native = mo::with_native(toml, "Ends takes the FMU path, which can't be packed into a .pst");
+  CHECK(native == "# mine\n[station]\nnative = \"Ends takes the FMU path, which can't be packed into a .pst\"\nformat = 0\n"
+                  "name = \"ends\"\nport = 51311 # my port\n");
+  // its reason again, or another: one line, the newest
+  CHECK(mo::with_native(native, "Ends takes the FMU path, which can't be packed into a .pst") == native);
+  CHECK(mo::with_native(native, "another").find("native = \"another\"\nformat") != std::string::npos);
+  CHECK(mo::with_native(native, "another").find("FMU path") == std::string::npos);
+  // the equations path: the line goes, the user's lines stay
+  CHECK(mo::with_native(native, "") == toml);
+  CHECK(mo::with_native(toml, "") == toml);
+}
+
 TEST_CASE("generate picks the ODE path when it can and says why when it can't", "[modelica][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-modelica-test";
@@ -3436,6 +3450,14 @@ end Ends;
   const std::string domain = read_text(dir / "ends" / "domain" / "ends.cpp");
   CHECK_THAT(domain, Catch::Matchers::ContainsSubstring("#ifndef PAPERBOAT_FMU_DIR\n#error \"Ends takes the FMU path, which can't be packed into a .pst"));
   CHECK(domain.find("#ifndef PAPERBOAT_FMU_DIR") < domain.find("#include"));
+  // and its station.toml says why it has no module, so Simplicial's Start builds and runs it natively (paperboat#301)
+  CHECK_THAT(read_text(dir / "ends" / "station.toml"),
+             Catch::Matchers::ContainsSubstring("[station]\nnative = \"Ends takes the FMU path, which can't be packed into a .pst"));
+  CHECK_THAT(read_text(dir / "decay" / "station.toml"), !Catch::Matchers::ContainsSubstring("native ="));
+  // the same folder on the equations path again (its station.toml kept, as a user may have edited it): the line goes
+  REQUIRE(mo::generate(omc, {.source = dir / "Decay.mo", .model = "Decay", .out = dir / "ends"}).path == "ode");
+  CHECK_THAT(read_text(dir / "ends" / "station.toml"), !Catch::Matchers::ContainsSubstring("native ="));
+  REQUIRE(mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends"}).path == "fmu");
   if (std::system("command -v c++ >/dev/null 2>&1") == 0) {
     const std::string q = "'" + (dir / "ends").string() + "'";
     std::system(("c++ -std=c++20 -fsyntax-only " + q + "/domain/ends.cpp > " + q + "/cc.log 2>&1").c_str());

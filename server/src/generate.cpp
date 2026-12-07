@@ -3909,6 +3909,17 @@ std::string shell_quote(const std::string& s) {
 
 }  // namespace
 
+std::string with_native(std::string text, const std::string& native) {
+  for (auto at = text.find("\nnative = "); at != std::string::npos; at = text.find("\nnative = ")) {
+    const auto end = text.find('\n', at + 1);
+    text.erase(at + 1, end == std::string::npos ? std::string::npos : end - at);
+  }
+  if (!native.empty())
+    if (const auto at = text.find("[station]\n"); at != std::string::npos)
+      text.insert(at + 10, "native = " + toml_string(native) + "\n");
+  return text;
+}
+
 std::string station_name(std::string_view model) {
   const std::string n = short_name(model);
   std::string out;
@@ -4161,7 +4172,13 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   const fs::path mo = fs::path("modelica") / (spec.label + ".mo");
   if (live) write(r, mo, parse_value(omc.call("list(" + r.model + ")")).atom + "\n");
   else if (o.dry || !fs::exists(r.out / mo) || !fs::equivalent(r.out / mo, o.source)) write(r, mo, read_file(o.source));
-  write(r, "station.toml", station_toml(spec, port), true);
+  write(r, "station.toml", with_native(station_toml(spec, port), fmu ? unpackable : ""), true);
+  // a kept station.toml still follows the path: the FMU path's native line goes in or out, the user's own edits kept
+  if (!o.dry && fs::exists(r.out / "station.toml")) {
+    const std::string was = read_file(r.out / "station.toml");
+    if (const std::string text = with_native(was, fmu ? unpackable : ""); text != was)
+      std::ofstream(r.out / "station.toml", std::ios::binary) << text;
+  }
   write(r, "descriptor.toml", descriptor(spec, scene), true);
   // A kept descriptor still follows the model gaining or losing shapes: swap the generated
   // [station] lines, leaving the user's own edits alone.

@@ -1636,8 +1636,9 @@ json op_export(Omc& omc, const json& in, const Session& session) {
     const ModuleBuild module = build_station_module(dir, dir.string() + ".module.log", [&](const std::string& line) {
       if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
     });
-    out["module"] = module.built;
-    if (!module.built) out["module_note"] = module.note;
+    // a station runs from its module everywhere (paperboat#301): without one there is no .pst, and the export says why
+    if (!module.built) throw std::runtime_error("the station isn't packed: " + module.note);
+    out["module"] = true;
     // pack verifies first, and the catalog check builds a C++ station: minutes on a cold build/
     const auto say = [&](const std::string& line) {
       if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
@@ -3266,7 +3267,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const json r = op_export(omc, g, session);
     copy(r.at("pst_path").get<std::string>());
     notes.push_back(r.value("reason", ""));
-    notes.push_back(r.value("module", false) ? "with its station module (station.wasm)" : r.value("module_note", std::string()));
+    notes.push_back("with its station module (station.wasm)");
   } else if (kind == "linear") {
     stage("linearizing");
     copy(linearize(omc, model, in, in.value("lang", "julia")));
@@ -3293,7 +3294,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     try {
       const json r = op_export(omc, g, session);
       copy(r.at("pst_path").get<std::string>());
-      notes.push_back(r.value("module", false) ? "with its station module (station.wasm)" : r.value("module_note", std::string()));
+      notes.push_back("with its station module (station.wasm)");
     } catch (...) {
       omc.call("deleteClass(" + stem + ")");
       throw;

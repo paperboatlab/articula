@@ -1231,7 +1231,7 @@ json op_set_icon(Omc& omc, const json& in) {
 json op_generate(Omc& omc, const json& in, const Session& session) {
   GenerateOptions o{.source = in.value("source", ""), .model = in.value("model", ""), .out = in.value("out", ""),
                     .path = in.value("path", "auto"), .dry = in.value("dry", false), .live = true,
-                    .fmu_solver = in.value("fmu_solver", "cvode")};
+                    .pack = in.value("pack", false), .fmu_solver = in.value("fmu_solver", "cvode")};
   if (const json l = in.value("linear", json()); l.is_object()) {  // a linear station: Model::linear()'s matrices
     using M = std::vector<std::vector<double>>;
     using N = std::vector<std::string>;
@@ -1616,6 +1616,7 @@ json op_export(Omc& omc, const json& in, const Session& session) {
   json g = in;
   g["out"] = dir.string();
   g["dry"] = false;
+  g["pack"] = mode == "pst";  // an FMU-path station is refused before it is built (articula#244)
   json out = op_generate(omc, g, session);
   if (session.push) session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", "build"}, {"fraction", 0.8}}));
   const fs::path log = dir.string() + ".log";

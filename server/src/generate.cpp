@@ -3695,6 +3695,24 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
              : !externals.empty() ? "ODE: no events; " + externals
                                   : "ODE: no events, no external functions";
 
+  // A station on the FMU path can't be packed into a .pst (articula#244): said for the export, and as the FMU domain's
+  // #error, where its module build stops when it meets one (Simplicial's pack builds every C++ station's module).
+  std::string unpackable;
+  if (fmu) {
+    const std::string self = short_name(r.model);
+    const std::string native = " can't be packed into a .pst: stations run as WebAssembly, and an FMU is native code.";
+    if (!spec.ode_blocker && !waits)
+      unpackable = "Path FMU" + native + " The equations path takes " + self + ": export it on Path Auto or Equations (the FMU path goes in F6, articula#186)";
+    else {
+      const std::string why = waits ? "a relation inside a nonlinear torn set (" + unheld + ") would make no event on it; Path Equations packs it without one"
+                                    : *spec.ode_blocker;
+      const bool table = !waits && why.find("external object") != std::string::npos;
+      unpackable = self + " takes the FMU path, which" + native + " The equations path refuses it: " + why + ". It packs once that path takes it" +
+                   (table ? " (articula#231)" : "") + "; the FMU path goes in F6 (articula#186)";
+    }
+    if (o.pack) throw GenerateError(unpackable);
+  }
+
   constexpr int port = 51311;  // Simplicial stations: 51301 up, the tutorials hold 51301..51310
   progress("generate", 0.5);
   if (!o.dry) {
@@ -3739,6 +3757,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     run_tool("cd " + shell_quote(tmp.string()) + " && cmake -E tar xf " + shell_quote(fs::absolute(fmu_file).string()) +
              " modelDescription.xml");
     domain = fmu_cpp(spec, read_model_description(read_file(tmp / "modelDescription.xml")), r.notices, shapes);
+    // first, before its includes: a module build (no PAPERBOAT_FMU_DIR) stops on this alone
+    domain.insert(domain.find("\n#include") + 1, "#ifndef PAPERBOAT_FMU_DIR\n#error " + cpp_string(unpackable) + "\n#endif\n\n");
     scene = domain.find("kShapes") != std::string::npos;
   } else {
     if (o.linear) linearize(spec, *o.linear);

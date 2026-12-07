@@ -139,7 +139,8 @@ struct Dae {
   std::vector<std::string> events;       // a when-clause: its branches come from the flat model (when_clauses())
   std::set<int> when_equations;          // the equations a when-clause assigns (their variables are held)
   std::vector<std::string> unsupported;  // equation kinds an ODE can't hold
-  std::vector<std::string> externals;    // external functions / tables
+  std::vector<std::string> externals;    // external objects (a table's ID): the ODE path doesn't take them yet
+  std::map<std::string, std::string> functions;  // the functions the model calls: name → their Modelica text
 };
 
 struct Tag {
@@ -255,8 +256,7 @@ Dae parse_dae(std::string_view xml) {
     else if (var && n == "initialValue") var->start = attr("string");
     else if (var && n == "fixed") var->fixed = attr("string") == "true";
     else if (n == "function") in_function = true, function = attr("id").empty() ? attr("name") : attr("id");
-    else if (in_function && n == "ModelicaImplementation" && t.text.find("external") != std::string::npos)
-      d.externals.push_back("external function " + function);
+    else if (in_function && n == "ModelicaImplementation") d.functions[function] = t.text;
     else if (n == "solvedIn") d.solved[std::stoi(attr("variableId"))] = std::stoi(attr("equationId"));
     else if (n == "bltBlock") {
       const int id = std::stoi(attr("id"));
@@ -338,6 +338,22 @@ struct Hybrid {
   std::string initial;  // what initial() reads, in a when-condition; empty elsewhere: refused
 };
 thread_local const Hybrid* t_hybrid = nullptr;
+
+// The model's external functions (F4, articula#184) as the Translator sees them, while the generator translates: a
+// call to one is a call to its C wrapper, or the reason the ODE path doesn't take it.
+struct Calls {
+  std::function<std::string(std::string_view id)> builtin;  // an external "builtin" function's own name, else ""
+  // a call to `id` with these C++ arguments → C++; nullopt: not an external function; throws its refusal
+  std::function<std::optional<std::string>(std::string_view id, const std::vector<std::string>& args)> call;
+};
+thread_local const Calls* t_calls = nullptr;
+struct Calling {
+  explicit Calling(const Calls* c) : was(t_calls) { t_calls = c; }
+  ~Calling() { t_calls = was; }
+  Calling(const Calling&) = delete;
+  Calling& operator=(const Calling&) = delete;
+  const Calls* was;
+};
 // For a scope: the equations eval() runs hold their relations; nothing else does.
 struct Holding {
   explicit Holding(const Hybrid* h) : was(t_hybrid) { t_hybrid = h; }
@@ -484,7 +500,9 @@ class Translator {
     }
     if (tok.kind != Tok::Id) fail("unexpected `" + tok.s + "`");
     ++i_;
-    const std::string& id = tok.s;
+    std::string id = tok.s;
+    if (t_calls && t_calls->builtin)  // Modelica.Math.sin is external "builtin" sin
+      if (std::string b = t_calls->builtin(id); !b.empty()) id = std::move(b);
     if (id == "true") return "1.0";
     if (id == "false") return "0.0";
     if (id == "time") return "t";
@@ -545,6 +563,8 @@ class Translator {
     if (id == "mod") return arity(2), "((" + a[0] + ") - std::floor((" + a[0] + ") / (" + a[1] + ")) * (" + a[1] + "))";
     if (id == "rem") return arity(2), "((" + a[0] + ") - std::trunc((" + a[0] + ") / (" + a[1] + ")) * (" + a[1] + "))";
     if (id == "sign") return arity(1), "((" + a[0] + ") > 0.0 ? 1.0 : ((" + a[0] + ") < 0.0 ? -1.0 : 0.0))";
+    if (t_calls && t_calls->call)
+      if (auto c = t_calls->call(id, a)) return *c;
     fail("calls `" + id + "()`");
   }
 
@@ -1158,6 +1178,116 @@ template <class Residual, class Jacobian>
 }
 )cpp";
 
+// --- external functions (F4, articula#184) ---
+
+// An external function as the model's functions declare it (omc's back-end dump keeps each one's Modelica text): what
+// the station passes it and gets back. The ODE path takes an external "C" function of Real, Integer and Boolean
+// scalars with one output, compiled from its C sources; anything else is refused with `why`.
+struct ExternalArg {
+  std::string name, type;  // type: Real, Integer or Boolean
+};
+struct ExternalFunction {
+  std::string name;              // as the equations call it: Ext.twice
+  std::string language = "C";    // the external clause's: "C", "builtin", "FORTRAN 77"
+  std::string c_name;            // the C function the external clause calls
+  std::string result;            // the output its return value sets; "" when it returns void
+  std::vector<std::string> call;  // the external clause's arguments, each an input or an output (passed by pointer)
+  std::vector<ExternalArg> inputs, outputs;
+  std::optional<std::string> why;  // why the ODE path doesn't take it
+  // Its C, once found (generate(): its annotations and files, through omc)
+  std::string include;              // its Include annotation, with each #include "…" pointing at the copy
+  std::set<std::string> files;      // what it needs under domain/externals/: copied headers, included files, sources
+};
+// The model's external functions, by name, with the files they need, under domain/externals/: relative path → text.
+struct Externals {
+  std::map<std::string, ExternalFunction> functions;
+  std::map<std::string, std::string> files;
+  std::set<std::string> sources;  // the files among them compiled as C: a Library's sources
+};
+
+// ModelicaUtilities.h's functions, which a tool gives an external function's C (MLS 12.9.6): messages and warnings
+// to stderr (a station's stdout is the run's), an error ends the run with its message (an exception, through the C
+// frames: WebAssembly's exceptions unwind any frame), strings from malloc, kept for the run.
+constexpr const char* kModelicaUtilities = R"cpp(
+extern "C" {
+void ModelicaMessage(const char* string) { std::fputs(string, stderr); }
+void ModelicaVFormatMessage(const char* format, va_list args) { std::vfprintf(stderr, format, args); }
+void ModelicaFormatMessage(const char* format, ...) {
+  va_list args;
+  va_start(args, format);
+  ModelicaVFormatMessage(format, args);
+  va_end(args);
+}
+void ModelicaWarning(const char* string) { std::fprintf(stderr, "warning: %s\n", string); }
+void ModelicaVFormatWarning(const char* format, va_list args) {
+  std::fputs("warning: ", stderr);
+  std::vfprintf(stderr, format, args);
+  std::fputs("\n", stderr);
+}
+void ModelicaFormatWarning(const char* format, ...) {
+  va_list args;
+  va_start(args, format);
+  ModelicaVFormatWarning(format, args);
+  va_end(args);
+}
+[[noreturn]] void ModelicaError(const char* string) { throw std::runtime_error(string); }
+[[noreturn]] void ModelicaVFormatError(const char* format, va_list args) {
+  char text[1024];
+  std::vsnprintf(text, sizeof text, format, args);
+  throw std::runtime_error(text);
+}
+[[noreturn]] void ModelicaFormatError(const char* format, ...) {
+  va_list args;
+  va_start(args, format);
+  ModelicaVFormatError(format, args);
+}
+char* ModelicaAllocateStringWithErrorReturn(std::size_t len) { return static_cast<char*>(std::calloc(len + 1, 1)); }
+char* ModelicaAllocateString(std::size_t len) {
+  char* s = ModelicaAllocateStringWithErrorReturn(len);
+  if (!s) ModelicaError("out of memory for a string");
+  return s;
+}
+char* ModelicaDuplicateStringWithErrorReturn(const char* str) {
+  char* s = ModelicaAllocateStringWithErrorReturn(std::strlen(str));
+  if (s) std::strcpy(s, str);
+  return s;
+}
+char* ModelicaDuplicateString(const char* str) { return std::strcpy(ModelicaAllocateString(std::strlen(str)), str); }
+}
+)cpp";
+
+// The same functions' declarations, for C that includes ModelicaUtilities.h when its library has none of its own.
+constexpr const char* kModelicaUtilitiesH = R"(/* ModelicaUtilities.h, as Articula gives it to an external function's C (articula#184): the functions a tool gives
+   it (MLS 12.9.6), defined in the station's domain C++. */
+#ifndef MODELICA_UTILITIES_H
+#define MODELICA_UTILITIES_H
+
+#include <stdarg.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+void ModelicaMessage(const char* string);
+void ModelicaFormatMessage(const char* format, ...);
+void ModelicaVFormatMessage(const char* format, va_list args);
+void ModelicaWarning(const char* string);
+void ModelicaFormatWarning(const char* format, ...);
+void ModelicaVFormatWarning(const char* format, va_list args);
+_Noreturn void ModelicaError(const char* string);
+_Noreturn void ModelicaFormatError(const char* format, ...);
+_Noreturn void ModelicaVFormatError(const char* format, va_list args);
+char* ModelicaAllocateString(size_t len);
+char* ModelicaAllocateStringWithErrorReturn(size_t len);
+char* ModelicaDuplicateString(const char* str);
+char* ModelicaDuplicateStringWithErrorReturn(const char* str);
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+)";
+
 // --- the station's interface, and the ODE ---
 
 struct Prop {
@@ -1201,6 +1331,9 @@ struct Spec {
   std::vector<std::string> unheld;
   std::vector<std::string> notices;
   std::optional<std::string> ode_blocker;  // why this can't be an ODE
+  // The external functions (F4, articula#184), and those eval() or params_of() call, through their C wrappers
+  Externals externals;
+  std::set<std::string> calls;
   nlohmann::json icon = nlohmann::json::object();
   std::map<std::string, ConnectorDef> connectors;
 };
@@ -1262,6 +1395,145 @@ std::vector<std::string> flat_statements(const std::string& text) {
 // Whether `st` is a call of `f`: `assert(…)`.
 bool is_call(std::string_view st, std::string_view f) {
   return st.starts_with(f) && trim(st.substr(f.size())).starts_with("(");
+}
+
+// An external function's declaration, from its Modelica text as omc prints it (`impure function Ext.twice … external
+// "C" y = ext_twice(x); end Ext.twice;`), or nullopt when it isn't external (an algorithm: the ODE path refuses its
+// call). The external clause as omc prints it is complete: its default form already spelled out.
+std::optional<ExternalFunction> parse_external(const std::string& name, std::string_view text) {
+  ExternalFunction f;
+  f.name = name;
+  const std::size_t head = text.find('\n');
+  if (head == std::string_view::npos) return std::nullopt;
+  std::string body(text.substr(head + 1));
+  if (const auto end = body.rfind("\nend "); end != std::string::npos) body.resize(end + 1);
+  const auto word_at = [](std::string_view s, std::string_view w) {
+    return s.starts_with(w) && (s.size() == w.size() || std::isspace(static_cast<unsigned char>(s[w.size()])));
+  };
+  const std::vector<std::string> statements = flat_statements(body);
+  if (std::none_of(statements.begin(), statements.end(), [&](const std::string& st) { return word_at(st, "external"); }))
+    return std::nullopt;
+  // the language, which flat_statements() drops with every string: the first `external "…"` outside a comment's
+  for (std::size_t k = body.find("external"); k != std::string::npos; k = body.find("external", k + 1)) {
+    if (k > 0 && !std::isspace(static_cast<unsigned char>(body[k - 1]))) continue;
+    const std::string after = trim(std::string_view(body).substr(k + 8));
+    if (const std::size_t close = after.find('"', 1); after.starts_with("\"") && close != std::string::npos) {
+      f.language = after.substr(1, close - 1);
+      break;
+    }
+  }
+  std::string clause;
+  for (std::string st : statements) {
+    for (const std::string_view section : {"protected", "public"})
+      if (word_at(st, section)) st = trim(std::string_view(st).substr(section.size()));
+    const bool in = word_at(st, "input"), out = word_at(st, "output");
+    if (word_at(st, "external")) {
+      clause = trim(std::string_view(st).substr(8));
+      continue;
+    }
+    if (!in && !out) continue;
+    // `input Real x(unit = "m")`: the type, then the name; brackets on either make an array
+    const std::string decl = trim(std::string_view(st).substr(in ? 5 : 6));
+    std::string_view rest = decl;
+    std::size_t k = 0;
+    while (k < rest.size() && !std::isspace(static_cast<unsigned char>(rest[k])) && rest[k] != '[') ++k;
+    const std::string type(rest.substr(0, k));
+    const bool array_type = k < rest.size() && rest[k] == '[';
+    if (array_type) k = rest.find(']', k) + 1;
+    const std::string named = trim(rest.substr(std::min(k, rest.size())));
+    k = 0;
+    while (k < named.size() && (std::isalnum(static_cast<unsigned char>(named[k])) || named[k] == '_')) ++k;
+    const std::string var = named.substr(0, k);
+    const bool array = array_type || trim(std::string_view(named).substr(k)).starts_with("[");
+    (in ? f.inputs : f.outputs).push_back({var, type});
+    const std::string what = std::string(in ? "its input " : "its output ") + var;
+    if (f.why) continue;
+    if (array) f.why = what + " is an array";
+    else if (type == "String") f.why = what + " is a String";
+    else if (type != "Real" && type != "Integer" && type != "Boolean") f.why = what + " is a " + type;
+  }
+  const auto refuse = [&](const std::string& why) {
+    if (!f.why) f.why = why;
+    return f;
+  };
+  if (f.language == "builtin") {  // Modelica.Math.sin: the builtin sin
+    const auto open = clause.find('(');
+    const auto eq = split_equation(clause);
+    const std::string call = eq ? eq->second : clause;
+    f.c_name = trim(std::string_view(call).substr(0, call.find('(')));
+    if (open == std::string::npos || f.c_name.empty()) return refuse("its builtin external clause is `" + clause + "`");
+    f.why.reset();  // the builtin takes it as it is
+    return f;
+  }
+  if (f.language != "C") return refuse("it is external \"" + f.language + "\"; the ODE path compiles external \"C\" functions");
+  if (const auto a = clause.find(" annotation("); a != std::string::npos) clause = trim(std::string_view(clause).substr(0, a));
+  std::string call = clause;
+  if (const auto eq = split_equation(clause)) f.result = eq->first, call = eq->second;
+  const auto open = call.find('('), close = call.rfind(')');
+  if (open == std::string::npos || close == std::string::npos || close < open) return refuse("its external clause is `" + clause + "`");
+  f.c_name = trim(std::string_view(call).substr(0, open));
+  int depth = 0;
+  std::string arg;
+  const std::string args = call.substr(open + 1, close - open - 1);
+  for (std::size_t k = 0; k <= args.size(); ++k) {
+    const char c = k < args.size() ? args[k] : ',';
+    if (c == '(' || c == '[' || c == '{') ++depth;
+    if (c == ')' || c == ']' || c == '}') --depth;
+    if (c == ',' && depth == 0) {
+      if (std::string a = trim(arg); !a.empty() || k < args.size()) f.call.push_back(std::move(a));
+      arg.clear();
+    } else {
+      arg += c;
+    }
+  }
+  if (f.why) return f;
+  if (f.outputs.size() != 1)
+    return refuse("it has " + std::to_string(f.outputs.size()) + " outputs; the ODE path calls an external function with one");
+  const auto named = [](const std::vector<ExternalArg>& v, const std::string& n) {
+    return std::any_of(v.begin(), v.end(), [&](const ExternalArg& a) { return a.name == n; });
+  };
+  if (!f.result.empty() && !named(f.outputs, f.result)) return refuse("its external clause sets `" + f.result + "`, not its output");
+  for (const auto& a : f.call)
+    if (!named(f.inputs, a) && !named(f.outputs, a))
+      return refuse("its external clause passes `" + a + "`; the ODE path passes inputs and outputs as they are");
+  if (f.result.empty() && std::find(f.call.begin(), f.call.end(), f.outputs.front().name) == f.call.end())
+    return refuse("its external clause never sets its output " + f.outputs.front().name);
+  return f;
+}
+
+// The C type Modelica's external interface gives a scalar of `type`.
+std::string c_type(const std::string& type) { return type == "Real" ? "double" : "int"; }
+
+// The wrapper the station's C++ calls for `f`: the inputs in declaration order, as C types, the output back as a
+// double. In C, beside the function's Include, so a static function the Include defines is in reach.
+std::string external_wrapper(const ExternalFunction& f, const std::string& wrapper) {
+  std::string params, args;
+  for (std::size_t k = 0; k < f.inputs.size(); ++k)
+    params += (k ? ", " : "") + c_type(f.inputs[k].type) + " " + f.inputs[k].name;
+  const ExternalArg& out = f.outputs.front();
+  for (std::size_t k = 0; k < f.call.size(); ++k)
+    args += (k ? ", " : "") + (f.call[k] == out.name ? "&" + out.name : f.call[k]);
+  std::string s = "/* " + f.name + " */\ndouble " + wrapper + "(" + (params.empty() ? "void" : params) + ") {\n  " +
+                  c_type(out.type) + " " + out.name + " = 0;\n  ";
+  if (!f.result.empty()) s += out.name + " = ";
+  s += f.c_name + "(" + args + ");\n";
+  if (out.type == "Boolean") return s + "  return " + out.name + " != 0 ? 1.0 : 0.0;\n}\n";
+  return s + "  return (double)" + out.name + ";\n}\n";
+}
+
+// The C prototype Modelica's external interface gives `f`'s C function, for one with no Include to declare it.
+std::string external_prototype(const ExternalFunction& f) {
+  std::string params;
+  for (std::size_t k = 0; k < f.call.size(); ++k) {
+    std::string type;
+    for (const auto& a : f.inputs)
+      if (a.name == f.call[k]) type = c_type(a.type);
+    for (const auto& a : f.outputs)
+      if (a.name == f.call[k]) type = c_type(a.type) + "*";
+    params += (k ? ", " : "") + type;
+  }
+  const std::string ret = f.result.empty() ? "void" : c_type(f.outputs.front().type);
+  return ret + " " + f.c_name + "(" + (params.empty() ? "void" : params) + ");\n";
 }
 
 // The model's initial equations in `flat` (omc's back-end dump has none): each statement of its `initial equation`
@@ -1353,9 +1625,26 @@ std::vector<WhenClause> when_clauses(std::string_view flat) {
 // `hidden`: the protected ones (private variables: computed inside, never props); `fixed`: parameters omc
 // evaluated, so no prop can change them (unfold()); `flat`: the model as instantiateModel prints it, for its initial
 // equations (none when empty).
+// The model's external functions as its DAE declares them, their C not looked for yet (generate() finds it).
+Externals externals_of(const Dae& d) {
+  Externals ex;
+  for (const auto& [n, text] : d.functions)
+    if (auto f = parse_external(n, text)) ex.functions.emplace(n, std::move(*f));
+  return ex;
+}
+
+// The C wrapper the station calls an external "C" function through: <id>_external_<k>, k in name order.
+std::map<std::string, std::string> wrappers(const Spec& s) {
+  std::map<std::string, std::string> out;
+  for (const auto& [n, f] : s.externals.functions)
+    if (f.language == "C") out.emplace(n, s.id + "_external_" + std::to_string(out.size()));
+  return out;
+}
+
+// `externals`: the model's external functions with their C found (generate()); without, externals_of(d).
 Spec build(const Dae& d, const std::string& model, const std::vector<std::string>& components,
            const std::set<std::string>& probes, const std::set<std::string>& hidden, const std::set<std::string>& fixed = {},
-           std::string_view flat = {}) {
+           std::string_view flat = {}, const Externals* externals = nullptr) {
   Spec s;
   s.model = model;
   s.label = short_name(model);
@@ -1368,7 +1657,32 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       s.ode_blocker = "it has " + e + ", whose branches need the flat model";
       break;
     }
-  if (!s.ode_blocker && !d.externals.empty()) s.ode_blocker = "it calls externals (" + d.externals.front() + ")";
+  if (!s.ode_blocker && !d.externals.empty())
+    s.ode_blocker = "it has an external object (" + d.externals.front() + ", as an MSL table's), which the ODE path doesn't take yet";
+  s.externals = externals ? *externals : externals_of(d);
+  const std::map<std::string, std::string> wrapper = wrappers(s);
+  const Calls calls{
+      .builtin = [&](std::string_view id) -> std::string {
+        const auto it = s.externals.functions.find(std::string(id));
+        return it != s.externals.functions.end() && it->second.language == "builtin" ? it->second.c_name : std::string();
+      },
+      .call = [&](std::string_view id, const std::vector<std::string>& a) -> std::optional<std::string> {
+        const auto it = s.externals.functions.find(std::string(id));
+        if (it == s.externals.functions.end()) return std::nullopt;
+        const ExternalFunction& f = it->second;
+        if (f.why) throw GenerateError("it calls the external function " + f.name + ": " + *f.why);
+        if (a.size() != f.inputs.size())
+          throw GenerateError(f.name + "() with " + std::to_string(a.size()) + " arguments, for its " + std::to_string(f.inputs.size()) + " inputs");
+        s.calls.insert(f.name);
+        std::string out = "::" + wrapper.at(f.name) + "(";
+        for (std::size_t k = 0; k < a.size(); ++k) {
+          const std::string& type = f.inputs[k].type;
+          out += (k ? ", " : "") + (type == "Real"      ? a[k]
+                                    : type == "Integer" ? "static_cast<int>(std::lround(" + a[k] + "))"
+                                                        : "((" + a[k] + ") != 0.0 ? 1 : 0)");
+        }
+        return out + ")";
+      }};
   if (!s.ode_blocker && !d.unsupported.empty()) s.ode_blocker = "it has " + d.unsupported.front() + " equations";
 
   std::map<std::string, const Var*> ordered, known, alias;
@@ -1628,6 +1942,7 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       .initial = {}};
 
   try {
+    const Calling calling(&calls);
     for (const auto& p : s.inputs) s.var_fields.push_back(cname(p.modelica));
     std::optional<Holding> holding(std::in_place, &hybrid);
     for (const auto& block : d.blt) {
@@ -2020,8 +2335,22 @@ std::string ode_cpp(const Spec& s) {
   }
   const bool solver = s.torn || !s.init_states.empty();
   const std::string d_param = hybrid ? ",\n          [[maybe_unused]] const State& d" : "";
+  std::string externs;  // the external functions' C wrappers (F4, articula#184), and the functions their C may call
+  if (!s.calls.empty()) {
+    const auto wrapper = wrappers(s);
+    externs = "\n// The model's external functions (articula#184): their C, compiled as C, is under externals/; each is called\n"
+              "// through its wrapper in externals/" + s.id + "_externals.c.\nextern \"C\" {\n";
+    for (const auto& n : s.calls) {
+      const ExternalFunction& f = s.externals.functions.at(n);
+      std::string types;
+      for (std::size_t k = 0; k < f.inputs.size(); ++k) types += (k ? ", " : "") + c_type(f.inputs[k].type);
+      externs += "double " + wrapper.at(n) + "(" + types + ");  // " + n + "\n";
+    }
+    externs += "}\n" + std::string(kModelicaUtilities);
+  }
   return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n#include <cmath>\n" +
-         (solver || hybrid ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n" : "") + "\nnamespace " + s.id +
+         (solver || hybrid || !externs.empty() ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n" : "") +
+         (externs.empty() ? "" : "#include <cstdarg>\n#include <cstdlib>\n#include <cstring>\n" + externs) + "\nnamespace " + s.id +
          " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
          (solver ? std::string(kTornSolver) : std::string()) + "\n"
          "// " + s.label + "'s parameters and constants, computed once from the props.\nstruct Params {\n" +
@@ -2343,11 +2672,44 @@ class )" + s.cls + R"( final : public paperboat::StationObject {
 )" + register_cpp(s) + "\n}  // namespace " + s.id + "\n";
 }
 
+// domain/externals/<id>_externals.c: the wrappers of the external functions the station calls, each after its
+// Include (each text once) and, for one with none, its C function's prototype. C, compiled as C.
+std::string externals_c(const Spec& s) {
+  const auto wrapper = wrappers(s);
+  std::string out = "/* Generated by `articula generate` from modelica/" + s.label + ".mo: the model's external functions (articula#184),\n"
+                    "   each called through a wrapper the station's C++ declares. Rewritten on every generate, as is all of\n"
+                    "   domain/externals/. */\n";
+  std::set<std::string> included;
+  for (const auto& n : s.calls) {
+    const ExternalFunction& f = s.externals.functions.at(n);
+    if (!f.include.empty() && included.insert(f.include).second) out += "\n/* " + f.name + "'s Include */\n" + f.include + "\n";
+  }
+  for (const auto& n : s.calls) {
+    const ExternalFunction& f = s.externals.functions.at(n);
+    out += "\n" + (f.include.empty() ? external_prototype(f) : std::string()) + external_wrapper(f, wrapper.at(n));
+  }
+  return out;
+}
+
+// The external functions' files the station needs: its wrappers, and each called function's copied C.
+std::map<std::string, std::string> external_files(const Spec& s) {
+  std::map<std::string, std::string> out;
+  if (s.calls.empty()) return out;
+  out["externals/" + s.id + "_externals.c"] = externals_c(s);
+  for (const auto& n : s.calls)
+    for (const auto& file : s.externals.functions.at(n).files) out["externals/" + file] = s.externals.files.at(file);
+  return out;
+}
+
 std::string cmake(const Spec& s, bool fmu) {
+  std::string c_sources;  // the external functions' C (articula#184), compiled as C, as the station's module compiles it
+  if (!fmu)
+    for (const auto& [file, text] : external_files(s))
+      if (file.ends_with(".c")) c_sources += "\n  domain/" + file;
   std::string out = R"(# Generated by `articula generate`; rewritten on every generate.
 # A Paperboat station as a project of its own: it uses the engine, the engine doesn't know it.
 cmake_minimum_required(VERSION 3.25)
-project(paperboat_)" + s.id + R"( LANGUAGES CXX)
+project(paperboat_)" + s.id + (!fmu && !s.calls.empty() ? " LANGUAGES C CXX" : " LANGUAGES CXX") + R"()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -2373,7 +2735,7 @@ endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}")
 
-add_executable(paperboat-)" + s.name + " main.cpp domain/" + s.id + R"(.cpp)
+add_executable(paperboat-)" + s.name + " main.cpp domain/" + s.id + ".cpp" + c_sources + R"()
 target_link_libraries(paperboat-)" + s.name + R"( PRIVATE paperboat::core paperboat::warnings)
 target_compile_definitions(paperboat-)" + s.name + R"( PRIVATE
   PAPERBOAT_DESCRIPTOR="${CMAKE_CURRENT_SOURCE_DIR}/descriptor.toml")
@@ -2567,6 +2929,206 @@ std::string ok_call(Omc& omc, const std::string& expr, std::optional<std::chrono
     throw GenerateError(expr.substr(0, expr.find('(')) + " failed" + (e.empty() ? "" : ": " + e));
   }
   return out;
+}
+
+// An external function's annotation as getExternalFunctionSpecification prints it, `annotation(Include = "…",
+// Library = {"a", "b"})`: each modifier's string values, unescaped. Values of other kinds are skipped.
+std::map<std::string, std::vector<std::string>> annotation_values(std::string_view text) {
+  std::map<std::string, std::vector<std::string>> out;
+  std::size_t i = text.find("annotation(");
+  if (i == std::string_view::npos) return out;
+  i += 11;
+  const auto space = [&] {
+    while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+  };
+  const auto string = [&] {  // at the opening quote
+    std::string s;
+    for (++i; i < text.size() && text[i] != '"'; ++i) {
+      if (text[i] == '\\' && i + 1 < text.size()) {
+        const char c = text[++i];
+        s += c == 'n' ? '\n' : c == 't' ? '\t' : c;
+      } else {
+        s += text[i];
+      }
+    }
+    ++i;
+    return s;
+  };
+  while (i < text.size()) {
+    space();
+    std::size_t k = i;
+    while (k < text.size() && (std::isalnum(static_cast<unsigned char>(text[k])) || text[k] == '_' || text[k] == '.')) ++k;
+    const std::string key(text.substr(i, k - i));
+    i = k;
+    space();
+    if (key.empty() || i >= text.size() || text[i] != '=') break;
+    ++i;
+    space();
+    std::vector<std::string>& values = out[key];
+    int depth = 0;
+    for (; i < text.size(); ++i) {  // the value, up to the next modifier
+      const char c = text[i];
+      if (c == '"') {
+        values.push_back(string());
+        --i;
+        continue;
+      }
+      if (c == '(' || c == '{' || c == '[') ++depth;
+      else if ((c == ')' || c == '}' || c == ']') && depth-- == 0) break;
+      else if (c == ',' && depth == 0) break;
+    }
+    if (i >= text.size() || text[i] == ')') break;
+    ++i;
+  }
+  return out;
+}
+
+// The quoted #include in a line of C (`# include "x.h"`), or "".
+std::string quoted_include(std::string_view line) {
+  std::string l = trim(line);
+  if (!l.starts_with("#")) return {};
+  l = trim(std::string_view(l).substr(1));
+  if (!l.starts_with("include")) return {};
+  l = trim(std::string_view(l).substr(7));
+  if (!l.starts_with("\"")) return {};
+  const std::size_t close = l.find('"', 1);
+  return close == std::string::npos ? std::string() : l.substr(1, close - 1);
+}
+
+// Finds each external "C" function's C through omc (F4, articula#184), which reads every library wherever it lies:
+// its Include and each file that includes by a quoted #include, found beside the including file or in its
+// IncludeDirectory (default modelica://<top>/Resources/Include); and each Library's <name>.c, in its SourceDirectory
+// (default modelica://<top>/Resources/Source, or Resources/C-Sources, where the MSL keeps its own), with what it
+// includes. Each file is copied under <top>/include/ or <top>/lib/ in domain/externals/, its includes pointed at the
+// copies; an included .c is renamed .c.inc, so only a Library's sources are compiled on their own. A Library with no
+// C source is a binary only: its function is refused, naming it. libm ("m") is the C library's own.
+void find_c(Omc& omc, Externals& ex) {
+  struct Root {
+    std::string dir, prefix;  // as omc sees it; under domain/externals/
+  };
+  const auto file_of = [&](const std::string& uri) {
+    std::string p = parse_value(omc.call("uriToFilename(" + quote(uri) + ")")).atom;
+    omc.errors();
+    return p;
+  };
+  const auto exists = [&](const std::string& p) {
+    if (p.empty()) return false;
+    const bool yes = trim(omc.call("regularFileExists(" + quote(p) + ")")) == "true";
+    omc.errors();
+    return yes;
+  };
+  std::map<std::string, std::set<std::string>> needs;  // a copied file → the copies it includes
+  // `text` with each quoted #include found pointed at its copy (copied first), from a file in omc's `from` (or none)
+  // copied to `at` (a folder under domain/externals/); `deps` gets the copies it includes.
+  std::function<std::string(const std::string&, const std::string&, const std::string&, const std::vector<Root>&, std::set<std::string>&)> rewrite =
+      [&](const std::string& text, const std::string& from, const std::string& at, const std::vector<Root>& roots, std::set<std::string>& deps) {
+        std::string out;
+        std::istringstream lines(text);
+        for (std::string line; std::getline(lines, line);) {
+          const std::string x = quoted_include(line);
+          std::string copy;
+          if (!x.empty()) {
+            std::vector<std::pair<std::string, const Root*>> tries;
+            if (!from.empty()) tries.emplace_back((fs::path(from) / x).lexically_normal().generic_string(), nullptr);
+            for (const auto& r : roots)
+              if (!r.dir.empty()) tries.emplace_back((fs::path(r.dir) / x).lexically_normal().generic_string(), &r);
+            for (const auto& [p, root] : tries) {
+              if (!exists(p)) continue;
+              for (const auto& r : roots) {  // the root it lies in, beside the including file too
+                if (r.dir.empty()) continue;
+                const std::string rel = fs::path(p).lexically_relative(r.dir).generic_string();
+                if (rel.empty() || rel.starts_with("..")) continue;
+                copy = r.prefix + "/" + rel + (rel.ends_with(".c") ? ".inc" : "");
+                break;
+              }
+              if (copy.empty()) continue;  // outside every root: left as it is
+              if (!ex.files.contains(copy)) {
+                ex.files[copy] = "";  // an include loop stops here
+                std::set<std::string> mine;
+                const std::string text_of = parse_value(omc.call("readFile(" + quote(p) + ")")).atom;
+                omc.errors();
+                ex.files[copy] = rewrite(text_of, fs::path(p).parent_path().generic_string(), fs::path(copy).parent_path().generic_string(), roots, mine);
+                needs[copy] = std::move(mine);
+              }
+              break;
+            }
+            if (copy.empty() && x == "ModelicaUtilities.h") {  // the tool's to give, when the library has none
+              copy = "ModelicaUtilities.h";
+              ex.files[copy] = kModelicaUtilitiesH;
+            }
+          }
+          if (copy.empty()) {
+            out += line + "\n";
+            continue;
+          }
+          deps.insert(copy);
+          const std::string to = at.empty() ? copy : fs::path(copy).lexically_relative(at).generic_string();
+          const std::size_t open = line.find('"');
+          out += line.substr(0, open + 1) + to + line.substr(line.find('"', open + 1)) + "\n";
+        }
+        return out;
+      };
+  const auto closure = [&](std::set<std::string> files) {
+    for (std::vector<std::string> todo(files.begin(), files.end()); !todo.empty();) {
+      const std::string f = todo.back();
+      todo.pop_back();
+      if (const auto it = needs.find(f); it != needs.end())
+        for (const auto& n : it->second)
+          if (files.insert(n).second) todo.push_back(n);
+    }
+    return files;
+  };
+  for (auto& [name, f] : ex.functions) {
+    if (f.why || f.language != "C") continue;
+    const OmValue spec = parse_value(omc.call("getExternalFunctionSpecification(" + name + ")"));
+    omc.errors();
+    auto ann = annotation_values(spec.is_list && spec.size() > 4 ? spec[4].atom : std::string());
+    const std::string top = name.substr(0, name.find('.'));
+    const auto first = [&](const char* key, const std::string& otherwise) {
+      return ann[key].empty() ? otherwise : ann[key].front();
+    };
+    const std::string include_uri = first("IncludeDirectory", "modelica://" + top + "/Resources/Include");
+    std::vector<std::string> source_uris = {"modelica://" + top + "/Resources/Source", "modelica://" + top + "/Resources/C-Sources"};
+    if (!ann["SourceDirectory"].empty()) source_uris.insert(source_uris.begin(), ann["SourceDirectory"].front());
+    std::vector<Root> roots = {{file_of(include_uri), top + "/include"}};
+    std::vector<std::string> source_dirs;
+    for (const auto& uri : source_uris) {
+      source_dirs.push_back(file_of(uri));
+      roots.push_back({source_dirs.back(), top + "/lib"});
+    }
+    std::set<std::string> deps;
+    for (const auto& s : ann["Include"]) f.include += rewrite(s, {}, {}, roots, deps);
+    for (const auto& lib : ann["Library"]) {
+      if (lib == "m") continue;
+      std::string found;
+      for (std::size_t k = 0; k < source_dirs.size() && found.empty(); ++k) {
+        const std::string p = source_dirs[k].empty() ? std::string() : (fs::path(source_dirs[k]) / (lib + ".c")).generic_string();
+        if (!exists(p)) continue;
+        found = top + "/lib/" + fs::path(p).lexically_relative(source_dirs[k]).generic_string();
+        if (!ex.files.contains(found)) {
+          ex.files[found] = "";
+          std::set<std::string> mine;
+          const std::string text = parse_value(omc.call("readFile(" + quote(p) + ")")).atom;
+          omc.errors();
+          // its own folder's root first, so what it includes beside it lands beside it
+          std::vector<Root> its = roots;
+          std::rotate(its.begin(), its.begin() + static_cast<std::ptrdiff_t>(1 + k), its.begin() + static_cast<std::ptrdiff_t>(2 + k));
+          ex.files[found] = rewrite(text, source_dirs[k], fs::path(found).parent_path().generic_string(), its, mine);
+          needs[found] = std::move(mine);
+        }
+        ex.sources.insert(found);
+        deps.insert(found);
+      }
+      if (found.empty()) {
+        std::string where;
+        for (const auto& uri : source_uris) where += (where.empty() ? "" : ", ") + uri;
+        f.why = "its library " + lib + " comes as a binary only (no " + lib + ".c in " + where +
+                "), and the ODE path compiles an external function from its C sources";
+        break;
+      }
+    }
+    f.files = closure(deps);
+  }
 }
 
 std::set<std::string> class_names(Omc& omc) {
@@ -2827,7 +3389,10 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     const std::string flat = parse_value(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))).atom;
     if (trim(flat).empty()) throw GenerateError("instantiateModel failed (for the initial equations): " + omc.errors());
     omc.errors();
-    return build(parse_dae(read_file(dump[1].atom)), r.model, components, probed, hidden, fixed, flat);
+    const Dae dae = parse_dae(read_file(dump[1].atom));
+    Externals externals = externals_of(dae);  // their C, found through omc (articula#184)
+    find_c(omc, externals);
+    return build(dae, r.model, components, probed, hidden, fixed, flat, &externals);
   };
   Unfolded unfolded(omc, r.model);
   unfold(unfolded);
@@ -2913,11 +3478,13 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
                  ? "FMU: a relation inside a nonlinear torn set (" + unheld + ") would make no event on the ODE path; --path ode takes it without one"
              : waits          ? "FMU: its events need Simplicial with a Model's discrete state (articula#183); --path ode makes it an ODE station"
              : fmu            ? "FMU: " + *spec.ode_blocker
+             : !spec.calls.empty() ? "ODE: no events; its external functions compiled from their C sources"
                               : "ODE: no events, no external functions";
 
   constexpr int port = 51311;  // Simplicial stations: 51301 up, the tutorials hold 51301..51310
   progress("generate", 0.5);
   if (!o.dry) fs::create_directories(r.out);
+  if (!o.dry) fs::remove_all(r.out / "domain" / "externals");  // all generated: a function no longer called leaves nothing
   std::string domain;
   bool scene = false;
   nlohmann::json view = nullptr;
@@ -2955,6 +3522,12 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     scene = domain.find("kShapes") != std::string::npos;
   } else {
     domain = ode_cpp(spec);
+    for (const auto& [file, text] : external_files(spec)) write(r, fs::path("domain") / file, text);
+    if (!spec.calls.empty()) {
+      std::string names;
+      for (const auto& n : spec.calls) names += (names.empty() ? "" : ", ") + n;
+      r.notices.push_back("external functions " + names + ": their C, copied into domain/externals/, compiled as C (articula#184)");
+    }
     std::error_code ec;
     if (!o.dry) fs::remove(r.out / "fmu" / (spec.label + ".fmu"), ec);
   }
@@ -2995,5 +3568,11 @@ std::string ode_from_dae(std::string_view xml, const std::string& model, std::st
   Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, flat);
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
   return ode_cpp(s);
+}
+
+std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, const std::string& model) {
+  Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, {});
+  if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
+  return external_files(s);
 }
 }  // namespace articula

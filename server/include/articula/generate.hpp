@@ -11,8 +11,9 @@
 //
 // Path `ode`: the backend DAE (dumpXMLDAE) becomes a paperboat::Model whose equations are
 // plain C++, linking only paperboat::core. Path `fmu`: omc's co-simulation FMU behind a
-// StationObject adapter. `auto` takes ode unless the model has events, a torn or implicit
-// system, or calls a function the C++ can't (externals, tables), and says why.
+// StationObject adapter. `auto` takes ode unless the model has events or calls a function the C++ can't (an
+// external function with no C source, a table), and says why. An external "C" function's C is copied into
+// domain/externals/ and compiled as C, as the station's module compiles it (articula#184).
 
 #include <filesystem>
 #include <functional>
@@ -85,6 +86,10 @@ std::string torn_solver_cpp();
 // For tests: the ODE path's domain C++ for a back-end DAE as dumpXMLDAE writes it (no props from the class itself), with
 // the initial equations of `flat`, the model as instantiateModel prints it (none when empty).
 std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat = {});
+
+// For tests: the files under domain/ the same DAE's external functions need (F4, articula#184), their C not looked for:
+// externals/<id>_externals.c, each called function's wrapper after its C function's prototype.
+std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, const std::string& model);
 
 // A Modelica expression as omc prints it (backend DAE) → C++. `name(var, der)` spells a
 // variable (der: its derivative). Throws GenerateError naming what it can't translate.

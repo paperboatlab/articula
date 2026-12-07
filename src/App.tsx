@@ -164,10 +164,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [simWidth, setSimWidth] = useState(() => readStored("articula.simWidth", (v): v is number => typeof v === "number") ?? 420);
   useEffect(() => writeStored("articula.simWidth", simWidth), [simWidth]);
   const toggle = (side: Side, h?: boolean) => setHidden((now) => ({ ...now, [side]: h ?? !now[side] }));
-  // Focus mode (Ctrl Shift Enter, View › Focus mode; paperboat-ui#67): Files and library, Source and Simulate collapse, the
+  // Focus mode (Ctrl Shift Enter, View › Focus mode; paperboat-ui#67): Files and library, Source, Simulate and the Variables sheet collapse, the
   // model stays; the same key opens them again as they were (Simulate's width is kept while collapsed)
   const focusMode = useFocusMode({ hidden: focusPanels(hidden, sheet), remember: "articula.focus",
-    onHidden: (h) => { const p = fromFocusPanels(h); setHidden(p.hidden); if (p.sheet !== undefined) setSheet(p.sheet); } });
+    onHidden: (h) => { const p = fromFocusPanels(h); setHidden(p.hidden); setSheet(p.sheet); } });
   const side = !hidden.r;
   const setSide = (f: (shown: boolean) => boolean) => toggle("r", !f(side));
   const [running, setRunning] = useState(false);

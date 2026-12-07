@@ -16,6 +16,7 @@
 #include <sstream>
 #include <iterator>
 #include <optional>
+#include <numbers>
 #include <map>
 #include <set>
 #include <string>
@@ -614,6 +615,42 @@ TEST_CASE("start() solves the initial equations for the states not fixed, and re
                     Catch::Matchers::ContainsSubstring("2 initial equations for 1 state not fixed (x)"));
   CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial algorithm\n  x := 1.0;\n")),
                     Catch::Matchers::ContainsSubstring("an initial algorithm"));
+}
+
+// F5 (#185): a MultiBody shape's values come from the ODE's own variables, spelled as the equations spell them: a state
+// from x, an unknown from eval()'s v, an alias through its binding, a parameter from Params, a number as it is. A value
+// the DAE doesn't have draws as 0; the World's own arrows and letters never draw.
+TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#185)", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
+  const json shapes = json::array({
+      {{"ident", "bar.vis"}, {"type", "box"}, {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}}, {"r", {"x", "z", "k"}}, {"r_shape", {0, 0, 0}},
+       {"lengthDir", {1, 0, 0}}, {"widthDir", {0, 1, 0}}, {"length", "o"}, {"width", 0.125}, {"height", "nowhere"}, {"extra", 0},
+       {"color", {255, 0, 16}}},
+      {{"ident", "ball.vis"}, {"type", "sphere"}, {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}}, {"r", {0, 0, 0}}, {"r_shape", {0, 0, 0}},
+       {"lengthDir", {1, 0, 0}}, {"widthDir", {0, 1, 0}}, {"length", 0.5}, {"width", 0.5}, {"height", 0.5}, {"extra", 0},
+       {"color", {0, 0, 255}}},
+      {{"ident", "world.x_arrowLine"}, {"type", "cylinder"}, {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}}, {"r", {0, 0, 0}},
+       {"r_shape", {0, 0, 0}}, {"lengthDir", {1, 0, 0}}, {"widthDir", {0, 1, 0}}, {"length", 1}, {"width", 0.1}, {"height", 0.1},
+       {"extra", 0}, {"color", {0, 0, 0}}}});
+  const std::string code = mo::ode_from_dae_with_shapes(xml, "Init", shapes.dump());
+  INFO(code);
+  CHECK(code.find("const std::array<Look, 2> kShapes = {{") != std::string::npos);
+  CHECK(code.find("Look{\"bar.vis\", 0, \"#ff0010\"}") != std::string::npos);
+  CHECK(code.find("Look{\"ball.vis\", 1, \"#0000ff\"}") != std::string::npos);
+  CHECK(code.find("world.") == std::string::npos);
+  // r = {x, z, k}: the state x (x[1]), z an alias of o, the parameter k; length o; height not in the DAE: 0
+  CHECK(code.find("x[1], (v.o), p_.k,") != std::string::npos);
+  CHECK(code.find("v.o, 0.125, 0.0}") != std::string::npos);
+  CHECK(code.find("  double k = 0.0;\n") != std::string::npos);
+  CHECK(code.find("std::array<std::array<double, 24>, 2> shape_values(double t, const State& x, const Values& in, const Params& p_)") !=
+        std::string::npos);
+  CHECK(code.find("const auto values = shape_values(0.0, x(), {}, p_);") != std::string::npos);
+  CHECK(code.find("paperboat::Entity shape_entity(") != std::string::npos);
+  CHECK(code.find("entities(const std::string&, double) const override { return {}; }") == std::string::npos);
+  // no shapes: no scene
+  const std::string none = mo::ode_from_dae_with_shapes(xml, "Init", "[]");
+  CHECK(none == mo::ode_from_dae(xml, "Init"));
+  CHECK(none.find("entities(const std::string&, double) const override { return {}; }") != std::string::npos);
 }
 
 // The SDK's Model as simplicial#284 has it (W2's outputs, feedthrough, states and linear, then the discrete state:
@@ -1511,6 +1548,152 @@ end PlantLinear;
     if (const double exact = 2.0 / 3.0 * (1 - std::exp(-3 * t)); std::abs(v - exact) > worst) worst = std::abs(v - exact), at = t;
   INFO("the largest difference, " << worst << ", is at t = " << at << " s; log: " << read_text(dir / "plant" / "run.log"));
   CHECK(worst < 1e-6);
+  fs::remove_all(dir);
+}
+
+// A station's scene through a run of `flow` (built as run_station() builds it): its first `scene` message, and each
+// entity as the frames have left it at each patch's time (a patch carries only what changed).
+struct Scene {
+  json first;
+  std::map<double, std::map<std::string, json>> frames;
+};
+static Scene run_scene(const fs::path& out, const std::string& name, const fs::path& flow) {
+  run_station(out, name, flow, "");
+  Scene s;
+  std::map<std::string, json> now;
+  std::ifstream in(out / "run.jsonl");
+  for (std::string line; std::getline(in, line);) {
+    const json m = json::parse(line, nullptr, false);
+    if (!m.is_object() || (m.value("type", "") != "scene" && m.value("type", "") != "scene.patch")) continue;
+    if (m["type"] == "scene") s.first = m, now.clear();
+    for (const auto& e : m.value("entities", json::array()))
+      for (const auto& [k, v] : e.items()) now[e["id"]][k] = v;
+    s.frames[m.value("t", 0.0)] = now;
+  }
+  return s;
+}
+
+// QA's MultiBody variant (2026-12-05): the motor turns a Revolute carrying an arm, the rack slides a Prismatic carrying
+// a block, a spring shape's length is 0.15 − pri.s, and a wall stands at 0.27 m. A torn system of 5 (F1, F2).
+static const char* kMotorMSDViz = R"(model MotorMSDViz "DC motor driving a mass-spring-damper, with MultiBody shapes for the Station's 3D view"
+  parameter Modelica.Units.SI.Resistance R = 1 "Armature resistance";
+  parameter Modelica.Units.SI.Inductance L = 0.01 "Armature inductance";
+  parameter Real kt(unit = "N.m/A") = 0.05 "Motor constant";
+  parameter Modelica.Units.SI.Inertia J = 1e-4 "Rotor inertia";
+  parameter Modelica.Units.SI.Length r = 0.01 "Pinion radius";
+  parameter Modelica.Units.SI.Mass m = 1 "Mass";
+  parameter Modelica.Units.SI.TranslationalSpringConstant ks = 100 "Spring stiffness";
+  parameter Modelica.Units.SI.TranslationalDampingConstant b = 2 "Damping";
+  inner Modelica.Mechanics.MultiBody.World world(enableAnimation = true, animateWorld = false, animateGravity = false);
+  Modelica.Electrical.Analog.Sources.SignalVoltage V1;
+  Modelica.Electrical.Analog.Basic.Resistor R1(R = R);
+  Modelica.Electrical.Analog.Basic.Inductor L1(L = L, i(start = 0, fixed = true));
+  Modelica.Electrical.Analog.Basic.RotationalEMF emf(k = kt);
+  Modelica.Electrical.Analog.Basic.Ground G1;
+  Modelica.Mechanics.Rotational.Components.Inertia rotor(J = J);
+  Modelica.Mechanics.Translational.Components.IdealGearR2T pinion(ratio = 1/r);
+  Modelica.Mechanics.Translational.Components.Mass mass(m = m);
+  Modelica.Mechanics.Translational.Components.SpringDamper sd(c = ks, d = b);
+  Modelica.Mechanics.MultiBody.Joints.Revolute rev(useAxisFlange = true, n = {0, 0, 1}, animation = false);
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation rail(r = {0.1, 0, 0}, animation = false);
+  Modelica.Mechanics.MultiBody.Joints.Prismatic pri(useAxisFlange = true, n = {1, 0, 0}, s(start = 0, fixed = true), v(start = 0, fixed = true), animation = false);
+  Modelica.Mechanics.MultiBody.Visualizers.FixedShape housing(shapeType = "cylinder", r_shape = {0, 0, -0.03}, lengthDirection = {0, 0, 1}, length = 0.025, width = 0.05, height = 0.05, color = {90, 90, 90});
+  Modelica.Mechanics.MultiBody.Visualizers.FixedShape arm(shapeType = "box", lengthDirection = {1, 0, 0}, length = 0.035, width = 0.008, height = 0.008, color = {220, 60, 40});
+  Modelica.Mechanics.MultiBody.Visualizers.FixedShape slider(shapeType = "box", r_shape = {-0.02, 0, 0}, lengthDirection = {1, 0, 0}, length = 0.04, width = 0.04, height = 0.04, color = {40, 120, 220});
+  Modelica.Mechanics.MultiBody.Visualizers.FixedShape spring(shapeType = "spring", r_shape = {0.02, 0, 0}, lengthDirection = {1, 0, 0}, length = 0.15 - pri.s, width = 0.02, height = 0.02, extra = 8, color = {40, 160, 60});
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation wallAt(r = {0.27, 0, 0}, animation = false);
+  Modelica.Mechanics.MultiBody.Visualizers.FixedShape wall(shapeType = "box", r_shape = {0, 0, 0}, lengthDirection = {1, 0, 0}, length = 0.01, width = 0.08, height = 0.08, color = {120, 120, 120});
+  Modelica.Blocks.Interfaces.RealInput u(unit = "V") "Motor voltage";
+  Modelica.Blocks.Interfaces.RealOutput x(unit = "m") "Mass position";
+  Modelica.Blocks.Interfaces.RealOutput v(unit = "m/s") "Mass speed";
+  Modelica.Blocks.Interfaces.RealOutput phi(unit = "rad") "Rotor angle";
+equation
+  connect(u, V1.v); connect(V1.p, R1.p); connect(R1.n, L1.p); connect(L1.n, emf.p); connect(emf.n, V1.n); connect(G1.p, V1.n);
+  connect(emf.flange, rotor.flange_a); connect(rotor.flange_b, rev.axis); connect(rev.axis, pinion.flangeR);
+  connect(pinion.flangeT, pri.axis); connect(pri.axis, mass.flange_a); connect(sd.flange_a, pri.axis); connect(sd.flange_b, pri.support);
+  connect(world.frame_b, rev.frame_a); connect(world.frame_b, housing.frame_a); connect(rev.frame_b, arm.frame_a);
+  connect(world.frame_b, rail.frame_a); connect(rail.frame_b, pri.frame_a); connect(pri.frame_b, slider.frame_a);
+  connect(pri.frame_b, spring.frame_a); connect(world.frame_b, wallAt.frame_a); connect(wallAt.frame_b, wall.frame_a);
+  x = pri.s;
+  v = pri.v;
+  phi = rev.phi;
+end MotorMSDViz;
+)";
+
+// F5 (#185): QA's MultiBody variant exports on the ODE path under Auto and draws the scene the FMU path drew for the
+// same run: the same shapes, colours and view, and positions, orientations and sizes within the two solvers' difference
+// (RK4 at 1 ms against CVODE inside the FMU; 1.6e-6 m on QA's 0.05 m response).
+TEST_CASE("QA's MultiBody variant draws on the ODE path the scene the FMU path drew (#185)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-multibody-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "MotorMSDViz.mo") << kMotorMSDViz;
+  // 1 V from 0.1 s: the arm turns 5 rad and the block slides 5 cm toward the wall, the spring shortening
+  std::ofstream(dir / "viz.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "motor-msd-viz-1", "type": "motor-msd-viz", "pos": [260, 0], "params": {}},
+    {"id": "volts", "type": "step", "pos": [0, 0], "params": {"at": 0.1, "value": 1.0}},
+    {"id": "graph-x", "type": "graph", "pos": [520, 0], "params": {}}],
+  "edges": [{"from": ["volts", "y"], "to": ["motor-msd-viz-1", "u"]}, {"from": ["motor-msd-viz-1", "x"], "to": ["graph-x", "in"]}]},
+  "run": {"duration": 1.5, "dt": 0.001, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  const auto ode = mo::generate(omc, {.source = dir / "MotorMSDViz.mo", .model = "MotorMSDViz", .out = dir / "ode"});
+  CHECK(ode.path == "ode");  // Auto: a torn system of 5, and shapes, on the ODE path
+  INFO(ode.reason);
+  REQUIRE(mo::generate(omc, {.source = dir / "MotorMSDViz.mo", .model = "MotorMSDViz", .out = dir / "fmu", .path = "fmu"}).path == "fmu");
+  CHECK(read_text(dir / "ode" / "descriptor.toml").find("view = \"scene\"") != std::string::npos);
+  CHECK(read_text(dir / "ode" / "main.cpp") == read_text(dir / "fmu" / "main.cpp"));  // the same view hint
+  const Scene a = run_scene(dir / "ode", "motor-msd-viz", dir / "viz.psf");
+  const Scene b = run_scene(dir / "fmu", "motor-msd-viz", dir / "viz.psf");
+  CHECK(a.first.value("view", json()) == b.first.value("view", json()));
+  REQUIRE(a.frames.size() > 40);
+  REQUIRE(b.frames.size() > 40);
+  const auto ids = [](const std::map<std::string, json>& f) {
+    std::vector<std::string> out;
+    for (const auto& [id, e] : f) out.push_back(id);
+    return out;
+  };
+  CHECK(ids(a.frames.begin()->second) ==
+        std::vector<std::string>{"motor-msd-viz-1/arm.vis", "motor-msd-viz-1/housing.vis", "motor-msd-viz-1/slider.vis",
+                                 "motor-msd-viz-1/spring.vis", "motor-msd-viz-1/wall.vis"});
+  // frame by frame, at each time both runs sent one
+  double pos = 0, rot = 0, size = 0;
+  std::size_t compared = 0;
+  for (const auto& [t, fa] : a.frames) {
+    const auto it = b.frames.find(t);
+    if (it == b.frames.end()) continue;
+    const auto& fb = it->second;
+    REQUIRE(ids(fa) == ids(fb));
+    ++compared;
+    for (const auto& [id, ea] : fa) {
+      const json& eb = fb.at(id);
+      INFO(id << " at t = " << t << ": " << ea.dump() << " against " << eb.dump());
+      CHECK(ea.value("shape", "box") == eb.value("shape", "box"));
+      CHECK(ea.value("color", "") == eb.value("color", ""));
+      const auto worst = [&](const char* key, double& w, bool angle) {
+        const json za = ea.value(key, json::array({0, 0, 0})), zb = eb.value(key, json::array({0, 0, 0}));
+        for (std::size_t i = 0; i < 3; ++i) {
+          double d = za[i].get<double>() - zb[i].get<double>();
+          if (angle) d = std::remainder(d, 2 * std::numbers::pi);  // π and −π are one turn
+          w = std::max(w, std::abs(d));
+        }
+      };
+      worst("pos", pos, false);
+      worst("rot", rot, true);
+      worst("size", size, false);
+    }
+  }
+  INFO("compared " << compared << " frames; the largest differences: pos " << pos << " m, rot " << rot << " rad, size " << size << " m");
+  CHECK(compared > 40);
+  // 2026-12-07: 3.0e-7 m, 1.8e-5 rad (the arm turns 100 rad a metre of the block's travel) and 1.8e-7 m over 352 frames
+  CHECK(pos < 3e-6);
+  CHECK(rot < 2e-4);
+  CHECK(size < 2e-6);
+  // and the run moved them: the block slid toward the wall
+  const json& last = a.frames.rbegin()->second.at("motor-msd-viz-1/slider.vis");
+  CHECK(last["pos"][0].get<double>() == Catch::Approx(0.15).margin(5e-3));
   fs::remove_all(dir);
 }
 #endif
@@ -4273,3 +4456,4 @@ TEST_CASE("a workspace's libraries from before are installed for you; the folder
   CHECK_FALSE(fs::exists(args));
 }
 #endif
+

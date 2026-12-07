@@ -330,12 +330,20 @@ port and opens Simplicial on it, on the station's starter flow (**Open in Simpli
 **Restart the station** rebuilds, **Stop the station** ends it), writing no file of yours. Both generate into ``<tmp>/articula_<model>`` and
 run Simplicial's ``paperboat pack`` or ``paperboat run`` there, through ``$PAPERBOAT_BIN`` or
 ``paperboat`` on PATH, so Simplicial must be installed (``paperboat app install simplicial``). The first
-build of a station compiles it, which takes a minute or so; a model with MultiBody shapes builds an FMU
-first, which takes longer. Linear station packs the same way.
+build of a station compiles it, which takes a minute or so; a model with MultiBody shapes is first built
+by omc once to find its shapes (and on the FMU path built again as the FMU), which takes longer. Linear
+station packs the same way.
 
 A model with MultiBody shapes (bodies, joints) draws them on the station's 3D view in
 Simplicial, as Articula's own 3D view does, and they move with the run. A model without shapes has no
-3D scene.
+3D scene. On either path the shapes are the ones omc's own animation has (``-d=visxml``), each placed,
+turned and sized from the model's variables at the state the run is at: on the equations path from the
+station's own equations, the same pass that gives its outputs; on the FMU path read from the FMU. The
+camera starts on the shapes as they are at the start. A box, sphere or cylinder draws as itself; a cone,
+pipe, gear wheel or spring as a cylinder of its length and width, and a CAD file as its box. A shape whose
+value the equations don't have draws it as 0, and the export's notes name it. MultiBody models are often
+torn systems (above); QA's motor turning an arm and sliding a block on a spring exports on the equations
+path under Auto and draws what its FMU drew.
 
 In the station, the model's parameters (a ``parameter Real C1F``) are props of its Station object,
 edited on the Station page; the Flow block carries only the inputs and outputs. The station's name, in its

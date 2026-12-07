@@ -96,8 +96,12 @@ flowchart LR
   through a C wrapper (`externals_c`) the generated C++ declares `extern "C"`, with `ModelicaUtilities.h`'s functions
   in the C++; a binary-only library, an array, string or record argument, an external object (MSL tables, #231) or
   another language is refused with its reason;
-  MultiBody shapes become its `scene` and `scene.patch`; its `Model` gives g, feedthrough, the states and, for a linear
-  station, `linear()`; a `build-wasm/` module is removed on each generate, and `paperboat pack` packs one built since).
+  MultiBody shapes become its `scene` and `scene.patch` on both paths (F5): `multibody_shapes` builds the model once
+  with `-d=visxml` for omc's `_visual.xml` and the camera, then turns it off; on the ODE path each shape's 24 values
+  are spelled through the equations' variables (`Spec::shapes`, the generated `shape_values` over `eval`, from the state
+  as `read()` reads), on the FMU path read through value references; both draw them with the same `shape_entity`
+  (`kShapeEntity`); its `Model` gives g, feedthrough, the states and, for a linear station, `linear()`; a `build-wasm/`
+  module is removed on each generate, and `paperboat pack` packs one built since).
 - `server/src/main.cpp`: the `articula-server` binary: the server, and `check`, `generate`, `icon`.
 - `src/App.tsx`: the window (REBRAND: the kit's `.win > .bar`, the frame (the bar, Files/Library and Simulate one surface, the stage and the console in the kit's `.bay`), the kit's `EditorTabs` for the
   open models and `RuntimesKey` for omc, the Panels key, Ctrl K (with the kit's `exampleCommands`: Open example: <name>), menus from the command registry, the

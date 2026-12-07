@@ -31,7 +31,8 @@ flowchart LR
 - `server/src/omc.cpp`, `include/articula/omc.hpp`: `Omc`: one session lease (`acquire` on its own
   control connection, which the lease lives as long as), `eval` per call with a timeout, a new session
   after a timeout or a gone runtime (replaying `loadModel`/`loadFile`), `cancel()` (ends the session from
-  another thread). Host paths are mapped to the lease's mounts in every expression (`/work/project` the
+  another thread), `restart()` (what `handle()` calls when an op ends on an answer `parse_value` can't read,
+  `OmcAnswerError`: an omc the OOM killer took; articula#237). Host paths are mapped to the lease's mounts in every expression (`/work/project` the
   workspace, `/work/out` the work folder omc `cd`s to, `/work/deps` its `HOME`, a workspace's own libraries from before,
   `/work/user` your libraries, in every workspace: the lease's `user`, paperboat#319) and back in every answer;
   natively the map is empty. `script()` runs a `.mos` in a short exec lease (with the network for library

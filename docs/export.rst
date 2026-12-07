@@ -26,9 +26,10 @@ hub's history.
      - What it is
    * - Station
      - ``stations/<model>.pst``
-     - The model as it is, for Simplicial (see below). **Path**: Auto takes equations unless the model has
-       events, or an external function with no C source, else an FMU; **FMU solver**: CVODE or Euler
-       inside the FMU.
+     - The model as it is, for Simplicial (see below). **Path**: Auto takes equations, events included,
+       unless the model has something the equations path can't take yet (an external function with no C
+       source, a relation inside a nonlinear torn set, and the others below), else an FMU; **FMU
+       solver**: CVODE or Euler inside the FMU.
    * - Linear station
      - ``stations/<model>-linear.pst``
      - The model linearised at an **operating point** (parameters changed for the linearisation only,
@@ -147,10 +148,9 @@ steps of 0.25 s) then turns at the start of the next step, at most 1e-12 s later
 zero (``v > 0`` with ``v`` starting at 0) turns as ``v`` leaves zero.
 
 The discrete variables and the held relations are the station's discrete state. A solver doesn't see
-them, and the model's states don't include them (articula#183). **That needs a Simplicial that keeps a
-model's discrete state.** Until one ships, **Path** ``Auto`` takes the FMU for a model with events.
-**Path** ``Equations`` makes the station all the same, and it builds only with that Simplicial: the
-build stops at a message saying so.
+them, and the model's states don't include them (articula#183). **Path** ``Auto`` takes the equations
+path for a model with events (articula#238). The station needs Simplicial v0.2.0 or later, which keeps
+a model's discrete state; with an older one the build stops at a message saying so.
 
 A ``when`` clause runs at the event where its condition becomes true. Its first branch (``when``, then each
 ``elsewhen``) whose condition rises runs. It assigns discrete variables from ``pre`` values, and its

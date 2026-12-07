@@ -608,6 +608,11 @@ void Omc::cancel() {
   if (const int fd = impl_->runtime; fd >= 0) ::shutdown(fd, SHUT_RDWR);
 }
 
+void Omc::restart() {
+  std::lock_guard lock(impl_->mutex);
+  impl_->stop();
+}
+
 std::string Omc::errors() { return impl_->drain().first; }
 
 std::vector<OmcMessage> Omc::messages() { return impl_->drain().second; }
@@ -760,7 +765,7 @@ struct Parser {
   OmValue value() {
     ws();
     OmValue v;
-    if (i >= s.size()) throw OmcError("omc answer ended early");
+    if (i >= s.size()) throw OmcAnswerError("omc answer ended early");
     if (s[i] == '{' || s[i] == '(') {  // lists and tuples alike
       const char close = s[i] == '{' ? '}' : ')';
       v.is_list = true;
@@ -781,7 +786,7 @@ struct Parser {
           ++i;
           return v;
         }
-        throw OmcError("malformed omc answer near: " + std::string(s.substr(i, 40)));
+        throw OmcAnswerError("malformed omc answer near: " + std::string(s.substr(i, 40)));
       }
     }
     if (s[i] == '"') {
@@ -794,7 +799,7 @@ struct Parser {
           v.atom += s[i];
         }
       }
-      if (i >= s.size()) throw OmcError("unterminated string in omc answer");
+      if (i >= s.size()) throw OmcAnswerError("unterminated string in omc answer");
       ++i;
       return v;
     }
@@ -827,7 +832,7 @@ OmValue parse_value(std::string_view text) {
   Parser p{text};
   OmValue v = p.value();
   p.ws();
-  if (p.i != text.size()) throw OmcError("trailing text in omc answer: " + std::string(text.substr(p.i, 40)));
+  if (p.i != text.size()) throw OmcAnswerError("trailing text in omc answer: " + std::string(text.substr(p.i, 40)));
   return v;
 }
 

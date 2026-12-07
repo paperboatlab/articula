@@ -27,6 +27,12 @@ struct OmcError : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+/** omc answered, but its answer can't be read (empty, cut short, malformed): parse_value's error. The session it came
+    from is suspect (an omc the OOM killer took, articula#237), so the server restarts it (Omc::restart). */
+struct OmcAnswerError : OmcError {
+  using OmcError::OmcError;
+};
+
 enum class OmcState { Ready, Checking, Failed };
 std::string_view name(OmcState state);  // "ready", "checking", "failed"
 
@@ -85,6 +91,9 @@ class Omc {
   /** End the call in flight (a long simulate): it fails with "cancelled", and the next call
       starts a new session. Safe from any thread. */
   void cancel();
+  /** End the session: the next call starts a new one and loads again the libraries and files the old one had (as after
+      a timeout). For an answer that couldn't be read (OmcAnswerError, articula#237). */
+  void restart();
 
   // Evaluates one omc expression, e.g. `checkModel(M)`, and returns omc's answer as text
   // (`true`, `"…"`, `{…}`), without the trailing newline. Starts omc on first use. Throws
@@ -147,7 +156,7 @@ struct OmValue {
   const OmValue& operator[](std::size_t i) const { return items.at(i); }
   std::size_t size() const { return items.size(); }
 };
-OmValue parse_value(std::string_view text);  // throws OmcError on malformed text
+OmValue parse_value(std::string_view text);  // throws OmcAnswerError on malformed text
 std::string quote(std::string_view text);    // a Modelica string literal
 
 // A class inside a package needs its package loaded first: omc's loadFile on a file with

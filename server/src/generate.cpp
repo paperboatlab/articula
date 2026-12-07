@@ -3596,21 +3596,20 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   r.out = o.out.empty() ? fs::path(spec.name + "-cpp") : o.out;
   r.notices = spec.notices;
   if (o.path == "ode" && spec.ode_blocker) throw GenerateError("can't be an ODE: " + *spec.ode_blocker);
-  // Events need Simplicial's discrete state (articula#183): until it ships, auto keeps a hybrid model on the FMU. A
-  // relation inside a nonlinear torn set makes no event on the ODE path, where omc makes one: auto keeps it there too.
+  // Events go on the ODE path, on the Model's discrete state (articula#183, Simplicial v0.2.0's simplicial#284). A
+  // relation inside a nonlinear torn set makes no event on the ODE path, where omc makes one: auto keeps it on the FMU.
   std::string unheld;
   for (const auto& text : spec.unheld) unheld += (unheld.empty() ? "" : ", ") + text;
-  const bool at_parity = spec.unheld.empty();
-  const bool waits = o.path == "auto" && !spec.ode_blocker && (spec.hybrid() || !at_parity);
+  const bool waits = o.path == "auto" && !spec.ode_blocker && !spec.unheld.empty();
   const bool fmu = o.path == "fmu" || (o.path == "auto" && spec.ode_blocker) || waits;
   r.path = fmu ? "fmu" : "ode";
+  const std::string externals = spec.calls.empty() ? "" : "its external functions compiled from their C sources";
   r.reason = o.path != "auto" ? "asked for --path " + o.path
-             : waits && !at_parity
-                 ? "FMU: a relation inside a nonlinear torn set (" + unheld + ") would make no event on the ODE path; --path ode takes it without one"
-             : waits          ? "FMU: its events need Simplicial with a Model's discrete state (articula#183); --path ode makes it an ODE station"
-             : fmu            ? "FMU: " + *spec.ode_blocker
-             : !spec.calls.empty() ? "ODE: no events; its external functions compiled from their C sources"
-                              : "ODE: no events, no external functions";
+             : waits ? "FMU: a relation inside a nonlinear torn set (" + unheld + ") would make no event on the ODE path; --path ode takes it without one"
+             : fmu   ? "FMU: " + *spec.ode_blocker
+             : spec.hybrid() ? "ODE: its events on the Model's discrete state" + (externals.empty() ? "" : "; " + externals)
+             : !externals.empty() ? "ODE: no events; " + externals
+                                  : "ODE: no events, no external functions";
 
   constexpr int port = 51311;  // Simplicial stations: 51301 up, the tutorials hold 51301..51310
   progress("generate", 0.5);

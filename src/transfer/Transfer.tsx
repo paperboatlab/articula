@@ -306,7 +306,7 @@ export function ArticulaTransfer({ mode, kind, omc, api, model, root, hub, expor
     const section = (title: string, ...rows: React.ReactNode[]) => <SettingsSection title={title}><SettingRow label="Model"><span className="well">{name}</span></SettingRow>{rows}</SettingsSection>;
     switch (k) {
       case "station": return <>{section("Station",
-        <SettingRow key="p" label="Path" hint="Auto: equations when the model has no events, else an FMU"><Segmented label="Path" options={[{ value: "auto", label: "Auto" }, { value: "ode", label: "Equations" }, { value: "fmu", label: "FMU" }]} value={o.path} onChange={(v) => up({ path: v })} /></SettingRow>,
+        <SettingRow key="p" label="Path" hint="Auto: equations, events too; an FMU only for what the equations path can't take yet"><Segmented label="Path" options={[{ value: "auto", label: "Auto" }, { value: "ode", label: "Equations" }, { value: "fmu", label: "FMU" }]} value={o.path} onChange={(v) => up({ path: v })} /></SettingRow>,
         <SettingRow key="s" label="FMU solver" hint="Inside the FMU, between Simplicial's steps"><Segmented label="FMU solver" options={[{ value: "cvode", label: "CVODE" }, { value: "euler", label: "Euler" }]} value={o.solver} onChange={(v) => up({ solver: v })} /></SettingRow>)}{where(k)}</>;
       case "linear-station": return <>{section("Linear station")}{opPoint}<SettingsSection title="The station"><TransferPreview>{`One block, ${stemOf(name)}Linear:\n  ẋ = A x + B u,  y = C x + D u\nIts inputs and outputs are the model's, each counted\nfrom its value at the operating point; x starts at 0.\nThe equations path: no FMU, no omc to run it.`}</TransferPreview></SettingsSection>{where(k)}</>;
       case "linear": return <>{section("Linear model",

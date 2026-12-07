@@ -5,7 +5,7 @@
 // a component click, the interface sheet on Alt V.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, AskDialog, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, AskDialog, focusCommand, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useFocusMode, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { DocStates, EditorSettingsPane, EditorTabs, keepCommand, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
 import { ExampleBanner, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
@@ -163,6 +163,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [simWidth, setSimWidth] = useState(() => readStored("articula.simWidth", (v): v is number => typeof v === "number") ?? 420);
   useEffect(() => writeStored("articula.simWidth", simWidth), [simWidth]);
   const toggle = (side: Side, h?: boolean) => setHidden((now) => ({ ...now, [side]: h ?? !now[side] }));
+  // Focus mode (Ctrl Shift Enter, View › Focus mode; paperboat-ui#67): Files and library, Source and Simulate collapse, the
+  // model stays; the same key opens them again as they were (Simulate's width is kept while collapsed)
+  const focusMode = useFocusMode({ hidden, onHidden: (h) => setHidden(h as Record<Side, boolean>), remember: "articula.focus" });
   const side = !hidden.r;
   const setSide = (f: (shown: boolean) => boolean) => toggle("r", !f(side));
   const [running, setRunning] = useState(false);
@@ -1243,6 +1246,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     { id: "rail", label: "Files and library", menu: "view", group: "panes", shortcut: "Ctrl B", chord: { key: "b", ctrl: true }, checked: !railHidden, run: () => toggle("l") },
     { id: "side", label: "Source and Simulate", menu: "view", group: "panes", shortcut: "Ctrl Alt B", chord: { key: "b", ctrl: true, alt: true }, checked: side, run: () => toggle("r") },
     { id: "console", label: "Console", menu: "view", group: "panes", shortcut: "Ctrl `", chord: { key: "`", ctrl: true }, checked: consoleShown, run: toggleConsole },
+    focusCommand({ on: focusMode.on, onToggle: focusMode.toggle }),
     { id: "notch", label: "Simulate and check", menu: "view", group: "panes", shortcut: "Ctrl .", chord: { key: ".", ctrl: true }, enabled: !!model, why: "open a model first", run: () => notch.current?.toggle() },
     ...stageOptions.map((option): Command => ({ id: `stage-${option.value}`, label: option.label, menu: "view", group: "stage", checked: stageView === option.value, run: () => setStageView(option.value) })),
     { id: "flat", label: "Flat model", menu: "view", group: "source", checked: view === "flat", run: () => (setView("flat"), setSide(() => true)) },

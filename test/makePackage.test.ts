@@ -72,11 +72,11 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
     assert.equal(await taken.count(), 0);
     // Add files…: the folder's other .mo files, unticked (Pipe.mo, Tank.mo); notes.md isn't a model, so not offered
     await dialog.getByRole("button", { name: "Add files…" }).click();
-    const pipe = dialog.locator(".make-file", { hasText: "models/Pipe.mo" });
+    const pipe = dialog.getByRole("group", { name: "Files" }).locator(".choice-row", { hasText: "models/Pipe.mo" });
     await pipe.waitFor();
     assert.equal(await pipe.locator("input").isChecked(), false, "added unticked");
-    assert.equal(await dialog.locator(".make-file", { hasText: "notes.md" }).count(), 0);
-    assert.equal(await dialog.locator(".make-file").count(), 4, "the two chosen, then Pipe.mo and Tank.mo");
+    assert.equal(await dialog.getByRole("group", { name: "Files" }).locator(".choice-row", { hasText: "notes.md" }).count(), 0);
+    assert.equal(await dialog.getByRole("group", { name: "Files" }).locator(".choice-row").count(), 4, "the two chosen, then Pipe.mo and Tank.mo");
     const text = await dialog.textContent() ?? "";
     assert.match(text, /Modelica library · omc/);
     assert.match(text, /2 \.mo/);
@@ -86,8 +86,8 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
     await dialog.getByRole("button", { name: "Make package" }).click();
 
     // made in the hub, installed for you, the library loaded; one toast
-    await page.locator(".toast", { hasText: "my-tools 0.1.0 made" }).waitFor();
-    assert.match(await page.locator(".toast", { hasText: "my-tools 0.1.0 made" }).textContent() ?? "", /in Pump study\/packages\/my-tools · installed for you · 1 add-on/);
+    await page.locator(".toast", { hasText: "my-tools 0.2.0 made" }).waitFor();   // the version make's answer says
+    assert.match(await page.locator(".toast", { hasText: "my-tools 0.2.0 made" }).textContent() ?? "", /in Pump study\/packages\/my-tools · installed for you · 2 add-ons/);
     assert.equal(await dialog.count(), 0, "the dialog closed");
     const asked = (await calls()).filter((c) => !c.includes("--dry-run"));
     assert.deepEqual(asked, ["files /w", "make my-tools models/PumpStation.mo models/Valve.mo --license CC-BY-4.0", "install --from /hubs/pump-study/packages/my-tools", "load MyTools"]);

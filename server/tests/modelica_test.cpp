@@ -3922,7 +3922,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
                      << "  \"package make given\") echo 'reading the kinds' >&2; echo '{'; echo '  \"name\": \"given\",'; echo '  \"folder\": \"/x/given\",'; echo '  \"files\": [],'; echo '  \"addons\": [],'; echo '  \"installed\": {\"name\":\"given\",\"version\":\"2.0.0\",\"source\":\"index:paperboat-index\",\"hub\":null}'; echo '}' ;;\n"
                      << "  \"package make control\") echo '{\"name\":\"control\",\"folder\":\"/x/control\",\"files\":[],\"addons\":[]}' ;;\n"
                      << "  \"package list --json\") echo '['; echo '  {'; echo '    \"name\": \"control\",'; echo '    \"version\": \"1.2.0\",'; echo '    \"source\": \"index:paperboat-index\",'; echo '    \"hub\": null'; echo '  }'; echo ']' ;;\n"
-                     << "  \"package install --from\") echo 'installing mytools 0.1.0'; exit 0 ;;\n"
+                     << "  \"package install --from\") echo 'installing mytools 0.1.0' >&2; echo '{'; echo '  \"installed\": [{\"kind\":\"modelica-library\",\"name\":\"Mytools\"}],'; echo '  \"pending\": [],'; echo '  \"skipped\": []'; echo '}' ;;\n"
                      << "  \"package pack " << made.string() << "\") echo 'packed " << (dir / "mytools-0.1.0.pbpkg").string() << "' ;;\n"
                      << "  *) exit 1 ;;\nesac\n";
   fs::permissions(cli, fs::perms::owner_all);
@@ -3987,6 +3987,9 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
     if (state = op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"]; state.value("state", "") != "working") break;
   CHECK(state["state"] == "done");
+  // what it put in, from its --json answer (pretty-printed, read whole), for the toast (QA E); its line is what it said
+  CHECK(state.value("installed", -1) == 1);
+  CHECK(state["line"] == "installing mytools 0.1.0");
   CHECK(op(omc, {{"op", "package_install_made"}, {"folder", out.string()}})["ok"] == false);  // not a package's folder
   CHECK(op(omc, {{"op", "package_install_made"}, {"folder", "--from"}})["ok"] == false);
 
@@ -4020,10 +4023,10 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
                      "package make given " + valve + " --dry-run --json",
                      "package make mytools " + valve + " --to " + out.string() + " --license CC-BY-4.0 --json",
                      "package make taken " + valve + " --to " + out.string() + " --json",
-                     "package install --from " + made.string(),
+                     "package install --from " + made.string() + " --json",
                      "package pack " + made.string() + " --to " + dir.string(),
                      "package make hubtools " + pump + " --hub " + store.hub.string() + " --license CC-BY-4.0 --json",
-                     "package install --from " + hubtools + " --hub " + store.hub.string(),
+                     "package install --from " + hubtools + " --hub " + store.hub.string() + " --json",
                  });
   fs::remove_all(dir);
 }

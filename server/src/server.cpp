@@ -2908,7 +2908,8 @@ bool is_package(const std::optional<fs::path>& p) {
 // Only the workspace's own files; nothing is written into an example.
 // The name taken (articula#225): the package of that name you have already, `paperboat package list --json`'s row
 // ({name, version, source, hub, …}), or null; the kit's MakePackage warns of it, never refuses. A list that can't be
-// read is no warning.
+// read is no warning. A CLI since paperboat#375 says it in the dry run itself, and that is passed through; this asks
+// only an older one.
 json installed_named(const std::string& name) {
   const fs::path log = private_file("list");
   std::string last;  // its JSON is its last line
@@ -2973,7 +2974,7 @@ json op_package_make(const json& in) {
     std::lock_guard lock(made_lock);
     made_folders.insert(made_key(out["folder"].get<std::string>()));
   }
-  if (dry) out["installed"] = installed_named(name);
+  if (dry && !out.contains("installed")) out["installed"] = installed_named(name);  // the CLI's own since paperboat#375
   return out;
 }
 

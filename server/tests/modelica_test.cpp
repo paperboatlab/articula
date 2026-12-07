@@ -3108,6 +3108,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
                      << "    *--hub*) echo '{\"name\":\"hubtools\",\"folder\":\"" << (store.hub / "packages" / "hubtools").string() << "\",\"files\":1,\"hub\":\"h\"}' ;;\n"
                      << "    *) echo '{\"name\":\"mytools\",\"folder\":\"" << made.string() << "\",\"files\":1,\"hub\":null}' ;; esac ;;\n"
                      << "  \"package make taken\") echo 'checking'; echo 'paperboat: a package folder taken is already there' >&2; exit 2 ;;\n"
+                     << "  \"package make given\") echo '{\"name\":\"given\",\"folder\":\"/x/given\",\"files\":[],\"addons\":[],\"installed\":{\"name\":\"given\",\"version\":\"2.0.0\",\"source\":\"index:paperboat-index\",\"hub\":null}}' ;;\n"
                      << "  \"package make control\") echo '{\"name\":\"control\",\"folder\":\"/x/control\",\"files\":[],\"addons\":[]}' ;;\n"
                      << "  \"package list --json\") echo '[{\"name\":\"control\",\"version\":\"1.2.0\",\"source\":\"index:paperboat-index\",\"hub\":null}]' ;;\n"
                      << "  \"package install --from\") echo 'installing mytools 0.1.0'; exit 0 ;;\n"
@@ -3130,6 +3131,10 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   REQUIRE(control["ok"] == true);
   CHECK(control["result"].value("installed", json()).is_object());
   CHECK((control["result"]["installed"].is_object() && control["result"]["installed"].value("source", "") == "index:paperboat-index"));
+  // a CLI whose dry run says it itself (paperboat#375): as it is, package list never asked
+  const json given = op(omc, {{"op", "package_make"}, {"name", "given"}, {"files", {valve}}, {"dry", true}});
+  REQUIRE(given["ok"] == true);
+  CHECK(given["result"].value("installed", json()) == json{{"name", "given"}, {"version", "2.0.0"}, {"source", "index:paperboat-index"}, {"hub", nullptr}});
   // the make: into the folder given, with the licence
   const json make = op(omc, {{"op", "package_make"}, {"name", "mytools"}, {"files", {valve}}, {"to", out.string()}, {"license", "CC-BY-4.0"}});
   REQUIRE(make["ok"] == true);
@@ -3200,6 +3205,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
                      "package list --json",
                      "package make control " + valve + " --dry-run --json",
                      "package list --json",
+                     "package make given " + valve + " --dry-run --json",
                      "package make mytools " + valve + " --to " + out.string() + " --license CC-BY-4.0 --json",
                      "package make taken " + valve + " --to " + out.string() + " --json",
                      "package install --from " + made.string(),

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { createPortal } from "react-dom";
 import { formatNumber, Icon, Key, MessageCard, minus, NotchChip, NumberField, Segmented, Select, SettingRow, SettingsSection, Spinner, Switch, Tabs, VariableGroup, VariableRow, readStored, useTicker, writeStored, type Toast } from "@paperboatlab/ui";
 import { Plot2D, type Plot2DLayer, type PlotAxes } from "@paperboatlab/ui/plot";
-import { isPlots, KEEP, pick, setAxis, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "./plots.ts";
+import { isPlots, KEEP, pick, setAxis, setKind, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "./plots.ts";
 import { SolverSettings } from "./SolverSettings.tsx";
 import { DEFAULTS, fromAnnotations, loadSolver, LOGS, OPTIONS, overridesOf, saveSolver, setupAnnotations, SOLVERS, summary, type SolverChoice } from "./solver.ts";
 import type { Param, StudioModel } from "../model/types.ts";
@@ -74,8 +74,10 @@ export function defaultPicks(names: string[], limit = 3): string[] {
     .slice(0, limit);
 }
 
-/** Why the model won't balance, in words: a top-level output wired to nothing has no equation. */
-export function outputWarnings(model: StudioModel): string[] {
+/** Why the model won't balance, in words: a top-level output wired to nothing may have no equation. None when the
+ *  last Check balanced it: an output set by an equation of the model's own (`y = h`) has no wire (QA 0.3.1, 6.x). */
+export function outputWarnings(model: StudioModel, balanced?: boolean): string[] {
+  if (balanced) return [];
   return model.entries
     .filter((e) => e.kind === "output" && !e.target)
     .map((e) => `${e.name} isn't wired to anything: an output needs an equation, so the model is unbalanced. Wire it to a port or remove it.`);
@@ -278,7 +280,10 @@ export function Simulate({
   onOpenLine,
   slot,
   waits,
+  balanced,
 }: {
+  /** The last Check balanced the model (the notch's badge): no output is called unwired. */
+  balanced?: boolean;
   /** Why Simulate waits (the Text view's text doesn't parse, gap 09): its key greys and says so. */
   waits?: string;
   /** An example opened in place: the words why its setup isn't kept in it. */
@@ -349,7 +354,7 @@ export function Simulate({
   }, []);
   // stimuli and warnings read the current model; another one runs with its inputs at 0
   const inputs = own ? model.entries.filter((e) => e.kind === "input").map((e) => e.name) : [];
-  const warnings = own ? outputWarnings(model) : [];
+  const warnings = own ? outputWarnings(model, balanced) : [];
   // each model's runs, overrides and last failure (articula#146): a run's reply lands in the model it ran, and a tab
   // shows its own; the runs kept for the plots (articula#119) are each a chip that shows or hides it
   const [sessions, setSessions] = useState<Record<string, Session>>({});
@@ -540,7 +545,7 @@ export function Simulate({
           tabs={plots.map((p, i) => ({ value: String(i), label: p.name, ...(p.kind === "xy" ? { count: "x–y" } : {}) }))} />
         <Key size="sm" kind="quiet" icon="add" aria-label="New plot" title="New plot" onClick={() => (setPlots([...plots, { name: `Plot ${plots.length + 1}`, kind: "time", picks: [] }]), setCur(plots.length))} />
         <span className="grow" />
-        <Segmented<Plot["kind"]> label="Plot kind" size="sm" value={plot.kind} onChange={(kind) => setPlot({ ...plot, kind, picks: kind === "xy" ? plot.picks.slice(0, 2) : plot.picks })}
+        <Segmented<Plot["kind"]> label="Plot kind" size="sm" value={plot.kind} onChange={(kind) => setPlot(setKind(plot, kind))}
           options={[{ value: "time", label: "time" }, { value: "xy", label: "x–y", hint: "Two variables against each other: check x, then y" }]} />
         <Key size="sm" kind="quiet" icon="desktop-download" title="The plotted series of the shown runs, as CSV" disabled={!series.length} onClick={exportCsv}>CSV</Key>
         {plots.length > 1 && <Key size="sm" kind="quiet" icon="chrome-close" aria-label="Close this plot" title="Close this plot" onClick={() => (setPlots(plots.filter((p) => p !== plot)), setCur(Math.max(0, cur - 1)))} />}

@@ -103,6 +103,9 @@ std::string diagram_with(std::string_view class_text, const std::string& graphic
 // omc 130–330 ms on a fresh session, every launch. One class a line, under a first line naming `key` (the MSL's
 // version and this server's build): another key starts the file afresh. A line cut short is skipped; neither
 // throws (no cache is only slower).
+// An index library's versions, newest first, numbers as numbers (12.0.0 before 9.1.3): releases (4.1.0+maint.om), then
+// builds of ones to come (4.2.0-dev, 2.1.2-master), then branches (master), so the first is the one to install.
+std::vector<std::string> newest_first(std::vector<std::string> versions);
 // Upgrade all in the Libraries panel: name@version for each of your libraries ([{name, versions}]) whose newest version in
 // the index ([{name, versions}], newest first) it doesn't have.
 std::vector<std::string> library_upgrades(const nlohmann::json& installed, const nlohmann::json& index);

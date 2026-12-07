@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pick, setAxis, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "../src/simulate/plots.ts";
+import { pick, setAxis, setKind, plotCsv, plotSeries, runLabel, shownAfter, type Kept, type Plot } from "../src/simulate/plots.ts";
 
 const run = (id: number, over: Record<string, number> = {}, k = 1): Kept => ({ id, over, t: [0, 1], names: ["x", "v"], series: { x: [1, k], v: [0, -k] } });
 const color = (k: number) => `c${k}`;
@@ -49,4 +49,16 @@ test("an x–y plot's pickers set x or y, the other stays", () => {
   assert.deepEqual(setAxis(xy, "x", "w").picks, ["w", "v"]);
   assert.deepEqual(setAxis(xy, "y", "w").picks, ["x", "w"]);
   assert.deepEqual(setAxis({ ...xy, picks: [] }, "x", "w").picks, ["w"]);
+});
+
+test("x–y and back to time: the time plot's variables come back as they were (QA 0.3.1, 6.6)", () => {
+  const time: Plot = { name: "Plot 1", kind: "time", picks: ["h", "v", "a"] };
+  const xy = setAxis(setKind(time, "xy"), "x", "v");   // x–y keeps two, x then y: x set to v
+  assert.equal(xy.kind, "xy");
+  assert.deepEqual(xy.picks, ["v", "v"]);
+  const back = setKind(xy, "time");
+  assert.equal(back.kind, "time");
+  assert.deepEqual(back.picks, ["h", "v", "a"]);
+  assert.deepEqual(setKind(setKind(back, "xy"), "xy").picks, ["h", "v"]);   // the same kind again changes nothing
+  assert.deepEqual(setKind({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, "time").picks, ["x", "v"]);   // made x–y: its two
 });

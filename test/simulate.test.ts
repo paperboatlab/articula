@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { StudioModel } from "../src/model/types.ts";
 import type { OmcClient, OmcStatus } from "../src/omc/omc.ts";
-import { Simulate, changedOf, conditionVars, overridable, stopWhere, stopWords } from "../src/simulate/Simulate.tsx";
+import { Simulate, changedOf, conditionVars, outputWarnings, overridable, stopWhere, stopWords } from "../src/simulate/Simulate.tsx";
 import { useStudioStore, type Actions } from "../src/store/index.tsx";
 
 const STATUS: OmcStatus = { state: "ready", version: "OpenModelica 1.27.0" };
@@ -85,4 +85,11 @@ test("a Re-simulate keeps the build's translation warnings (#162 review); a rebu
   assert.deepEqual(withBuildSaid(built, { t: [1], series: {}, names: [], rebuilt: false }).messages, said);
   assert.equal(withBuildSaid(built, { t: [], series: {}, names: [], rebuilt: true }).messages, undefined, "a rebuild that said nothing");
   assert.equal(withBuildSaid(null, { t: [], series: {}, names: [], rebuilt: false }).messages, undefined);
+});
+
+test("an output set by an equation, not a wire, isn't called unwired once Check balanced the model (QA 0.3.1)", () => {
+  const ball = { name: "BouncingBall", components: [], connections: [], params: [], connectors: {},
+    entries: [{ name: "y", kind: "output", target: "" }] } as unknown as StudioModel;
+  assert.equal(outputWarnings(ball).length, 1);   // no Check yet: it may be unbalanced
+  assert.deepEqual(outputWarnings(ball, true), []);   // `y = h`: the last Check balanced it
 });

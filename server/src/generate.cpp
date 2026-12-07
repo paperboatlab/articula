@@ -2626,7 +2626,7 @@ std::string ode_cpp(const Spec& s) {
                              "  std::optional<paperboat::toolkit::LinearModel> linear() const override {\n    return paperboat::toolkit::LinearModel{" +
                                  s.linear + "};\n  }\n\n") +
          "  // A readout of the state alone (the run's end, a log): g at t = 0 with no inputs. Runs read outputs().\n"
-         "  Values read() const override { return outputs_of(0.0, x(), {}, p_" + own_d + "); }\n\n"
+         "  Values read() const override { return outputs_of(0.0, x(), {}, p_" + own_d + "); }\n\n" +
          entities +
          " private:\n"
          "  " + s.cls + "(const Values& props, Params p) : Model(start(props, p)), p_(p) {" + construct + "}  // the run's solver (Run menu)\n\n"

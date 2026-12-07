@@ -3108,6 +3108,8 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
                      << "    *--hub*) echo '{\"name\":\"hubtools\",\"folder\":\"" << (store.hub / "packages" / "hubtools").string() << "\",\"files\":1,\"hub\":\"h\"}' ;;\n"
                      << "    *) echo '{\"name\":\"mytools\",\"folder\":\"" << made.string() << "\",\"files\":1,\"hub\":null}' ;; esac ;;\n"
                      << "  \"package make taken\") echo 'checking'; echo 'paperboat: a package folder taken is already there' >&2; exit 2 ;;\n"
+                     << "  \"package make control\") echo '{\"name\":\"control\",\"folder\":\"/x/control\",\"files\":[],\"addons\":[]}' ;;\n"
+                     << "  \"package list --json\") echo '[{\"name\":\"control\",\"version\":\"1.2.0\",\"source\":\"index:paperboat-index\",\"hub\":null}]' ;;\n"
                      << "  \"package install --from\") echo 'installing mytools 0.1.0'; exit 0 ;;\n"
                      << "  \"package pack " << made.string() << "\") echo 'packed " << (dir / "mytools-0.1.0.pbpkg").string() << "' ;;\n"
                      << "  *) exit 1 ;;\nesac\n";
@@ -3121,6 +3123,13 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   INFO(dry.dump());
   REQUIRE(dry["ok"] == true);
   CHECK(dry["result"]["folder"] == "/x/mytools");
+  // the name taken (articula#225): the dry run says the package of that name you have, `package list`'s row; none, null
+  CHECK(dry["result"].contains("installed"));
+  CHECK(dry["result"].value("installed", json(0)).is_null());
+  const json control = op(omc, {{"op", "package_make"}, {"name", "control"}, {"files", {valve}}, {"dry", true}});
+  REQUIRE(control["ok"] == true);
+  CHECK(control["result"].value("installed", json()).is_object());
+  CHECK((control["result"]["installed"].is_object() && control["result"]["installed"].value("source", "") == "index:paperboat-index"));
   // the make: into the folder given, with the licence
   const json make = op(omc, {{"op", "package_make"}, {"name", "mytools"}, {"files", {valve}}, {"to", out.string()}, {"license", "CC-BY-4.0"}});
   REQUIRE(make["ok"] == true);
@@ -3188,6 +3197,9 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
     if (line.starts_with("package ")) lines.push_back(line);
   CHECK(lines == std::vector<std::string>{
                      "package make mytools " + valve + " " + tank + " --dry-run --json",
+                     "package list --json",
+                     "package make control " + valve + " --dry-run --json",
+                     "package list --json",
                      "package make mytools " + valve + " --to " + out.string() + " --license CC-BY-4.0 --json",
                      "package make taken " + valve + " --to " + out.string() + " --json",
                      "package install --from " + made.string(),

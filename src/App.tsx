@@ -346,7 +346,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [chosenFiles, setChosenFiles] = useState<string[]>([]);
   const [making, setMaking] = useState<string[] | null>(null);
   const [askMakeFolder, setAskMakeFolder] = useState<{ title: string; done: (p: string | null) => void } | null>(null);
-  const makeCalls = useMemo(() => omcMake(omc), [omc]);
   const pickMakeFolder = (title: string): Promise<string | null> => {
     const sh = shell();
     return sh ? sh.pickFolder(title) : new Promise((done) => setAskMakeFolder({ title, done }));
@@ -384,6 +383,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // ── The workspace (the one file workflow): a folder, a hub, or none (the Start page); the server
   // switches it, and keeps the recent list every app shares. undefined: not read yet.
   const [place, setPlace] = useState<Place | null | undefined>(undefined);
+  const makeCalls = useMemo(() => omcMake(omc, place?.root), [omc, place?.root]);  // Add files…: the folder's .mo files
   const [booted, setBooted] = useState(false);  // the splash finished its unfold and handed over
   const placeRoot = useRef<string | null>(null);
   const [recent, setRecent] = useState<RecentEntry[]>([]);

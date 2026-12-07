@@ -54,7 +54,8 @@ flowchart LR
   `package_install_state {job}` for its state, latest line and words; `job`, never `id`, which is the message's own),
   and `open_packages` (`paperboat launcher --page packages`, Find in Packages…).
   Make a package from these… (paperboat#259, articula#204): `package_make` (`paperboat package make <name> <files>`, the
-  workspace's own files only; `dry` adds `--dry-run`; otherwise `--to` the folder given, else `--hub` the hub it works
+  workspace's own files only; `dry` adds `--dry-run` and the answer's `installed`, `package list --json`'s row of
+  that name or null, for the kit's name-taken warning (articula#225); otherwise `--to` the folder given, else `--hub` the hub it works
   in; `--license`), `package_install_made` (`package install --from <folder>`, `--hub` when it is in the hub's
   `packages/`, a job as above) and `package_pack` (Save as .pbpkg…); those two take only a folder this server's
   make wrote, so the page installs or packs nothing else.

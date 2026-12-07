@@ -2906,6 +2906,23 @@ bool is_package(const std::optional<fs::path>& p) {
 // {name, files: [paths in the folder or hub], dry?, to? (the folder it goes in; none in a hub: its packages/), license?}:
 // `paperboat package make <name> <files> [--dry-run] [--to <to> | --hub <hub>] [--license <licence>] --json`, its JSON.
 // Only the workspace's own files; nothing is written into an example.
+// The name taken (articula#225): the package of that name you have already, `paperboat package list --json`'s row
+// ({name, version, source, hub, …}), or null; the kit's MakePackage warns of it, never refuses. A list that can't be
+// read is no warning.
+json installed_named(const std::string& name) {
+  const fs::path log = private_file("list");
+  std::string last;  // its JSON is its last line
+  const int code = run_paperboat_streaming({"package", "list", "--json"}, log, [&](const std::string& line) {
+    if (!line.empty()) last = line;
+  });
+  std::error_code ec;
+  fs::remove(log, ec);
+  const json rows = code == 0 ? json::parse(last, nullptr, false) : json();
+  for (const auto& row : rows.is_array() ? rows : json::array())
+    if (row.is_object() && row.value("name", "") == name) return row;
+  return nullptr;
+}
+
 json op_package_make(const json& in) {
   static const std::regex name_rule("[a-z0-9][a-z0-9-]{0,63}"), licence_rule("[A-Za-z0-9(][A-Za-z0-9.+() -]{0,127}");
   const std::string name = in.value("name", ""), licence = in.value("license", ""), to = in.value("to", "");
@@ -2946,7 +2963,7 @@ json op_package_make(const json& in) {
   std::string said = log_tail(log, 6);
   std::error_code ec;
   fs::remove(log, ec);
-  const json out = code == 0 ? json::parse(last, nullptr, false) : json();
+  json out = code == 0 ? json::parse(last, nullptr, false) : json();
   if (!out.is_object()) {
     // its words: from the CLI's own "paperboat: …" on
     if (const auto at = said.find("paperboat:"); at != std::string::npos) said = said.substr(at);
@@ -2956,6 +2973,7 @@ json op_package_make(const json& in) {
     std::lock_guard lock(made_lock);
     made_folders.insert(made_key(out["folder"].get<std::string>()));
   }
+  if (dry) out["installed"] = installed_named(name);
   return out;
 }
 

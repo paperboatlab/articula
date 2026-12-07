@@ -2370,20 +2370,15 @@ std::mutex package_jobs_lock;
 std::map<int, PackageJob> package_jobs;
 int package_jobs_next = 1;
 
-json op_package_install(const json& in) {
-  const std::string package = in.value("package", ""), version = in.value("version", "");
-  const auto word = [](const std::string& w, const char* also) {
-    return !w.empty() && w.size() <= 128 && w.front() != '-' &&
-           std::ranges::all_of(w, [&](char c) { return std::isalnum(static_cast<unsigned char>(c)) || std::strchr(also, c); });
-  };
-  if (!word(package, "-_") || !word(version, ".-+")) throw std::runtime_error("package_install: which package, at which version?");
+// `paperboat <args>` as an install job, named `package` (and `version`): the one already at work for them, else a new one.
+json start_install(const std::vector<std::string>& args, const std::string& package, const std::string& version) {
   std::lock_guard lock(package_jobs_lock);
   for (const auto& [id, j] : package_jobs)
     if (j.package == package && j.version == version && j.state == "working") return {{"job", id}};
   const int id = package_jobs_next++;
   package_jobs[id] = PackageJob{package, version, "working", "", ""};
   while (package_jobs.size() > 32) package_jobs.erase(package_jobs.begin());
-  std::thread([package, version, id] {
+  std::thread([args, id] {
     const auto set = [&](auto&& change) {
       std::lock_guard l(package_jobs_lock);
       if (const auto it = package_jobs.find(id); it != package_jobs.end()) change(it->second);
@@ -2391,7 +2386,7 @@ json op_package_install(const json& in) {
     try {
       const fs::path log = private_file("install");
       std::vector<std::string> lines;
-      const int code = run_paperboat_streaming({"package", "install", package + "@" + version}, log, [&](const std::string& raw) {
+      const int code = run_paperboat_streaming(args, log, [&](const std::string& raw) {
         std::string t = raw;
         while (!t.empty() && (t.back() == '\r' || t.back() == ' ')) t.pop_back();
         if (t.empty()) return;
@@ -2414,6 +2409,16 @@ json op_package_install(const json& in) {
     }
   }).detach();
   return {{"job", id}};
+}
+
+json op_package_install(const json& in) {
+  const std::string package = in.value("package", ""), version = in.value("version", "");
+  const auto word = [](const std::string& w, const char* also) {
+    return !w.empty() && w.size() <= 128 && w.front() != '-' &&
+           std::ranges::all_of(w, [&](char c) { return std::isalnum(static_cast<unsigned char>(c)) || std::strchr(also, c); });
+  };
+  if (!word(package, "-_") || !word(version, ".-+")) throw std::runtime_error("package_install: which package, at which version?");
+  return start_install({"package", "install", package + "@" + version}, package, version);
 }
 
 json op_package_install_state(const json& in) {
@@ -2872,6 +2877,114 @@ json op_open(Omc& omc, const json& in, const Session& session) {
 }
 
 
+// ── Make a package from these… (paperboat#259, P7, articula#204): the kit's MakePackage over `paperboat package make`.
+
+// A folder the user gave (a made package, where a .pbpkg goes): a full path (~ is home), never an option.
+std::optional<fs::path> given_folder(const std::string& typed) {
+  if (typed.empty() || typed.front() == '-' || typed.size() > 4096) return std::nullopt;
+  if (!typed.starts_with("~") && !fs::path(typed).is_absolute()) return std::nullopt;
+  return user_path(typed);
+}
+
+// The folders this server's make wrote: Install it for me now and Save as .pbpkg… take only these, so the page can
+// install or pack nothing but what was just made from its own files.
+std::mutex made_lock;
+std::set<fs::path> made_folders;
+fs::path made_key(const fs::path& p) {
+  std::error_code ec;
+  const fs::path c = fs::weakly_canonical(p, ec);
+  return ec ? p.lexically_normal() : c;
+}
+
+bool is_package(const std::optional<fs::path>& p) {
+  std::error_code ec;
+  if (!p || !fs::is_regular_file(*p / "paperboat-package.toml", ec)) return false;
+  std::lock_guard lock(made_lock);
+  return made_folders.contains(made_key(*p));
+}
+
+// {name, files: [paths in the folder or hub], dry?, to? (the folder it goes in; none in a hub: its packages/), license?}:
+// `paperboat package make <name> <files> [--dry-run] [--to <to> | --hub <hub>] [--license <licence>] --json`, its JSON.
+// Only the workspace's own files; nothing is written into an example.
+json op_package_make(const json& in) {
+  static const std::regex name_rule("[a-z0-9][a-z0-9-]{0,63}"), licence_rule("[A-Za-z0-9(][A-Za-z0-9.+() -]{0,127}");
+  const std::string name = in.value("name", ""), licence = in.value("license", ""), to = in.value("to", "");
+  const bool dry = in.value("dry", false);
+  if (!std::regex_match(name, name_rule)) throw std::runtime_error("a package name: a-z, 0-9 and -");
+  if (!licence.empty() && !std::regex_match(licence, licence_rule)) throw std::runtime_error("a licence: an SPDX identifier or expression");
+  const Place now = current_place();
+  const json files = in.value("files", json::array());
+  if (now.kind.empty() || !files.is_array() || files.empty() || files.size() > 500) throw std::runtime_error("which files of the folder?");
+  const fs::path root = real_path(now.root);
+  std::vector<std::string> args = {"package", "make", name};
+  for (const auto& f : files) {
+    const std::string given = f.is_string() ? f.get<std::string>() : f.dump();
+    std::error_code ec;
+    const fs::path at = f.is_string() ? real_path(fs::path(given).is_absolute() ? fs::path(given) : now.root / given) : fs::path();
+    if (at.empty() || !inside(at, root) || !fs::is_regular_file(at, ec)) throw std::runtime_error("not a file in the folder: " + given);
+    args.push_back(at.string());
+  }
+  if (dry) args.push_back("--dry-run");
+  if (!to.empty()) {
+    const auto out = given_folder(to);
+    if (!out) throw std::runtime_error("where: a folder's full path");
+    if (!dry) refuse_in_example(*out);
+    args.insert(args.end(), {"--to", out->string()});
+  } else if (now.kind == "hub") {
+    if (!dry && now.example) throw std::runtime_error(example_words(*now.example));
+    args.insert(args.end(), {"--hub", now.root.string()});
+  } else if (!dry) {
+    throw std::runtime_error("where: the folder to make it in");
+  }
+  if (!dry && !licence.empty()) args.insert(args.end(), {"--license", licence});
+  args.push_back("--json");
+  const fs::path log = private_file("make");
+  std::string last;  // its JSON is its last line
+  const int code = run_paperboat_streaming(args, log, [&](const std::string& line) {
+    if (!line.empty()) last = line;
+  });
+  std::string said = log_tail(log, 6);
+  std::error_code ec;
+  fs::remove(log, ec);
+  const json out = code == 0 ? json::parse(last, nullptr, false) : json();
+  if (!out.is_object()) {
+    // its words: from the CLI's own "paperboat: …" on
+    if (const auto at = said.find("paperboat:"); at != std::string::npos) said = said.substr(at);
+    throw std::runtime_error(said.empty() ? "can't run " + paperboat_bin() : said);
+  }
+  if (!dry && out.contains("folder") && out["folder"].is_string()) {
+    std::lock_guard lock(made_lock);
+    made_folders.insert(made_key(out["folder"].get<std::string>()));
+  }
+  return out;
+}
+
+// Install it for me now: `package install --from <folder>` (`--hub <hub>` when it was made in the hub's packages/), in
+// the background as any install.
+json op_package_install_made(const json& in) {
+  const auto from = given_folder(in.value("folder", ""));
+  if (!is_package(from)) throw std::runtime_error("not a package made here");
+  const Place now = current_place();
+  std::vector<std::string> args = {"package", "install", "--from", from->string()};
+  if (now.kind == "hub" && inside(*from, now.root / "packages")) args.insert(args.end(), {"--hub", now.root.string()});
+  return start_install(args, from->filename().string(), "");
+}
+
+// Save as .pbpkg…: `paperboat package pack <folder> --to <to>`, the CLI's line.
+json op_package_pack(const json& in) {
+  const auto from = given_folder(in.value("folder", "")), to = given_folder(in.value("to", ""));
+  if (!is_package(from) || !to) throw std::runtime_error("which package's folder, and where to?");
+  const fs::path log = private_file("pack");
+  const int code = run_paperboat({"package", "pack", from->string(), "--to", to->string()}, log, {}, std::chrono::minutes(2));
+  const std::string said = log_tail(log, 6);
+  std::error_code ec;
+  fs::remove(log, ec);
+  if (code != 0) throw std::runtime_error(said.empty() ? "can't run " + paperboat_bin() : said);
+  std::string line = said;
+  while (!line.empty() && (line.back() == '\n' || line.back() == ' ')) line.pop_back();
+  return {{"line", line.substr(line.rfind('\n') == std::string::npos ? 0 : line.rfind('\n') + 1)}};
+}
+
 // ── Export as ▸ (the kit's TransferDialog; plans/2026-11-27_10-55_articula_export_import.md): writes into the workspace.
 
 // `alpha0=0,u=1` → omc's -override list; names and numbers only, so nothing else reaches the simulator's flags.
@@ -3205,6 +3318,12 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_package_install(in);
     } else if (op == "package_install_state") {
       out["result"] = op_package_install_state(in);
+    } else if (op == "package_make") {
+      out["result"] = op_package_make(in);
+    } else if (op == "package_install_made") {
+      out["result"] = op_package_install_made(in);
+    } else if (op == "package_pack") {
+      out["result"] = op_package_pack(in);
     } else if (op == "open_packages") {
       out["result"] = op_open_packages();
     } else if (op == "manage_runtimes") {
@@ -3291,7 +3410,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
                                                   "recent_forget", "settings", "settings_write", "config", "about",
                                                   "git", "hubs", "hub_files", "hub_new", "hub_open_malachite", "open_simplicial", "read_data",
                                                   "manage_runtimes", "examples", "example_open", "example_copy",
-                                                  "package_check", "package_install", "package_install_state", "open_packages"};
+                                                  "package_check", "package_install", "package_install_state", "open_packages",
+                                                  "package_make", "package_install_made", "package_pack"};
   if (!errors_read && !disk_only.contains(op) && !omc.version().empty()) {  // a never-started omc has said nothing
     try {
       if (omc.last_messages().empty()) omc.messages();

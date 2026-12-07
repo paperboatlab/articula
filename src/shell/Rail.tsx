@@ -4,6 +4,8 @@
 import { Icon, Key, Menu, Panel, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
+import { makeItem } from "@paperboatlab/ui/packages";
+import { MAKE_WHY, makeFiles } from "../library/make.ts";
 import { emptyFiles, gitMark, visibleEntries, workspaceName, type GitState, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 const KIND: Record<string, string> = { model: "M", block: "B", connector: "C", record: "R", function: "F", package: "P", type: "T", class: "C" };
@@ -47,6 +49,8 @@ export function Rail({
   onUndo,
   onRedo,
   filesMenu,
+  onChoose,
+  onMake,
   children,
 }: {
   tab: RailTab;
@@ -82,6 +86,11 @@ export function Rail({
   onRedo?: () => void;
   /** Files › ⋯: the steps' Undo and Redo, and Trash (n)…. */
   filesMenu?: MenuEntry[];
+  /** The models chosen in the tree (Shift and Ctrl or Cmd click; paperboat-ui#216), as files: the command palette's
+   *  Make a package from these…. */
+  onChoose?: (files: string[]) => void;
+  /** Make a package from these… (paperboat#259): the row menu's item, with the chosen models' files. */
+  onMake?: (files: string[]) => void;
   children: ReactNode;
 }) {
   const tree = useRef<FileTreeHandle>(null);
@@ -111,7 +120,9 @@ export function Rail({
   const holder = (one?: WorkspaceEntry) => (!one || one.kind === "package" ? one
     : workspace?.entries.find((e) => e.kind === "package" && e.depth === one.depth - 1 && one.path.startsWith(`${e.path}/`)));
   // the kit's file menu, as the tree gives it, with Check all first on a package (gap 10)
-  const menu = (entry?: FileEntry): MenuEntry[] => {
+  const isClass = (path: string) => workspace?.entries.some((e) => e.path === path && e.kind === "class") ?? false;
+  const menu = (entry?: FileEntry, chosen: FileEntry[] = []): MenuEntry[] => {
+    const files = makeFiles(chosen.map((c) => c.path), isClass);
     const one = find(entry), own = !!entry && !entry.path.includes("#");
     const n = one && own && isPackage(one) ? checkCount?.(one) : undefined;
     const item = (id: string, label: string, run: () => void, more: Partial<Extract<MenuEntry, { id: string }>> = {}): MenuEntry => ({ id, label, run, ...more });
@@ -119,8 +130,10 @@ export function Rail({
       ...(one && own && isPackage(one) && onCheckAll ? [item("check", "Check all", () => onCheckAll(one), n !== undefined ? { meta: `${n} ${n === 1 ? "class" : "classes"}` } : {}), "-" as const] : []),
       ...(readOnly ? [] : [item("new", "New class…", () => onNewClass(holder(one))), item("package", "New package…", () => onNewPackage(holder(one)))]),
       ...(entry && one && one.kind === "class" ? [item("open", "Open", () => onOpen(one.path))] : []),
-      ...(entry && one && own && !readOnly ? ["-" as const, item("rename", "Rename…", () => onRename(one)), ...(one.kind === "class" ? [item("duplicate", "Duplicate…", () => onDuplicate(one))] : []),
-        "-" as const, item("delete", "Move to trash", () => onDelete(one), { icon: "trash", shortcut: "Del" })] : []),
+      ...(entry && one && own && !readOnly ? ["-" as const, item("rename", "Rename…", () => onRename(one)), ...(one.kind === "class" ? [item("duplicate", "Duplicate…", () => onDuplicate(one))] : [])] : []),
+      // Make a package from these… (paperboat#259): before Move to trash, as the mockup has it
+      ...(entry && onMake && !readOnly ? ["-" as const, makeItem(files, () => onMake(files), MAKE_WHY)] : []),
+      ...(entry && one && own && !readOnly ? ["-" as const, item("delete", "Move to trash", () => onDelete(one), { icon: "trash", shortcut: "Del" })] : []),
       ...(entry && one ? ["-" as const, item("copy", "Copy path", () => onCopyPath(one))] : []),
     ];
   };
@@ -143,6 +156,7 @@ export function Rail({
           ariaLabel="Workspace"
           labels={{ newFile: "New class…", newFolder: "New package…", rename: "Rename…", duplicate: "Duplicate…", delete: "Move to trash", copyPath: "Copy path", empty: emptyFiles(workspace?.loose) }}
           menu={menu}
+          onSelect={onChoose ? (c) => onChoose(makeFiles(c.map((e) => e.path), isClass)) : undefined}
           actions={{
             onOpen: (entry, how) => onOpen(fileOf(entry.path), how?.keep),
             // a one-file package's row opens its file as it unfolds

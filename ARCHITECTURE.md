@@ -53,6 +53,11 @@ flowchart LR
   `package_install` (`package install <package>@<version>` in a background thread: `{job}`, then
   `package_install_state {job}` for its state, latest line and words; `job`, never `id`, which is the message's own),
   and `open_packages` (`paperboat launcher --page packages`, Find in Packages…).
+  Make a package from these… (paperboat#259, articula#204): `package_make` (`paperboat package make <name> <files>`, the
+  workspace's own files only; `dry` adds `--dry-run`; otherwise `--to` the folder given, else `--hub` the hub it works
+  in; `--license`), `package_install_made` (`package install --from <folder>`, `--hub` when it is in the hub's
+  `packages/`, a job as above) and `package_pack` (Save as .pbpkg…); those two take only a folder this server's
+  make wrote, so the page installs or packs nothing else.
 - `server/src/server.cpp`, `include/articula/server.hpp`: the HTTP/WebSocket server (ixwebsocket) and
   every `articula/0` op (open, class files, save, check, icon, set_icon, simulate, cancel, packages,
   generate/export (`export` serve: `paperboat run` the station; `transfer`: Export as ▸ into the workspace, the
@@ -101,6 +106,9 @@ flowchart LR
   as `package check` needs (`moNeeds`; a version read as a range, `libRange`), the rows and words, and
   `useModelNeeds`, which checks a file once while it is open, installs (then `loadLibrary`, and checks again) and
   hides until the file opens again; App.tsx checks every open file again on a library's news.
+- `src/library/make.ts`: Make a package from these…: Files' chosen rows as files (`makeFiles`; the Rail's `onChoose` and
+  row menu, `onMake`), Articula's words and `omcMake`, the server's ops as the kit's `MakeCalls`; App.tsx shows the
+  kit's `MakePackage` and loads the library it made.
 - `src/store/`: `useStudioStore`, the `StudioApi` the views share (omc is the only source of truth: an
   edit is omc calls, then the model is read again); `src/omc/omc.ts` the `articula/0` client.
 - `src/canvas/` the diagram (the kit's canvas and its `CanvasTools`), `src/icon/` the icon editor and `art.tsx`

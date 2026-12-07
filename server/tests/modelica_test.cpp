@@ -3082,6 +3082,122 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
   CHECK(op(omc, {{"op", "open_packages"}})["ok"] == false);
 }
 
+// Make a package from these… (paperboat#259, P7, articula#204): the page names files of its folder or hub and the server
+// runs `paperboat package make` on them, a dry run for what the dialog shows, then the make itself (into the hub's
+// packages/ when it works in a hub, else a folder the user gave). Install it for me now is `package install --from` the
+// made folder, in the background as any install; Save as .pbpkg… is `package pack`. A refusal is the CLI's words; only
+// the workspace's own files.
+TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, the folder's own files only", "[articula]") {
+  const Store store;
+  mo::Omc omc;  // never started: none of these asks omc
+  const fs::path dir = store.base / "make", lab = dir / "lab", out = dir / "out", made = out / "mytools";
+  fs::remove_all(dir);
+  fs::create_directories(lab / "P");
+  fs::create_directories(made);
+  std::ofstream(lab / "Valve.mo") << "model Valve\nend Valve;\n";
+  std::ofstream(lab / "P" / "Tank Two.mo") << "within P;\nmodel TankTwo\nend TankTwo;\n";
+  std::ofstream(dir / "Outside.mo") << "model Outside\nend Outside;\n";
+  std::ofstream(made / "paperboat-package.toml") << "paperboat-package = 1\n";
+  fs::create_directories(store.hub / "packages" / "hubtools");
+  std::ofstream(store.hub / "packages" / "hubtools" / "paperboat-package.toml") << "paperboat-package = 1\n";
+  std::ofstream(store.hub / "Pump.mo") << "model Pump\nend Pump;\n";
+  const fs::path cli = store.home.parent_path() / "make-paperboat", said = store.home.parent_path() / "make-said";
+  std::ofstream(cli) << "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " << said.string() << "\ncase \"$1 $2 $3\" in\n"
+                     << "  \"package make mytools\"|\"package make hubtools\") case \"$*\" in *--dry-run*) echo 'reading the kinds' >&2; "
+                     << "echo '{\"name\":\"mytools\",\"folder\":\"/x/mytools\",\"files\":[],\"addons\":[]}' ;;\n"
+                     << "    *--hub*) echo '{\"name\":\"hubtools\",\"folder\":\"" << (store.hub / "packages" / "hubtools").string() << "\",\"files\":1,\"hub\":\"h\"}' ;;\n"
+                     << "    *) echo '{\"name\":\"mytools\",\"folder\":\"" << made.string() << "\",\"files\":1,\"hub\":null}' ;; esac ;;\n"
+                     << "  \"package make taken\") echo 'checking'; echo 'paperboat: a package folder taken is already there' >&2; exit 2 ;;\n"
+                     << "  \"package install --from\") echo 'installing mytools 0.1.0'; exit 0 ;;\n"
+                     << "  \"package pack " << made.string() << "\") echo 'packed " << (dir / "mytools-0.1.0.pbpkg").string() << "' ;;\n"
+                     << "  *) exit 1 ;;\nesac\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", lab.string()}})["ok"] == true);
+  setenv("PAPERBOAT_BIN", cli.c_str(), 1);  // after the folder opens: it asks the Store's for the hubs
+  const std::string valve = (lab / "Valve.mo").string(), tank = (lab / "P" / "Tank Two.mo").string();
+
+  // the dry run: what the dialog shows, the CLI's JSON as it is; a path in the folder or a full one
+  const json dry = op(omc, {{"op", "package_make"}, {"name", "mytools"}, {"files", {valve, "P/Tank Two.mo"}}, {"dry", true}});
+  INFO(dry.dump());
+  REQUIRE(dry["ok"] == true);
+  CHECK(dry["result"]["folder"] == "/x/mytools");
+  // the make: into the folder given, with the licence
+  const json make = op(omc, {{"op", "package_make"}, {"name", "mytools"}, {"files", {valve}}, {"to", out.string()}, {"license", "CC-BY-4.0"}});
+  REQUIRE(make["ok"] == true);
+  CHECK(make["result"]["folder"] == made.string());
+  // refused by the CLI: its words, from its own line
+  const json taken = op(omc, {{"op", "package_make"}, {"name", "taken"}, {"files", {valve}}, {"to", out.string()}});
+  CHECK(taken["ok"] == false);
+  CHECK(taken["error"] == "paperboat: a package folder taken is already there\n");
+  // refused here, the CLI never asked: a file outside the folder or not there, a name that isn't a package's (or would be
+  // an option), no files, no folder to make it in (not a hub), a licence or a folder that would be an option
+  for (const json& bad : {json{{"name", "mytools"}, {"files", {(dir / "Outside.mo").string()}}, {"dry", true}},
+                          json{{"name", "mytools"}, {"files", {"../Outside.mo"}}, {"dry", true}},
+                          json{{"name", "mytools"}, {"files", {"Gone.mo"}}, {"dry", true}},
+                          json{{"name", "--hub"}, {"files", {valve}}, {"dry", true}},
+                          json{{"name", "My Tools"}, {"files", {valve}}, {"dry", true}},
+                          json{{"name", "mytools"}, {"files", json::array()}, {"dry", true}},
+                          json{{"name", "mytools"}, {"files", {valve}}},
+                          json{{"name", "mytools"}, {"files", {valve}}, {"to", out.string()}, {"license", "--hub"}},
+                          json{{"name", "mytools"}, {"files", {valve}}, {"to", "--hub"}},
+                          json{{"name", "mytools"}, {"files", {valve}}, {"to", "relative"}}}) {
+    json ask = bad;
+    ask["op"] = "package_make";
+    INFO(bad.dump());
+    CHECK(op(omc, ask)["ok"] == false);
+  }
+
+  // a package folder this server didn't make (another package of yours, say): never installed or packed from here
+  const fs::path other = dir / "other";
+  fs::create_directories(other);
+  std::ofstream(other / "paperboat-package.toml") << "paperboat-package = 1\n";
+  CHECK(op(omc, {{"op", "package_install_made"}, {"folder", other.string()}})["ok"] == false);
+  CHECK(op(omc, {{"op", "package_pack"}, {"folder", other.string()}, {"to", dir.string()}})["ok"] == false);
+
+  // Install it for me now: from the made folder, in the background as any install
+  const json started = op(omc, {{"op", "package_install_made"}, {"folder", made.string()}});
+  REQUIRE(started["ok"] == true);
+  json state;
+  for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
+    if (state = op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"]; state.value("state", "") != "working") break;
+  CHECK(state["state"] == "done");
+  CHECK(op(omc, {{"op", "package_install_made"}, {"folder", out.string()}})["ok"] == false);  // not a package's folder
+  CHECK(op(omc, {{"op", "package_install_made"}, {"folder", "--from"}})["ok"] == false);
+
+  // Save as .pbpkg…
+  const json packed = op(omc, {{"op", "package_pack"}, {"folder", made.string()}, {"to", dir.string()}});
+  REQUIRE(packed["ok"] == true);
+  CHECK(packed["result"]["line"] == "packed " + (dir / "mytools-0.1.0.pbpkg").string());
+  CHECK(op(omc, {{"op", "package_pack"}, {"folder", out.string()}, {"to", dir.string()}})["ok"] == false);
+  CHECK(op(omc, {{"op", "package_pack"}, {"folder", made.string()}, {"to", "relative"}})["ok"] == false);
+
+  // in a hub: made into its packages/ (--hub), and installed from there recorded as the hub's
+  setenv("PAPERBOAT_BIN", (store.home.parent_path() / "paperboat").c_str(), 1);
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", store.hub.string()}})["result"]["kind"] == "hub");
+  setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+  const std::string pump = (store.hub / "Pump.mo").string(), hubtools = (store.hub / "packages" / "hubtools").string();
+  CHECK(op(omc, {{"op", "package_make"}, {"name", "hubtools"}, {"files", {pump}}, {"license", "CC-BY-4.0"}})["ok"] == true);
+  const json hub_install = op(omc, {{"op", "package_install_made"}, {"folder", hubtools}});
+  REQUIRE(hub_install["ok"] == true);
+  for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
+    if (op(omc, {{"op", "package_install_state"}, {"job", hub_install["result"]["job"]}})["result"].value("state", "") != "working") break;
+
+  std::ifstream in(said);
+  std::vector<std::string> lines;
+  for (std::string line; std::getline(in, line);)
+    if (line.starts_with("package ")) lines.push_back(line);
+  CHECK(lines == std::vector<std::string>{
+                     "package make mytools " + valve + " " + tank + " --dry-run --json",
+                     "package make mytools " + valve + " --to " + out.string() + " --license CC-BY-4.0 --json",
+                     "package make taken " + valve + " --to " + out.string() + " --json",
+                     "package install --from " + made.string(),
+                     "package pack " + made.string() + " --to " + dir.string(),
+                     "package make hubtools " + pump + " --hub " + store.hub.string() + " --license CC-BY-4.0 --json",
+                     "package install --from " + hubtools + " --hub " + store.hub.string(),
+                 });
+  fs::remove_all(dir);
+}
+
 TEST_CASE("examples: paperboat example list and open, [] without paperboat", "[articula]") {
   const Store store;
   mo::Omc omc;

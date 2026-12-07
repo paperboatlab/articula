@@ -57,6 +57,29 @@ is, and the model's needs are checked again: a met row ticks, and the line goes 
 refusal says the resolver's words on its row ("can't be installed · … · nothing was changed"), with
 **Details** in the Console. **×** hides the line until the file opens again (its tab closed and opened).
 
+**Make a package from these….** Your own models can become a package that installs for you, in every folder,
+and that you can share:
+
+1. In **Files**, choose the models: :kbd:`Ctrl` (or :kbd:`Cmd`) click adds or takes away one, :kbd:`Shift` click
+   takes the run from the last one pressed, and :kbd:`Shift ↑ ↓`, :kbd:`Ctrl Space`, :kbd:`Ctrl A` and
+   :kbd:`Esc` do the same from the keys. A plain click still opens a model. A class inside a one-file package
+   brings its file; a package row brings none (choose its models).
+2. Open the menu on one of them (a right click) and choose **Make a package from these…**; it says how many
+   files. :kbd:`Ctrl K` has it too while models are chosen. With none chosen, the menu's item is for the row
+   pressed.
+3. The dialog shows each file and what takes it (a ``.mo`` is a Modelica library, omc's), and what it becomes:
+   one library named after the package, each part between ``-`` or ``_`` capitalised (``my-tools`` is
+   ``MyTools``). A single model is wrapped in a ``package.mo``; several go each ``within MyTools``. Name it; it
+   starts at 0.1.0 and CC-BY-4.0, which you can change.
+4. **Where:** in a hub, its ``packages/<name>/`` (added to the hub's ``hub.toml``, so it travels with the hub);
+   otherwise a folder you choose (the last one is remembered). **Install it for me now** is on unless you turn it
+   off.
+
+**Make package** runs ``paperboat package make``, which copies the files and never moves them. Installed, the
+library is loaded into the session at once (``loadModel(MyTools)``), and one notification says how it went, with
+**Show in Packages** and **Save as .pbpkg…** (``paperboat package pack``, one file to share). A refusal is
+``make``'s own words, and nothing is written. The dialog is the kit's, the same in every Paperboat app.
+
 **Move to trash, and undo in Files.** A class or a package you delete (**Move to trash**, or :kbd:`Del`)
 goes to the trash, with no question: it can come back. A note at the bottom right says so, with **Undo**.
 :kbd:`Ctrl Z` in the Files tree undoes the last step there and :kbd:`Ctrl Shift Z` does it again. Three

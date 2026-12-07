@@ -23,6 +23,8 @@ import { overdetermined } from "./dock/dock.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
 import { libraryNews } from "./library/news.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
+import { MAKE_LEAD, MAKE_WHY, madeLibraries, makeLicenceHint, omcMake } from "./library/make.ts";
+import { MakePackage, MAKE_LABEL } from "@paperboatlab/ui/packages";
 import { ExtendDialog, LibraryClass, classOfLibraryFile } from "./library/LibraryClass.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
 import { Packages } from "./library/Packages.tsx";
@@ -340,6 +342,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     onError: (e) => fail(e, "Can't open the Launcher"),
   });
   recheckNeeds.current = needs.recheck;
+  // Make a package from these… (paperboat#259, articula#204): the models chosen in Files (Shift or Ctrl click), in the kit's flow
+  const [chosenFiles, setChosenFiles] = useState<string[]>([]);
+  const [making, setMaking] = useState<string[] | null>(null);
+  const [askMakeFolder, setAskMakeFolder] = useState<{ title: string; done: (p: string | null) => void } | null>(null);
+  const makeCalls = useMemo(() => omcMake(omc), [omc]);
+  const pickMakeFolder = (title: string): Promise<string | null> => {
+    const sh = shell();
+    return sh ? sh.pickFolder(title) : new Promise((done) => setAskMakeFolder({ title, done }));
+  };
 
   // ── The strip (shell/strip.ts): the models and the lock tabs in their order, the one shown, the preview ──
   const strip = orderTabs(reconcile(order, [...docs.map((d) => d.file), ...libs.map((l) => libId(l.cls))]), pinned);
@@ -1250,6 +1261,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     ...exampleCommands(examples, (id) => void omc.op("example_open", copyTo ? { id, to: copyTo } : { id }).catch((e) => fail(e, "Couldn't open the example"))),
   ];
   commands.push(...hubCommands({ onFiles: showFiles, onSwitch: openSwitcher }).map((c) => ({ ...c, enabled: !!place, why: "no folder open" })));
+  // the command search's, not a menu's: the models are chosen in Files
+  commands.push({ id: "package.make", label: MAKE_LABEL, menu: "files", group: "files", enabled: !!place && !readOnly && chosenFiles.length > 0, why: !place ? "no folder open" : readOnly ? "an example is read-only" : MAKE_WHY,
+    meta: chosenFiles.length ? `${chosenFiles.length} file${chosenFiles.length === 1 ? "" : "s"}` : undefined, run: () => setMaking(chosenFiles) });
   // an example's window: nothing that would write into it runs (Save as still goes elsewhere: a copy the user keeps)
   if (readOnly) for (const c of commands) if (WRITES.has(c.id)) Object.assign(c, { enabled: false, why: readOnly });
   useShortcuts(commands);
@@ -1330,6 +1344,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onMove={(source, target) => void moveEntry(source, target)}
               onUndo={() => void fileSteps.undo()}
               onRedo={() => void fileSteps.redo()}
+              onChoose={setChosenFiles}
+              onMake={setMaking}
               filesMenu={readOnly ? undefined : [...fileStepMenu(fileSteps), "-", { id: "files.trash", label: `Trash (${trashList?.list.length ?? 0})…`, icon: "trash", run: () => setTrashOpen(true) }]}
               nested={nested}
               marks={checkMarks}
@@ -1480,6 +1496,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           <SaveFile what="the model" types={["mo"]} hub={hub} list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })} name={modelFile ? baseName(modelFile) : `${model?.name}.mo`}
             onClose={() => setAsk(null)} onSave={(path) => (setAsk(null), void saveAsTo(`${place.root}/${path}`))} />
         )}
+        {making && place && <MakePackage paths={making} root={place.root} hub={place.kind === "hub" ? place.name : undefined} lead={MAKE_LEAD}
+          licenceHint={makeLicenceHint} calls={makeCalls} show={show} pickFolder={pickMakeFolder} folderKey="articula.make.folder"
+          onMade={(m) => { if (m.installed) void Promise.allSettled(madeLibraries(m.addons).map((lib) => loadLibrary.current(lib))).then(() => setLibraries((n) => n + 1)); }}
+          onClose={() => setMaking(null)} />}
+        {askMakeFolder && <TypedPath title={askMakeFolder.title} onClose={() => { askMakeFolder.done(null); setAskMakeFolder(null); }}
+          onOpen={(p) => { askMakeFolder.done(p); setAskMakeFolder(null); }} />}
         {ask === "copyTo" && <TypedPath title="Copy the example to" onClose={() => setAsk(null)} onOpen={(p) => (setAsk(null), copyExample(p))} />}
         {(ask === "folder" || ask === "file") && (
           <TypedPath title={ask === "folder" ? "Open folder" : "Open a local file"} what={ask} initial={place && ask === "folder" ? "" : place ? `${place.root}/` : ""}

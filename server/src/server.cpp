@@ -1457,6 +1457,30 @@ std::runtime_error paperboat_failed(const std::string& what, int code, const fs:
   return std::runtime_error(msg + (tail.empty() ? "" : ":\n" + tail) + "full log: " + log.string());
 }
 
+}  // namespace
+
+// The station module, built in Paperboat's build image by `paperboat module build` (paperboat#300): no compiler or
+// CMake on this host, only podman or docker, which omc needs here anyway.
+ModuleBuild build_station_module(const fs::path& station, const fs::path& log, const std::function<void(const std::string&)>& on_line) {
+  // what paperboat said: its last "paperboat: …" line, the cause and its fix (no podman or docker: install podman). Not
+  // the log's last line, which may be another's (the daemon's "(… no backend can run …)" after it)
+  std::string said;
+  const int code = run_paperboat_streaming({"module", "build", station.string()}, log, [&](const std::string& line) {
+    if (line.starts_with("paperboat: ")) said = line.substr(11);
+    if (on_line) on_line(line);
+  });
+  if (code == 0 && fs::is_regular_file(station / "build-wasm" / "station.wasm") &&
+      fs::is_regular_file(station / "build-wasm" / "station.wasm.json"))
+    return {true, ""};
+  std::error_code ec;
+  fs::remove_all(station / "build-wasm", ec);  // nothing half-built is packed
+  while (!said.empty() && (said.back() == '\n' || said.back() == '\r')) said.pop_back();
+  if (code == 127) said = "paperboat can't be run (is it on PATH, or PAPERBOAT_BIN set?)";
+  return {false, "no station module: " + (said.empty() ? "its build failed" : said) + " (" + log.string() + ")"};
+}
+
+namespace {
+
 bool listening(int port) {
   const SOCKET fd = socket(AF_INET, SOCK_STREAM, 0);
 #ifdef _WIN32
@@ -1568,6 +1592,13 @@ json op_export(Omc& omc, const json& in, const Session& session) {
   const fs::path log = dir.string() + ".log";
   if (mode == "pst") {
     const fs::path pst = dir.string() + ".pst";
+    // the station module for Julix (simplicial#256), built in Paperboat's build image (paperboat#300); pack packs it
+    if (session.push) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", "building the station module (station.wasm)…"}}));
+    const ModuleBuild module = build_station_module(dir, dir.string() + ".module.log", [&](const std::string& line) {
+      if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
+    });
+    out["module"] = module.built;
+    if (!module.built) out["module_note"] = module.note;
     // pack verifies first, and the catalog check builds a C++ station: minutes on a cold build/
     const auto say = [&](const std::string& line) {
       if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
@@ -3167,6 +3198,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const json r = op_export(omc, g, session);
     copy(r.at("pst_path").get<std::string>());
     notes.push_back(r.value("reason", ""));
+    notes.push_back(r.value("module", false) ? "with its station module (station.wasm)" : r.value("module_note", std::string()));
   } else if (kind == "linear") {
     stage("linearizing");
     copy(linearize(omc, model, in, in.value("lang", "julia")));
@@ -3193,6 +3225,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     try {
       const json r = op_export(omc, g, session);
       copy(r.at("pst_path").get<std::string>());
+      notes.push_back(r.value("module", false) ? "with its station module (station.wasm)" : r.value("module_note", std::string()));
     } catch (...) {
       omc.call("deleteClass(" + stem + ")");
       throw;

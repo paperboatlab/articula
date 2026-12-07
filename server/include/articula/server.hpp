@@ -120,6 +120,17 @@ void add_icon_cache(const std::filesystem::path& file, const std::string& cls, c
 nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const std::filesystem::path& root, bool confined = true,
                                const Session& session = {});
 
+// The station module (station.wasm, simplicial#256) for Julix: `paperboat module build <station>`, in Paperboat's build
+// image (paperboat#300), into <station>/build-wasm where `paperboat pack` takes it; its output to `log` and `on_line`.
+// {built, note}: note says why there is none (what paperboat said: no podman or docker, a failed build), and then
+// build-wasm/ goes. Until W4 an export without a module still packs where the installed pack allows it, and says so.
+struct ModuleBuild {
+  bool built = false;
+  std::string note;
+};
+ModuleBuild build_station_module(const std::filesystem::path& station, const std::filesystem::path& log,
+                                 const std::function<void(const std::string&)>& on_line = {});
+
 // omc's <model>_visual.xml (-d=visxml) as [{ident, type, T[9], r[3], r_shape[3], lengthDir[3],
 // widthDir[3], length, width, height, extra, color[3]}]. Each value is a number, or the result
 // variable that drives it as `resolve` says (a cref → its series name, or a number when constant).

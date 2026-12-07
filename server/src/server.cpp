@@ -2454,6 +2454,7 @@ json op_package_check(const json& in) {
 // message's own id is its reply's).
 struct PackageJob {
   std::string package, version, state, line, error;
+  int installed = -1;  // how many add-ons it put in, from its --json answer (a made package's install); -1: not said
 };
 std::mutex package_jobs_lock;
 std::map<int, PackageJob> package_jobs;
@@ -2480,6 +2481,8 @@ json start_install(const std::vector<std::string>& args, const std::string& pack
         while (!t.empty() && (t.back() == '\r' || t.back() == ' ')) t.pop_back();
         if (t.empty()) return;
         lines.push_back(t);
+        // its --json answer, pretty-printed, is read whole at the end, never shown as its latest line
+        if (t.front() == '{' || t.front() == '}' || t.front() == '[' || t.front() == ']' || t.front() == ' ') return;
         set([&](PackageJob& j) { j.line = t; });
       });
       std::error_code ec;
@@ -2488,7 +2491,9 @@ json start_install(const std::vector<std::string>& args, const std::string& pack
       std::string said;
       const auto from = std::ranges::find_if(lines, [](const std::string& l) { return l.starts_with("paperboat:"); });
       for (auto it = from == lines.end() ? lines.begin() : from; it != lines.end(); ++it) said += *it + "\n";
+      const json answer = json_at_end(lines);
       set([&](PackageJob& j) {
+        if (answer.is_object() && answer.contains("installed") && answer["installed"].is_array()) j.installed = static_cast<int>(answer["installed"].size());
         if (code == 0) return void(j.state = "done");
         j.state = "failed";
         j.error = code == 127 ? "can't run " + paperboat_bin() + "\n" : said.empty() ? "paperboat package install failed\n" : said;
@@ -2516,7 +2521,9 @@ json op_package_install_state(const json& in) {
   const auto it = package_jobs.find(job);
   if (it == package_jobs.end()) throw std::runtime_error("no install " + std::to_string(job));
   const PackageJob& j = it->second;
-  return {{"package", j.package}, {"version", j.version}, {"state", j.state}, {"line", j.line}, {"error", j.error}};
+  json out = {{"package", j.package}, {"version", j.version}, {"state", j.state}, {"line", j.line}, {"error", j.error}};
+  if (j.installed >= 0) out["installed"] = j.installed;  // for the made toast (QA E): what it put in, never the dry run's count
+  return out;
 }
 
 // Find in Packages… (a need no index has): the Paperboat Launcher on its Packages page.
@@ -3072,6 +3079,7 @@ json op_package_install_made(const json& in) {
   const Place now = current_place();
   std::vector<std::string> args = {"package", "install", "--from", from->string()};
   if (now.kind == "hub" && inside(*from, now.root / "packages")) args.insert(args.end(), {"--hub", now.root.string()});
+  args.push_back("--json");  // its answer says what it put in
   return start_install(args, from->filename().string(), "");
 }
 

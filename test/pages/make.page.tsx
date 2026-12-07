@@ -31,7 +31,7 @@ const ops: Record<string, (a: never) => unknown> = {
     const files = b.files.map((f) => (f.endsWith(".mo") ? { file: f, kind: "modelica-library", label: "Modelica library", by: "runtime omc" } : { file: f, kind: null, label: null, by: null }));
     const module = b.name.split(/[-_]/).map((w) => w[0].toUpperCase() + w.slice(1)).join("");
     const installed = b.name === "control" ? { name: "control", version: "1.2.0", source: "index:paperboat-index", hub: null } : null;
-    return { name: b.name, folder: `${b.to ?? "/hubs/pump-study/packages"}/${b.name}`, files, installed,
+    return { name: b.name, folder: `${b.to ?? "/hubs/pump-study/packages"}/${b.name}`, files, installed, ...(b.dry ? {} : { version: "0.2.0" }),
       addons: [{ kind: "modelica-library", name: module, files: b.files.filter((f) => f.endsWith(".mo")) }] };
   },
   hub_files: ({ root }: { root: string }) => {
@@ -40,7 +40,7 @@ const ops: Record<string, (a: never) => unknown> = {
       { path: "models/Tank.mo", kind: "file" }, { path: "models/Pipe.mo", kind: "file" }, { path: "notes.md", kind: "file" }];
   },
   package_install_made: ({ folder }: { folder: string }) => { window.calls.push(`install --from ${folder}`); return { job: 1 }; },
-  package_install_state: () => ({ state: "done", line: "installing", error: "" }),
+  package_install_state: () => ({ state: "done", line: "installing", error: "", installed: 2 }),   // what it put in: the toast says it
   package_pack: () => ({ line: "packed" }),
   open_packages: () => { window.calls.push("packages"); return {}; },
 };

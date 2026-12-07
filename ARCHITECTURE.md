@@ -59,7 +59,8 @@ flowchart LR
   workspace's own files only; `dry` adds `--dry-run` and the answer's `installed`, `package list --json`'s row of
   that name or null, for the kit's name-taken warning (articula#225; the CLI's own since paperboat#375, `package list` asked only for an older CLI); otherwise `--to` the folder given, else `--hub` the hub it works
   in; `--license`), `package_install_made` (`package install --from <folder>`, `--hub` when it is in the hub's
-  `packages/`, a job as above) and `package_pack` (Save as .pbpkg…); those two take only a folder this server's
+  `packages/`, a job as above, with `--json`: its state's `installed` is how many add-ons went in, which the kit's
+  toast says) and `package_pack` (Save as .pbpkg…); those two take only a folder this server's
   make wrote, so the page installs or packs nothing else.
 - `server/src/server.cpp`, `include/articula/server.hpp`: the HTTP/WebSocket server (ixwebsocket) and
   every `articula/0` op (open, class files, save, check, icon, set_icon, simulate, cancel, packages,

@@ -76,9 +76,10 @@ and that you can share:
    ``paperboat package make --dry-run`` again as the name and the files change, and only the latest answer
    counts. **Add files…** lists the folder's other ``.mo`` files, unticked: tick those to put in too.
 4. **Name** it: a-z, 0-9 and ``-``, at most 64; until it is one, **Make package** is off, and a name it
-   can't take says why. Articula doesn't warn when a package of that name is installed already (``package make
-   --dry-run`` doesn't say so). If the install is then refused, the notification says the package was made but
-   not installed, in the CLI's words. It starts at 0.1.0 and CC-BY-4.0, which you can change.
+   can't take says why. It warns when a package of that name is installed already (*A package named my-tools
+   is installed*, and where it came from): a warning, not a refusal, so pick another name, or make it anyway and
+   choose which to keep when it installs. If the install is then refused, the notification says the package
+   was made but not installed, in the CLI's words. It starts at 0.1.0 and CC-BY-4.0, which you can change.
 5. **Where:** in a hub, its ``packages/<name>/`` (added to the hub's ``hub.toml``, so it travels with the hub
    and everyone who opens the hub is offered it); otherwise a folder you choose (**Choose…**, then
    **Change…**; the last one is remembered, and in a browser you type its path). **Install it for me now** is on

@@ -1,6 +1,6 @@
 // In a browser (articula#213, paperboat-ui#205): Files' Delete is Move to trash with no question; Ctrl Z and Ctrl Shift Z
 // in the tree undo and redo Files' steps; Files › ⋯ has them and Trash (n)…, the kit's list. PB_SHOTS=<dir> keeps the
-// Trash dialog in light and dark. Needs a Chrome or Chromium (set CHROME); skipped without.
+// ⋯ menu and the Trash dialog in light and dark. Needs a Chrome or Chromium (set CHROME); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire as requireFrom } from "node:module";
@@ -30,6 +30,17 @@ test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree
     await page.goto(url);
     const calls = () => page.evaluate(() => window.calls.splice(0));
     const row = (name: string) => page.getByRole("treeitem", { name: new RegExp(`\\b${name}\\b`) });
+    const shot = async (name: string) => {
+      if (!process.env.PB_SHOTS) return;
+      for (const theme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: theme });
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}${theme === "dark" ? "-dark" : ""}.png`) });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    };
 
     // the row's menu says Move to trash; Del moves it with no question
     await row("Tank").click({ button: "right" });
@@ -47,6 +58,7 @@ test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree
     // ⋯: the step's Undo, and Trash (n)…
     await page.getByRole("button", { name: "More in Files" }).click();
     await page.getByRole("menuitem", { name: /Undo move to trash of Valve\.mo/ }).waitFor();
+    await shot("files-more");
     await page.getByRole("menuitem", { name: /Trash \(2\)/ }).click();
     assert.deepEqual(await calls(), ["trash list"]);
 
@@ -56,13 +68,7 @@ test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree
     await page.getByRole("dialog").getByText("kept 30 days").waitFor();
     const box = await page.getByRole("dialog").boundingBox();
     assert.ok(box && box.width >= 400, "the dialog has the list's width");
-    if (process.env.PB_SHOTS) {
-      await page.screenshot({ path: path.join(process.env.PB_SHOTS, "articula-trash.png") });
-      await page.emulateMedia({ colorScheme: "dark" });
-      await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: path.join(process.env.PB_SHOTS, "articula-trash-dark.png") });
-    }
+    await shot("trash");
     assert.deepEqual(errors, [], "no error in the page");
   } finally {
     await browser.close();

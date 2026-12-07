@@ -3,8 +3,7 @@
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
-import { Dialog } from "@paperboatlab/ui";
-import { Trash } from "@paperboatlab/ui/files";
+import { TrashDialog, trashMenuItem } from "@paperboatlab/ui/files";
 import { createRoot } from "react-dom/client";
 import { Rail } from "../../src/shell/Rail.tsx";
 import type { Workspace } from "../../src/shell/workspace.ts";
@@ -29,11 +28,10 @@ createRoot(document.getElementById("root")!).render(
     <Rail tab="files" onTab={() => {}} workspace={workspace} onOpen={call("open")} onNewClass={call("new")} onNewPackage={call("package")}
       onDuplicate={call("duplicate")} onRename={call("rename")} onDelete={(e) => window.calls.push(`trash ${e.name}`)} onCopyPath={call("copy")}
       onMove={call("move")} onUndo={call("undo")} onRedo={call("redo")}
-      filesMenu={[{ id: "files.undo", label: "Undo move to trash of Valve.mo", shortcut: "Ctrl Z", run: call("menu undo") }, "-", { id: "files.trash", label: "Trash (2)…", icon: "trash", run: call("trash list") }]}>
+      filesMenu={[{ id: "files.undo", label: "Undo move to trash of Valve.mo", shortcut: "Ctrl Z", run: call("menu undo") }, "-", trashMenuItem(2, call("trash list"))]}>
       <div />
     </Rail>
-    {showTrash && <Dialog title="Trash" className="trash-dialog" aside="~/fitting · kept 30 days" onClose={() => {}}>
-      <Trash list={trashed} now={now} onRestore={call("restore")} onDelete={call("delete")} onEmpty={call("empty")} />
-    </Dialog>}
+    {showTrash && <TrashDialog where="~/fitting" keep={30 * 86400_000} list={trashed} now={now} onClose={() => {}}
+      onRestore={call("restore")} onDelete={call("delete")} onEmpty={call("empty")} />}
   </div>,
 );

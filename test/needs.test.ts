@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { NeedCheck } from "@paperboatlab/ui/packages";
-import { libRange, moNeeds, needRows, needsText, needsTitle, refusedWords } from "../src/library/needs.ts";
+import { libRange, moNeeds, needRows, needsText, needsTitle } from "../src/library/needs.ts";
+import { refusedWork } from "@paperboatlab/ui/packages";
 
 const check = (more: Partial<NeedCheck>): NeedCheck => ({ kind: "modelica-library", name: "Buildings", range: "10.0.0", state: "missing", have: null, from: null, install: null, ...more });
 
@@ -52,7 +53,13 @@ test("the title counts the libraries you don't have, and names one; the line say
 });
 
 test("a refusal in the resolver's words: its reason, not the CLI's own lead-in again", () => {
-  assert.equal(refusedWords("ibpsa", "paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\nmore\n"),
+  // the kit's words (paperboat-ui#221), as Articula said them
+  assert.equal(refusedWork("ibpsa", "paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\nmore\n").text,
     "can't be installed · IBPSA 3.0.1 needs Modelica 4.1; you have 4.0.0 (loose) · nothing was changed");
-  assert.equal(refusedWords("ibpsa", "no network"), "can't be installed · no network · nothing was changed");
+  assert.equal(refusedWork("ibpsa", "no network").text, "can't be installed · no network · nothing was changed");
+});
+
+test("the CLI's own refusal reads once: its reason, not its lead-in and nothing was changed: again (paperboat-ui#221)", () => {
+  const why = "paperboat: ibpsa can't be installed: it conflicts with your packages, or can't be resolved; nothing was changed:\nIBPSA 3.0.1 needs Modelica 4.1\n";
+  assert.equal(refusedWork("ibpsa", why).text, "can't be installed · IBPSA 3.0.1 needs Modelica 4.1 · nothing was changed");
 });

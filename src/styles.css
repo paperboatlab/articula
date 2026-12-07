@@ -563,8 +563,3 @@ body.dragging-card .library {
 .lib-extend .new-class-skeleton { margin: 0; }
 .lib-extend-file { margin: 0; font: var(--size-3xs) var(--font-mono); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stage-view[hidden] { display: none; }
-
-/* Files › ⋯ › Trash (n)…: the kit's list in a dialog of its width; the folder and how long it keeps, beside the title */
-.trash-dialog { width: min(520px, calc(100vw - 32px)); }
-.trash-dialog .dialog-aside { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trash-dialog .trash-list { max-height: 60vh; padding-bottom: 6px; }

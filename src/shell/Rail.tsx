@@ -1,9 +1,9 @@
 // The left card (REBRAND card panels): Files (the workspace's classes and packages) and Library (the
 // component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
 // FileTree; a class row shows its kind as a letter.
-import { Icon, Key, Menu, Panel, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
-import { useRef, useState, type ReactNode } from "react";
-import { FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
+import { Icon, Panel, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
+import { useRef, type ReactNode } from "react";
+import { FilesMoreKey, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { makeItem } from "@paperboatlab/ui/packages";
 import { MAKE_WHY, makeFiles } from "../library/make.ts";
 import { emptyFiles, gitMark, visibleEntries, workspaceName, type GitState, type Workspace, type WorkspaceEntry } from "./workspace.ts";
@@ -94,7 +94,6 @@ export function Rail({
   children: ReactNode;
 }) {
   const tree = useRef<FileTreeHandle>(null);
-  const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const mark = (cls: string) => (marks[cls] === undefined ? undefined : marks[cls] ? "✓" : "✗");
   const entries: FileEntry[] = visibleEntries(workspace?.entries ?? [], new Set()).flatMap((entry): FileEntry[] => {
     const inner = nested[entry.path];
@@ -144,10 +143,7 @@ export function Rail({
       hidden={collapsed} onHidden={(h) => onToggle?.(h)} className="side-files"
       count={tab === "files" ? `${classes} ${classes === 1 ? "class" : "classes"}` : undefined}
       head={<Tabs label="Files and library" value={tab} onChange={onTab} tabs={[{ value: "files", label: "Files" }, { value: "library", label: "Library" }]} />}
-      tools={tab === "files" && filesMenu ? <Key size="sm" kind="quiet" round icon="kebab-vertical" label="More in Files"
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 4 }); }} /> : undefined}>
-      {more && filesMenu && <div className="file-menu own" style={{ position: "fixed", left: Math.min(more.x, innerWidth - 290), top: more.y, zIndex: 120 }}>
-        <Menu label="Files" items={filesMenu} onClose={() => setMore(null)} /></div>}
+      tools={tab === "files" && filesMenu ? <FilesMoreKey items={filesMenu} /> : undefined}>
       <div className="rail-body" hidden={tab !== "files"} title={workspace?.root}>
         <FileTree
           ref={tree}

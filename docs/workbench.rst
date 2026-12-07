@@ -210,7 +210,8 @@ builds it again, with the changes. **Revert** drops them, and **Keep in model** 
 value into the model.
 
 The plots are tabs above the plot: **+** adds one, and **×** closes the one shown. Each is a **time** plot of the
-variables checked below, or an **x–y** plot of two of them (check x, then y; a third check replaces y).
+variables checked below, or an **x–y** plot of two of them (check x, then y; a third check replaces y). Back to
+**time**, it plots all the variables it had before.
 Every run of the model is kept, the last six, each as a chip under the plot: a chip shows or hides
 that run in every plot. A new run shows with the run before when their overrides differ. **CSV**
 downloads what the plot shows, a time (or x) column and its variables per run. The plots are kept per model.

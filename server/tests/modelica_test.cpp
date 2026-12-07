@@ -604,7 +604,8 @@ end Bounce;
   fs::remove_all(dir);
 }
 
-// The LU a station solves its linear torn sets with (F1, #181), compiled here as the station compiles it.
+// The LU a station solves its linear torn sets with (F1, #181), compiled here as the station compiles it, warning-free
+// (-Wshadow: QA on 0.3.1 saw one on the Newton solve's `what`).
 TEST_CASE("a station's torn-set LU pivots, solves and refuses a singular set", "[articula]") {
 #ifdef _WIN32
   SKIP("compiles with the host's c++");
@@ -636,7 +637,7 @@ int main() {
 }
 )";
   const std::string q = "'" + dir.string() + "'";
-  REQUIRE(std::system(("c++ -std=c++20 -O2 -o " + q + "/lu " + q + "/lu.cpp > " + q + "/cc.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system(("c++ -std=c++20 -O2 -Wall -Wextra -Wshadow -Werror -o " + q + "/lu " + q + "/lu.cpp > " + q + "/cc.log 2>&1").c_str()) == 0);
   REQUIRE(std::system((q + "/lu > " + q + "/out.txt").c_str()) == 0);
   std::ifstream out(dir / "out.txt");
   double z0 = 0, z1 = 0, z2 = 0;
@@ -3977,7 +3978,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   fs::create_directories(other);
   std::ofstream(other / "paperboat-package.toml") << "paperboat-package = 1\n";
   CHECK(op(omc, {{"op", "package_install_made"}, {"folder", other.string()}})["ok"] == false);
-  CHECK(op(omc, {{"op", "package_pack"}, {"folder", other.string()}, {"to", dir.string()}})["ok"] == false);
+  CHECK(op(omc, {{"op", "package_pack"}, {"folder", other.string()}, {"to", dir.string()}})["error"] == "not a package made here");  // as install says
 
   // Install it for me now: from the made folder, in the background as any install
   const json started = op(omc, {{"op", "package_install_made"}, {"folder", made.string()}});
@@ -3994,7 +3995,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   REQUIRE(packed["ok"] == true);
   CHECK(packed["result"]["line"] == "packed " + (dir / "mytools-0.1.0.pbpkg").string());
   CHECK(op(omc, {{"op", "package_pack"}, {"folder", out.string()}, {"to", dir.string()}})["ok"] == false);
-  CHECK(op(omc, {{"op", "package_pack"}, {"folder", made.string()}, {"to", "relative"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "package_pack"}, {"folder", made.string()}, {"to", "relative"}})["error"] == "relative isn't a folder to save it in");
 
   // in a hub: made into its packages/ (--hub), and installed from there recorded as the hub's
   setenv("PAPERBOAT_BIN", (store.home.parent_path() / "paperboat").c_str(), 1);
@@ -4640,6 +4641,12 @@ TEST_CASE("Switch to refuses a library a package owns, naming the package (#239)
   CHECK_FALSE(added);
   CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "11.0.0"}})["ok"] == true);
   CHECK_THAT(read_text(args), Catch::Matchers::ContainsSubstring("package add omc Buildings@11.0.0\n"));
+}
+
+// QA on 0.3.1: the picker preselected Modelica 4.2.0-dev and SystemDynamics 2.1.2-master, the first of each.
+TEST_CASE("an index library's versions: releases newest first, then builds of ones to come, then branches", "[articula]") {
+  CHECK(mo::newest_first({"master", "4.2.0-dev", "3.2.3", "4.1.0+maint.om", "4.1.0", "12.0.0", "2.1.2-master", "maint/4.1.x"}) ==
+        std::vector<std::string>{"12.0.0", "4.1.0+maint.om", "4.1.0", "3.2.3", "4.2.0-dev", "2.1.2-master", "master", "maint/4.1.x"});
 }
 
 TEST_CASE("Upgrade all installs each of your libraries' newest version in the index, if it isn't there", "[articula]") {

@@ -203,6 +203,35 @@ std::string text_of(const std::string& omc_answer) { return parse_value(omc_answ
 
 }  // namespace
 
+std::vector<std::string> newest_first(std::vector<std::string> vs) {
+  std::ranges::stable_sort(vs, [](const std::string& a, const std::string& b) {
+    // a release, then a build of one to come (a "-" after its numbers: 4.2.0-dev, 2.1.2-master), then a branch (master);
+    // "+" is a release's own (4.1.0+maint.om)
+    const auto rank = [](const std::string& v) {
+      if (v.empty() || !std::isdigit(static_cast<unsigned char>(v[0]))) return 2;
+      return v.find('-') == std::string::npos ? 0 : 1;
+    };
+    if (rank(a) != rank(b)) return rank(a) < rank(b);
+    // Newest first, numbers compared as numbers (12.0.0 after 9.1.3).
+    std::size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+      if (std::isdigit(static_cast<unsigned char>(a[i])) && std::isdigit(static_cast<unsigned char>(b[j]))) {
+        std::size_t ei = i, ej = j;
+        while (ei < a.size() && std::isdigit(static_cast<unsigned char>(a[ei]))) ++ei;
+        while (ej < b.size() && std::isdigit(static_cast<unsigned char>(b[ej]))) ++ej;
+        const unsigned long x = std::stoul(a.substr(i, ei - i)), y = std::stoul(b.substr(j, ej - j));
+        if (x != y) return x > y;
+        i = ei, j = ej;
+      } else {
+        if (a[i] != b[j]) return a[i] > b[j];
+        ++i, ++j;
+      }
+    }
+    return a.size() > b.size();
+  });
+  return vs;
+}
+
 std::vector<std::string> library_upgrades(const json& installed, const json& index) {
   std::vector<std::string> out;
   for (const auto& lib : installed) {
@@ -286,28 +315,8 @@ json op_packages(Omc& omc, const json& in) {
       json versions = json::array();
       if (lib.contains("versions") && lib.at("versions").is_object())
         for (const auto& [v, _] : lib.at("versions").items()) versions.push_back(v);
-      // Newest first, as the panel lists them.
-      std::vector<std::string> vs = versions.get<std::vector<std::string>>();
-      std::ranges::stable_sort(vs, [](const std::string& a, const std::string& b) {
-        const bool da = !a.empty() && std::isdigit(static_cast<unsigned char>(a[0])), db = !b.empty() && std::isdigit(static_cast<unsigned char>(b[0]));
-        if (da != db) return da;  // releases first, branches (master) after
-        // Newest first, numbers compared as numbers (12.0.0 after 9.1.3).
-        std::size_t i = 0, j = 0;
-        while (i < a.size() && j < b.size()) {
-          if (std::isdigit(static_cast<unsigned char>(a[i])) && std::isdigit(static_cast<unsigned char>(b[j]))) {
-            std::size_t ei = i, ej = j;
-            while (ei < a.size() && std::isdigit(static_cast<unsigned char>(a[ei]))) ++ei;
-            while (ej < b.size() && std::isdigit(static_cast<unsigned char>(b[ej]))) ++ej;
-            const unsigned long x = std::stoul(a.substr(i, ei - i)), y = std::stoul(b.substr(j, ej - j));
-            if (x != y) return x > y;
-            i = ei, j = ej;
-          } else {
-            if (a[i] != b[j]) return a[i] > b[j];
-            ++i, ++j;
-          }
-        }
-        return a.size() > b.size();
-      });
+      // Newest first, as the panel lists them: a release ahead of a build (4.2.0-dev) and a branch (master)
+      const std::vector<std::string> vs = newest_first(versions.get<std::vector<std::string>>());
       out.push_back({{"name", name}, {"repo", lib.value("git", "")}, {"versions", vs}});
     }
     return {{"libraries", out}};
@@ -2123,7 +2132,7 @@ json simulate_run(Omc& omc, const json& in) {
   }
   // the harness's m.x is the model's x, der(m.x) its der(x)
   const auto unprefix = [&](std::string cell) {
-    for (const std::string from : {prefix, "der(" + prefix})
+    for (const std::string& from : {prefix, "der(" + prefix})
       if (!prefix.empty() && cell.starts_with(from)) return (from.size() > prefix.size() ? "der(" : "") + cell.substr(from.size());
     return cell;
   };
@@ -3069,7 +3078,8 @@ json op_package_install_made(const json& in) {
 // Save as .pbpkg…: `paperboat package pack <folder> --to <to>`, the CLI's line.
 json op_package_pack(const json& in) {
   const auto from = given_folder(in.value("folder", "")), to = given_folder(in.value("to", ""));
-  if (!is_package(from) || !to) throw std::runtime_error("which package's folder, and where to?");
+  if (!is_package(from)) throw std::runtime_error("not a package made here");  // as Install it for me now says
+  if (!to) throw std::runtime_error(in.value("to", "") + " isn't a folder to save it in");
   const fs::path log = private_file("pack");
   const int code = run_paperboat({"package", "pack", from->string(), "--to", to->string()}, log, {}, std::chrono::minutes(2));
   const std::string said = log_tail(log, 6);

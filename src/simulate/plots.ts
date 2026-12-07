@@ -9,6 +9,8 @@ export type Plot = {
   kind: "time" | "xy";
   /** time: the variables plotted; x–y: the first two are x and y. */
   picks: string[];
+  /** x–y only: the time plot's variables, put back when it is a time plot again (x–y keeps two of them). */
+  time?: string[];
 };
 
 /** A run kept for the plots: its number, its result, and the overrides it ran with. */
@@ -22,6 +24,14 @@ export const isPlots = (v: unknown): v is Plot[] =>
 
 /** A run's words on its chip and in a legend: "run 2 · alpha0=0.3". */
 export const runLabel = (r: Kept) => [`run ${r.id}`, ...Object.entries(r.over).map(([k, v]) => `${k}=${v}`)].join(" · ");
+
+/** Time or x–y: x–y takes the first two variables, and going back to time brings back all it had. */
+export function setKind(plot: Plot, kind: Plot["kind"]): Plot {
+  if (plot.kind === kind) return plot;
+  if (kind === "xy") return { ...plot, kind, picks: plot.picks.slice(0, 2), time: plot.picks };
+  const { time, ...rest } = plot;
+  return { ...rest, kind, picks: time ?? plot.picks };
+}
 
 /** An x–y plot's x or y, picked (its pickers): the other one stays. */
 export function setAxis(plot: Plot, axis: "x" | "y", name: string): Plot {

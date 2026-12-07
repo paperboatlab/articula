@@ -19,7 +19,7 @@ import { TrashDialog, editUndoLabels, fileStepMenu, trashMenuItem, undoFocus, us
 import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./dock/index.tsx";
-import { overdetermined } from "./dock/dock.ts";
+import { checkedBalance, overdetermined } from "./dock/dock.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
 import { libraryNews } from "./library/news.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
@@ -1459,6 +1459,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               ]} />}>
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
               <Simulate slot={simSlot} actions={actions} model={model} models={shownDocs.map((d) => d.name)} onToast={show} onRunningChange={onRunning} onChanged={setChanged} readOnly={readOnly} waits={textWaits} onStop={setStopped}
+                balanced={!!lastCheck && !textDirty && checkedBalance(lastCheck).kind === "balanced"}
                 onOpenLine={openStop}
                 onKeep={(name, value) => api!.setParam(name, String(value))} onRun={(r) => (setShapeRun(r?.shapes?.length ? r : null), setLastRun(r), setRanSaid(r?.messages ?? []))} />
             </Panel>
@@ -1537,7 +1538,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
         {packagesOpen && (
           <PackageWindow title="Modelica libraries" tags={[status.version || "omc", "yours, in every workspace"]} onClose={() => setPackagesOpen(false)}>
-            <Packages omc={omc} onInstalled={(name) => show({ title: `Installed ${name}`, detail: "load it from the Library", state: "done" })} />
+            <Packages omc={omc} />
           </PackageWindow>
         )}
 

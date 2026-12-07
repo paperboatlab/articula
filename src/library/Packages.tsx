@@ -12,7 +12,7 @@ type Index = { libraries: { name: string; repo: string; versions: string[] }[] }
 
 const message = (failure: unknown) => String((failure as Error).message ?? failure);
 
-export function Packages({ omc, onInstalled }: { omc: OmcCalls; onInstalled?: (name: string) => void }) {
+export function Packages({ omc }: { omc: OmcCalls }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -81,11 +81,8 @@ export function Packages({ omc, onInstalled }: { omc: OmcCalls; onInstalled?: (n
         retry: () => setIndexState((s) => ({ ...s, loaded: false })),
         pickVersion: true,
         add: (name, version) =>
-          void run(`installing ${name}${version ? ` ${version}` : ""}`, async () => {
-            const next = await omc.op<Status>("packages", { action: "install", name, version: version ?? "" });
-            onInstalled?.(name);
-            return next;
-          }),
+          // its toast is the package change's (App's onPackages: added, in the Library now), not one of its own
+          void run(`installing ${name}${version ? ` ${version}` : ""}`, () => omc.op<Status>("packages", { action: "install", name, version: version ?? "" })),
       }}
     />
   );

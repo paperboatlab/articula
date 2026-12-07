@@ -1138,9 +1138,9 @@ template <class Residual, class Jacobian>
     }
     return out;
   };
-  const auto say = [&](const char* what, double value) {
+  const auto say = [](const char* format, double value) {
     char text[64];
-    std::snprintf(text, sizeof text, what, value);
+    std::snprintf(text, sizeof text, format, value);
     return std::string(text);
   };
   residual(z, r.data());
@@ -3593,8 +3593,9 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   const std::set<std::string> probed = probes(omc, r.model, components, hidden);
   // The equations of `model`, r.model or its unfolded copy: the same names either way.
   // A MultiBody model's shapes, for either path (F5, articula#185): a build of its own with -d=visxml, turned off again
-  // so the equations below are the model's own. The FMU path's dry run builds nothing, so it reads none.
-  const Multibody mb = o.path == "fmu" && o.dry ? Multibody{} : multibody_shapes(omc, r.model, short_name(r.model));
+  // so the equations below are the model's own. The FMU path's dry run builds nothing, so it reads none, nor does its
+  // .pst, refused below (articula#244).
+  const Multibody mb = o.path == "fmu" && (o.dry || o.pack) ? Multibody{} : multibody_shapes(omc, r.model, short_name(r.model));
   const auto equations = [&](const std::string& model, const std::set<std::string>& fixed) {
     const OmValue dump = parse_value(ok_call(
         omc, "dumpXMLDAE(" + model + ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "

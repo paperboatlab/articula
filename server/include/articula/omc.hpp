@@ -60,6 +60,23 @@ std::pair<int, std::string> paperboat_package(const std::vector<std::string>& ar
 // that have no such package (before paperboat 0.5.0's): the library itself, `package add omc Modelica@4.1.0+maint.om`,
 // as before. Any other failure (offline) is returned as it is. Its exit code and what it said.
 std::pair<int, std::string> install_msl();
+// The first run's offer of the index's Modelica Standard Library (paperboat's QA of P8, B4; the owner's mockup
+// articula-msl-offer-p8-b4e1): "install" when you have none, "replace" when a Modelica of yours is in the package's way
+// (Articula 0.3.0 added 4.1.0 loose; paperboat package install --replace, paperboat#453), else "" (the package installed,
+// indexes without it, an install that couldn't go in, or Not now or Keep mine answered before). What it adds is the
+// install's dry run: each add-on but examples, by its kind's label, with the version it pins.
+struct MslOffer {
+  std::string offer;                                      // "", install or replace
+  std::string package, version;                           // modelica-standard-library 4.0.0
+  std::vector<std::pair<std::string, std::string>> adds;  // {"Modelica library", "Modelica 4.0.0+maint.om"}
+  std::string yours;                                      // replace: your Modelica's version
+};
+MslOffer msl_offer();
+// Not now or Keep mine (`answer`: not-now, keep-mine), kept in Paperboat's home (articula/msl-offer.txt): never asked
+// again. Install and Replace are the install every install is (the server's package_install). Anything else throws OmcError.
+void msl_decline(const std::string& answer);
+// Not now or Keep mine was answered: no offer, and a first model doesn't install the library either.
+bool msl_declined();
 // Your libraries: `paperboat package list omc --json`'s {name, version}s. Throws OmcError when it fails.
 std::vector<std::pair<std::string, std::string>> user_libraries();
 // A workspace's package volume from before 2026-12-06 kept its libraries in `dir` (omc's folders, "<name> <version>"):

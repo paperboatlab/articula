@@ -55,6 +55,7 @@ export const INTERFACE = [
   { id: "articula.dialog.make-package", kind: "dialog", title: "Make a package" },
   { id: "articula.dialog.unsaved", kind: "dialog", title: "Save changes?" },
   { id: "articula.dialog.example-offer", kind: "dialog", title: "Open an example of a package you don't have" },
+  { id: "articula.dialog.msl-offer", kind: "dialog", title: "Install the Modelica Standard Library" },
   { id: "articula.dialog.app-switcher", kind: "dialog", title: "Switch app" },
   { id: "articula.dialog.server-gone", kind: "dialog", title: "Articula stopped" },
 ] as const satisfies readonly HelpEntry[];

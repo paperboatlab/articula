@@ -5,7 +5,7 @@
 // a component click, the interface sheet on Alt V.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, AskDialog, focusCommand, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useFocusMode, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, AskDialog, focusCommand, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useFocusMode, usePanelFit, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { DocStates, EditorSettingsPane, EditorTabs, keepCommand, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
 import { ExampleBanner, ExampleOffer, EXAMPLES_TO_INSTALL_LABEL, exampleLine, examplePackage, installOffer, offeredAddons, type OfferedAddon, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
@@ -102,6 +102,11 @@ const settingsIO = (omc: OmcClient): SettingsIO => ({
 });
 
 
+// The stage's minimum width: in a narrower window Files and Simulate fold to their slim bars (the kit's usePanelFit),
+// Simulate kept longest; what else the row takes: the bay's edges and padding (2 + 2 × 14), the gutter before
+// Simulate (14) and the Variables sheet's slim bar at the window's right edge (38)
+const STAGE_MIN = 420, FILES_W = 272, ROW_FIXED = 2 + 2 * 14 + 14 + 38;
+
 export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
   const [omc, setOmc] = useState<{ client: OmcClient; settings: LoadedSettings } | null>(null);
@@ -163,12 +168,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // The right card's width, dragged on the gutter beside it (double-click: back to 420).
   const [simWidth, setSimWidth] = useState(() => readStored("articula.simWidth", (v): v is number => typeof v === "number") ?? 420);
   useEffect(() => writeStored("articula.simWidth", simWidth), [simWidth]);
-  const toggle = (side: Side, h?: boolean) => setHidden((now) => ({ ...now, [side]: h ?? !now[side] }));
+  // the cards as laid out: those the window has no room for folded, one opened again lying over the stage
+  const fit = usePanelFit({ hidden, onHidden: (h) => setHidden(h as Record<Side, boolean>), panels: { l: FILES_W, r: simWidth }, main: STAGE_MIN, fixed: ROW_FIXED });
+  const laid = fit.hidden as Record<Side, boolean>;
+  const toggle = (side: Side, h?: boolean) => (h === undefined ? fit.toggle(side) : fit.set(side, h));
   // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files and library, Source, Simulate and the Variables sheet collapse, the
   // model stays; the same key opens them again as they were (Simulate's width is kept while collapsed)
   const focusMode = useFocusMode({ hidden: focusPanels(hidden, sheet), remember: "articula.focus",
     onHidden: (h) => { const p = fromFocusPanels(h); setHidden(p.hidden); setSheet(p.sheet); } });
-  const side = !hidden.r;
+  const side = fit.shown("r");
   const setSide = (f: (shown: boolean) => boolean) => toggle("r", !f(side));
   const [running, setRunning] = useState(false);
   const [view, setView] = useState<View>("flat");
@@ -184,7 +192,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   // The rail opens on the files of the Studio's folder, as MX does; the library is a click away.
   const [rail, setRail] = useState<RailTab>("files");
-  const railHidden = hidden.l;
+  const railHidden = laid.l;
   const [newClassOpen, setNewClassOpen] = useState(false);
   const [newClassWithin, setNewClassWithin] = useState<string | undefined>(undefined);
   const [workspaceTick, setWorkspaceTick] = useState(0);
@@ -1271,7 +1279,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
     // View menu
     { id: "view.search", label: "Command search…", menu: "view", group: "search", shortcut: "Ctrl K", chord: SEARCH_CHORD, quiet: true, run: () => setSearchOpen(true) },
-    { id: "rail", label: "Files and library", menu: "view", group: "panes", shortcut: "Ctrl B", chord: { key: "b", ctrl: true }, checked: !railHidden, run: () => toggle("l") },
+    { id: "rail", label: "Files and library", menu: "view", group: "panes", shortcut: "Ctrl B", chord: { key: "b", ctrl: true }, checked: fit.shown("l"), run: () => toggle("l") },
     { id: "side", label: "Source and Simulate", menu: "view", group: "panes", shortcut: "Ctrl Alt B", chord: { key: "b", ctrl: true, alt: true }, checked: side, run: () => toggle("r") },
     { id: "console", label: "Console", menu: "view", group: "panes", shortcut: "Ctrl `", chord: { key: "`", ctrl: true }, checked: consoleShown, run: toggleConsole },
     focusCommand({ on: focusMode.on, onToggle: focusMode.toggle }),
@@ -1342,7 +1350,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               now: running ? "simulating" : "working", note: status.state === "failed" ? "the next call starts a new session" : undefined,
             }]} footer={(close) => <><span>Your libraries are in every workspace.</span><Key size="sm" kind="quiet" icon="package" onClick={() => { close(); setPackagesOpen(true); }}>Libraries…</Key></>} />
             <Notifications {...notes} />
-            <PanelsKey panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: !hidden[p.side] }))} layout={LAYOUT} onToggle={(id) => toggle(id as Side)} />
+            <PanelsKey panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: fit.shown(p.side) }))} layout={LAYOUT} onToggle={(id) => toggle(id as Side)} />
             <WindowKeys />
           </span>
         </header>
@@ -1365,6 +1373,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               tab={rail}
               onTab={setRail}
               collapsed={railHidden}
+              overlay={fit.overlay === "l"}
               onToggle={(h) => toggle("l", h)}
               workspace={workspace}
               readOnly={!!readOnly}
@@ -1417,8 +1426,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 </main>
               </div>
             ) : <>
-            <Gutter label="Simulate width" size={hidden.r ? 38 : simWidth} defaultSize={420} min={320} otherMin={420}
-              onSize={(w) => (setSimWidth(w), hidden.r && toggle("r", false))} onHidden={() => toggle("r", true)}>
+            <Gutter label="Simulate width" size={laid.r ? 38 : simWidth} defaultSize={420} min={320} otherMin={STAGE_MIN}
+              onSize={(w) => (setSimWidth(w), laid.r && toggle("r", false))} onHidden={() => toggle("r", true)}>
             <div className="mid bay">
               {banner}
               {needs.notice}
@@ -1489,7 +1498,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 unchecked={textDirty}
               />
             </div>
-            <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={hidden.r} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
+            <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={laid.r} overlay={fit.overlay === "r"} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
               head={<Segmented<Focus> label="Focus" value={focus} onChange={setFocus} options={[
                 { value: "code", label: "Source", hint: "The source fills the card" },
                 { value: "split", label: "Both", hint: "Source above, plots below" },

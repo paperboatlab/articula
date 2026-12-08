@@ -315,7 +315,8 @@ it overrides:
 The station module
 ~~~~~~~~~~~~~~~~~~
 
-Simplicial runs a station in Julix from its module, ``station.wasm``: the generated sources compiled to
+A station runs from its module, ``station.wasm``, in Julix and, from Simplicial 0.3.0 with Paperboat 0.5.0, in
+Simplicial too (Paperboat's station host, ``paperboat-station``): the generated sources compiled to
 WebAssembly in Paperboat's build image by ``paperboat module build <station dir>``, which puts it in the
 station's ``build-wasm/`` folder with ``station.wasm.json`` beside it. **Export ▸ Station** and **Linear
 station** build it, then pack it, and the ``.pst``'s ``PACKAGE.json`` gets a ``module`` entry:
@@ -331,9 +332,11 @@ station** build it, then pack it, and the ``.pst``'s ``PACKAGE.json`` gets a ``m
    * - ``sha256``
      - The module's SHA-256; unpacking refuses a module whose bytes differ.
    * - ``abi``
-     - The station module interface it exports (``paperboat/system.h``): 1.
+     - The station module interface it exports (``paperboat/system.h``): 2 with Paperboat 0.5.0, 1 with
+       Paperboat 0.4.0.
    * - ``build_image``
-     - What built it: the build image's name and version, such as ``paperboat-runtime-wasm-build:0.3.0-dev-r1``.
+     - What built it: the build image's name and version, such as ``paperboat-runtime-wasm-build:0.4.0-dev-r2``
+       (Paperboat 0.5.0's).
 
 Each export generates the station afresh and removes an older ``build-wasm/``, so a module built there from
 the last export's sources is never packed with this one's. (``paperboat pack`` also packs a
@@ -346,7 +349,9 @@ Building the module
 This applies from Articula 0.2.0, with Paperboat 0.4.0. Articula 0.1.1
 packs the station without a module. Paperboat 0.3.1 has no build image yet, so its ``module build``
 refuses (*this Paperboat has no build image (wasm-build), so it can't build a station's module yet*), and
-the export fails with that reason (Articula 0.2.0 needs Paperboat 0.4.0).
+the export fails with that reason (Articula 0.2.0 needs Paperboat 0.4.0). Articula 0.3.0 was tested on
+Paperboat 0.5.0, whose build image exports station ABI 2, the interface Simplicial 0.3.0 runs a station through;
+Simplicial 0.3.0's ``pack`` takes only ABI 2 modules and builds an older one again.
 
 The export runs ``paperboat module build`` on the generated station before it packs it. The build runs in
 Paperboat's build image (the ``wasm-build`` runtime: wasi-sdk, CMake, Ninja and Simplicial's WebAssembly

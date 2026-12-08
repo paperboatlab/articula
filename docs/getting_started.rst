@@ -41,7 +41,8 @@ Your first model
   rename or move; a class moved to the trash comes back from there too (see The workbench).
 
 Select a part and press :kbd:`F1` to read its class's documentation. :kbd:`Ctrl K` searches the
-commands and the workspace's classes.
+commands and the workspace's classes. **Focus mode** (:kbd:`Ctrl Shift F`, View › Focus mode) collapses Files, the source
+and Simulate and the Variables sheet so the model has the window; the same key brings them back as they were.
 
 To start from a working model, type ``example`` in :kbd:`Ctrl K`: **Open example: <name>** lists
 Paperboat's Modelica examples (``paperboat example list --app articula``) and opens one where it is, in
@@ -58,8 +59,8 @@ Without the Paperboat CLI the list is empty.
 
 An example that came with a package shows the package's name beside it, in the search and on that line. The examples
 of packages you don't have yet are listed after the rest, under **Examples in packages to install**
-(``paperboat example list --app articula --index``, which
-`paperboat#427 <https://github.com/paperboatlab/paperboat/pull/427>`_ adds). Opening one says what its
+(``paperboat example list --app articula --index``, which the Paperboat release after 0.4.0 adds,
+`paperboat#427 <https://github.com/paperboatlab/paperboat/pull/427>`_; with Paperboat 0.4.0 the list ends before them). Opening one says what its
 package adds and offers **Install and open**: the package installs as any install does, then the example opens.
 
 The workspace

@@ -10,7 +10,10 @@ in a Paperboat window the window's own keys end it. Below it, three cards: **Fil
 left (:kbd:`Ctrl B`), the model in the middle, the source and **Simulate**'s plots at the right
 (:kbd:`Ctrl Alt B`). Each card hides to a slim bar. **Focus mode** (:kbd:`Ctrl Shift F`, :kbd:`Cmd Shift F`
 on a Mac, View › Focus mode) hides both side cards and the Variables sheet at once, so the model has the window; the same key opens them again as
-they were, Simulate's width included. It works with the focus in the Text view too, and :kbd:`Esc` doesn't leave it. The **run notch** sits in the middle card's foot, as in
+they were, Simulate's width included. It works with the focus in the Text view too, and :kbd:`Esc` doesn't leave it. In a narrow window (from 0.2.1) the model keeps at least 420 px: Files and Simulate fold to their slim bars,
+Simulate kept longest (a card opened again counts as the last opened); a folded card opened again takes its place
+if it fits, else it lies over the model without squeezing it, and a click in the model or :kbd:`Esc` folds it again.
+A wider window brings back the layout you had. The **run notch** sits in the middle card's foot, as in
 Simplicial (see Simulating); the Console is a window over the page, closed by :kbd:`Esc`. The tab above the model names its file.
 The folder key in the bar's well (:kbd:`Ctrl Shift E`) shows **Files** and puts the focus in it;
 **Switch app…** (:kbd:`Alt A`) lists the apps running on this folder or hub and its recent files, and

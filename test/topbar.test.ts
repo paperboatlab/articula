@@ -55,11 +55,11 @@ test("narrow windows: the bar's keys show their icons only and every one is in t
     }
 
     // Check: its icon only, named in the kit's tooltip with its keys, no native title, its name kept for a screen
-    // reader as in the full bar (its label out of view)
+    // reader (its label out of view, its aria-label the kit's meanwhile)
     await page.setViewportSize({ width: 720, height: 640 });
     await page.waitForTimeout(600);
     const check = page.locator(".win > .bar .bend > .key.sm").first();
-    assert.equal(await check.getAttribute("aria-label"), null);
+    assert.equal(await check.getAttribute("aria-label"), "Check");
     assert.equal(await check.evaluate((k) => [k.textContent, k.querySelector(".bar-label")!.getBoundingClientRect().width <= 1].join()), "Check,true");
     assert.equal(await check.getAttribute("title"), null, "no native title");
     await check.hover();
@@ -80,6 +80,7 @@ test("narrow windows: the bar's keys show their icons only and every one is in t
     await page.waitForTimeout(600);
     assert.deepEqual(await measure(page), { past: [], over: 0, fit: "" });
     assert.equal(await check.getAttribute("title"), "Check the model (Ctrl Shift C)");
+    assert.equal(await check.getAttribute("aria-label"), null, "named by its words again");
     assert.ok(await check.getByText("Check").isVisible());
   } finally {
     await browser.close();

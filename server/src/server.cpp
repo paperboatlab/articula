@@ -3355,6 +3355,12 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   return {{"path", shown()}, {"bytes", fs::file_size(out)}, {"notes", notes}};
 }
 
+fs::path keep_old(const fs::path& pst) {
+  const fs::path old = pst.parent_path() / (pst.stem().string() + ".old.pst");
+  fs::rename(pst, old);
+  return old;
+}
+
 json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bool replace, const Session& session) {
   const fs::path from = fs::absolute(pst).lexically_normal();
   const fs::path out = out_path.empty() ? from : fs::absolute(out_path).lexically_normal();
@@ -3414,10 +3420,7 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   // the new package lands only now, the old one (in place) kept beside it as <name>.old.pst
   json notes = json::array({r.value("reason", ""), "with its station module (station.wasm)"});
   fs::path old;
-  if (in_place) {
-    old = old_path;
-    fs::rename(from, old);
-  }
+  if (in_place) old = keep_old(from);
   fs::create_directories(out.parent_path());
   fs::copy_file(r.at("pst_path").get<std::string>(), out, fs::copy_options::overwrite_existing);
   for (const auto& n : r.value("notices", json::array())) notes.push_back(n);

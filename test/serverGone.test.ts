@@ -52,6 +52,9 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     const page = await (await browser.newContext()).newPage();
     await page.goto(`http://localhost:${port}/`);
     await page.locator(".bar").waitFor();
+    const other = await (await browser.newContext()).newPage();   // a second window of u's, to Reload
+    await other.goto(`http://localhost:${port}/`);
+    await other.locator(".bar").waitFor();
     assert.equal(await page.locator(".dialog").count(), 0, "nothing said while its own server is there");
     const said = await page.evaluate(async () => (await fetch("/")).headers.get("X-Paperboat-Server"));
     assert.ok(said, "the server says who it is");
@@ -70,6 +73,15 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     await page.goto("about:blank");   // the page goes: no flush reaches f's server
     await new Promise((r) => setTimeout(r, 1000));
     assert.equal(JSON.parse(fs.readFileSync(f.file, "utf8")).rev, 1, "f's settings were never written");
+
+    // Reload in the other window: Articula again from what holds the port now, f's, and it carries on with it
+    await other.getByRole("heading", { name: "Articula stopped" }).waitFor({ timeout: 20_000 });
+    await other.getByRole("button", { name: "Reload" }).click();
+    await other.locator(".bar").waitFor();
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(await other.locator(".dialog").count(), 0, "nothing said: the window is f's now");
+    const now = await other.evaluate(async () => (await fetch("/")).headers.get("X-Paperboat-Server"));
+    assert.ok(now && now !== said, "the reloaded window is on f's server");
   } finally {
     await browser.close();
     for (const k of kids) k.kill();

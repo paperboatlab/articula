@@ -3,10 +3,12 @@
 // workspace, and `articula export` is the same from a terminal. An import runs here, as edits to the open model
 // (one component and its modifiers), so it undoes like any other edit.
 import { useEffect, useState } from "react";
-import { Dialog, Key, Segmented, Select, SettingRow, SettingsSection, TransferDialog, TransferPreview, pickKind, shellLine, type TransferKind, type TransferMode } from "@paperboatlab/ui";
+import { Dialog, HelpScope, Key, Segmented, Select, SettingRow, SettingsSection, TransferDialog, TransferPreview, pickKind, shellLine, type TransferKind, type TransferMode } from "@paperboatlab/ui";
 import { parse as parseToml } from "smol-toml";
 import type { OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
+import { say, type Said } from "../messages.ts";
+import { HELP } from "../shell/docs.ts";
 
 export type Run = { t: number[]; series: Record<string, (number | null)[]> };
 type TomlValue = unknown;
@@ -126,7 +128,7 @@ export function ArticulaTransfer({ mode, kind, omc, api, model, root, hub, expor
   pickOut?: (name: string, types: string[]) => Promise<string | null>;
   run: Run | null; stationWhy?: string;
   onKind: (mode: TransferMode, kind: string) => void;
-  onDone: (title: string, detail: string, mode: TransferMode) => void;
+  onDone: (done: Said, mode: TransferMode) => void;
   onFail: (e: Error, mode: TransferMode) => void;
   onClose: () => void;
 }) {
@@ -192,7 +194,7 @@ export function ArticulaTransfer({ mode, kind, omc, api, model, root, hub, expor
     const r = await omc.op<{ path: string; notes: string[]; exists?: string }>("transfer", { mode: "export", ...args(k), replace },
       (stage) => setBusy(`${stage[0].toUpperCase()}${stage.slice(1)}…`));
     if (r.exists) return (setTaken({ kind: k, path: r.exists }), false);
-    onDone(`Exported ${r.path}`, r.notes.filter(Boolean).join(" · ") || `into ${exportsTo ?? root.split("/").pop()}`, "export");
+    onDone(say("articula.msg.exported", { path: r.path, notes: r.notes.filter(Boolean).join(" · ") || `into ${exportsTo ?? root.split("/").pop()}` }), "export");
   };
   const importRun = async (k: string) => {
     if (!api || !model) throw new Error("open a model first");
@@ -202,7 +204,7 @@ export function ArticulaTransfer({ mode, kind, omc, api, model, root, hub, expor
     if (k === "parameters") {
       const rows = paramRows();
       for (const r of rows.filter((r) => r.changes)) await api.setParam(o.into ? `${o.into}.${r.name}` : r.name, r.value);
-      onDone(`Set ${rows.filter((r) => r.changes).length} parameters`, `${o.into || name} from ${file}`, "import");
+      onDone(say("articula.msg.parameters-set", { count: rows.filter((r) => r.changes).length, into: o.into || name, file }), "import");
     } else if (k === "table") {
       const head = header(), cols = (o.columns.length ? o.columns : head.slice(1, 2)).map((c) => head.indexOf(c) + 1);
       const n = fresh(o.name || "table");
@@ -215,14 +217,14 @@ export function ArticulaTransfer({ mode, kind, omc, api, model, root, hub, expor
       const uri = `modelica://${top}/${relPath(home, `${root}/${file}`)}`;
       for (const [p, v] of Object.entries({ tableOnFile: "true", tableName: '"NoName"', fileName: `Modelica.Utilities.Files.loadResource(${JSON.stringify(uri)})`, delimiter: '","', nHeaderLines: "1",
         columns: `{${cols.join(", ")}}`, smoothness: `Modelica.Blocks.Types.Smoothness.${smooth}` })) await api.setParam(`${n}.${p}`, v);
-      onDone(`Added ${n}`, `a CombiTimeTable playing ${file}`, "import");
+      onDone(say("articula.msg.table-added", { name: n, file }), "import");
     } else if (k === "linear") {
       const b = linearBlock(parseToml(data.text) as Record<string, TomlValue>);
       if ("why" in b) throw new Error(b.why);
       const n = fresh(o.name || stemOf(file.split("/").pop()!.replace(/\.[^.]+$/, "")).replace(/[^A-Za-z0-9_]/g, "_"));
       await api.addComponent(b.cls, n, at);
       for (const [p, v] of Object.entries(b.mods)) await api.setParam(`${n}.${p}`, v);
-      onDone(`Added ${n}`, `${b.cls.split(".").pop()} from ${file}`, "import");
+      onDone(say("articula.msg.block-added", { name: n, class: b.cls.split(".").pop() ?? b.cls, file }), "import");
     }
   };
   const header = () => (data.text ?? "").split(/\r?\n/)[0].split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
@@ -329,15 +331,15 @@ export function ArticulaTransfer({ mode, kind, omc, api, model, root, hub, expor
     (m === "export" ? exportRun(k, replace) : importRun(k)).then((done) => done !== false && onClose(), (e: Error) => onFail(e, m)).finally(() => setBusy(""));
   };
   return (<>
-    <TransferDialog kinds={{ export: exportKinds({ model, stationWhy, run }), import: importKinds(model) }} mode={mode} kind={kind}
+    <HelpScope id={HELP.transfer}><TransferDialog kinds={{ export: exportKinds({ model, stationWhy, run }), import: importKinds(model) }} mode={mode} kind={kind}
       subject={model?.file ? `${name} · ${rel(model.file)}` : name}
       body={body} command={command} busy={busy || undefined}
       say={(m, k) => (m === "export" ? SAY[k] : k === "parameters" ? "Changes the modifiers: one undo step each" : "Adds a component to the model: Undo takes it back")}
       onKind={(m, k) => { setCur({ mode: m, kind: k }); onKind(m, k); }}
       onRun={(m, k) => go(m, k)}
-      onClose={onClose} />
+      onClose={onClose} /></HelpScope>
     {taken && (
-      <Dialog title={`Replace ${taken.path.split("/").pop()}?`} onClose={() => setTaken(null)} actions={<>
+      <Dialog help={HELP["replace-file"]} title={`Replace ${taken.path.split("/").pop()}?`} onClose={() => setTaken(null)} actions={<>
         <Key kind="danger" onClick={() => { const t = taken; setTaken(null); go("export", t.kind, true); }}>Replace</Key>
         <Key shortcut="Esc" onClick={() => setTaken(null)}>Cancel</Key>
       </>}>

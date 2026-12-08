@@ -5,6 +5,7 @@ import { Dialog, Key, Select, Tabs } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { classRows, enabled, layout, modifierExample, modifierParts, parseModifiers, rgb, type ClassDialog, type Row } from "./dialog.ts";
 import "./popover.css";
+import { HELP } from "../shell/docs.ts";
 
 /** StateSelect.prefer, Init.NoInit: an enumeration's value without its package. */
 const lastTwo = (s: string) => s.split(".").slice(-2).join(".");
@@ -141,7 +142,7 @@ export function ComponentDialog({ component, onApply, onClose }: {
   };
 
   return (
-    <Dialog title={comp.name} tags={[short]} className="tall cdlg" onClose={onClose}
+    <Dialog help={HELP.component} title={comp.name} tags={[short]} className="tall cdlg" onClose={onClose}
       actions={<>
         <span className="cd-count">{changes} change{changes === 1 ? "" : "s"} · one undo step</span>
         <Key kind="primary" disabled={!!ro || busy || !changes || !!mods.error} title={ro} busy={busy} onClick={() => void ok()}>OK</Key>

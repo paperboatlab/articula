@@ -1,6 +1,7 @@
 // The transport for articula/0: the only file in engine/modelica that knows sockets.
 
 #include "articula/server.hpp"
+#include "articula/said.hpp"
 #include "articula/trash.hpp"
 
 #include <algorithm>
@@ -316,18 +317,18 @@ json op_packages(Omc& omc, const json& in) {
   // what needs the network runs in an omc of its own, the network allowed for that step
   const auto online = [&](const std::string& mos, const std::string& what) {
     const auto [code, log] = omc.script(mos + "\nprint(getErrorString());", true, std::chrono::minutes(10), true);
-    if (code != 0) throw std::runtime_error("cannot " + what + (log.empty() ? "" : ": " + log.substr(log.size() > 800 ? log.size() - 800 : 0)));
+    if (code != 0) throw say("articula.msg.library-failed", {{"what", what}, {"said", log.empty() ? "" : ": " + log.substr(log.size() > 800 ? log.size() - 800 : 0)}});
   };
   // paperboat package add omc <spec>, for you
   const auto add = [](const std::string& spec) {
     const auto [code, log] = paperboat_package({"add", "omc", spec});
-    if (code != 0) throw std::runtime_error("cannot install " + spec + (log.empty() ? "" : ": " + log.substr(log.size() > 800 ? log.size() - 800 : 0)));
+    if (code != 0) throw say("articula.msg.library-failed", {{"what", "install " + spec}, {"said", log.empty() ? "" : ": " + log.substr(log.size() > 800 ? log.size() - 800 : 0)}});
   };
   if (action == "index") {
     if (in.value("refresh", true)) online("if not updatePackageIndex() then exit(1); end if;", "update the package index");
     const std::string text = text_of(omc.call("readFile(" + quoted(user_index(omc)) + ")"));
     const json index = json::parse(text, nullptr, false);
-    if (index.is_discarded() || !index.contains("libs")) throw std::runtime_error("the package index could not be read");
+    if (index.is_discarded() || !index.contains("libs")) throw say("articula.msg.index-unreadable");
     json out = json::array();
     for (const auto& [name, lib] : index.at("libs").items()) {
       json versions = json::array();
@@ -344,15 +345,14 @@ json op_packages(Omc& omc, const json& in) {
   const auto refuse_owned = [](const std::string& library) {
     const std::map<std::string, std::string> owned = owned_libraries();
     if (const auto o = owned.find(library); o != owned.end())
-      throw std::runtime_error(library + " came with the package " + o->second + ": it changes with that package (paperboat package update " +
-                               o->second + ", or Packages in the Launcher)");
+      throw say("articula.msg.library-of-package", {{"library", library}, {"package", o->second}});
   };
   if (action == "install") {
     if (name.empty() || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos)
-      throw std::runtime_error("install: a library name, like Buildings");
+      throw say("articula.msg.bad-request", {{"why", "install: a library name, like Buildings"}});
     const std::string version = in.value("version", "");
     if (version.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.+-") != std::string::npos)
-      throw std::runtime_error("install: a version, like 10.0.0");
+      throw say("articula.msg.bad-request", {{"why", "install: a version, like 10.0.0"}});
     refuse_owned(name);
     add(version.empty() ? name : name + "@" + version);
     return op_packages(omc, {{"action", "status"}});
@@ -370,7 +370,7 @@ json op_packages(Omc& omc, const json& in) {
       if (!owned.contains(spec.substr(0, spec.find('@')))) add(spec);
     return op_packages(omc, {{"action", "status"}});
   }
-  throw std::runtime_error("packages: unknown action \"" + action + "\"");
+  throw say("articula.msg.bad-request", {{"why", "packages: unknown action \"" + action + "\""}});
 }
 
 bool is_msl(const std::string& model) { return model == "Modelica" || model.starts_with("Modelica."); }
@@ -379,7 +379,7 @@ bool is_msl(const std::string& model) { return model == "Modelica" || model.star
 std::string user_model(const json& in) {
   std::string model = in.value("model", "");
   if (model.empty() || is_msl(model) || model.find_first_of(" ;(){}\"") != std::string::npos)
-    throw std::runtime_error("not a model Studio may edit: " + model);
+    throw say("articula.msg.bad-request", {{"why", "not a model Studio may edit: " + model}});
   return model;
 }
 
@@ -477,13 +477,9 @@ void launched_on(const fs::path& folder) {
   launched_example = x;
 }
 
-std::string example_words(const ExampleAt& x) {
-  return (x.name.empty() ? x.root.filename().string() : x.name) + " is an example: it opens read-only. Copy it to a folder to change it";
-}
-
 // Throws when `path` lies in an example: nothing there is written, made, moved or removed.
 void refuse_in_example(const fs::path& path) {
-  if (const auto x = example_at(path)) throw std::runtime_error(example_words(*x));
+  if (const auto x = example_at(path)) throw say("articula.msg.example-read-only", {{"name", x->name.empty() ? x->root.filename().string() : x->name}});
 }
 
 // `stage` hears the steps an open waits on (the page's splash): "library" before the MSL loads.
@@ -504,7 +500,7 @@ std::string load_file(Omc& omc, const fs::path& file, const Stage& stage = {}) {
   if (stage) stage("file");
   load_class_file(omc, fs::absolute(file));
   if (std::string found = class_in_file(omc, file); !found.empty()) return found;
-  throw std::runtime_error("no class in " + file.string());
+  throw say("articula.msg.no-class", {{"file", file.string()}});
 }
 
 // The kind a .mo declares, for the rail's glyph: skip comments, `within` and a leading
@@ -632,7 +628,7 @@ json op_git(const json& in) {
   const std::string root_name = in.value("root", "");
   std::error_code ec;
   const fs::path root = fs::weakly_canonical(fs::absolute(root_name), ec);
-  if (root_name.empty() || ec || !fs::is_directory(root, ec)) throw std::runtime_error("git needs the workspace root");
+  if (root_name.empty() || ec || !fs::is_directory(root, ec)) throw say("articula.msg.bad-request", {{"why", "git needs the workspace root"}});
   const auto tracked = run_git(root, {"ls-files", "-z", "--", "*.mo"});
   if (!tracked) return nullptr;
   json head = json::object();
@@ -679,12 +675,12 @@ fs::path workspace_root();  // the open folder or hub, empty on the Start page (
 // (a parent folder) passes; a file or a package never is the root.
 fs::path refuse_outside_workspace(const fs::path& path, bool root_ok = false) {
   const fs::path root = workspace_root();
-  if (root.empty()) throw std::runtime_error("open a folder first: that goes into the workspace");
-  if (path.empty() || path.native().find('\0') != fs::path::string_type::npos) throw std::runtime_error("not a path");
+  if (root.empty()) throw say("articula.msg.into-workspace");
+  if (path.empty() || path.native().find('\0') != fs::path::string_type::npos) throw say("articula.msg.bad-path");
   std::error_code ec;
   const fs::path real = real_path(path), base = real_path(root);
   if (fs::is_symlink(path, ec) || !at_or_inside(real, base) || (!root_ok && real == base))
-    throw std::runtime_error(fs::absolute(path).string() + " is outside the workspace " + root.string());
+    throw say("articula.msg.outside-workspace", {{"path", fs::absolute(path).string()}, {"root", root.string()}});
   return real;
 }
 // ── The trash (paperboat-ui#205): Delete… moves a class or a package there, and it comes back (Restore, Ctrl Z in
@@ -704,20 +700,20 @@ json op_create_class(const json& in) {
   const std::string within = in.value("within", "");
   const std::string base = in.value("base", "");
   const std::string target = in.value("file", "");
-  if (!identifier(name)) throw std::runtime_error("a class name starts with a letter or _ and holds letters, digits and _");
+  if (!identifier(name)) throw say("articula.msg.class-name");
   if (kind != "model" && kind != "block" && kind != "connector" && kind != "record" && kind != "function")
-    throw std::runtime_error("kind is model, block, connector, record or function");
-  if (!qualified_name(within)) throw std::runtime_error("not a package name: " + within);
-  if (!base.empty() && !qualified_name(base)) throw std::runtime_error("not a base class: " + base);
-  if (target.empty()) throw std::runtime_error("create_class needs a file");
+    throw say("articula.msg.bad-request", {{"why", "kind is model, block, connector, record or function"}});
+  if (!qualified_name(within)) throw say("articula.msg.not-package-name", {{"name", within}});
+  if (!base.empty() && !qualified_name(base)) throw say("articula.msg.not-base-class", {{"name", base}});
+  if (target.empty()) throw say("articula.msg.bad-request", {{"why", "create_class needs a file"}});
   // Extend… on a library class (gap 08): its own comment, and the extends alone (no placeholder equations)
   std::string comment = in.value("comment", "A new " + kind + ".");
   std::erase_if(comment, [](char c) { return c == '"' || c == '\\' || c == '\n' || c == '\r'; });
   const bool bare = in.value("bare", false) && !base.empty();
   const fs::path file = refuse_outside_workspace(fs::absolute(target));
   refuse_in_example(file);
-  if (fs::exists(file)) throw std::runtime_error(file.string() + " already exists");
-  if (!fs::is_directory(file.parent_path())) throw std::runtime_error("no folder " + file.parent_path().string());
+  if (fs::exists(file)) throw say("articula.msg.already-exists", {{"path", file.string()}});
+  if (!fs::is_directory(file.parent_path())) throw say("articula.msg.no-folder", {{"path", file.parent_path().string()}});
   if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
 
   std::string text;
@@ -725,7 +721,7 @@ json op_create_class(const json& in) {
   if (in.contains("content") && in["content"].is_string()) {
     // Duplicate… on a library class (gap 08): its own text, renamed, its names made full by the page
     const std::string content = in["content"];
-    if (content.find("end " + name + ";") == std::string::npos) throw std::runtime_error("the class text doesn't end " + name);
+    if (content.find("end " + name + ";") == std::string::npos) throw say("articula.msg.class-text-end", {{"name", name}});
     text += content + (content.ends_with("\n") ? "" : "\n");
   } else {
     text += kind + " " + name + "\n  \"" + comment + "\"\n";
@@ -823,12 +819,12 @@ json op_new_package(const json& in) {
   const std::string name = in.value("name", "");
   const std::string parent = in.value("parent", "");
   const std::string within = in.value("within", "");
-  if (!identifier(name)) throw std::runtime_error("a package name starts with a letter or _ and holds letters, digits and _");
-  if (!qualified_name(within)) throw std::runtime_error("not a package name: " + within);
-  if (parent.empty()) throw std::runtime_error("new_package needs a parent folder");
+  if (!identifier(name)) throw say("articula.msg.package-name");
+  if (!qualified_name(within)) throw say("articula.msg.not-package-name", {{"name", within}});
+  if (parent.empty()) throw say("articula.msg.bad-request", {{"why", "new_package needs a parent folder"}});
   const fs::path dir = refuse_outside_workspace(refuse_outside_workspace(fs::absolute(parent), true) / name);
   refuse_in_example(dir);
-  if (fs::exists(dir)) throw std::runtime_error(dir.string() + " already exists");
+  if (fs::exists(dir)) throw say("articula.msg.already-exists", {{"path", dir.string()}});
   fs::create_directories(dir);
   std::ofstream(dir / "package.mo") << (within.empty() ? "" : "within " + within + ";\n\n") << "package " << name
                                    << "\n  \"A new package.\"\nend " << name << ";\n";
@@ -841,14 +837,14 @@ json op_duplicate_class(const json& in) {
   const std::string name = in.value("name", "");
   const std::string new_name = in.value("newName", "");
   const std::string within = in.value("within", "");
-  if (!identifier(name) || !identifier(new_name)) throw std::runtime_error("both names must be Modelica identifiers");
-  if (name == new_name) throw std::runtime_error("the duplicate needs a different name");
-  if (file_name.empty()) throw std::runtime_error("duplicate_class needs a file");
+  if (!identifier(name) || !identifier(new_name)) throw say("articula.msg.names-identifiers");
+  if (name == new_name) throw say("articula.msg.duplicate-same-name");
+  if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "duplicate_class needs a file"}});
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
-  if (!fs::is_regular_file(file)) throw std::runtime_error("no file " + file.string());
+  if (!fs::is_regular_file(file)) throw say("articula.msg.no-file", {{"path", file.string()}});
   const fs::path target = refuse_outside_workspace(file.parent_path() / (new_name + ".mo"));
   refuse_in_example(target);
-  if (fs::exists(target)) throw std::runtime_error(target.string() + " already exists");
+  if (fs::exists(target)) throw say("articula.msg.already-exists", {{"path", target.string()}});
   if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
   std::ifstream source(file);
   const std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
@@ -865,9 +861,9 @@ json op_rename_class(const json& in) {
   const std::string name = in.value("name", "");
   const std::string new_name = in.value("newName", "");
   const std::string within = in.value("within", "");
-  if (!identifier(name) || !identifier(new_name)) throw std::runtime_error("both names must be Modelica identifiers");
-  if (name == new_name) throw std::runtime_error("the new name is the same");
-  if (file_name.empty()) throw std::runtime_error("rename_class needs a file");
+  if (!identifier(name) || !identifier(new_name)) throw say("articula.msg.names-identifiers");
+  if (name == new_name) throw say("articula.msg.rename-same-name");
+  if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "rename_class needs a file"}});
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   if (!fs::is_regular_file(file) || file.extension() != ".mo") throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   refuse_in_example(file);
@@ -886,9 +882,9 @@ json op_rename_class(const json& in) {
 json op_delete_class(const json& in) {
   const std::string file_name = in.value("file", "");
   const std::string name = in.value("name", "");
-  if (file_name.empty()) throw std::runtime_error("delete_class needs a file");
+  if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "delete_class needs a file"}});
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
-  if (file.extension() != ".mo") throw std::runtime_error("only .mo files can be deleted");
+  if (file.extension() != ".mo") throw say("articula.msg.delete-mo-only");
   refuse_in_example(file);
   if (!fs::exists(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything goes
@@ -902,17 +898,17 @@ json op_delete_class(const json& in) {
 // stray path (or the root itself) cannot take the whole workspace with it.
 json op_delete_package(const json& in) {
   const std::string dir_name = in.value("dir", "");
-  if (dir_name.empty()) throw std::runtime_error("delete_package needs a folder");
+  if (dir_name.empty()) throw say("articula.msg.bad-request", {{"why", "delete_package needs a folder"}});
   // the workspace the server has open, not one the page names (`root` is no longer read)
   const fs::path root = real_path(workspace_root());
-  if (real_path(fs::absolute(dir_name)) == root) throw std::runtime_error("the workspace root cannot be deleted");
+  if (real_path(fs::absolute(dir_name)) == root) throw say("articula.msg.delete-root");
   const fs::path dir = refuse_outside_workspace(fs::absolute(dir_name));
   refuse_in_example(dir);
   if (!fs::is_directory(dir) || !fs::is_regular_file(dir / "package.mo"))
-    throw std::runtime_error(dir.string() + " is not a Modelica package");
+    throw say("articula.msg.not-modelica-package", {{"path", dir.string()}});
   auto a = dir.begin(), b = root.begin();
   for (; b != root.end(); ++a, ++b)
-    if (a == dir.end() || *a != *b) throw std::runtime_error(dir.string() + " is outside " + root.string());
+    if (a == dir.end() || *a != *b) throw say("articula.msg.outside-folder", {{"path", dir.string()}, {"root", root.string()}});
   json out = trash_here().put(in_root(dir));   // to the trash, with everything in it: it can come back
   out["dir"] = dir.string();
   return out;
@@ -1000,25 +996,25 @@ fs::path readable(Omc& omc, const fs::path& file) {
 fs::path save_as_target(Omc& omc, const fs::path& file) {
   const fs::path root = workspace_root();
   if (!root.empty() && at_or_inside(real_path(file), real_path(root))) return refuse_outside_workspace(file);
-  if (file.native().find('\0') != fs::path::string_type::npos) throw std::runtime_error("not a path");
-  if (file.extension() != ".mo") throw std::runtime_error("Save as out of the workspace writes a .mo file only: " + file.string());
+  if (file.native().find('\0') != fs::path::string_type::npos) throw say("articula.msg.bad-path");
+  if (file.extension() != ".mo") throw say("articula.msg.save-as-mo-only", {{"path", file.string()}});
   std::error_code ec;
-  if (fs::is_symlink(file, ec)) throw std::runtime_error(file.string() + " is a symlink");
+  if (fs::is_symlink(file, ec)) throw say("articula.msg.is-symlink", {{"path", file.string()}});
   const fs::path real = real_path(file);
   std::vector<fs::path> nos = {paperboat_home(), served_install};
   for (const auto& dir : libraries_dirs(omc)) nos.emplace_back(dir);
   for (const fs::path& no : nos)
-    if (!no.empty() && at_or_inside(real, real_path(no))) throw std::runtime_error(real.string() + " is in " + no.string() + ", not the user's");
+    if (!no.empty() && at_or_inside(real, real_path(no))) throw say("articula.msg.not-users", {{"path", real.string()}, {"place", no.string()}});
   return real;
 }
 
 json op_read_file(Omc& omc, const json& in) {
   const std::string file_name = in.value("file", "");
-  if (file_name.empty()) throw std::runtime_error("read_file needs a file");
-  if (fs::path(file_name).extension() != ".mo") throw std::runtime_error("only .mo files can be read");
+  if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "read_file needs a file"}});
+  if (fs::path(file_name).extension() != ".mo") throw say("articula.msg.read-mo-only");
   const fs::path file = readable(omc, fs::absolute(file_name));
   std::ifstream source(file);
-  if (!source) throw std::runtime_error("no file " + file.string());
+  if (!source) throw say("articula.msg.no-file", {{"path", file.string()}});
   return {{"text", as_utf8(std::string((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>()))}};
 }
 
@@ -1027,7 +1023,7 @@ json op_move_class(const json& in) {
   const std::string file_name = in.value("file", "");
   const std::string target_dir_name = in.value("targetDir", "");
   const std::string within = in.value("within", "");
-  if (file_name.empty() || target_dir_name.empty()) throw std::runtime_error("move_class needs a file and a target folder");
+  if (file_name.empty() || target_dir_name.empty()) throw say("articula.msg.bad-request", {{"why", "move_class needs a file and a target folder"}});
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   const fs::path target_dir = refuse_outside_workspace(fs::absolute(target_dir_name), true);
   if (file.extension() != ".mo" || !fs::is_regular_file(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
@@ -1061,7 +1057,7 @@ json op_save(Omc& omc, const json& in) {
   if (!file.empty()) refuse_in_example(file);  // before omc: the target alone decides
   const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
   if (file.empty()) file = source;
-  if (file.empty()) throw std::runtime_error(model + " has no file to save to");
+  if (file.empty()) throw say("articula.msg.no-file-to-save", {{"model", model}});
   refuse_in_example(file);
   const bool content = in.contains("content") && in["content"].is_string();
   // A content save and a save in place stay in the workspace; only Save as may leave it (save_as_target).
@@ -1073,17 +1069,17 @@ json op_save(Omc& omc, const json& in) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one
     // (it may be outside the workspace omc sees: a hub's folder).
     const std::string listed = text_of(omc.call("list(" + model + ")"));
-    if (listed.empty()) throw std::runtime_error("cannot save " + model + ": " + omc.errors());
+    if (listed.empty()) throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
     fs::create_directories(fs::absolute(file).parent_path());
     std::ofstream out(file);
-    if (!(out << listed << "\n")) throw std::runtime_error("cannot write " + file);
+    if (!(out << listed << "\n")) throw say("articula.msg.cannot-write", {{"path", file}});
   } else {
     if (omc.call("save(" + model + ")") != "true") {
       const std::string listed = text_of(omc.call("list(" + model + ")"));
       if (!listed.empty()) {
         std::ofstream(file) << listed << "\n";
       } else {
-        throw std::runtime_error("cannot save " + model + ": " + omc.errors());
+        throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
       }
     }
   }
@@ -1126,7 +1122,7 @@ json op_instantiate_model(Omc& omc, const json& in) {
 // The Text view's check on a pause (gap 09): the text parsed, never loaded (parseString), and what omc said about it,
 // by line. `file` names it in omc's words (the model's .mo), so a message points at the right place.
 json op_parse_text(Omc& omc, const json& in) {
-  if (!in.contains("text") || !in["text"].is_string()) throw std::runtime_error("parse_text needs the text");
+  if (!in.contains("text") || !in["text"].is_string()) throw say("articula.msg.bad-request", {{"why", "parse_text needs the text"}});
   omc.call("parseString(" + quote(in["text"].get<std::string>()) + ", " + quote(in.value("file", "<text>")) + ")");
   return {{"messages", messages_json(omc.messages())}};
 }
@@ -1142,7 +1138,7 @@ std::atomic<unsigned> places_opened{0};
 
 json op_icon(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
-  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos) throw std::runtime_error("icon needs a class name");
+  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos) throw say("articula.msg.bad-request", {{"why", "icon needs a class name"}});
   static std::mutex cache_mutex;
   static std::map<std::string, json> cache;  // this MSL's classes: they never change under Studio
   static fs::path disk;                       // the file `cache` was read from, and is kept in (#97)
@@ -1180,7 +1176,7 @@ json op_icon(Omc& omc, const json& in) {
 // The model's own Diagram(graphics), as `icon` gives a class's Icon: layers the page draws under the parts (gap 05)
 json op_diagram(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
-  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos) throw std::runtime_error("diagram needs a class name");
+  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos) throw say("articula.msg.bad-request", {{"why", "diagram needs a class name"}});
   return json{{"art", icon_art({parse_value(omc.call("getDiagramAnnotation(" + cls + ")"))})}};
 }
 
@@ -1236,22 +1232,22 @@ std::pair<std::size_t, std::size_t> named(std::string_view s, std::size_t from, 
 // added: what it had keeps its words. The page sends a tool and a place; the Modelica is the server's.
 json op_add_graphic(Omc& omc, const json& in) {
   const std::string model = user_model(in);
-  if (!in.contains("x") || !in["x"].is_number() || !in.contains("y") || !in["y"].is_number()) throw std::runtime_error("add_graphic needs x and y");
+  if (!in.contains("x") || !in["x"].is_number() || !in.contains("y") || !in["y"].is_number()) throw say("articula.msg.bad-request", {{"why", "add_graphic needs x and y"}});
   const std::string graphic = new_graphic(in.value("tool", ""), in["x"].get<double>(), in["y"].get<double>());
   refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));
   const std::string diagram = diagram_with(text_of(omc.call("list(" + model + ")")), graphic);
   if (omc.call("addClassAnnotation(" + model + ", annotate=" + diagram + ")") != "true")
-    throw std::runtime_error("cannot draw on the diagram: " + omc.errors());
+    throw say("articula.msg.draw-failed", {{"omc", omc.errors()}});
   return json::object();
 }
 
 json op_set_icon(Omc& omc, const json& in) {
   const std::string model = user_model(in);
-  if (!in.contains("icon") || !in["icon"].is_object()) throw std::runtime_error("set_icon needs an icon");
+  if (!in.contains("icon") || !in["icon"].is_object()) throw say("articula.msg.bad-request", {{"why", "set_icon needs an icon"}});
   const std::string icon = icon_annotation(in["icon"]);
   refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));  // set_icon is saved next
   if (omc.call("addClassAnnotation(" + model + ", annotate=" + icon + ")") != "true")
-    throw std::runtime_error("cannot set the icon: " + omc.errors());
+    throw say("articula.msg.icon-failed", {{"omc", omc.errors()}});
   return json::object();
 }
 
@@ -1264,8 +1260,8 @@ json op_generate(Omc& omc, const json& in, const Session& session) {
     o.linear = LinearSpec{.states = l.value("states", N{}), .inputs = l.value("inputs", N{}), .outputs = l.value("outputs", N{}),
                           .A = l.value("A", M{}), .B = l.value("B", M{}), .C = l.value("C", M{}), .D = l.value("D", M{})};
   }
-  if (o.source.empty()) throw std::runtime_error("generate needs a source .mo");
-  if (!o.dry && o.out.empty()) throw std::runtime_error("generate needs an out folder");
+  if (o.source.empty()) throw say("articula.msg.bad-request", {{"why", "generate needs a source .mo"}});
+  if (!o.dry && o.out.empty()) throw say("articula.msg.bad-request", {{"why", "generate needs an out folder"}});
   if (!o.dry) refuse_in_example(o.out);
   const json id = in.value("id", json());
   if (session.push)
@@ -1292,7 +1288,7 @@ int free_port() {
   socklen_t n = sizeof a;
   const bool ok = valid && bind(fd, reinterpret_cast<sockaddr*>(&a), n) == 0 && getsockname(fd, reinterpret_cast<sockaddr*>(&a), &n) == 0;
   if (valid) close_socket(fd);
-  if (!ok) throw std::runtime_error("no free port");
+  if (!ok) throw say("articula.msg.no-free-port");
   return ntohs(a.sin_port);
 }
 
@@ -1352,14 +1348,14 @@ pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log,
     argv.push_back(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
   }
   const int pid = win32::spawn(argv, {}, log, win32::Err::Same, false);
-  if (pid < 0) throw std::runtime_error("cannot run " + bin + " (writing " + log.string() + ")");
+  if (pid < 0) throw say("articula.msg.cannot-run", {{"program", bin}, {"log", log.string()}});
   return pid;
 #else
   std::vector<char*> argv{const_cast<char*>(bin.c_str())};
   for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
   argv.push_back(nullptr);
   const int fd = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
-  if (fd < 0) throw std::runtime_error("cannot write " + log.string());
+  if (fd < 0) throw say("articula.msg.cannot-write", {{"path", log.string()}});
   const pid_t pid = fork();
   if (pid == 0) {
     setsid();
@@ -1375,7 +1371,7 @@ pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log,
     _exit(127);
   }
   close(fd);
-  if (pid < 0) throw std::runtime_error("fork failed");
+  if (pid < 0) throw say("articula.msg.fork-failed");
   return pid;
 #endif
 }
@@ -1439,7 +1435,7 @@ int run_process_streaming(const std::string& bin, const std::vector<std::string>
   for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
   argv.push_back(nullptr);
   int fds[2];
-  if (pipe2(fds, O_CLOEXEC) != 0) throw std::runtime_error("cannot pipe paperboat's output");
+  if (pipe2(fds, O_CLOEXEC) != 0) throw say("articula.msg.pipe-failed");
   const pid_t pid = fork();
   if (pid == 0) {
     setsid();
@@ -1455,7 +1451,7 @@ int run_process_streaming(const std::string& bin, const std::vector<std::string>
   close(fds[1]);
   if (pid < 0) {
     close(fds[0]);
-    throw std::runtime_error("fork failed");
+    throw say("articula.msg.fork-failed");
   }
   std::ofstream out(log, std::ios::binary | std::ios::trunc);
   std::string pending;
@@ -1505,11 +1501,10 @@ std::string log_tail(const fs::path& log, std::size_t lines = 12) {
   return out;
 }
 
-std::runtime_error paperboat_failed(const std::string& what, int code, const fs::path& log) {
-  std::string msg = "paperboat " + what + " failed (exit " + std::to_string(code) + ")";
-  if (code == 127) msg += "; is paperboat on PATH or PAPERBOAT_BIN set?";
+Said paperboat_failed(const std::string& what, int code, const fs::path& log) {
   const std::string tail = log_tail(log);
-  return std::runtime_error(msg + (tail.empty() ? "" : ":\n" + tail) + "full log: " + log.string());
+  return say("articula.msg.paperboat-failed", {{"what", what}, {"code", std::to_string(code)}, {"hint", code == 127 ? "; is paperboat on PATH or PAPERBOAT_BIN set?" : ""},
+                                                {"said", tail.empty() ? "" : ":\n" + tail}, {"log", log.string()}});
 }
 
 }  // namespace
@@ -1561,7 +1556,7 @@ std::map<int, std::pair<pid_t, fs::path>> served;
 json serve_status(int port, std::size_t offset) {
   std::lock_guard lock(served_mutex);
   const auto it = served.find(port);
-  if (it == served.end()) throw std::runtime_error("no station started on port " + std::to_string(port));
+  if (it == served.end()) throw say("articula.msg.no-station", {{"port", std::to_string(port)}});
   const auto [pid, log] = it->second;
   std::string state = listening(port) ? "running" : "building";
 #ifdef _WIN32
@@ -1630,11 +1625,11 @@ json op_export(Omc& omc, const json& in, const Session& session) {
   const std::string mode = in.value("mode", "pst");
   if (mode == "status") return serve_status(in.value("port", 0), in.value("offset", 0));
   if (mode == "stop") return serve_stop(in.value("port", 0));
-  if (mode != "pst" && mode != "serve") throw std::runtime_error("export mode is pst, serve, status or stop");
+  if (mode != "pst" && mode != "serve") throw say("articula.msg.bad-request", {{"why", "export mode is pst, serve, status or stop"}});
   const std::string model = user_model(in);
   const std::string restriction = text_of(omc.call("getClassRestriction(" + model + ")"));
   if (restriction != "model" && restriction != "block")
-    throw std::runtime_error("only a model or a block can be exported to a Paperboat station");
+    throw say("articula.msg.station-model-only");
   std::string stem = model;
   stem = stem.substr(stem.rfind('.') == std::string::npos ? 0 : stem.rfind('.') + 1);
   for (auto& c : stem) if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
@@ -1653,10 +1648,10 @@ json op_export(Omc& omc, const json& in, const Session& session) {
       if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
     });
     // a station runs from its module everywhere (paperboat#301): without one there is no .pst, and the export says why
-    if (!module.built) throw std::runtime_error("the station isn't packed: " + module.note);
+    if (!module.built) throw say("articula.msg.station-not-packed", {{"why", module.note}});
     out["module"] = true;
     // pack verifies first, and the catalog check builds a C++ station: minutes on a cold build/
-    const auto say = [&](const std::string& line) {
+    const auto tell = [&](const std::string& line) {
       if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
     };
     const int code = run_paperboat_streaming({"pack", dir.string(), "--out", pst.string(), "--json-stream"}, log, [&](const std::string& line) {
@@ -1665,15 +1660,15 @@ json op_export(Omc& omc, const json& in, const Session& session) {
         const json e = json::parse(line);
         if (e.value("event", "") == "progress") {
           const int files = e.value("files", 0), total = e.value("total", 0);
-          if (total > 0 && (files == total || files % std::max(1, total / 10) == 0)) say("packing " + std::to_string(files) + "/" + std::to_string(total) + " files…");
+          if (total > 0 && (files == total || files % std::max(1, total / 10) == 0)) tell("packing " + std::to_string(files) + "/" + std::to_string(total) + " files…");
         } else if (e.value("event", "") == "result") {
           if (e.value("ok", false))
-            say("packed " + e.value("name", std::string("station")) + " · " + std::to_string(e.value("files", 0)) + " files");
+            tell("packed " + e.value("name", std::string("station")) + " · " + std::to_string(e.value("files", 0)) + " files");
         } else {
-          say(line);
+          tell(line);
         }
       } catch (const std::exception&) {
-        say(line);
+        tell(line);
       }
     });
     if (code != 0) throw paperboat_failed("pack", code, log);
@@ -1722,7 +1717,7 @@ std::vector<json> numbers(const std::string& line) {
 std::string stimulus(const json& s, bool boolean) {
   const auto num = [&](const char* key, double fallback) {
     const double v = s.contains(key) && s[key].is_number() ? s[key].get<double>() : fallback;
-    if (!std::isfinite(v)) throw std::runtime_error(std::string("stimulus ") + key + " must be a number");
+    if (!std::isfinite(v)) throw say("articula.msg.stimulus-number", {{"name", key}});
     std::ostringstream out;
     out.precision(17);
     out << v;
@@ -1735,7 +1730,7 @@ std::string stimulus(const json& s, bool boolean) {
   if (kind == "step") return "if time >= " + t0 + " then " + k + " else 0";
   if (kind == "ramp") return "if time >= " + t0 + " then " + k + " * (time - " + t0 + ") else 0";
   if (kind == "sine") return k + " * sin(2 * 3.141592653589793 * " + num("f", 1) + " * time)";
-  throw std::runtime_error("stimulus is constant, step, ramp or sine, not " + kind);
+  throw say("articula.msg.bad-request", {{"why", "stimulus is constant, step, ramp or sine, not " + kind}});
 }
 
 // The model's top-level inputs (a RealInput connector, or `input Real u`) and whether each is Boolean.
@@ -1827,8 +1822,8 @@ std::string override_flag(const json& overrides, const std::string& prefix) {
   for (const auto& [name, value] : overrides.items()) {
     if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_') ||
         name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.[]") != std::string::npos)
-      throw std::runtime_error("not a parameter name: " + name);
-    if (!value.is_number() || !std::isfinite(value.get<double>())) throw std::runtime_error(name + " needs a number");
+      throw say("articula.msg.not-parameter", {{"name", name}});
+    if (!value.is_number() || !std::isfinite(value.get<double>())) throw say("articula.msg.needs-number", {{"name", name}});
     out += (out.empty() ? "" : ",") + prefix + name + "=" + num(value.get<double>());
   }
   return out.empty() ? "" : "-override=" + out;
@@ -1966,7 +1961,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   try {
     return simulate_run(omc, in);
   } catch (const std::exception&) {
-    if (g_cancelled) throw std::runtime_error("cancelled");
+    if (g_cancelled) throw say("articula.msg.cancelled");
     throw;
   }
 }
@@ -1974,26 +1969,26 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
 json simulate_run(Omc& omc, const json& in) {
   const std::string model = user_model(in);
   const double stop = in.value("stop", 1.0);
-  if (!(stop > 0.0) || !std::isfinite(stop)) throw std::runtime_error("stop time must be above 0");
+  if (!(stop > 0.0) || !std::isfinite(stop)) throw say("articula.msg.stop-time");
   // The solver settings (Studio's Simulate ▸ solver): omc's method, its tolerance, the output
   // intervals and the start time.
   static const std::set<std::string> methods = {"dassl", "ida", "cvode", "euler", "heun", "rungekutta", "impeuler", "trapezoid", "gbode"};
   const std::string method = in.value("method", "dassl");
-  if (!methods.contains(method)) throw std::runtime_error("no solver " + method);
+  if (!methods.contains(method)) throw say("articula.msg.no-solver", {{"name", method}});
   const double tolerance = in.value("tolerance", 1e-6), start = in.value("start", 0.0);
   const int intervals = in.value("intervals", 500);
-  if (!(tolerance > 0.0) || !(tolerance < 1.0)) throw std::runtime_error("the tolerance is between 0 and 1");
-  if (intervals < 1 || intervals > 1000000) throw std::runtime_error("intervals are 1 to 1000000");
-  if (!(start < stop) || !std::isfinite(start)) throw std::runtime_error("the start time is before the stop time");
+  if (!(tolerance > 0.0) || !(tolerance < 1.0)) throw say("articula.msg.tolerance");
+  if (intervals < 1 || intervals > 1000000) throw say("articula.msg.intervals");
+  if (!(start < stop) || !std::isfinite(start)) throw say("articula.msg.start-time");
   // Simulation setup ▸ Output and Simulation flags (articula#111): the result's format and filter, and the run's flags
   const std::string format = in.value("format", "mat"), wanted = in.value("filter", "");
-  if (format != "mat" && format != "csv") throw std::runtime_error("the result is mat or csv");
+  if (format != "mat" && format != "csv") throw say("articula.msg.bad-request", {{"why", "the result is mat or csv"}});
   std::vector<std::string> run_flags;
   if (in.value("protected", false)) run_flags.push_back("-emit_protected");
   if (!in.value("equidistant", true)) run_flags.push_back("-noEquidistantTimeGrid");
   if (!in.value("events", true)) run_flags.push_back("-noEventEmit");
   if (const std::string iim = in.value("iim", ""); !iim.empty()) {
-    if (iim != "symbolic" && iim != "none") throw std::runtime_error("the initialization is symbolic or none");
+    if (iim != "symbolic" && iim != "none") throw say("articula.msg.bad-request", {{"why", "the initialization is symbolic or none"}});
     run_flags.push_back("-iim=" + iim);
   }
   if (const json lv = in.value("lv", json::array()); !lv.empty()) {
@@ -2001,7 +1996,7 @@ json simulate_run(Omc& omc, const json& in) {
     for (const auto& l : lv) {
       const std::string name = l.is_string() ? l.get<std::string>() : "";
       if (name.size() < 5 || !name.starts_with("LOG_") || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ_") != std::string::npos)
-        throw std::runtime_error("not a log stream: " + name);
+        throw say("articula.msg.not-log-stream", {{"name", name}});
       list += (list.empty() ? "" : ",") + name;
     }
     run_flags.push_back("-lv=" + list);
@@ -2013,11 +2008,11 @@ json simulate_run(Omc& omc, const json& in) {
     if (flag.empty()) continue;
     const auto eq = flag.find('=');
     const std::string name = flag.substr(1, eq == std::string::npos ? std::string::npos : eq - 1);
-    if (name == "r" || name == "override" || name == "s") throw std::runtime_error(flag + " is the setup's own: set it there");
+    if (name == "r" || name == "override" || name == "s") throw say("articula.msg.flag-own", {{"flag", flag}});
     if (flag[0] != '-' || name.empty() || !std::isalpha(static_cast<unsigned char>(name[0])) ||
         name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos ||
         (eq != std::string::npos && flag.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.,:+-=", eq) != std::string::npos))
-      throw std::runtime_error("not a simulation flag: " + flag);
+      throw say("articula.msg.not-flag", {{"flag", flag}});
     run_flags.push_back(flag);
   }
   const auto joined = [&](std::string first) {
@@ -2037,7 +2032,7 @@ json simulate_run(Omc& omc, const json& in) {
       text += "  m." + name + " = " + stimulus(given.contains(name) ? given[name] : json::object(), boolean) + ";\n";
     omc.call("deleteClass(" + harness + ")");
     if (omc.call("loadString(" + quote(text + "end " + harness + ";\n") + ")") != "true")
-      throw std::runtime_error("cannot build the input harness: " + omc.errors());
+      throw say("articula.msg.harness-failed", {{"omc", omc.errors()}});
   }
   struct Drop {
     Omc& omc;
@@ -2049,11 +2044,11 @@ json simulate_run(Omc& omc, const json& in) {
 
   std::string filter;
   const json overrides = in.value("overrides", json::object());
-  if (!overrides.is_object()) throw std::runtime_error("overrides are {name: number}");
+  if (!overrides.is_object()) throw say("articula.msg.bad-request", {{"why", "overrides are {name: number}"}});
   for (const auto& v : in.value("vars", json::array())) {
     const std::string name = prefix + v.get<std::string>();
     if (name.empty() || name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.[](),") != std::string::npos)
-      throw std::runtime_error("not a variable name: " + name);
+      throw say("articula.msg.not-variable", {{"name", name}});
     std::string re;
     for (const char c : name) re += (std::string_view(".[]()").find(c) != std::string_view::npos ? "\\" : "") + std::string(1, c);
     filter += (filter.empty() ? "" : "|") + re;
@@ -2127,7 +2122,7 @@ json simulate_run(Omc& omc, const json& in) {
   const std::string file = mat.empty() || csv_out ? mat : mat.substr(0, mat.size() - 4) + ".csv";
   if (!mat.empty() && !csv_out && omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" + quote(mat) +
                                ", readParameters=false, openmodelicaStyle=true))", std::chrono::minutes(1)) != "true" && failed.empty())
-    throw std::runtime_error("cannot read the result: " + omc.errors());
+    throw say("articula.msg.result-unreadable", {{"omc", omc.errors()}});
   std::ifstream csv(file);
   std::string header;
   // what omc said while it translated (articula#153): an initialization or a start value it assumed, for Messages
@@ -2145,7 +2140,7 @@ json simulate_run(Omc& omc, const json& in) {
     const std::string errors = omc.errors();
     const auto e = errors.find("Error: ");
     const std::string cause = e == std::string::npos ? "" : errors.substr(e + 7, errors.find('\n', e) - e - 7);
-    throw std::runtime_error("simulation failed: " + trim(!cause.empty() ? cause : why.empty() ? errors : why));
+    throw say("articula.msg.simulation-failed", {{"why", trim(!cause.empty() ? cause : why.empty() ? errors : why)}});
   }
   // the harness's m.x is the model's x, der(m.x) its der(x)
   const auto unprefix = [&](std::string cell) {
@@ -2202,7 +2197,7 @@ std::string new_graphic(const std::string& tool, double x, double y) {
   if (tool == "text") return "Text(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 10) + "}}, textString = \"A note\")";
   if (tool == "rect") return "Rectangle(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 35) + "}})";
   if (tool == "line") return "Line(points = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 70) + ", " + n(b) + "}})";
-  throw std::runtime_error("add_graphic draws a text, a rect or a line");
+  throw say("articula.msg.bad-request", {{"why", "add_graphic draws a text, a rect or a line"}});
 }
 
 std::string diagram_with(std::string_view cls, const std::string& graphic) {
@@ -2212,13 +2207,13 @@ std::string diagram_with(std::string_view cls, const std::string& graphic) {
   const auto [d, d_open] = a_close == none ? std::pair{none, none} : named(cls, a_open + 1, a_close, "Diagram", '(');
   if (d == none) return "Diagram(graphics = {" + graphic + "})";
   const std::size_t d_close = closing(cls, d_open);
-  if (d_close == none) throw std::runtime_error("the class's Diagram annotation doesn't close");
+  if (d_close == none) throw say("articula.msg.diagram-annotation");
   const auto [g, g_open] = named(cls, d_open + 1, d_close, "graphics", '{');
   const auto blank = [&](std::size_t from, std::size_t to) { return cls.substr(from, to - from).find_first_not_of(" \t\r\n") == none; };
   if (g == none)
     return std::string(cls.substr(d, d_close - d)) + (blank(d_open + 1, d_close) ? "" : ", ") + "graphics = {" + graphic + "})";
   const std::size_t g_close = closing(cls, g_open);
-  if (g_close == none || g_close > d_close) throw std::runtime_error("the class's Diagram graphics don't close");
+  if (g_close == none || g_close > d_close) throw say("articula.msg.diagram-graphics");
   return std::string(cls.substr(d, g_close - d)) + (blank(g_open + 1, g_close) ? "" : ", ") + graphic + std::string(cls.substr(g_close, d_close + 1 - g_close));
 }
 
@@ -2366,7 +2361,7 @@ json op_hubs() {
 
 json op_hub_files(const json& in) {
   const fs::path root = in.value("root", "");
-  if (root.empty() || !fs::is_directory(root)) throw std::runtime_error("no folder " + root.string());
+  if (root.empty() || !fs::is_directory(root)) throw say("articula.msg.no-folder", {{"path", root.string()}});
   return hub_tree(root);
 }
 
@@ -2374,12 +2369,12 @@ json op_hub_files(const json& in) {
 json op_hub_new(const json& in) {
   const std::string name = in.value("name", "");
   if (name.empty() || name.size() > 64 || name[0] == '-' || name.find_first_of("/\\") != std::string::npos)
-    throw std::runtime_error("a hub's name is a few words, no / or \\");
+    throw say("articula.msg.hub-name");
   const fs::path log = fs::temp_directory_path() / "articula-hub-new.log";
   if (run_paperboat({"hub", "new", name}, log) != 0) {
     std::ifstream f(log);
     std::string why((std::istreambuf_iterator<char>(f)), {});
-    throw std::runtime_error(why.empty() ? "paperboat hub new failed" : why);
+    throw say("articula.msg.paperboat-said", {{"why", why.empty() ? "paperboat hub new failed" : why}});
   }
   return op_hubs();
 }
@@ -2395,19 +2390,19 @@ void open_app(const std::string& app, const std::string& path) {
 // started: `<its url>?station=ws://localhost:<port>`, which opens on the station's starter.
 json op_open_simplicial(const json& in) {
   const int port = in.value("port", 0);
-  if (port <= 0) throw std::runtime_error("open_simplicial: the station's port");
+  if (port <= 0) throw say("articula.msg.bad-request", {{"why", "open_simplicial: the station's port"}});
   std::string url;
   try {
     url = json::parse(paperboat_output("app open simplicial --start --no-open --json")).value("url", "");
   } catch (const json::exception&) {
   }
-  if (url.empty()) throw std::runtime_error("Simplicial isn't installed: paperboat app install simplicial");
+  if (url.empty()) throw say("articula.msg.simplicial-missing");
   return {{"url", url + "?station=ws://localhost:" + std::to_string(port)}};
 }
 
 json op_hub_open_malachite(const json& in) {
   const std::string root = in.value("root", "");
-  if (root.empty() || !fs::is_directory(root)) throw std::runtime_error("no folder " + root);
+  if (root.empty() || !fs::is_directory(root)) throw say("articula.msg.no-folder", {{"path", root}});
   open_app("malachite", root);
   return json::object();
 }
@@ -2418,7 +2413,7 @@ json op_manage_runtimes() {
   if (run_paperboat({"launcher", "--page", "runtimes", "--runtime", "omc"}, log) != 0) {
     std::ifstream f(log);
     std::string why((std::istreambuf_iterator<char>(f)), {});
-    throw std::runtime_error(why.empty() ? "paperboat launcher failed" : why);
+    throw say("articula.msg.paperboat-said", {{"why", why.empty() ? "paperboat launcher failed" : why}});
   }
   return json::object();
 }
@@ -2434,7 +2429,7 @@ fs::path private_file(const std::string& what);
 json op_uses(Omc& omc, const json& in) {
   static const std::regex name(R"([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*)");
   const std::string model = in.value("model", "");
-  if (!std::regex_match(model, name)) throw std::runtime_error("uses: which model?");
+  if (!std::regex_match(model, name)) throw say("articula.msg.bad-request", {{"why", "uses: which model?"}});
   const std::string top = model.substr(0, model.find('.'));
   std::set<std::string> loaded;
   for (const auto& v : parse_value(omc.call("getClassNames()")).items) loaded.insert(v.atom);
@@ -2452,7 +2447,7 @@ json op_uses(Omc& omc, const json& in) {
 // `paperboat package check --needs <needs> --json`: a row per need, as the CLI answers; its words when it refuses.
 json op_package_check(const json& in) {
   const json needs = in.value("needs", json());
-  if (!needs.is_array()) throw std::runtime_error("package_check: the needs, a list");
+  if (!needs.is_array()) throw say("articula.msg.bad-request", {{"why", "package_check: the needs, a list"}});
   const fs::path log = private_file("check");
   std::vector<std::string> said_lines;
   const int code = run_paperboat_streaming({"package", "check", "--needs", needs.dump(), "--json"}, log, [&](const std::string& line) {
@@ -2462,7 +2457,7 @@ json op_package_check(const json& in) {
   std::error_code ec;
   fs::remove(log, ec);
   const json rows = code == 0 ? json_at_end(said_lines) : json();
-  if (!rows.is_array()) throw std::runtime_error(said.empty() ? "can't run " + paperboat_bin() : said);
+  if (!rows.is_array()) throw say("articula.msg.paperboat-said", {{"why", said.empty() ? "can't run " + paperboat_bin() : said}});
   return rows;
 }
 
@@ -2528,7 +2523,7 @@ json op_package_install(const json& in) {
     return !w.empty() && w.size() <= 128 && w.front() != '-' &&
            std::ranges::all_of(w, [&](char c) { return std::isalnum(static_cast<unsigned char>(c)) || std::strchr(also, c); });
   };
-  if (!word(package, "-_") || !word(version, ".-+")) throw std::runtime_error("package_install: which package, at which version?");
+  if (!word(package, "-_") || !word(version, ".-+")) throw say("articula.msg.bad-request", {{"why", "package_install: which package, at which version?"}});
   return start_install({"package", "install", package + "@" + version}, package, version);
 }
 
@@ -2536,7 +2531,7 @@ json op_package_install_state(const json& in) {
   std::lock_guard lock(package_jobs_lock);
   const int job = in.contains("job") && in["job"].is_number_integer() ? in["job"].get<int>() : 0;
   const auto it = package_jobs.find(job);
-  if (it == package_jobs.end()) throw std::runtime_error("no install " + std::to_string(job));
+  if (it == package_jobs.end()) throw say("articula.msg.bad-request", {{"why", "no install " + std::to_string(job)}});
   const PackageJob& j = it->second;
   json out = {{"package", j.package}, {"version", j.version}, {"state", j.state}, {"line", j.line}, {"error", j.error}};
   if (j.installed >= 0) out["installed"] = j.installed;  // for the made toast (QA E): what it put in, never the dry run's count
@@ -2552,7 +2547,7 @@ json op_open_packages() {
   f.close();
   std::error_code ec;
   fs::remove(log, ec);
-  if (code != 0) throw std::runtime_error(why.empty() ? "paperboat launcher failed" : why);
+  if (code != 0) throw say("articula.msg.paperboat-said", {{"why", why.empty() ? "paperboat launcher failed" : why}});
   return json::object();
 }
 
@@ -2573,7 +2568,7 @@ json op_examples() {
 std::string example_id(const json& in) {
   const std::string id = in.value("example", "");
   if (id.empty() || id[0] == '-' || id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-") != std::string::npos)
-    throw std::runtime_error("no example " + id);
+    throw say("articula.msg.no-example", {{"id", id}});
   return id;
 }
 
@@ -2584,9 +2579,9 @@ fs::path user_path(std::string p);
 // those are refused.
 std::string quoted_folder(const std::string& given) {
   const std::string folder = given == "~" || given.starts_with("~/") || given.starts_with("~\\") ? user_path(given).string() : given;
-  if (folder.empty() || folder[0] == '-' || !fs::path(folder).is_absolute()) throw std::runtime_error(folder + " is not an absolute folder");
+  if (folder.empty() || folder[0] == '-' || !fs::path(folder).is_absolute()) throw say("articula.msg.not-absolute", {{"path", folder}});
 #ifdef _WIN32
-  if (folder.find_first_of("\"%\r\n") != std::string::npos) throw std::runtime_error("a folder with \" or % in its name can't be passed to paperboat");
+  if (folder.find_first_of("\"%\r\n") != std::string::npos) throw say("articula.msg.folder-quote");
   // the CLI's argv parser reads \" as a quote: double the trailing backslashes (C:\ is "C:\\")
   const auto last = folder.find_last_not_of('\\');
   return "\"" + folder + std::string(folder.size() - (last == std::string::npos ? 0 : last + 1), '\\') + "\"";
@@ -2603,10 +2598,10 @@ json paperboat_json(const std::string& args, const std::string& what) {
   try {
     out = json::parse(paperboat_output(args + " --json"));
   } catch (const json::exception&) {
-    throw std::runtime_error("paperboat " + what + " failed; is paperboat on PATH or PAPERBOAT_BIN set?");
+    throw say("articula.msg.paperboat-missing", {{"what", what}});
   }
-  if (!out.is_object()) throw std::runtime_error("paperboat " + what + " failed");
-  if (out.contains("error")) throw std::runtime_error(out["error"].is_string() ? out["error"].get<std::string>() : wire(out["error"]));
+  if (!out.is_object()) throw say("articula.msg.paperboat-said", {{"why", "paperboat " + what + " failed"}});
+  if (out.contains("error")) throw say("articula.msg.paperboat-said", {{"why", out["error"].is_string() ? out["error"].get<std::string>() : wire(out["error"])}});
   return out;
 }
 
@@ -2624,14 +2619,14 @@ json cli_list(const std::string& args) {
 json op_app_open(const json& in) {
   const std::string app = in.value("app", ""), root = in.value("root", ""), path = in.value("path", "");
   if (app.empty() || !std::all_of(app.begin(), app.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; }))
-    throw std::runtime_error("app_open: an app's name");
+    throw say("articula.msg.bad-request", {{"why", "app_open: an app's name"}});
   std::error_code ec;
   const fs::path base = fs::weakly_canonical(root, ec), file = fs::weakly_canonical(fs::path(root) / path, ec);
   const fs::path rel = file.lexically_relative(base);
   if (root.empty() || path.empty() || rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(file, ec))
-    throw std::runtime_error("app_open: a file in the workspace");
+    throw say("articula.msg.bad-request", {{"why", "app_open: a file in the workspace"}});
   const std::string url = paperboat_json("app open " + app + " " + quoted_folder(root) + " --no-open", "app open").value("url", "");
-  if (url.empty()) throw std::runtime_error(app + " gave no page");
+  if (url.empty()) throw say("articula.msg.app-no-page", {{"app", app}});
   std::string open;  // the path, percent-encoded but for what a path keeps
   for (const unsigned char c : rel.generic_string()) {
     if (std::isalnum(c) || std::strchr("-._~/", c)) open += static_cast<char>(c);
@@ -2650,10 +2645,10 @@ json op_example_open(const json& in) {
   const std::string to = in.value("to", "");
   const std::string args = "example open " + id + (to.empty() ? "" : " --to " + quoted_folder(to));
   const json said = json::parse(paperboat_output(args + " --json"), nullptr, /*allow_exceptions=*/false);
-  if (!said.is_object()) throw std::runtime_error("paperboat example open failed; is paperboat on PATH or PAPERBOAT_BIN set?");
+  if (!said.is_object()) throw say("articula.msg.paperboat-missing", {{"what", "example open"}});
   if (said.contains("error")) {
     if (said.contains("install") && said["install"].is_object()) return {{"error", said["error"]}, {"install", said["install"]}};
-    throw std::runtime_error(said["error"].is_string() ? said["error"].get<std::string>() : wire(said["error"]));
+    throw say("articula.msg.paperboat-said", {{"why", said["error"].is_string() ? said["error"].get<std::string>() : wire(said["error"])}});
   }
   return said;
 }
@@ -2663,7 +2658,7 @@ json op_example_open(const json& in) {
 json op_package_plan(const json& in) {
   static const std::regex kName("[a-z0-9][a-z0-9-]{0,63}");
   const std::string name = in.value("package", "");
-  if (!std::regex_match(name, kName)) throw std::runtime_error("package_plan: no package named");
+  if (!std::regex_match(name, kName)) throw say("articula.msg.bad-request", {{"why", "package_plan: no package named"}});
   return paperboat_json("package install " + name + " --dry-run", "package install");
 }
 
@@ -2695,7 +2690,7 @@ Place current_place() {
 fs::path workspace_root() { return current_place().root; }
 trash::Folder trash_here() {
   const Place p = current_place();
-  if (p.root.empty()) throw std::runtime_error("open a folder first");
+  if (p.root.empty()) throw say("articula.msg.no-folder-open");
   const fs::path root = real_path(p.root);
   return trash::Folder(root, p.kind == "hub" ? root / ".malachite" / "trash" : root / ".articula" / "trash", "Articula");
 }
@@ -2801,7 +2796,7 @@ void write_store(const std::string& name, const json& value) {
   {
     std::ofstream out(tmp, std::ios::binary);
     out << value.dump(2) << '\n';
-    if (!out) throw std::runtime_error("cannot write " + tmp.string());
+    if (!out) throw say("articula.msg.cannot-write", {{"path", tmp.string()}});
   }
   fs::rename(tmp, file);
 }
@@ -2868,7 +2863,7 @@ fs::path private_file(const std::string& what) {
 #else
   std::string tmpl = (dir / ("articula-" + what + "-XXXXXX")).string();
   const int fd = mkstemp(tmpl.data());  // O_EXCL, 0600
-  if (fd < 0) throw std::runtime_error("can't make a file in " + dir.string() + ": " + std::strerror(errno));
+  if (fd < 0) throw say("articula.msg.cannot-make-file", {{"path", dir.string()}, {"why", std::strerror(errno)}});
   close(fd);
   return tmpl;
 #endif
@@ -2892,7 +2887,7 @@ json op_settings() {
 // A change: the page's patch, written by `paperboat settings set` (its stdin), the one writer every app shares: under
 // its lock, the other keys as they are, last writer wins per key. The file as it is after.
 json op_settings_write(const json& in) {
-  if (!in.contains("patch") || !in["patch"].is_object()) throw std::runtime_error("settings_write takes a patch: the settings that changed");
+  if (!in.contains("patch") || !in["patch"].is_object()) throw say("articula.msg.bad-request", {{"why", "settings_write takes a patch: the settings that changed"}});
   const fs::path input = private_file("patch"), log = private_file("set");
   { std::ofstream(input, std::ios::binary | std::ios::trunc) << in["patch"].dump(); }
   // what changed, by name only: the values are the user's
@@ -2904,10 +2899,10 @@ json op_settings_write(const json& in) {
   const std::string out((std::istreambuf_iterator<char>(said)), std::istreambuf_iterator<char>());
   std::error_code ec;
   fs::remove(input, ec), fs::remove(log, ec);
-  if (code == -2) throw std::runtime_error("paperboat settings set: no answer in 10 s (another app may hold its lock)");
+  if (code == -2) throw say("articula.msg.settings-locked");
   if (code != 0) {
     const json j = json::parse(out, nullptr, false);
-    throw std::runtime_error(j.is_object() && j.contains("error") ? j["error"].get<std::string>() : "paperboat settings set: " + (out.empty() ? "exit " + std::to_string(code) : out));
+    throw say("articula.msg.paperboat-said", {{"why", j.is_object() && j.contains("error") ? j["error"].get<std::string>() : "paperboat settings set: " + (out.empty() ? "exit " + std::to_string(code) : out)}});
   }
   return op_settings();
 }
@@ -2943,9 +2938,9 @@ json work_in(Omc& omc, const Place& given) {
 // holding its top package (omc loads a package from there).
 json op_open_folder(Omc& omc, const json& in) {
   const std::string given = in.value("path", "");
-  if (given.empty()) throw std::runtime_error("open_folder needs a path");
+  if (given.empty()) throw say("articula.msg.bad-request", {{"why", "open_folder needs a path"}});
   const fs::path dir = user_path(given);
-  if (!fs::is_directory(dir)) throw std::runtime_error("no folder " + dir.string());
+  if (!fs::is_directory(dir)) throw say("articula.msg.no-folder", {{"path", dir.string()}});
   const fs::path root = workspace_of(dir);
   if (const json h = hub_at(root, true); h.is_object()) return work_in(omc, hub_place(h));
   return work_in(omc, {"folder", root, folder_name(root)});
@@ -2955,15 +2950,15 @@ json op_connect(Omc& omc, const json& in) {
   const std::string id = in.value("hub", "");
   for (const json& h : op_hubs()) {
     if (h["id"] != id) continue;
-    if (h.value("missing", false)) throw std::runtime_error("can't find the folder of " + h.value("name", id));
+    if (h.value("missing", false)) throw say("articula.msg.hub-folder-missing", {{"name", h.value("name", id)}});
     return work_in(omc, hub_place(h));
   }
-  throw std::runtime_error("no hub " + id + " (paperboat hub list shows them)");
+  throw say("articula.msg.no-hub", {{"id", id}});
 }
 
 json op_tree() {
   const Place now = current_place();
-  if (now.kind.empty()) throw std::runtime_error("no folder open");
+  if (now.kind.empty()) throw say("articula.msg.nothing-open");
   return tree_of(now.root);
 }
 
@@ -2983,7 +2978,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   } else {
     return {{"file", nullptr}, {"model", nullptr}, {"workspace", place_json(now)}};
   }
-  if (file.extension() != ".mo") throw std::runtime_error("Articula opens .mo files: " + file.filename().string() + " isn't one");
+  if (file.extension() != ".mo") throw say("articula.msg.not-mo", {{"name", file.filename().string()}});
   if (in.contains("content") || !fs::exists(file)) refuse_in_example(file);  // a drop or a new model writes it
   fs::create_directories(file.parent_path());
   if (in.contains("content") && in["content"].is_string()) {
@@ -2991,7 +2986,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
     const std::string content = in["content"].get<std::string>();
     std::ifstream there(file, std::ios::binary);
     if (there && std::string((std::istreambuf_iterator<char>(there)), {}) != content)
-      throw std::runtime_error(file.filename().string() + " is already in " + file.parent_path().string() + ": open that one, or rename yours");
+      throw say("articula.msg.already-in", {{"name", file.filename().string()}, {"folder", file.parent_path().string()}});
     there.close();
     std::ofstream(file, std::ios::binary) << content;
   } else if (!fs::exists(file)) {
@@ -3059,31 +3054,31 @@ json op_package_make(const json& in) {
   static const std::regex name_rule("[a-z0-9][a-z0-9-]{0,63}"), licence_rule("[A-Za-z0-9(][A-Za-z0-9.+() -]{0,127}");
   const std::string name = in.value("name", ""), licence = in.value("license", ""), to = in.value("to", "");
   const bool dry = in.value("dry", false);
-  if (!std::regex_match(name, name_rule)) throw std::runtime_error("a package name: a-z, 0-9 and -");
-  if (!licence.empty() && !std::regex_match(licence, licence_rule)) throw std::runtime_error("a licence: an SPDX identifier or expression");
+  if (!std::regex_match(name, name_rule)) throw say("articula.msg.make-package-name");
+  if (!licence.empty() && !std::regex_match(licence, licence_rule)) throw say("articula.msg.licence");
   const Place now = current_place();
   const json files = in.value("files", json::array());
-  if (now.kind.empty() || !files.is_array() || files.empty() || files.size() > 500) throw std::runtime_error("which files of the folder?");
+  if (now.kind.empty() || !files.is_array() || files.empty() || files.size() > 500) throw say("articula.msg.bad-request", {{"why", "which files of the folder?"}});
   const fs::path root = real_path(now.root);
   std::vector<std::string> args = {"package", "make", name};
   for (const auto& f : files) {
     const std::string given = f.is_string() ? f.get<std::string>() : f.dump();
     std::error_code ec;
     const fs::path at = f.is_string() ? real_path(fs::path(given).is_absolute() ? fs::path(given) : now.root / given) : fs::path();
-    if (at.empty() || !inside(at, root) || !fs::is_regular_file(at, ec)) throw std::runtime_error("not a file in the folder: " + given);
+    if (at.empty() || !inside(at, root) || !fs::is_regular_file(at, ec)) throw say("articula.msg.not-in-folder", {{"path", given}});
     args.push_back(at.string());
   }
   if (dry) args.push_back("--dry-run");
   if (!to.empty()) {
     const auto out = given_folder(to);
-    if (!out) throw std::runtime_error("where: a folder's full path");
+    if (!out) throw say("articula.msg.bad-request", {{"why", "where: a folder's full path"}});
     if (!dry) refuse_in_example(*out);
     args.insert(args.end(), {"--to", out->string()});
   } else if (now.kind == "hub") {
-    if (!dry && now.example) throw std::runtime_error(example_words(*now.example));
+    if (!dry && now.example) throw say("articula.msg.example-read-only", {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
     args.insert(args.end(), {"--hub", now.root.string()});
   } else if (!dry) {
-    throw std::runtime_error("where: the folder to make it in");
+    throw say("articula.msg.bad-request", {{"why", "where: the folder to make it in"}});
   }
   if (!dry && !licence.empty()) args.insert(args.end(), {"--license", licence});
   args.push_back("--json");
@@ -3097,7 +3092,7 @@ json op_package_make(const json& in) {
   if (!out.is_object()) {
     // its words: from the CLI's own "paperboat: …" on
     if (const auto at = said.find("paperboat:"); at != std::string::npos) said = said.substr(at);
-    throw std::runtime_error(said.empty() ? "can't run " + paperboat_bin() : said);
+    throw say("articula.msg.paperboat-said", {{"why", said.empty() ? "can't run " + paperboat_bin() : said}});
   }
   if (!dry && out.contains("folder") && out["folder"].is_string()) {
     std::lock_guard lock(made_lock);
@@ -3111,7 +3106,7 @@ json op_package_make(const json& in) {
 // the background as any install.
 json op_package_install_made(const json& in) {
   const auto from = given_folder(in.value("folder", ""));
-  if (!is_package(from)) throw std::runtime_error("not a package made here");
+  if (!is_package(from)) throw say("articula.msg.not-made-here");
   const Place now = current_place();
   std::vector<std::string> args = {"package", "install", "--from", from->string()};
   if (now.kind == "hub" && inside(*from, now.root / "packages")) args.insert(args.end(), {"--hub", now.root.string()});
@@ -3122,14 +3117,14 @@ json op_package_install_made(const json& in) {
 // Save as .pbpkg…: `paperboat package pack <folder> --to <to>`, the CLI's line.
 json op_package_pack(const json& in) {
   const auto from = given_folder(in.value("folder", "")), to = given_folder(in.value("to", ""));
-  if (!is_package(from)) throw std::runtime_error("not a package made here");  // as Install it for me now says
-  if (!to) throw std::runtime_error(in.value("to", "") + " isn't a folder to save it in");
+  if (!is_package(from)) throw say("articula.msg.not-made-here");  // as Install it for me now says
+  if (!to) throw say("articula.msg.not-a-folder", {{"path", in.value("to", "")}});
   const fs::path log = private_file("pack");
   const int code = run_paperboat({"package", "pack", from->string(), "--to", to->string()}, log, {}, std::chrono::minutes(2));
   const std::string said = log_tail(log, 6);
   std::error_code ec;
   fs::remove(log, ec);
-  if (code != 0) throw std::runtime_error(said.empty() ? "can't run " + paperboat_bin() : said);
+  if (code != 0) throw say("articula.msg.paperboat-said", {{"why", said.empty() ? "can't run " + paperboat_bin() : said}});
   std::string line = said;
   while (!line.empty() && (line.back() == '\n' || line.back() == ' ')) line.pop_back();
   return {{"line", line.substr(line.rfind('\n') == std::string::npos ? 0 : line.rfind('\n') + 1)}};
@@ -3144,7 +3139,7 @@ std::string overrides(const json& set) {
   if (!set.is_object()) return out;
   for (const auto& [k, v] : set.items()) {
     const std::string value = v.is_number() ? v.dump() : v.get<std::string>();
-    if (!std::regex_match(k, name) || !std::regex_match(value, number)) throw std::runtime_error("set takes name = number: " + k + " = " + value);
+    if (!std::regex_match(k, name) || !std::regex_match(value, number)) throw say("articula.msg.set-syntax", {{"name", k}, {"value", value}});
     out += (out.empty() ? "" : ",") + k + "=" + value;
   }
   return out;
@@ -3152,14 +3147,14 @@ std::string overrides(const json& set) {
 
 std::string slurp(const fs::path& p) {
   std::ifstream f(p, std::ios::binary);
-  if (!f) throw std::runtime_error("no file " + p.string());
+  if (!f) throw say("articula.msg.no-file", {{"path", p.string()}});
   return {std::istreambuf_iterator<char>(f), {}};
 }
 
 // omc's linearize at the operating point, its model written in `lang` (julia, python, matlab, modelica): the file.
 fs::path linearize(Omc& omc, const std::string& model, const json& in, const std::string& lang) {
   static const std::map<std::string, std::string> ext{{"julia", "jl"}, {"python", "py"}, {"matlab", "m"}, {"modelica", "mo"}};
-  if (!ext.contains(lang)) throw std::runtime_error("the language is julia, python, matlab or modelica, not " + lang);
+  if (!ext.contains(lang)) throw say("articula.msg.bad-request", {{"why", "the language is julia, python, matlab or modelica, not " + lang}});
   const double at = in.value("at", 0.0);
   const std::string flags = overrides(in.value("set", json::object()));
   omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=" + lang + "\")");
@@ -3170,7 +3165,7 @@ fs::path linearize(Omc& omc, const std::string& model, const json& in, const std
                                     (flags.empty() ? "" : ", simflags=\"-override=" + flags + "\"") + ")",
                                     std::chrono::minutes(10));
   omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=modelica\")");
-  if (!fs::is_regular_file(file)) throw std::runtime_error("linearize wrote nothing: " + omc.errors() + "\n" + said);
+  if (!fs::is_regular_file(file)) throw say("articula.msg.linearize-failed", {{"omc", omc.errors()}, {"said", said}});
   return file;
 }
 
@@ -3219,7 +3214,7 @@ std::string ident(std::string s) {
 // operating point, one RealInput per input, one RealOutput per output (deviations too).
 std::string linear_class(const Linear& l, const std::string& name, const std::string& comment) {
   const std::size_t n = l.A.size(), m = l.inputs.size(), p = l.outputs.size();
-  if (!n || !m || !p) throw std::runtime_error("a linear station needs a state, an input and an output (" + std::to_string(n) + ", " + std::to_string(m) + ", " + std::to_string(p) + ")");
+  if (!n || !m || !p) throw say("articula.msg.linear-sizes", {{"states", std::to_string(n)}, {"inputs", std::to_string(m)}, {"outputs", std::to_string(p)}});
   const auto mat = [](const std::vector<std::vector<double>>& M, std::size_t r, std::size_t c) {
     std::ostringstream o;
     o.precision(17);
@@ -3260,14 +3255,14 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   const std::string kind = in.value("kind", "");
   const std::string model = user_model(in);
   const std::string rel = in.value("out", "");
-  if (rel.empty()) throw std::runtime_error("an export needs out: where it goes");
+  if (rel.empty()) throw say("articula.msg.bad-request", {{"why", "an export needs out: where it goes"}});
   // relative to the workspace, or (outside a hub) anywhere: an absolute path or ~/…
   const fs::path given = rel == "~" || rel.starts_with("~/") ? fs::path(home_dir() + rel.substr(1)) : fs::path(rel);
   const fs::path out = (given.is_absolute() ? given : root / given).lexically_normal();
-  if (confined && !inside(out, root)) throw std::runtime_error("an export stays inside the hub: " + rel);
+  if (confined && !inside(out, root)) throw say("articula.msg.export-in-hub", {{"path", rel}});
   refuse_in_example(out);
   static const std::set<std::string> kinds{"station", "linear", "linear-station", "fmu", "flat", "equations", "results"};
-  if (!kinds.contains(kind)) throw std::runtime_error("export as " + kind + ": unknown kind");  // before making any folder
+  if (!kinds.contains(kind)) throw say("articula.msg.bad-request", {{"why", "export as " + kind + ": unknown kind"}});  // before making any folder
   // a file there already: say so and write nothing, unless the caller asked (and so the user agreed) to replace it
   const auto shown = [&] { return inside(out, root) ? out.lexically_relative(root).generic_string() : out.string(); };
   if (fs::exists(out) && !in.value("replace", false)) return {{"exists", shown()}};
@@ -3295,7 +3290,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const std::string comment = model + " linearised at " + (at.empty() ? "its start" : at) + " (Articula)";
     const fs::path file = fs::path(omc.workdir()) / (stem + ".mo");
     std::ofstream(file) << linear_class(l, stem, comment);
-    if (omc.call("loadFile(" + quote(omc.omc_path(file.string())) + ")") != "true") throw std::runtime_error("the linear model didn't load: " + omc.errors());
+    if (omc.call("loadFile(" + quote(omc.omc_path(file.string())) + ")") != "true") throw say("articula.msg.linear-load", {{"omc", omc.errors()}});
     json g = in;
     g["mode"] = "pst";
     g["model"] = stem;
@@ -3320,37 +3315,37 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   } else if (kind == "fmu") {
     stage("building the FMU");
     const std::string version = in.value("fmi", "2.0"), type = in.value("fmuType", "cs"), solver = in.value("fmu_solver", "cvode");
-    if (version != "2.0" && version != "3.0") throw std::runtime_error("FMI is 2.0 or 3.0");
-    if (type != "cs" && type != "me") throw std::runtime_error("the FMU is cs or me");
-    if (solver != "cvode" && solver != "euler") throw std::runtime_error("the FMU solver is cvode or euler");
+    if (version != "2.0" && version != "3.0") throw say("articula.msg.bad-request", {{"why", "FMI is 2.0 or 3.0"}});
+    if (type != "cs" && type != "me") throw say("articula.msg.bad-request", {{"why", "the FMU is cs or me"}});
+    if (solver != "cvode" && solver != "euler") throw say("articula.msg.bad-request", {{"why", "the FMU solver is cvode or euler"}});
     if (type == "cs") omc.call("setCommandLineOptions(\"--fmiFlags=s:" + solver + "\")");
     const OmValue built = parse_value(omc.call("buildModelFMU(" + model + ", version=" + quote(version) + ", fmuType=" + quote(type) +
                                                ", fileNamePrefix=" + quote(out.stem().string()) + ", platforms={\"static\"})",
                                                std::chrono::minutes(10)));
     omc.call("setCommandLineOptions(\"--fmiFlags=\")");
-    if (!fs::is_regular_file(built.atom)) throw std::runtime_error("buildModelFMU failed: " + omc.errors());
+    if (!fs::is_regular_file(built.atom)) throw say("articula.msg.omc-failed", {{"call", "buildModelFMU"}, {"omc", omc.errors()}});
     copy(built.atom);
   } else if (kind == "flat") {
     stage("flattening");
     const std::string text = text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2)));
-    if (text.empty()) throw std::runtime_error("instantiateModel failed: " + omc.errors());
+    if (text.empty()) throw say("articula.msg.omc-failed", {{"call", "instantiateModel"}, {"omc", omc.errors()}});
     std::ofstream(out, std::ios::binary) << text;
   } else if (kind == "equations") {
     stage("flattening");
     const std::string level = in.value("stage", "backEnd");
-    if (level != "flat" && level != "optimiser" && level != "backEnd") throw std::runtime_error("the stage is flat, optimiser or backEnd");
+    if (level != "flat" && level != "optimiser" && level != "backEnd") throw say("articula.msg.bad-request", {{"why", "the stage is flat, optimiser or backEnd"}});
     const OmValue dump = parse_value(omc.call("dumpXMLDAE(" + model + ", translationLevel=" + quote(level) +
                                               ", addMathMLCode=" + (in.value("mathml", false) ? "true" : "false") +
                                               ", addSolvingInfo=" + (in.value("solving", true) ? "true" : "false") +
                                               ", fileNamePrefix=" + quote(out.stem().string()) + ")", std::chrono::minutes(5)));
-    if (!dump.is_list || dump.size() < 2 || dump[0].atom != "true") throw std::runtime_error("dumpXMLDAE failed: " + omc.errors());
+    if (!dump.is_list || dump.size() < 2 || dump[0].atom != "true") throw say("articula.msg.omc-failed", {{"call", "dumpXMLDAE"}, {"omc", omc.errors()}});
     copy(dump[1].atom);
   } else if (kind == "results") {
     const std::string text = in.value("text", "");
-    if (text.empty()) throw std::runtime_error("no results: simulate first");
+    if (text.empty()) throw say("articula.msg.no-results");
     std::ofstream(out, std::ios::binary) << text;
   } else {
-    throw std::runtime_error("export as " + kind + ": unknown kind");
+    throw say("articula.msg.bad-request", {{"why", "export as " + kind + ": unknown kind"}});
   }
   return {{"path", shown()}, {"bytes", fs::file_size(out)}, {"notes", notes}};
 }
@@ -3370,7 +3365,7 @@ void writable_or_throw(const fs::path& dir) {
   if (!fs::is_directory(dir)) return;  // made later, with the package
   const fs::path probe = dir / (".articula-write-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
   std::ofstream f(probe, std::ios::binary);
-  if (!f) throw std::runtime_error(dir.string() + " can't be written in (" + std::strerror(errno) + "): nothing was converted");
+  if (!f) throw say("articula.msg.pst-unwritable", {{"dir", dir.string()}, {"why", std::strerror(errno)}});
   f.close();
   std::error_code ec;
   fs::remove(probe, ec);
@@ -3381,7 +3376,7 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   const fs::path from = fs::absolute(pst).lexically_normal();
   const fs::path out = out_path.empty() ? from : fs::absolute(out_path).lexically_normal();
   const bool in_place = out == from;
-  if (!fs::is_regular_file(from)) throw std::runtime_error(from.string() + ": no such file");
+  if (!fs::is_regular_file(from)) throw say("articula.msg.pst-not-found", {{"path", from.string()}});
   if (!in_place && fs::exists(out) && !replace) return {{"exists", out.string()}};
   // in place, the old package goes to <name>.old.pst. One already there (an earlier run's: the original) is never
   // written over: without --replace it stops here; with it, this one goes beside it, numbered (keep_old)
@@ -3398,8 +3393,7 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   for (const auto& [name, bytes] : files)
     if (name.starts_with("modelica/")) sources.push_back(name);
   if (sources.size() != 1)
-    throw std::runtime_error(from.string() + (sources.empty() ? " carries no Modelica source (modelica/<Model>.mo): it wasn't exported by Articula"
-                                                              : " carries more than one Modelica source under modelica/: name none of them, so none is taken"));
+    throw say(sources.empty() ? "articula.msg.pst-no-source" : "articula.msg.pst-many-sources", {{"path", from.string()}});
   const std::string label = fs::path(sources[0]).stem().string();  // generate's modelica/<label>.mo: the model's short name
   std::string stem = label;
   for (auto& c : stem) if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
@@ -3424,7 +3418,7 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   omc.call("loadModel(Modelica)");
   const std::set<std::string> before = names("getClassNames()");
   if (omc.call("loadFile(" + quote(omc.omc_path(source.string())) + ")") != "true")
-    throw std::runtime_error(sources[0] + " in " + from.string() + " doesn't load: " + omc.errors());
+    throw say("articula.msg.pst-source-unloaded", {{"source", sources[0]}, {"path", from.string()}, {"omc", omc.errors()}});
   std::vector<std::string> found;
   for (const auto& top : names("getClassNames()")) {
     if (before.contains(top)) continue;
@@ -3433,7 +3427,7 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
       if (n != top && n.ends_with("." + label)) found.push_back(n);
   }
   if (found.size() != 1)
-    throw std::runtime_error(sources[0] + " in " + from.string() + (found.empty() ? " defines no class " + label : " defines more than one class " + label));
+    throw say(found.empty() ? "articula.msg.pst-no-class" : "articula.msg.pst-many-classes", {{"source", sources[0]}, {"path", from.string()}, {"label", label}});
   const json g{{"source", source.string()}, {"model", found[0]}, {"mode", "pst"}, {"path", "auto"}};  // auto: the equations path, its reason said, not "asked for --path ode" (QA N1)
   const json r = op_export(omc, g, session);
   // the new package lands only now, the old one (in place) kept beside it as <name>.old.pst
@@ -3452,8 +3446,8 @@ namespace {
 
 json op_transfer(Omc& omc, const json& in, const Session& session) {
   const Place p = current_place();
-  if (p.kind.empty()) throw std::runtime_error("open a folder or a hub first: an export goes into it");
-  if (in.value("mode", "export") != "export") throw std::runtime_error("transfer exports; an import runs in the app");
+  if (p.kind.empty()) throw say("articula.msg.export-needs-place");
+  if (in.value("mode", "export") != "export") throw say("articula.msg.bad-request", {{"why", "transfer exports; an import runs in the app"}});
   // an example's exports go to Articula's own folder (exports/<its name>), relative paths too: nothing lands in it
   if (p.example) return transfer_export(omc, in, example_exports(p), false, session);
   return transfer_export(omc, in, p.root, p.kind == "hub", session);  // a hub keeps its exports; a folder lets them go anywhere
@@ -3463,12 +3457,12 @@ json op_transfer(Omc& omc, const json& in, const Session& session) {
 json op_read_data(const json& in) {
   const Place p = current_place();
   const fs::path file = (p.root / in.value("file", "")).lexically_normal();
-  if (p.kind.empty() || !inside(file, p.root)) throw std::runtime_error("only a file in the workspace can be read");
+  if (p.kind.empty() || !inside(file, p.root)) throw say("articula.msg.read-in-workspace");
   static const std::set<std::string> ok{".csv", ".txt", ".toml", ".json", ".jl"};
-  if (!ok.contains(file.extension().string())) throw std::runtime_error("read_data reads .csv, .txt, .toml, .json or .jl");
+  if (!ok.contains(file.extension().string())) throw say("articula.msg.bad-request", {{"why", "read_data reads .csv, .txt, .toml, .json or .jl"}});
   const std::size_t limit = std::min<std::size_t>(in.value("limit", 1u << 20), 16u << 20);
   std::ifstream f(file, std::ios::binary);
-  if (!f) throw std::runtime_error("no file " + file.string());
+  if (!f) throw say("articula.msg.no-file", {{"path", file.string()}});
   std::string text(limit, '\0');
   f.read(text.data(), static_cast<std::streamsize>(limit));
   text.resize(static_cast<std::size_t>(f.gcount()));
@@ -3482,7 +3476,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   try {
     in = json::parse(message);
   } catch (const json::exception&) {
-    return wire(json{{"ok", false}, {"error", "not JSON"}});
+    return wire(json{{"ok", false}, {"error", words("articula.msg.bad-request", {{"why", "not JSON"}})}, {"msg", "articula.msg.bad-request"}});
   }
   json out{{"id", in.value("id", json())}};
   const std::string op = in.value("op", "");
@@ -3505,7 +3499,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       const std::string expr = in["expr"];
       if (!allowed(expr)) {
         out["ok"] = false;
-        out["error"] = "not allowed: " + expr.substr(0, expr.find('(')) + " (Studio may call only the articula/0 allow-list)";
+        out["error"] = words("articula.msg.not-allowed", {{"call", expr.substr(0, expr.find('('))}});
+        out["msg"] = "articula.msg.not-allowed";
         return wire(out);
       }
       // an example's models take no edits (paperboat#75): omc would only change them in memory, but the page
@@ -3514,7 +3509,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
                                                   "setComponentModifierValue", "setElementModifierValue", "setParameterValue", "setComponentProperties",
                                                   "updateComponent", "updateConnection", "addClassAnnotation"};
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
-        throw std::runtime_error(example_words(*now.example));
+        throw say("articula.msg.example-read-only", {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
       out["result"] = omc.call(expr);
     } else if (op == "open") {
       out["result"] = op_open(omc, in, session);
@@ -3644,25 +3639,34 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = op_simulate(omc, in, session);
     } else {
       out["ok"] = false;
-      out["error"] = "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, add_graphic, set_icon, generate, export, simulate, cancel";
+      out["error"] = words("articula.msg.bad-request", {{"why", "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, add_graphic, set_icon, generate, export, simulate, cancel"}});
+      out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
     out["ok"] = true;
+  } catch (const Said& e) {
+    out["ok"] = false;
+    out["error"] = readonly_hint(e.what(), current_place(), omc.workdir());
+    out["msg"] = e.id;
   } catch (const trash::Refused& e) {
     // undo in Files reads the reason: something in the way, gone, not in the trash any more, refused
     out["ok"] = false;
     out["error"] = e.what();
     out["reason"] = e.reason;
+    out["msg"] = e.reason == "taken" ? "articula.msg.file-in-the-way" : e.reason == "missing" ? "articula.msg.file-gone"
+              : e.reason == "trash-gone" ? "articula.msg.not-in-trash" : "articula.msg.file-refused";
   } catch (const OmcAnswerError& e) {
     // omc answered something that can't be read (empty or cut short: an omc the OOM killer took, articula#237): its
     // session is suspect, so the next call starts a new one, with what this one had loaded
     omc.restart();
     restarted = true;
     out["ok"] = false;
-    out["error"] = std::string(e.what()) + "; OpenModelica restarts for the next call";
+    out["error"] = words("articula.msg.omc-restarts", {{"error", e.what()}});
+    out["msg"] = "articula.msg.omc-restarts";
   } catch (const std::exception& e) {
     out["ok"] = false;
     out["error"] = readonly_hint(e.what(), current_place(), omc.workdir());
+    out["msg"] = "articula.msg.server-failed";
   }
   // Drain once per operation so the Console hears omc, and a later getErrorString can read it.
   // If an op already read the messages (errors() or its own drain), keep that read. The ops that only

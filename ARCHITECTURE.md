@@ -142,6 +142,25 @@ flowchart LR
   variables browser, `src/viewport3d/` MultiBody shapes, `src/sheet/`, `src/popover/`, `src/dock/`,
   `src/transfer/` Export as ▸ and Import ▸ on the kit's `TransferDialog` (an export is the server's `transfer`;
   an import is edits to the open model through the store, so it undoes).
+- **Help ids, messages and the docs export** (paperboat-ui `docs/export.md`): `src/shell/docs.ts` names every panel,
+  page and dialog (`INTERFACE`, `HELP.<name>`, in window order): the kit's `Panel`, `Notch` and `Dialog` take it as
+  `data-help` (a kit dialog through `HelpScope`, an `AskDialog` through `Ask.help`; the notices through a
+  `display: contents` wrapper). F1 is the window's (`f1Key`): the docs' page
+  (`https://paperboatlab.org/docs/articula/<docs>/help/<id>.html`) of the one around the focus (the kit's
+  `helpAtFocus`); on the model's stage (its diagram or text), or with nothing focused, Help with the class's
+  documentation, as before. F1's entry (`help`'s `keyDoes`) says both, in Settings › Shortcuts and `keys.json`.
+  `<docs>` is `__DOCS__` (`scripts/build.ts`, the kit's `docsVersion`): a release's version when the commit is its tag, else `next`.
+  `src/messages.ts` is the message catalogue: every toast the page shows (`toast(id, values)`, `failed(id, e)`, or
+  `news(said)` for one said elsewhere: an export's) and every refusal the server sends, each with what it means and
+  what to do. The server is C++: `npm run docs:export` writes the catalogue's `server` messages to
+  `server/include/articula/said.hpp` (the kit's `cppMessages`), whose `say` fills one in (`throw say("articula.msg.no-folder",
+  {{"path", dir}})`), and `handle()` sends it as `{ok: false, error, msg}` (`id` is the request's); `omc.ts` gives the error
+  its `help`, so the toast's Learn more opens the server's message (`failed` keeps it). Articula declares the ids and messages; the behaviour (`HELP`, `toast`, `failed`, `f1Key`, `say`) is the kit's
+  `appDocs` and `catalogue`. The window is in the kit's
+  `DocsScope` (`docsAt()`), so the kit's own toasts (Files' undo history, a failure) link to Articula's docs too.
+  `src/shell/commands.ts` is the command registry (`articulaCommands`), pure, so `npm run docs:export`
+  (`scripts/docs-export.ts`) writes the keys, the Ctrl K commands, the settings, the messages and the help ids to
+  `docs/export/` from the code (committed; CI fails when it or the header is stale), where the docs build reads them.
 
 ## 3. Invariants
 

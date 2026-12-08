@@ -1,0 +1,211 @@
+{
+  "schema": "paperboat-keys/1",
+  "app": "articula",
+  "version": "0.4.0",
+  "keys": [
+    {
+      "keys": "Ctrl N",
+      "mac": "⌘ N",
+      "command": "file.new",
+      "label": "New model",
+      "menu": "File",
+      "where": "window",
+      "from": "kit"
+    },
+    {
+      "keys": "Ctrl O",
+      "mac": "⌘ O",
+      "command": "file.open",
+      "label": "Open file…",
+      "menu": "File",
+      "where": "window",
+      "from": "kit"
+    },
+    {
+      "keys": "Ctrl Shift O",
+      "mac": "⌘ Shift O",
+      "command": "file.openFolder",
+      "label": "Open folder…",
+      "menu": "File",
+      "where": "window",
+      "from": "kit"
+    },
+    {
+      "keys": "Ctrl S",
+      "mac": "⌘ S",
+      "command": "file.save",
+      "label": "Save",
+      "menu": "File",
+      "where": "window",
+      "from": "kit"
+    },
+    {
+      "keys": "Ctrl Shift S",
+      "mac": "⌘ Shift S",
+      "command": "file.saveAs",
+      "label": "Save as…",
+      "menu": "File",
+      "where": "window",
+      "from": "kit"
+    },
+    {
+      "keys": "Ctrl W",
+      "mac": "⌘ W",
+      "command": "file.close",
+      "label": "Close file",
+      "menu": "File",
+      "where": "window",
+      "from": "kit"
+    },
+    {
+      "keys": "Ctrl ,",
+      "mac": "⌘ ,",
+      "command": "file.settings",
+      "label": "Settings…",
+      "menu": "File",
+      "where": "window",
+      "from": "kit"
+    },
+    {
+      "keys": "Ctrl Shift N",
+      "mac": "⌘ Shift N",
+      "command": "file.new-class",
+      "label": "New class…",
+      "menu": "Model",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl E",
+      "mac": "⌘ E",
+      "command": "file.export",
+      "label": "Export…",
+      "menu": "Model",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl Z",
+      "mac": "⌘ Z",
+      "command": "undo",
+      "label": "Undo",
+      "menu": "Edit",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl Shift Z",
+      "mac": "⌘ Shift Z",
+      "command": "redo",
+      "label": "Redo",
+      "menu": "Edit",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl Shift C",
+      "mac": "⌘ Shift C",
+      "command": "model.check",
+      "label": "Check",
+      "menu": "Model",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl R",
+      "mac": "⌘ R",
+      "command": "simulate",
+      "label": "Simulate",
+      "menu": "Model",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl K",
+      "mac": "⌘ K",
+      "command": "view.search",
+      "label": "Command search…",
+      "menu": "View",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl B",
+      "mac": "⌘ B",
+      "command": "rail",
+      "label": "Files and library",
+      "menu": "View",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl Alt B",
+      "mac": "⌘ Option B",
+      "command": "side",
+      "label": "Source and Simulate",
+      "menu": "View",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl `",
+      "mac": "⌘ `",
+      "command": "console",
+      "label": "Console",
+      "menu": "View",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl Shift F",
+      "mac": "⌘ Shift F",
+      "command": "view.focus",
+      "label": "Focus mode",
+      "menu": "View",
+      "where": "window",
+      "from": "kit"
+    },
+    {
+      "keys": "Ctrl .",
+      "mac": "⌘ .",
+      "command": "notch",
+      "label": "Simulate and check",
+      "menu": "View",
+      "where": "window"
+    },
+    {
+      "keys": "Alt V",
+      "mac": "Option V",
+      "command": "sheet",
+      "label": "Interface sheet",
+      "menu": "View",
+      "where": "window"
+    },
+    {
+      "keys": "F1",
+      "mac": "F1",
+      "command": "help",
+      "label": "Help…",
+      "does": "On the model (its diagram or text): Help with the class's documentation. On a panel or dialog: its page in the Interface reference. Elsewhere: Help",
+      "menu": "Help",
+      "where": "window",
+      "from": "kit"
+    },
+    {
+      "keys": "Ctrl /",
+      "mac": "⌘ /",
+      "command": "help.shortcuts",
+      "label": "Keyboard shortcuts",
+      "menu": "Help",
+      "where": "window"
+    },
+    {
+      "keys": "Ctrl Shift E",
+      "mac": "⌘ Shift E",
+      "command": "hub.files",
+      "label": "Show files",
+      "menu": "View",
+      "where": "window",
+      "from": "kit"
+    },
+    {
+      "keys": "Alt A",
+      "mac": "Option A",
+      "command": "hub.switch",
+      "label": "Switch app…",
+      "menu": "View",
+      "where": "window",
+      "from": "kit"
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 // and confirms are the kit's AskDialog.
 import { useRef, useState, type FormEvent } from "react";
 import { Dialog, Key } from "@paperboatlab/ui";
+import { HELP } from "./docs.ts";
 
 const COMMON_LIBRARIES = [
   { name: "Modelica", desc: "Modelica Standard Library (MSL)" },
@@ -29,7 +30,7 @@ export function LibraryModal({
   };
 
   return (
-    <Dialog title="Load a Modelica library" onClose={onClose}
+    <Dialog help={HELP["load-library"]} title="Load a Modelica library" onClose={onClose}
       actions={<><Key kind="primary" disabled={!custom.trim()} onClick={() => handleSubmit()}>Load</Key><Key onClick={onClose}>Cancel</Key></>}>
       <div className="lib-quick-list">
         {COMMON_LIBRARIES.map((l) => (

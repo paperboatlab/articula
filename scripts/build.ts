@@ -4,6 +4,7 @@ import * as esbuild from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { docsVersion } from "@paperboatlab/ui/export/files";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -22,10 +23,13 @@ fs.writeFileSync(path.join(dist, "index.html"), `<!doctype html>
 <body><div id="root"></div><script type="module" src="main.js"></script></body>
 </html>
 `);
+// the docs F1 and Learn more open (src/shell/docs.ts): this release's, when the commit is its tag, else next (the kit's docsVersion)
+const docs = docsVersion(root);
 const options: esbuild.BuildOptions = {
   entryPoints: [path.join(root, "src/main.tsx")],
   bundle: true, format: "esm", outdir: dist, jsx: "automatic", target: "es2022", minify: !process.argv.includes("--watch"),
   sourcemap: true, loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" }, assetNames: "fonts/[name]-[hash]", logLevel: "warning",
+  define: { __DOCS__: JSON.stringify(docs) },
 };
 if (process.argv.includes("--watch")) { await (await esbuild.context(options)).watch(); console.log("watching src/ → dist/"); }
 else await esbuild.build(options);

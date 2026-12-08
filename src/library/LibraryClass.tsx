@@ -14,6 +14,7 @@ import { atom, parseValue } from "../omc/parse.ts";
 import { KINDS, fileFor, packageOptions, skeleton, type ClassKind, type NewClassSpec } from "../shell/newClass.ts";
 import { CodeView } from "../split/CodeView.tsx";
 import { duplicateText } from "./duplicate.ts";
+import { HELP } from "../shell/docs.ts";
 
 const short = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
 
@@ -142,7 +143,7 @@ export function ExtendDialog({ omc, cls, workspace, as: initial = "extend", onCr
     }
   };
   return (
-    <Dialog title={`${as === "copy" ? "Duplicate" : "Extend"} ${short(cls)}`} tags={[cls.split(".")[0]]} className="lib-extend" onClose={onClose}
+    <Dialog help={HELP.extend} title={`${as === "copy" ? "Duplicate" : "Extend"} ${short(cls)}`} tags={[cls.split(".")[0]]} className="lib-extend" onClose={onClose}
       actions={<>
         <Key kind="primary" disabled={!valid || busy || (as === "copy" && copy === null)} busy={busy} onClick={() => void go()}>{as === "copy" ? "Duplicate" : "Extend"}</Key>
         <Key onClick={onClose}>Cancel</Key>

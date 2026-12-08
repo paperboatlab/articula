@@ -23,6 +23,7 @@ import {
   type ExportOutcome,
 } from "./dock.ts";
 import "./dock.css";
+import { HELP } from "../shell/docs.ts";
 
 /** What the open notch drops, in turn, when its room is short (the kit's `drops`): the word in an error, the solver, the
  *  error inline (behind its key, the popover has it whole), the minor keys' words (Simulate and Revert beside
@@ -309,7 +310,7 @@ export function RunNotch({
   return (
     <>
       <span className="run-said" role="status" aria-live="polite">{simulating ? "simulating" : progress ? progress.stage : `${balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}</span>
-      <Notch label="Simulate and check" shortcut={null} keys="Ctrl ." handle={handle} openOn={progress ? "export" : simulating || (changed ? `changed ${changed}` : undefined)} avoid={AVOID} peek={peek} drops={DROPS}>
+      <Notch help={HELP.notch} label="Simulate and check" shortcut={null} keys="Ctrl ." handle={handle} openOn={progress ? "export" : simulating || (changed ? `changed ${changed}` : undefined)} avoid={AVOID} peek={peek} drops={DROPS}>
         <span className="run-notch" data-own-keys>
           <span ref={onSlot} className="run-sim" />
           <NotchSep />

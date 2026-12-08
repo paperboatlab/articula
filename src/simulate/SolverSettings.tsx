@@ -5,6 +5,7 @@
 
 import { useRef, useEffect, useState, type ReactNode } from "react";
 import { Dialog, Key, NumberField, Tabs } from "@paperboatlab/ui";
+import { HELP } from "../shell/docs.ts";
 
 export type SolverFamily = "explicit" | "adaptive" | "implicit" | "discrete";
 
@@ -89,7 +90,7 @@ export function SolverSettings({
   const groups = [...new Set(shown.map((o) => o.group))];
 
   return (
-    <Dialog title={title} wide className={`solver-settings${tabs.length ? " setup" : ""}`} onClose={onClose}
+    <Dialog help={HELP["simulation-setup"]} title={title} wide className={`solver-settings${tabs.length ? " setup" : ""}`} onClose={onClose}
       actions={<>{more}<Key onClick={onReset}>Defaults</Key><Key kind="primary" onClick={onClose}>Done</Key></>}>
       {tabs.length > 0 && <Tabs label="Simulation setup" value={tab} onChange={setTab} tabs={[{ value: "general", label: "General" }, ...tabs.map((t) => ({ value: t.value, label: t.label }))]} />}
       {tabs.map((t) => t.value === tab && <div key={t.value} className="setup-pane">{t.content}</div>)}

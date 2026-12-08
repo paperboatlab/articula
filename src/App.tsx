@@ -5,18 +5,18 @@
 // a component click, the interface sheet on Alt V.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, AskDialog, useBarFit, focusCommand, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useFocusMode, usePanelFit, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, AskDialog, DocsScope, useBarFit, HelpScope, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useFocusMode, usePanelFit, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
-import { DocStates, EditorSettingsPane, EditorTabs, keepCommand, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
-import { ExampleBanner, ExampleOffer, EXAMPLES_TO_INSTALL_LABEL, exampleLine, examplePackage, installOffer, offeredAddons, type OfferedAddon, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
+import { DocStates, EditorSettingsPane, EditorTabs, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
+import { ExampleBanner, ExampleOffer, EXAMPLES_TO_INSTALL_LABEL, exampleLine, examplePackage, installOffer, offeredAddons, type OfferedAddon, chordMatches, exampleFromUrl, isEnabled, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
 import { ArticulaTransfer, exportKinds, importKinds, type Run as TransferRun } from "./transfer/Transfer.tsx";
 import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
-import { AppSwitcher, AskOpen, Morph, ServerGone, serverFetch, baseName, focusFiles, hubCommands, openAnywhere, openElsewhere, switchItems, type AppEntry, type AppSession, type SwitchItem, fileMenu, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
+import { AppSwitcher, AskOpen, Morph, ServerGone, serverFetch, baseName, focusFiles, openAnywhere, openElsewhere, switchItems, type AppEntry, type AppSession, type SwitchItem, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import { TrashDialog, editUndoLabels, fileStepMenu, trashMenuItem, undoFocus, useFileHistory, type FileEntry, type FileOps, type FileStep, type TrashItem } from "@paperboatlab/ui/files";
-import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
+import { editorFromToml, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./dock/index.tsx";
 import { checkedBalance, overdetermined } from "./dock/dock.ts";
@@ -24,7 +24,7 @@ import { Library, useClassIndex } from "./library/Library.tsx";
 import { libraryNews } from "./library/news.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { MAKE_LEAD, MAKE_WHY, madeLibraries, makeLicenceHint, omcMake, waitJob } from "./library/make.ts";
-import { MakePackage, MAKE_LABEL } from "@paperboatlab/ui/packages";
+import { MakePackage } from "@paperboatlab/ui/packages";
 import { ExtendDialog, LibraryClass, classOfLibraryFile } from "./library/LibraryClass.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
 import { Packages } from "./library/Packages.tsx";
@@ -41,8 +41,11 @@ import { focusPanels, fromFocusPanels } from "./shell/focusPanels.ts";
 import { IconView } from "./icon/IconView.tsx";
 import { LibraryModal } from "./shell/Dialogs.tsx";
 import { commandItems, MENUS } from "./shell/menus.ts";
+import { articulaCommands, type Focus, type Side, type Stage } from "./shell/commands.ts";
+import { HELP, docsAt, f1Key, failed, news, toast } from "./shell/docs.ts";
+import type { MessageId, Values } from "./messages.ts";
 import { STUDIO_VERSION } from "./version.ts";
-import { THEMES, useTheme } from "@paperboatlab/ui";
+import { useTheme } from "@paperboatlab/ui";
 import { Opening, openingWords } from "./shell/Opening.tsx";
 import { Simulate, stopWhere, stopWords } from "./simulate/Simulate.tsx";
 import { Viewport3D, type ShapeRun } from "./viewport3d/Viewport3D.tsx";
@@ -57,8 +60,6 @@ import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
 
-type Focus = "code" | "split" | "scopes";
-type Stage = "diagram" | "icon" | "3d" | "text";
 
 function serverUrl(): string {
   const given = new URLSearchParams(location.search).get("server");
@@ -75,13 +76,10 @@ const PAGE_SERVER = SERVER === `ws://${location.host}` ? SERVER : "/";
  *  the page loads. Its banner tops the stage. */
 const opened = exampleFromUrl(location.search);
 
-/** What writes into the workspace: off in an example's window (paperboat#75). */
-const WRITES = new Set(["file.new", "file.save", "file.new-class", "file.new-package"]);
 /** How long a settled page waits to be gone before it warns on leaving again: past the kit Morph's own wait for a
  *  navigation that never comes (4 s), for a Back whose page is down (the kit says nothing back). */
 const LEAVE_MS = 6000;
 
-type Side = "l" | "r";
 /** The Console window's tabs (articula#100): the log and the last check's messages. */
 type ConsoleTab = "log" | "messages";
 const PANELS: { side: Side; name: string; keys: string }[] = [
@@ -293,9 +291,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const { show } = notes;
   // a double-click's "added" toast (gap 08): its Remove is for the model it was made in, and it goes with that model
   const added = useRef<{ id: number; model: string; file?: string } | null>(null);
-  const fail = (e: Error, title?: string) => {
+  // a failure: the Console has its words; the toast is a catalogue message (`{error}` its words), else the kit's
+  const fail = (e: Error, id?: MessageId, params?: Values) => {
     say(e.message, "error");
-    notes.fail(e, title);
+    if (id) show(failed(id, e, params));
+    else notes.fail(e);
   };
   // a Modelica library installed or removed anywhere (paperboat#258): an added one is loaded at once and the Library
   // reads it again, with no restart; the toast says what and from where
@@ -305,13 +305,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   loadLibrary.current = actions.loadLibrary;
   useEffect(() => omc.onPackages((change) => {
     const news = libraryNews(change);
-    const id = show({ title: news.title, detail: news.detail, state: news.load.length ? "working" : "done" });
+    const id = show({ ...toast(news.said.id), title: news.said.title, detail: news.said.detail, state: news.load.length ? "working" : "done" });
     void Promise.allSettled(news.load.map((lib) => loadLibrary.current(lib))).then((done) => {
       setLibraries((n) => n + 1);
       if (!news.load.length) return;
       const failed = done.flatMap((d, i) => (d.status === "rejected" ? [news.load[i]] : []));
-      show({ id, title: news.title, state: failed.length ? "failed" : "done",
-        detail: failed.length ? `${failed.join(", ")} couldn't be loaded: open it from Load library` : news.detail });
+      show({ id, ...(failed.length ? toast("articula.msg.libraries-not-loaded", { title: news.said.title, names: failed.join(", ") })
+        : { ...toast(news.said.id), title: news.said.title, detail: news.said.detail }) });
       recheckNeeds.current();  // a model's needs notice: a library it lacked may be here now
     });
   }), [omc, show]);
@@ -320,10 +320,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   useEffect(() => {
     const s = session.current;
     if (status.state === "ready" && s.id !== undefined) {
-      show({ id: s.id, title: "OpenModelica is back", detail: "a new omc session", state: "done" });
+      show({ id: s.id, ...toast("articula.msg.omc-back") });
       s.id = undefined;
     } else if (status.state === "failed" && s.up && s.id === undefined) {
-      s.id = show({ title: "OpenModelica stopped", detail: "The next call starts a new session; the Console has omc's last messages.", state: "failed" });
+      s.id = show(toast("articula.msg.omc-stopped"));
     }
     if (status.state === "ready") s.up = true;
   }, [status.state, show]);
@@ -361,7 +361,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       for (const line of why.split("\n").filter(Boolean)) say(line, "error");
       openConsole("log");
     },
-    onError: (e) => fail(e, "Can't open the Launcher"),
+    onError: (e) => fail(e, "articula.msg.launcher-not-opened"),
   });
   recheckNeeds.current = needs.recheck;
   // Make a package from these… (paperboat#259, articula#204): the models chosen in Files (Shift or Ctrl click), in the kit's flow
@@ -553,7 +553,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     if (next?.kind === "hub") void readHubs();
   };
   const readPlace = () => omc.op<Place | { kind: null }>("workspace").then((w) => applyPlace(w.kind ? w as Place : null));
-  useEffect(() => void readPlace().catch((e: Error) => fail(e, "Couldn't read the workspace")), [omc]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => void readPlace().catch((e: Error) => fail(e, "articula.msg.workspace-unreadable")), [omc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Switch documents: save the current one first (unless it is being let go), so a tab is never a stale
    *  buffer. A file from outside the workspace switches it: the server says where to. */
@@ -574,7 +574,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       }
       if (!docs.some((d) => d.file === file)) placeTab(file, look);
     } catch (err) {
-      fail(err as Error, "Couldn't open the model");
+      fail(err as Error, "articula.msg.model-not-opened");
     } finally {
       setFileOpen((o) => (o?.file === file ? null : o));
     }
@@ -610,13 +610,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       leftAt.current = window.setTimeout(() => { leaving.current = false; }, LEAVE_MS);
       ok(true);
     } catch (err) {
-      fail(err as Error, "Couldn't save");
+      fail(err as Error, "articula.msg.not-saved");
       ok(false);
     }
   }));
   /** The window stays here (a New window opened, or the other app's page didn't answer): the page asks again on leaving. */
   const stayed = () => { clearTimeout(leftAt.current); leaving.current = false; };
-  const stay = (err: unknown, why: string) => { stayed(); fail(err as Error, why); };
+  const stay = (err: unknown, id: MessageId, params?: Values) => { stayed(); fail(err as Error, id, params); };
   /** After a morph that goes: here only when it went elsewhere (New window) or not at all. */
   const went = () => { if (shared.open === "window") stayed(); };
   /** Unsaved changes ask first (Save, Don't save, Cancel) before `then` lets the shown model go. */
@@ -635,7 +635,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     try {
       await (what ? opener.open(what, work) : work());
     } catch (e) {
-      fail(e as Error, "Couldn't open it");
+      fail(e as Error, "articula.msg.open-failed");
       void readRecent();
     }
   });
@@ -657,12 +657,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       return void sh.pickFolder("Copy the example to").then((p) => p && copyExample(p));
     }
     void omc.op<{ path: string }>("example_copy", { example: example.id, to }).then(
-      (r) => show({ title: `Copied ${example.name}`, detail: `to ${tilde(r.path, home)}, opening in a new window`, state: "done" }),
-      (e) => fail(e, "Couldn't copy the example"));
+      (r) => show(toast("articula.msg.example-copied", { name: example.name, path: tilde(r.path, home) })),
+      (e) => fail(e, "articula.msg.example-not-copied"));
   };
   // its Copy goes to the folder it was opened from (the URL's `to`), else one the user picks
   const exampleTo = opened?.id === example?.id ? opened?.to : undefined;
-  const banner = example && <ExampleBanner name={example.name} pkg={examplePackage(examples.find((x) => x.id === example.id && x.source !== "index") ?? { package: null, version: null })} folder={exampleTo && tilde(exampleTo, home)} cache={example.cache} onCopy={() => copyExample(exampleTo)} />;
+  const banner = example && <div data-help={HELP["example-banner"]} style={{ display: "contents" }}><ExampleBanner name={example.name} pkg={examplePackage(examples.find((x) => x.id === example.id && x.source !== "index") ?? { package: null, version: null })} folder={exampleTo && tilde(exampleTo, home)} cache={example.cache} onCopy={() => copyExample(exampleTo)} /></div>;
   /** A local .mo: the system's dialog in a Paperboat window, a typed path in a browser. */
   const pickLocal = () => {
     const sh = shell();
@@ -685,7 +685,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       await actions.openFile(path);
       await readPlace();
     } catch (e) {
-      fail(e as Error, "Couldn't save");
+      fail(e as Error, "articula.msg.not-saved");
     }
   };
   const saveAs = () => {
@@ -700,10 +700,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       a.download = name;
       a.click();
       URL.revokeObjectURL(a.href);
-    }, (e: Error) => fail(e, "Couldn't save"));
+    }, (e: Error) => fail(e, "articula.msg.not-saved"));
   };
   const newHub = () =>
     setQuestion({
+      help: HELP["new-hub"],
       title: "New hub",
       label: "Name",
       placeholder: "e.g. tank-lab",
@@ -712,7 +713,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         setHubs(Array.isArray(list) ? list : null);
         const made = Array.isArray(list) ? list.find((h) => h.name === name) : undefined;
         if (made) connect(made.id);
-      }, (e) => fail(e, "Couldn't make the hub")),
+      }, (e) => fail(e, "articula.msg.hub-not-made")),
     });
   // a deep link opens a file (another app's Open in Articula, a morph): ?open=<path in the workspace>, or a whole path
   const deepOpen = useRef(new URLSearchParams(location.search).get("open"));
@@ -722,7 +723,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     deepOpen.current = null;
     void openDocument(/^(\/|~|[A-Za-z]:[\\/])/.test(p) || !place ? p : `${place.root}/${p}`);
   }, [place]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the workspace is known
-  const openInMalachite = () => place && void omc.op("hub_open_malachite", { root: place.root }).catch((e) => fail(e, "Couldn't open Malachite"));
+  const openInMalachite = () => place && void omc.op("hub_open_malachite", { root: place.root }).catch((e) => fail(e, "articula.msg.malachite-not-opened"));
   // the well's Files key (Show files): the rail on Files, shown, its tree focused; Switch app… (Alt A): this
   // workspace's running apps and recent files, a file opening here or in its app (paperboat-ui#129)
   const showFiles = () => { setRail("files"); toggle("l", false); focusFiles(); };
@@ -738,7 +739,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const switchFile = (p: string) => place && void openAnywhere(p, {
     apps, self: "articula", mode: shared.open, here: (x) => void openDocument(`${place.root}/${x}`), before: settle,
     openIn: (app, path) => omc.op<{ url: string }>("app_open", { app, root: place.root, path }),
-  }).then(went, (e) => stay(e, `Couldn't open ${baseName(p)}`));
+  }).then(went, (e) => stay(e, "articula.msg.open-elsewhere-failed", { name: baseName(p) }));
   /** A recent entry: a folder opens, a hub connects, a file opens (in its folder or hub). A folder that is
    *  gone leaves the list. */
   const openRecent = (e: RecentEntry) => {
@@ -762,7 +763,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** A .mo dropped on the Start page: its text lands in Articula's own folder (a page gets no real path). */
   const onDrop = (e: DragEvent) => {
     const f = [...e.dataTransfer.files].find((one) => one.name.endsWith(".mo"));
-    if (!f) return void show({ title: "Drop a .mo file", detail: "a folder opens with Open folder… (Ctrl Shift O)", state: "failed" });
+    if (!f) return void show(toast("articula.msg.drop-mo"));
     void f.text().then((text) => openDocument(f.name, text));
   };
   const shownDocs = orderTabs(docs.map((d) => d.file), pinned).map((f) => docs.find((d) => d.file === f)!);
@@ -807,6 +808,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     const parent = parentOf(entry);
     if (!parent) return;
     setQuestion({
+      help: HELP["new-package"],
       title: "New Package",
       label: "Package name",
       value: "NewPackage",
@@ -844,6 +846,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const duplicate = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") return;
     setQuestion({
+      help: HELP.duplicate,
       title: `Duplicate ${entry.name}`,
       label: "New class name",
       value: `${entry.name}Copy`,
@@ -958,6 +961,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       return;
     }
     setQuestion({
+      help: HELP.rename,
       title: `Rename ${entry.name}`,
       label: "New class name",
       value: entry.name,
@@ -1142,6 +1146,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     const part = now?.model?.components.find((c) => now.selection.includes(c.name));
     return part?.class ?? "";
   };
+  // F1 (the window's, so Help… in a menu or Ctrl K always opens Help): the docs' page of the panel or dialog with the
+  // focus (its help id, the kit's helpAtFocus); on the model itself, its diagram or text, or with nothing focused,
+  // Help with the class's documentation, as before
+  useEffect(() => {
+    const on = f1Key(() => setHelpQuery(helpContext()));
+    addEventListener("keydown", on);
+    return () => removeEventListener("keydown", on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // every render: the File menu's handlers close over the workspace and the open model
   // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
@@ -1158,23 +1170,28 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const openExample = (id: string) => omc.op("example_open", copyTo ? { example: id, to: copyTo } : { example: id }).then((r) => {
     const i = installOffer(r);
     if (i) offerExample({ id, name: examples.find((x) => x.id === id)?.name ?? id.split("/").pop()!, pkg: i.package, version: i.version || undefined });
-  }, (e) => fail(e, "Couldn't open the example"));
+  }, (e) => fail(e, "articula.msg.example-not-opened"));
   const installAndOpen = (o: Offer) => {
     const version = o.version ?? examples.find((x) => x.id === o.id)?.version ?? "";
-    const t = show({ title: `Installing ${o.pkg}`, detail: `for the example ${o.name}`, state: "working" });
+    const t = show({ ...toast("articula.msg.library-installing", { package: o.pkg, line: `for the example ${o.name}` }), state: "working" });
     omc.op<{ job: number }>("package_install", { package: o.pkg, version })
-      .then(({ job }) => waitJob(omc, job, (line) => show({ id: t, title: `Installing ${o.pkg}`, detail: line, state: "working" }), o.pkg))
+      .then(({ job }) => waitJob(omc, job, (line) => show({ id: t, ...toast("articula.msg.library-installing", { package: o.pkg, line }), state: "working" }), o.pkg))
       .then(async () => {
         await readExamples();
-        show({ id: t, title: `${o.pkg}${version ? ` ${version}` : ""} installed`, detail: `opening ${o.name}`, state: "done" });
+        show({ id: t, ...toast("articula.msg.library-installed", { package: o.pkg, version: version ? ` ${version}` : "", example: o.name }) });
         await openExample(o.id);
-      }, (e) => show({ id: t, title: `${o.pkg} wasn't installed`, detail: e instanceof Error ? e.message : String(e), state: "failed" }));
+      }, (e) => show({ id: t, ...failed("articula.msg.library-not-installed", e, { package: o.pkg }) }));
   };
-  const commands: Command[] = [
-    // File: the same items in the same order in every app (the kit's fileMenu); the model's own below
-    ...fileMenu({
-      noun: "model", workspace: place ?? null, file: !!model, hubs: malachite, recent: recentItems,
-      onNew: () => setQuestion({
+  const commands: Command[] = articulaCommands({
+    place: place ?? null, model: !!model, hubs: malachite, recent: recentItems, readOnly, chosen: chosenFiles.length, makeWhy: MAKE_WHY, stationWhy: exportWhy,
+    exportKinds: exportKinds({ model, stationWhy: exportWhy || undefined, run: lastRun }), importKinds: importKinds(model),
+    undo: { files: !!undoWords.files, undo: undoWords.undo, redo: undoWords.redo, canUndo: undoWords.files ? fileSteps.canUndo : actions.canUndo, canRedo: undoWords.files ? fileSteps.canRedo : actions.canRedo },
+    editor, setEditor, messages: messages.length, consoleShown, messagesShown: consoleShown && consoleTab === "messages", running,
+    stages: stageOptions, stage: stageView, view, focus, shown: (s) => (s === "l" ? fit.shown("l") : side), focusMode: { on: focusMode.on, onToggle: focusMode.toggle },
+    theme, examples, tabs: { current, preview },
+    on: {
+      newModel: () => setQuestion({
+        help: HELP["new-model"],
         title: "New model",
         label: "Model name",
         value: "NewModel",
@@ -1182,137 +1199,31 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         run: async (name) => {
           if (editorHandle.current?.dirty) await editorHandle.current.save();
           else if (actions.dirty) await actions.save();
-          await actions.newModel(name.endsWith(".mo") ? name : `${name}.mo`).catch((e) => fail(e, "Couldn't make the model"));
+          await actions.newModel(name.endsWith(".mo") ? name : `${name}.mo`).catch((e) => fail(e, "articula.msg.model-not-made"));
           await readPlace();
           refreshWorkspace();
         },
       }),
-      onOpenFile: openFile,
-      onOpenFolder: pickFolder,
-      onConnect: openConnect,
-      onSave: () => void saveCurrent().catch((e) => fail(e, "Couldn't save")),
-      onSaveAs: saveAs,
-      onCloseFile: () => model?.file && guard(undefined, (autosave) => closeDocuments([model.file!], autosave)),
-      onCloseWorkspace: closePlace,
-      onSettings: () => setSettingsPage("general"),
-    }),
-    {
-      id: "file.new-class",
-      label: "New class…",
-      menu: "model",
-      group: "new",
-      shortcut: "Ctrl Shift N",
-      chord: { key: "n", ctrl: true, shift: true },
-      enabled: !!place,
-      why: "open a folder first",
-      run: () => openNewClass(),
+      openFile, openFolder: pickFolder, connect: openConnect,
+      save: () => void saveCurrent().catch((e) => fail(e, "articula.msg.not-saved")),
+      saveAs,
+      closeFile: () => model?.file && guard(undefined, (autosave) => closeDocuments([model.file!], autosave)),
+      closePlace, settings: setSettingsPage,
+      newClass: () => openNewClass(), newPackage: () => newPackage(), loadLibrary: () => setLibraryModalOpen(true),
+      transfer: (mode, kind) => openTransfer(mode, kind),
+      undoFiles: () => { void fileSteps.undo(); }, redoFiles: () => { void fileSteps.redo(); }, undo: actions.undo, redo: actions.redo,
+      check: () => void runCheck(), flat: () => (setView("flat"), setSide(() => true)), messages: () => openConsole("messages"),
+      simulate: () => (setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))),
+      cancel: () => window.dispatchEvent(new Event("articula:cancel")), solver: () => window.dispatchEvent(new Event("articula:solver")),
+      libraries: () => setPackagesOpen(true), runtimes: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "articula.msg.launcher-not-opened")),
+      search: () => setSearchOpen(true), toggle: (s) => fit.toggle(s), console: toggleConsole, notch: () => notch.current?.toggle(),
+      stage: setStageView, view: (v) => (setView(v), setSide(() => true)), focus: (f) => (setFocus(f), setSide(() => true)), setTheme,
+      help: () => setHelpQuery(helpContext()), shortcuts: () => setSettingsPage("shortcuts"), about: () => setAboutOpen(true), keep,
+      openExample: (id) => void openExample(id),
+      offerExample: (e) => offerExample({ id: e.id, name: e.name, pkg: e.package!, version: e.version ?? undefined, index: e.index ?? undefined }),
+      files: showFiles, switchApp: openSwitcher, make: () => setMaking(chosenFiles),
     },
-    {
-      id: "file.new-package",
-      label: "New package…",
-      menu: "model",
-      group: "new",
-      enabled: !!place,
-      why: "open a folder first",
-      run: () => newPackage(),
-    },
-    {
-      id: "file.load-library",
-      label: "Load a library…",
-      menu: "model",
-      group: "library",
-      run: () => setLibraryModalOpen(true),
-    },
-    {
-      id: "file.export",
-      label: "Export…",
-      menu: "model",
-      group: "export",
-      shortcut: "Ctrl E",
-      chord: { key: "e", ctrl: true },
-      enabled: !!model && !!place,
-      why: place ? "open a model first" : "open a folder or a hub first: an export goes into it",
-      run: () => openTransfer("export"),
-    },
-    { ...transferMenu("export", exportKinds({ model, stationWhy: exportWhy || undefined, run: lastRun }), openTransfer), menu: "model", group: "export", enabled: !!model && !!place, why: "open a model first" },
-    { ...transferMenu("import", importKinds(model), openTransfer), menu: "model", group: "export", enabled: !!model && !!place, why: "open a model first" },
-
-    // Edit menu
-    // Files' step while the tree had the focus last ("Undo rename of Tank"), else the model's
-    undoWords.files
-      ? { id: "undo", label: undoWords.undo, menu: "edit", group: "history", shortcut: "Ctrl Z", enabled: fileSteps.canUndo, why: "nothing to undo in Files", run: () => { void fileSteps.undo(); } }
-      : { id: "undo", label: "Undo", menu: "edit", group: "history", shortcut: "Ctrl Z", enabled: actions.canUndo, run: actions.undo },
-    undoWords.files
-      ? { id: "redo", label: undoWords.redo, menu: "edit", group: "history", shortcut: "Ctrl Shift Z", enabled: fileSteps.canRedo, why: "nothing to redo in Files", run: () => { void fileSteps.redo(); } }
-      : { id: "redo", label: "Redo", menu: "edit", group: "history", shortcut: "Ctrl Shift Z", enabled: actions.canRedo, run: actions.redo },
-    ...editorKeyCommands(editor, setEditor),  // Editor keys: Standard, Vim, Helix (Settings › Editor › Keys)
-
-    // Model menu (#68)
-    {
-      id: "model.check",
-      label: "Check",
-      menu: "model",
-      group: "check",
-      shortcut: "Ctrl Shift C",
-      chord: { key: "c", ctrl: true, shift: true },
-      enabled: Boolean(model),
-      run: () => void runCheck(),
-    },
-    {
-      id: "model.flat",
-      label: "Show the flat model",
-      menu: "model",
-      group: "check",
-      // no key: Ctrl Shift F is focus mode's in every app (the owner's choice 2026-12-07); the Model menu and Ctrl K have it
-      enabled: Boolean(model),
-      run: () => (setView("flat"), setSide(() => true)),
-    },
-    {
-      id: "model.messages",
-      label: "Messages",
-      menu: "model",
-      group: "show",
-      meta: messages.length ? String(messages.length) : undefined,
-      checked: consoleShown && consoleTab === "messages",
-      enabled: Boolean(model),
-      run: () => openConsole("messages"),
-    },
-
-    // Model menu: Simulate and its settings (Check and the flat model are above)
-    { id: "simulate", label: "Simulate", menu: "model", group: "simulate", shortcut: "Ctrl R", chord: { key: "r", ctrl: true }, enabled: !!model && !running, why: running ? "a simulation is running" : "open a model first", run: () => (setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))) },
-    { id: "cancel-simulate", label: "Cancel simulation", menu: "model", group: "simulate", enabled: running, why: "no simulation is running", run: () => window.dispatchEvent(new Event("articula:cancel")) },
-    { id: "solver", label: "Simulation setup…", menu: "model", group: "solver", run: () => window.dispatchEvent(new Event("articula:solver")) },
-    { id: "libraries", label: "Libraries…", menu: "model", group: "libraries", run: () => setPackagesOpen(true) },
-    { id: "runtimes", label: "Manage runtimes…", menu: "model", group: "libraries", icon: "a-runtimes", run: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "Couldn't open the Launcher")) },
-
-    // View menu
-    { id: "view.search", label: "Command search…", menu: "view", group: "search", shortcut: "Ctrl K", chord: SEARCH_CHORD, quiet: true, run: () => setSearchOpen(true) },
-    { id: "rail", label: "Files and library", menu: "view", group: "panes", shortcut: "Ctrl B", chord: { key: "b", ctrl: true }, checked: fit.shown("l"), run: () => toggle("l") },
-    { id: "side", label: "Source and Simulate", menu: "view", group: "panes", shortcut: "Ctrl Alt B", chord: { key: "b", ctrl: true, alt: true }, checked: side, run: () => toggle("r") },
-    { id: "console", label: "Console", menu: "view", group: "panes", shortcut: "Ctrl `", chord: { key: "`", ctrl: true }, checked: consoleShown, run: toggleConsole },
-    focusCommand({ on: focusMode.on, onToggle: focusMode.toggle }),
-    { id: "notch", label: "Simulate and check", menu: "view", group: "panes", shortcut: "Ctrl .", chord: { key: ".", ctrl: true }, enabled: !!model, why: "open a model first", run: () => notch.current?.toggle() },
-    ...stageOptions.map((option): Command => ({ id: `stage-${option.value}`, label: option.label, menu: "view", group: "stage", checked: stageView === option.value, run: () => setStageView(option.value) })),
-    { id: "flat", label: "Flat model", menu: "view", group: "source", checked: view === "flat", run: () => (setView("flat"), setSide(() => true)) },
-    { id: "cpp", label: "Causal ODE (C++)", menu: "view", group: "source", checked: view === "cpp", run: () => (setView("cpp"), setSide(() => true)) },
-    ...(["code", "split", "scopes"] as Focus[]).map((f): Command => ({ id: `focus-${f}`, label: f === "split" ? "Source and plots" : f === "code" ? "Source only" : "Plots only", menu: "view", group: "focus", checked: focus === f, run: () => (setFocus(f), setSide(() => true)) })),
-    { id: "sheet", label: "Interface sheet", menu: "view", group: "sheet", shortcut: "Alt V", chord: { key: "v", alt: true }, run: () => fit.toggle("v") },
-    ...THEMES.map((t): Command => ({ id: `theme-${t}`, label: t[0].toUpperCase() + t.slice(1), menu: "view", group: "theme", checked: theme === t, run: () => setTheme(t) })),
-    { ...helpCommand(() => setHelpQuery(helpContext())), menu: "help" },
-    // Ctrl / in the text editor is its toggle comment: the key opens Settings only from outside it
-    { id: "help.shortcuts", label: "Keyboard shortcuts", menu: "help", group: "help", shortcut: "Ctrl /", chord: { key: "/", ctrl: true },
-      enabled: () => !document.activeElement?.closest(".cm-editor"), run: () => setSettingsPage("shortcuts") },
-    { id: "about", label: "About Articula", menu: "help", group: "about", run: () => setAboutOpen(true) },
-    keepCommand({ current, preview }, keep),   // Keep open: Ctrl K only, as the examples
-    ...exampleCommands(examples, (id) => void openExample(id),
-      (e) => offerExample({ id: e.id, name: e.name, pkg: e.package!, version: e.version ?? undefined, index: e.index ?? undefined })),
-  ];
-  commands.push(...hubCommands({ onFiles: showFiles, onSwitch: openSwitcher }).map((c) => ({ ...c, enabled: !!place, why: "no folder open" })));
-  // the command search's, not a menu's: the models are chosen in Files
-  commands.push({ id: "package.make", label: MAKE_LABEL, menu: "files", group: "files", enabled: !!place && !readOnly && chosenFiles.length > 0, why: !place ? "no folder open" : readOnly ? "an example is read-only" : MAKE_WHY,
-    meta: chosenFiles.length ? `${chosenFiles.length} file${chosenFiles.length === 1 ? "" : "s"}` : undefined, run: () => setMaking(chosenFiles) });
-  // an example's window: nothing that would write into it runs (Save as still goes elsewhere: a copy the user keeps)
-  if (readOnly) for (const c of commands) if (WRITES.has(c.id)) Object.assign(c, { enabled: false, why: readOnly });
+  });
   useShortcuts(commands);
   // Articula's shortcuts in the Text view's editor go ahead of Vim's or Helix's mode (Ctrl B is Vim's page up, Ctrl R
   // its redo): the editor claims the key, so the mode leaves it, and the window's useShortcuts runs the command as
@@ -1340,10 +1251,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   return (
     <StudioContext.Provider value={api}>
+      <DocsScope docs={docsAt()}>
       <div className="win studio frame">
         <Morph app="articula" label="Articula" before={settle} />
         {/* its server stopped and another took the port (another session's, another Paperboat home's): it says so */}
-        <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
+        <HelpScope id={HELP["server-gone"]}><ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} /></HelpScope>
         <header ref={bar} className="bar">
           <span className="lk"><AppMark app="articula" size={26} idle={!live} label="Articula" /><span className="wm">Articula</span></span>
           <MenuBar commands={commands} menus={MENUS} />
@@ -1372,7 +1284,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         ) : !place ? (
           <main className="ws">
             <div className="mid bay start-bay">
-              <div className="panel start-card">
+              <div className="panel start-card" data-help={HELP.start}>
                 <Start app="Articula" noun="model" nouns="models" hubs={malachite} recent={recent} home={home} opening={opener.opening ?? fileOpening}
                   onOpenFolder={pickFolder} onOpenFile={openFile} onNew={() => commands.find((c) => c.id === "file.new")?.run()} onConnect={openConnect}
                   onRecent={openRecent} onDrop={onDrop} />
@@ -1420,7 +1332,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   // in the model it was added to: the toast goes when that model does, and after a while
                   api.select([name]);
                   const where = { model: model.name, file: model.file };
-                  const id = show({ title: `${name} added to ${model.name}`, detail: cls, actions: [{ label: "Remove", run: () => {
+                  const id = show({ ...toast("articula.msg.part-added", { name, model: model.name, class: cls }), actions: [{ label: "Remove", run: () => {
                     notes.dismiss(id);
                     if (added.current?.id === id && api.model.name === where.model) void actions.remove([name], []);
                   } }] });
@@ -1432,7 +1344,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             {!api || !model ? (
               <div className="mid bay empty-bay">
                 {banner}
-                <main className="panel stage" aria-label="No model open" data-focus>
+                <main className="panel stage" aria-label="No model open" data-focus data-help={HELP.stage}>
                   <p className="stage-empty" role="status">{fileWords
                     ? <span className="stage-opening"><Spinner size={16} />{fileWords.say}<span className="mono">{fileWords.detail}</span></span>
                     : <span>No model open: pick one in Files, or New model (Ctrl N).</span>}</p>
@@ -1443,8 +1355,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onSize={(w) => (setSimWidth(w), laid.r && toggle("r", false))} onHidden={() => toggle("r", true)}>
             <div className="mid bay">
               {banner}
-              {needs.notice}
-              <main className="panel stage" aria-label={model.name} data-focus>
+              {needs.notice && <div data-help={HELP["model-needs"]} style={{ display: "contents" }}>{needs.notice}</div>}
+              <main className="panel stage" aria-label={model.name} data-focus data-help={HELP.stage}>
                 <EditorTabs label="Open models" current={current} menu={docMenu} onKeep={keep}
                   tabs={strip.map((id) => {
                     const d = docs.find((x) => x.file === id), cls = classOf(id);
@@ -1474,7 +1386,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                       states={docStates}
                       readOnly={readOnly}
                       keys={textKeys}
-                      onRefused={(why) => show({ title: "Not saved: the example is read-only", detail: why, state: "failed" })}
+                      onRefused={(why) => show(toast("articula.msg.example-not-saved", { why }))}
                       actions={actions}
                       line={sourceLine}
                       theme={shown}
@@ -1511,7 +1423,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 unchecked={textDirty}
               />
             </div>
-            <Panel name="Simulate" side="right" icon="play" width={simWidth} {...fit.panel("r")} className={`simside focus-${focus}`}
+            <Panel help={HELP.simulate} name="Simulate" side="right" icon="play" width={simWidth} {...fit.panel("r")} className={`simside focus-${focus}`}
               head={<Segmented<Focus> label="Focus" value={focus} onChange={setFocus} options={[
                 { value: "code", label: "Source", hint: "The source fills the card" },
                 { value: "split", label: "Both", hint: "Source above, plots below" },
@@ -1537,60 +1449,60 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
         {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}
         {trashOpen && workspace && (
-          <TrashDialog where={tilde(workspace.root, home)} keep={trashList?.keep} list={trashList?.list ?? null} onClose={() => setTrashOpen(false)}
+          <HelpScope id={HELP.trash}><TrashDialog where={tilde(workspace.root, home)} keep={trashList?.keep} list={trashList?.list ?? null} onClose={() => setTrashOpen(false)}
             onRestore={(t) => actions.trashRestore(t.id).then((r) => restoredHere(r.path), (e: Error) => fail(e))}
             onDelete={(t) => actions.trashDelete(t.id).then(() => setTrashVersion((n) => n + 1), (e: Error) => fail(e))}
-            onEmpty={() => actions.trashEmpty().then(() => setTrashVersion((n) => n + 1), (e: Error) => fail(e))} />
+            onEmpty={() => actions.trashEmpty().then(() => setTrashVersion((n) => n + 1), (e: Error) => fail(e))} /></HelpScope>
         )}
 
-        {ask === "open" && <AskOpen what="a model" types={["mo"]} hubs={hubs?.length ?? 0} onLocal={() => (setAsk(null), pickLocal())} onConnect={openConnect} onClose={() => setAsk(null)} />}
-        {ask === "connect" && hubs && <ConnectHub app="Articula" hubs={hubs} opening={opener.opening} onConnect={(id) => (setAsk(null), connect(id))} onNew={() => (setAsk(null), newHub())} onClose={() => setAsk(null)} />}
+        {ask === "open" && <HelpScope id={HELP["open-local"]}><AskOpen what="a model" types={["mo"]} hubs={hubs?.length ?? 0} onLocal={() => (setAsk(null), pickLocal())} onConnect={openConnect} onClose={() => setAsk(null)} /></HelpScope>}
+        {ask === "connect" && hubs && <HelpScope id={HELP["connect-hub"]}><ConnectHub app="Articula" hubs={hubs} opening={opener.opening} onConnect={(id) => (setAsk(null), connect(id))} onNew={() => (setAsk(null), newHub())} onClose={() => setAsk(null)} /></HelpScope>}
         {ask === "pickOpen" && place && hub && (
-          <OpenFile what="a model" types={["mo"]} kinds="Models" hub={hub} list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })} describe={describeFile}
-            onClose={() => setAsk(null)} onOpen={(path) => (setAsk(null), void openDocument(`${place.root}/${path}`))} />
+          <HelpScope id={HELP["open-from-hub"]}><OpenFile what="a model" types={["mo"]} kinds="Models" hub={hub} list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })} describe={describeFile}
+            onClose={() => setAsk(null)} onOpen={(path) => (setAsk(null), void openDocument(`${place.root}/${path}`))} /></HelpScope>
         )}
         {ask === "pickSave" && place && hub && (
-          <SaveFile what="the model" types={["mo"]} hub={hub} list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })} name={modelFile ? baseName(modelFile) : `${model?.name}.mo`}
-            onClose={() => setAsk(null)} onSave={(path) => (setAsk(null), void saveAsTo(`${place.root}/${path}`))} />
+          <HelpScope id={HELP["save-to-hub"]}><SaveFile what="the model" types={["mo"]} hub={hub} list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })} name={modelFile ? baseName(modelFile) : `${model?.name}.mo`}
+            onClose={() => setAsk(null)} onSave={(path) => (setAsk(null), void saveAsTo(`${place.root}/${path}`))} /></HelpScope>
         )}
-        {making && place && <MakePackage paths={making} root={place.root} hub={place.kind === "hub" ? place.name : undefined} lead={MAKE_LEAD}
+        {making && place && <HelpScope id={HELP["make-package"]}><MakePackage paths={making} root={place.root} hub={place.kind === "hub" ? place.name : undefined} lead={MAKE_LEAD}
           licenceHint={makeLicenceHint} calls={makeCalls} show={show} pickFolder={pickMakeFolder} folderKey="articula.make.folder"
           onMade={(m) => { if (m.installed) void Promise.allSettled(madeLibraries(m.addons).map((lib) => loadLibrary.current(lib))).then(() => setLibraries((n) => n + 1)); }}
-          onClose={() => setMaking(null)} />}
-        {askMakeFolder && <TypedPath title={askMakeFolder.title} onClose={() => { askMakeFolder.done(null); setAskMakeFolder(null); }}
-          onOpen={(p) => { askMakeFolder.done(p); setAskMakeFolder(null); }} />}
-        {ask === "copyTo" && <TypedPath title="Copy the example to" onClose={() => setAsk(null)} onOpen={(p) => (setAsk(null), copyExample(p))} />}
+          onClose={() => setMaking(null)} /></HelpScope>}
+        {askMakeFolder && <HelpScope id={HELP["choose-folder"]}><TypedPath title={askMakeFolder.title} onClose={() => { askMakeFolder.done(null); setAskMakeFolder(null); }}
+          onOpen={(p) => { askMakeFolder.done(p); setAskMakeFolder(null); }} /></HelpScope>}
+        {ask === "copyTo" && <HelpScope id={HELP["copy-example"]}><TypedPath title="Copy the example to" onClose={() => setAsk(null)} onOpen={(p) => (setAsk(null), copyExample(p))} /></HelpScope>}
         {(ask === "folder" || ask === "file") && (
-          <TypedPath title={ask === "folder" ? "Open folder" : "Open a local file"} what={ask} initial={place && ask === "folder" ? "" : place ? `${place.root}/` : ""}
-            onClose={() => setAsk(null)} onOpen={(p) => (setAsk(null), ask === "folder" ? openFolder(p) : void openDocument(p))} />
+          <HelpScope id={HELP["typed-path"]}><TypedPath title={ask === "folder" ? "Open folder" : "Open a local file"} what={ask} initial={place && ask === "folder" ? "" : place ? `${place.root}/` : ""}
+            onClose={() => setAsk(null)} onOpen={(p) => (setAsk(null), ask === "folder" ? openFolder(p) : void openDocument(p))} /></HelpScope>
         )}
         {unsaved && model && (
-          <Unsaved name={modelFile ? baseName(modelFile) : model.name} closing={unsaved.closing}
-            onSave={() => { const go = unsaved.then; setUnsaved(null); void saveCurrent().then(() => go(true), (e) => fail(e, "Couldn't save")); }}
+          <HelpScope id={HELP.unsaved}><Unsaved name={modelFile ? baseName(modelFile) : model.name} closing={unsaved.closing}
+            onSave={() => { const go = unsaved.then; setUnsaved(null); void saveCurrent().then(() => go(true), (e) => fail(e, "articula.msg.not-saved")); }}
             onDiscard={() => { const go = unsaved.then; setUnsaved(null); void go(false); }}
-            onClose={() => setUnsaved(null)} />
+            onClose={() => setUnsaved(null)} /></HelpScope>
         )}
         {transfer && place && (
           <ArticulaTransfer mode={transfer.mode} kind={transfer.kind} omc={omc} api={api} model={model} root={place.root} run={lastRun} exportsTo={example?.exports}
             hub={place.kind === "hub"} pickOut={place.kind === "hub" ? (hub ? pickExport : undefined) : shell() ? pickExport : undefined}
             stationWhy={exportWhy || undefined}
             onKind={(m, k) => { lastKind.current = { ...lastKind.current, [m]: k }; writeStored("articula.transfer", lastKind.current); }}
-            onDone={(title, detail, mode) => { say(`${title}: ${detail}`); show({ title, detail, state: "done" }); if (mode === "export") refreshWorkspace(); }}
-            onFail={(e, mode) => fail(e, mode === "export" ? "Export failed" : "Import failed")}
+            onDone={(done, mode) => { say(`${done.title}: ${done.detail}`); show(news(done)); if (mode === "export") refreshWorkspace(); }}
+            onFail={(e, mode) => fail(e, mode === "export" ? "articula.msg.export-failed" : "articula.msg.import-failed")}
             onClose={() => setTransfer(null)} />
         )}
         {exportPick && place && hub && (
-          <SaveFile what="the export" types={exportPick.types} hub={hub} list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })} name={exportPick.name}
-            onClose={() => (exportPick.done(null), setExportPick(null))} onSave={(path) => (exportPick.done(path), setExportPick(null))} />
+          <HelpScope id={HELP["export-to-hub"]}><SaveFile what="the export" types={exportPick.types} hub={hub} list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })} name={exportPick.name}
+            onClose={() => (exportPick.done(null), setExportPick(null))} onSave={(path) => (exportPick.done(path), setExportPick(null))} /></HelpScope>
         )}
 
         {libraryModalOpen && (
           <LibraryModal
             onLoad={(lib) => {
-              const id = show({ title: `Loading ${lib}`, state: "working" });
+              const id = show({ ...toast("articula.msg.library-loading", { library: lib }), state: "working" });
               return actions.loadLibrary(lib).then(
-                () => (setLibraries((n) => n + 1), void show({ id, title: `Loaded ${lib}`, detail: "in the Library", state: "done" })),
-                (e: Error) => (say(e.message, "error"), void show({ id, title: `Couldn't load ${lib}`, detail: e.message, state: "failed" })),
+                () => (setLibraries((n) => n + 1), void show({ id, ...toast("articula.msg.library-loaded", { library: lib }) })),
+                (e: Error) => (say(e.message, "error"), void show({ id, ...failed("articula.msg.library-not-loaded", e, { library: lib }) })),
               );
             }}
             onClose={() => setLibraryModalOpen(false)}
@@ -1598,16 +1510,16 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         )}
 
         {packagesOpen && (
-          <PackageWindow title="Modelica libraries" tags={[status.version || "omc", "yours, in every workspace"]} onClose={() => setPackagesOpen(false)}>
+          <HelpScope id={HELP.libraries}><PackageWindow title="Modelica libraries" tags={[status.version || "omc", "yours, in every workspace"]} onClose={() => setPackagesOpen(false)}>
             <Packages omc={omc} />
-          </PackageWindow>
+          </PackageWindow></HelpScope>
         )}
 
-        {aboutOpen && <About app="articula" role="Acausal physical modelling on OpenModelica" version={STUDIO_VERSION}
+        {aboutOpen && <HelpScope id={HELP.about}><About app="articula" role="Acausal physical modelling on OpenModelica" version={STUDIO_VERSION}
           paperboat={paperboat} info={`omc ${/\d+\.\d+\.\d+/.exec(status.version)?.[0] ?? "…"} · protocol articula/0`}
-          repo="paperboatlab/articula" credits={CREDITS} onClose={() => setAboutOpen(false)} />}
+          repo="paperboatlab/articula" credits={CREDITS} onClose={() => setAboutOpen(false)} /></HelpScope>}
         {settingsPage && (
-          <Settings app="Articula" page={settingsPage} onClose={() => setSettingsPage(null)} pages={[
+          <HelpScope id={HELP.settings}><Settings app="Articula" page={settingsPage} onClose={() => setSettingsPage(null)} pages={[
             { id: "general", label: "General", icon: "a-settings", body: <GeneralSettings settings={shared} set={set} /> },
             { id: "articula", label: "Articula", icon: "mark-articula", body: <>
               <SettingsSection title="OpenModelica">
@@ -1646,25 +1558,26 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               </SettingsSection>
             </div> }] : []),
             { id: "shortcuts", label: "Shortcuts", icon: "keys", body: <ShortcutList commands={commands} menus={MENUS} /> },
-          ]} />
+          ]} /></HelpScope>
         )}
-        {consoleShown && <ConsoleWindow onClose={() => setConsoleShown(false)} triggerRef={conKey} tab={consoleTab} onTab={(t) => setConsoleTab(t as ConsoleTab)} tabs={[
+        {consoleShown && <HelpScope id={HELP.console}><ConsoleWindow onClose={() => setConsoleShown(false)} triggerRef={conKey} tab={consoleTab} onTab={(t) => setConsoleTab(t as ConsoleTab)} tabs={[
           { value: "log", label: "Log", count: logErrors, content: <Console logs={logs} />, meta: `${logs.length} ${logs.length === 1 ? "line" : "lines"}`, text: logs.length ? () => logs.map(logText).join("\n") : undefined },
           { value: "messages", label: "Messages", count: messages.length, meta: `${msgCounts.error} ${msgCounts.error === 1 ? "error" : "errors"} · ${msgCounts.warning} ${msgCounts.warning === 1 ? "warning" : "warnings"}`,
             content: <MessageList messages={messages} selected={selectedMessage} onSelect={setSelectedMessage} onOpen={(m) => (stopped && m === messages[0] ? openStop(stopped) : openMessage(m))} empty="No messages. Model › Check (Ctrl Shift C)." />,
             tools: <Key size="sm" kind="quiet" icon="check" disabled={checking || !model} onClick={() => void runCheck()}>{checking ? "Checking…" : "Check model"}</Key> },
-        ]} />}
-        {helpQuery !== null && <HelpWindow app="Articula" provider={helpProvider} commands={commands} query={helpQuery} onClose={() => setHelpQuery(null)} />}
+        ]} /></HelpScope>}
+        {helpQuery !== null && <HelpScope id={HELP.help}><HelpWindow app="Articula" provider={helpProvider} commands={commands} query={helpQuery} onClose={() => setHelpQuery(null)} /></HelpScope>}
 
         <Toasts toasts={notes.toasts} onDismiss={notes.dismiss} />
-        {switcher && <AppSwitcher items={switcher} labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))} onClose={() => setSwitcher(null)}
+        {switcher && <HelpScope id={HELP["app-switcher"]}><AppSwitcher items={switcher} labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))} onClose={() => setSwitcher(null)}
           onFile={(p) => { setSwitcher(null); switchFile(p); }}
-          onApp={(it) => { setSwitcher(null); void settle().then(async (ok) => { if (ok) await openElsewhere(it.url, { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file }, shared.open); went(); }).catch((e) => stay(e, "Couldn't switch")); }} />}
-        {searchOpen && <Search items={searchItems} footer={exampleFooter} scopes={["All", "Commands", "Files"]} placeholder={`Search ${place ? place.name : "the commands"}, or run a command`} onClose={() => setSearchOpen(false)} />}
-        {offer && <ExampleOffer name={offer.name} pkg={offer.pkg} version={offer.version} index={offer.index} adds={offer.adds}
-          onInstall={() => installAndOpen(offer)} onClose={() => setOffer(null)} />}
+          onApp={(it) => { setSwitcher(null); void settle().then(async (ok) => { if (ok) await openElsewhere(it.url, { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file }, shared.open); went(); }).catch((e) => stay(e, "articula.msg.switch-failed")); }} /></HelpScope>}
+        {searchOpen && <HelpScope id={HELP.search}><Search items={searchItems} footer={exampleFooter} scopes={["All", "Commands", "Files"]} placeholder={`Search ${place ? place.name : "the commands"}, or run a command`} onClose={() => setSearchOpen(false)} /></HelpScope>}
+        {offer && <HelpScope id={HELP["example-offer"]}><ExampleOffer name={offer.name} pkg={offer.pkg} version={offer.version} index={offer.index} adds={offer.adds}
+          onInstall={() => installAndOpen(offer)} onClose={() => setOffer(null)} /></HelpScope>}
 
       </div>
+      </DocsScope>
     </StudioContext.Provider>
   );
 }

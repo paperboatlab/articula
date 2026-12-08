@@ -2,7 +2,8 @@
 // every refusal the server sends, once, with what it means and what to do. The page takes its words from here, and
 // the server (C++) from server/include/articula/said.hpp, which `npm run docs:export` writes from the `server`
 // ones (the kit's cppMessages), so the text lives in one place; the docs' Messages page reads docs/export/messages.json.
-import { catalogue, type MessageParams, type MessageSpec, type Said as KitSaid } from "@paperboatlab/ui";
+import type { MessageParams, MessageSpec } from "@paperboatlab/ui";
+import { catalogue, type Said as KitSaid } from "@paperboatlab/ui/messages-server";
 
 const msg = <const T extends readonly MessageSpec[]>(list: T) => list;
 

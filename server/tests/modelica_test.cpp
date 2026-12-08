@@ -1192,7 +1192,7 @@ int main(void) {
   CHECK(two.find("v.y = ::t2_external_2((p_.tab_tableID).get(), v.u1, v.u2);") != std::string::npos);
   // a table read from a file: refused with its reason (`dae/combi_table_file.xml`, tableOnFile = true)
   CHECK_THROWS_WITH(mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_file.xml"), "Tab.TF"),
-                    "can't be a station yet: the table tab is read from a file (tableOnFile = true), and a station's module has no file access: "
+                    "can't be an ODE: the table tab is read from a file (tableOnFile = true), and a station's module has no file access: "
                     "give the table in the model (table = [...], tableOnFile = false)");
 }
 

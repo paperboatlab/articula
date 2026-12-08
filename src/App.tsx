@@ -36,7 +36,7 @@ import { ComponentDialog } from "./popover/ComponentDialog.tsx";
 import { checkTargets, classesIn, passes, resultMessages, summary, type CheckResult } from "./shell/checkAll.ts";
 import { atom, parseValue } from "./omc/parse.ts";
 import type { Nested } from "./shell/Rail.tsx";
-import { InterfaceSheet } from "./sheet/index.tsx";
+import { InterfaceSheet, SHEET_GAP, SHEET_OVER, SHEET_W, SLIM } from "./sheet/index.tsx";
 import { focusPanels, fromFocusPanels } from "./shell/focusPanels.ts";
 import { IconView } from "./icon/IconView.tsx";
 import { LibraryModal } from "./shell/Dialogs.tsx";
@@ -102,10 +102,11 @@ const settingsIO = (omc: OmcClient): SettingsIO => ({
 });
 
 
-// The stage's minimum width: in a narrower window Files and Simulate fold to their slim bars (the kit's usePanelFit),
-// Simulate kept longest; what else the row takes: the bay's edges and padding (2 + 2 × 14), the gutter before
-// Simulate (14) and the Variables sheet's slim bar at the window's right edge (38)
-const STAGE_MIN = 420, FILES_W = 272, ROW_FIXED = 2 + 2 * 14 + 14 + 38;
+// The stage's minimum width: in a narrower window Files, Simulate and the Variables sheet fold to their slim bars (the
+// kit's usePanelFit), Simulate kept longest; what else the row takes: the bay's edges and padding (2 + 2 × 14) and the
+// gutter before Simulate (14). The sheet lies over Simulate while Simulate is docked, taking no room of its own
+// (`floats`) but Simulate's width at least (SHEET_OVER); once Simulate folds or is hidden it takes its own (QA A1).
+const STAGE_MIN = 420, FILES_W = 272, ROW_FIXED = 2 + 2 * 14 + 14;
 
 export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
@@ -169,8 +170,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [simWidth, setSimWidth] = useState(() => readStored("articula.simWidth", (v): v is number => typeof v === "number") ?? 420);
   useEffect(() => writeStored("articula.simWidth", simWidth), [simWidth]);
   // the cards as laid out: those the window has no room for folded, one opened again lying over the stage
-  const fit = usePanelFit({ hidden, onHidden: (h) => setHidden(h as Record<Side, boolean>), panels: { l: FILES_W, r: simWidth }, main: STAGE_MIN, fixed: ROW_FIXED });
-  const laid = fit.hidden as Record<Side, boolean>;
+  const cards = useMemo(() => ({ ...hidden, v: !sheet }), [hidden, sheet]);
+  const fit = usePanelFit({ hidden: cards, onHidden: (h) => { setHidden({ l: !!h.l, r: !!h.r }); setSheet(!h.v); }, main: STAGE_MIN, fixed: ROW_FIXED,
+    panels: { l: FILES_W, r: sheet ? Math.max(simWidth, SHEET_OVER) : simWidth, v: SHEET_W }, floats: { v: "r" } });
+  const laid = fit.hidden as Record<Side | "v", boolean>;
   const toggle = (side: Side, h?: boolean) => (h === undefined ? fit.toggle(side) : fit.set(side, h));
   // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files and library, Source, Simulate and the Variables sheet collapse, the
   // model stays; the same key opens them again as they were (Simulate's width is kept while collapsed)
@@ -1288,7 +1291,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     { id: "flat", label: "Flat model", menu: "view", group: "source", checked: view === "flat", run: () => (setView("flat"), setSide(() => true)) },
     { id: "cpp", label: "Causal ODE (C++)", menu: "view", group: "source", checked: view === "cpp", run: () => (setView("cpp"), setSide(() => true)) },
     ...(["code", "split", "scopes"] as Focus[]).map((f): Command => ({ id: `focus-${f}`, label: f === "split" ? "Source and plots" : f === "code" ? "Source only" : "Plots only", menu: "view", group: "focus", checked: focus === f, run: () => (setFocus(f), setSide(() => true)) })),
-    { id: "sheet", label: "Interface sheet", menu: "view", group: "sheet", shortcut: "Alt V", chord: { key: "v", alt: true }, run: () => setSheet((s) => !s) },
+    { id: "sheet", label: "Interface sheet", menu: "view", group: "sheet", shortcut: "Alt V", chord: { key: "v", alt: true }, run: () => fit.toggle("v") },
     ...THEMES.map((t): Command => ({ id: `theme-${t}`, label: t[0].toUpperCase() + t.slice(1), menu: "view", group: "theme", checked: theme === t, run: () => setTheme(t) })),
     { ...helpCommand(() => setHelpQuery(helpContext())), menu: "help" },
     // Ctrl / in the text editor is its toggle comment: the key opens Settings only from outside it
@@ -1514,7 +1517,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             </Gutter>
             {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}
             {editing && <ComponentDialog component={editing} onApply={(e, each, items) => actions.modify(editing, e, each, items)} onClose={() => setEditing(null)} />}
-            <InterfaceSheet open={sheet} onOpen={() => setSheet(true)} onClose={() => setSheet(false)} canExport={canExport} />
+            <InterfaceSheet open={sheet} hidden={laid.v} overlay={fit.overlay === "v"} onFold={() => fit.fold("v")} onOpen={() => fit.set("v", false)} onClose={() => fit.set("v", true)} canExport={canExport}
+              slot={laid.v ? SLIM : laid.r ? SHEET_W : Math.max(SLIM, SHEET_W - SHEET_GAP - simWidth)} />
             </>}
             {extending && <ExtendDialog key={`${extending.cls}:${extending.as}`} omc={omc} cls={extending.cls} as={extending.as} workspace={workspace} onClose={() => setExtending(null)}
               onCreate={async (spec) => { await createNewClass(spec); setShownLib(null); }} />}

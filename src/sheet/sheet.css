@@ -6,8 +6,9 @@
 }
 
 /* The kit's side Panel (hidden: its slim bar, in a 38 px slot at the window's right edge). Open, it
-   floats over the Simulate card from that edge, so the stage keeps its width. */
-.sheet-slot { position: relative; flex: none; width: 38px; }
+   floats over the Simulate card from that edge, so the stage keeps its width; with Simulate a slim bar the slot
+   takes the sheet's width (App's usePanelFit, the `slot` prop). */
+.sheet-slot { position: relative; flex: none; width: 38px; transition: width var(--slide); }
 .sheet-slot > .panel.side { position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; }
 .sheet-slot > .panel.side:not(.hidden) { box-shadow: var(--shadow-2); }
 /* opaque over what it floats on: the kit lays a docked side panel flat on the frame (`.frame .panel.side:not(.bay

@@ -10,7 +10,18 @@ import { PaperboatBlock } from "./PaperboatBlock.tsx";
 import { VariablesTree } from "./VariablesTree.tsx";
 import "./sheet.css";
 
-export type InterfaceSheetProps = { open: boolean; onOpen: () => void; onClose: () => void; canExport: boolean };
+/** The sheet's width; a slim bar's; the gap between Simulate's card and the sheet's slot (the row's gutter). */
+export const SHEET_W = 396, SLIM = 38, SHEET_GAP = 14;
+/** The narrowest Simulate the sheet lies over without reaching past it onto the stage. */
+export const SHEET_OVER = SHEET_W - SLIM - SHEET_GAP;
+
+export type InterfaceSheetProps = {
+  open: boolean; onOpen: () => void; onClose: () => void; canExport: boolean;
+  /** As laid out (App's usePanelFit): folded for want of room, and opened again over the stage (`overlay`, put away by `onFold`). */
+  hidden?: boolean; overlay?: boolean; onFold?: () => void;
+  /** The slot's width in the row: the slim bar's, or the room the open sheet takes beside Simulate (all of it once Simulate is a slim bar). */
+  slot?: number;
+};
 
 type SheetTab = "interface" | "paperboat";
 
@@ -22,7 +33,7 @@ function initialTabFromUrl(): SheetTab {
   return "interface";
 }
 
-export function InterfaceSheet({ open, onOpen, onClose, canExport }: InterfaceSheetProps) {
+export function InterfaceSheet({ open, onOpen, onClose, canExport, hidden = !open, overlay, onFold, slot }: InterfaceSheetProps) {
   const api = useStudio();
   const ro = api.readOnly; // an example: nothing to remove
   const [tab, setTab] = useState<SheetTab>(initialTabFromUrl);
@@ -36,10 +47,11 @@ export function InterfaceSheet({ open, onOpen, onClose, canExport }: InterfaceSh
   }, [canExport, tab]);
 
   return (
-    // The kit's side panel, hidden to its slim bar. Open, it floats over the Simulate card from the
-    // window's right edge instead of taking its width from the stage.
-    <div className="sheet-slot" data-own-keys>
-      <Panel name="Variables" side="right" icon="a-variables" width={396} hidden={!open} onHidden={(h) => (h ? onClose() : onOpen())}
+    // The kit's side panel, hidden to its slim bar. Open, it floats over the Simulate card from the window's right
+    // edge while Simulate is docked, and takes its own room in the row once Simulate is a slim bar (`slot`): it never
+    // covers the stage, except as a look opened from its slim bar in a window too narrow for it.
+    <div className="sheet-slot" data-own-keys style={slot === undefined ? undefined : { width: slot }}>
+      <Panel name="Variables" side="right" icon="a-variables" width={SHEET_W} hidden={hidden} overlay={overlay} onFold={onFold} onHidden={(h) => (h ? onClose() : onOpen())}
         count={api.model.vars?.length ?? api.model.params.length} className="studio-sheet"
         head={<Segmented<SheetTab>
           label="Tab"

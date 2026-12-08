@@ -107,10 +107,72 @@ test("a narrow window with a model open: Files and Simulate fold so the stage ke
     await settle();
     assert.equal(await page.locator(".panel.overlay").count(), 0, "a click in the stage folds it again");
 
+
+    // Esc folds an overlay, the diagram's canvas on screen (its keys took every Esc: QA K2)
+    await size(720);
+    await page.getByRole("button", { name: "Show Simulate" }).click();
+    await settle();
+    assert.equal(await page.locator(".panel.overlay").count(), 1, "Simulate lies over the stage");
+    await page.keyboard.press("Escape");
+    await settle();
+    assert.equal(await page.locator(".panel.overlay").count(), 0, "Esc folds it, the canvas on screen");
+
+    // The Variables sheet is in the fit (QA A1): it lies over Simulate while Simulate is docked; once Simulate folds
+    // it folds too, rather than cover the stage and Simulate's slim bar, and opened again it is a look over the stage
+    await size(1280);
+    await page.getByRole("button", { name: "Show Variables" }).click();
+    await settle();
+    const sheetBox = () => box(".panel.studio-sheet");
+    // what is at a point: Simulate's slim bar must be hit there, not the sheet
+    const hits = (b: Box, sel: string) => page.evaluate(([x, y, s]) => !!document.elementFromPoint(x as number, y as number)?.closest(s as string), [b.x + b.w / 2, b.y + b.h / 2, sel]);
+    for (const width of [1280, 1152, 1024, 800, 640, 480]) {
+      await size(width);
+      await shot(`sheet-${width}`);
+      const c = await cards(), sh = await sheetBox();
+      assert.ok(sh.x >= c.stage.x + c.stage.w - 0.5, `at ${width} the sheet doesn't cover the stage (sheet ${JSON.stringify(sh)}, stage ${JSON.stringify(c.stage)})`);
+      assert.ok(c.stage.w >= MAIN - 0.5 || (slim(c.files) && slim(c.simulate) && slim(sh)), `at ${width} the stage keeps ${MAIN} px or every side panel is a slim bar`);
+      if (slim(c.simulate)) assert.ok(await hits(c.simulate, ".panel.simside"), `at ${width} Simulate's slim bar can be clicked`);
+    }
+    // 800: the sheet folded; opened again it lies over the stage, leaving some of it, and Esc folds it
+    await size(800);
+    assert.ok(slim(await sheetBox()), "at 800 the sheet is folded");
+    await page.getByRole("button", { name: "Show Variables" }).click();
+    await settle();
+    const c = await cards();
+    const look = await box(".panel.studio-sheet > .panel-inner");
+    assert.equal(await page.locator(".panel.overlay").count(), 1, "the sheet lies over the stage");
+    assert.ok(look.x >= c.stage.x + 40, `some of the stage still shows (${JSON.stringify(look)})`);
+    await shot("sheet-look-800");
+    await page.keyboard.press("Escape");
+    await settle();
+    assert.equal(await page.locator(".panel.overlay").count(), 0, "Esc folds the sheet");
+    await size(1280);
+    assert.ok(!slim(await sheetBox()), "wide again, the sheet open as the user left it");
+    await page.getByRole("button", { name: "Hide Variables" }).click();
+    await settle();
+
     // wide again: the layout the user had
     await size(1280);
     const wide = await cards();
     assert.ok(!slim(wide.files) && !slim(wide.simulate), "wide again, Files and Simulate docked");
+    // a widened Simulate (520 px) opened at 560 px leaves some of the stage showing, and inside the window: a click
+    // there folds it (it covered the whole stage, its left edge past the window at 480)
+    await page.evaluate(() => localStorage.setItem("articula.simWidth", "520"));
+    await page.reload();
+    await page.locator('main.panel.stage[aria-label="Tank"]').waitFor({ timeout: 30_000 });
+    for (const width of [560, 480]) {
+      await size(width);
+      await page.getByRole("button", { name: "Show Simulate" }).click();
+      await settle();
+      const c = await cards();
+      const card = await box(".panel.simside > .panel-inner");
+      await shot(`wide-simulate-${width}`);
+      assert.ok(card.x >= 0, `at ${width} Simulate's card inside the window (${JSON.stringify(card)})`);
+      assert.ok(card.x >= c.stage.x + 40, `at ${width} some of the stage still shows (card ${JSON.stringify(card)}, stage ${JSON.stringify(c.stage)})`);
+      await page.mouse.click(c.stage.x + 20, c.stage.y + c.stage.h / 2);
+      await settle();
+      assert.equal(await page.locator(".panel.overlay").count(), 0, `at ${width} a click in the stage folds it`);
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

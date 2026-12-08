@@ -333,7 +333,7 @@ station** build it, then pack it, and the ``.pst``'s ``PACKAGE.json`` gets a ``m
    * - ``abi``
      - The station module interface it exports (``paperboat/system.h``): 1.
    * - ``build_image``
-     - What built it: the build image's name and version, such as ``paperboat-runtime-wasm-build:0.2.0-r1``.
+     - What built it: the build image's name and version, such as ``paperboat-runtime-wasm-build:0.3.0-dev-r1``.
 
 Each export generates the station afresh and removes an older ``build-wasm/``, so a module built there from
 the last export's sources is never packed with this one's. (``paperboat pack`` also packs a
@@ -343,10 +343,10 @@ runs as a station, but not in Julix.
 Building the module
 ^^^^^^^^^^^^^^^^^^^
 
-This applies from the Articula release after 0.1.1, with the Paperboat release after 0.3.1. Articula 0.1.1
+This applies from Articula 0.2.0, with Paperboat 0.4.0. Articula 0.1.1
 packs the station without a module. Paperboat 0.3.1 has no build image yet, so its ``module build``
-refuses (*this Paperboat has no build image (wasm-build), so it can't build a station's module yet*) and
-the export's notes say so.
+refuses (*this Paperboat has no build image (wasm-build), so it can't build a station's module yet*), and
+the export fails with that reason (Articula 0.2.0 needs Paperboat 0.4.0).
 
 The export runs ``paperboat module build`` on the generated station before it packs it. The build runs in
 Paperboat's build image (the ``wasm-build`` runtime: wasi-sdk, CMake, Ninja and Simplicial's WebAssembly
@@ -358,7 +358,7 @@ same ``station.wasm`` on every computer. Its output shows in the log and stays i
 When the module can't be built (no podman or docker, or the build fails), the export fails and says why, in
 Paperboat's words (with no podman or docker: install podman), and writes no ``.pst``: a station runs from its
 module, in Simplicial and in Julix alike (`paperboat#301 <https://github.com/paperboatlab/paperboat/issues/301>`_),
-so a ``.pst`` always carries one. Nothing half-built is left behind. Until the Articula release after 0.1.1 an
+so a ``.pst`` always carries one. Nothing half-built is left behind. Until Articula 0.2.0 an
 export without a module still wrote the ``.pst`` and said so in its notes.
 
 The two paths differ here:

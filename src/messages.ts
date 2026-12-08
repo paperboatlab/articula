@@ -190,6 +190,9 @@ export const MESSAGES = msg([
   // export --from-pst (a station exported again from an old package, articula#186)
   { id: "articula.msg.pst-not-found", level: "error", from: "server", title: "{path}: no such file", params: { path: "the package given" },
     meaning: "export --from-pst exports a station again from an old package, and there is none at the path.", fix: "Check the path." },
+  { id: "articula.msg.pst-unwritable", level: "error", from: "server", title: "{dir} can't be written in ({why}): nothing was converted",
+    params: { dir: "where the package would go", why: "what the system said" },
+    meaning: "export --from-pst asks before it starts that the folder the package goes to takes a file; this one doesn't.", fix: "Give --out a folder you can write in, or check this one's permissions and free space." },
   { id: "articula.msg.pst-no-source", level: "error", from: "server", title: "{path} carries no Modelica source (modelica/<Model>.mo): it wasn't exported by Articula",
     params: { path: "the package" },
     meaning: "Only a package Articula exported carries the Modelica source it can export again.", fix: "Export the model again from its source, in Articula." },

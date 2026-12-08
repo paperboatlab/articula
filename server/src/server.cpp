@@ -3365,7 +3365,7 @@ void writable_or_throw(const fs::path& dir) {
   if (!fs::is_directory(dir)) return;  // made later, with the package
   const fs::path probe = dir / (".articula-write-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
   std::ofstream f(probe, std::ios::binary);
-  if (!f) throw std::runtime_error(dir.string() + " can't be written in (" + std::strerror(errno) + "): nothing was converted");
+  if (!f) throw say("articula.msg.pst-unwritable", {{"dir", dir.string()}, {"why", std::strerror(errno)}});
   f.close();
   std::error_code ec;
   fs::remove(probe, ec);

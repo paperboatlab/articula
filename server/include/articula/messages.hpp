@@ -54,6 +54,7 @@ inline constexpr Message all[] = {
     {"articula.msg.omc-restarts", "{error}; OpenModelica restarts for the next call"},
     {"articula.msg.omc-failed", "{call} failed: {omc}"},
     {"articula.msg.pst-not-found", "{path}: no such file"},
+    {"articula.msg.pst-unwritable", "{dir} can't be written in ({why}): nothing was converted"},
     {"articula.msg.pst-no-source", "{path} carries no Modelica source (modelica/<Model>.mo): it wasn't exported by Articula"},
     {"articula.msg.pst-many-sources", "{path} carries more than one Modelica source under modelica/: name none of them, so none is taken"},
     {"articula.msg.pst-source-unloaded", "{source} in {path} doesn't load: {omc}"},

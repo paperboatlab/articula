@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-messages/1",
   "app": "articula",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "messages": [
     {
       "id": "articula.msg.omc-back",
@@ -940,6 +940,18 @@
       },
       "meaning": "export --from-pst exports a station again from an old package, and there is none at the path.",
       "fix": "Check the path."
+    },
+    {
+      "id": "articula.msg.pst-unwritable",
+      "level": "error",
+      "from": "server",
+      "title": "{dir} can't be written in ({why}): nothing was converted",
+      "params": {
+        "dir": "where the package would go",
+        "why": "what the system said"
+      },
+      "meaning": "export --from-pst asks before it starts that the folder the package goes to takes a file; this one doesn't.",
+      "fix": "Give --out a folder you can write in, or check this one's permissions and free space."
     },
     {
       "id": "articula.msg.pst-no-source",

@@ -132,6 +132,9 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const std::fi
 nlohmann::json export_from_pst(Omc& omc, const std::filesystem::path& pst, const std::filesystem::path& out = {},
                                bool replace = false, const Session& session = {});
 
+// The old package, converted in place, set aside beside it as <name>.old.pst; returns where it went.
+std::filesystem::path keep_old(const std::filesystem::path& pst);
+
 // The station module (station.wasm, simplicial#256) for Julix: `paperboat module build <station>`, in Paperboat's build
 // image (paperboat#300), into <station>/build-wasm where `paperboat pack` takes it; its output to `log` and `on_line`.
 // {built, note}: note says why there is none (what paperboat said: no podman or docker, a failed build), and then

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -38,6 +39,7 @@ void print_help(std::string_view prog) {
             << "  " << prog << " export --from-pst <old.pst> [--out <new.pst>] [--replace]\n"
             << "                   A station exported before (an FMU one too) exported again from the Modelica inside it,\n"
             << "                   its names kept; in place unless --out, the old one kept as <name>.old.pst\n"
+            << "                   (one kept before is never written over: --replace numbers this one, <name>.old-2.pst)\n"
             << "\nomc runs as Paperboat's omc runtime (paperboat runtime list); Modelica libraries are its\n"
             << "packages, yours in every folder: paperboat package add omc Modelica\n\n"
             << "  " << prog << " --help | --version\n"
@@ -147,8 +149,14 @@ int cmd_export_from_pst(const std::vector<std::string_view>& args) {
   for (std::size_t i = 0; i < args.size(); ++i) {
     if (args[i] == "--replace") {
       replace = true;
-    } else if ((args[i] == "--from-pst" || args[i] == "--out") && i + 1 < args.size()) {
-      (args[i] == "--out" ? out : pst) = std::string(args[++i]);
+    } else if (args[i] == "--from-pst" || args[i] == "--out") {
+      // the flag read before `++i`: on the right of `=` it is evaluated first (C++17), so the test read the value (QA B1)
+      const bool to_out = args[i] == "--out";
+      if (i + 1 >= args.size()) {
+        std::cerr << "error: " << (to_out ? "--out needs the .pst to write" : "--from-pst needs the .pst to convert") << '\n';
+        return 2;
+      }
+      (to_out ? out : pst) = std::string(args[++i]);
     } else {
       std::cerr << "error: export --from-pst takes <old.pst> [--out <new.pst>] [--replace], not " << args[i] << '\n';
       return 2;
@@ -159,11 +167,14 @@ int cmd_export_from_pst(const std::vector<std::string_view>& args) {
     return 2;
   }
   try {
-    mo::Omc omc(around(pst));
-    omc.call("loadModel(Modelica)");
+    mo::Omc omc(around(pst));  // started only once the package is read: what it refuses comes first
     const auto r = mo::export_from_pst(omc, pst, out, replace);
     if (r.contains("exists")) {
-      std::cerr << "error: " << r["exists"].get<std::string>() << " is there already (--replace writes over it)\n";
+      std::cerr << "error: " << r["exists"].get<std::string>() << " is there already ("
+                << (r.value("kept", false) ? "the old package an earlier run kept, the original: --replace converts it again and keeps "
+                                             "that one, setting this one aside numbered, <name>.old-2.pst and on"
+                                           : "--replace writes over it")
+                << ")\n";
       return 1;
     }
     std::cout << "wrote " << r.value("path", std::string()) << " (" << r.value("bytes", 0) << " bytes), " << r.value("model", std::string())
@@ -178,7 +189,7 @@ int cmd_export_from_pst(const std::vector<std::string_view>& args) {
 }
 
 int cmd_export(const std::vector<std::string_view>& args) {
-  if (!args.empty() && args[0] == "--from-pst") return cmd_export_from_pst(args);
+  if (std::find(args.begin(), args.end(), "--from-pst") != args.end()) return cmd_export_from_pst(args);  // --out first too
   if (args.empty() || args[0] == "--help" || args[0] == "-h") {
     std::cerr << "usage: articula export <Model.mo> --model <Name> --as <kind> [--out <file>] (articula help)\n";
     std::cerr << "       articula export --from-pst <old.pst> [--out <new.pst>] [--replace]\n";

@@ -603,6 +603,25 @@ TEST_CASE("export --from-pst refuses a package with no Modelica source, and anot
   fs::remove_all(dir);
 }
 
+// QA 0.4.0 B2: a second conversion in place kept its old package over the first's, the original FMU one: a backup is
+// never written over; the first stays <name>.old.pst, the later ones are numbered
+TEST_CASE("export --from-pst in place never writes over an old package it kept", "[modelica]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-keep-old-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "M.pst") << "the original";
+  CHECK(mo::keep_old(dir / "M.pst") == dir / "M.old.pst");
+  std::ofstream(dir / "M.pst") << "the first conversion";
+  CHECK(mo::keep_old(dir / "M.pst") == dir / "M.old-2.pst");
+  std::ofstream(dir / "M.pst") << "the second";
+  CHECK(mo::keep_old(dir / "M.pst") == dir / "M.old-3.pst");
+  CHECK(read_text(dir / "M.old.pst") == "the original");
+  CHECK(read_text(dir / "M.old-2.pst") == "the first conversion");
+  CHECK(read_text(dir / "M.old-3.pst") == "the second");
+  CHECK_FALSE(fs::exists(dir / "M.pst"));
+  fs::remove_all(dir);
+}
+
 TEST_CASE("there is no FMU path: --path fmu is refused before omc runs, saying what to do (#186)", "[modelica]") {
   mo::Omc omc;  // never started: the refusal comes first
   CHECK_THROWS_WITH(mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "fmu"}),
@@ -2346,6 +2365,45 @@ end Held;
 }
 
 #if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
+// QA 0.4.0 B1: `export --from-pst A --out B` read B as the package to convert (C++17 evaluates `++i` on the right of `=`
+// first), so --out never worked and could convert another file in place. What it refuses comes before omc starts.
+TEST_CASE("export --from-pst reads --from-pst and --out as named, in either order", "[cli]") {
+  const auto run = [](const std::string& args) {
+    const std::string cmd = std::string("'") + ARTICULA_SERVER_BIN + "' " + args + " 2>&1";
+    std::string out;
+    FILE* p = popen(cmd.c_str(), "r");
+    REQUIRE(p != nullptr);
+    char buf[512];
+    while (fgets(buf, sizeof buf, p)) out += buf;
+    const int status = pclose(p);
+    return std::pair{WIFEXITED(status) ? WEXITSTATUS(status) : -1, out};
+  };
+  const fs::path dir = fs::temp_directory_path() / "articula-from-pst-cli-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  write_pst(dir / "A.pst", {{"PACKAGE.json", "{}"}, {"station.toml", "[station]\n"}, {"domain/x.py", ""}});
+  std::ofstream(dir / "B.pst") << "mine";
+  const std::string a = "'" + (dir / "A.pst").string() + "'", b = "'" + (dir / "B.pst").string() + "'";
+  for (const std::string& args : {"export --from-pst " + a + " --out " + b, "export --out " + b + " --from-pst " + a}) {
+    INFO(args);
+    const auto [code, out] = run(args);
+    CHECK(code == 1);
+    CHECK_THAT(out, Catch::Matchers::ContainsSubstring((dir / "B.pst").string() + " is there already"));
+    CHECK(read_text(dir / "B.pst") == "mine");
+    CHECK_FALSE(fs::exists(dir / "B.old.pst"));
+  }
+  // A is the one read: its own refusal, and nothing written at --out
+  const auto [code, out] = run("export --from-pst " + a + " --out '" + (dir / "New.pst").string() + "'");
+  CHECK(code == 1);
+  CHECK_THAT(out, Catch::Matchers::ContainsSubstring("A.pst carries no Modelica source"));
+  CHECK_FALSE(fs::exists(dir / "New.pst"));
+  // no file named (QA N4): said so
+  const auto [none_code, none_out] = run("export --from-pst");
+  CHECK(none_code == 2);
+  CHECK_THAT(none_out, Catch::Matchers::ContainsSubstring("--from-pst needs the .pst to convert"));
+  fs::remove_all(dir);
+}
+
 // bin/articula runs `articula-server --app <dist> "$@"`: a command after --app is still the command.
 TEST_CASE("a command after a leading --app runs the command, not the server (#46)", "[cli]") {
   const auto run = [](const std::string& args) {

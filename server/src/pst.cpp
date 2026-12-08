@@ -32,7 +32,10 @@ std::map<std::string, std::string> read_pst(const std::filesystem::path& pst,
     if (st.m_uncomp_size > kMax) throw PstError(file + ": " + name + " is bigger than 64 MiB");
     std::string bytes(static_cast<std::size_t>(st.m_uncomp_size), '\0');
     if (!mz_zip_reader_extract_to_mem(&zip, i, bytes.data(), bytes.size(), 0))
-      throw PstError(file + ": " + name + " can't be read (" + mz_zip_get_error_string(mz_zip_get_last_error(&zip)) + ")");
+    {
+      const mz_zip_error e = mz_zip_get_last_error(&zip);  // none said: the member's data is damaged (QA 0.4.0 N2)
+      throw PstError(file + ": " + name + (e == MZ_ZIP_NO_ERROR ? " is damaged" : std::string(" can't be read (") + mz_zip_get_error_string(e) + ")"));
+    }
     out[name] = std::move(bytes);
   }
   if (!package) throw PstError(file + " isn't a station package (.pst): no PACKAGE.json");

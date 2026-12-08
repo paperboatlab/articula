@@ -14,7 +14,7 @@ import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
-import { AppSwitcher, AskOpen, Morph, baseName, focusFiles, hubCommands, openAnywhere, openElsewhere, switchItems, type AppEntry, type AppSession, type SwitchItem, fileMenu, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
+import { AppSwitcher, AskOpen, Morph, ServerGone, serverFetch, baseName, focusFiles, hubCommands, openAnywhere, openElsewhere, switchItems, type AppEntry, type AppSession, type SwitchItem, fileMenu, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import { TrashDialog, editUndoLabels, fileStepMenu, trashMenuItem, undoFocus, useFileHistory, type FileEntry, type FileOps, type FileStep, type TrashItem } from "@paperboatlab/ui/files";
 import { editorFromToml, editorKeyCommands, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
@@ -65,6 +65,11 @@ function serverUrl(): string {
   if (given) return given;
   return !location.host ? "ws://localhost:30472" : `ws://${location.host}`;
 }
+/** The server the page works with (its socket), and the one that served the page (its HTTP: the flush), by the name
+ *  the kit knows each by: one server, unless ?server= names another. Another in the place of either, and the window
+ *  says so (ServerGone); nothing of the page's reaches it. */
+const SERVER = serverUrl();
+const PAGE_SERVER = SERVER === `ws://${location.host}` ? SERVER : "/";
 
 /** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
  *  the page loads. Its banner tops the stage. */
@@ -94,7 +99,7 @@ const settingsIO = (omc: OmcClient): SettingsIO => ({
   put: (patch) => omc.op("settings_write", { patch }),
   // the page going (a morph, a close): what is picked and not yet written, in a request that outlives the page (the
   // socket's ops wait in turn and go with it)
-  flush: (patch) => void fetch("/api/settings", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(patch) }).catch(() => {}),
+  flush: (patch) => void serverFetch("/api/settings", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(patch) }, PAGE_SERVER).catch(() => {}),
   watch: (on) => omc.onSettings(on),
   // articula.toml's [editor] and [themes.*], what the user set there: moved into settings.json once
   legacy: () => omc.op<{ text: string | null }>("config").then((c) => editorFromToml(c.text)),
@@ -112,7 +117,7 @@ export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
   const [omc, setOmc] = useState<{ client: OmcClient; settings: LoadedSettings } | null>(null);
   useEffect(() => {
-    const client = new OmcClient(serverUrl(), setStatus);
+    const client = new OmcClient(SERVER, setStatus);
     let live = true;
     // the settings first (theme, size: the first frame has them), then the studio; the editor's old copy here goes
     writeStored("articula.editor", null);
@@ -1337,6 +1342,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     <StudioContext.Provider value={api}>
       <div className="win studio frame">
         <Morph app="articula" label="Articula" before={settle} />
+        {/* its server stopped and another took the port (another session's, another Paperboat home's): it says so */}
+        <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
         <header ref={bar} className="bar">
           <span className="lk"><AppMark app="articula" size={26} idle={!live} label="Articula" /><span className="wm">Articula</span></span>
           <MenuBar commands={commands} menus={MENUS} />

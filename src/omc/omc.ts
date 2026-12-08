@@ -2,6 +2,8 @@
 // (`paperboat squero` / `squero-om`). One call is one omc expression; the server checks it
 // against its allow-list and answers in order. Status pushes drive the top-bar chip.
 
+import {heardServer, serverReplaced, watchServer, type ServerHello} from '@paperboatlab/ui/workspace';
+
 export type OmcState = 'ready' | 'checking' | 'failed';
 /** `mode`: how omc runs, native | podman | docker (#2); "" before it starts. */
 export type OmcStatus = {state: OmcState; version: string; mode?: string};
@@ -38,6 +40,9 @@ export class OmcClient {
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
   private logBuffer: OmcLog[] = [];
   private logHistory: OmcLog[] = [];
+  /** Who answers the server's port once this socket ended (the kit's watchServer): another server there, and the
+   *  window says so (ServerGone). */
+  private stopWatch: (() => void) | undefined;
 
   constructor(url: string, onStatus: (status: OmcStatus) => void = () => {}) {
     this.onStatus = onStatus;
@@ -52,6 +57,8 @@ export class OmcClient {
       for (const w of this.waiting.values()) w.reject(new Error('the Studio server went away'));
       this.waiting.clear();
       if (!this.closing) this.setStatus({state: 'failed', version: this.status.version});
+      // the server went (its session stopped): this socket doesn't come back, and another server may take the port
+      if (!this.closing && !serverReplaced(url)) this.stopWatch = watchServer(url);
     });
   }
 
@@ -94,11 +101,22 @@ export class OmcClient {
    * own: this one waits for the run's reply, and the server answers one message at a time per connection.
    */
   cancel(): Promise<void> {
+    if (serverReplaced(this.url)) return Promise.resolve();   // another server's port now: nothing of ours to stop
     return new Promise((resolve) => {
       const side = new WebSocket(this.url);
       const done = () => (side.close(), resolve());
-      side.onopen = () => side.send(JSON.stringify({id: 0, op: 'cancel'}));
-      side.onmessage = (event) => (JSON.parse(String(event.data)) as Reply).id === 0 && done();
+      // its server's hello first: the cancel goes to the server the page came from only
+      let asked = false;
+      side.onmessage = (event) => {
+        const m = JSON.parse(String(event.data)) as {id?: unknown; type?: unknown};
+        if (!asked) {
+          asked = true;
+          if (m.type === 'server' && typeof m.id === 'string' && !heardServer(this.url, m.id)) return done();
+          side.send(JSON.stringify({id: 0, op: 'cancel'}));
+          if (m.type === 'server') return;
+        }
+        if (m.id === 0) done();
+      };
       side.onerror = done;
       setTimeout(done, 5000);
     });
@@ -118,6 +136,7 @@ export class OmcClient {
 
   close(): void {
     this.closing = true;
+    this.stopWatch?.();
     this.ws.close();
   }
 
@@ -126,6 +145,11 @@ export class OmcClient {
     try {
       msg = JSON.parse(text) as Reply;
     } catch {
+      return;
+    }
+    const hello = msg as unknown as Partial<ServerHello>;
+    if (hello.type === 'server') {   // who the server is, first (the kit's ServerHello)
+      if (typeof hello.id === 'string' && !heardServer(this.url, hello.id)) this.close();
       return;
     }
     if (msg.op === 'status' && msg.state) {

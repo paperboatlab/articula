@@ -15,6 +15,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -76,6 +77,22 @@ extern "C" void request_stop(int) { stop_requested.store(true, std::memory_order
 // exception: nlohmann's dump() throws on it, and a throw here ended the server.
 std::string wire(const json& message) { return message.dump(-1, ' ', false, json::error_handler_t::replace); }
 
+// Who this server is (the kit's ServerHello): a new id each start, first on each WebSocket and on every HTTP answer
+// (X-Paperboat-Server). A page opened from another start, whose server stopped and left it the port, hears another id
+// and stops (the kit's ServerGone); a request it makes naming another id is refused (409), so nothing of it lands here.
+const std::string& server_id() {
+  static const std::string id = [] {
+    std::random_device random;
+    std::string made;
+    static constexpr char kHex[] = "0123456789abcdef";
+    for (int i = 0; i < 4; ++i)
+      for (unsigned v = random(), b = 0; b < 8; ++b, v >>= 4) made += kHex[v & 15];
+    return made;
+  }();
+  return id;
+}
+constexpr const char* kServerHeader = "X-Paperboat-Server";
+
 std::string status(OmcState state, const std::string& version, const std::string& mode) {
   return wire(json{{"op", "status"}, {"state", name(state)}, {"version", version}, {"mode", mode}});
 }
@@ -119,7 +136,7 @@ ix::HttpResponsePtr respond(int code, const std::string& type, std::string body)
   ix::WebSocketHttpHeaders headers;
   headers["Content-Type"] = type;
   headers["Cache-Control"] = "no-cache";
-  return std::make_shared<ix::HttpResponse>(code, code == 200 ? "OK" : code == 403 ? "Forbidden" : "Not Found",
+  return std::make_shared<ix::HttpResponse>(code, code == 200 ? "OK" : code == 403 ? "Forbidden" : code == 409 ? "Conflict" : "Not Found",
                                             ix::HttpErrorCode::Ok, headers, std::move(body));
 }
 
@@ -3650,7 +3667,12 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   server.setOnConnectionCallback(
       [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
         if (!this_computer(request->headers, port)) return respond(403, "text/plain", "only for this computer's own page\n");
-        return http(app, request);
+        const auto asked = request->headers.find(kServerHeader);
+        auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
+            ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
+            : http(app, request);
+        response->headers[kServerHeader] = server_id();
+        return response;
       });
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
@@ -3661,6 +3683,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             std::lock_guard lock(mutex);
             clients.insert(&ws);
           }
+          ws.sendText(wire({{"type", "server"}, {"id", server_id()}}));  // who it is, first (ServerHello)
           ws.sendText(status(omc.state(), omc.version(), omc.mode()));
         } else if (msg->type == ix::WebSocketMessageType::Close) {
           std::lock_guard lock(mutex);

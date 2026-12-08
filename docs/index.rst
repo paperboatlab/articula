@@ -7,6 +7,7 @@ browser. Every edit goes through OpenModelica's ``omc``, so the ``.mo`` stays OM
 runs as Paperboat's ``omc`` runtime, in a container, started by ``paperboatd``.
 
 .. toctree::
+   :hidden:
    :maxdepth: 1
 
    getting_started

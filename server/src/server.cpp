@@ -2379,13 +2379,6 @@ json op_hub_new(const json& in) {
   return op_hubs();
 }
 
-// `paperboat app open <app> <path>`, left running (it starts the app if needed and opens its window).
-void open_app(const std::string& app, const std::string& path) {
-  const fs::path log = fs::temp_directory_path() / ("articula-open-" + app + ".log");
-  std::thread([app, path, log] { run_paperboat({"app", "open", app, path}, log); }).detach();
-}
-
-// Open <hub> in Malachite.
 // Simplicial's page (started when it isn't running, no window: the page opens one) on a station Articula
 // started: `<its url>?station=ws://localhost:<port>`, which opens on the station's starter.
 json op_open_simplicial(const json& in) {
@@ -2400,11 +2393,18 @@ json op_open_simplicial(const json& in) {
   return {{"url", url + "?station=ws://localhost:" + std::to_string(port)}};
 }
 
+std::string quoted_folder(const std::string& given);
+json paperboat_json(const std::string& args, const std::string& what);
+
+// Open in Malachite (the well's menu, Settings › Hub): Malachite's page on the workspace (`paperboat app open malachite
+// <root> --no-open`), for the page to morph into or open as the setting says (the kit's openInApp). It opened a second
+// window and server, whatever the setting said (articula#175; QA of Morph mode, B3).
 json op_hub_open_malachite(const json& in) {
   const std::string root = in.value("root", "");
   if (root.empty() || !fs::is_directory(root)) throw say("articula.msg.no-folder", {{"path", root}});
-  open_app("malachite", root);
-  return json::object();
+  const std::string url = paperboat_json("app open malachite " + quoted_folder(root) + " --no-open", "app open").value("url", "");
+  if (url.empty()) throw say("articula.msg.app-no-page", {{"app", "Malachite"}});
+  return {{"url", url.back() == '/' ? url : url + "/"}};
 }
 
 // Manage runtimes…: the Paperboat Launcher on Runtimes › omc, started or focused (paperboat#69).

@@ -4138,6 +4138,11 @@ TEST_CASE("the hub's other apps: the CLI's apps and sessions, another app's page
   std::string asked;
   std::getline(std::ifstream(store.home.parent_path() / "app-open-root"), asked);
   CHECK(asked == root);
+  // Open in Malachite: its page on the workspace, for the page to go to; never a window the CLI opens (articula#175)
+  fs::remove(store.home.parent_path() / "app-open-root");
+  CHECK(op(omc, {{"op", "hub_open_malachite"}, {"root", root}})["result"]["url"] == "http://127.0.0.1:30474/");
+  std::getline(std::ifstream(store.home.parent_path() / "app-open-root"), asked);
+  CHECK(asked == root);
   // a name that isn't an app's, a file outside the workspace or not there: refused
   CHECK(op(omc, {{"op", "app_open"}, {"app", "x; rm"}, {"root", root}, {"path", "notes/step 1.md"}})["ok"] == false);
   CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "../x.md"}})["ok"] == false);

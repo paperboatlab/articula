@@ -14,7 +14,7 @@ import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
-import { AppSwitcher, AskOpen, Morph, ServerGone, serverFetch, baseName, focusFiles, openAnywhere, openElsewhere, switchItems, type AppEntry, type AppSession, type SwitchItem, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
+import { AppSwitcher, AskOpen, Morph, ServerGone, serverFetch, baseName, focusFiles, openAnywhere, openInApp, switchItems, type AppEntry, type AppSession, type SwitchItem, loadSettings, parseRecent, useSettings, type LoadedSettings, type SettingsIO, recentFor, recentMenu, shell, Start, tilde, TypedPath, Unsaved, useOpening, when, WorkspaceWell, type Opening as OpeningState, type RecentEntry, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import { TrashDialog, editUndoLabels, fileStepMenu, trashMenuItem, undoFocus, useFileHistory, type FileEntry, type FileOps, type FileStep, type TrashItem } from "@paperboatlab/ui/files";
 import { editorFromToml, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
@@ -723,7 +723,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     deepOpen.current = null;
     void openDocument(/^(\/|~|[A-Za-z]:[\\/])/.test(p) || !place ? p : `${place.root}/${p}`);
   }, [place]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the workspace is known
-  const openInMalachite = () => place && void omc.op("hub_open_malachite", { root: place.root }).catch((e) => fail(e, "articula.msg.malachite-not-opened"));
+  // Open in Malachite (the well, Settings › Hub): this window morphs into Malachite on the workspace, or a new one opens,
+  // as the setting says; never a second window of the CLI's (articula#175)
+  const openInMalachite = () => place && void openInApp({ app: "malachite", label: "Malachite" }, () => omc.op<{ url: string }>("hub_open_malachite", { root: place.root }),
+    { mode: shared.open, before: settle, path: "" }).then(went, (e) => stay(e, "articula.msg.malachite-not-opened"));
   // the well's Files key (Show files): the rail on Files, shown, its tree focused; Switch app… (Alt A): this
   // workspace's running apps and recent files, a file opening here or in its app (paperboat-ui#129)
   const showFiles = () => { setRail("files"); toggle("l", false); focusFiles(); };
@@ -1569,9 +1572,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         {helpQuery !== null && <HelpScope id={HELP.help}><HelpWindow app="Articula" provider={helpProvider} commands={commands} query={helpQuery} onClose={() => setHelpQuery(null)} /></HelpScope>}
 
         <Toasts toasts={notes.toasts} onDismiss={notes.dismiss} />
-        {switcher && <HelpScope id={HELP["app-switcher"]}><AppSwitcher items={switcher} labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))} onClose={() => setSwitcher(null)}
+        {switcher && <HelpScope id={HELP["app-switcher"]}><AppSwitcher items={switcher} example={!!example} labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))} onClose={() => setSwitcher(null)}
           onFile={(p) => { setSwitcher(null); switchFile(p); }}
-          onApp={(it) => { setSwitcher(null); void settle().then(async (ok) => { if (ok) await openElsewhere(it.url, { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file }, shared.open); went(); }).catch((e) => stay(e, "articula.msg.switch-failed")); }} /></HelpScope>}
+          onApp={(it) => { setSwitcher(null); void openInApp({ app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file }, async () => ({ url: it.url }), { mode: shared.open, before: settle, path: "" }).then(went, (e) => stay(e, "articula.msg.switch-failed")); }} /></HelpScope>}
         {searchOpen && <HelpScope id={HELP.search}><Search items={searchItems} footer={exampleFooter} scopes={["All", "Commands", "Files"]} placeholder={`Search ${place ? place.name : "the commands"}, or run a command`} onClose={() => setSearchOpen(false)} /></HelpScope>}
         {offer && <HelpScope id={HELP["example-offer"]}><ExampleOffer name={offer.name} pkg={offer.pkg} version={offer.version} index={offer.index} adds={offer.adds}
           onInstall={() => installAndOpen(offer)} onClose={() => setOffer(null)} /></HelpScope>}

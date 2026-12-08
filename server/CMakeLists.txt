@@ -24,6 +24,17 @@ FetchContent_Declare(ixwebsocket SYSTEM
 
 FetchContent_MakeAvailable(nlohmann_json tomlplusplus ixwebsocket)
 
+# miniz (MIT), its amalgamated release: reads a .pst, a zip (export --from-pst, articula#186)
+FetchContent_Declare(miniz
+  URL https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip
+  URL_HASH SHA256=ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5)
+FetchContent_MakeAvailable(miniz)
+enable_language(C)
+add_library(articula_miniz STATIC ${miniz_SOURCE_DIR}/miniz.c)
+target_include_directories(articula_miniz SYSTEM PUBLIC ${miniz_SOURCE_DIR})
+target_compile_definitions(articula_miniz PUBLIC MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+set_target_properties(articula_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 add_library(articula_warnings INTERFACE)
 if(MSVC)
   target_compile_options(articula_warnings INTERFACE /W4 /permissive-)
@@ -37,13 +48,14 @@ add_library(articula_lib
   src/icon.cpp
   src/seticon.cpp
   src/generate.cpp
+  src/pst.cpp
   src/server.cpp
   src/trash.cpp
 )
 target_include_directories(articula_lib PUBLIC include)
 target_link_libraries(articula_lib
   PUBLIC nlohmann_json::nlohmann_json
-  PRIVATE ixwebsocket tomlplusplus::tomlplusplus articula_warnings ${CMAKE_DL_LIBS}
+  PRIVATE ixwebsocket tomlplusplus::tomlplusplus articula_miniz articula_warnings ${CMAKE_DL_LIBS}
 )
 if(WIN32)
   # processes, LoadLibrary and the environment on Windows; the POSIX code stays in place
@@ -74,7 +86,7 @@ if(ARTICULA_BUILD_TESTS)
     ARTICULA_SANDBOX="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/sandbox.sh"
     ARTICULA_SERVER_BIN="$<TARGET_FILE:articula-server>")
   add_dependencies(articula_tests articula-server)
-  target_link_libraries(articula_tests PRIVATE articula_lib ixwebsocket tomlplusplus::tomlplusplus Catch2::Catch2WithMain articula_warnings)
+  target_link_libraries(articula_tests PRIVATE articula_lib articula_miniz ixwebsocket tomlplusplus::tomlplusplus Catch2::Catch2WithMain articula_warnings)
   include(Catch)
   catch_discover_tests(articula_tests)
 endif()

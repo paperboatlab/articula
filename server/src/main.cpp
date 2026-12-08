@@ -34,7 +34,10 @@ void print_help(std::string_view prog) {
             << "  " << prog << " export <Model.mo> --model <Name> --as <kind> [--out <file>] [options]\n"
             << "                   kind: station | linear-station | linear | fmu | flat | equations\n"
             << "                   --set a=1,b=2 (the operating point)  --at <s>  --lang julia|python|matlab|modelica\n"
-            << "                   --fmi 2.0|3.0  --type cs|me  --solver cvode|euler  --stage flat|optimiser|backEnd  --path auto|ode|fmu  --replace\n"
+            << "                   --fmi 2.0|3.0  --type cs|me  --solver cvode|euler  --stage flat|optimiser|backEnd  --replace\n"
+            << "  " << prog << " export --from-pst <old.pst> [--out <new.pst>] [--replace]\n"
+            << "                   A station exported before (an FMU one too) exported again from the Modelica inside it,\n"
+            << "                   its names kept; in place unless --out, the old one kept as <name>.old.pst\n"
             << "\nomc runs as Paperboat's omc runtime (paperboat runtime list); Modelica libraries are its\n"
             << "packages, yours in every folder: paperboat package add omc Modelica\n\n"
             << "  " << prog << " --help | --version\n"
@@ -45,7 +48,7 @@ void print_help(std::string_view prog) {
             << "Generate options:\n"
             << "  --model <Name>   Qualified Modelica model name inside file\n"
             << "  --out <dir>      Output station directory (default: <model>-cpp/)\n"
-            << "  --path <path>    ode | fmu | auto (default: auto)\n";
+            << "  --path <path>    auto | ode, the same: the equations path (default: auto)\n";
 }
 
 // omc sees only the lease's project: the folder holding `path` (a top package's parent for a package).
@@ -137,9 +140,48 @@ int cmd_check_or_generate(std::string_view action, const std::vector<std::string
 }
 
 // `articula export`: the app's Export as ▸, from a terminal (the dialog shows the same line).
+// `articula export --from-pst <old.pst> [--out <new.pst>] [--replace]` (F6, articula#186)
+int cmd_export_from_pst(const std::vector<std::string_view>& args) {
+  fs::path pst, out;
+  bool replace = false;
+  for (std::size_t i = 0; i < args.size(); ++i) {
+    if (args[i] == "--replace") {
+      replace = true;
+    } else if ((args[i] == "--from-pst" || args[i] == "--out") && i + 1 < args.size()) {
+      (args[i] == "--out" ? out : pst) = std::string(args[++i]);
+    } else {
+      std::cerr << "error: export --from-pst takes <old.pst> [--out <new.pst>] [--replace], not " << args[i] << '\n';
+      return 2;
+    }
+  }
+  if (pst.empty()) {
+    std::cerr << "usage: articula export --from-pst <old.pst> [--out <new.pst>] [--replace]\n";
+    return 2;
+  }
+  try {
+    mo::Omc omc(around(pst));
+    omc.call("loadModel(Modelica)");
+    const auto r = mo::export_from_pst(omc, pst, out, replace);
+    if (r.contains("exists")) {
+      std::cerr << "error: " << r["exists"].get<std::string>() << " is there already (--replace writes over it)\n";
+      return 1;
+    }
+    std::cout << "wrote " << r.value("path", std::string()) << " (" << r.value("bytes", 0) << " bytes), " << r.value("model", std::string())
+              << " on the equations path\n";
+    if (r.contains("old")) std::cout << "kept the old package as " << r["old"].get<std::string>() << '\n';
+    for (const auto& n : r["notes"]) if (!n.get<std::string>().empty()) std::cout << "  " << n.get<std::string>() << '\n';
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << "error: " << e.what() << '\n';
+    return 1;
+  }
+}
+
 int cmd_export(const std::vector<std::string_view>& args) {
+  if (!args.empty() && args[0] == "--from-pst") return cmd_export_from_pst(args);
   if (args.empty() || args[0] == "--help" || args[0] == "-h") {
     std::cerr << "usage: articula export <Model.mo> --model <Name> --as <kind> [--out <file>] (articula help)\n";
+    std::cerr << "       articula export --from-pst <old.pst> [--out <new.pst>] [--replace]\n";
     return 2;
   }
   const fs::path source = fs::absolute(std::string(args[0]));

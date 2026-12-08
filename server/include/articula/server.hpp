@@ -53,7 +53,7 @@
 //                                                  the imported look of a class (`paperboat modelica icon`)
 //   set_icon  {model, icon}                     → {}                 IconDef → Icon(graphics) annotation;
 //                                                  the inverse of the importer, `g` and size only
-//   generate  {source, model, out, dry?, path?, fmu_solver?}
+//   generate  {source, model, out, dry?, path?}
 //                                              → {model, path, reason, out, notices, files?}
 //                                                  pushes {op: "progress", id, stage, fraction} first, stage
 //                                                  check|flatten|generate|build; `files` (relative path →
@@ -115,13 +115,22 @@ void add_icon_cache(const std::filesystem::path& file, const std::string& cls, c
 
 // Export as ▸ one kind of the loaded `model` to `out`: relative to `root` (the workspace; the CLI: the current
 // folder), or an absolute path or ~/… unless `confined` (a hub: its exports stay in it). The op
-// `transfer`'s work: {kind, model, out, …} → {path, bytes, notes}. kind station {path?, fmu_solver?} |
+// `transfer`'s work: {kind, model, out, …} → {path, bytes, notes}. kind station {path?} |
 // linear-station {set?, at?} | linear {lang, set?, at?} | fmu {fmi, fmuType, fmu_solver} | flat | equations
 // {stage, mathml?, solving?} | results {text}. `set` {name: number} overrides parameters (the operating point),
 // `at` the time to linearise at. A file at `out` already: {exists: path}, nothing written, unless `replace`.
 // Pushes {op: "progress", stage} as it goes.
 nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const std::filesystem::path& root, bool confined = true,
                                const Session& session = {});
+
+// `articula export --from-pst <old.pst>` (F6, articula#186): a station Articula exported before, an FMU-path one from
+// Articula 0.1 included, exported again on the equations path from the Modelica source its package carries
+// (modelica/<Model>.mo). Its station.toml, descriptor.toml and README.md, which generate writes once and keeps, come from
+// the old package, so its name, props, inputs and outputs, and the flows saved against it, stay. Into `out` (a .pst);
+// none: in place, the old package kept beside it as <name>.old.pst. A file at another `out`, or that <name>.old.pst, already: {exists: path},
+// nothing written, unless `replace`. → {path, bytes, model, notes, old?: where the old package went}. The model can't be a station yet: generate's why.
+nlohmann::json export_from_pst(Omc& omc, const std::filesystem::path& pst, const std::filesystem::path& out = {},
+                               bool replace = false, const Session& session = {});
 
 // The station module (station.wasm, simplicial#256) for Julix: `paperboat module build <station>`, in Paperboat's build
 // image (paperboat#300), into <station>/build-wasm where `paperboat pack` takes it; its output to `log` and `on_line`.

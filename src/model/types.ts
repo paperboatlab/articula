@@ -69,7 +69,7 @@ export type StudioModel = {
 export type ExportProgress = { stage: "check" | "flatten" | "generate" | "build"; fraction: number };
 export type ExportMode = "serve" | "status" | "stop";  // a .pst: the `transfer` op (Export as ▸ Station)
 export type ExportResult = {
-  path?: "ode" | "fmu";
+  path?: "ode";
   reason?: string;
   name?: string;
   port?: number;

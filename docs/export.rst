@@ -26,18 +26,17 @@ hub's history.
      - What it is
    * - Station
      - ``stations/<model>.pst``
-     - The model as it is, for Simplicial (see below). **Path**: Auto takes equations, events included,
-       unless the model has something the equations path can't take yet (an external function with no C
-       source, a relation inside a nonlinear torn set, and the others below), else an FMU; **FMU
-       solver**: CVODE or Euler inside the FMU. Only the equations path packs: a station on the FMU path is refused
-       with why (`The station module`_).
+     - The model as it is, for Simplicial (see below), on the equations path, events included. **Path**
+       Auto and Equations are the same. A model with something the equations path can't take yet (an
+       external function with no C source, and the others below) isn't a station yet: the export says
+       why. There is no FMU path (`No FMU path`_).
    * - Linear station
      - ``stations/<model>-linear.pst``
      - The model linearised at an **operating point** (parameters changed for the linearisation only,
        ``alpha0 = 0``; the inputs at 0; a time, 0 for the start), as a station with one block:
        ẋ = A x + B u, y = C x + D u. Its inputs and outputs are the model's, each counted from its value at
-       the operating point, and x starts at 0. It is built on the equations path, so it needs no FMU and
-       no omc to run.
+       the operating point, and x starts at 0. It is built on the equations path, so it needs no omc to
+       run.
    * - Linear model
      - ``<model folder>/out/<model>-lin.jl``
      - A, B, C, D at the operating point, written by omc's ``linearize`` as Julia (a function returning the
@@ -46,7 +45,8 @@ hub's history.
    * - FMU
      - ``<model folder>/out/<model>.fmu``
      - FMI 2.0 or 3.0, co-simulation (with CVODE or Euler inside) or model exchange, built by omc's
-       ``buildModelFMU`` for this computer. In Julia, FMI.jl loads it.
+       ``buildModelFMU`` for this computer, for another FMI tool. In Julia, FMI.jl loads it. It isn't a
+       station: a station runs as WebAssembly, and an FMU is native code.
    * - Flat model
      - ``<model folder>/out/<model>.flat.mo``
      - omc's ``instantiateModel``: every equation in one class.
@@ -67,7 +67,7 @@ The dialog's command runs the same export without the app, into the current fold
 
 ``--as`` is ``station``, ``linear-station``, ``linear``, ``fmu``, ``flat`` or ``equations``; ``--set
 a=1,b=2`` and ``--at <s>`` the operating point; ``--lang``, ``--fmi``, ``--type cs|me``, ``--solver
-cvode|euler``, ``--stage flat|optimiser|backEnd`` and ``--path auto|ode|fmu`` the options above. Without
+cvode|euler`` (the FMU's), ``--stage flat|optimiser|backEnd`` and ``--path auto|ode`` the options above. Without
 ``--out`` it writes ``<model>`` with the kind's extension. A file already there stops it, unless
 ``--replace``. ``articula help`` lists them.
 
@@ -96,7 +96,7 @@ rounding floor of an ill-conditioned set); a residual that isn't a number is nev
 gives up after 50 iterations. Then the run stops, and its log says ``the nonlinear torn set of equations …
 did not converge at t = … in 50 iterations (|r| = …)``. A model whose start values are far from the
 solution can fail where a better ``start`` would not, as in OpenModelica. A set calling a function the
-generator can't differentiate is refused on **Path** ``Equations``, and Auto takes the FMU.
+generator can't differentiate is refused, with its reason.
 
 A set can be singular at some states (a mechanism at a dead point). There the run stops, and its log
 says ``the torn set of equations … is singular at t = …``: a pivot was zero, not a number, or at most
@@ -118,15 +118,13 @@ start and its log says ``the initial problem for … did not converge at t = 0 �
 ``terminate`` in an ``initial equation`` section is a check, not an equation: it isn't counted.
 
 **The inputs at the start differ from OpenModelica's.** Simplicial makes the station from its props
-before any input arrives, so the initial equations see every input at 0. OpenModelica and the FMU path
-solve them with the inputs' values at the start time. With ``initial equation der(x) = 0`` and
+before any input arrives, so the initial equations see every input at 0. OpenModelica solves them with the inputs' values at the start time. With ``initial equation der(x) = 0`` and
 ``der(x) = u - x``, a station whose input u is 1 at t = 0 starts at x = 0, where OpenModelica starts at
-x = 1. A model whose initial state depends on an input that isn't 0 at the start can take the FMU path
-(**Path** ``FMU``) until the station can be given its inputs before it starts.
+x = 1. A model whose initial state depends on an input that isn't 0 at the start needs a start value
+that says so until the station can be given its inputs before it starts.
 
 The initial equations must be as many as the states not fixed. Where they are fewer or more, or the
-model has an ``initial algorithm``, it can't take **Path** ``Equations``, and Auto takes the FMU
-(whose own initialisation is OpenModelica's). A model with no initial equations at all starts each
+model has an ``initial algorithm``, it isn't a station yet, and the export says why. A model with no initial equations at all starts each
 state not fixed at its ``start`` value, as OpenModelica does (with a warning), and the export's notes
 name each one.
 
@@ -165,7 +163,7 @@ together: each reads the new value of a variable another of them assigns (a ``Co
 ``nextTimeEvent`` from the ``nextTimeEventScaled`` just found), so they run in the order they read each
 other, and equations that read each other in a loop are refused.
 
-The equations path doesn't take these yet. Each refuses it with its reason, and Auto takes the FMU:
+The equations path doesn't take these yet. Each refuses it with its reason:
 
 - ``terminate``;
 - a ``when`` clause inside an ``if``- or ``for``-equation, or an ``if`` or ``for`` inside a ``when`` clause;
@@ -177,8 +175,8 @@ The equations path doesn't take these yet. Each refuses it with its reason, and 
   events. In a ``when`` clause's body, which runs only at events, they are taken as they are.
 
 A relation inside a nonlinear torn set is evaluated as it is, without an event, since the Newton
-solve reads it at each iterate. OpenModelica makes an event of it, so Auto takes the FMU for such a
-model and names the relation. **Path** ``Equations`` makes the station all the same, with a notice.
+solve reads it at each iterate. OpenModelica makes an event of it, so the export's notes name the
+relation.
 ``pre(v)`` there reads the discrete state, which holds through the solve.
 
 External functions
@@ -223,7 +221,7 @@ The equations path takes an external function whose inputs are ``Real``, ``Integ
 enumeration scalars or arrays, ``String`` values and external objects, with one ``Real``, ``Integer`` or
 ``Boolean`` output. An array argument is a parameter array omc has scalarised (``table[1,1]`` …), or an
 array written out (``{a, b}``, ``[a, b; c, d]``). A ``String`` argument is a constant: a literal, or a
-parameter bound to one. These it refuses, naming the function and the reason, and Auto takes the FMU:
+parameter bound to one. These it refuses, naming the function and the reason:
 
 - a function whose library comes as a binary only: no ``<name>.c`` in any of the folders above (the
   message names the library and the folders);
@@ -261,8 +259,7 @@ iteration finds the next point. A jump in the table falls between two steps, as 
 wherever the run's clock lies.
 
 A table read from a file (``tableOnFile = true``) is refused: a station's module has no file access, so
-the message asks for the table in the model. Auto takes the FMU for it until the FMU path goes
-(`articula#186 <https://github.com/paperboatlab/articula/issues/186>`_).
+the message asks for the table in the model.
 
 Outputs on the equations path
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -273,8 +270,7 @@ default) Simplicial integrates x with the flow's other states and evaluates f at
 stages. The block's outputs are g, evaluated by the run at each pass's own time and state, and at its own
 inputs when an output reads one: an adaptive solver's trial points and rejected steps, a stage's order or
 a discrete input changing at a hit (a Step at 0.5 s) don't change them. When the run steps the model
-instead (under a Step flow), they are g at the end of each step. On the FMU path the FMU evaluates its
-outputs itself.
+instead (under a Step flow), they are g at the end of each step.
 
 The generated model class
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -366,22 +362,31 @@ module, in Simplicial and in Julix alike (`paperboat#301 <https://github.com/pap
 so a ``.pst`` always carries one. Nothing half-built is left behind. Until Articula 0.2.0 an
 export without a module still wrote the ``.pst`` and said so in its notes.
 
-The two paths differ here:
+The module is built from the station's ``main.cpp`` and ``domain/``, the external functions' C included.
 
-- **Path** ``Equations`` (``--path ode``), and Auto when it takes the equations: the module is built
-  from the station's ``main.cpp`` and ``domain/``, the external functions' C included.
-- **Path** ``FMU`` (``--path fmu``), and Auto when it takes the FMU: no ``.pst``. A station runs as
-  WebAssembly, and an FMU is native code, loaded from its binary for this computer, which a module can't
-  do. The export refuses such a station before omc builds anything, naming why the equations path
-  refuses the model (*Ends takes the FMU path, which can't be packed into a .pst: stations run as
-  WebAssembly, and an FMU is native code. The equations path refuses it: it calls terminate(), …*), or,
-  for **Path** ``FMU`` on a model the equations path takes, to export it on Auto or Equations
-  (`articula#244 <https://github.com/paperboatlab/articula/issues/244>`_). The FMU path goes in F6
-  (`articula#186 <https://github.com/paperboatlab/articula/issues/186>`_). **Start in Simplicial** still
-  runs such a station on this computer. Its ``domain/<model>.cpp`` starts with the same reason as an
-  ``#error``, so a module build of it, as Simplicial's ``pack`` runs, stops on that reason rather than
-  on a compiler error. The FMU path also reads the FMU's ``modelDescription.xml`` with ``cmake -E
-  tar``, so it needs ``cmake`` on ``PATH`` here.
+No FMU path
+~~~~~~~~~~~
+
+In Articula 0.3 and older a model the equations path couldn't take went into the station as an FMU
+(**Path** ``FMU``, ``--path fmu``); from 0.2.0 such a station was never packed, only started in
+Simplicial on this computer. There is no FMU path now
+(`articula#186 <https://github.com/paperboatlab/articula/issues/186>`_): a station runs as WebAssembly, in
+Simplicial and in Julix, and an FMU is native code, loaded from its binary for one computer, which a module
+can't do. ``--path fmu`` is refused and says so; Auto is the equations path. Export the model as an FMU
+(**FMU**, ``--as fmu``) for another FMI tool instead.
+
+A ``.pst`` made on the FMU path by Articula 0.1 doesn't run: Simplicial refuses it and names the command
+that exports it again on the equations path::
+
+   articula export --from-pst stations/Ends.pst
+
+It reads the model from the package (its ``modelica/`` folder, with the station's ``station.toml``,
+``descriptor.toml`` and ``README.md``), exports it as Station on the equations path and writes the new
+``.pst`` in its place, keeping the old one beside it as ``Ends.old.pst`` (it says both paths); ``--out <file>`` writes it
+elsewhere (a file already there stops it, unless ``--replace``; so does an ``Ends.old.pst`` an earlier run kept). A model the equations path can't take
+yet is refused with its reason, as any export is. A station folder an FMU-path export left (a ``fmu/``
+folder, a ``native = "…"`` line in ``station.toml``) is made over the same way when a model is exported
+into it again.
 
 **Start in Simplicial** runs the station as ``paperboat run`` does: from Simplicial 0.4.0, in Paperboat's
 station host from its module, built in the build image if it isn't already, so it needs podman or docker here and
@@ -408,8 +413,8 @@ It reads a file in the workspace.
        columns chosen, held, linear or smooth between rows. Its file is written as
        ``Modelica.Utilities.Files.loadResource("modelica://<Model>/…")``, a path from the model's own
        folder, so the model runs wherever omc does and the ``.mo`` stays portable. A table read from a
-       file can't be in a station (its module has no file access), so a model with one exports on the
-       FMU path only (`articula#231 <https://github.com/paperboatlab/articula/issues/231>`_).
+       file can't be in a station (its module has no file access), so a model with one isn't a station
+       (`articula#231 <https://github.com/paperboatlab/articula/issues/231>`_).
    * - Linear model
      - Adds a block from a ``.toml``'s matrices: ``K`` alone becomes a ``MatrixGain`` with u = −K x (a state
        feedback designed in Julix), ``A``, ``B``, ``C`` and ``D`` a ``StateSpace``.
@@ -428,19 +433,19 @@ run Simplicial's ``paperboat pack`` or ``paperboat run`` there, through ``$PAPER
 builds the station's module in Paperboat's build image (`Building the module`_), with podman or docker;
 **Start in Simplicial** compiles the station on this computer, with CMake and a C++ compiler. The first
 build of a station takes a minute or so; a model with MultiBody shapes is first built
-by omc once to find its shapes (and on the FMU path built again as the FMU), which takes longer. Linear
+by omc once to find its shapes, which takes longer. Linear
 station packs the same way.
 
 A model with MultiBody shapes (bodies, joints) draws them on the station's 3D view in
 Simplicial, as Articula's own 3D view does, and they move with the run. A model without shapes has no
-3D scene. On either path the shapes are the ones omc's own animation has (``-d=visxml``), each placed,
-turned and sized from the model's variables at the state the run is at: on the equations path from the
-station's own equations, the same pass that gives its outputs; on the FMU path read from the FMU. The
+3D scene. The shapes are the ones omc's own animation has (``-d=visxml``), each placed,
+turned and sized from the model's variables at the state the run is at, from the
+station's own equations, the same pass that gives its outputs. The
 camera starts on the shapes as they are at the start. A box, sphere or cylinder draws as itself; a cone,
 pipe, gear wheel or spring as a cylinder of its length and width, and a CAD file as its box. A shape whose
 value the equations don't have draws it as 0, and the export's notes name it. MultiBody models are often
 torn systems (above); QA's motor turning an arm and sliding a block on a spring exports on the equations
-path under Auto and draws what its FMU drew.
+path and draws what OpenModelica's animation draws.
 
 In the station, the model's parameters (a ``parameter Real C1F``) are props of its Station object,
 edited on the Station page; the Flow block carries only the inputs and outputs. The station's name, in its

@@ -23,7 +23,7 @@ export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: 
     { id: "station", group: "For Paperboat", name: "Station", types: ["pst"], line: "The model as it is, nonlinear, for Simplicial's flows", why: none ?? o.stationWhy },
     { id: "linear-station", group: "For Paperboat", name: "Linear station", types: ["pst"], line: "ẋ = Ax + Bu about an operating point; no FMU, no omc to run it", why: none },
     { id: "linear", group: "Model files", name: "Linear model", types: ["jl", "py", "m", "mo"], line: "A, B, C, D as code: Julix designs the controller from them", why: none },
-    { id: "fmu", group: "Model files", name: "FMU", types: ["fmu"], line: "For any FMI tool, or Julia's FMI.jl", why: none },
+    { id: "fmu", group: "Model files", name: "FMU", types: ["fmu"], line: "For any FMI tool, or Julia's FMI.jl: not a station", why: none },
     { id: "flat", group: "Model files", name: "Flat model", types: ["mo"], line: "Every equation in one class, the connectors resolved", why: none },
     { id: "equations", group: "Model files", name: "Equations", types: ["xml"], line: "The equation system omc solves, for other tools", why: none },
     { id: "results", group: "Results", name: "Results", types: ["csv"], line: "The last simulation, for a note or a script", why: none ?? (o.run ? undefined : "simulate first") },
@@ -43,7 +43,7 @@ export function importKinds(model?: StudioModel): TransferKind[] {
 
 type Opts = {
   out: Record<string, string>;
-  path: "auto" | "ode" | "fmu"; solver: "cvode" | "euler";
+  path: "auto" | "ode"; solver: "cvode" | "euler";
   set: string; at: string; lang: Lang;
   fmi: "2.0" | "3.0"; fmuType: "cs" | "me";
   stage: "flat" | "optimiser" | "backEnd";
@@ -167,7 +167,7 @@ export function ArticulaTransfer({ mode, kind, omc, api, model, root, hub, expor
   const { set, bad } = parseSet(o.set);
   const args = (k: string): Record<string, unknown> => {
     const base = { kind: k, model: name, source: model?.file, out: out(k) };
-    if (k === "station") return { ...base, path: o.path, fmu_solver: o.solver };
+    if (k === "station") return { ...base, path: o.path };
     if (k === "linear" || k === "linear-station") return { ...base, set, at: Number(o.at) || 0, lang: o.lang };
     if (k === "fmu") return { ...base, fmi: o.fmi, fmuType: o.fmuType, fmu_solver: o.solver };
     if (k === "equations") return { ...base, stage: o.stage };
@@ -306,8 +306,7 @@ export function ArticulaTransfer({ mode, kind, omc, api, model, root, hub, expor
     const section = (title: string, ...rows: React.ReactNode[]) => <SettingsSection title={title}><SettingRow label="Model"><span className="well">{name}</span></SettingRow>{rows}</SettingsSection>;
     switch (k) {
       case "station": return <>{section("Station",
-        <SettingRow key="p" label="Path" hint="Auto: equations, events too. An FMU, for what the equations path can't take yet, isn't packed: stations run as WebAssembly (articula#244)"><Segmented label="Path" options={[{ value: "auto", label: "Auto" }, { value: "ode", label: "Equations" }, { value: "fmu", label: "FMU" }]} value={o.path} onChange={(v) => up({ path: v })} /></SettingRow>,
-        <SettingRow key="s" label="FMU solver" hint="Inside the FMU, between Simplicial's steps"><Segmented label="FMU solver" options={[{ value: "cvode", label: "CVODE" }, { value: "euler", label: "Euler" }]} value={o.solver} onChange={(v) => up({ solver: v })} /></SettingRow>)}{where(k)}</>;
+        <SettingRow key="p" label="Path" hint="Auto: the equations path, events too. A station runs as WebAssembly, so there is no FMU path (articula#186)"><Segmented label="Path" options={[{ value: "auto", label: "Auto" }, { value: "ode", label: "Equations" }]} value={o.path} onChange={(v) => up({ path: v })} /></SettingRow>)}{where(k)}</>;
       case "linear-station": return <>{section("Linear station")}{opPoint}<SettingsSection title="The station"><TransferPreview>{`One block, ${stemOf(name)}Linear:\n  ẋ = A x + B u,  y = C x + D u\nIts inputs and outputs are the model's, each counted\nfrom its value at the operating point; x starts at 0.\nThe equations path: no FMU, no omc to run it.`}</TransferPreview></SettingsSection>{where(k)}</>;
       case "linear": return <>{section("Linear model",
         <SettingRow key="l" label="Language" hint="Julia: a function returning A, B, C, D and the names; Modelica: a model"><Segmented label="Language" options={[{ value: "julia", label: "Julia" }, { value: "python", label: "Python" }, { value: "matlab", label: "MATLAB" }, { value: "modelica", label: "Modelica" }]} value={o.lang} onChange={(v) => up({ lang: v, out: { ...o.out, linear: undefined as unknown as string } })} /></SettingRow>)}{opPoint}{where(k)}</>;

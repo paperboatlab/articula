@@ -2425,9 +2425,9 @@ void pipelined(int port, const std::string& origin, const std::string& host) {
 }
 
 // A WebSocket to the server from `origin` ("": a program, IXWebSocket's own ws://127.0.0.1:<port>), asking by `host` ("": the url's), that sends a write:
-// whether the server answered it (its status on open, the op's reply) and the code it closed with (0: still open).
+// whether the server answered it (who it is first, its status on open, the op's reply) and the code it closed with (0: still open).
 struct Opened {
-  bool status = false, replied = false;
+  bool hello = false, status = false, replied = false;
   int closed = 0;
 };
 Opened open_from(int port, const std::string& origin, const std::string& host = "") {
@@ -2445,6 +2445,8 @@ Opened open_from(int port, const std::string& origin, const std::string& host = 
     if (m->type == ix::WebSocketMessageType::Open) ws.sendText(kWrite);
     if (m->type == ix::WebSocketMessageType::Message) {
       const json j = json::parse(m->str, nullptr, false);
+      // who the server is, first (the kit's ServerHello): an id of text, not an op's reply
+      if (j.is_object() && j.value("type", "") == "server") return void(got.hello = !got.status && j["id"].is_string());
       if (j.value("op", "") == "status") got.status = true;
       if (j.value("id", 0) == 7) got.replied = true;
     }
@@ -2508,6 +2510,7 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
     INFO("origin " << ok);
     fs::remove(written);
     const auto got = open_from(port, ok);
+    CHECK(got.hello);
     CHECK(got.status);
     CHECK(got.replied);
     CHECK(got.closed == 0);
@@ -2527,6 +2530,7 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
     fs::remove(written);
     const auto got = open_from(port, refused);
     CHECK_FALSE(fs::exists(written));
+    CHECK_FALSE(got.hello);
     CHECK_FALSE(got.status);
     CHECK_FALSE(got.replied);
     CHECK(got.closed == 4403);

@@ -128,7 +128,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const std::fi
 // (modelica/<Model>.mo). Its station.toml, descriptor.toml and README.md, which generate writes once and keeps, come from
 // the old package, so its name, props, inputs and outputs, and the flows saved against it, stay. Into `out` (a .pst);
 // none: in place, the old package kept beside it as <name>.old.pst. A file at another `out` already: {exists: path},
-// nothing written, unless `replace`. → {path, bytes, model, notes}. The model can't be a station yet: generate's why.
+// nothing written, unless `replace`. → {path, bytes, model, notes, old?: where the old package went}. The model can't be a station yet: generate's why.
 nlohmann::json export_from_pst(Omc& omc, const std::filesystem::path& pst, const std::filesystem::path& out = {},
                                bool replace = false, const Session& session = {});
 

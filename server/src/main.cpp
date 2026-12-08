@@ -168,6 +168,7 @@ int cmd_export_from_pst(const std::vector<std::string_view>& args) {
     }
     std::cout << "wrote " << r.value("path", std::string()) << " (" << r.value("bytes", 0) << " bytes), " << r.value("model", std::string())
               << " on the equations path\n";
+    if (r.contains("old")) std::cout << "kept the old package as " << r["old"].get<std::string>() << '\n';
     for (const auto& n : r["notes"]) if (!n.get<std::string>().empty()) std::cout << "  " << n.get<std::string>() << '\n';
     return 0;
   } catch (const std::exception& e) {

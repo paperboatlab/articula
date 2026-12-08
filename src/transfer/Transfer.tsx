@@ -23,7 +23,7 @@ export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: 
     { id: "station", group: "For Paperboat", name: "Station", types: ["pst"], line: "The model as it is, nonlinear, for Simplicial's flows", why: none ?? o.stationWhy },
     { id: "linear-station", group: "For Paperboat", name: "Linear station", types: ["pst"], line: "ẋ = Ax + Bu about an operating point; no FMU, no omc to run it", why: none },
     { id: "linear", group: "Model files", name: "Linear model", types: ["jl", "py", "m", "mo"], line: "A, B, C, D as code: Julix designs the controller from them", why: none },
-    { id: "fmu", group: "Model files", name: "FMU", types: ["fmu"], line: "For any FMI tool, or Julia's FMI.jl", why: none },
+    { id: "fmu", group: "Model files", name: "FMU", types: ["fmu"], line: "For any FMI tool, or Julia's FMI.jl: not a station", why: none },
     { id: "flat", group: "Model files", name: "Flat model", types: ["mo"], line: "Every equation in one class, the connectors resolved", why: none },
     { id: "equations", group: "Model files", name: "Equations", types: ["xml"], line: "The equation system omc solves, for other tools", why: none },
     { id: "results", group: "Results", name: "Results", types: ["csv"], line: "The last simulation, for a note or a script", why: none ?? (o.run ? undefined : "simulate first") },

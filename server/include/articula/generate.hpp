@@ -33,8 +33,8 @@ struct GenerateError : std::runtime_error {
 
 // What --path fmu says since the FMU path went (F6, articula#186).
 inline constexpr const char* kNoFmuPath =
-    "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is native code "
-    "(articula#186). Export on the equations path: --path auto or ode";
+    "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is native code. "
+    "Export on the equations path: --path auto or ode";
 
 // A linear station's matrices (transfer_export's linear-station): x' = A x + B u, y = C x + D u around the
 // operating point. inputs and outputs: the class's port names; states: what each x[i] is (the model's states).

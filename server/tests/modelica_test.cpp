@@ -602,7 +602,7 @@ TEST_CASE("there is no FMU path: --path fmu is refused before omc runs, saying w
   mo::Omc omc;  // never started: the refusal comes first
   CHECK_THROWS_WITH(mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "fmu"}),
                     "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is "
-                    "native code (articula#186). Export on the equations path: --path auto or ode");
+                    "native code. Export on the equations path: --path auto or ode");
   CHECK_THROWS_WITH(mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "native"}),
                     "--path is auto or ode, not native");
 }

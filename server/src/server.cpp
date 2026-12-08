@@ -3393,15 +3393,17 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   const json r = op_export(omc, g, session);
   // the new package lands only now, the old one (in place) kept beside it as <name>.old.pst
   json notes = json::array({r.value("reason", ""), "with its station module (station.wasm)"});
+  fs::path old;
   if (in_place) {
-    const fs::path old = from.parent_path() / (from.stem().string() + ".old.pst");
+    old = from.parent_path() / (from.stem().string() + ".old.pst");
     fs::rename(from, old);
-    notes.push_back("the old package is " + old.filename().string());
   }
   fs::create_directories(out.parent_path());
   fs::copy_file(r.at("pst_path").get<std::string>(), out, fs::copy_options::overwrite_existing);
   for (const auto& n : r.value("notices", json::array())) notes.push_back(n);
-  return {{"path", out.string()}, {"bytes", fs::file_size(out)}, {"model", found[0]}, {"notes", notes}};
+  json res{{"path", out.string()}, {"bytes", fs::file_size(out)}, {"model", found[0]}, {"notes", notes}};
+  if (!old.empty()) res["old"] = old.string();  // where the old package went, in place
+  return res;
 }
 
 namespace {

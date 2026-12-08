@@ -3,7 +3,7 @@
 // drawing lives on the canvas (View ▸ Icon), not here.
 
 import { useEffect, useState } from "react";
-import { Panel, RemoveKey, Segmented } from "@paperboatlab/ui";
+import { Panel, RemoveKey, Segmented, SLIM_WIDTH } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { defaultExportFolder } from "../dock/dock.ts";
 import { PaperboatBlock } from "./PaperboatBlock.tsx";
@@ -11,7 +11,7 @@ import { VariablesTree } from "./VariablesTree.tsx";
 import "./sheet.css";
 
 /** The sheet's width; a slim bar's; the gap between Simulate's card and the sheet's slot (the row's gutter). */
-export const SHEET_W = 396, SLIM = 38, SHEET_GAP = 14;
+export const SHEET_W = 396, SLIM = SLIM_WIDTH, SHEET_GAP = 14;
 /** The narrowest Simulate the sheet lies over without reaching past it onto the stage. */
 export const SHEET_OVER = SHEET_W - SLIM - SHEET_GAP;
 

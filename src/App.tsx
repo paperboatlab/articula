@@ -174,7 +174,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const fit = usePanelFit({ hidden: cards, onHidden: (h) => { setHidden({ l: !!h.l, r: !!h.r }); setSheet(!h.v); }, main: STAGE_MIN, fixed: ROW_FIXED,
     panels: { l: FILES_W, r: sheet ? Math.max(simWidth, SHEET_OVER) : simWidth, v: SHEET_W }, floats: { v: "r" } });
   const laid = fit.hidden as Record<Side | "v", boolean>;
-  const toggle = (side: Side, h?: boolean) => (h === undefined ? fit.toggle(side) : fit.set(side, h));
+  const toggle = fit.toggle;   // a side panel shown or hidden (`hide`), or the other way round
   // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files and library, Source, Simulate and the Variables sheet collapse, the
   // model stays; the same key opens them again as they were (Simulate's width is kept while collapsed)
   const focusMode = useFocusMode({ hidden: focusPanels(hidden, sheet), remember: "articula.focus",
@@ -1355,7 +1355,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               now: running ? "simulating" : "working", note: status.state === "failed" ? "the next call starts a new session" : undefined,
             }]} footer={(close) => <><span>Your libraries are in every workspace.</span><Key size="sm" kind="quiet" icon="package" onClick={() => { close(); setPackagesOpen(true); }}>Libraries…</Key></>} />
             <Notifications {...notes} />
-            <PanelsKey panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: fit.shown(p.side) }))} layout={LAYOUT} onToggle={(id) => toggle(id as Side)} />
+            <PanelsKey panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: fit.shown(p.side) }))} layout={LAYOUT} onToggle={toggle} />
             <WindowKeys />
           </span>
         </header>
@@ -1504,7 +1504,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 unchecked={textDirty}
               />
             </div>
-            <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={laid.r} overlay={fit.overlay === "r"} onFold={() => fit.fold("r")} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
+            <Panel name="Simulate" side="right" icon="play" width={simWidth} {...fit.panel("r")} className={`simside focus-${focus}`}
               head={<Segmented<Focus> label="Focus" value={focus} onChange={setFocus} options={[
                 { value: "code", label: "Source", hint: "The source fills the card" },
                 { value: "split", label: "Both", hint: "Source above, plots below" },

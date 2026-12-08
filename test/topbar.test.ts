@@ -54,11 +54,13 @@ test("narrow windows: the bar's keys show their icons only and every one is in t
       assert.equal(m.over, 0, `at ${width} the bar takes the page no wider than the window`);
     }
 
-    // Check: its icon only, named in the kit's tooltip with its keys, no native title, its name kept
+    // Check: its icon only, named in the kit's tooltip with its keys, no native title, its name kept for a screen
+    // reader as in the full bar (its label out of view)
     await page.setViewportSize({ width: 720, height: 640 });
     await page.waitForTimeout(600);
     const check = page.locator(".win > .bar .bend > .key.sm").first();
-    assert.equal(await check.getAttribute("aria-label"), "Check the model");
+    assert.equal(await check.getAttribute("aria-label"), null);
+    assert.equal(await check.evaluate((k) => [k.textContent, k.querySelector(".bar-label")!.getBoundingClientRect().width <= 1].join()), "Check,true");
     assert.equal(await check.getAttribute("title"), null, "no native title");
     await check.hover();
     await page.waitForFunction(() => document.querySelector(".bar-tip")?.textContent === "Check the modelCtrl Shift C", null, { timeout: 3000 });

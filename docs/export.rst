@@ -27,7 +27,7 @@ hub's history.
    * - Station
      - ``stations/<model>.pst``
      - The model as it is, for Simplicial (see below), on the equations path, events included. **Path**
-       Auto and Equations are the same. A model with something the equations path can't take yet (an
+       is Auto (the default) or Equations, the same path. A model with something the equations path can't take yet (an
        external function with no C source, and the others below) isn't a station yet: the export says
        why. There is no FMU path (`No FMU path`_).
    * - Linear station
@@ -67,9 +67,12 @@ The dialog's command runs the same export without the app, into the current fold
 
 ``--as`` is ``station``, ``linear-station``, ``linear``, ``fmu``, ``flat`` or ``equations``; ``--set
 a=1,b=2`` and ``--at <s>`` the operating point; ``--lang``, ``--fmi``, ``--type cs|me``, ``--solver
-cvode|euler`` (the FMU's), ``--stage flat|optimiser|backEnd`` and ``--path auto|ode`` the options above. Without
-``--out`` it writes ``<model>`` with the kind's extension. A file already there stops it, unless
-``--replace``. ``articula help`` lists them.
+cvode|euler`` (the FMU's), ``--stage flat|optimiser|backEnd`` and ``--path auto|ode`` (the same, the
+equations path; ``--path fmu`` is refused) the options above. Without ``--out`` it writes ``<model>`` with
+the kind's extension. A file already there stops it, unless ``--replace``. ``articula help`` lists them.
+
+``articula export --from-pst <old.pst> [--out <new.pst>] [--replace]`` exports a station packed before (an
+FMU-path one too) again, from the Modelica inside it (`An FMU-path .pst from Articula 0.1`_).
 
 Equations solved together
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -369,31 +372,37 @@ No FMU path
 
 In Articula 0.3 and older a model the equations path couldn't take went into the station as an FMU
 (**Path** ``FMU``, ``--path fmu``); from 0.2.0 such a station was never packed, only started in
-Simplicial on this computer. There is no FMU path now
+Simplicial on this computer. From Articula 0.4.0 there is no FMU path
 (`articula#186 <https://github.com/paperboatlab/articula/issues/186>`_): a station runs as WebAssembly, in
 Simplicial and in Julix, and an FMU is native code, loaded from its binary for one computer, which a module
-can't do. ``--path fmu`` is refused and says so; Auto is the equations path. Export the model as an FMU
-(**FMU**, ``--as fmu``) for another FMI tool instead.
+can't do. The dialog's **Path** is Auto or Equations, and Auto is the equations path. ``--path fmu`` is
+refused and says so (*there is no FMU path any more: … Export on the equations path: --path auto or ode*).
+A model the equations path can't take yet isn't a station until it can; export it as an FMU (**FMU**,
+``--as fmu``) for another FMI tool instead.
 
-A ``.pst`` made on the FMU path by Articula 0.1 doesn't run: Simplicial refuses it and names the command
-that exports it again on the equations path::
+**Start in Simplicial** runs the station as ``paperboat run`` does: from Simplicial 0.3.0, in Paperboat's
+station host from its module, built in the build image if it isn't already, so it needs podman or docker here and
+no compiler. Simplicial 0.2 and older compile the station for this computer, with CMake and a C++ compiler.
+
+An FMU-path .pst from Articula 0.1
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A ``.pst`` made on the FMU path by Articula 0.1 carries the model as an FMU and no station module, so it
+can't run from a module. Export it again on the equations path, from a terminal::
 
    articula export --from-pst stations/Ends.pst
 
 It reads the model from the package (its ``modelica/`` folder, with the station's ``station.toml``,
-``descriptor.toml`` and ``README.md``), exports it as Station on the equations path and writes the new
+``descriptor.toml`` and ``README.md``, so the station keeps its name, props, inputs and outputs, and a flow
+saved against it still opens on it), exports it as Station on the equations path and writes the new
 ``.pst`` in its place, keeping the old one beside it as ``Ends.old.pst`` (it says both paths); ``--out <file>`` writes it
 elsewhere, and leaves the old one as it is (a file already there stops it, unless ``--replace``). An old package it
 kept is never written over: run in place again, an ``Ends.old.pst`` there already stops it, as it is the original;
 with ``--replace`` it converts again, keeps ``Ends.old.pst`` and sets the current one aside numbered, as
-``Ends.old-2.pst``, then ``Ends.old-3.pst``. A model the equations path can't take
+``Ends.old-2.pst``, then ``Ends.old-3.pst``. A station packed on the equations path converts the same way. A model the equations path can't take
 yet is refused with its reason, as any export is. A station folder an FMU-path export left (a ``fmu/``
 folder, a ``native = "…"`` line in ``station.toml``) is made over the same way when a model is exported
 into it again.
-
-**Start in Simplicial** runs the station as ``paperboat run`` does: from Simplicial 0.4.0, in Paperboat's
-station host from its module, built in the build image if it isn't already, so it needs podman or docker here and
-no compiler. Simplicial 0.3 and older compile the station for this computer, with CMake and a C++ compiler.
 
 Import
 ------
@@ -434,7 +443,7 @@ port and opens Simplicial on it, on the station's starter flow (**Open in Simpli
 run Simplicial's ``paperboat pack`` or ``paperboat run`` there, through ``$PAPERBOAT_BIN`` or
 ``paperboat`` on PATH, so Simplicial must be installed (``paperboat app install simplicial``). The export
 builds the station's module in Paperboat's build image (`Building the module`_), with podman or docker;
-**Start in Simplicial** runs it from that module in Paperboat's station host (Simplicial 0.4.0 and newer; 0.3
+**Start in Simplicial** runs it from that module in Paperboat's station host (Simplicial 0.3.0 and newer; 0.2
 and older compile it on this computer, with CMake and a C++ compiler, as `No FMU path`_ says). The first
 build of a station takes a minute or so; a model with MultiBody shapes is first built
 by omc once to find its shapes, which takes longer. Linear

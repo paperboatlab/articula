@@ -54,6 +54,12 @@ bool lookup_noise(const OmcMessage& message);
 // paperboat package <args…> ($PAPERBOAT_BIN, else paperboat on PATH): its exit code and what it said. Each word is a
 // library's name, name@version or one of paperboat's own; anything else throws OmcError.
 std::pair<int, std::string> paperboat_package(const std::vector<std::string>& args);
+// The Modelica Standard Library for you, when a first model has none (paperboat's QA of P8, B4): the index's package,
+// `paperboat package install modelica-standard-library`, so it is the version the index pins and never a loose add-on
+// in that package's way (Articula 0.3.0 added Modelica 4.1.0 loose, and the index's 4.0.0 was then refused). Indexes
+// that have no such package (before paperboat 0.5.0's): the library itself, `package add omc Modelica@4.1.0+maint.om`,
+// as before. Any other failure (offline) is returned as it is. Its exit code and what it said.
+std::pair<int, std::string> install_msl();
 // Your libraries: `paperboat package list omc --json`'s {name, version}s. Throws OmcError when it fails.
 std::vector<std::pair<std::string, std::string>> user_libraries();
 // A workspace's package volume from before 2026-12-06 kept its libraries in `dir` (omc's folders, "<name> <version>"):

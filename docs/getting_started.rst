@@ -10,17 +10,20 @@ runtime too.
    paperboat app open articula [<folder>]      # http://127.0.0.1:30472
    paperboat app stop articula
 
-The Modelica Standard Library is one of your packages, installed once for every folder:
+The Modelica Standard Library is one of your packages, installed once for every folder, from Paperboat's index:
 
 .. code-block:: sh
 
-   paperboat package add omc Modelica
+   paperboat package install modelica-standard-library
 
 (or Model › Libraries… in Articula, or the Launcher's Runtimes › omc › Packages).
 
 Articula's **Libraries** panel lists and installs yours, the same packages: what it installs is there in every
 workspace, and ``paperboat addon list`` shows it. A first model with no Modelica Standard Library installs it
-for you the same way. A workspace that had libraries of its own from before keeps them (they still load
+for you the same way: the index's package ``modelica-standard-library``, at the version the index pins (with a
+Paperboat whose indexes have no such package, the library itself, ``paperboat package add omc Modelica@4.1.0+maint.om``).
+If you have a Modelica of your own that is in its way (Articula 0.3.0 added 4.1.0 for you), ``paperboat package
+install modelica-standard-library --replace`` puts the package's version in its place. A workspace that had libraries of its own from before keeps them (they still load
 first there); Articula installs the newest version of each for you once, in the background, and removes
 nothing. One that can't be installed is noted (``articula/libraries-not-moved.txt`` in Paperboat's home) and
 not tried again.

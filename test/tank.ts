@@ -1,0 +1,52 @@
+// The stand-in for the server the browser tests open Tank against (narrow.test.ts, topbar.test.ts): Playwright's routes
+// give the page its files from dist/ and, on the WebSocket, the replies an open of a small model Tank gets, so a test
+// needs neither omc nor the server.
+import fs from "node:fs";
+import path from "node:path";
+import type { Page } from "playwright-core";
+
+export const TANK = "model Tank\n  Real h(start = 1);\nequation\n  der(h) = -h;\nend Tank;\n";
+const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".webp": "image/webp", ".png": "image/png", ".svg": "image/svg+xml" };
+
+/** The server's reply to a request, as it answers for a folder /w holding Tank.mo with Tank open (articula/0). */
+export function reply(m: { op: string; expr?: string }): unknown {
+  const omc = m.op === "omc" ? m.expr ?? "" : null;
+  if (omc !== null) {
+    if (/^getClassRestriction/.test(omc)) return '"model"';
+    if (/Count\(/.test(omc)) return "0";
+    if (/^getErrorString/.test(omc)) return '""';
+    if (/^checkModel/.test(omc)) return '"Check of Tank completed successfully.\nClass Tank has 1 equation(s) and 1 variable(s).\n1 of these are trivial equation(s)."';
+    return "{}";   // no parts, no wires, no parameters; getModelInstance's {} makes it read them call by call
+  }
+  switch (m.op) {
+    case "open": return { file: "/w/Tank.mo", model: "Tank" };
+    case "workspace": return { kind: "folder", root: "/w", name: "w" };
+    case "tree": return { root: "/w", entries: [{ name: "Tank", path: "/w/Tank.mo", kind: "class", classKind: "model", depth: 0 }] };
+    case "read_file": return { text: TANK };
+    case "parse_text": return { messages: [] };
+    case "instantiate_model": return { text: TANK.replace("model", "class").replace("start = 1", "start = 1.0"), messages: [] };
+    case "trash_list": return { list: [], keep: null };
+    case "recent": return { version: 1, recent: [] };
+    case "config": return { text: null };
+    case "uses": case "examples": return [];
+    case "git": case "hubs": return null;
+    default: return {};   // settings, icon, …
+  }
+}
+
+/** Opens http://articula.test/ in `page` with Tank open, its files from `dist`; resolves once the stage shows. */
+export async function openTank(page: Page, dist: string) {
+  await page.route("http://articula.test/**", (r) => {
+    const p = new URL(r.request().url()).pathname, f = path.join(dist, p === "/" ? "index.html" : p);
+    return fs.existsSync(f) ? r.fulfill({ body: fs.readFileSync(f), contentType: TYPES[path.extname(f)] ?? "application/octet-stream" }) : r.fulfill({ status: 404 });
+  });
+  await page.routeWebSocket("ws://articula.test/", (ws) => {
+    ws.send(JSON.stringify({ op: "status", state: "ready", version: "1.27.1", mode: "runtime" }));
+    ws.onMessage((raw) => {
+      const m = JSON.parse(String(raw)) as { id: number; op: string; expr?: string };
+      if (m.id) ws.send(JSON.stringify({ id: m.id, ok: true, result: reply(m) }));
+    });
+  });
+  await page.goto("http://articula.test/");
+  await page.locator('main.panel.stage[aria-label="Tank"]').waitFor({ timeout: 30_000 });
+}

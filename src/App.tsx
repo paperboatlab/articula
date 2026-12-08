@@ -5,7 +5,7 @@
 // a component click, the interface sheet on Alt V.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, AskDialog, focusCommand, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useFocusMode, usePanelFit, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, AskDialog, useBarFit, focusCommand, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useFocusMode, usePanelFit, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { DocStates, EditorSettingsPane, EditorTabs, keepCommand, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
 import { ExampleBanner, ExampleOffer, EXAMPLES_TO_INSTALL_LABEL, exampleLine, examplePackage, installOffer, offeredAddons, type OfferedAddon, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
@@ -174,7 +174,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const fit = usePanelFit({ hidden: cards, onHidden: (h) => { setHidden({ l: !!h.l, r: !!h.r }); setSheet(!h.v); }, main: STAGE_MIN, fixed: ROW_FIXED,
     panels: { l: FILES_W, r: sheet ? Math.max(simWidth, SHEET_OVER) : simWidth, v: SHEET_W }, floats: { v: "r" } });
   const laid = fit.hidden as Record<Side | "v", boolean>;
-  const toggle = (side: Side, h?: boolean) => (h === undefined ? fit.toggle(side) : fit.set(side, h));
+  const toggle = fit.toggle;   // a side panel shown or hidden (`hide`), or the other way round
   // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files and library, Source, Simulate and the Variables sheet collapse, the
   // model stays; the same key opens them again as they were (Simulate's width is kept while collapsed)
   const focusMode = useFocusMode({ hidden: focusPanels(hidden, sheet), remember: "articula.focus",
@@ -1330,12 +1330,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   };
   const live = running || status.state === "checking";
   const omcVersion = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
+  // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
+  const bar = useBarFit();
 
   return (
     <StudioContext.Provider value={api}>
       <div className="win studio frame">
         <Morph app="articula" label="Articula" before={settle} />
-        <header className="bar">
+        <header ref={bar} className="bar">
           <span className="lk"><AppMark app="articula" size={26} idle={!live} label="Articula" /><span className="wm">Articula</span></span>
           <MenuBar commands={commands} menus={MENUS} />
           {place && (
@@ -1343,7 +1345,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onClose={closePlace} onSwitchHub={connect} onNewHub={newHub} onOpenInMalachite={openInMalachite} onUseFolder={pickFolder} onFiles={showFiles} />
           )}
           <span className="bend">
-            {model && <Key size="sm" kind="quiet" icon="check" disabled={checking} onClick={() => void runCheck()} title="Check the model (Ctrl Shift C)">{checking ? "Checking…" : "Check"}</Key>}
+            {model && <Key size="sm" kind="quiet" icon="check" disabled={checking} onClick={() => void runCheck()} title="Check the model (Ctrl Shift C)"><span className="bar-label">{checking ? "Checking…" : "Check"}</span></Key>}
             <button ref={conKey} type="button" className="key round" aria-label="Console (Ctrl `)" title="Console (Ctrl `)" aria-pressed={consoleShown} onClick={toggleConsole}>
               <Icon name="a-console" />{logErrors + msgCounts.error > 0 && <b className="badge bad">{logErrors + msgCounts.error}</b>}
             </button>
@@ -1353,7 +1355,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               now: running ? "simulating" : "working", note: status.state === "failed" ? "the next call starts a new session" : undefined,
             }]} footer={(close) => <><span>Your libraries are in every workspace.</span><Key size="sm" kind="quiet" icon="package" onClick={() => { close(); setPackagesOpen(true); }}>Libraries…</Key></>} />
             <Notifications {...notes} />
-            <PanelsKey panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: fit.shown(p.side) }))} layout={LAYOUT} onToggle={(id) => toggle(id as Side)} />
+            <PanelsKey panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: fit.shown(p.side) }))} layout={LAYOUT} onToggle={toggle} />
             <WindowKeys />
           </span>
         </header>
@@ -1502,7 +1504,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 unchecked={textDirty}
               />
             </div>
-            <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={laid.r} overlay={fit.overlay === "r"} onFold={() => fit.fold("r")} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
+            <Panel name="Simulate" side="right" icon="play" width={simWidth} {...fit.panel("r")} className={`simside focus-${focus}`}
               head={<Segmented<Focus> label="Focus" value={focus} onChange={setFocus} options={[
                 { value: "code", label: "Source", hint: "The source fills the card" },
                 { value: "split", label: "Both", hint: "Source above, plots below" },

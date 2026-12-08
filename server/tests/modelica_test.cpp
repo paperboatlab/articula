@@ -595,6 +595,11 @@ TEST_CASE("export --from-pst refuses a package with no Modelica source, and anot
   std::ofstream(dir / "new.pst") << "mine";
   CHECK(mo::export_from_pst(omc, dir / "py.pst", dir / "new.pst").value("exists", "") == (dir / "new.pst").string());
   CHECK(read_text(dir / "new.pst") == "mine");
+  // in place, an earlier migration's <name>.old.pst: said, kept, unless --replace
+  std::ofstream(dir / "py.old.pst") << "the first";
+  CHECK(mo::export_from_pst(omc, dir / "py.pst").value("exists", "") == (dir / "py.old.pst").string());
+  CHECK(read_text(dir / "py.old.pst") == "the first");
+  CHECK(fs::exists(dir / "py.pst"));
   fs::remove_all(dir);
 }
 

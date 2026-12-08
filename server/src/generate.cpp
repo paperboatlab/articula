@@ -2277,7 +2277,7 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     };
     if (nonlinear) {
       // Its relations read z, so they are evaluated as they are, never held, and noted (omc makes an event of each,
-      // so the model isn't at parity: auto keeps it on the FMU); pre() reads d, which holds through the solve.
+      // so the model isn't at parity with omc's run); pre() reads d, which holds through the solve.
       const Hybrid* outer = t_hybrid;
       const Hybrid direct{
           .relation = [&](const std::string& lhs, std::string_view op, const std::string& rhs, const std::string& text) {

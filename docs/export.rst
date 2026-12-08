@@ -383,7 +383,7 @@ that exports it again on the equations path::
 It reads the model from the package (its ``modelica/`` folder, with the station's ``station.toml``,
 ``descriptor.toml`` and ``README.md``), exports it as Station on the equations path and writes the new
 ``.pst`` in its place, keeping the old one beside it as ``Ends.old.pst`` (it says both paths); ``--out <file>`` writes it
-elsewhere (a file already there stops it, unless ``--replace``). A model the equations path can't take
+elsewhere (a file already there stops it, unless ``--replace``; so does an ``Ends.old.pst`` an earlier run kept). A model the equations path can't take
 yet is refused with its reason, as any export is. A station folder an FMU-path export left (a ``fmu/``
 folder, a ``native = "…"`` line in ``station.toml``) is made over the same way when a model is exported
 into it again.

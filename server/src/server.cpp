@@ -3344,6 +3344,9 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   const bool in_place = out == from;
   if (!fs::is_regular_file(from)) throw std::runtime_error(from.string() + ": no such file");
   if (!in_place && fs::exists(out) && !replace) return {{"exists", out.string()}};
+  // in place, the old package goes to <name>.old.pst: one already there (an earlier migration's) is kept unless --replace
+  const fs::path old_path = from.parent_path() / (from.stem().string() + ".old.pst");
+  if (in_place && fs::exists(old_path) && !replace) return {{"exists", old_path.string()}};
   // what generate keeps of a station it writes again: its manifest, descriptor and README (yours to edit), so its name,
   // props, inputs and outputs stay, and with them the flows saved against it; and the Modelica source it was made from
   const auto files = read_pst(from, [](const std::string& name) {
@@ -3395,7 +3398,7 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   json notes = json::array({r.value("reason", ""), "with its station module (station.wasm)"});
   fs::path old;
   if (in_place) {
-    old = from.parent_path() / (from.stem().string() + ".old.pst");
+    old = old_path;
     fs::rename(from, old);
   }
   fs::create_directories(out.parent_path());

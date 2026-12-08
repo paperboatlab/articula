@@ -5,7 +5,7 @@
 // a component click, the interface sheet on Alt V.
 
 import { ReactFlowProvider } from "@xyflow/react";
-import { About, AppMark, AskDialog, focusCommand, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useFocusMode, usePanelFit, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
+import { About, AppMark, AskDialog, useBarFit, focusCommand, Icon, Key, MenuBar, Notifications, Panel, PanelsKey, RuntimesKey, Search, GeneralSettings, Segmented, SettingRow, Settings, SettingsSection, ShortcutList, Spinner, Split as Gutter, Toasts, WindowKeys, readStored, useFocusMode, usePanelFit, useScale, useToasts, writeStored, type Ask, type PaneRect, type SearchItem, type Theme } from "@paperboatlab/ui";
 import { HelpWindow } from "@paperboatlab/ui";
 import { DocStates, EditorSettingsPane, EditorTabs, keepCommand, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
 import { ExampleBanner, ExampleOffer, EXAMPLES_TO_INSTALL_LABEL, exampleLine, examplePackage, installOffer, offeredAddons, type OfferedAddon, chordMatches, exampleCommands, exampleFromUrl, helpCommand, isEnabled, SEARCH_CHORD, transferMenu, useShortcuts, type Command, type Example, type TransferMode } from "@paperboatlab/ui";
@@ -1330,12 +1330,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   };
   const live = running || status.state === "checking";
   const omcVersion = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
+  // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
+  const bar = useBarFit();
 
   return (
     <StudioContext.Provider value={api}>
       <div className="win studio frame">
         <Morph app="articula" label="Articula" before={settle} />
-        <header className="bar">
+        <header ref={bar} className="bar">
           <span className="lk"><AppMark app="articula" size={26} idle={!live} label="Articula" /><span className="wm">Articula</span></span>
           <MenuBar commands={commands} menus={MENUS} />
           {place && (
@@ -1343,7 +1345,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onClose={closePlace} onSwitchHub={connect} onNewHub={newHub} onOpenInMalachite={openInMalachite} onUseFolder={pickFolder} onFiles={showFiles} />
           )}
           <span className="bend">
-            {model && <Key size="sm" kind="quiet" icon="check" disabled={checking} onClick={() => void runCheck()} title="Check the model (Ctrl Shift C)">{checking ? "Checking…" : "Check"}</Key>}
+            {model && <Key size="sm" kind="quiet" icon="check" disabled={checking} onClick={() => void runCheck()} title="Check the model (Ctrl Shift C)"><span className="bar-label">{checking ? "Checking…" : "Check"}</span></Key>}
             <button ref={conKey} type="button" className="key round" aria-label="Console (Ctrl `)" title="Console (Ctrl `)" aria-pressed={consoleShown} onClick={toggleConsole}>
               <Icon name="a-console" />{logErrors + msgCounts.error > 0 && <b className="badge bad">{logErrors + msgCounts.error}</b>}
             </button>

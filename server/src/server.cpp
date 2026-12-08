@@ -3356,10 +3356,26 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
 }
 
 fs::path keep_old(const fs::path& pst) {
-  const fs::path old = pst.parent_path() / (pst.stem().string() + ".old.pst");
+  // never over one kept before (QA 0.4.0 B2): the first, <name>.old.pst, is the original; the later ones are numbered
+  const std::string stem = pst.stem().string();
+  fs::path old = pst.parent_path() / (stem + ".old.pst");
+  for (int n = 2; fs::exists(old); ++n) old = pst.parent_path() / (stem + ".old-" + std::to_string(n) + ".pst");
   fs::rename(pst, old);
   return old;
 }
+
+namespace {
+// Whether a file can be made in `dir`: asked before the export and the module build, not after (QA 0.4.0 N3).
+void writable_or_throw(const fs::path& dir) {
+  if (!fs::is_directory(dir)) return;  // made later, with the package
+  const fs::path probe = dir / (".articula-write-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::ofstream f(probe, std::ios::binary);
+  if (!f) throw std::runtime_error(dir.string() + " can't be written in (" + std::strerror(errno) + "): nothing was converted");
+  f.close();
+  std::error_code ec;
+  fs::remove(probe, ec);
+}
+}  // namespace
 
 json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bool replace, const Session& session) {
   const fs::path from = fs::absolute(pst).lexically_normal();
@@ -3367,9 +3383,11 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   const bool in_place = out == from;
   if (!fs::is_regular_file(from)) throw std::runtime_error(from.string() + ": no such file");
   if (!in_place && fs::exists(out) && !replace) return {{"exists", out.string()}};
-  // in place, the old package goes to <name>.old.pst: one already there (an earlier migration's) is kept unless --replace
+  // in place, the old package goes to <name>.old.pst. One already there (an earlier run's: the original) is never
+  // written over: without --replace it stops here; with it, this one goes beside it, numbered (keep_old)
   const fs::path old_path = from.parent_path() / (from.stem().string() + ".old.pst");
-  if (in_place && fs::exists(old_path) && !replace) return {{"exists", old_path.string()}};
+  if (in_place && fs::exists(old_path) && !replace) return {{"exists", old_path.string()}, {"kept", true}};
+  writable_or_throw(in_place ? from.parent_path() : out.parent_path().empty() ? fs::path(".") : out.parent_path());
   // what generate keeps of a station it writes again: its manifest, descriptor and README (yours to edit), so its name,
   // props, inputs and outputs stay, and with them the flows saved against it; and the Modelica source it was made from
   const auto files = read_pst(from, [](const std::string& name) {
@@ -3403,6 +3421,7 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
     for (std::size_t i = 0; i < v.size(); ++i) out_names.insert(v[i].atom);
     return out_names;
   };
+  omc.call("loadModel(Modelica)");
   const std::set<std::string> before = names("getClassNames()");
   if (omc.call("loadFile(" + quote(omc.omc_path(source.string())) + ")") != "true")
     throw std::runtime_error(sources[0] + " in " + from.string() + " doesn't load: " + omc.errors());
@@ -3415,7 +3434,7 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   }
   if (found.size() != 1)
     throw std::runtime_error(sources[0] + " in " + from.string() + (found.empty() ? " defines no class " + label : " defines more than one class " + label));
-  const json g{{"source", source.string()}, {"model", found[0]}, {"mode", "pst"}, {"path", "ode"}};
+  const json g{{"source", source.string()}, {"model", found[0]}, {"mode", "pst"}, {"path", "auto"}};  // auto: the equations path, its reason said, not "asked for --path ode" (QA N1)
   const json r = op_export(omc, g, session);
   // the new package lands only now, the old one (in place) kept beside it as <name>.old.pst
   json notes = json::array({r.value("reason", ""), "with its station module (station.wasm)"});

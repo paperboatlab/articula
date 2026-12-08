@@ -383,7 +383,10 @@ that exports it again on the equations path::
 It reads the model from the package (its ``modelica/`` folder, with the station's ``station.toml``,
 ``descriptor.toml`` and ``README.md``), exports it as Station on the equations path and writes the new
 ``.pst`` in its place, keeping the old one beside it as ``Ends.old.pst`` (it says both paths); ``--out <file>`` writes it
-elsewhere (a file already there stops it, unless ``--replace``; so does an ``Ends.old.pst`` an earlier run kept). A model the equations path can't take
+elsewhere, and leaves the old one as it is (a file already there stops it, unless ``--replace``). An old package it
+kept is never written over: run in place again, an ``Ends.old.pst`` there already stops it, as it is the original;
+with ``--replace`` it converts again, keeps ``Ends.old.pst`` and sets the current one aside numbered, as
+``Ends.old-2.pst``, then ``Ends.old-3.pst``. A model the equations path can't take
 yet is refused with its reason, as any export is. A station folder an FMU-path export left (a ``fmu/``
 folder, a ``native = "…"`` line in ``station.toml``) is made over the same way when a model is exported
 into it again.
@@ -431,7 +434,8 @@ port and opens Simplicial on it, on the station's starter flow (**Open in Simpli
 run Simplicial's ``paperboat pack`` or ``paperboat run`` there, through ``$PAPERBOAT_BIN`` or
 ``paperboat`` on PATH, so Simplicial must be installed (``paperboat app install simplicial``). The export
 builds the station's module in Paperboat's build image (`Building the module`_), with podman or docker;
-**Start in Simplicial** compiles the station on this computer, with CMake and a C++ compiler. The first
+**Start in Simplicial** runs it from that module in Paperboat's station host (Simplicial 0.4.0 and newer; 0.3
+and older compile it on this computer, with CMake and a C++ compiler, as `No FMU path`_ says). The first
 build of a station takes a minute or so; a model with MultiBody shapes is first built
 by omc once to find its shapes, which takes longer. Linear
 station packs the same way.

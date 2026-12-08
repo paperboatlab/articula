@@ -1374,6 +1374,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onTab={setRail}
               collapsed={railHidden}
               overlay={fit.overlay === "l"}
+              onFold={() => fit.fold("l")}
               onToggle={(h) => toggle("l", h)}
               workspace={workspace}
               readOnly={!!readOnly}
@@ -1498,7 +1499,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 unchecked={textDirty}
               />
             </div>
-            <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={laid.r} overlay={fit.overlay === "r"} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
+            <Panel name="Simulate" side="right" icon="play" width={simWidth} hidden={laid.r} overlay={fit.overlay === "r"} onFold={() => fit.fold("r")} onHidden={(h) => toggle("r", h)} className={`simside focus-${focus}`}
               head={<Segmented<Focus> label="Focus" value={focus} onChange={setFocus} options={[
                 { value: "code", label: "Source", hint: "The source fills the card" },
                 { value: "split", label: "Both", hint: "Source above, plots below" },

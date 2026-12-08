@@ -42,6 +42,7 @@ export function Rail({
   readOnly,
   collapsed,
   overlay,
+  onFold,
   onToggle,
   nested = {},
   marks = {},
@@ -83,6 +84,8 @@ export function Rail({
   collapsed?: boolean;
   /** Folded for want of room and opened again: over the stage (the kit's usePanelFit). */
   overlay?: boolean;
+  /** The overlay put away (Esc, a click in the stage): usePanelFit's `fold`. */
+  onFold?: () => void;
   onToggle?: (hidden: boolean) => void;
   /** Undo in Files (paperboat-ui#205): Ctrl Z and Ctrl Shift Z in the tree. */
   onUndo?: () => void;
@@ -143,7 +146,7 @@ export function Rail({
 
   return (
     <Panel name={workspaceName(workspace)} showName={false} side="left" icon={tab === "files" ? "folder" : "a-library"} width={272}
-      hidden={collapsed} overlay={overlay} onHidden={(h) => onToggle?.(h)} className="side-files"
+      hidden={collapsed} overlay={overlay} onFold={onFold} onHidden={(h) => onToggle?.(h)} className="side-files"
       count={tab === "files" ? `${classes} ${classes === 1 ? "class" : "classes"}` : undefined}
       head={<Tabs label="Files and library" value={tab} onChange={onTab} tabs={[{ value: "files", label: "Files" }, { value: "library", label: "Library" }]} />}
       tools={tab === "files" && filesMenu ? <FilesMoreKey items={filesMenu} /> : undefined}>

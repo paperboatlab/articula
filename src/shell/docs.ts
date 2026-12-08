@@ -3,9 +3,9 @@
 // diagram or the text, F1 stays the class's documentation), and a message's Learn more its entry in Messages, both at
 // the docs of the version running (`next` for a build that isn't a release: __DOCS__, scripts/build.ts).
 // `npm run docs:export` writes INTERFACE and the catalogue (src/messages.ts) to docs/export/help-ids.json.
-import { helpAtFocus, helpUrl, messageToast, type DocsAt, type ToastNews } from "@paperboatlab/ui";
+import { appDocs } from "@paperboatlab/ui";
 import type { HelpEntry } from "@paperboatlab/ui/export";
-import { messageSpec, type MessageId, type Said, type Values } from "../messages.ts";
+import { MESSAGES } from "../messages.ts";
 
 declare const __DOCS__: string;   // scripts/build.ts: a release's version, else "next"
 
@@ -56,46 +56,19 @@ export const INTERFACE = [
   { id: "articula.dialog.unsaved", kind: "dialog", title: "Save changes?" },
   { id: "articula.dialog.example-offer", kind: "dialog", title: "Open an example of a package you don't have" },
   { id: "articula.dialog.app-switcher", kind: "dialog", title: "Switch app" },
-  { id: "articula.dialog.server-gone", kind: "dialog", title: "Articula stopped (another took its place)" },
+  { id: "articula.dialog.server-gone", kind: "dialog", title: "Articula stopped" },
 ] as const satisfies readonly HelpEntry[];
-
-type Name<T extends string> = T extends `articula.${string}.${infer N}` ? N : never;
-/** The ids by their last part: `HELP.files` is "articula.panel.files". */
-export const HELP = Object.fromEntries(INTERFACE.map((e) => [e.id.split(".")[2], e.id])) as { [E in (typeof INTERFACE)[number] as Name<E["id"]>]: E["id"] };
-
-/** The version of the docs this Articula opens: a release's own, else "next". */
-export const DOCS_VERSION = typeof __DOCS__ === "string" && __DOCS__ ? __DOCS__ : "next";
-
-/** Articula's docs, at this version: what F1 (the kit's helpAtFocus), Learn more and the kit's DocsScope open. */
-export const docsAt = (): DocsAt => ({ app: APP, version: DOCS_VERSION });
-
-/** The docs' page for a help id, at this version's docs. */
-export const docsUrl = (id: string) => helpUrl(APP, DOCS_VERSION, id);
 
 /** Where F1 stays the class's documentation (Help on the part or the selected text): the model's diagram and text. */
 export const keepsF1 = (el: Element) => !!el.closest(".stage");
 
-/** The window's F1 (a keydown listener; Help… in a menu or Ctrl K always opens Help): the docs' page of the panel or
- *  dialog with the focus (its help id, the kit's helpAtFocus); on the model itself, or with nothing focused, `help`:
- *  Help with the class's documentation. */
-export const f1Key = (help: () => void) => (e: KeyboardEvent) => {
-  if (e.key !== "F1" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-  e.preventDefault();
-  helpAtFocus(docsAt(), help, keepsF1);
-};
-
 /** What F1 does, for its entry in Settings › Shortcuts and keys.json. */
 export const F1_DOES = "On the model (its diagram or text): Help with the class's documentation. On a panel or dialog: its page in the Interface reference. Elsewhere: Help";
 
-/** A catalogue message as a toast, its words filled in and Learn more on its page. */
-export const toast = (id: MessageId, params: Values = {}): ToastNews => messageToast(messageSpec(id)!, params, docsAt());
-
-/** A message said elsewhere (its words filled in: an export's), as a toast with Learn more. */
-export const news = (s: Said): ToastNews => ({ ...toast(s.id), title: s.title, ...(s.detail !== undefined ? { detail: s.detail } : {}) });
-
-/** A failure as a toast of a catalogue message (`{error}`: its words); Learn more is the server's message when it
- *  sent one (its id), else this one's. */
-export const failed = (id: MessageId, e: unknown, params: Values = {}): ToastNews => {
-  const err = e as Error & { help?: string };
-  return { ...toast(id, { ...params, error: err?.message ?? String(e) }), ...(err?.help ? { help: err.help } : {}) };
-};
+/** The ids by name (`HELP.files`), the docs at this version (a release's own, else "next": __DOCS__, the kit's
+ *  docsVersion in scripts/build.ts), a catalogue message as a toast with Learn more (`toast`; `news` for one said
+ *  elsewhere; `failed`, which keeps the server's message when the error names one) and F1 (`f1Key(help)`: the docs'
+ *  page of the panel or dialog with the focus; on the model, or with nothing focused, `help`): the kit's appDocs. */
+export const { HELP, docsAt, docsUrl, toast, news, failed, f1Key } = appDocs({
+  app: APP, version: typeof __DOCS__ === "string" ? __DOCS__ : undefined, ids: INTERFACE, messages: MESSAGES, keep: keepsF1,
+});

@@ -206,7 +206,7 @@
     {
       "id": "articula.dialog.server-gone",
       "kind": "dialog",
-      "title": "Articula stopped (another took its place)"
+      "title": "Articula stopped"
     },
     {
       "id": "articula.msg.omc-back",

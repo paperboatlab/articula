@@ -1,6 +1,6 @@
 // The docs export and the help ids (paperboat-ui docs/export.md): every id the page or the server uses is exported and
 // every exported id is used; the page's toasts and the server's refusals take their words from the catalogue
-// (src/messages.ts; the C++ through server/include/articula/messages.hpp, made from it), never inline; docs/export/ and
+// (src/messages.ts; the C++ through server/include/articula/said.hpp, made from it), never inline; docs/export/ and
 // the header are as the code makes them, and --check says when they aren't. The F1 key itself: f1.test.ts.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -98,12 +98,12 @@ test("docs/export and the server's header are as the code makes them, hold every
   const messages = JSON.parse(fs.readFileSync(path.join(dir, "messages.json"), "utf8")).messages as { id: string; from: string }[];
   assert.ok(messages.some((m) => m.from === "server") && messages.some((m) => m.from === "page") && messages.some((m) => m.from === "kit"));
   // the header: every server message, in its words
-  const hpp = fs.readFileSync(path.join(root, "server/include/articula/messages.hpp"), "utf8");
+  const hpp = fs.readFileSync(path.join(root, "server/include/articula/said.hpp"), "utf8");
   for (const m of MESSAGES.filter((x) => x.from === "server")) assert.ok(hpp.includes(`{${JSON.stringify(m.id)}, ${JSON.stringify(m.title)}}`), m.id);
 
   // stale: a changed file, a missing one, a leftover and a changed header each fail --check; the export puts them right
   const file = path.join(dir, "keys.json"), was = fs.readFileSync(file, "utf8"), extra = path.join(dir, "old.json");
-  const hppFile = path.join(root, "server/include/articula/messages.hpp");
+  const hppFile = path.join(root, "server/include/articula/said.hpp");
   try {
     fs.writeFileSync(file, was.replace('"simulate"', '"simulated"'));
     assert.throws(() => run("--check"));

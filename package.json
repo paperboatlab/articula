@@ -30,7 +30,7 @@
     "@codemirror/lint": "^6.9.8",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
-    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#d38d855dab50e570b076586eb8ac6d66b9457209",
+    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#34d7792cf937367d388b1bdc439db43ef5efc28b",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

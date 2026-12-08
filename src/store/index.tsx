@@ -4,7 +4,7 @@
 
 import type { Shape } from "../viewport3d/shapes.ts";
 import type { TrashItem } from "@paperboatlab/ui/files";
-import { fmuSolver, loadSolver, type SolverChoice } from "../simulate/solver.ts";
+import { type SolverChoice } from "../simulate/solver.ts";
 import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
 import { type Message } from "@paperboatlab/ui";
 import type { Edge, Node } from "@xyflow/react";
@@ -67,7 +67,7 @@ export type Actions = {
   /** instantiateModel: the flat Modelica text, for the flat source view. */
   flatModel(): Promise<string>;
   /** The generated station without writing it: path and reason, and the files for the ODE path. */
-  preview(): Promise<{ path: "ode" | "fmu"; reason: string; files: Record<string, string>; notices: string[] }>;
+  preview(): Promise<{ path: "ode"; reason: string; files: Record<string, string>; notices: string[] }>;
   /** A local check run: every variable over [0, stop]; each top-level input fed its stimulus (0 when not given). */
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
   /** `onStage`: compiling, then simulating, as the server sees them. `model`: an open model by name (#73), else the current one. */
@@ -323,7 +323,7 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
       async exportStation(mode: ExportMode, onProgress: (p: ExportProgress) => void, port?: number, offset?: number): Promise<ExportResult> {
         return enqueue(async () => {
           if (!model.file) throw new Error("save the model to a file first");
-          return omc.op<ExportResult>("export", { source: model.file, model: name, mode, port, offset, fmu_solver: fmuSolver(loadSolver(name)) }, (stage, fraction) =>
+          return omc.op<ExportResult>("export", { source: model.file, model: name, mode, port, offset }, (stage, fraction) =>
             onProgress({ stage: stage as ExportProgress["stage"], fraction }),
           );
         });
@@ -407,7 +407,7 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
         // queued behind edits: generating reloads the file, so a half-saved edit must not be in flight
-        return enqueue(() => omc.op<{ path: "ode" | "fmu"; reason: string; files?: Record<string, string>; notices?: string[] }>("generate", { source: m.file, model: m.name, dry: true })).then((r) => ({ path: r.path, reason: r.reason, files: r.files ?? {}, notices: r.notices ?? [] }));
+        return enqueue(() => omc.op<{ path: "ode"; reason: string; files?: Record<string, string>; notices?: string[] }>("generate", { source: m.file, model: m.name, dry: true })).then((r) => ({ path: r.path, reason: r.reason, files: r.files ?? {}, notices: r.notices ?? [] }));
       },
       checkModel() {
         const m = current.current;

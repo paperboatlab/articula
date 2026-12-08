@@ -51,6 +51,7 @@
 
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
+#include "articula/pst.hpp"
 
 namespace articula {
 namespace {
@@ -1239,8 +1240,7 @@ json op_set_icon(Omc& omc, const json& in) {
 
 json op_generate(Omc& omc, const json& in, const Session& session) {
   GenerateOptions o{.source = in.value("source", ""), .model = in.value("model", ""), .out = in.value("out", ""),
-                    .path = in.value("path", "auto"), .dry = in.value("dry", false), .live = true,
-                    .pack = in.value("pack", false), .fmu_solver = in.value("fmu_solver", "cvode")};
+                    .path = in.value("path", "auto"), .dry = in.value("dry", false), .live = true};
   if (const json l = in.value("linear", json()); l.is_object()) {  // a linear station: Model::linear()'s matrices
     using M = std::vector<std::vector<double>>;
     using N = std::vector<std::string>;
@@ -1625,7 +1625,6 @@ json op_export(Omc& omc, const json& in, const Session& session) {
   json g = in;
   g["out"] = dir.string();
   g["dry"] = false;
-  g["pack"] = mode == "pst";  // an FMU-path station is refused before it is built (articula#244)
   json out = op_generate(omc, g, session);
   if (session.push) session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", "build"}, {"fraction", 0.8}}));
   const fs::path log = dir.string() + ".log";
@@ -3337,6 +3336,72 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     throw std::runtime_error("export as " + kind + ": unknown kind");
   }
   return {{"path", shown()}, {"bytes", fs::file_size(out)}, {"notes", notes}};
+}
+
+json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bool replace, const Session& session) {
+  const fs::path from = fs::absolute(pst).lexically_normal();
+  const fs::path out = out_path.empty() ? from : fs::absolute(out_path).lexically_normal();
+  const bool in_place = out == from;
+  if (!fs::is_regular_file(from)) throw std::runtime_error(from.string() + ": no such file");
+  if (!in_place && fs::exists(out) && !replace) return {{"exists", out.string()}};
+  // what generate keeps of a station it writes again: its manifest, descriptor and README (yours to edit), so its name,
+  // props, inputs and outputs stay, and with them the flows saved against it; and the Modelica source it was made from
+  const auto files = read_pst(from, [](const std::string& name) {
+    return name == "station.toml" || name == "descriptor.toml" || name == "README.md" ||
+           (name.starts_with("modelica/") && name.ends_with(".mo") && name.find('/', 9) == std::string::npos);
+  });
+  std::vector<std::string> sources;
+  for (const auto& [name, bytes] : files)
+    if (name.starts_with("modelica/")) sources.push_back(name);
+  if (sources.size() != 1)
+    throw std::runtime_error(from.string() + (sources.empty() ? " carries no Modelica source (modelica/<Model>.mo): it wasn't exported by Articula"
+                                                              : " carries more than one Modelica source under modelica/: name none of them, so none is taken"));
+  const std::string label = fs::path(sources[0]).stem().string();  // generate's modelica/<label>.mo: the model's short name
+  std::string stem = label;
+  for (auto& c : stem) if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
+  const fs::path dir = fs::temp_directory_path() / ("articula_" + stem);  // where op_export generates it
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  for (const auto& [name, bytes] : files) {
+    fs::create_directories((dir / name).parent_path());
+    std::ofstream(dir / name, std::ios::binary) << bytes;
+  }
+  // the model: the class named <label> that its source defines (a model, or one inside the package the file is), loaded
+  // from omc's own folder (omc may run in a container that sees no other)
+  const fs::path source = fs::path(omc.workdir()) / "from-pst" / fs::path(sources[0]).filename();
+  fs::create_directories(source.parent_path());
+  std::ofstream(source, std::ios::binary) << files.at(sources[0]);
+  const auto names = [&](const std::string& call) {
+    std::set<std::string> out_names;
+    const OmValue v = parse_value(omc.call(call));
+    for (std::size_t i = 0; i < v.size(); ++i) out_names.insert(v[i].atom);
+    return out_names;
+  };
+  const std::set<std::string> before = names("getClassNames()");
+  if (omc.call("loadFile(" + quote(omc.omc_path(source.string())) + ")") != "true")
+    throw std::runtime_error(sources[0] + " in " + from.string() + " doesn't load: " + omc.errors());
+  std::vector<std::string> found;
+  for (const auto& top : names("getClassNames()")) {
+    if (before.contains(top)) continue;
+    if (top == label) found.push_back(top);
+    for (const auto& n : names("getClassNames(" + top + ", recursive=true, qualified=true)"))
+      if (n != top && n.ends_with("." + label)) found.push_back(n);
+  }
+  if (found.size() != 1)
+    throw std::runtime_error(sources[0] + " in " + from.string() + (found.empty() ? " defines no class " + label : " defines more than one class " + label));
+  const json g{{"source", source.string()}, {"model", found[0]}, {"mode", "pst"}, {"path", "ode"}};
+  const json r = op_export(omc, g, session);
+  // the new package lands only now, the old one (in place) kept beside it as <name>.old.pst
+  json notes = json::array({r.value("reason", ""), "with its station module (station.wasm)"});
+  if (in_place) {
+    const fs::path old = from.parent_path() / (from.stem().string() + ".old.pst");
+    fs::rename(from, old);
+    notes.push_back("the old package is " + old.filename().string());
+  }
+  fs::create_directories(out.parent_path());
+  fs::copy_file(r.at("pst_path").get<std::string>(), out, fs::copy_options::overwrite_existing);
+  for (const auto& n : r.value("notices", json::array())) notes.push_back(n);
+  return {{"path", out.string()}, {"bytes", fs::file_size(out)}, {"model", found[0]}, {"notes", notes}};
 }
 
 namespace {

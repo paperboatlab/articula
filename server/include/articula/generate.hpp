@@ -7,13 +7,12 @@
 //     station.toml descriptor.toml README.md   written once: yours to edit afterwards
 //     CMakeLists.txt main.cpp domain/…         rewritten on every generate
 //     modelica/<Model>.mo                      the source, for the round trip
-//     fmu/<Model>.fmu                          the FMU path only
 //
-// Path `ode`: the backend DAE (dumpXMLDAE) becomes a paperboat::Model whose equations are
-// plain C++, linking only paperboat::core. Path `fmu`: omc's co-simulation FMU behind a
-// StationObject adapter. `auto` takes ode unless the model has events or calls a function the C++ can't (an
-// external function with no C source, a table), and says why. An external "C" function's C is copied into
-// domain/externals/ and compiled as C, as the station's module compiles it (articula#184).
+// The backend DAE (dumpXMLDAE) becomes a paperboat::Model whose equations are plain C++, linking only
+// paperboat::core, the equations path (`ode`; `auto` is the same). A model it can't take yet (a binary-only external
+// function, say) can't be a station yet: generate says why. There is no FMU path (F6, articula#186): a station runs
+// as WebAssembly, and an FMU is native code. An external "C" function's C is copied into domain/externals/ and
+// compiled as C, as the station's module compiles it (articula#184).
 
 #include <filesystem>
 #include <functional>
@@ -32,6 +31,11 @@ struct GenerateError : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+// What --path fmu says since the FMU path went (F6, articula#186).
+inline constexpr const char* kNoFmuPath =
+    "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is native code "
+    "(articula#186). Export on the equations path: --path auto or ode";
+
 // A linear station's matrices (transfer_export's linear-station): x' = A x + B u, y = C x + D u around the
 // operating point. inputs and outputs: the class's port names; states: what each x[i] is (the model's states).
 struct LinearSpec {
@@ -43,18 +47,13 @@ struct GenerateOptions {
   std::filesystem::path source;  // the .mo file
   std::string model = {};        // its qualified class; "" = the one class the file has
   std::filesystem::path out = {};  // "" = ./<model>-cpp
-  std::string path = "auto";     // "auto", "ode" or "fmu"
+  std::string path = "auto";     // "auto" or "ode", the same path; "fmu" is refused (kNoFmuPath)
   // Studio's preview (articula/0 `generate` with dry): nothing touches the disk. The files that
-  // would be written come back in GenerateResult::files; the fmu path builds nothing, so no files.
+  // would be written come back in GenerateResult::files.
   bool dry = false;
   // Studio: generate the class as loaded in omc (unsaved edits included), never reloading `source`;
   // a loadFile would build the stale file and wipe the edits from the session.
   bool live = false;
-  // For a .pst, whose station runs as WebAssembly (simplicial#256): an FMU, native code, can't be in one, so the FMU
-  // path is refused, with why the equations path refused the model, before omc builds anything (articula#244).
-  bool pack = false;
-  // The solver inside an FMU (OpenModelica's CS FMUs have two): "cvode" or "euler".
-  std::string fmu_solver = "cvode";
   // Called as the stages go by: "check", "flatten", "generate", "build", fraction 0..1.
   std::function<void(std::string_view stage, double fraction)> progress = {};
   // A linear station: its generated Model also gives these matrices, exactly (Model::linear()).
@@ -65,7 +64,7 @@ struct GenerateResult {
   std::string model;   // qualified class
   std::string name;    // its station name, e.g. "dc-motor"
   std::filesystem::path out;
-  std::string path;    // "ode" or "fmu"
+  std::string path;    // "ode"
   std::string reason;  // why that path
   std::vector<std::string> notices;  // what was simplified or assumed
   std::vector<std::filesystem::path> written;
@@ -87,11 +86,10 @@ CheckResult check(Omc& omc, const std::filesystem::path& source, const std::stri
 // "DCMotor" → "dc-motor"; "Modelica.Mechanics.X" → "x".
 std::string station_name(std::string_view model);
 
-// A station.toml with its `native` line set to `native` under [station], or none when it is empty: why the station has
-// no module (the FMU path's reason), which Simplicial's Start reads to build and start it natively instead of in
-// Paperboat's station host (paperboat#301). The file's other lines, a user's edits included, are kept. Goes with the
-// FMU path in F6 (articula#186).
-std::string with_native(std::string station_toml, const std::string& native);
+// A station.toml without the `native` line an FMU-path export wrote under [station] (Articula 0.2 and 0.3: why it had no
+// module), which a station exported again on the equations path loses (F6, articula#186). Its other lines, a user's
+// edits included, are kept.
+std::string without_native(std::string station_toml);
 
 // The dense LU a station's linear torn sets are solved with (F1, articula#181), as C++ the generator puts in each
 // station that has one: solve_torn(a, b, n, what, t) solves the n×n row-major a·z = b in place (b becomes z), with

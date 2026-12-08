@@ -1,7 +1,6 @@
 // Studio's simulation setup for a run (omc's `simulate` method and options, the result's output and the run's flags),
 // kept per model in localStorage, or in the model itself (articula#111): `experiment(…)` and
-// `__OpenModelica_simulationFlags(…)`, as OMEdit keeps them. An export carries the choice into the station as far as the
-// FMU allows: its solver is CVODE, or Euler when Euler was picked.
+// `__OpenModelica_simulationFlags(…)`, as OMEdit keeps them.
 
 import { type SolverInfo, type SolverOptionInfo } from "./SolverSettings.tsx";
 
@@ -115,9 +114,6 @@ export function loadSolver(model: string): SolverChoice {
 export function saveSolver(model: string, v: SolverChoice): void {
   localStorage.setItem(key(model), JSON.stringify(v));
 }
-
-/** The FMU's solver for an export under `v`: OpenModelica's CS FMUs have CVODE and Euler. */
-export const fmuSolver = (v: SolverChoice) => (v.method === "euler" ? "euler" : "cvode");
 
 /** The dock's one-line summary: "DASSL · 1e-6". */
 export function summary(v: SolverChoice): string {

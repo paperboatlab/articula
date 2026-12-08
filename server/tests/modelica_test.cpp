@@ -38,10 +38,12 @@
 #endif
 
 #include "articula/generate.hpp"
+#include "articula/pst.hpp"
 #include "articula/import.hpp"
 #include "articula/omc.hpp"
 #include "articula/server.hpp"
 #include <toml++/toml.hpp>
+#include <miniz.h>
 #include <ixwebsocket/IXNetSystem.h>
 #include <ixwebsocket/IXWebSocket.h>
 
@@ -535,18 +537,74 @@ TEST_CASE("station names come from the class's short name", "[modelica]") {
   CHECK(mo::station_name("mass_spring") == "mass-spring");
 }
 
-TEST_CASE("an FMU-path station's station.toml says why it has no module: native, under [station] (paperboat#301)", "[modelica]") {
+TEST_CASE("a station exported again loses the native line an FMU-path export wrote (#186)", "[modelica]") {
   const std::string toml = "# mine\n[station]\nformat = 0\nname = \"ends\"\nport = 51311 # my port\n";
-  const std::string native = mo::with_native(toml, "Ends takes the FMU path, which can't be packed into a .pst");
-  CHECK(native == "# mine\n[station]\nnative = \"Ends takes the FMU path, which can't be packed into a .pst\"\nformat = 0\n"
-                  "name = \"ends\"\nport = 51311 # my port\n");
-  // its reason again, or another: one line, the newest
-  CHECK(mo::with_native(native, "Ends takes the FMU path, which can't be packed into a .pst") == native);
-  CHECK(mo::with_native(native, "another").find("native = \"another\"\nformat") != std::string::npos);
-  CHECK(mo::with_native(native, "another").find("FMU path") == std::string::npos);
-  // the equations path: the line goes, the user's lines stay
-  CHECK(mo::with_native(native, "") == toml);
-  CHECK(mo::with_native(toml, "") == toml);
+  // Articula 0.2 and 0.3 wrote it under [station]; the user's lines stay
+  CHECK(mo::without_native("# mine\n[station]\nnative = \"Ends takes the FMU path, which can't be packed into a .pst\"\nformat = 0\n"
+                           "name = \"ends\"\nport = 51311 # my port\n") == toml);
+  CHECK(mo::without_native(toml) == toml);
+  CHECK(mo::without_native("[station]\nnative = \"a\"\nnative = \"b\"\nformat = 0") == "[station]\nformat = 0");
+}
+
+// A .pst as Simplicial packs one (a zip, PACKAGE.json in it), its members as given.
+static void write_pst(const fs::path& file, const std::vector<std::pair<std::string, std::string>>& members) {
+  mz_zip_archive zip{};
+  REQUIRE(mz_zip_writer_init_file(&zip, file.string().c_str(), 0));
+  for (const auto& [name, bytes] : members)
+    REQUIRE(mz_zip_writer_add_mem(&zip, name.c_str(), bytes.data(), bytes.size(), MZ_DEFAULT_COMPRESSION));
+  REQUIRE(mz_zip_writer_finalize_archive(&zip));
+  mz_zip_writer_end(&zip);
+}
+
+TEST_CASE("a .pst is read member by member, never outside itself (#186)", "[modelica]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-read-pst-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  write_pst(dir / "old.pst", {{"PACKAGE.json", "{}"}, {"station.toml", "[station]\n"}, {"modelica/Decay.mo", "model Decay end Decay;"},
+                              {"fmu/Decay.fmu", std::string(1000, 'x')}});
+  const auto all = mo::read_pst(dir / "old.pst", [](const std::string&) { return true; });
+  CHECK(all.size() == 4);
+  CHECK(all.at("modelica/Decay.mo") == "model Decay end Decay;");
+  CHECK(all.at("fmu/Decay.fmu") == std::string(1000, 'x'));
+  CHECK(mo::read_pst(dir / "old.pst", [](const std::string& n) { return n.ends_with(".mo"); }).size() == 1);
+  write_pst(dir / "bare.pst", {{"station.toml", "[station]\n"}});
+  CHECK_THROWS_WITH(mo::read_pst(dir / "bare.pst", [](const std::string&) { return true; }),
+                    Catch::Matchers::EndsWith("isn't a station package (.pst): no PACKAGE.json"));
+  write_pst(dir / "out.pst", {{"PACKAGE.json", "{}"}, {"modelica/../../x.mo", "x"}});
+  CHECK_THROWS_WITH(mo::read_pst(dir / "out.pst", [](const std::string&) { return false; }),
+                    Catch::Matchers::EndsWith("has a member outside the package (modelica/../../x.mo)"));
+  std::ofstream(dir / "text.pst") << "not a zip";
+  CHECK_THROWS_WITH(mo::read_pst(dir / "text.pst", [](const std::string&) { return true; }),
+                    Catch::Matchers::EndsWith("isn't a station package (.pst): not a zip"));
+  fs::remove_all(dir);
+}
+
+// export --from-pst (F6, #186): what it refuses before omc runs
+TEST_CASE("export --from-pst refuses a package with no Modelica source, and another's file (#186)", "[modelica]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-from-pst-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc;  // never started
+  write_pst(dir / "py.pst", {{"PACKAGE.json", "{}"}, {"station.toml", "[station]\n"}, {"domain/x.py", ""}});
+  CHECK_THROWS_WITH(mo::export_from_pst(omc, dir / "py.pst"),
+                    Catch::Matchers::EndsWith("py.pst carries no Modelica source (modelica/<Model>.mo): it wasn't exported by Articula"));
+  write_pst(dir / "two.pst", {{"PACKAGE.json", "{}"}, {"modelica/A.mo", ""}, {"modelica/B.mo", ""}});
+  CHECK_THROWS_WITH(mo::export_from_pst(omc, dir / "two.pst"), Catch::Matchers::ContainsSubstring("more than one Modelica source"));
+  CHECK_THROWS_WITH(mo::export_from_pst(omc, dir / "none.pst"), Catch::Matchers::EndsWith("none.pst: no such file"));
+  // another file at --out: said, nothing written, unless --replace
+  std::ofstream(dir / "new.pst") << "mine";
+  CHECK(mo::export_from_pst(omc, dir / "py.pst", dir / "new.pst").value("exists", "") == (dir / "new.pst").string());
+  CHECK(read_text(dir / "new.pst") == "mine");
+  fs::remove_all(dir);
+}
+
+TEST_CASE("there is no FMU path: --path fmu is refused before omc runs, saying what to do (#186)", "[modelica]") {
+  mo::Omc omc;  // never started: the refusal comes first
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "fmu"}),
+                    "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is "
+                    "native code (articula#186). Export on the equations path: --path auto or ode");
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "native"}),
+                    "--path is auto or ode, not native");
 }
 
 TEST_CASE("generate picks the ODE path when it can and says why when it can't", "[modelica][omc]") {
@@ -1134,7 +1192,7 @@ int main(void) {
   CHECK(two.find("v.y = ::t2_external_2((p_.tab_tableID).get(), v.u1, v.u2);") != std::string::npos);
   // a table read from a file: refused with its reason (`dae/combi_table_file.xml`, tableOnFile = true)
   CHECK_THROWS_WITH(mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_file.xml"), "Tab.TF"),
-                    "can't be an ODE: the table tab is read from a file (tableOnFile = true), and a station's module has no file access: "
+                    "can't be a station yet: the table tab is read from a file (tableOnFile = true), and a station's module has no file access: "
                     "give the table in the model (table = [...], tableOnFile = false)");
 }
 
@@ -1459,8 +1517,9 @@ end Knot;
   CHECK(k.find("nonlinear in") != std::string::npos);
   CHECK(k.find("jac[") != std::string::npos);  // analytic, not finite differences
   CHECK(k.find("3.0 * std::pow(") != std::string::npos);  // d(z^3)/dz
-  // F3 (#183, #207's review): a relation inside the nonlinear set makes no event there, where omc makes one, so auto
-  // keeps it on the FMU and says why; pre() there reads the discrete state, which holds through the solve
+  // F3 (#183, #207's review): a relation inside the nonlinear set makes no event there, where omc makes one: auto takes
+  // the equations path (there is no other, F6, #186) and says so; pre() there reads the discrete state, which holds
+  // through the solve
   std::ofstream(dir / "KnotRelation.mo") << R"(model KnotRelation
   Real x(start = 1, fixed = true);
   Real y, z;
@@ -1473,8 +1532,9 @@ equation
 end KnotRelation;
 )";
   const auto relation = mo::generate(omc, {.source = dir / "KnotRelation.mo", .model = "KnotRelation", .out = dir / "rel-cpp", .dry = true});
-  CHECK(relation.path == "fmu");
-  CHECK_THAT(relation.reason, Catch::Matchers::ContainsSubstring("inside a nonlinear torn set ((w) > (0.5))"));  // as omc writes it: z is w
+  CHECK(relation.path == "ode");
+  CHECK_THAT(Catch::Detail::stringify(relation.notices),
+             Catch::Matchers::ContainsSubstring("inside a nonlinear torn set ((w) > (0.5)) makes no event here"));  // as omc writes it: z is w
   std::ofstream(dir / "KnotPre.mo") << R"(model KnotPre
   Real x(start = 1, fixed = true);
   Real y, z;
@@ -1535,74 +1595,10 @@ static std::map<double, double> run_station(const fs::path& out, const std::stri
   std::map<double, double> out_v;
   std::ifstream in(out / "run.jsonl");
   for (std::string line; std::getline(in, line);) {
-    const json m = json::parse(line, nullptr, false);  // an FMU's own log lines are no JSON (simplicial#254)
+    const json m = json::parse(line, nullptr, false);  // a line that is no JSON (a library's print) is skipped
     if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node) out_v[m["t"].get<double>()] = m["v"].get<double>();
   }
   return out_v;
-}
-
-// QA's model (2026-12-05): a DC motor drives a mass on a spring under MSL's LimPID, whose output u depends on the
-// input xref. On the ODE path the run integrates the model on its own solver and never calls step(), so u must be
-// evaluated at the inputs and time the run last gave the equations, not at the ones step() keeps (#178).
-TEST_CASE("an ODE station's input-dependent output matches the FMU's (#178)", "[modelica][omc][station]") {
-  if (!have_omc()) SKIP("omc not installed");
-  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
-    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
-  const fs::path dir = fs::temp_directory_path() / "articula-ode-outputs-test";
-  fs::remove_all(dir);
-  fs::create_directories(dir);
-  std::ofstream(dir / "MotorMSDPID.mo") << R"(model MotorMSDPID "A motor and a mass-spring-damper under PID position control"
-  parameter Real R = 1, L = 0.01, kt = 0.05, J = 1e-4, r = 0.01, m = 1, ks = 100, b = 2;
-  parameter Real kp = 250, ki = 500, kd = 10, n = 200, umax = 24;
-  Modelica.Electrical.Analog.Sources.SignalVoltage V1;
-  Modelica.Electrical.Analog.Basic.Resistor R1(R = R);
-  Modelica.Electrical.Analog.Basic.Inductor L1(L = L, i(start = 0, fixed = true));
-  Modelica.Electrical.Analog.Basic.RotationalEMF emf(k = kt);
-  Modelica.Electrical.Analog.Basic.Ground G1;
-  Modelica.Mechanics.Translational.Components.IdealGearR2T pinion(ratio = 1/r);
-  Modelica.Mechanics.Translational.Components.Mass mass(m = m + J/r^2, s(start = 0, fixed = true), v(start = 0, fixed = true));
-  Modelica.Mechanics.Translational.Components.SpringDamper sd(c = ks, d = b);
-  Modelica.Mechanics.Translational.Components.Fixed wall;
-  Modelica.Mechanics.Translational.Sensors.PositionSensor xs;
-  Modelica.Blocks.Interfaces.RealInput xref(unit = "m");
-  Modelica.Blocks.Interfaces.RealOutput x(unit = "m");
-  Modelica.Blocks.Interfaces.RealOutput u(unit = "V");
-  Modelica.Blocks.Continuous.LimPID pid(controllerType = Modelica.Blocks.Types.SimpleController.PID, k = kp, Ti = kp/ki,
-    Td = kd/kp, Nd = n*kd/kp, wd = 1, yMax = umax, initType = Modelica.Blocks.Types.Init.InitialState);
-equation
-  connect(xref, pid.u_s); connect(xs.s, pid.u_m); connect(pid.y, V1.v); connect(pid.y, u);
-  connect(V1.p, R1.p); connect(R1.n, L1.p); connect(L1.n, emf.p); connect(emf.n, V1.n); connect(G1.p, V1.n);
-  connect(emf.flange, pinion.flangeR); connect(pinion.flangeT, mass.flange_a); connect(mass.flange_b, sd.flange_a);
-  connect(sd.flange_b, wall.flange); connect(xs.flange, mass.flange_b); connect(xs.s, x);
-end MotorMSDPID;
-)";
-  // A 5 cm step at 0.5 s, 3 s at 1 ms (RK4 on the ODE path, CVODE inside the FMU).
-  std::ofstream(dir / "pid.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
-    {"id": "motor-msdpid-1", "type": "motor-msdpid", "pos": [260, 0], "params": {}},
-    {"id": "x-ref", "type": "step", "pos": [0, 0], "params": {"at": 0.5, "value": 0.05}},
-    {"id": "graph-u", "type": "graph", "pos": [520, 0], "params": {}}],
-  "edges": [{"from": ["x-ref", "y"], "to": ["motor-msdpid-1", "xref"]}, {"from": ["motor-msdpid-1", "u"], "to": ["graph-u", "in"]}]},
-  "run": {"duration": 3.0, "dt": 0.001, "solver": "rk4"}})";
-  mo::Omc omc(in_tmp());
-  REQUIRE(mo::generate(omc, {.source = dir / "MotorMSDPID.mo", .model = "MotorMSDPID", .out = dir / "ode", .path = "ode"}).path == "ode");
-  REQUIRE(mo::generate(omc, {.source = dir / "MotorMSDPID.mo", .model = "MotorMSDPID", .out = dir / "fmu", .path = "fmu"}).path == "fmu");
-  const auto ode = run_station(dir / "ode", "motor-msdpid", dir / "pid.psf", "graph-u");
-  const auto fmu = run_station(dir / "fmu", "motor-msdpid", dir / "pid.psf", "graph-u");
-  REQUIRE(ode.size() > 2900);
-  REQUIRE(fmu.size() > 2900);
-  // At rest u = 0; the step saturates it at umax = 24 V; then it settles where the spring holds 5 cm: 1 V.
-  CHECK(ode.at(0.25) == Catch::Approx(0.0).margin(1e-9));
-  CHECK(ode.at(0.51) == Catch::Approx(24.0).margin(1e-6));
-  CHECK(ode.rbegin()->second == Catch::Approx(1.0).margin(5e-3));
-  // Sample by sample, as the FMU reports it, away from the step itself: there the FMU holds the input it had at
-  // the start of each 1 ms step, one sample behind.
-  double worst = 0, at = 0;
-  for (const auto& [t, v] : ode)
-    if (const auto it = fmu.find(t); it != fmu.end() && std::abs(t - 0.5) > 0.0015 && std::abs(v - it->second) > worst)
-      worst = std::abs(v - it->second), at = t;
-  INFO("the largest difference, " << worst << " V, is at t = " << at << " s");
-  CHECK(worst < 0.02);  // 6 mV on 2026-12-06, as u leaves the limit (RK4 at 1 ms against CVODE)
-  fs::remove_all(dir);
 }
 
 // MotorMSD built and run on the ODE path matches QA's hand-derived ODE (reference.py: the rotor lumped into the mass,
@@ -1851,10 +1847,9 @@ equation
 end MotorMSDViz;
 )";
 
-// F5 (#185): QA's MultiBody variant exports on the ODE path under Auto and draws the scene the FMU path drew for the
-// same run: the same shapes, colours and view, and positions, orientations and sizes within the two solvers' difference
-// (RK4 at 1 ms against CVODE inside the FMU; 1.6e-6 m on QA's 0.05 m response).
-TEST_CASE("QA's MultiBody variant draws on the ODE path the scene the FMU path drew (#185)", "[modelica][omc][station]") {
+// F5 (#185): QA's MultiBody variant exports on the ODE path under Auto and draws its scene: its five shapes, frame by
+// frame. (Until F6, #186, the FMU path drew the same scene within 3.0e-7 m, 1.8e-5 rad and 1.8e-7 m over 352 frames.)
+TEST_CASE("QA's MultiBody variant draws its scene on the ODE path (#185)", "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
   if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
     SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
@@ -1873,14 +1868,9 @@ TEST_CASE("QA's MultiBody variant draws on the ODE path the scene the FMU path d
   const auto ode = mo::generate(omc, {.source = dir / "MotorMSDViz.mo", .model = "MotorMSDViz", .out = dir / "ode"});
   CHECK(ode.path == "ode");  // Auto: a torn system of 5, and shapes, on the ODE path
   INFO(ode.reason);
-  REQUIRE(mo::generate(omc, {.source = dir / "MotorMSDViz.mo", .model = "MotorMSDViz", .out = dir / "fmu", .path = "fmu"}).path == "fmu");
   CHECK(read_text(dir / "ode" / "descriptor.toml").find("view = \"scene\"") != std::string::npos);
-  CHECK(read_text(dir / "ode" / "main.cpp") == read_text(dir / "fmu" / "main.cpp"));  // the same view hint
   const Scene a = run_scene(dir / "ode", "motor-msd-viz", dir / "viz.psf");
-  const Scene b = run_scene(dir / "fmu", "motor-msd-viz", dir / "viz.psf");
-  CHECK(a.first.value("view", json()) == b.first.value("view", json()));
   REQUIRE(a.frames.size() > 40);
-  REQUIRE(b.frames.size() > 40);
   const auto ids = [](const std::map<std::string, json>& f) {
     std::vector<std::string> out;
     for (const auto& [id, e] : f) out.push_back(id);
@@ -1889,39 +1879,6 @@ TEST_CASE("QA's MultiBody variant draws on the ODE path the scene the FMU path d
   CHECK(ids(a.frames.begin()->second) ==
         std::vector<std::string>{"motor-msd-viz-1/arm.vis", "motor-msd-viz-1/housing.vis", "motor-msd-viz-1/slider.vis",
                                  "motor-msd-viz-1/spring.vis", "motor-msd-viz-1/wall.vis"});
-  // frame by frame, at each time both runs sent one
-  double pos = 0, rot = 0, size = 0;
-  std::size_t compared = 0;
-  for (const auto& [t, fa] : a.frames) {
-    const auto it = b.frames.find(t);
-    if (it == b.frames.end()) continue;
-    const auto& fb = it->second;
-    REQUIRE(ids(fa) == ids(fb));
-    ++compared;
-    for (const auto& [id, ea] : fa) {
-      const json& eb = fb.at(id);
-      INFO(id << " at t = " << t << ": " << ea.dump() << " against " << eb.dump());
-      CHECK(ea.value("shape", "box") == eb.value("shape", "box"));
-      CHECK(ea.value("color", "") == eb.value("color", ""));
-      const auto worst = [&](const char* key, double& w, bool angle) {
-        const json za = ea.value(key, json::array({0, 0, 0})), zb = eb.value(key, json::array({0, 0, 0}));
-        for (std::size_t i = 0; i < 3; ++i) {
-          double d = za[i].get<double>() - zb[i].get<double>();
-          if (angle) d = std::remainder(d, 2 * std::numbers::pi);  // π and −π are one turn
-          w = std::max(w, std::abs(d));
-        }
-      };
-      worst("pos", pos, false);
-      worst("rot", rot, true);
-      worst("size", size, false);
-    }
-  }
-  INFO("compared " << compared << " frames; the largest differences: pos " << pos << " m, rot " << rot << " rad, size " << size << " m");
-  CHECK(compared > 40);
-  // 2026-12-07: 3.0e-7 m, 1.8e-5 rad (the arm turns 100 rad a metre of the block's travel) and 1.8e-7 m over 352 frames
-  CHECK(pos < 3e-6);
-  CHECK(rot < 2e-4);
-  CHECK(size < 2e-6);
   // and the run moved them: the block slid toward the wall
   const json& last = a.frames.rbegin()->second.at("motor-msd-viz-1/slider.vis");
   CHECK(last["pos"][0].get<double>() == Catch::Approx(0.15).margin(5e-3));
@@ -2080,7 +2037,7 @@ TEST_CASE("a model's external C functions are compiled into the station, which r
 #endif
 
 // A function whose library comes as a binary only can't be compiled into a station: --path ode refuses it, naming the
-// function and the library; Auto keeps it on the FMU, saying why (F4, #184).
+// function and the library; so does Auto, the same path (F4, #184; F6, #186).
 TEST_CASE("a binary-only external function is refused on the ODE path, naming it (#184)", "[modelica][omc]") {
   using Catch::Matchers::ContainsSubstring;
   if (!have_omc()) SKIP("omc not installed");
@@ -2093,13 +2050,12 @@ TEST_CASE("a binary-only external function is refused on the ODE path, naming it
                           "modelica://Ext/Resources/Source, modelica://Ext/Resources/C-Sources), and the ODE path compiles an external "
                           "function from its C sources";
   CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "ode", .path = "ode", .dry = true}),
-                    ContainsSubstring("can't be an ODE: " + why));
-  const auto r = mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "auto", .dry = true});
-  CHECK(r.path == "fmu");
-  CHECK(r.reason == "FMU: " + why);
+                    ContainsSubstring("can't be a station yet: " + why));
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "auto", .dry = true}),
+                    ContainsSubstring("can't be a station yet: " + why));
   // C that includes a file outside the library's include and source folders: refused, naming the function and the file
   CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesStray", .out = dir / "ode", .path = "ode", .dry = true}),
-                    ContainsSubstring("can't be an ODE: it calls the external function Ext.stray: its C includes \"../../../outside.h\" (") &&
+                    ContainsSubstring("can't be a station yet: it calls the external function Ext.stray: its C includes \"../../../outside.h\" (") &&
                         ContainsSubstring("outside.h), outside Ext's include and source folders"));
   fs::remove_all(dir);
 }
@@ -2240,7 +2196,7 @@ end Profile;
 #endif
 
 // A table read from a file can't be in a station: its module has no file access. --path ode refuses it with the
-// reason; Auto keeps it on the FMU, saying why (F4b, #231).
+// reason; so does Auto, the same path (F4b, #231; F6, #186).
 TEST_CASE("an MSL table read from a file is refused on the ODE path, with its reason (#231)", "[modelica][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-table-file-test";
@@ -2259,10 +2215,9 @@ end OnFile;
   const std::string why = "the table tab is read from a file (tableOnFile = true), and a station's module has no file access: give the "
                           "table in the model (table = [...], tableOnFile = false)";
   CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "ode", .path = "ode", .dry = true}),
-                    Catch::Matchers::ContainsSubstring("can't be an ODE: " + why));
-  const auto r = mo::generate(omc, {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "auto", .dry = true});
-  CHECK(r.path == "fmu");
-  CHECK(r.reason == "FMU: " + why);
+                    Catch::Matchers::ContainsSubstring("can't be a station yet: " + why));
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "auto", .dry = true}),
+                    Catch::Matchers::ContainsSubstring("can't be a station yet: " + why));
   fs::remove_all(dir);
 }
 
@@ -3404,13 +3359,12 @@ TEST_CASE("an export builds the station module with paperboat module build, else
   fs::remove_all(dir);
 }
 
-// A station's .pst runs as WebAssembly (simplicial#256), which an FMU, native code, can't: an FMU-path station's
-// module build fails (PAPERBOAT_FMU_DIR is never defined there). Until F6 removes the FMU path, a .pst export refuses
-// such a station up front, before omc builds the FMU, naming why the equations path refused the model; and Simplicial's
-// pack of the station, which builds the module, stops on the same reason, not on a compiler error (articula#244).
-TEST_CASE("a station on the FMU path isn't packed: the export and the module build say why (#244)", "[articula][omc]") {
+// There is no FMU path (F6, #186): a model the equations path can't take yet can't be a station yet, on Auto as on
+// Equations, and nothing is written; a folder an FMU-path export wrote (Articula 0.2, 0.3: a `native` line in its
+// station.toml, its FMU under fmu/) exported again on the equations path loses both, the user's own lines kept.
+TEST_CASE("a model the equations path can't take isn't a station; an old FMU-path folder exported again (#186)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
-  const fs::path dir = fs::temp_directory_path() / "articula-fmu-pack-test";
+  const fs::path dir = fs::temp_directory_path() / "articula-no-fmu-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
   std::ofstream(dir / "Ends.mo") << R"(model Ends
@@ -3424,47 +3378,22 @@ end Ends;
 )";
   std::ofstream(dir / "Decay.mo") << "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n";
   mo::Omc omc(in_tmp());
-
-  // Auto takes the FMU, for the equations path's reason: refused before anything is built or written
-  try {
-    mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends", .pack = true});
-    FAIL("an FMU-path station was packed");
-  } catch (const mo::GenerateError& e) {
-    const std::string said = e.what();
-    CHECK_THAT(said, Catch::Matchers::StartsWith("Ends takes the FMU path, which can't be packed into a .pst: stations run as WebAssembly, and an FMU is native code"));
-    CHECK_THAT(said, Catch::Matchers::ContainsSubstring("The equations path refuses it: it calls terminate()"));
-    CHECK_THAT(said, Catch::Matchers::ContainsSubstring("F6 (articula#186)"));
-  }
+  for (const char* path : {"auto", "ode"})
+    CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends", .path = path}),
+                      Catch::Matchers::StartsWith("can't be a station yet: it calls terminate()"));
   CHECK_FALSE(fs::exists(dir / "ends"));
-  // Path FMU asked for, on a model the equations path takes: says to export it on that path
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Decay.mo", .model = "Decay", .out = dir / "decay", .path = "fmu", .pack = true}),
-                    Catch::Matchers::StartsWith("Path FMU can't be packed into a .pst") &&
-                        Catch::Matchers::ContainsSubstring("The equations path takes Decay: export it on Path Auto or Equations"));
-  CHECK_FALSE(fs::exists(dir / "decay"));
-  // the equations path packs, as before
-  CHECK(mo::generate(omc, {.source = dir / "Decay.mo", .model = "Decay", .out = dir / "decay", .pack = true}).path == "ode");
-
-  // generated without a .pst (Start in Simplicial builds it for this computer, with PAPERBOAT_FMU_DIR): its module build,
-  // where nothing defines PAPERBOAT_FMU_DIR, stops first on the same reason
-  REQUIRE(mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends"}).path == "fmu");
-  const std::string domain = read_text(dir / "ends" / "domain" / "ends.cpp");
-  CHECK_THAT(domain, Catch::Matchers::ContainsSubstring("#ifndef PAPERBOAT_FMU_DIR\n#error \"Ends takes the FMU path, which can't be packed into a .pst"));
-  CHECK(domain.find("#ifndef PAPERBOAT_FMU_DIR") < domain.find("#include"));
-  // and its station.toml says why it has no module, so Simplicial's Start builds and runs it natively (paperboat#301)
-  CHECK_THAT(read_text(dir / "ends" / "station.toml"),
-             Catch::Matchers::ContainsSubstring("[station]\nnative = \"Ends takes the FMU path, which can't be packed into a .pst"));
-  CHECK_THAT(read_text(dir / "decay" / "station.toml"), !Catch::Matchers::ContainsSubstring("native ="));
-  // the same folder on the equations path again (its station.toml kept, as a user may have edited it): the line goes
-  REQUIRE(mo::generate(omc, {.source = dir / "Decay.mo", .model = "Decay", .out = dir / "ends"}).path == "ode");
-  CHECK_THAT(read_text(dir / "ends" / "station.toml"), !Catch::Matchers::ContainsSubstring("native ="));
-  REQUIRE(mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends"}).path == "fmu");
-  if (std::system("command -v c++ >/dev/null 2>&1") == 0) {
-    const std::string q = "'" + (dir / "ends").string() + "'";
-    std::system(("c++ -std=c++20 -fsyntax-only " + q + "/domain/ends.cpp > " + q + "/cc.log 2>&1").c_str());
-    const std::string cc = read_text(dir / "ends" / "cc.log");
-    CHECK_THAT(cc, Catch::Matchers::ContainsSubstring("#error"));
-    CHECK_THAT(cc, Catch::Matchers::ContainsSubstring("stations run as WebAssembly, and an FMU is native code"));
-  }
+  // an FMU-path export's folder, from Articula 0.3
+  fs::create_directories(dir / "decay" / "fmu");
+  std::ofstream(dir / "decay" / "fmu" / "Decay.fmu") << "an FMU";
+  std::ofstream(dir / "decay" / "station.toml") << "# mine\n[station]\nnative = \"Decay takes the FMU path, which can't be packed into a .pst\"\n"
+                                                   "format = 0\nname = \"decay\"\nversion = \"0.1.0\"\nengine = \">=0.1\"\nlanguage = \"cpp\"\n"
+                                                   "run = \"build/paperboat-decay\"\nport = 51399 # my port\ndescriptor = \"descriptor.toml\"\n";
+  const auto r = mo::generate(omc, {.source = dir / "Decay.mo", .model = "Decay", .out = dir / "decay"});
+  CHECK(r.path == "ode");
+  const std::string toml = read_text(dir / "decay" / "station.toml");
+  CHECK_THAT(toml, !Catch::Matchers::ContainsSubstring("native ="));
+  CHECK_THAT(toml, Catch::Matchers::ContainsSubstring("port = 51399 # my port"));
+  CHECK_FALSE(fs::exists(dir / "decay" / "fmu"));
   fs::remove_all(dir);
 }
 

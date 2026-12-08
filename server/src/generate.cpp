@@ -2975,237 +2975,6 @@ std::string ode_cpp(const Spec& s) {
          "\n}  // namespace " + s.id + "\n";
 }
 
-// The FMU: its interface by name from modelDescription.xml.
-struct FmuVar {
-  unsigned vr = 0;
-  std::string type;
-};
-struct Fmu {
-  std::string guid, model_identifier;
-  std::map<std::string, FmuVar> vars;
-};
-
-Fmu read_model_description(const std::string& xml) {
-  Fmu f;
-  std::string current;
-  scan(xml, [&](const Tag& t) {
-    if (t.close) return;
-    auto get = [&](const char* k) { return t.attrs.contains(k) ? t.attrs.at(k) : std::string(); };
-    if (t.name == "fmiModelDescription") f.guid = get("guid");
-    else if (t.name == "CoSimulation") f.model_identifier = get("modelIdentifier");
-    else if (t.name == "ScalarVariable") {
-      current = get("name");
-      f.vars[current].vr = static_cast<unsigned>(std::stoul(get("valueReference")));
-    } else if (!current.empty() && (t.name == "Real" || t.name == "Integer" || t.name == "Boolean" || t.name == "String")) {
-      f.vars[current].type = t.name;
-      current.clear();
-    }
-  });
-  return f;
-}
-
-// The MultiBody shapes (visual_shapes(), crefs already FMU variable names) as the adapter's
-// table: each value a constant or a value reference, read through the FMU every frame.
-std::string shapes_cpp(const nlohmann::json& shapes, const Fmu& f, std::vector<std::string>& notices) {
-  std::vector<std::string> looks;
-  std::string rows;
-  for (const auto& sh : shapes) {
-    const std::string ident = sh["ident"];
-    if (ident.starts_with("world.")) continue;  // the World's arrows and letters
-    std::string slots;
-    for_each_shape_value(sh, [&](const nlohmann::json& v) {
-      std::string text;
-      if (v.is_number()) text = "{false, 0u, " + num(v.get<double>()) + "}";
-      else if (const auto it = f.vars.find(v.get<std::string>()); it != f.vars.end()) text = "{true, " + std::to_string(it->second.vr) + "u, 0.0}";
-      else {
-        notices.push_back("the FMU has no " + v.get<std::string>() + "; its shape uses 0");
-        text = "{false, 0u, 0.0}";
-      }
-      slots += (slots.empty() ? "" : ", ") + text;
-    });
-    looks.push_back("Look{" + cpp_string(ident) + ", " + std::to_string(shape_kind(sh)) + ", " + cpp_string(shape_color(sh)) + "}");
-    rows += "    {{" + slots + "}},  // " + ident + "\n";
-  }
-  if (looks.empty()) return "";
-  return std::string(kShapeEntity) + "\n" + looks_cpp(looks) + R"(
-// Each shape's values: a constant, or an FMU variable read every frame.
-struct Slot {
-  bool var;
-  Ref vr;
-  double k;
-};
-const std::array<std::array<Slot, 24>, )" + std::to_string(looks.size()) + R"(> kSlots = {{
-)" + rows + "}};\n";
-}
-
-// The adapter's entities(): each shape's values read through the FMU.
-constexpr const char* kShapeEntities = R"(
-  std::vector<paperboat::Entity> entities(const std::string& id, double) const override {
-    std::vector<paperboat::Entity> out;
-    for (std::size_t i = 0; i < kShapes.size(); ++i) {
-      std::array<double, 24> v{};
-      for (std::size_t j = 0; j < v.size(); ++j) {
-        v[j] = kSlots[i][j].k;
-        if (kSlots[i][j].var) get_real_(c_, &kSlots[i][j].vr, 1, &v[j]);  // ponytail: one call a value; batch if it shows
-      }
-      out.push_back(shape_entity(id, kShapes[i], v));
-    }
-    return out;
-  }
-)";
-
-std::string fmu_cpp(const Spec& s, const Fmu& f, std::vector<std::string>& notices, const nlohmann::json& shapes = nlohmann::json::array()) {
-  const std::string table = shapes_cpp(shapes, f, notices);
-  auto refs = [&](const std::vector<std::string>& names, const char* what) {
-    std::string out;
-    for (const auto& n : names) {
-      const auto it = f.vars.find(n);
-      if (it == f.vars.end()) throw GenerateError(std::string("the FMU has no ") + what + " " + n);
-      if (it->second.type != "Real") notices.push_back(n + " is " + it->second.type + "; passed as Real");
-      out += (out.empty() ? "" : ", ") + std::to_string(it->second.vr) + "u";
-    }
-    return "{" + out + "}";
-  };
-  std::vector<std::string> prop_names, prop_ids, in_names, out_names;
-  for (const auto& p : s.props) {
-    prop_ids.push_back(p.id);
-    // a state's start prop "load_w_start" sets the FMU's "load.w"
-    std::string n = p.id;
-    if (n.ends_with("_start") && !f.vars.contains(n)) {
-      for (const auto& [name, var] : f.vars)
-        if (ident(name) + "_start" == n) n = name;
-    }
-    prop_names.push_back(n);
-  }
-  for (const auto& p : s.inputs) in_names.push_back(p.modelica);
-  for (const auto& p : s.outputs) out_names.push_back(p.modelica);
-  auto ids = [](const std::vector<std::string>& v) {
-    std::string out;
-    for (const auto& n : v) out += (out.empty() ? "" : ", ") + cpp_string(n);
-    return "{" + out + "}";
-  };
-  auto out_ids = std::vector<std::string>();
-  for (const auto& p : s.outputs) out_ids.push_back(p.id);
-  auto in_ids = std::vector<std::string>();
-  for (const auto& p : s.inputs) in_ids.push_back(p.id);
-
-  return header(s, "fmu") + R"(
-#include ")" + s.id + R"(.hpp"
-
-#include <dlfcn.h>
-
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstdlib>
-#include <stdexcept>
-#include <string>
-
-namespace )" + s.id + R"( {
-namespace {
-
-using paperboat::Values;
-using paperboat::get_or;
-
-// FMI 2.0 co-simulation, the calls this adapter makes (the standard's C ABI).
-using Component = void*;
-using Ref = unsigned int;
-struct Callbacks {
-  void (*logger)(void*, const char*, int, const char*, const char*, ...);
-  void* (*allocate)(std::size_t, std::size_t);
-  void (*free)(void*);
-  void (*step_finished)(void*, int);
-  void* env;
-};
-void log_nothing(void*, const char*, int, const char*, const char*, ...) {}
-
-constexpr const char* kLibrary = PAPERBOAT_FMU_DIR "/binaries/" PAPERBOAT_FMU_PLATFORM "/)" + f.model_identifier + R"(" PAPERBOAT_FMU_SUFFIX;
-constexpr const char* kResources = "file://" PAPERBOAT_FMU_DIR "/resources";
-constexpr const char* kGuid = )" + cpp_string(f.guid) + R"(;
-
-constexpr std::array<const char*, )" + std::to_string(prop_ids.size()) + R"(> kPropIds = )" + ids(prop_ids) + R"(;
-constexpr std::array<Ref, )" + std::to_string(prop_ids.size()) + R"(> kPropRefs = )" + refs(prop_names, "parameter") + R"(;
-constexpr std::array<const char*, )" + std::to_string(in_ids.size()) + R"(> kInputIds = )" + ids(in_ids) + R"(;
-constexpr std::array<Ref, )" + std::to_string(in_ids.size()) + R"(> kInputRefs = )" + refs(in_names, "input") + R"(;
-constexpr std::array<const char*, )" + std::to_string(out_ids.size()) + R"(> kOutputIds = )" + ids(out_ids) + R"(;
-constexpr std::array<Ref, )" + std::to_string(out_ids.size()) + R"(> kOutputRefs = )" + refs(out_names, "output") + R"(;
-)" + table + R"(
-class )" + s.cls + R"( final : public paperboat::StationObject {
- public:
-  explicit )" + s.cls + R"((const Values& props) {
-    lib_ = dlopen(kLibrary, RTLD_NOW | RTLD_LOCAL);
-    if (!lib_) throw std::runtime_error(std::string("cannot load the FMU: ") + dlerror());
-    load(instantiate_, "fmi2Instantiate");
-    load(setup_, "fmi2SetupExperiment");
-    load(enter_init_, "fmi2EnterInitializationMode");
-    load(exit_init_, "fmi2ExitInitializationMode");
-    load(set_real_, "fmi2SetReal");
-    load(get_real_, "fmi2GetReal");
-    load(do_step_, "fmi2DoStep");
-    load(terminate_, "fmi2Terminate");
-    load(free_, "fmi2FreeInstance");
-    callbacks_ = {log_nothing, std::calloc, std::free, nullptr, nullptr};
-    c_ = instantiate_(")" + s.name + R"(", 1 /* co-simulation */, kGuid, kResources, &callbacks_, 0, 0);
-    if (!c_) throw std::runtime_error("the FMU did not instantiate");
-    ok(setup_(c_, 0, 0.0, 0.0, 0, 0.0), "setup");
-    std::array<double, kPropRefs.size()> values{};
-    for (std::size_t i = 0; i < values.size(); ++i) values[i] = get_or(props, kPropIds[i]);
-    ok(set_real_(c_, kPropRefs.data(), values.size(), values.data()), "set its props");
-    ok(enter_init_(c_), "initialise");
-    ok(exit_init_(c_), "initialise");
-  }
-  ~)" + s.cls + R"(() override {
-    if (c_) terminate_(c_), free_(c_);
-    if (lib_) dlclose(lib_);
-  }
-  )" + s.cls + R"((const )" + s.cls + R"(&) = delete;
-  )" + s.cls + R"(& operator=(const )" + s.cls + R"(&) = delete;
-
-  Values read() const override {
-    std::array<double, kOutputRefs.size()> y{};
-    ok(get_real_(c_, kOutputRefs.data(), y.size(), y.data()), "read its outputs");
-    Values out;
-    for (std::size_t i = 0; i < y.size(); ++i) out[kOutputIds[i]] = y[i];
-    return out;
-  }
-
-  void step(const paperboat::Context& ctx, const Values& in) override {
-    std::array<double, kInputRefs.size()> u{};
-    for (std::size_t i = 0; i < u.size(); ++i) u[i] = get_or(in, kInputIds[i]);
-    ok(set_real_(c_, kInputRefs.data(), u.size(), u.data()), "take its inputs");
-    ok(do_step_(c_, ctx.t, ctx.dt, 1), "step");
-  }
-
-)" + (table.empty() ? std::string("  std::vector<paperboat::Entity> entities(const std::string&, double) const override { return {}; }\n") : std::string(kShapeEntities)) + R"(
- private:
-  template <class F>
-  void load(F& fn, const char* name) {
-    fn = reinterpret_cast<F>(dlsym(lib_, name));
-    if (!fn) throw std::runtime_error(std::string("the FMU lacks ") + name);
-  }
-  static void ok(int status, const char* what) {
-    if (status > 1) throw std::runtime_error(std::string("the FMU could not ") + what);  // 0 ok, 1 warning
-  }
-
-  void* lib_ = nullptr;
-  Component c_ = nullptr;
-  Callbacks callbacks_{};
-  Component (*instantiate_)(const char*, int, const char*, const char*, const Callbacks*, int, int) = nullptr;
-  int (*setup_)(Component, int, double, double, int, double) = nullptr;
-  int (*enter_init_)(Component) = nullptr;
-  int (*exit_init_)(Component) = nullptr;
-  int (*set_real_)(Component, const Ref*, std::size_t, const double*) = nullptr;
-  int (*get_real_)(Component, const Ref*, std::size_t, double*) = nullptr;
-  int (*do_step_)(Component, double, double, int) = nullptr;
-  int (*terminate_)(Component) = nullptr;
-  void (*free_)(Component) = nullptr;
-};
-
-}  // namespace
-
-)" + register_cpp(s) + "\n}  // namespace " + s.id + "\n";
-}
-
 // domain/externals/<id>_externals.c: the wrappers of the external functions the station calls, each after its
 // Include (each text once) and, for one with none, its C function's prototype. C, compiled as C.
 std::string externals_c(const Spec& s) {
@@ -3242,15 +3011,14 @@ std::map<std::string, std::string> external_files(const Spec& s) {
   return out;
 }
 
-std::string cmake(const Spec& s, bool fmu) {
+std::string cmake(const Spec& s) {
   std::string c_sources;  // the external functions' C (articula#184), compiled as C, as the station's module compiles it
-  if (!fmu)
-    for (const auto& [file, text] : external_files(s))
-      if (file.ends_with(".c")) c_sources += "\n  domain/" + file;
+  for (const auto& [file, text] : external_files(s))
+    if (file.ends_with(".c")) c_sources += "\n  domain/" + file;
   std::string out = R"(# Generated by `articula generate`; rewritten on every generate.
 # A Paperboat station as a project of its own: it uses the engine, the engine doesn't know it.
 cmake_minimum_required(VERSION 3.25)
-project(paperboat_)" + s.id + (!fmu && !s.calls.empty() ? " LANGUAGES C CXX" : " LANGUAGES CXX") + R"()
+project(paperboat_)" + s.id + (!s.calls.empty() ? " LANGUAGES C CXX" : " LANGUAGES CXX") + R"()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -3280,25 +3048,6 @@ add_executable(paperboat-)" + s.name + " main.cpp domain/" + s.id + ".cpp" + c_s
 target_link_libraries(paperboat-)" + s.name + R"( PRIVATE paperboat::core paperboat::warnings)
 target_compile_definitions(paperboat-)" + s.name + R"( PRIVATE
   PAPERBOAT_DESCRIPTOR="${CMAKE_CURRENT_SOURCE_DIR}/descriptor.toml")
-)";
-  if (fmu)
-    out += R"(
-# The FMU, unpacked next to the build; the adapter loads its binary at run time.
-set(fmu_dir "${CMAKE_CURRENT_BINARY_DIR}/fmu/)" + s.label + R"(")
-file(ARCHIVE_EXTRACT INPUT "${CMAKE_CURRENT_SOURCE_DIR}/fmu/)" + s.label + R"(.fmu" DESTINATION "${fmu_dir}")
-if(APPLE)
-  set(fmu_platform darwin64)
-  set(fmu_suffix .dylib)
-elseif(WIN32)
-  set(fmu_platform win64)
-  set(fmu_suffix .dll)
-else()
-  set(fmu_platform linux64)
-  set(fmu_suffix .so)
-endif()
-target_compile_definitions(paperboat-)" + s.name + R"( PRIVATE PAPERBOAT_FMU_DIR="${fmu_dir}"
-  PAPERBOAT_FMU_PLATFORM="${fmu_platform}" PAPERBOAT_FMU_SUFFIX="${fmu_suffix}")
-target_link_libraries(paperboat-)" + s.name + R"( PRIVATE ${CMAKE_DL_LIBS})
 )";
   return out;
 }
@@ -3909,14 +3658,11 @@ std::string shell_quote(const std::string& s) {
 
 }  // namespace
 
-std::string with_native(std::string text, const std::string& native) {
+std::string without_native(std::string text) {
   for (auto at = text.find("\nnative = "); at != std::string::npos; at = text.find("\nnative = ")) {
     const auto end = text.find('\n', at + 1);
     text.erase(at + 1, end == std::string::npos ? std::string::npos : end - at);
   }
-  if (!native.empty())
-    if (const auto at = text.find("[station]\n"); at != std::string::npos)
-      text.insert(at + 10, "native = " + toml_string(native) + "\n");
   return text;
 }
 
@@ -3958,8 +3704,8 @@ CheckResult check(Omc& omc, const fs::path& source, const std::string& model) {
 }
 
 GenerateResult generate(Omc& omc, const GenerateOptions& o) {
-  if (o.path != "auto" && o.path != "ode" && o.path != "fmu")
-    throw GenerateError("--path is auto, ode or fmu, not " + o.path);
+  if (o.path == "fmu") throw GenerateError(kNoFmuPath);
+  if (o.path != "auto" && o.path != "ode") throw GenerateError("--path is auto or ode, not " + o.path);
   GenerateResult r;
   r.dry = o.dry;
   const auto progress = [&](std::string_view stage, double fraction) {
@@ -3983,9 +3729,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   const std::set<std::string> probed = probes(omc, r.model, components, hidden);
   // The equations of `model`, r.model or its unfolded copy: the same names either way.
   // A MultiBody model's shapes, for either path (F5, articula#185): a build of its own with -d=visxml, turned off again
-  // so the equations below are the model's own. The FMU path's dry run builds nothing, so it reads none, nor does its
-  // .pst, refused below (articula#244).
-  const Multibody mb = o.path == "fmu" && (o.dry || o.pack) ? Multibody{} : multibody_shapes(omc, r.model, short_name(r.model));
+  // so the equations below are the model's own.
+  const Multibody mb = multibody_shapes(omc, r.model, short_name(r.model));
   const auto equations = [&](const std::string& model, const std::set<std::string>& fixed) {
     const OmValue dump = parse_value(ok_call(
         omc, "dumpXMLDAE(" + model + ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
@@ -4004,7 +3749,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   unfold(unfolded);
   std::string model = unfolded.model;  // what the station is built from
   Spec spec = equations(model, unfolded.fixed);
-  if (spec.ode_blocker && model != r.model && o.path != "fmu") {
+  if (spec.ode_blocker && model != r.model) {
     // Kept a parameter, a structural if-equation stays one, and the model can't be an ODE: it can as it was,
     // with those parameters fixed.
     std::set<std::string> all = unfolded.fixed;
@@ -4070,38 +3815,21 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   r.name = spec.name;
   r.out = o.out.empty() ? fs::path(spec.name + "-cpp") : o.out;
   r.notices = spec.notices;
-  if (o.path == "ode" && spec.ode_blocker) throw GenerateError("can't be an ODE: " + *spec.ode_blocker);
-  // Events go on the ODE path, on the Model's discrete state (articula#183, Simplicial v0.2.0's simplicial#284). A
-  // relation inside a nonlinear torn set makes no event on the ODE path, where omc makes one: auto keeps it on the FMU.
+  // One path, the equations' (F6, articula#186): a station runs as WebAssembly, so a model it can't take yet can't be a
+  // station yet, and the export says why.
+  if (spec.ode_blocker) throw GenerateError("can't be a station yet: " + *spec.ode_blocker);
+  // Events go on the Model's discrete state (articula#183, Simplicial v0.2.0's simplicial#284). A relation inside a
+  // nonlinear torn set makes no event there, where omc makes one: said, as the run may differ from omc's.
   std::string unheld;
   for (const auto& text : spec.unheld) unheld += (unheld.empty() ? "" : ", ") + text;
-  const bool waits = o.path == "auto" && !spec.ode_blocker && !spec.unheld.empty();
-  const bool fmu = o.path == "fmu" || (o.path == "auto" && spec.ode_blocker) || waits;
-  r.path = fmu ? "fmu" : "ode";
+  if (!unheld.empty())
+    r.notices.push_back("a relation inside a nonlinear torn set (" + unheld + ") makes no event here, where omc's simulation makes one");
+  r.path = "ode";
   const std::string externals = spec.calls.empty() ? "" : "its external functions compiled from their C sources";
   r.reason = o.path != "auto" ? "asked for --path " + o.path
-             : waits ? "FMU: a relation inside a nonlinear torn set (" + unheld + ") would make no event on the ODE path; --path ode takes it without one"
-             : fmu   ? "FMU: " + *spec.ode_blocker
              : spec.hybrid() ? "ODE: its events on the Model's discrete state" + (externals.empty() ? "" : "; " + externals)
              : !externals.empty() ? "ODE: no events; " + externals
                                   : "ODE: no events, no external functions";
-
-  // A station on the FMU path can't be packed into a .pst (articula#244): said for the export, and as the FMU domain's
-  // #error, where its module build stops when it meets one (Simplicial's pack builds every C++ station's module).
-  std::string unpackable;
-  if (fmu) {
-    const std::string self = short_name(r.model);
-    const std::string native = " can't be packed into a .pst: stations run as WebAssembly, and an FMU is native code.";
-    if (!spec.ode_blocker && !waits)
-      unpackable = "Path FMU" + native + " The equations path takes " + self + ": export it on Path Auto or Equations (the FMU path goes in F6, articula#186)";
-    else {
-      const std::string why = waits ? "a relation inside a nonlinear torn set (" + unheld + ") would make no event on it; Path Equations packs it without one"
-                                    : *spec.ode_blocker;
-      unpackable = self + " takes the FMU path, which" + native + " The equations path refuses it: " + why + ". It packs once that path takes it" +
-                   "; the FMU path goes in F6 (articula#186)";
-    }
-    if (o.pack) throw GenerateError(unpackable);
-  }
 
   constexpr int port = 51311;  // Simplicial stations: 51301 up, the tutorials hold 51301..51310
   progress("generate", 0.5);
@@ -4112,71 +3840,34 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     std::error_code ec;
     fs::remove_all(r.out / "build-wasm", ec);
   }
-  std::string domain;
-  bool scene = false;
-  nlohmann::json view = nullptr;
-  if (fmu && o.dry) {
-    r.notices.push_back("dry run: the FMU path builds with omc, so no files are previewed");
-    progress("generate", 1);
-    return r;
+  if (o.linear) linearize(spec, *o.linear);
+  const std::string domain = ode_cpp(spec);
+  for (const auto& [file, text] : external_files(spec)) write(r, fs::path("domain") / file, text);
+  if (!spec.calls.empty()) {
+    std::string names;
+    for (const auto& n : spec.calls) names += (names.empty() ? "" : ", ") + n;
+    r.notices.push_back("external functions " + names + ": their C, copied into domain/externals/, compiled as C (articula#184)");
   }
-  if (fmu) {
-    progress("build", 0.6);
-    // a MultiBody model's shapes read protected variables: the FMU exposes them too, for this build only
-    const nlohmann::json& shapes = mb.shapes;
-    view = mb.view;
-    omc.call(std::string("setCommandLineOptions(\"--fmiFilter=") + (shapes.empty() ? "protected" : "internal") + "\")");
-    if (!shapes.empty()) omc.call("setCommandLineOptions(\"-d=visxml\")");
-    // CVODE inside the FMU unless asked: explicit Euler at Paperboat's step gains energy (a
-    // pendulum spins up from rest)
-    if (o.fmu_solver != "cvode" && o.fmu_solver != "euler") throw GenerateError("the FMU solver is cvode or euler, not " + o.fmu_solver);
-    omc.call("setCommandLineOptions(\"--fmiFlags=s:" + o.fmu_solver + "\")");
-    const OmValue built = parse_value(ok_call(
-        omc, "buildModelFMU(" + model + ", version=\"2.0\", fmuType=\"cs\", fileNamePrefix=\"" + spec.label +
-                 "\", platforms={\"static\"})",
-        std::chrono::minutes(10)));  // a compile: a MultiBody FMU takes minutes, not omc's 30 s
-    const fs::path fmu_file = built.atom;
-    omc.call("setCommandLineOptions(\"--fmiFilter=protected\")");
-    if (!shapes.empty()) omc.call("setCommandLineOptions(\"-d=-visxml\")");
-    if (!fs::is_regular_file(fmu_file)) throw GenerateError("buildModelFMU failed: " + omc.errors());
-    fs::create_directories(r.out / "fmu");
-    fs::copy_file(fmu_file, r.out / "fmu" / (spec.label + ".fmu"), fs::copy_options::overwrite_existing);
-    r.written.push_back(fs::path("fmu") / (spec.label + ".fmu"));
-    const fs::path tmp = fs::path(omc.workdir()) / "fmu-description";
-    fs::create_directories(tmp);
-    run_tool("cd " + shell_quote(tmp.string()) + " && cmake -E tar xf " + shell_quote(fs::absolute(fmu_file).string()) +
-             " modelDescription.xml");
-    domain = fmu_cpp(spec, read_model_description(read_file(tmp / "modelDescription.xml")), r.notices, shapes);
-    // first, before its includes: a module build (no PAPERBOAT_FMU_DIR) stops on this alone
-    domain.insert(domain.find("\n#include") + 1, "#ifndef PAPERBOAT_FMU_DIR\n#error " + cpp_string(unpackable) + "\n#endif\n\n");
-    scene = domain.find("kShapes") != std::string::npos;
-  } else {
-    if (o.linear) linearize(spec, *o.linear);
-    domain = ode_cpp(spec);
-    for (const auto& [file, text] : external_files(spec)) write(r, fs::path("domain") / file, text);
-    if (!spec.calls.empty()) {
-      std::string names;
-      for (const auto& n : spec.calls) names += (names.empty() ? "" : ", ") + n;
-      r.notices.push_back("external functions " + names + ": their C, copied into domain/externals/, compiled as C (articula#184)");
-    }
-    scene = !spec.shapes.empty();
-    if (scene) view = mb.view;
+  const bool scene = !spec.shapes.empty();
+  const nlohmann::json view = scene ? mb.view : nlohmann::json(nullptr);
+  // the FMU an FMU-path export carried (Articula 0.1 to 0.3), its station exported again (export --from-pst)
+  if (!o.dry) {
     std::error_code ec;
-    if (!o.dry) fs::remove(r.out / "fmu" / (spec.label + ".fmu"), ec);
+    fs::remove_all(r.out / "fmu", ec);
   }
 
-  write(r, "CMakeLists.txt", cmake(spec, fmu));
+  write(r, "CMakeLists.txt", cmake(spec));
   write(r, "main.cpp", main_cpp(spec, port, view));
   write(r, fs::path("domain") / (spec.id + ".hpp"), hpp(spec));
   write(r, fs::path("domain") / (spec.id + ".cpp"), domain);
   const fs::path mo = fs::path("modelica") / (spec.label + ".mo");
   if (live) write(r, mo, parse_value(omc.call("list(" + r.model + ")")).atom + "\n");
   else if (o.dry || !fs::exists(r.out / mo) || !fs::equivalent(r.out / mo, o.source)) write(r, mo, read_file(o.source));
-  write(r, "station.toml", with_native(station_toml(spec, port), fmu ? unpackable : ""), true);
-  // a kept station.toml still follows the path: the FMU path's native line goes in or out, the user's own edits kept
+  write(r, "station.toml", station_toml(spec, port), true);
+  // a kept station.toml loses the native line an FMU-path export wrote (Articula 0.3), the user's own edits kept
   if (!o.dry && fs::exists(r.out / "station.toml")) {
     const std::string was = read_file(r.out / "station.toml");
-    if (const std::string text = with_native(was, fmu ? unpackable : ""); text != was)
+    if (const std::string text = without_native(was); text != was)
       std::ofstream(r.out / "station.toml", std::ios::binary) << text;
   }
   write(r, "descriptor.toml", descriptor(spec, scene), true);

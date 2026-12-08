@@ -90,22 +90,25 @@ flowchart LR
   (`initial_equations`), and the generated `start()` solves them for the states not fixed by `solve_newton` over `eval`;
   events (F3): a relation the equations read outside `noEvent` is held in the station's discrete state (the
   Translator's `Hybrid` hook while the BLT is translated), its `a − b` an event function, and the generated `settle`
-  runs Modelica's event iteration in `on_event`, with the `when` clauses read from the flat model (`when_clauses`: omc's dump keeps a clause's first branch only) and their `reinit`s; a model with events stays on the FMU under `auto` until Simplicial
-  ships a Model's discrete state;
+  runs Modelica's event iteration in `on_event`, with the `when` clauses read from the flat model (`when_clauses`: omc's dump keeps a clause's first branch only) and their `reinit`s; a relation inside a nonlinear torn set is evaluated without an event, with a notice;
   external "C" functions (F4, articula#184): their C found through omc wherever the library lies (`find_c`: the
   `Include` and its quoted includes, `IncludeDirectory`, a `Library`'s `<name>.c` in its source folder), copied into
   `domain/externals/` and compiled as C, in the station's program and its module (simplicial#346), each called
   through a C wrapper (`externals_c`) the generated C++ declares `extern "C"`, with `ModelicaUtilities.h`'s functions
   in the C++; a binary-only library, an array, string or record argument, an external object (MSL tables, #231) or
   another language is refused with its reason;
-  MultiBody shapes become its `scene` and `scene.patch` on both paths (F5): `multibody_shapes` builds the model once
+  MultiBody shapes become its `scene` and `scene.patch` (F5): `multibody_shapes` builds the model once
   with `-d=visxml` for omc's `_visual.xml` and the camera, then turns it off; on the ODE path each shape's 24 values
   are spelled through the equations' variables (`Spec::shapes`, the generated `shape_values` over `eval`, from the state
-  as `read()` reads), on the FMU path read through value references; both draw them with the same `shape_entity`
+  as `read()` reads), drawn with `shape_entity`
   (`kShapeEntity`); its `Model` gives g, feedthrough, the states and, for a linear station, `linear()`; a `build-wasm/`
   module is removed on each generate, and `paperboat pack` packs one built since; `op_export` builds it first with
   `paperboat module build`, in Paperboat's build image (`build_station_module()` in `server.cpp`, paperboat#300)).
 - `server/src/main.cpp`: the `articula-server` binary: the server, and `check`, `generate`, `icon`.
+- `server/src/pst.cpp`, `include/articula/pst.hpp`: `read_pst`, a station package's members by name (miniz), for
+  `export_from_pst` in `server.cpp` (`articula export --from-pst`, articula#186): an FMU-path `.pst` of Articula 0.1
+  exported again on the equations path from its `modelica/` source, written in its place with the old one kept as
+  `<name>.old.pst`.
 - `src/App.tsx`: the window (REBRAND: the kit's `.win > .bar`, the frame (the bar, Files/Library and Simulate one surface, the stage and the console in the kit's `.bay`), the kit's `EditorTabs` for the
   open models and `RuntimesKey` for omc, the Panels key, Ctrl K (with the kit's `exampleCommands`: Open example: <name>), menus from the command registry, the
   `WindowKeys` last), and the one file workflow from `@paperboatlab/ui/workspace` and `/hub`: `Start` in the

@@ -14,6 +14,7 @@ import { DEFAULTS, fromAnnotations, loadSolver, LOGS, OPTIONS, overridesOf, save
 import type { Param, StudioModel } from "../model/types.ts";
 import type { Actions, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../dock/dock.ts";
+import { toast } from "../shell/docs.ts";
 
 const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: { show: true } };
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -415,7 +416,7 @@ export function Simulate({
     patch(m, { phase: { state: "running", since, stage: "starting" }, error: "" });
     onStop?.(null);
     const using = own ? over : {};
-    const id = (toastId.current = onToast?.({ title: `${rerun ? "Re-simulating" : "Simulating"} ${target}`, detail: `to ${t} s`, state: "working" }));
+    const id = (toastId.current = onToast?.({ ...toast(rerun ? "articula.msg.resimulating" : "articula.msg.simulating", { model: target, stop: t }), state: "working" }));
     const onStage = (stage: string) => mine === ticket.current && patch(m, ({ phase: p }) => ({ phase: p.state === "running" ? { ...p, stage } : p }));
     try {
       const result = await actions.simulate(t, Object.fromEntries(Object.entries(stimuli).filter(([n]) => inputs.includes(n))), solver, onStage, target,
@@ -438,9 +439,9 @@ export function Simulate({
       if (result.failure) {
         const words = stopWords(result.failure);
         if (shownModel.current === m) onStop?.(result.failure);
-        onToast?.({ id, title: `${target}: ${words.head.toLowerCase().replace(/^simulation /, "")}`, detail: result.failure.text, state: "failed" });
+        onToast?.({ id, ...toast("articula.msg.run-stopped", { model: target, head: words.head.toLowerCase().replace(/^simulation /, ""), text: result.failure.text }) });
       } else {
-        onToast?.({ id, title: `${result.rebuilt === false ? "Re-simulated" : "Simulated"} ${target}`, detail: `${result.names.length - 1} variables in ${Date.now() - since} ms${result.rebuilt === false ? ", no rebuild" : ""}`, state: "done" });
+        onToast?.({ id, ...toast(result.rebuilt === false ? "articula.msg.resimulated" : "articula.msg.simulated", { model: target, count: result.names.length - 1, ms: Date.now() - since }) });
       }
       // a first run plots a few variables, so there is something to look at
       if (!picks.some((n) => result.names.includes(n))) setPlot({ ...plot, picks: plot.kind === "xy" ? defaultPicks(result.names, 2) : defaultPicks(result.names) });
@@ -448,14 +449,14 @@ export function Simulate({
       if (mine !== ticket.current) return;
       const why = explainOmcError((e as Error).message);
       patch(m, { error: why, phase: { state: "failed" } });
-      onToast?.({ id, title: `Simulating ${target} failed`, detail: why || "the Console has omc's messages", state: "failed" });
+      onToast?.({ id, ...toast("articula.msg.simulate-failed", { model: target, why: why || "the Console has omc's messages" }), ...((e as { help?: string }).help ? { help: (e as { help?: string }).help } : {}) });
     }
   };
   /** Stop omc's compile or the model's executable; the run's reply is then dropped. */
   const cancel = () => {
     ticket.current++;
     setSessions((all) => Object.fromEntries(Object.entries(all).map(([k, s]) => [k, s.phase.state === "running" ? { ...s, phase: { state: "cancelled" } } : s])));
-    if (toastId.current !== undefined) onToast?.({ id: toastId.current, title: "Simulation cancelled" });
+    if (toastId.current !== undefined) onToast?.({ id: toastId.current, ...toast("articula.msg.simulation-cancelled") });
     void actions.cancelSimulate();
   };
   // Run ▸ Simulate (Ctrl+Enter) and Run ▸ Cancel simulation reach here as events, like the solver's.

@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <catch2/catch_approx.hpp>
 #include <nlohmann/json.hpp>
+#include "articula/said.hpp"
 #include "articula/trash.hpp"
 
 #include <algorithm>
@@ -300,6 +301,17 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   CHECK(mo::handle(omc, system_call).find(R"("ok":false)") != std::string::npos);
   CHECK(mo::handle(omc, R"({"id": 7, "op": "nope"})").find("unknown op") != std::string::npos);
   CHECK(mo::handle(omc, R"({"id": 7, "op": "parse_text"})").find("parse_text needs the text") != std::string::npos);  // the Text view's marks
+
+  // a refusal names its message in the catalogue (src/messages.ts), beside the request's own id: the page's toast
+  // links Learn more to it
+  const said = json::parse(mo::handle(omc, R"({"id": 7, "op": "open_folder", "path": "/no/such/folder"})"));
+  CHECK(said["id"] == 7);
+  CHECK(said["ok"] == false);
+  CHECK(said["msg"] == "articula.msg.no-folder");
+  CHECK(said["error"].get<std::string>().starts_with("no folder "));
+  CHECK(json::parse(mo::handle(omc, R"({"id": 7, "op": "nope"})"))["msg"] == "articula.msg.bad-request");
+  CHECK(json::parse(mo::handle(omc, system_call))["msg"] == "articula.msg.not-allowed");
+  CHECK(articula::words("articula.msg.outside-workspace", {{"path", "/a"}, {"root", "/w"}}) == "/a is outside the workspace /w");
 }
 
 TEST_CASE("Delete moves a class or a package to the trash, the format every app writes; restore puts it back (#213)", "[server][trash]") {

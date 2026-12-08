@@ -9,6 +9,7 @@ import { defaultExportFolder } from "../dock/dock.ts";
 import { PaperboatBlock } from "./PaperboatBlock.tsx";
 import { VariablesTree } from "./VariablesTree.tsx";
 import "./sheet.css";
+import { HELP } from "../shell/docs.ts";
 
 /** The sheet's width; a slim bar's; the gap between Simulate's card and the sheet's slot (the row's gutter). */
 export const SHEET_W = 396, SLIM = SLIM_WIDTH, SHEET_GAP = 14;
@@ -51,7 +52,7 @@ export function InterfaceSheet({ open, onOpen, onClose, canExport, hidden = !ope
     // edge while Simulate is docked, and takes its own room in the row once Simulate is a slim bar (`slot`): it never
     // covers the stage, except as a look opened from its slim bar in a window too narrow for it.
     <div className="sheet-slot" data-own-keys style={slot === undefined ? undefined : { width: slot }}>
-      <Panel name="Variables" side="right" icon="a-variables" width={SHEET_W} hidden={hidden} overlay={overlay} onFold={onFold} onHidden={(h) => (h ? onClose() : onOpen())}
+      <Panel help={HELP.variables} name="Variables" side="right" icon="a-variables" width={SHEET_W} hidden={hidden} overlay={overlay} onFold={onFold} onHidden={(h) => (h ? onClose() : onOpen())}
         count={api.model.vars?.length ?? api.model.params.length} className="studio-sheet"
         head={<Segmented<SheetTab>
           label="Tab"

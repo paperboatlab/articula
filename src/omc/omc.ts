@@ -3,6 +3,7 @@
 // against its allow-list and answers in order. Status pushes drive the top-bar chip.
 
 import {heardServer, serverReplaced, watchServer, type ServerHello} from '@paperboatlab/ui/workspace';
+import { docsUrl } from '../shell/docs.ts';
 
 export type OmcState = 'ready' | 'checking' | 'failed';
 /** `mode`: how omc runs, native | podman | docker (#2); "" before it starts. */
@@ -16,7 +17,7 @@ export type OmcLog = {level: 'error' | 'warning' | 'info'; text: string; file?: 
 export type LibraryChange = {added: {name: string; version: string}[]; removed: {name: string; version: string}[];
   package: {name: string; version: string; was: string} | null; from: string};
 
-type Reply = {id?: number; ok?: boolean; result?: unknown; error?: string; reason?: string; op?: string; stage?: string; fraction?: number; level?: OmcLog['level']; text?: string; file?: string; line?: number; column?: number} & Partial<OmcStatus>;
+type Reply = {id?: number; ok?: boolean; result?: unknown; error?: string; reason?: string; msg?: string; op?: string; stage?: string; fraction?: number; level?: OmcLog['level']; text?: string; file?: string; line?: number; column?: number} & Partial<OmcStatus>;
 type Waiter = {resolve: (result: unknown) => void; reject: (error: Error) => void; progress?: (stage: string, fraction: number) => void};
 
 /** An op's arguments: anything but `id`, the message's own. */
@@ -185,8 +186,10 @@ export class OmcClient {
     }
     this.waiting.delete(msg.id);
     if (msg.ok) waiter.resolve(msg.result ?? '');
-    // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205)
-    else waiter.reject(Object.assign(new Error(msg.error ?? 'omc call failed'), msg.reason ? {reason: msg.reason} : {}));
+    // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205); `msg`: its
+    // message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn more opens
+    else waiter.reject(Object.assign(new Error(msg.error ?? 'omc call failed'), msg.reason ? {reason: msg.reason} : {},
+      msg.msg ? {id: msg.msg, help: docsUrl(msg.msg)} : {}));
   }
 
   // Every omc call flips the server's state to checking and back: say "checking" only for a call that

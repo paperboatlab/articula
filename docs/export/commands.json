@@ -1,0 +1,513 @@
+{
+  "schema": "paperboat-commands/1",
+  "app": "articula",
+  "version": "0.3.0",
+  "commands": [
+    {
+      "id": "file.new",
+      "label": "New model",
+      "menu": [
+        "File"
+      ],
+      "keys": [
+        "Ctrl N"
+      ],
+      "from": "kit"
+    },
+    {
+      "id": "file.open",
+      "label": "Open file…",
+      "menu": [
+        "File"
+      ],
+      "keys": [
+        "Ctrl O"
+      ],
+      "from": "kit"
+    },
+    {
+      "id": "file.openFolder",
+      "label": "Open folder…",
+      "menu": [
+        "File"
+      ],
+      "keys": [
+        "Ctrl Shift O"
+      ],
+      "from": "kit"
+    },
+    {
+      "id": "file.connect",
+      "label": "Connect to a hub…",
+      "menu": [
+        "File"
+      ],
+      "keys": [],
+      "when": "Malachite is installed",
+      "from": "kit"
+    },
+    {
+      "id": "file.save",
+      "label": "Save",
+      "menu": [
+        "File"
+      ],
+      "keys": [
+        "Ctrl S"
+      ],
+      "when": "a file is open",
+      "from": "kit"
+    },
+    {
+      "id": "file.saveAs",
+      "label": "Save as…",
+      "menu": [
+        "File"
+      ],
+      "keys": [
+        "Ctrl Shift S"
+      ],
+      "when": "a file is open",
+      "from": "kit"
+    },
+    {
+      "id": "file.close",
+      "label": "Close file",
+      "menu": [
+        "File"
+      ],
+      "keys": [
+        "Ctrl W"
+      ],
+      "when": "a file is open",
+      "from": "kit"
+    },
+    {
+      "id": "file.closeWorkspace",
+      "label": "Close folder",
+      "menu": [
+        "File"
+      ],
+      "keys": [],
+      "from": "kit"
+    },
+    {
+      "id": "file.settings",
+      "label": "Settings…",
+      "menu": [
+        "File"
+      ],
+      "keys": [
+        "Ctrl ,"
+      ],
+      "from": "kit"
+    },
+    {
+      "id": "file.new-class",
+      "label": "New class…",
+      "menu": [
+        "Model"
+      ],
+      "keys": [
+        "Ctrl Shift N"
+      ],
+      "when": "a folder or hub is open"
+    },
+    {
+      "id": "file.new-package",
+      "label": "New package…",
+      "menu": [
+        "Model"
+      ],
+      "keys": [],
+      "when": "a folder or hub is open"
+    },
+    {
+      "id": "file.load-library",
+      "label": "Load a library…",
+      "menu": [
+        "Model"
+      ],
+      "keys": []
+    },
+    {
+      "id": "file.export",
+      "label": "Export…",
+      "menu": [
+        "Model"
+      ],
+      "keys": [
+        "Ctrl E"
+      ],
+      "when": "a model is open"
+    },
+    {
+      "id": "export-as",
+      "label": "Export as",
+      "menu": [
+        "Model"
+      ],
+      "keys": [],
+      "when": "a model is open"
+    },
+    {
+      "id": "import-as",
+      "label": "Import",
+      "menu": [
+        "Model"
+      ],
+      "keys": [],
+      "when": "a model is open"
+    },
+    {
+      "id": "undo",
+      "label": "Undo",
+      "menu": [
+        "Edit"
+      ],
+      "keys": [
+        "Ctrl Z"
+      ]
+    },
+    {
+      "id": "redo",
+      "label": "Redo",
+      "menu": [
+        "Edit"
+      ],
+      "keys": [
+        "Ctrl Shift Z"
+      ]
+    },
+    {
+      "id": "editor.keys.standard",
+      "label": "Editor keys: Standard",
+      "menu": [
+        "Edit"
+      ],
+      "keys": [],
+      "from": "kit"
+    },
+    {
+      "id": "editor.keys.vim",
+      "label": "Editor keys: Vim",
+      "menu": [
+        "Edit"
+      ],
+      "keys": [],
+      "from": "kit"
+    },
+    {
+      "id": "editor.keys.helix",
+      "label": "Editor keys: Helix",
+      "menu": [
+        "Edit"
+      ],
+      "keys": [],
+      "from": "kit"
+    },
+    {
+      "id": "model.check",
+      "label": "Check",
+      "menu": [
+        "Model"
+      ],
+      "keys": [
+        "Ctrl Shift C"
+      ],
+      "when": "a model is open"
+    },
+    {
+      "id": "model.flat",
+      "label": "Show the flat model",
+      "menu": [
+        "Model"
+      ],
+      "keys": [],
+      "when": "a model is open"
+    },
+    {
+      "id": "model.messages",
+      "label": "Messages",
+      "menu": [
+        "Model"
+      ],
+      "keys": [],
+      "when": "a model is open"
+    },
+    {
+      "id": "simulate",
+      "label": "Simulate",
+      "menu": [
+        "Model"
+      ],
+      "keys": [
+        "Ctrl R"
+      ],
+      "when": "a model is open"
+    },
+    {
+      "id": "cancel-simulate",
+      "label": "Cancel simulation",
+      "menu": [
+        "Model"
+      ],
+      "keys": [],
+      "when": "a simulation is running"
+    },
+    {
+      "id": "solver",
+      "label": "Simulation setup…",
+      "menu": [
+        "Model"
+      ],
+      "keys": []
+    },
+    {
+      "id": "libraries",
+      "label": "Libraries…",
+      "menu": [
+        "Model"
+      ],
+      "keys": []
+    },
+    {
+      "id": "runtimes",
+      "label": "Manage runtimes…",
+      "menu": [
+        "Model"
+      ],
+      "keys": []
+    },
+    {
+      "id": "rail",
+      "label": "Files and library",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Ctrl B"
+      ]
+    },
+    {
+      "id": "side",
+      "label": "Source and Simulate",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Ctrl Alt B"
+      ]
+    },
+    {
+      "id": "console",
+      "label": "Console",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Ctrl `"
+      ]
+    },
+    {
+      "id": "view.focus",
+      "label": "Focus mode",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Ctrl Shift F"
+      ],
+      "from": "kit"
+    },
+    {
+      "id": "notch",
+      "label": "Simulate and check",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Ctrl ."
+      ],
+      "when": "a model is open"
+    },
+    {
+      "id": "stage-diagram",
+      "label": "Diagram",
+      "menu": [
+        "View"
+      ],
+      "keys": [],
+      "when": "a model is open"
+    },
+    {
+      "id": "stage-icon",
+      "label": "Icon",
+      "menu": [
+        "View"
+      ],
+      "keys": [],
+      "when": "a model is open"
+    },
+    {
+      "id": "stage-3d",
+      "label": "3D",
+      "menu": [
+        "View"
+      ],
+      "keys": [],
+      "when": "a model is open"
+    },
+    {
+      "id": "stage-text",
+      "label": "Text",
+      "menu": [
+        "View"
+      ],
+      "keys": [],
+      "when": "a model is open"
+    },
+    {
+      "id": "flat",
+      "label": "Flat model",
+      "menu": [
+        "View"
+      ],
+      "keys": []
+    },
+    {
+      "id": "cpp",
+      "label": "Causal ODE (C++)",
+      "menu": [
+        "View"
+      ],
+      "keys": []
+    },
+    {
+      "id": "focus-code",
+      "label": "Source only",
+      "menu": [
+        "View"
+      ],
+      "keys": []
+    },
+    {
+      "id": "focus-split",
+      "label": "Source and plots",
+      "menu": [
+        "View"
+      ],
+      "keys": []
+    },
+    {
+      "id": "focus-scopes",
+      "label": "Plots only",
+      "menu": [
+        "View"
+      ],
+      "keys": []
+    },
+    {
+      "id": "sheet",
+      "label": "Interface sheet",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Alt V"
+      ]
+    },
+    {
+      "id": "theme-light",
+      "label": "Light",
+      "menu": [
+        "View"
+      ],
+      "keys": []
+    },
+    {
+      "id": "theme-dark",
+      "label": "Dark",
+      "menu": [
+        "View"
+      ],
+      "keys": []
+    },
+    {
+      "id": "theme-system",
+      "label": "System",
+      "menu": [
+        "View"
+      ],
+      "keys": []
+    },
+    {
+      "id": "help",
+      "label": "Help…",
+      "menu": [
+        "Help"
+      ],
+      "keys": [
+        "F1"
+      ],
+      "from": "kit"
+    },
+    {
+      "id": "help.shortcuts",
+      "label": "Keyboard shortcuts",
+      "menu": [
+        "Help"
+      ],
+      "keys": [
+        "Ctrl /"
+      ]
+    },
+    {
+      "id": "about",
+      "label": "About Articula",
+      "menu": [
+        "Help"
+      ],
+      "keys": []
+    },
+    {
+      "id": "tab.keep",
+      "label": "Keep open",
+      "menu": [],
+      "keys": [],
+      "when": "the shown tab is a preview",
+      "from": "kit"
+    },
+    {
+      "id": "hub.files",
+      "label": "Show files",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Ctrl Shift E"
+      ],
+      "when": "a folder or hub is open",
+      "from": "kit"
+    },
+    {
+      "id": "hub.switch",
+      "label": "Switch app…",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Alt A"
+      ],
+      "when": "a folder or hub is open",
+      "from": "kit"
+    },
+    {
+      "id": "package.make",
+      "label": "Make a package from these…",
+      "menu": [],
+      "keys": [],
+      "when": "files are chosen in Files"
+    }
+  ]
+}

@@ -1,0 +1,1062 @@
+{
+  "schema": "paperboat-help-ids/1",
+  "app": "articula",
+  "version": "0.3.0",
+  "ids": [
+    {
+      "id": "articula.page.start",
+      "kind": "page",
+      "title": "Start"
+    },
+    {
+      "id": "articula.panel.files",
+      "kind": "panel",
+      "title": "Files"
+    },
+    {
+      "id": "articula.panel.library",
+      "kind": "panel",
+      "title": "Library"
+    },
+    {
+      "id": "articula.panel.example-banner",
+      "kind": "panel",
+      "title": "Example banner"
+    },
+    {
+      "id": "articula.panel.model-needs",
+      "kind": "panel",
+      "title": "The model's libraries"
+    },
+    {
+      "id": "articula.panel.stage",
+      "kind": "panel",
+      "title": "The model: diagram, icon, 3D and text"
+    },
+    {
+      "id": "articula.panel.notch",
+      "kind": "panel",
+      "title": "Simulate and check (the notch)"
+    },
+    {
+      "id": "articula.panel.simulate",
+      "kind": "panel",
+      "title": "Source and Simulate"
+    },
+    {
+      "id": "articula.panel.variables",
+      "kind": "panel",
+      "title": "Variables (the interface sheet)"
+    },
+    {
+      "id": "articula.dialog.search",
+      "kind": "dialog",
+      "title": "Search (Ctrl K)"
+    },
+    {
+      "id": "articula.dialog.settings",
+      "kind": "dialog",
+      "title": "Settings"
+    },
+    {
+      "id": "articula.dialog.about",
+      "kind": "dialog",
+      "title": "About Articula"
+    },
+    {
+      "id": "articula.dialog.help",
+      "kind": "dialog",
+      "title": "Help"
+    },
+    {
+      "id": "articula.dialog.console",
+      "kind": "dialog",
+      "title": "Console"
+    },
+    {
+      "id": "articula.dialog.new-model",
+      "kind": "dialog",
+      "title": "New model"
+    },
+    {
+      "id": "articula.dialog.new-class",
+      "kind": "dialog",
+      "title": "New class"
+    },
+    {
+      "id": "articula.dialog.new-package",
+      "kind": "dialog",
+      "title": "New package"
+    },
+    {
+      "id": "articula.dialog.duplicate",
+      "kind": "dialog",
+      "title": "Duplicate a class"
+    },
+    {
+      "id": "articula.dialog.rename",
+      "kind": "dialog",
+      "title": "Rename a class"
+    },
+    {
+      "id": "articula.dialog.extend",
+      "kind": "dialog",
+      "title": "Duplicate or extend a library class"
+    },
+    {
+      "id": "articula.dialog.component",
+      "kind": "dialog",
+      "title": "A part's parameters"
+    },
+    {
+      "id": "articula.dialog.load-library",
+      "kind": "dialog",
+      "title": "Load a Modelica library"
+    },
+    {
+      "id": "articula.dialog.libraries",
+      "kind": "dialog",
+      "title": "Modelica libraries"
+    },
+    {
+      "id": "articula.dialog.simulation-setup",
+      "kind": "dialog",
+      "title": "Simulation setup"
+    },
+    {
+      "id": "articula.dialog.transfer",
+      "kind": "dialog",
+      "title": "Export and import"
+    },
+    {
+      "id": "articula.dialog.replace-file",
+      "kind": "dialog",
+      "title": "Replace a file?"
+    },
+    {
+      "id": "articula.dialog.trash",
+      "kind": "dialog",
+      "title": "Trash"
+    },
+    {
+      "id": "articula.dialog.open-local",
+      "kind": "dialog",
+      "title": "Open a model"
+    },
+    {
+      "id": "articula.dialog.connect-hub",
+      "kind": "dialog",
+      "title": "Connect to a hub"
+    },
+    {
+      "id": "articula.dialog.new-hub",
+      "kind": "dialog",
+      "title": "New hub"
+    },
+    {
+      "id": "articula.dialog.open-from-hub",
+      "kind": "dialog",
+      "title": "Open from the hub"
+    },
+    {
+      "id": "articula.dialog.save-to-hub",
+      "kind": "dialog",
+      "title": "Save as, in the hub"
+    },
+    {
+      "id": "articula.dialog.export-to-hub",
+      "kind": "dialog",
+      "title": "Where an export goes, in the hub"
+    },
+    {
+      "id": "articula.dialog.typed-path",
+      "kind": "dialog",
+      "title": "Type a path"
+    },
+    {
+      "id": "articula.dialog.copy-example",
+      "kind": "dialog",
+      "title": "Copy the example to a folder"
+    },
+    {
+      "id": "articula.dialog.choose-folder",
+      "kind": "dialog",
+      "title": "Choose a folder"
+    },
+    {
+      "id": "articula.dialog.make-package",
+      "kind": "dialog",
+      "title": "Make a package"
+    },
+    {
+      "id": "articula.dialog.unsaved",
+      "kind": "dialog",
+      "title": "Save changes?"
+    },
+    {
+      "id": "articula.dialog.example-offer",
+      "kind": "dialog",
+      "title": "Open an example of a package you don't have"
+    },
+    {
+      "id": "articula.dialog.app-switcher",
+      "kind": "dialog",
+      "title": "Switch app"
+    },
+    {
+      "id": "articula.dialog.server-gone",
+      "kind": "dialog",
+      "title": "Articula stopped (another took its place)"
+    },
+    {
+      "id": "articula.msg.omc-back",
+      "kind": "message",
+      "title": "OpenModelica is back"
+    },
+    {
+      "id": "articula.msg.omc-stopped",
+      "kind": "message",
+      "title": "OpenModelica stopped"
+    },
+    {
+      "id": "articula.msg.library-updated",
+      "kind": "message",
+      "title": "Modelica library {name} updated to {version}{more}"
+    },
+    {
+      "id": "articula.msg.library-added",
+      "kind": "message",
+      "title": "Modelica library {name}{version} added{more}"
+    },
+    {
+      "id": "articula.msg.library-removed",
+      "kind": "message",
+      "title": "Modelica library {name} removed{more}"
+    },
+    {
+      "id": "articula.msg.libraries-not-loaded",
+      "kind": "message",
+      "title": "{title}"
+    },
+    {
+      "id": "articula.msg.library-loading",
+      "kind": "message",
+      "title": "Loading {library}"
+    },
+    {
+      "id": "articula.msg.library-loaded",
+      "kind": "message",
+      "title": "Loaded {library}"
+    },
+    {
+      "id": "articula.msg.library-not-loaded",
+      "kind": "message",
+      "title": "Couldn't load {library}"
+    },
+    {
+      "id": "articula.msg.library-installing",
+      "kind": "message",
+      "title": "Installing {package}"
+    },
+    {
+      "id": "articula.msg.library-installed",
+      "kind": "message",
+      "title": "{package}{version} installed"
+    },
+    {
+      "id": "articula.msg.library-not-installed",
+      "kind": "message",
+      "title": "{package} wasn't installed"
+    },
+    {
+      "id": "articula.msg.workspace-unreadable",
+      "kind": "message",
+      "title": "Couldn't read the workspace"
+    },
+    {
+      "id": "articula.msg.model-not-opened",
+      "kind": "message",
+      "title": "Couldn't open the model"
+    },
+    {
+      "id": "articula.msg.open-failed",
+      "kind": "message",
+      "title": "Couldn't open it"
+    },
+    {
+      "id": "articula.msg.open-elsewhere-failed",
+      "kind": "message",
+      "title": "Couldn't open {name}"
+    },
+    {
+      "id": "articula.msg.switch-failed",
+      "kind": "message",
+      "title": "Couldn't switch"
+    },
+    {
+      "id": "articula.msg.not-saved",
+      "kind": "message",
+      "title": "Couldn't save"
+    },
+    {
+      "id": "articula.msg.example-not-saved",
+      "kind": "message",
+      "title": "Not saved: the example is read-only"
+    },
+    {
+      "id": "articula.msg.model-not-made",
+      "kind": "message",
+      "title": "Couldn't make the model"
+    },
+    {
+      "id": "articula.msg.drop-mo",
+      "kind": "message",
+      "title": "Drop a .mo file"
+    },
+    {
+      "id": "articula.msg.part-added",
+      "kind": "message",
+      "title": "{name} added to {model}"
+    },
+    {
+      "id": "articula.msg.example-copied",
+      "kind": "message",
+      "title": "Copied {name}"
+    },
+    {
+      "id": "articula.msg.example-not-copied",
+      "kind": "message",
+      "title": "Couldn't copy the example"
+    },
+    {
+      "id": "articula.msg.example-not-opened",
+      "kind": "message",
+      "title": "Couldn't open the example"
+    },
+    {
+      "id": "articula.msg.hub-not-made",
+      "kind": "message",
+      "title": "Couldn't make the hub"
+    },
+    {
+      "id": "articula.msg.malachite-not-opened",
+      "kind": "message",
+      "title": "Couldn't open Malachite"
+    },
+    {
+      "id": "articula.msg.launcher-not-opened",
+      "kind": "message",
+      "title": "Couldn't open the Launcher"
+    },
+    {
+      "id": "articula.msg.exported",
+      "kind": "message",
+      "title": "Exported {path}"
+    },
+    {
+      "id": "articula.msg.parameters-set",
+      "kind": "message",
+      "title": "Set {count} parameters"
+    },
+    {
+      "id": "articula.msg.table-added",
+      "kind": "message",
+      "title": "Added {name}"
+    },
+    {
+      "id": "articula.msg.block-added",
+      "kind": "message",
+      "title": "Added {name}"
+    },
+    {
+      "id": "articula.msg.export-failed",
+      "kind": "message",
+      "title": "Export failed"
+    },
+    {
+      "id": "articula.msg.import-failed",
+      "kind": "message",
+      "title": "Import failed"
+    },
+    {
+      "id": "articula.msg.simulating",
+      "kind": "message",
+      "title": "Simulating {model}"
+    },
+    {
+      "id": "articula.msg.resimulating",
+      "kind": "message",
+      "title": "Re-simulating {model}"
+    },
+    {
+      "id": "articula.msg.simulated",
+      "kind": "message",
+      "title": "Simulated {model}"
+    },
+    {
+      "id": "articula.msg.resimulated",
+      "kind": "message",
+      "title": "Re-simulated {model}"
+    },
+    {
+      "id": "articula.msg.run-stopped",
+      "kind": "message",
+      "title": "{model}: {head}"
+    },
+    {
+      "id": "articula.msg.simulate-failed",
+      "kind": "message",
+      "title": "Simulating {model} failed"
+    },
+    {
+      "id": "articula.msg.simulation-cancelled",
+      "kind": "message",
+      "title": "Simulation cancelled"
+    },
+    {
+      "id": "articula.msg.into-workspace",
+      "kind": "message",
+      "title": "open a folder first: that goes into the workspace"
+    },
+    {
+      "id": "articula.msg.no-folder-open",
+      "kind": "message",
+      "title": "open a folder first"
+    },
+    {
+      "id": "articula.msg.nothing-open",
+      "kind": "message",
+      "title": "no folder open"
+    },
+    {
+      "id": "articula.msg.export-needs-place",
+      "kind": "message",
+      "title": "open a folder or a hub first: an export goes into it"
+    },
+    {
+      "id": "articula.msg.bad-path",
+      "kind": "message",
+      "title": "not a path"
+    },
+    {
+      "id": "articula.msg.outside-workspace",
+      "kind": "message",
+      "title": "{path} is outside the workspace {root}"
+    },
+    {
+      "id": "articula.msg.outside-folder",
+      "kind": "message",
+      "title": "{path} is outside {root}"
+    },
+    {
+      "id": "articula.msg.read-in-workspace",
+      "kind": "message",
+      "title": "only a file in the workspace can be read"
+    },
+    {
+      "id": "articula.msg.no-folder",
+      "kind": "message",
+      "title": "no folder {path}"
+    },
+    {
+      "id": "articula.msg.no-file",
+      "kind": "message",
+      "title": "no file {path}"
+    },
+    {
+      "id": "articula.msg.already-exists",
+      "kind": "message",
+      "title": "{path} already exists"
+    },
+    {
+      "id": "articula.msg.already-in",
+      "kind": "message",
+      "title": "{name} is already in {folder}: open that one, or rename yours"
+    },
+    {
+      "id": "articula.msg.not-mo",
+      "kind": "message",
+      "title": "Articula opens .mo files: {name} isn't one"
+    },
+    {
+      "id": "articula.msg.is-symlink",
+      "kind": "message",
+      "title": "{path} is a symlink"
+    },
+    {
+      "id": "articula.msg.not-users",
+      "kind": "message",
+      "title": "{path} is in {place}, not the user's"
+    },
+    {
+      "id": "articula.msg.save-as-mo-only",
+      "kind": "message",
+      "title": "Save as out of the workspace writes a .mo file only: {path}"
+    },
+    {
+      "id": "articula.msg.read-mo-only",
+      "kind": "message",
+      "title": "only .mo files can be read"
+    },
+    {
+      "id": "articula.msg.delete-mo-only",
+      "kind": "message",
+      "title": "only .mo files can be deleted"
+    },
+    {
+      "id": "articula.msg.delete-root",
+      "kind": "message",
+      "title": "the workspace root cannot be deleted"
+    },
+    {
+      "id": "articula.msg.not-modelica-package",
+      "kind": "message",
+      "title": "{path} is not a Modelica package"
+    },
+    {
+      "id": "articula.msg.cannot-write",
+      "kind": "message",
+      "title": "cannot write {path}"
+    },
+    {
+      "id": "articula.msg.cannot-make-file",
+      "kind": "message",
+      "title": "can't make a file in {path}: {why}"
+    },
+    {
+      "id": "articula.msg.file-refused",
+      "kind": "message",
+      "title": "{error}"
+    },
+    {
+      "id": "articula.msg.file-gone",
+      "kind": "message",
+      "title": "{error}"
+    },
+    {
+      "id": "articula.msg.file-in-the-way",
+      "kind": "message",
+      "title": "{error}"
+    },
+    {
+      "id": "articula.msg.not-in-trash",
+      "kind": "message",
+      "title": "{error}"
+    },
+    {
+      "id": "articula.msg.example-read-only",
+      "kind": "message",
+      "title": "{name} is an example: it opens read-only. Copy it to a folder to change it"
+    },
+    {
+      "id": "articula.msg.class-name",
+      "kind": "message",
+      "title": "a class name starts with a letter or _ and holds letters, digits and _"
+    },
+    {
+      "id": "articula.msg.package-name",
+      "kind": "message",
+      "title": "a package name starts with a letter or _ and holds letters, digits and _"
+    },
+    {
+      "id": "articula.msg.names-identifiers",
+      "kind": "message",
+      "title": "both names must be Modelica identifiers"
+    },
+    {
+      "id": "articula.msg.not-package-name",
+      "kind": "message",
+      "title": "not a package name: {name}"
+    },
+    {
+      "id": "articula.msg.not-base-class",
+      "kind": "message",
+      "title": "not a base class: {name}"
+    },
+    {
+      "id": "articula.msg.class-text-end",
+      "kind": "message",
+      "title": "the class text doesn't end {name}"
+    },
+    {
+      "id": "articula.msg.duplicate-same-name",
+      "kind": "message",
+      "title": "the duplicate needs a different name"
+    },
+    {
+      "id": "articula.msg.rename-same-name",
+      "kind": "message",
+      "title": "the new name is the same"
+    },
+    {
+      "id": "articula.msg.no-class",
+      "kind": "message",
+      "title": "no class in {file}"
+    },
+    {
+      "id": "articula.msg.no-file-to-save",
+      "kind": "message",
+      "title": "{model} has no file to save to"
+    },
+    {
+      "id": "articula.msg.save-failed",
+      "kind": "message",
+      "title": "cannot save {model}: {omc}"
+    },
+    {
+      "id": "articula.msg.not-allowed",
+      "kind": "message",
+      "title": "not allowed: {call} (Studio may call only the articula/0 allow-list)"
+    },
+    {
+      "id": "articula.msg.omc-restarts",
+      "kind": "message",
+      "title": "{error}; OpenModelica restarts for the next call"
+    },
+    {
+      "id": "articula.msg.omc-failed",
+      "kind": "message",
+      "title": "{call} failed: {omc}"
+    },
+    {
+      "id": "articula.msg.pst-not-found",
+      "kind": "message",
+      "title": "{path}: no such file"
+    },
+    {
+      "id": "articula.msg.pst-no-source",
+      "kind": "message",
+      "title": "{path} carries no Modelica source (modelica/<Model>.mo): it wasn't exported by Articula"
+    },
+    {
+      "id": "articula.msg.pst-many-sources",
+      "kind": "message",
+      "title": "{path} carries more than one Modelica source under modelica/: name none of them, so none is taken"
+    },
+    {
+      "id": "articula.msg.pst-source-unloaded",
+      "kind": "message",
+      "title": "{source} in {path} doesn't load: {omc}"
+    },
+    {
+      "id": "articula.msg.pst-no-class",
+      "kind": "message",
+      "title": "{source} in {path} defines no class {label}"
+    },
+    {
+      "id": "articula.msg.pst-many-classes",
+      "kind": "message",
+      "title": "{source} in {path} defines more than one class {label}"
+    },
+    {
+      "id": "articula.msg.draw-failed",
+      "kind": "message",
+      "title": "cannot draw on the diagram: {omc}"
+    },
+    {
+      "id": "articula.msg.icon-failed",
+      "kind": "message",
+      "title": "cannot set the icon: {omc}"
+    },
+    {
+      "id": "articula.msg.diagram-annotation",
+      "kind": "message",
+      "title": "the class's Diagram annotation doesn't close"
+    },
+    {
+      "id": "articula.msg.diagram-graphics",
+      "kind": "message",
+      "title": "the class's Diagram graphics don't close"
+    },
+    {
+      "id": "articula.msg.cancelled",
+      "kind": "message",
+      "title": "cancelled"
+    },
+    {
+      "id": "articula.msg.stop-time",
+      "kind": "message",
+      "title": "stop time must be above 0"
+    },
+    {
+      "id": "articula.msg.start-time",
+      "kind": "message",
+      "title": "the start time is before the stop time"
+    },
+    {
+      "id": "articula.msg.tolerance",
+      "kind": "message",
+      "title": "the tolerance is between 0 and 1"
+    },
+    {
+      "id": "articula.msg.intervals",
+      "kind": "message",
+      "title": "intervals are 1 to 1000000"
+    },
+    {
+      "id": "articula.msg.no-solver",
+      "kind": "message",
+      "title": "no solver {name}"
+    },
+    {
+      "id": "articula.msg.not-log-stream",
+      "kind": "message",
+      "title": "not a log stream: {name}"
+    },
+    {
+      "id": "articula.msg.flag-own",
+      "kind": "message",
+      "title": "{flag} is the setup's own: set it there"
+    },
+    {
+      "id": "articula.msg.not-flag",
+      "kind": "message",
+      "title": "not a simulation flag: {flag}"
+    },
+    {
+      "id": "articula.msg.not-parameter",
+      "kind": "message",
+      "title": "not a parameter name: {name}"
+    },
+    {
+      "id": "articula.msg.needs-number",
+      "kind": "message",
+      "title": "{name} needs a number"
+    },
+    {
+      "id": "articula.msg.not-variable",
+      "kind": "message",
+      "title": "not a variable name: {name}"
+    },
+    {
+      "id": "articula.msg.stimulus-number",
+      "kind": "message",
+      "title": "stimulus {name} must be a number"
+    },
+    {
+      "id": "articula.msg.harness-failed",
+      "kind": "message",
+      "title": "cannot build the input harness: {omc}"
+    },
+    {
+      "id": "articula.msg.result-unreadable",
+      "kind": "message",
+      "title": "cannot read the result: {omc}"
+    },
+    {
+      "id": "articula.msg.simulation-failed",
+      "kind": "message",
+      "title": "simulation failed: {why}"
+    },
+    {
+      "id": "articula.msg.no-results",
+      "kind": "message",
+      "title": "no results: simulate first"
+    },
+    {
+      "id": "articula.msg.cannot-run",
+      "kind": "message",
+      "title": "cannot run {program} (writing {log})"
+    },
+    {
+      "id": "articula.msg.fork-failed",
+      "kind": "message",
+      "title": "fork failed"
+    },
+    {
+      "id": "articula.msg.pipe-failed",
+      "kind": "message",
+      "title": "cannot pipe paperboat's output"
+    },
+    {
+      "id": "articula.msg.no-free-port",
+      "kind": "message",
+      "title": "no free port"
+    },
+    {
+      "id": "articula.msg.no-station",
+      "kind": "message",
+      "title": "no station started on port {port}"
+    },
+    {
+      "id": "articula.msg.station-model-only",
+      "kind": "message",
+      "title": "only a model or a block can be exported to a Paperboat station"
+    },
+    {
+      "id": "articula.msg.station-not-packed",
+      "kind": "message",
+      "title": "the station isn't packed: {why}"
+    },
+    {
+      "id": "articula.msg.export-in-hub",
+      "kind": "message",
+      "title": "an export stays inside the hub: {path}"
+    },
+    {
+      "id": "articula.msg.linearize-failed",
+      "kind": "message",
+      "title": "linearize wrote nothing: {omc}\n{said}"
+    },
+    {
+      "id": "articula.msg.linear-load",
+      "kind": "message",
+      "title": "the linear model didn't load: {omc}"
+    },
+    {
+      "id": "articula.msg.linear-sizes",
+      "kind": "message",
+      "title": "a linear station needs a state, an input and an output ({states}, {inputs}, {outputs})"
+    },
+    {
+      "id": "articula.msg.set-syntax",
+      "kind": "message",
+      "title": "set takes name = number: {name} = {value}"
+    },
+    {
+      "id": "articula.msg.library-failed",
+      "kind": "message",
+      "title": "cannot {what}{said}"
+    },
+    {
+      "id": "articula.msg.library-of-package",
+      "kind": "message",
+      "title": "{library} came with the package {package}: it changes with that package (paperboat package update {package}, or Packages in the Launcher)"
+    },
+    {
+      "id": "articula.msg.index-unreadable",
+      "kind": "message",
+      "title": "the package index could not be read"
+    },
+    {
+      "id": "articula.msg.make-package-name",
+      "kind": "message",
+      "title": "a package name: a-z, 0-9 and -"
+    },
+    {
+      "id": "articula.msg.licence",
+      "kind": "message",
+      "title": "a licence: an SPDX identifier or expression"
+    },
+    {
+      "id": "articula.msg.not-in-folder",
+      "kind": "message",
+      "title": "not a file in the folder: {path}"
+    },
+    {
+      "id": "articula.msg.not-made-here",
+      "kind": "message",
+      "title": "not a package made here"
+    },
+    {
+      "id": "articula.msg.not-a-folder",
+      "kind": "message",
+      "title": "{path} isn't a folder to save it in"
+    },
+    {
+      "id": "articula.msg.paperboat-failed",
+      "kind": "message",
+      "title": "paperboat {what} failed (exit {code}){hint}{said}full log: {log}"
+    },
+    {
+      "id": "articula.msg.paperboat-missing",
+      "kind": "message",
+      "title": "paperboat {what} failed; is paperboat on PATH or PAPERBOAT_BIN set?"
+    },
+    {
+      "id": "articula.msg.paperboat-said",
+      "kind": "message",
+      "title": "{why}"
+    },
+    {
+      "id": "articula.msg.settings-locked",
+      "kind": "message",
+      "title": "paperboat settings set: no answer in 10 s (another app may hold its lock)"
+    },
+    {
+      "id": "articula.msg.hub-name",
+      "kind": "message",
+      "title": "a hub's name is a few words, no / or \\"
+    },
+    {
+      "id": "articula.msg.hub-folder-missing",
+      "kind": "message",
+      "title": "can't find the folder of {name}"
+    },
+    {
+      "id": "articula.msg.no-hub",
+      "kind": "message",
+      "title": "no hub {id} (paperboat hub list shows them)"
+    },
+    {
+      "id": "articula.msg.no-example",
+      "kind": "message",
+      "title": "no example {id}"
+    },
+    {
+      "id": "articula.msg.not-absolute",
+      "kind": "message",
+      "title": "{path} is not an absolute folder"
+    },
+    {
+      "id": "articula.msg.folder-quote",
+      "kind": "message",
+      "title": "a folder with \" or % in its name can't be passed to paperboat"
+    },
+    {
+      "id": "articula.msg.app-no-page",
+      "kind": "message",
+      "title": "{app} gave no page"
+    },
+    {
+      "id": "articula.msg.simplicial-missing",
+      "kind": "message",
+      "title": "Simplicial isn't installed: paperboat app install simplicial"
+    },
+    {
+      "id": "articula.msg.bad-request",
+      "kind": "message",
+      "title": "{why}"
+    },
+    {
+      "id": "articula.msg.server-failed",
+      "kind": "message",
+      "title": "{error}"
+    },
+    {
+      "id": "kit.msg.failed",
+      "kind": "message",
+      "title": "Couldn't do that"
+    },
+    {
+      "id": "kit.msg.copied",
+      "kind": "message",
+      "title": "{what} copied"
+    },
+    {
+      "id": "kit.msg.step-done",
+      "kind": "message",
+      "title": "Done: {step}"
+    },
+    {
+      "id": "kit.msg.step-undone",
+      "kind": "message",
+      "title": "Undone: {step}"
+    },
+    {
+      "id": "kit.msg.trashed",
+      "kind": "message",
+      "title": "Moved {what} to the trash"
+    },
+    {
+      "id": "kit.msg.trashed-changed",
+      "kind": "message",
+      "title": "Moved {what} to the trash"
+    },
+    {
+      "id": "kit.msg.trashed-undo",
+      "kind": "message",
+      "title": "Moved {what} to the trash"
+    },
+    {
+      "id": "kit.msg.renamed",
+      "kind": "message",
+      "title": "Renamed {from} to {to}"
+    },
+    {
+      "id": "kit.msg.moved",
+      "kind": "message",
+      "title": "Moved {what} to {where}"
+    },
+    {
+      "id": "kit.msg.duplicated",
+      "kind": "message",
+      "title": "Duplicated {what}"
+    },
+    {
+      "id": "kit.msg.created",
+      "kind": "message",
+      "title": "Created {what}"
+    },
+    {
+      "id": "kit.msg.restored",
+      "kind": "message",
+      "title": "Restored {what}"
+    },
+    {
+      "id": "kit.msg.renamed-back",
+      "kind": "message",
+      "title": "Renamed {to} back to {from}"
+    },
+    {
+      "id": "kit.msg.moved-back",
+      "kind": "message",
+      "title": "Moved {what} back to {where}"
+    },
+    {
+      "id": "kit.msg.step-failed",
+      "kind": "message",
+      "title": "Couldn't {undo} the {step}"
+    },
+    {
+      "id": "kit.msg.make-files-unreadable",
+      "kind": "message",
+      "title": "Can't read the files"
+    },
+    {
+      "id": "kit.msg.package-not-made",
+      "kind": "message",
+      "title": "{name} can't be made"
+    },
+    {
+      "id": "kit.msg.package-made",
+      "kind": "message",
+      "title": "{name} made"
+    },
+    {
+      "id": "kit.msg.package-making",
+      "kind": "message",
+      "title": "Making {name}"
+    },
+    {
+      "id": "kit.msg.package-installing",
+      "kind": "message",
+      "title": "Making {name}"
+    },
+    {
+      "id": "kit.msg.package-installed",
+      "kind": "message",
+      "title": "{name} made"
+    },
+    {
+      "id": "kit.msg.package-no-addon",
+      "kind": "message",
+      "title": "{name} made"
+    },
+    {
+      "id": "kit.msg.package-not-installed",
+      "kind": "message",
+      "title": "{name} made"
+    },
+    {
+      "id": "kit.msg.package-saving",
+      "kind": "message",
+      "title": "Saving {file}"
+    },
+    {
+      "id": "kit.msg.package-saved",
+      "kind": "message",
+      "title": "Saved {file}"
+    },
+    {
+      "id": "kit.msg.package-not-saved",
+      "kind": "message",
+      "title": "Can't save {file}"
+    },
+    {
+      "id": "kit.msg.launcher-not-opened",
+      "kind": "message",
+      "title": "Can't open the Launcher"
+    }
+  ]
+}

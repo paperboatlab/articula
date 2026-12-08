@@ -7,6 +7,7 @@ import { FilesMoreKey, FileTree, type FileEntry, type FileTreeHandle } from "@pa
 import { makeItem } from "@paperboatlab/ui/packages";
 import { MAKE_WHY, makeFiles } from "../library/make.ts";
 import { emptyFiles, gitMark, visibleEntries, workspaceName, type GitState, type Workspace, type WorkspaceEntry } from "./workspace.ts";
+import { HELP } from "./docs.ts";
 
 const KIND: Record<string, string> = { model: "M", block: "B", connector: "C", record: "R", function: "F", package: "P", type: "T", class: "C" };
 function Glyph({ entry }: { entry: WorkspaceEntry }) {
@@ -145,7 +146,7 @@ export function Rail({
   const classes = workspace?.entries.filter((entry) => entry.kind === "class").length ?? 0;
 
   return (
-    <Panel name={workspaceName(workspace)} showName={false} side="left" icon={tab === "files" ? "folder" : "a-library"} width={272}
+    <Panel help={tab === "files" ? HELP.files : HELP.library} name={workspaceName(workspace)} showName={false} side="left" icon={tab === "files" ? "folder" : "a-library"} width={272}
       hidden={collapsed} overlay={overlay} onFold={onFold} onHidden={(h) => onToggle?.(h)} className="side-files"
       count={tab === "files" ? `${classes} ${classes === 1 ? "class" : "classes"}` : undefined}
       head={<Tabs label="Files and library" value={tab} onChange={onTab} tabs={[{ value: "files", label: "Files" }, { value: "library", label: "Library" }]} />}

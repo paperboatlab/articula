@@ -304,11 +304,11 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
 
   // a refusal names its message in the catalogue (src/messages.ts), beside the request's own id: the page's toast
   // links Learn more to it
-  const said = json::parse(mo::handle(omc, R"({"id": 7, "op": "open_folder", "path": "/no/such/folder"})"));
-  CHECK(said["id"] == 7);
-  CHECK(said["ok"] == false);
-  CHECK(said["msg"] == "articula.msg.no-folder");
-  CHECK(said["error"].get<std::string>().starts_with("no folder "));
+  const auto refused = json::parse(mo::handle(omc, R"({"id": 7, "op": "open_folder", "path": "/no/such/folder"})"));
+  CHECK(refused["id"] == 7);
+  CHECK(refused["ok"] == false);
+  CHECK(refused["msg"] == "articula.msg.no-folder");
+  CHECK(refused["error"].get<std::string>().starts_with("no folder "));
   CHECK(json::parse(mo::handle(omc, R"({"id": 7, "op": "nope"})"))["msg"] == "articula.msg.bad-request");
   CHECK(json::parse(mo::handle(omc, system_call))["msg"] == "articula.msg.not-allowed");
   CHECK(articula::words("articula.msg.outside-workspace", {{"path", "/a"}, {"root", "/w"}}) == "/a is outside the workspace /w");

@@ -11,6 +11,10 @@ of the platform: `paperboat-control/0` to `paperboatd` for omc's session lease, 
 `paperboat-runtime/0` to the `omc` runtime the lease starts (`eval` = one omc expression; the
 runtime's `serve.pl` bridges it to omc's own ZeroMQ server inside the container, which keeps
 `--network=none`). The page is a client of the server only, over `articula/0` (JSON over WebSocket).
+The server has an id, new each time it starts: it sends the kit's hello (`{type: "server", id}`) first on every
+WebSocket and puts the id in `X-Paperboat-Server` on every HTTP answer, refusing (409) a request that names another
+id. The page wires the kit (`heardServer`, `watchServer` once its socket ended, `serverFetch` for the settings flush,
+`ServerGone`), so a window whose server stopped never talks to whoever took its port (QA U2).
 
 ```mermaid
 flowchart LR

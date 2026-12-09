@@ -14,16 +14,12 @@ import {
   Icon,
   Key,
   MenuBar,
-  Notifications,
   Panel,
-  PanelsKey,
-  RuntimesKey,
   Search,
   Segmented,
   Spinner,
   Split as Gutter,
   Toasts,
-  WindowKeys,
   readStored,
   useFocusMode,
   usePanelFit,
@@ -164,9 +160,10 @@ import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
 import type { Dialog } from "./state/dialogs.ts";
-import { logErrors, type ConsoleTab } from "./state/console.ts";
+import type { ConsoleTab } from "./state/console.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
 import { ConsoleDialog } from "./shell/ConsoleDialog.tsx";
+import { BarKeys } from "./shell/BarKeys.tsx";
 import { useGit } from "./shell/git.ts";
 import { useTrash } from "./shell/trash.ts";
 import { AboutDialog } from "./shell/AboutDialog.tsx";
@@ -1420,8 +1417,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     })();
   };
 
-  const logErrorCount = logErrors(state.console);
-  const msgCounts = messageCounts(messages);
   const openConsole = (tab: ConsoleTab) => dispatch({ type: "console/open", tab });
   const toggleConsole = () => dispatch({ type: "console/toggle" });
 
@@ -1807,7 +1802,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     return e ? exampleLine(e) : undefined;
   };
   const live = running || status.state === "checking";
-  const omcVersion = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
   const bar = useBarFit();
 
@@ -1843,75 +1837,19 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 onFiles={showFiles}
               />
             )}
-            <span className="bend">
-              {model && (
-                <Key
-                  size="sm"
-                  kind="quiet"
-                  icon="check"
-                  disabled={checking}
-                  onClick={() => void runCheck()}
-                  title="Check the model (Ctrl Shift C)"
-                >
-                  <span className="bar-label">{checking ? "Checking…" : "Check"}</span>
-                </Key>
-              )}
-              <button
-                ref={conKey}
-                type="button"
-                className="key round"
-                aria-label="Console (Ctrl `)"
-                title="Console (Ctrl `)"
-                aria-pressed={state.console.shown}
-                onClick={toggleConsole}
-              >
-                <Icon name="a-console" />
-                {logErrorCount + msgCounts.error > 0 && <b className="badge bad">{logErrorCount + msgCounts.error}</b>}
-              </button>
-              <RuntimesKey
-                scope="this workspace"
-                runtimes={[
-                  {
-                    id: "omc",
-                    name: `OpenModelica${omcVersion ? ` ${omcVersion}` : ""}`,
-                    lang: "omc",
-                    via: status.mode,
-                    state: running
-                      ? "busy"
-                      : status.state === "checking"
-                        ? "starting"
-                        : status.state === "failed"
-                          ? "failed"
-                          : "idle",
-                    now: running ? "simulating" : "working",
-                    note: status.state === "failed" ? "the next call starts a new session" : undefined,
-                  },
-                ]}
-                footer={(close) => (
-                  <>
-                    <span>Your libraries are in every workspace.</span>
-                    <Key
-                      size="sm"
-                      kind="quiet"
-                      icon="package"
-                      onClick={() => {
-                        close();
-                        openDialog("packages");
-                      }}
-                    >
-                      Libraries…
-                    </Key>
-                  </>
-                )}
-              />
-              <Notifications {...notes} />
-              <PanelsKey
-                panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: fit.shown(p.side) }))}
-                layout={LAYOUT}
-                onToggle={toggle}
-              />
-              <WindowKeys />
-            </span>
+            <BarKeys
+              modelOpen={!!model}
+              checking={checking}
+              onCheck={() => void runCheck()}
+              consoleKey={conKey}
+              messageErrors={messageCounts(messages).error}
+              status={status}
+              running={running}
+              notes={notes}
+              panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: fit.shown(p.side) }))}
+              layout={LAYOUT}
+              onToggle={toggle}
+            />
           </header>
           {!booted ? (
             <Opening

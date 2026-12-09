@@ -12,10 +12,17 @@ import { waitJob } from "./make.ts";
 import { mslDialog, type MslOffer as Offer } from "./mslOffer.ts";
 
 /** A failed Replace's error, saying yours is kept (paperboat put it back), with the server's Learn more if it had one */
-const keptToo = (e: unknown) => Object.assign(new Error(`${(e instanceof Error ? e.message : String(e)).trim()} · yours is kept`),
-  e instanceof Error ? { help: (e as Error & { help?: string }).help, msg: (e as Error & { msg?: string }).msg } : {});
+const keptToo = (e: unknown) =>
+  Object.assign(
+    new Error(`${(e instanceof Error ? e.message : String(e)).trim()} · yours is kept`),
+    e instanceof Error ? { help: (e as Error & { help?: string }).help, msg: (e as Error & { msg?: string }).msg } : {},
+  );
 
-export function MslOffer({ omc, ready, show }: {
+export function MslOffer({
+  omc,
+  ready,
+  show,
+}: {
   omc: Pick<OmcCalls, "op">;
   /** omc's session is up: the server can ask paperboat */
   ready: boolean;
@@ -26,7 +33,7 @@ export function MslOffer({ omc, ready, show }: {
   useEffect(() => {
     if (!ready || asked.current) return;
     asked.current = true;
-    omc.op<Offer>("packages", { action: "msl-offer" }).then(setOffer, () => {});  // can't tell: not asked
+    omc.op<Offer>("packages", { action: "msl-offer" }).then(setOffer, () => {}); // can't tell: not asked
   }, [ready, omc]);
   const d = mslDialog(offer);
   if (!d || !offer) return null;
@@ -39,20 +46,64 @@ export function MslOffer({ omc, ready, show }: {
     const what = `${offer.package} ${offer.version}`;
     const where = d.replace ? `in place of your Modelica ${offer.yours}` : "for every workspace";
     const t = show({ ...toast("articula.msg.msl-installing", { package: what, line: where }), state: "working" });
-    omc.op<{ job: number }>("package_install", { package: offer.package, version: offer.version, ...(d.replace ? { replace: true } : {}) })
-      .then(({ job }) => waitJob(omc, job, (line) => show({ id: t, ...toast("articula.msg.msl-installing", { package: what, line }), state: "working" }), offer.package))
+    omc
+      .op<{ job: number }>("package_install", {
+        package: offer.package,
+        version: offer.version,
+        ...(d.replace ? { replace: true } : {}),
+      })
+      .then(({ job }) =>
+        waitJob(
+          omc,
+          job,
+          (line) => show({ id: t, ...toast("articula.msg.msl-installing", { package: what, line }), state: "working" }),
+          offer.package,
+        ),
+      )
       .then(
-        () => show({ id: t, ...toast("articula.msg.msl-installed", { package: what, where: d.replace ? where : "the Modelica Standard Library, for every workspace" }) }),
-        (e) => show({ id: t, ...failed("articula.msg.msl-not-installed", d.replace ? keptToo(e) : e, { package: offer.package }) }),
+        () =>
+          show({
+            id: t,
+            ...toast("articula.msg.msl-installed", {
+              package: what,
+              where: d.replace ? where : "the Modelica Standard Library, for every workspace",
+            }),
+          }),
+        (e) =>
+          show({
+            id: t,
+            ...failed("articula.msg.msl-not-installed", d.replace ? keptToo(e) : e, { package: offer.package }),
+          }),
       );
   };
   return (
-    <HelpScope id={HELP["msl-offer"]}><Dialog title={d.title} className="msl-offer" onClose={decline} foot={d.foot}
-      actions={<><Key kind="primary" onClick={install}>{d.ok}</Key><Key shortcut="Esc" onClick={decline}>{d.no}</Key></>}>
-      <p>{d.say.map((s, i) => (i % 2 ? <b key={i}>{s}</b> : s))}</p>
-      <ul className="msl-offer-adds" aria-label="What it removes and adds">
-        {d.rows.map(([what, which]) => <li key={what}><span>{what}</span><code>{which}</code></li>)}
-      </ul>
-    </Dialog></HelpScope>
+    <HelpScope id={HELP["msl-offer"]}>
+      <Dialog
+        title={d.title}
+        className="msl-offer"
+        onClose={decline}
+        foot={d.foot}
+        actions={
+          <>
+            <Key kind="primary" onClick={install}>
+              {d.ok}
+            </Key>
+            <Key shortcut="Esc" onClick={decline}>
+              {d.no}
+            </Key>
+          </>
+        }
+      >
+        <p>{d.say.map((s, i) => (i % 2 ? <b key={i}>{s}</b> : s))}</p>
+        <ul className="msl-offer-adds" aria-label="What it removes and adds">
+          {d.rows.map(([what, which]) => (
+            <li key={what}>
+              <span>{what}</span>
+              <code>{which}</code>
+            </li>
+          ))}
+        </ul>
+      </Dialog>
+    </HelpScope>
   );
 }

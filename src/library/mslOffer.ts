@@ -5,7 +5,13 @@
 // (package_install; Replace with --replace, paperboat#453: if it fails, yours is put back); Not now and Keep mine are
 // kept (action msl-answer) and never asked again.
 
-export type MslOffer = { offer: "" | "install" | "replace"; package: string; version: string; adds: { what: string; name: string }[]; yours: string };
+export type MslOffer = {
+  offer: "" | "install" | "replace";
+  package: string;
+  version: string;
+  adds: { what: string; name: string }[];
+  yours: string;
+};
 
 export type MslDialog = {
   title: string;
@@ -26,18 +32,41 @@ const short = (version: string) => version.split("+")[0];
 
 export function mslDialog(o: MslOffer | null): MslDialog | null {
   if (!o || (o.offer !== "install" && o.offer !== "replace")) return null;
-  const rows: [string, string][] = [["Package", `${o.package} ${o.version}`.trim()], ...o.adds.map((a): [string, string] => [a.what, a.name])];
+  const rows: [string, string][] = [
+    ["Package", `${o.package} ${o.version}`.trim()],
+    ...o.adds.map((a): [string, string] => [a.what, a.name]),
+  ];
   // the paperboatlab index is the one that has it (the official one); the dialog says where the package comes from
   const foot = "From paperboatlab's index";
   if (o.offer === "install")
-    return { title: "Install the Modelica Standard Library?", foot, ok: "Install", no: "Not now", replace: false, decline: "not-now", rows,
-      say: ["Most models use the Modelica Standard Library, and you don't have it yet. Install it once, for every workspace?"] };
+    return {
+      title: "Install the Modelica Standard Library?",
+      foot,
+      ok: "Install",
+      no: "Not now",
+      replace: false,
+      decline: "not-now",
+      rows,
+      say: [
+        "Most models use the Modelica Standard Library, and you don't have it yet. Install it once, for every workspace?",
+      ],
+    };
   const lib = o.adds.find((a) => a.name.startsWith("Modelica "));
   const pins = short(lib ? lib.name.slice("Modelica ".length) : o.version);
   return {
-    title: "Use the index's Modelica Standard Library?", foot, ok: "Replace", no: "Keep mine", replace: true, decline: "keep-mine",
+    title: "Use the index's Modelica Standard Library?",
+    foot,
+    ok: "Replace",
+    no: "Keep mine",
+    replace: true,
+    decline: "keep-mine",
     rows: [["Yours, removed", `Modelica ${o.yours}`], ...rows],
-    say: ["You have Modelica ", short(o.yours), `${o.yours === EARLIER ? ", added for you by an earlier Articula" : ""}. The index's package pins `, pins,
-      ", and it can't go in beside yours. Put it in place of yours?"],
+    say: [
+      "You have Modelica ",
+      short(o.yours),
+      `${o.yours === EARLIER ? ", added for you by an earlier Articula" : ""}. The index's package pins `,
+      pins,
+      ", and it can't go in beside yours. Put it in place of yours?",
+    ],
   };
 }

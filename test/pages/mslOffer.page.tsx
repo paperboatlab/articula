@@ -10,7 +10,13 @@ import { createRoot } from "react-dom/client";
 import { MslOffer } from "../../src/library/MslOffer.tsx";
 
 type Shown = { id: number; title: string; detail?: string; state?: string };
-declare global { interface Window { calls: string[]; toasts: Shown[]; up: () => void } }
+declare global {
+  interface Window {
+    calls: string[];
+    toasts: Shown[];
+    up: () => void;
+  }
+}
 document.documentElement.dataset.app = "articula";
 window.calls = [];
 window.toasts = [];
@@ -22,7 +28,13 @@ const omc = {
     if (op === "packages" && args.action === "msl-offer") {
       window.calls.push("msl-offer");
       if (mode === "none") return { offer: "", package: "", version: "", adds: [], yours: "" } as T;
-      return { offer: mode, package: "modelica-standard-library", version: "4.0.0", adds, yours: mode === "replace" ? "4.1.0+maint.om" : "" } as T;
+      return {
+        offer: mode,
+        package: "modelica-standard-library",
+        version: "4.0.0",
+        adds,
+        yours: mode === "replace" ? "4.1.0+maint.om" : "",
+      } as T;
     }
     if (op === "packages" && args.action === "msl-answer") {
       window.calls.push(`msl-answer ${args.answer}`);
@@ -35,7 +47,11 @@ const omc = {
     if (op === "package_install_state") {
       window.calls.push(`package_install_state ${args.job}`);
       await new Promise((r) => setTimeout(r, 100));
-      return (mode === "replace" ? { state: "failed", line: "", error: "paperboat: ModelicaServices is in its way" } : { state: "done", line: "", error: "" }) as T;
+      return (
+        mode === "replace"
+          ? { state: "failed", line: "", error: "paperboat: ModelicaServices is in its way" }
+          : { state: "done", line: "", error: "" }
+      ) as T;
     }
     throw new Error(`no op ${op}`);
   },
@@ -44,7 +60,10 @@ const omc = {
 let next = 1;
 function Page() {
   const [ready, setReady] = useState(false);
-  window.up = () => { setReady(false); queueMicrotask(() => setReady(true)); };
+  window.up = () => {
+    setReady(false);
+    queueMicrotask(() => setReady(true));
+  };
   const show = (t: Omit<Shown, "id"> & { id?: number }) => {
     const id = t.id ?? next++;
     window.toasts = [...window.toasts.filter((x) => x.id !== id), { ...t, id }];

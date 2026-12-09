@@ -43,8 +43,9 @@ std::string env(const char* name) {
 // paperboatd's socket (paperboat/docs/control.md).
 fs::path control_socket() {
   fs::path dir = !env("PAPERBOAT_RUNTIME_DIR").empty() ? fs::path(env("PAPERBOAT_RUNTIME_DIR"))
-                 : !env("XDG_RUNTIME_DIR").empty()     ? fs::path(env("XDG_RUNTIME_DIR")) / "paperboat"
-                                                       : fs::temp_directory_path() / ("paperboat-" + std::to_string(getuid()));
+                 : !env("XDG_RUNTIME_DIR").empty()
+                     ? fs::path(env("XDG_RUNTIME_DIR")) / "paperboat"
+                     : fs::temp_directory_path() / ("paperboat-" + std::to_string(getuid()));
   return dir / "control.sock";
 }
 
@@ -108,7 +109,8 @@ bool read_all(int fd, char* out, std::size_t n, Clock::time_point deadline) {
 // Every occurrence of `from` in `s` becomes `to`.
 std::string replace_all(std::string s, const std::string& from, const std::string& to) {
   if (from.empty() || from == to) return s;
-  for (std::size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size())) s.replace(at, from.size(), to);
+  for (std::size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size()))
+    s.replace(at, from.size(), to);
   return s;
 }
 
@@ -128,7 +130,9 @@ std::pair<int, std::string> paperboat_package(const std::vector<std::string>& ar
   if (bin.find_first_of("'\"") != std::string::npos) throw OmcError("PAPERBOAT_BIN can't hold a quote");
   std::string words;
   for (const auto& a : args) {
-    if (a.empty() || !std::ranges::all_of(a, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || std::string("_.+@-").find(c) != std::string::npos; }))
+    if (a.empty() || !std::ranges::all_of(a, [](char c) {
+          return std::isalnum(static_cast<unsigned char>(c)) || std::string("_.+@-").find(c) != std::string::npos;
+        }))
       throw OmcError("not a library's name or version: " + a);
     words += " " + a;
   }
@@ -165,7 +169,8 @@ std::vector<std::pair<std::string, std::string>> user_libraries() {
   const auto at = out.rfind("\n{");
   const json j = json::parse(at == std::string::npos ? out : out.substr(at + 1), nullptr, false);
   if (code != 0 || j.is_discarded() || !j.contains("packages"))
-    throw OmcError("paperboat package list omc failed" + (out.empty() ? std::string() : ": " + out.substr(out.size() > 600 ? out.size() - 600 : 0)));
+    throw OmcError("paperboat package list omc failed" +
+                   (out.empty() ? std::string() : ": " + out.substr(out.size() > 600 ? out.size() - 600 : 0)));
   std::vector<std::pair<std::string, std::string>> libs;
   for (const auto& p : j["packages"]) libs.emplace_back(p.value("name", ""), p.value("version", ""));
   return libs;
@@ -176,7 +181,7 @@ namespace {
 // Articula's folder in Paperboat's home, as the server keeps recent.json ($PAPERBOAT_HOME, else
 // XDG_DATA_HOME/paperboat or ~/.local/share/paperboat)
 fs::path articula_home() {
-  const fs::path home = !env("PAPERBOAT_HOME").empty() ? fs::path(env("PAPERBOAT_HOME"))
+  const fs::path home = !env("PAPERBOAT_HOME").empty()  ? fs::path(env("PAPERBOAT_HOME"))
                         : !env("XDG_DATA_HOME").empty() ? fs::path(env("XDG_DATA_HOME")) / "paperboat"
                                                         : fs::path(env("HOME")) / ".local" / "share" / "paperboat";
   return home / "articula";
@@ -188,7 +193,9 @@ fs::path msl_answered() { return articula_home() / "msl-offer.txt"; }
 json last_json(const std::string& out) {
   for (const char* open : {"\n{", "\n["}) {
     const auto at = out.rfind(open);
-    if (const json j = json::parse(at == std::string::npos ? out : out.substr(at + 1), nullptr, false); !j.is_discarded()) return j;
+    if (const json j = json::parse(at == std::string::npos ? out : out.substr(at + 1), nullptr, false);
+        !j.is_discarded())
+      return j;
   }
   return json::parse(out, nullptr, false);
 }
@@ -210,33 +217,43 @@ MslOffer msl_offer() {
   // what its install would do: --replace, so a Modelica of yours in its way is planned as replaced, not refused
   const auto [code, out] = paperboat_package({"install", kPackage, "--replace", "--dry-run", "--json"});
   const json plan = last_json(out);
-  if (code != 0 || !plan.is_object() || !plan.value("ok", false) || !plan.contains("addons") || !plan.contains("package")) return {};
+  if (code != 0 || !plan.is_object() || !plan.value("ok", false) || !plan.contains("addons") ||
+      !plan.contains("package"))
+    return {};
   const json& addons = plan["addons"];
   const json& manifest = plan["package"];
-  MslOffer o{.offer = "install", .package = manifest.value("name", kPackage), .version = manifest.value("version", ""), .adds = {}, .yours = {}};
+  MslOffer o{.offer = "install",
+             .package = manifest.value("name", kPackage),
+             .version = manifest.value("version", ""),
+             .adds = {},
+             .yours = {}};
   for (std::size_t i = 0; i < addons.size(); ++i) {
     const json& a = addons[i];
     const std::string kind = a.value("kind", ""), name = a.value("name", ""), state = a.value("state", "");
-    if (kind == "example" || (state != "install" && state != "adopt" && state != "share" && state != "pending" && state != "replace")) continue;
+    if (kind == "example" ||
+        (state != "install" && state != "adopt" && state != "share" && state != "pending" && state != "replace"))
+      continue;
     std::string version;
-    if (const auto m = manifest.find("addons"); m != manifest.end() && m->is_array() && i < m->size() && (*m)[i].contains("source"))
+    if (const auto m = manifest.find("addons");
+        m != manifest.end() && m->is_array() && i < m->size() && (*m)[i].contains("source"))
       version = (*m)[i]["source"].value("version", "");
-    const std::string label = a.contains("handler") && a["handler"].is_object() ? a["handler"].value("label", kind) : kind;
+    const std::string label =
+        a.contains("handler") && a["handler"].is_object() ? a["handler"].value("label", kind) : kind;
     o.adds.emplace_back(label.empty() ? kind : label, version.empty() ? name : name + " " + version);
     if (state == "replace") {
       o.offer = "replace";
       try {
         for (const auto& [lib, v] : user_libraries())
           if (lib == name) o.yours = v;
-      } catch (const OmcError&) {
-      }
+      } catch (const OmcError&) {}
     }
   }
   return o;
 }
 
 void msl_decline(const std::string& answer) {
-  if (answer != "not-now" && answer != "keep-mine") throw OmcError("not an answer to the Modelica Standard Library's offer: " + answer);
+  if (answer != "not-now" && answer != "keep-mine")
+    throw OmcError("not an answer to the Modelica Standard Library's offer: " + answer);
   std::error_code ec;
   fs::create_directories(articula_home(), ec);
   std::ofstream(msl_answered()) << answer << "\n";
@@ -246,7 +263,7 @@ void msl_decline(const std::string& answer) {
 // Where Articula notes a workspace's library from before that couldn't be installed for you: in Paperboat's home, as
 // the server keeps recent.json ($PAPERBOAT_HOME, else XDG_DATA_HOME/paperboat or ~/.local/share/paperboat).
 fs::path libraries_tried() {
-  fs::path home = !env("PAPERBOAT_HOME").empty() ? fs::path(env("PAPERBOAT_HOME"))
+  fs::path home = !env("PAPERBOAT_HOME").empty()  ? fs::path(env("PAPERBOAT_HOME"))
                   : !env("XDG_DATA_HOME").empty() ? fs::path(env("XDG_DATA_HOME")) / "paperboat"
                                                   : fs::path(env("HOME")) / ".local" / "share" / "paperboat";
   return home / "articula" / "libraries-not-moved.txt";
@@ -261,7 +278,8 @@ bool version_less(const std::string& a, const std::string& b) {
       while (ei < a.size() && std::isdigit(static_cast<unsigned char>(a[ei]))) ++ei;
       while (ej < b.size() && std::isdigit(static_cast<unsigned char>(b[ej]))) ++ej;
       const std::string x = a.substr(i, ei - i), y = b.substr(j, ej - j);
-      const std::string xs = x.substr(std::min(x.find_first_not_of('0'), x.size())), ys = y.substr(std::min(y.find_first_not_of('0'), y.size()));
+      const std::string xs = x.substr(std::min(x.find_first_not_of('0'), x.size())),
+                        ys = y.substr(std::min(y.find_first_not_of('0'), y.size()));
       if (xs.size() != ys.size()) return xs.size() < ys.size();
       if (xs != ys) return xs < ys;
       i = ei, j = ej;
@@ -273,7 +291,8 @@ bool version_less(const std::string& a, const std::string& b) {
   return a.size() - i < b.size() - j;
 }
 
-std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(const fs::path& dir, const fs::path& tried) {
+std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(const fs::path& dir,
+                                                                             const fs::path& tried) {
   std::map<std::string, std::string> newest;  // omc's folders, "<name> <version>": each library's newest version
   std::error_code ec;
   for (const auto& e : fs::directory_iterator(dir, ec)) {
@@ -281,7 +300,8 @@ std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(con
     const auto space = f.find(' ');
     if (!e.is_directory(ec) || f.starts_with(".") || space == std::string::npos) continue;
     const std::string name = f.substr(0, space), version = f.substr(space + 1);
-    if (const auto it = newest.find(name); it == newest.end() || version_less(it->second, version)) newest[name] = version;
+    if (const auto it = newest.find(name); it == newest.end() || version_less(it->second, version))
+      newest[name] = version;
   }
   std::vector<std::string> moved, failed;
   // what couldn't move from this folder before: tried once, never again (each try rings paperboat's bell)
@@ -316,7 +336,8 @@ std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(con
 // when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`. A line that goes on a message's open quote goes on
 // that message: the lexer quotes the text it stopped at, newlines and all (an unterminated string).
 bool lookup_noise(const OmcMessage& message) {
-  return message.file.empty() && message.text.starts_with("Class ") && message.text.ends_with(" not found in scope <TOP>.");
+  return message.file.empty() && message.text.starts_with("Class ") &&
+         message.text.ends_with(" not found in scope <TOP>.");
 }
 
 std::vector<OmcMessage> parse_messages(std::string_view raw) {
@@ -332,7 +353,9 @@ std::vector<OmcMessage> parse_messages(std::string_view raw) {
         if (line.rfind(p, 0) == 0) return true;
       return false;
     };
-    const auto open_quote = [&] { return !out.empty() && std::count(out.back().text.begin(), out.back().text.end(), '\'') % 2 == 1; };
+    const auto open_quote = [&] {
+      return !out.empty() && std::count(out.back().text.begin(), out.back().text.end(), '\'') % 2 == 1;
+    };
     if (line.front() != '[' && !headed() && open_quote()) {
       out.back().text += "\n" + line;
       continue;
@@ -344,8 +367,8 @@ std::vector<OmcMessage> parse_messages(std::string_view raw) {
         const std::string inside = line.substr(1, close - 1);
         // A Windows path starts with its drive, `C:/Users/…/M.mo:18:5-…`: the file ends at the
         // first colon after it.
-        const bool drive = inside.size() > 2 && std::isalpha(static_cast<unsigned char>(inside[0])) && inside[1] == ':' &&
-                           (inside[2] == '/' || inside[2] == '\\');
+        const bool drive = inside.size() > 2 && std::isalpha(static_cast<unsigned char>(inside[0])) &&
+                           inside[1] == ':' && (inside[2] == '/' || inside[2] == '\\');
         if (const std::size_t colon = inside.find(':', drive ? 2 : 0); colon != std::string::npos) {
           message.file = inside.substr(0, colon);
           std::size_t p = colon + 1;
@@ -380,7 +403,6 @@ std::vector<OmcMessage> parse_messages(std::string_view raw) {
   return out;
 }
 
-
 std::string_view name(OmcState state) {
   switch (state) {
     case OmcState::Ready: return "ready";
@@ -407,12 +429,13 @@ struct Omc::Impl {
   bool started_once = false;
   bool shutting_down = false;  // a stop was asked for; never start again
   std::atomic<bool> cancelled{false};
-  bool msl_tried = false;  // installed the MSL once, if you lacked it  // Cancel ended the call in flight: fail it, don't retry it
+  bool msl_tried =
+      false;  // installed the MSL once, if you lacked it  // Cancel ended the call in flight: fail it, don't retry it
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
   StatusFn status_fn;
   LogFn log_fn;
   mutable std::mutex state_mutex;
-  std::string last_raw;             // getErrorString() as the last drain saw it
+  std::string last_raw;  // getErrorString() as the last drain saw it
   std::vector<OmcMessage> last_msgs;
 
   void set_state(OmcState s) {
@@ -428,10 +451,12 @@ struct Omc::Impl {
   json control_call(const std::string& op, const json& args) { return control_call(control, op, args); }
   json control_call(int fd, const std::string& op, const json& args) {
     const int id = next_id++;
-    if (!write_all(fd, json{{"id", id}, {"op", op}, {"args", args}}.dump() + "\n")) throw OmcError("paperboatd went away");
+    if (!write_all(fd, json{{"id", id}, {"op", op}, {"args", args}}.dump() + "\n"))
+      throw OmcError("paperboatd went away");
     std::string line;
     for (char c;;) {
-      if (!read_all(fd, &c, 1, Clock::now() + 30min)) throw OmcError("paperboatd went away");  // acquire may pull the image
+      if (!read_all(fd, &c, 1, Clock::now() + 30min))
+        throw OmcError("paperboatd went away");  // acquire may pull the image
       if (c != '\n') {
         line += c;
         continue;
@@ -449,7 +474,8 @@ struct Omc::Impl {
     const fs::path sock = control_socket();
     if (const int fd = connect_unix(sock); fd >= 0) return fd;
     const std::string d = daemon_path();
-    if (d.empty()) throw OmcError("paperboatd not found: install Paperboat (the paperboat-cli package) or set PAPERBOATD");
+    if (d.empty())
+      throw OmcError("paperboatd not found: install Paperboat (the paperboat-cli package) or set PAPERBOATD");
     fs::create_directories(sock.parent_path());
     if (const pid_t pid = fork(); pid == 0) {
       setsid();
@@ -476,7 +502,8 @@ struct Omc::Impl {
     control = open_control();
     json args = {{"runtime", options.runtime}, {"mode", "session"}, {"owner", "articula:" + options.project.string()}};
     if (!options.project.empty()) {
-      args["project"] = fs::absolute(options.project).string(), args["policy"] = {{"writable_project", options.writable_project}};
+      args["project"] = fs::absolute(options.project).string(),
+      args["policy"] = {{"writable_project", options.writable_project}};
       // an example (paperboat#91): paperboatd keeps it read-only on every backend (`:ro`, Landlock natively)
       if (!options.writable_project) args["readonly"] = true;
     }
@@ -501,7 +528,8 @@ struct Omc::Impl {
         std::lock_guard lock(moving_mutex);
         first = fs::is_directory(libraries, ec) && moving.insert(libraries.string()).second;
       }
-      if (first) std::thread([libraries] {
+      if (first)
+        std::thread([libraries] {
           try {
             move_libraries(libraries, libraries_tried());
           } catch (const std::exception&) {  // paperboat can't be asked now: the next start of the server tries again
@@ -509,16 +537,19 @@ struct Omc::Impl {
         }).detach();
     }
     const fs::path sock = fs::path(lease.value("ipc", "")) / "runtime.sock";
-    for (const auto until = Clock::now() + 5min; (runtime = connect_unix(sock)) < 0;) {  // the image may still be pulling
+    for (const auto until = Clock::now() + 5min;
+         (runtime = connect_unix(sock)) < 0;) {  // the image may still be pulling
       if (Clock::now() > until) throw OmcError("omc did not start (" + sock.string() + ")");
       if (const std::string why = ended(); !why.empty()) throw OmcError(why);
       std::this_thread::sleep_for(100ms);
     }
     json hello;
-    if (!read_frame(hello, Clock::now() + 2min) || hello.value("type", "") != "hello") throw OmcError("omc said no hello");
+    if (!read_frame(hello, Clock::now() + 2min) || hello.value("type", "") != "hello")
+      throw OmcError("omc said no hello");
     version = hello["runtime"].value("version", "");
     started_once = true;
-    exchange("cd(" + quote(workdir.string()) + ")", options.timeout);  // builds and results land in the lease's work folder
+    exchange("cd(" + quote(workdir.string()) + ")",
+             options.timeout);  // builds and results land in the lease's work folder
   }
 
   // Why the lease's runtime ended before it served its socket (paperboatd's error and the runtime's last
@@ -540,7 +571,8 @@ struct Omc::Impl {
     char len[4];
     if (!read_all(runtime, len, 4, deadline)) return false;
     const std::uint32_t n = static_cast<unsigned char>(len[0]) | static_cast<unsigned char>(len[1]) << 8 |
-                            static_cast<unsigned char>(len[2]) << 16 | static_cast<std::uint32_t>(static_cast<unsigned char>(len[3])) << 24;
+                            static_cast<unsigned char>(len[2]) << 16 |
+                            static_cast<std::uint32_t>(static_cast<unsigned char>(len[3])) << 24;
     std::string body(n, '\0');
     if (!read_all(runtime, body.data(), n, deadline)) return false;
     out = json::parse(body, nullptr, false);
@@ -569,7 +601,8 @@ struct Omc::Impl {
     const int id = next_id++;
     const std::string body = json{{"id", id}, {"op", "eval"}, {"args", {{"code", to_omc(std::string(expr))}}}}.dump();
     const std::uint32_t n = static_cast<std::uint32_t>(body.size());
-    const char len[4] = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16), static_cast<char>(n >> 24)};
+    const char len[4] = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16),
+                         static_cast<char>(n >> 24)};
     if (!write_all(runtime, std::string_view(len, 4)) || !write_all(runtime, body)) return std::nullopt;
     for (const auto deadline = Clock::now() + timeout;;) {
       json m;
@@ -588,7 +621,8 @@ struct Omc::Impl {
   std::string call(std::string_view expr, std::chrono::milliseconds timeout) {
     std::lock_guard lock(mutex);
     if (shutting_down) throw OmcError("omc is shutting down");
-    if (state == OmcState::Failed && restarts > options.max_restarts) throw OmcError("omc failed: restarted " + std::to_string(restarts) + " times");
+    if (state == OmcState::Failed && restarts > options.max_restarts)
+      throw OmcError("omc failed: restarted " + std::to_string(restarts) + " times");
     set_state(OmcState::Checking);
     for (;;) {
       try {
@@ -657,9 +691,14 @@ std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) 
   // Not now, answered to the first run's offer: not installed behind your back (the Libraries panel still offers it)
   if (expr == "loadModel(Modelica)" && out != "true" && !impl_->msl_tried && !msl_declined()) {
     impl_->msl_tried = true;
-    if (impl_->log_fn) impl_->log_fn({"info", "installing the Modelica Standard Library for you (the package modelica-standard-library), in every workspace…", "", 0, 0});
+    if (impl_->log_fn)
+      impl_->log_fn({"info",
+                     "installing the Modelica Standard Library for you (the package modelica-standard-library), in "
+                     "every workspace…",
+                     "", 0, 0});
     const auto [code, log] = install_msl();
-    if (code != 0 && impl_->log_fn) impl_->log_fn({"error", "the Modelica Standard Library could not be installed: " + log, "", 0, 0});
+    if (code != 0 && impl_->log_fn)
+      impl_->log_fn({"error", "the Modelica Standard Library could not be installed: " + log, "", 0, 0});
     out = impl_->call(expr, timeout);
   }
   return out;
@@ -729,13 +768,17 @@ std::string Omc::mode() const { return impl_->backend; }
 std::string Omc::omc_path(const std::string& host) const { return impl_->to_omc(host); }
 std::string Omc::host_path(const std::string& omc) const { return impl_->from_omc(omc); }
 
-std::pair<int, std::string> Omc::script(const std::string& mos, bool network, std::chrono::milliseconds timeout, bool user) {
+std::pair<int, std::string> Omc::script(const std::string& mos, bool network, std::chrono::milliseconds timeout,
+                                        bool user) {
   // its own connection: the session's keeps its lease, and the two never share replies
   const int fd = impl_->open_control();
   const auto close_fd = [fd] { ::close(fd); };
   try {
-    std::string body = "cat > /tmp/articula.mos <<'ARTICULA_MOS'\n" + impl_->to_omc(mos) + "\nARTICULA_MOS\nexec omc /tmp/articula.mos";
-    json args = {{"runtime", impl_->options.runtime}, {"mode", "exec"}, {"owner", "articula:" + impl_->options.project.string() + ":libraries"},
+    std::string body = "cat > /tmp/articula.mos <<'ARTICULA_MOS'\n" + impl_->to_omc(mos) +
+                       "\nARTICULA_MOS\nexec omc /tmp/articula.mos";
+    json args = {{"runtime", impl_->options.runtime},
+                 {"mode", "exec"},
+                 {"owner", "articula:" + impl_->options.project.string() + ":libraries"},
                  {"command", {"sh", "-c", body}}};
     if (user) {
       args["scope"] = "user";  // yours, in every workspace: no project (paperboat's user scope)
@@ -750,7 +793,8 @@ std::pair<int, std::string> Omc::script(const std::string& mos, bool network, st
     for (const auto until = Clock::now() + timeout;;) {  // ponytail: polls ps; events when the server subscribes
       bool done = true;
       for (const auto& l : impl_->control_call(fd, "ps", json::object()))
-        if (l.value("id", "") == id && l.value("state", "") != "exited" && l.value("state", "") != "failed") done = false;
+        if (l.value("id", "") == id && l.value("state", "") != "exited" && l.value("state", "") != "failed")
+          done = false;
         else if (l.value("id", "") == id) code = l.value("exit_code", l.value("state", "") == "exited" ? 0 : 1);
       if (done) break;
       if (Clock::now() > until) throw OmcError("the omc script did not finish in time");
@@ -770,20 +814,53 @@ std::pair<int, std::string> Omc::script(const std::string& mos, bool network, st
 
 const std::vector<std::string>& allowed_calls() {
   static const std::vector<std::string> calls = {
-      "loadModel", "loadFile", "getClassNames", "getComponents", "getComponentAnnotations",
-      "getNthComponentCondition", "getInheritedClasses", "getClassRestriction", "isConnector",
-      "getComponentModifierValue", "getDerivedClassModifierValue", "getIconAnnotation", "getDiagramAnnotation",
-      "getConnectionCount", "getNthConnection", "getSimulationOptions", "checkModel", "instantiateModel", "addComponent", "deleteComponent", "addConnection",
-      "deleteConnection", "setComponentModifierValue", "list", "dumpXMLDAE", "buildModelFMU", "getVersion",
+      "loadModel",
+      "loadFile",
+      "getClassNames",
+      "getComponents",
+      "getComponentAnnotations",
+      "getNthComponentCondition",
+      "getInheritedClasses",
+      "getClassRestriction",
+      "isConnector",
+      "getComponentModifierValue",
+      "getDerivedClassModifierValue",
+      "getIconAnnotation",
+      "getDiagramAnnotation",
+      "getConnectionCount",
+      "getNthConnection",
+      "getSimulationOptions",
+      "checkModel",
+      "instantiateModel",
+      "addComponent",
+      "deleteComponent",
+      "addConnection",
+      "deleteConnection",
+      "setComponentModifierValue",
+      "list",
+      "dumpXMLDAE",
+      "buildModelFMU",
+      "getVersion",
       "getErrorString",  // read-only, how a client words a failed call
-      "isPartial", "getSourceFile", "getClassComment", "getDocumentationAnnotation",  // read-only: the library tree, open and Help
-      "getImportCount", "getNthImport",  // read-only: an enclosing package's imports, for a library class's Duplicate
+      "isPartial",
+      "getSourceFile",
+      "getClassComment",
+      "getDocumentationAnnotation",  // read-only: the library tree, open and Help
+      "getImportCount",
+      "getNthImport",      // read-only: an enclosing package's imports, for a library class's Duplicate
       "getModelInstance",  // read-only: a model whole in one call (its parts, wires and values), what an open reads
-      "uriToFilename",  // read-only: where a modelica:// URI points (an import writes a file as one)
-      "getComponentModifierNames", "getNthConnectionAnnotation", "getParameterNames", "getParameterValue",  // read-only: the canvas
-      "setParameterValue", "setComponentProperties", "updateComponent", "updateConnection",
+      "uriToFilename",     // read-only: where a modelica:// URI points (an import writes a file as one)
+      "getComponentModifierNames",
+      "getNthConnectionAnnotation",
+      "getParameterNames",
+      "getParameterValue",  // read-only: the canvas
+      "setParameterValue",
+      "setComponentProperties",
+      "updateComponent",
+      "updateConnection",
       "setElementModifierValue",  // the component dialog: an array's `each fixed`, merged into its modifier
-      "getAnnotationNamedModifiers", "getAnnotationModifierValue",  // read-only: a class annotation's (Simulation setup)
+      "getAnnotationNamedModifiers",
+      "getAnnotationModifierValue",  // read-only: a class annotation's (Simulation setup)
       "addClassAnnotation"};  // the model's experiment and simulation flags (articula#111); edits, like the rest, of the class named
   return calls;
 }
@@ -791,7 +868,8 @@ const std::vector<std::string>& allowed_calls() {
 bool allowed(std::string_view expr) {
   const auto& calls = allowed_calls();
   auto listed = [&](std::string_view n) { return std::find(calls.begin(), calls.end(), n) != calls.end(); };
-  bool first = true, annotation = false;  // addClassAnnotation: only a model's setup inside, never its icon (set_icon's)
+  bool first = true,
+       annotation = false;  // addClassAnnotation: only a model's setup inside, never its icon (set_icon's)
   for (std::size_t i = 0; i < expr.size();) {
     const char c = expr[i];
     if (c == '"') {  // a string: skip it, escapes included
@@ -804,7 +882,8 @@ bool allowed(std::string_view expr) {
     if (c == ';' || (c == ':' && i + 1 < expr.size() && expr[i + 1] == '=')) return false;
     if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
       const std::size_t start = i;
-      while (i < expr.size() && (std::isalnum(static_cast<unsigned char>(expr[i])) || expr[i] == '_' || expr[i] == '.')) ++i;
+      while (i < expr.size() && (std::isalnum(static_cast<unsigned char>(expr[i])) || expr[i] == '_' || expr[i] == '.'))
+        ++i;
       const std::string_view ident = expr.substr(start, i - start);
       std::size_t j = i;
       while (j < expr.size() && std::isspace(static_cast<unsigned char>(expr[j]))) ++j;
@@ -814,15 +893,18 @@ bool allowed(std::string_view expr) {
         first = false;
         annotation = ident == "addClassAnnotation";
       } else if (is_call) {
-        const std::string_view last = ident.substr(ident.rfind('.') == std::string_view::npos ? 0 : ident.rfind('.') + 1);
+        const std::string_view last =
+            ident.substr(ident.rfind('.') == std::string_view::npos ? 0 : ident.rfind('.') + 1);
         const bool record = !last.empty() && std::isupper(static_cast<unsigned char>(last[0]));
         // a table's file as a modifier: loadResource only resolves a modelica:// URI (Import ▸ Data table)
         const bool resource = ident == "Modelica.Utilities.Files.loadResource";
         // the annotations a model's setup writes: experiment(…) and __OpenModelica_simulationFlags(…) (articula#111)
         const bool setup = ident == "experiment" || ident == "__OpenModelica_simulationFlags";
         if (annotation != setup) return false;  // the setup's annotations in addClassAnnotation, and only there
-        if (!resource && !setup && !listed(last) && !record && last != "transformation" && last != "iconTransformation") return false;
-        if (!resource && !record && ident.find('.') != std::string_view::npos) return false;  // OpenModelica.Scripting.x(…)
+        if (!resource && !setup && !listed(last) && !record && last != "transformation" && last != "iconTransformation")
+          return false;
+        if (!resource && !record && ident.find('.') != std::string_view::npos)
+          return false;  // OpenModelica.Scripting.x(…)
       }
       continue;
     }
@@ -1003,7 +1085,9 @@ std::vector<std::string> used_kinds() {
 
 std::optional<json> package_change(const json& event, const std::vector<std::string>& kinds) {
   if (!event.is_object() || event.value("event", "") != "packages.changed") return std::nullopt;
-  const auto ours = [&](const json& k) { return k.is_string() && std::ranges::find(kinds, k.get<std::string>()) != kinds.end(); };
+  const auto ours = [&](const json& k) {
+    return k.is_string() && std::ranges::find(kinds, k.get<std::string>()) != kinds.end();
+  };
   const auto mine = [&](const char* key) {
     json out = json::array();
     if (event.contains(key) && event[key].is_array())
@@ -1012,11 +1096,14 @@ std::optional<json> package_change(const json& event, const std::vector<std::str
           out.push_back({{"name", a.value("name", "")}, {"version", a.value("version", "")}});
     return out;
   };
-  json change = {{"added", mine("added")}, {"removed", mine("removed")}, {"package", nullptr}, {"from", event.value("from", "")}};
+  json change = {
+      {"added", mine("added")}, {"removed", mine("removed")}, {"package", nullptr}, {"from", event.value("from", "")}};
   if (change["added"].empty() && change["removed"].empty()) return std::nullopt;
-  if (event.contains("packages") && event["packages"].is_array() && !event["packages"].empty() && event["packages"][0].is_object()) {
+  if (event.contains("packages") && event["packages"].is_array() && !event["packages"].empty() &&
+      event["packages"][0].is_object()) {
     const auto& p = event["packages"][0];
-    change["package"] = {{"name", p.value("name", "")}, {"version", p.value("version", "")}, {"was", p.value("was", "")}};
+    change["package"] = {
+        {"name", p.value("name", "")}, {"version", p.value("version", "")}, {"was", p.value("was", "")}};
   }
   return change;
 }
@@ -1025,14 +1112,14 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change)
     : thread_([on_change = std::move(on_change)](std::stop_token stop) {
         const auto kinds = used_kinds();
         const auto rest = [&] {  // a few seconds, ended early by the stop
-          for (int i = 0; i < 30 && !stop.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+          for (int i = 0; i < 30 && !stop.stop_requested(); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
         };
         while (!stop.stop_requested()) {
           int fd = -1;
           try {
             fd = connect_unix(control_socket());  // a running paperboatd only
-          } catch (const std::exception&) {
-          }
+          } catch (const std::exception&) {}
           if (fd < 0) {
             rest();
             continue;

@@ -1,0 +1,494 @@
+// A model's ops over handle: icon, generate, simulate, check, the flat model, shapes, graphics.
+#include "support.hpp"
+
+TEST_CASE("icon, generate (dry, with progress) and simulate answer over handle", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-squero-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Decay.mo";
+  std::ofstream(file) << R"(model Decay
+  parameter Real k = 2;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -k * x;
+end Decay;
+)";
+  mo::Omc omc(in_tmp());
+  std::vector<json> pushed;
+  const mo::Session session{[&](const std::string& text) { pushed.push_back(json::parse(text)); }, file};
+
+  const json opened = op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session);
+  INFO(opened.dump());
+  REQUIRE(opened["ok"] == true);
+  CHECK(opened["result"]["model"] == "Decay");
+  // the open says its steps for the splash: omc's session, (the MSL when not loaded yet,) the file
+  REQUIRE(pushed.size() >= 2);
+  CHECK(pushed.front()["id"] == 1);
+  CHECK(pushed.front()["stage"] == "omc");
+  CHECK(pushed.back()["stage"] == "file");
+  pushed.clear();
+
+  const json icon =
+      op(omc, {{"id", 2}, {"op", "icon"}, {"class", "Modelica.Electrical.Analog.Basic.Resistor"}}, session);
+  REQUIRE(icon["ok"] == true);
+  CHECK(icon["result"]["icon"]["ports"].size() == 3);  // p, n and the conditional heatPort
+  CHECK(icon["result"]["connectors"].contains("PositivePin"));
+  CHECK(op(omc, {{"id", 3}, {"op", "icon"}, {"class", "Modelica.Electrical.Analog.Basic.Resistor"}}, session) ==
+        json{{"id", 3}, {"ok", true}, {"result", icon["result"]}});  // the cached answer is the same
+  // and kept on disk for the next launch (#97)
+  if (const char* home = std::getenv("PAPERBOAT_HOME")) {
+    bool kept = false;  // in its MSL's and build's file
+    for (const auto& e : fs::directory_iterator(fs::path(home) / "cache" / "articula"))
+      kept = kept ||
+             (e.path().filename().string().starts_with("icons-4.") &&
+              read_text(e.path()).find(R"("class":"Modelica.Electrical.Analog.Basic.Resistor")") != std::string::npos);
+    CHECK(kept);
+  }
+
+  const json dry =
+      op(omc, {{"id", 4}, {"op", "generate"}, {"source", file.string()}, {"model", "Decay"}, {"dry", true}}, session);
+  INFO(dry.dump());
+  REQUIRE(dry["ok"] == true);
+  CHECK(dry["result"]["path"] == "ode");
+  CHECK(dry["result"]["files"].contains("domain/decay.cpp"));
+  CHECK_FALSE(fs::exists("decay-cpp"));
+  CHECK_FALSE(fs::exists(dir / "decay-cpp"));
+  REQUIRE_FALSE(pushed.empty());
+  CHECK(pushed.front()["op"] == "progress");
+  CHECK(pushed.front()["id"] == 4);
+  CHECK(pushed.back()["stage"] == "generate");
+  CHECK(pushed.back()["fraction"] == 1);
+
+  const json sim =
+      op(omc, {{"id", 5}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}}, session);
+  INFO(sim.dump());
+  REQUIRE(sim["ok"] == true);
+  const auto& t = sim["result"]["t"];
+  const auto& x = sim["result"]["series"]["x"];
+  REQUIRE(t.size() == x.size());
+  CHECK(t.size() > 100);
+  CHECK(x.front().get<double>() == Catch::Approx(1.0));
+  CHECK(x.back().get<double>() == Catch::Approx(std::exp(-2.0)).epsilon(0.01));  // x' = -2x
+  CHECK(sim["result"]["series"].size() == 1);
+  CHECK(sim["result"]["rebuilt"] == true);
+
+  // Re-simulate (#109): the built executable again with -override, no compile; the model's k stays 2
+  const json again = op(omc,
+                        {{"id", 51},
+                         {"op", "simulate"},
+                         {"model", "Decay"},
+                         {"stop", 1.0},
+                         {"vars", {"x"}},
+                         {"rerun", true},
+                         {"overrides", {{"k", 1.0}}}},
+                        session);
+  INFO(again.dump());
+  REQUIRE(again["ok"] == true);
+  CHECK(again["result"]["rebuilt"] == false);
+  CHECK(again["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-1.0)).epsilon(0.01));
+  CHECK(mo::parse_value(
+            op(omc, {{"id", 52}, {"op", "omc"}, {"expr", "getParameterValue(Decay, \"k\")"}}, session)["result"]
+                .get<std::string>())
+            .atom == "2");
+  // the stop time (start, intervals, tolerance) can't be overridden at run time (#130): a rerun with another one builds again
+  const json longer =
+      op(omc, {{"id", 58}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 2.0}, {"vars", {"x"}}, {"rerun", true}},
+         session);
+  INFO(longer.dump());
+  REQUIRE(longer["ok"] == true);
+  CHECK(longer["result"]["rebuilt"] == true);
+  CHECK(longer["result"]["t"].back().get<double>() == Catch::Approx(2.0));
+  CHECK(longer["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-4.0)).epsilon(0.02));
+  const json again2 =
+      op(omc, {{"id", 59}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 2.0}, {"vars", {"x"}}, {"rerun", true}},
+         session);
+  CHECK(again2["result"]["rebuilt"] == false);  // the same setup: the build again
+  CHECK(again2["result"]["t"].back().get<double>() == Catch::Approx(2.0));
+  // an equation edited since the build (#109's review): not fresh, and a rerun builds again, never the old executable
+  CHECK(op(omc, {{"id", 60}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == true);
+  REQUIRE(omc.call(R"(loadString("model Decay
+  parameter Real k = 2;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -k * x / 10;
+end Decay;"))") == "true");
+  CHECK(op(omc, {{"id", 61}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == false);
+  const json edited = op(omc,
+                         {{"id", 62},
+                          {"op", "simulate"},
+                          {"model", "Decay"},
+                          {"stop", 1.0},
+                          {"vars", {"x"}},
+                          {"rerun", true},
+                          {"overrides", {{"k", 1.0}}}},
+                         session);
+  INFO(edited.dump());
+  REQUIRE(edited["ok"] == true);
+  CHECK(edited["result"]["rebuilt"] == true);
+  CHECK(edited["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-0.1)).epsilon(0.01));
+  CHECK(op(omc, {{"id", 63}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == true);
+  REQUIRE(omc.call(R"(loadString("model Decay
+  parameter Real k = 2;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -k * x;
+end Decay;"))") == "true");
+  CHECK(op(omc, {{"id", 64}, {"op", "build_fresh"}, {"model", "Nope"}}, session)["result"]["fresh"] == false);
+  // a rebuild takes the overrides too; a bad name or value is refused before omc
+  const json built = op(
+      omc,
+      {{"id", 53}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}, {"overrides", {{"k", 3.0}}}},
+      session);
+  REQUIRE(built["ok"] == true);
+  CHECK(built["result"]["rebuilt"] == true);
+  CHECK(built["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-3.0)).epsilon(0.02));
+  CHECK(op(omc, {{"id", 54}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k;rm", 1.0}}}},
+           session)["error"]
+            .get<std::string>()
+            .find("not a parameter name") != std::string::npos);
+  CHECK(op(omc, {{"id", 55}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k", "x"}}}},
+           session)["error"]
+            .get<std::string>()
+            .find("needs a number") != std::string::npos);
+
+  // A run that builds but stops (#124): no raw log thrown, a failure that says when, why and where, and what it wrote
+  std::ofstream(dir / "Tank.mo") << R"(model Tank
+  parameter Real q = 1;
+  parameter Real hmax = 0.6 "The rim";
+  Real h(start = 0, fixed = true);
+equation
+  der(h) = q;
+  assert(h < hmax, "the tank overflowed: h went past hmax");
+end Tank;
+)";
+  REQUIRE(op(omc, {{"id", 70}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Tank.mo").string()) + ")"}},
+             session)["ok"] == true);
+  const json tank = op(omc, {{"id", 71}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}}, session);
+  INFO(tank.dump());
+  REQUIRE(tank["ok"] == true);
+  const json& stop = tank["result"]["failure"];
+  CHECK(stop["kind"] == "assert");
+  CHECK(stop["time"].get<double>() == Catch::Approx(0.6));
+  CHECK(stop["text"] == "the tank overflowed: h went past hmax");
+  CHECK(stop["condition"] == "h < hmax");
+  CHECK(stop["line"] == 7);
+  CHECK(stop["column"] == 3);
+  CHECK(stop["file"].get<std::string>().ends_with("Tank.mo"));
+  CHECK(stop["log"].get<std::string>().find("LOG_ASSERT") != std::string::npos);
+  REQUIRE_FALSE(tank["result"]["series"]["h"].empty());  // the partial result, up to the stop
+  CHECK(tank["result"]["t"].back().get<double>() == Catch::Approx(0.6).margin(0.01));
+  // the same through Re-simulate: a lower rim stops it sooner; a higher one runs to the end
+  const json lower = op(omc,
+                        {{"id", 72},
+                         {"op", "simulate"},
+                         {"model", "Tank"},
+                         {"stop", 1.0},
+                         {"rerun", true},
+                         {"overrides", {{"hmax", 0.3}}}},
+                        session);
+  INFO(lower.dump());
+  REQUIRE(lower["ok"] == true);
+  CHECK(lower["result"]["rebuilt"] == false);
+  CHECK(lower["result"]["failure"]["time"].get<double>() == Catch::Approx(0.3));
+  CHECK(lower["result"]["failure"]["file"] ==
+        (dir / "Tank.mo").string());  // the host's path, not the container's (#126 review)
+  const json higher = op(omc,
+                         {{"id", 73},
+                          {"op", "simulate"},
+                          {"model", "Tank"},
+                          {"stop", 1.0},
+                          {"rerun", true},
+                          {"overrides", {{"hmax", 2.0}}}},
+                         session);
+  REQUIRE(higher["ok"] == true);
+  CHECK_FALSE(higher["result"].contains("failure"));
+  CHECK(higher["result"]["t"].back().get<double>() == Catch::Approx(1.0));
+
+  // an assert at initialization (#126 review): a parameter's check in the user's model, and one in the MSL (a Limiter's); loaded after the reruns above, as a new class makes their build stale
+  std::ofstream(dir / "Checks.mo") << R"(model InitAssert
+  parameter Real hmax = -1;
+  Real h(start = 0, fixed = true);
+equation
+  der(h) = 1;
+  assert(hmax > 0, "the rim must be above 0");
+end InitAssert;
+model Lim
+  Modelica.Blocks.Nonlinear.Limiter limiter(uMax = 1, uMin = 2);
+  Modelica.Blocks.Sources.Sine sine;
+equation
+  connect(sine.y, limiter.u);
+end Lim;
+)";
+  REQUIRE(op(omc, {{"id", 74}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Checks.mo").string()) + ")"}},
+             session)["ok"] == true);
+  const json init = op(omc, {{"id", 75}, {"op", "simulate"}, {"model", "InitAssert"}, {"stop", 1.0}}, session);
+  INFO(init.dump());
+  REQUIRE(init["ok"] == true);
+  CHECK(init["result"]["failure"]["kind"] == "init");
+  CHECK(init["result"]["failure"]["text"] == "the rim must be above 0");
+  CHECK(init["result"]["failure"]["condition"] == "hmax > 0.0");
+  CHECK(init["result"]["failure"]["line"] == 6);
+  CHECK(init["result"]["failure"]["file"].get<std::string>().ends_with("Checks.mo"));
+  const json lim = op(omc, {{"id", 76}, {"op", "simulate"}, {"model", "Lim"}, {"stop", 1.0}}, session);
+  INFO(lim.dump());
+  REQUIRE(lim["ok"] == true);
+  CHECK(lim["result"]["failure"]["kind"] == "init");
+  CHECK(lim["result"]["failure"]["text"].get<std::string>().starts_with("Limiter: Limits must be consistent"));
+  CHECK(lim["result"]["failure"]["file"].get<std::string>().ends_with("Blocks/Nonlinear.mo"));
+  CHECK(lim["result"]["failure"]["readonly"] == true);
+
+  // Simulation setup (#111): a csv result with the user's filter, the run's flags; a word that isn't a flag is refused
+  const json setup = op(omc,
+                        {{"id", 56},
+                         {"op", "simulate"},
+                         {"model", "Decay"},
+                         {"stop", 1.0},
+                         {"format", "csv"},
+                         {"filter", "x"},
+                         {"protected", true},
+                         {"equidistant", false},
+                         {"iim", "symbolic"},
+                         {"lv", {"LOG_STATS"}},
+                         {"flags", "-noEventEmit"}},
+                        session);
+  INFO(setup.dump());
+  REQUIRE(setup["ok"] == true);
+  CHECK(setup["result"]["names"] == json::array({"x"}));
+  CHECK(setup["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-2.0)).epsilon(0.01));
+  for (const auto& [bad, why] :
+       std::vector<std::pair<json, std::string>>{{{{"flags", "-lv=LOG_STATS;rm"}}, "not a simulation flag"},
+                                                 {{{"flags", "-r=/etc/x"}}, "the setup's own"},
+                                                 {{{"lv", {"LOG_STATS,rm"}}}, "not a log stream"},
+                                                 {{{"iim", "x"}}, "symbolic or none"},
+                                                 {{{"format", "plt"}}, "mat or csv"}}) {
+    json in = {{"id", 57}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}};
+    in.update(bad);
+    CHECK(op(omc, in, session)["error"].get<std::string>().find(why) != std::string::npos);
+  }
+
+  // A top-level input is driven by its stimulus (0 unless given); names stay the model's own.
+  std::ofstream(dir / "Lag.mo") << R"(model Lag
+  Modelica.Blocks.Interfaces.RealInput u;
+  Modelica.Blocks.Interfaces.RealOutput y;
+  Real x(start = 0, fixed = true);
+equation
+  der(x) = u - x;
+  y = x;
+end Lag;
+)";
+  REQUIRE(op(omc, {{"id", 6}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Lag.mo").string()) + ")"}},
+             session)["ok"] == true);
+  const json lag = op(omc,
+                      {{"id", 7},
+                       {"op", "simulate"},
+                       {"model", "Lag"},
+                       {"stop", 2.0},
+                       {"vars", {"u", "y"}},
+                       {"inputs", {{"u", {{"kind", "step"}, {"k", 3.0}, {"t0", 1.0}}}}}},
+                      session);
+  INFO(lag.dump());
+  REQUIRE(lag["ok"] == true);
+  const auto& u = lag["result"]["series"]["u"];
+  REQUIRE_FALSE(u.empty());
+  CHECK(u.front().get<double>() == 0.0);
+  CHECK(u.back().get<double>() == Catch::Approx(3.0));
+  CHECK(lag["result"]["series"]["y"].back().get<double>() == Catch::Approx(3.0 * (1 - std::exp(-1.0))).epsilon(0.01));
+  CHECK(op(omc, {{"id", 8}, {"op", "omc"}, {"expr", "getClassNames()"}}, session)["result"].get<std::string>().find(
+            "ArticulaSimHarness") == std::string::npos);  // the harness is gone
+  CHECK(op(omc,
+           {{"id", 9}, {"op", "simulate"}, {"model", "Lag"}, {"stop", 1.0}, {"inputs", {{"u", {{"kind", "noise"}}}}}},
+           session)["error"]
+            .get<std::string>()
+            .find("constant, step, ramp or sine") != std::string::npos);
+
+  // Generate builds what is on screen: an unsaved edit is exported and survives, the file is not reloaded.
+  REQUIRE(op(omc, {{"id", 10}, {"op", "omc"}, {"expr", "setParameterValue(Decay, k, 5)"}}, session)["ok"] == true);
+  const json live =
+      op(omc, {{"id", 11}, {"op", "generate"}, {"source", file.string()}, {"model", "Decay"}, {"dry", true}}, session);
+  INFO(live.dump());
+  REQUIRE(live["ok"] == true);
+  CHECK(live["result"]["files"]["modelica/Decay.mo"].get<std::string>().find("k = 5") != std::string::npos);
+  CHECK(op(omc, {{"id", 12}, {"op", "omc"}, {"expr", "list(Decay)"}}, session)["result"].get<std::string>().find(
+            "k = 5") != std::string::npos);
+
+  fs::remove_all(dir);
+}
+
+TEST_CASE("opening a class inside a package loads the package chain", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-squero-package-open";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "Pkg" / "Sub");
+  std::ofstream(dir / "Pkg" / "package.mo") << "package Pkg\nend Pkg;\n";
+  std::ofstream(dir / "Pkg" / "package.order") << "Sub\n";
+  std::ofstream(dir / "Pkg" / "Sub" / "package.mo") << "within Pkg;\npackage Sub\nend Sub;\n";
+  std::ofstream(dir / "Pkg" / "Sub" / "package.order") << "B\n";
+  std::ofstream(dir / "Pkg" / "Sub" / "B.mo")
+      << "within Pkg.Sub;\nmodel B\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend B;\n";
+
+  mo::Omc omc(in_tmp());
+  const json opened = op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / "Pkg" / "Sub" / "B.mo").string()}});
+  INFO(opened.dump());
+  REQUIRE(opened["ok"] == true);
+  CHECK(opened["result"]["model"] == "Pkg.Sub.B");
+
+  fs::remove_all(dir);
+}
+
+TEST_CASE("check_model, messages and the flat model answer over handle", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-squero-messages";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path good = dir / "Good.mo";
+  std::ofstream(good) << R"(model Good
+  parameter Real k = 2;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -k * x;
+end Good;
+)";
+  const fs::path bad = dir / "Bad.mo";
+  std::ofstream(bad) << R"(model Bad
+  Real x;
+equation
+  x = "not a Real";
+end Bad;
+)";
+
+  mo::Omc omc(in_tmp());
+  std::vector<mo::OmcMessage> logged;
+  omc.on_log([&](const mo::OmcMessage& message) { logged.push_back(message); });
+  const mo::Session session{nullptr, good};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", good.string()}}, session)["ok"] == true);
+
+  logged.clear();
+  const json checked = op(omc, {{"id", 2}, {"op", "check_model"}, {"model", "Good"}});
+  INFO(checked.dump());
+  REQUIRE(checked["ok"] == true);
+  CHECK(checked["result"]["equations"] == 1);
+  CHECK(checked["result"]["unknowns"] == 1);
+  CHECK(checked["result"]["messages"].empty());
+
+  const json flat = op(omc, {{"id", 3}, {"op", "instantiate_model"}, {"model", "Good"}});
+  INFO(flat.dump());
+  REQUIRE(flat["ok"] == true);
+  CHECK(flat["result"]["text"].get<std::string>().find("class Good") != std::string::npos);
+  CHECK(flat["result"]["text"].get<std::string>().find("der(x)") != std::string::npos);
+
+  // A model omc rejects still answers, with its message in the result and on the log.
+  REQUIRE(op(omc, {{"id", 4}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote(bad.string()) + ")"}})["ok"] == true);
+  logged.clear();
+  const json broken = op(omc, {{"id", 5}, {"op", "check_model"}, {"model", "Bad"}});
+  INFO(broken.dump());
+  REQUIRE(broken["ok"] == true);
+  CHECK(broken["result"]["equations"] == 0);
+  REQUIRE_FALSE(broken["result"]["messages"].empty());
+  CHECK(broken["result"]["messages"][0]["level"] == "error");
+  CHECK(broken["result"]["messages"][0]["file"].get<std::string>().find("Bad.mo") != std::string::npos);
+  CHECK(broken["result"]["messages"][0]["line"] == 4);
+  REQUIRE_FALSE(logged.empty());
+  CHECK(logged.front().level == "error");
+  CHECK(logged.front().file.find("Bad.mo") != std::string::npos);
+
+  // The client's read is the messages the last operation left, and it clears them.
+  const json again = op(omc, {{"id", 6}, {"op", "omc"}, {"expr", "getErrorString()"}});
+  CHECK(again["result"].get<std::string>().find("Bad.mo") != std::string::npos);
+  CHECK(op(omc, {{"id", 7}, {"op", "omc"}, {"expr", "getErrorString()"}})["result"] == "");
+
+  fs::remove_all(dir);
+}
+
+TEST_CASE("visual_shapes reads omc's _visual.xml", "[articula]") {
+  const std::string xml = R"(<visualization>
+  <shape>
+      <ident>body.shape</ident>
+      <type>box</type>
+      <T><exp>1.0</exp><exp>0.0</exp><exp>0.0</exp><exp>0.0</exp><exp>1.0</exp><exp>0.0</exp><exp>0.0</exp><exp>0.0</exp><cref>body.R.T[3,3]</cref></T>
+      <r><cref>body.r[1]</cref><exp>0.0</exp><exp>-1.5</exp></r>
+      <r_shape><exp>0.0</exp><exp>0.0</exp><exp>0.0</exp></r_shape>
+      <lengthDir><exp>1.0</exp><exp>0.0</exp><exp>0.0</exp></lengthDir>
+      <widthDir><exp>0.0</exp><exp>1.0</exp><exp>0.0</exp></widthDir>
+      <length><cref>body.length</cref></length>
+      <width><exp>0.1</exp></width>
+      <height><exp>0.1</exp></height>
+      <extra><exp>0.0</exp></extra>
+      <color><exp>255.0</exp><exp>0.0</exp><exp>0.0</exp></color>
+  </shape>
+</visualization>)";
+  // a variable resolves to its series name, a parameter to its value
+  const json shapes =
+      articula::visual_shapes(xml, [](const std::string& c) { return c == "body.length" ? json(0.5) : json(c); });
+  REQUIRE(shapes.size() == 1);
+  CHECK(shapes[0]["ident"] == "body.shape");
+  CHECK(shapes[0]["type"] == "box");
+  CHECK(shapes[0]["T"].size() == 9);
+  CHECK(shapes[0]["T"][8] == "body.R.T[3,3]");
+  CHECK(shapes[0]["r"] == json({"body.r[1]", 0.0, -1.5}));
+  CHECK(shapes[0]["length"] == 0.5);
+  CHECK(shapes[0]["color"][0] == 255.0);
+}
+#ifndef _WIN32
+
+TEST_CASE("a run says what omc said as it translated: a start value it assumed (articula#153)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-run-said-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Free.mo";
+  std::ofstream(file) << "model Free\n  Real x;\nequation\n  der(x) = -x;\nend Free;\n";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const json sim = op(omc, {{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}});
+  INFO(sim.dump());
+  REQUIRE(sim["ok"] == true);
+  bool warned = false;
+  for (const auto& m : sim["result"].value("messages", json::array()))
+    warned = warned ||
+             (m["level"] == "warning" && m["text"].get<std::string>().find("initial conditions") != std::string::npos);
+  CHECK(warned);
+  // the same build again (Re-simulate) translates nothing: it says nothing
+  CHECK_FALSE(
+      op(omc, {{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}, {"rerun", true}})["result"].contains("messages"));
+  fs::remove_all(dir);
+}
+#endif
+
+TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)",
+          "[articula]") {
+  const std::string text = R"mo(model Mixer "a \"note\" annotation(Diagram(graphics = {}))"
+  // annotation(Diagram(graphics = {Line()}))
+  parameter Real R0 = 10;
+  Modelica.Blocks.Math.Gain k annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));
+  annotation(
+    experiment(StopTime = 2),
+    Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash)}));
+end Mixer;)mo";
+  const std::string line = mo::new_graphic("line", 0.4, -0.2);
+  CHECK(line == "Line(points = {{0, 0}, {70, 0}})");
+  CHECK(
+      mo::diagram_with(text, line) ==
+      R"(Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash), Line(points = {{0, 0}, {70, 0}})}))");
+  // a Diagram without graphics, none, no annotation at all
+  CHECK(mo::diagram_with("model M\n  annotation(Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}})));\nend M;",
+                         line) ==
+        "Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}}), graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  annotation(experiment(StopTime = 1));\nend M;", line) ==
+        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  Real x annotation(Dialog(group = \"g\"));\nend M;", line) ==
+        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  annotation(Diagram(graphics = {}));\nend M;", line) ==
+        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::new_graphic("text", 1, 2) == R"(Text(extent = {{1, 2}, {61, -8}}, textString = "A note"))");
+  CHECK(mo::new_graphic("rect", 10.4, -20) == "Rectangle(extent = {{10, -20}, {70, -55}})");
+  CHECK_THROWS(mo::new_graphic("system", 0, 0));
+  CHECK(mo::new_graphic("line", 1e300, -1e300) ==
+        "Line(points = {{10000, -10000}, {10070, -10000}})");  // held, not LONG_MIN
+  // the page names a tool and a place, never Modelica: anything else is refused before omc
+  mo::Omc never;
+  CHECK(mo::handle(never, R"({"id": 1, "op": "add_graphic", "model": "M", "tool": "system", "x": 0, "y": 0})")
+            .find("a text, a rect or a line") != std::string::npos);
+  CHECK(mo::handle(never, R"j({"id": 1, "op": "add_graphic", "model": "M", "tool": "text", "x": "1)"})j")
+            .find("needs x and y") != std::string::npos);
+}

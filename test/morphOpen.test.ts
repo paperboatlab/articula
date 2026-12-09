@@ -1,7 +1,7 @@
 // Open in Malachite (the hub well, Settings › Hub) and Switch app go through the kit's openInApp: this window morphs,
 // or a new one opens, as Settings › General says; never a second window and server of the CLI's (articula#175; QA of
 // Morph mode, 2026-12-08, B3 and B4). The server's half, hub_open_malachite answering Malachite's page, is in
-// server/tests/modelica_test.cpp.
+// server/tests/workspace_test.cpp.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

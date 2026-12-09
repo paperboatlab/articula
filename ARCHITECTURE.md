@@ -110,7 +110,7 @@ and CI fails when either is stale. The format is the kit's: paperboat-ui's `docs
 | `test/*.test.ts` that start the server or a browser | Browser tests with Playwright: start `articula-server`, open Chrome, drive the page. Their setup is `test/browser.ts`: why a test skips (`skipPage`, `skipBuilt`, `skipServer`), `startApp` (the server on a model and a window on it), `startServer`, `buildPage` (a page from `test/pages/`) and `omcFrom`. `test/tank.ts` is a stand-in server for some; `port.ts` and `notch-open.ts` are helpers. | The built server and page, Chrome (`CHROME`), and for most, omc through paperboatd. Skipped without them. |
 | `test/pages/` | Small pages the browser tests mount, one per test that needs one. | |
 | `test/e2e/` | End-to-end scripts run by hand (an example's read-only workspace). | paperboat, paperboatd, a built server |
-| `server/tests/modelica_test.cpp` | All server tests, tagged by area (`[omc]`, `[modelica]`, `[station]`, `[server]`, `[trash]`, …). | `[omc]`: paperboatd. `[station]`: Simplicial's SDK (`Paperboat_DIR`) and CMake with Ninja. Skipped without them. |
+| `server/tests/` | The server's tests (Catch2), one file per subject: `omc_test.cpp`, `trash_test.cpp`, `generate_test.cpp` (the generator and export), `station_test.cpp` (generated stations compiled and run), `cli_test.cpp`, `http_test.cpp`, `icon_test.cpp`, `packages_test.cpp`, `files_test.cpp`, `workspace_test.cpp`, `examples_test.cpp`, `model_ops_test.cpp` (a model's ops over `handle`). What they share is in `support.hpp`: `op()` (one request over `handle`), `have_omc()`, `SetEnv`, `Store` (a paperboatd of a test's own). Tagged by area (`[omc]`, `[modelica]`, `[station]`, `[server]`, `[trash]`, …). | `[omc]`: paperboatd. `[station]`: Simplicial's SDK (`Paperboat_DIR`) and CMake with Ninja. Skipped without them. |
 
 `npm test` and `npm run test:server` run inside `scripts/sandbox.sh`, so a test never touches your own Paperboat
 home, containers or hubs.
@@ -134,8 +134,8 @@ home, containers or hubs.
 - **The generated station.** `server/src/generate.cpp`; its tests are the `[station]` and `[modelica]` cases.
 - **A page test.** A `test/<name>.test.ts`; for pure logic, import the module; for a view, mount a page from
   `test/pages/` (`buildPage`); for the whole window, `startApp` from `test/browser.ts`.
-- **A server test.** A `TEST_CASE` in `server/tests/modelica_test.cpp` with its area's tag; data in
-  `server/tests/data/`.
+- **A server test.** A `TEST_CASE` in its subject's `server/tests/<subject>_test.cpp` with its area's tag; data in
+  `server/tests/data/`. A new file goes in `articula_tests` in `server/CMakeLists.txt`.
 - **User-facing behaviour.** Change the matching page in `docs/` in the same pull request.
 
 ## Invariants

@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
-project(articula VERSION 0.4.0 LANGUAGES CXX)
+# The version is written once, in package.json: the page and this build both read it there.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../package.json" ARTICULA_PACKAGE_JSON)
+string(JSON ARTICULA_PACKAGE_VERSION GET "${ARTICULA_PACKAGE_JSON}" version)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../package.json")
+project(articula VERSION ${ARTICULA_PACKAGE_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

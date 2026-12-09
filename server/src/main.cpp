@@ -19,10 +19,6 @@
 namespace fs = std::filesystem;
 namespace mo = articula;
 
-#ifndef ARTICULA_VERSION
-#define ARTICULA_VERSION "0.4.0"
-#endif
-
 namespace {
 
 void print_help(std::string_view prog) {

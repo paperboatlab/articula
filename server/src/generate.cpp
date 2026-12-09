@@ -335,6 +335,153 @@ std::vector<Tok> lex(std::string_view e) {
   return out;
 }
 
+// One reader of Modelica expressions as omc prints them. The grammar (if-expressions, or, and, not, relations, + -,
+// * /, ^, parentheses) is here once; `Build` makes each rule's value: C++ text (Translator), an affine form (Affine)
+// or a tree (SymParser). A name is the builder's to read, with this parser's cursor: a variable, or a call and its
+// arguments.
+template <class Build>
+class Parser {
+ public:
+  using Value = typename Build::Value;
+  Parser(std::string_view src, Build& build) : src_(src), t_(lex(src)), b_(build) {}
+
+  Value run() {
+    Value out = expr();
+    if (peek().kind != Tok::End) fail("unexpected `" + peek().s + "`");
+    return out;
+  }
+
+  [[noreturn]] void fail(const std::string& what) const {
+    throw GenerateError(what + " in `" + std::string(src_) + "`");
+  }
+  const Tok& peek() const { return t_[i_]; }
+  void skip() { ++i_; }
+  bool at(std::string_view s) const { return (peek().kind == Tok::Sym || peek().kind == Tok::Id) && peek().s == s; }
+  bool eat(std::string_view s) {
+    if (!at(s)) return false;
+    ++i_;
+    return true;
+  }
+  void want(std::string_view s) {
+    if (!eat(s)) fail("expected `" + std::string(s) + "`");
+  }
+
+  // `(x)` after `fn`, x a name: der(x), pre(x).
+  std::string name_arg(const std::string& fn) {
+    want("(");
+    const Tok v = peek();
+    if (v.kind != Tok::Id) fail(fn + "() of an expression");
+    ++i_;
+    want(")");
+    return v.s;
+  }
+  // A call's arguments: `(a, b)`.
+  std::vector<Value> args() {
+    want("(");
+    std::vector<Value> out;
+    if (eat(")")) return out;
+    do out.push_back(expr());
+    while (eat(","));
+    want(")");
+    return out;
+  }
+  // The tokens read since `from`, as text: a space between two, none inside parentheses or before a comma.
+  std::string text_from(std::size_t from) const {
+    std::string text;
+    for (std::size_t k = from; k < i_; ++k)
+      text += (text.empty() || t_[k].s == ")" || t_[k].s == "," || t_[k - 1].s == "(" ? "" : " ") + t_[k].s;
+    return text;
+  }
+
+  Value expr() {
+    if (!eat("if")) return logical_or();
+    std::vector<Value> parts{expr()};  // condition, value, …, else
+    want("then");
+    parts.push_back(expr());
+    while (eat("elseif")) {
+      parts.push_back(expr());
+      want("then");
+      parts.push_back(expr());
+    }
+    want("else");
+    parts.push_back(expr());
+    return b_.if_(std::move(parts));
+  }
+
+ private:
+  Value logical_or() {
+    Value a = logical_and();
+    while (eat("or")) a = b_.or_(std::move(a), logical_and());
+    return a;
+  }
+  Value logical_and() {
+    Value a = logical_not();
+    while (eat("and")) a = b_.and_(std::move(a), logical_not());
+    return a;
+  }
+  Value logical_not() {
+    if (eat("not")) return b_.not_(logical_not());
+    return relation();
+  }
+  Value relation() {
+    const std::size_t from = i_;
+    Value a = arithmetic();
+    for (std::string_view op : {"<=", ">=", "==", "<>", "<", ">"}) {
+      if (!eat(op)) continue;
+      Value b = arithmetic();
+      return b_.relation(*this, std::move(a), op, std::move(b), from);
+    }
+    return a;
+  }
+  Value arithmetic() {
+    Value a;
+    if (eat("-")) a = b_.neg(term());
+    else {
+      eat("+");
+      a = term();
+    }
+    for (;;) {
+      if (eat("+")) a = b_.add(std::move(a), term());
+      else if (eat("-")) a = b_.sub(std::move(a), term());
+      else return a;
+    }
+  }
+  Value term() {
+    Value a = factor();
+    for (;;) {
+      if (eat("*")) a = b_.mul(std::move(a), factor());
+      else if (eat("/")) a = b_.div(std::move(a), factor());
+      else return a;
+    }
+  }
+  Value factor() {
+    if (eat("-")) return b_.neg(factor());  // omc prints `x + -1.0`
+    Value a = primary();
+    if (eat("^")) return b_.pow(std::move(a), primary());
+    return a;
+  }
+  Value primary() {
+    const Tok tok = peek();
+    if (tok.kind == Tok::Num) {
+      ++i_;
+      return b_.num(tok.s);
+    }
+    if (eat("(")) {
+      Value a = expr();
+      want(")");
+      return a;
+    }
+    if (tok.kind != Tok::Id) fail("unexpected `" + tok.s + "`");
+    ++i_;
+    return b_.name(*this, tok.s);
+  }
+
+  std::string_view src_;
+  std::vector<Tok> t_;
+  std::size_t i_ = 0;
+  Build& b_;
+};
+
 // The hybrid part (F3, articula#183) as the Translator sees it, while the generator translates the equations eval()
 // runs: a relation outside noEvent() reads its held value, pre(v) the discrete state.
 struct Hybrid {
@@ -392,124 +539,55 @@ std::optional<std::string> refused_call(std::string_view id, bool events = true)
   return std::nullopt;
 }
 
+// Modelica text → C++: `name` writes a variable, or der() of one, as the station reads it.
 class Translator {
  public:
+  using Value = std::string;
   Translator(std::string_view src, const std::function<std::string(std::string_view, bool)>& name)
-      : src_(src), t_(lex(src)), name_(name) {}
+      : src_(src), name_(name) {}
 
-  std::string run() {
-    std::string out = expr();
-    if (peek().kind != Tok::End) fail("unexpected `" + peek().s + "`");
-    return out;
-  }
+  std::string run() { return Parser<Translator>(src_, *this).run(); }
 
  private:
-  [[noreturn]] void fail(const std::string& what) const {
-    throw GenerateError(what + " in `" + std::string(src_) + "`");
+  friend class Parser<Translator>;
+  using P = Parser<Translator>;
+
+  std::string if_(const std::vector<std::string>& parts) {
+    std::string out;
+    std::size_t k = 0;
+    for (; k + 1 < parts.size(); k += 2) out += "(" + parts[k] + " ? " + parts[k + 1] + " : ";
+    return out + parts[k] + std::string(k / 2, ')');
   }
-  const Tok& peek() const { return t_[i_]; }
-  bool at(std::string_view s) const { return (peek().kind == Tok::Sym || peek().kind == Tok::Id) && peek().s == s; }
-  bool eat(std::string_view s) {
-    if (!at(s)) return false;
-    ++i_;
-    return true;
+  static std::string or_(const std::string& a, const std::string& b) { return "(" + a + " || " + b + ")"; }
+  static std::string and_(const std::string& a, const std::string& b) { return "(" + a + " && " + b + ")"; }
+  static std::string not_(const std::string& a) { return "(!" + a + ")"; }
+  std::string relation(P& p, const std::string& a, std::string_view op, const std::string& b, std::size_t from) {
+    if (t_hybrid && t_hybrid->relation && quiet_ == 0 && op != "==" && op != "<>")  // held (F3)
+      return t_hybrid->relation(a, op, b, p.text_from(from));
+    return "(" + a + " " + (op == "<>" ? "!=" : std::string(op)) + " " + b + ")";
   }
-  void want(std::string_view s) {
-    if (!eat(s)) fail("expected `" + std::string(s) + "`");
+  static std::string neg(const std::string& a) { return "(-" + a + ")"; }
+  static std::string add(const std::string& a, const std::string& b) { return "(" + a + " + " + b + ")"; }
+  static std::string sub(const std::string& a, const std::string& b) { return "(" + a + " - " + b + ")"; }
+  static std::string mul(const std::string& a, const std::string& b) { return "(" + a + " * " + b + ")"; }
+  static std::string div(const std::string& a, const std::string& b) { return "(" + a + " / " + b + ")"; }
+  static std::string pow(const std::string& a, const std::string& b) { return "std::pow(" + a + ", " + b + ")"; }
+  static std::string num(std::string s) {
+    if (s.find_first_of(".eE") == std::string::npos) s += ".0";  // 1/2 is 0.5 in Modelica
+    else if (s.front() == '.') s = "0" + s;
+    return s;
   }
 
-  std::string expr() {
-    if (!eat("if")) return logical_or();
-    std::string out = "(" + expr() + " ? ";
-    want("then");
-    out += expr() + " : ";
-    int open = 1;
-    while (eat("elseif")) {
-      out += "(" + expr() + " ? ";
-      want("then");
-      out += expr() + " : ";
-      ++open;
-    }
-    want("else");
-    out += expr();
-    return out + std::string(static_cast<std::size_t>(open), ')');
-  }
-  std::string logical_or() {
-    std::string a = logical_and();
-    while (eat("or")) a = "(" + a + " || " + logical_and() + ")";
-    return a;
-  }
-  std::string logical_and() {
-    std::string a = logical_not();
-    while (eat("and")) a = "(" + a + " && " + logical_not() + ")";
-    return a;
-  }
-  std::string logical_not() {
-    if (eat("not")) return "(!" + logical_not() + ")";
-    return relation();
-  }
-  std::string relation() {
-    const std::size_t from = i_;
-    std::string a = arithmetic();
-    for (std::string_view op : {"<=", ">=", "==", "<>", "<", ">"}) {
-      if (!eat(op)) continue;
-      std::string b = arithmetic();
-      if (t_hybrid && t_hybrid->relation && quiet_ == 0 && op != "==" && op != "<>") {  // held (F3)
-        std::string text;
-        for (std::size_t k = from; k < i_; ++k)
-          text += (text.empty() || t_[k].s == ")" || t_[k].s == "," || t_[k - 1].s == "(" ? "" : " ") + t_[k].s;
-        return t_hybrid->relation(a, op, b, text);
-      }
-      return "(" + a + " " + (op == "<>" ? "!=" : std::string(op)) + " " + b + ")";
-    }
-    return a;
-  }
-  std::string arithmetic() {
-    std::string a;
-    if (eat("-")) a = "(-" + term() + ")";
-    else {
-      eat("+");
-      a = term();
-    }
-    for (;;) {
-      if (eat("+")) a = "(" + a + " + " + term() + ")";
-      else if (eat("-")) a = "(" + a + " - " + term() + ")";
-      else return a;
-    }
-  }
-  std::string term() {
-    std::string a = factor();
-    for (;;) {
-      if (eat("*")) a = "(" + a + " * " + factor() + ")";
-      else if (eat("/")) a = "(" + a + " / " + factor() + ")";
-      else return a;
-    }
-  }
-  std::string factor() {
-    if (eat("-")) return "(-" + factor() + ")";  // omc prints `x + -1.0`
-    std::string a = primary();
-    if (eat("^")) return "std::pow(" + a + ", " + primary() + ")";
-    return a;
-  }
-  std::vector<std::string> args() {
-    want("(");
-    std::vector<std::string> out;
-    if (eat(")")) return out;
-    do out.push_back(expr());
-    while (eat(","));
-    want(")");
-    return out;
-  }
   // A call's arguments, each translated, or as Modelica text where `raw` says so (its tokens, a String quoted again).
-  std::vector<std::string> raw_args(const std::vector<bool>& raw) {
-    want("(");
+  std::vector<std::string> raw_args(P& p, const std::vector<bool>& raw) {
+    p.want("(");
     std::vector<std::string> out;
-    if (eat(")")) return out;
+    if (p.eat(")")) return out;
     do {
       if (out.size() < raw.size() && raw[out.size()]) {
         std::string text;
-        for (int depth = 0; peek().kind != Tok::End; ++i_) {
-          const Tok& t = peek();
+        for (int depth = 0; p.peek().kind != Tok::End; p.skip()) {
+          const Tok& t = p.peek();
           if (t.kind == Tok::Sym && (t.s == "(" || t.s == "{" || t.s == "[")) ++depth;
           if (t.kind == Tok::Sym && (t.s == ")" || t.s == "}" || t.s == "]") && depth-- == 0) break;
           if (t.kind == Tok::Sym && t.s == "," && depth == 0) break;
@@ -517,65 +595,39 @@ class Translator {
         }
         out.push_back(std::move(text));
       } else {
-        out.push_back(expr());
+        out.push_back(p.expr());
       }
-    } while (eat(","));
-    want(")");
+    } while (p.eat(","));
+    p.want(")");
     return out;
   }
-  std::string primary() {
-    const Tok tok = peek();
-    if (tok.kind == Tok::Num) {
-      ++i_;
-      std::string s = tok.s;
-      if (s.find_first_of(".eE") == std::string::npos) s += ".0";  // 1/2 is 0.5 in Modelica
-      else if (s.front() == '.') s = "0" + s;
-      return s;
-    }
-    if (eat("(")) {
-      std::string a = expr();
-      want(")");
-      return a;
-    }
-    if (tok.kind != Tok::Id) fail("unexpected `" + tok.s + "`");
-    ++i_;
-    std::string id = tok.s;
+
+  std::string name(P& p, std::string id) {
     if (t_calls && t_calls->builtin)  // Modelica.Math.sin is external "builtin" sin
       if (std::string b = t_calls->builtin(id); !b.empty()) id = std::move(b);
     if (id == "true") return "1.0";
     if (id == "false") return "0.0";
     if (id == "time") return "t";
-    if (!at("(")) return name_(id, false);
-    if (id == "der") {
-      want("(");
-      const Tok v = peek();
-      if (v.kind != Tok::Id) fail("der() of an expression");
-      ++i_;
-      want(")");
-      return name_(v.s, true);
-    }
+    if (!p.at("(")) return name_(id, false);
+    if (id == "der") return name_(p.name_arg(id), true);
     if (id == "pre" || id == "edge" || id == "change") {  // of a discrete variable (F3)
-      want("(");
-      const Tok v = peek();
-      if (v.kind != Tok::Id) fail(id + "() of an expression");
-      ++i_;
-      want(")");
-      if (!t_hybrid) fail(id + "() outside the equations");
-      const std::string now = name_(v.s, false), before = t_hybrid->pre(v.s);
+      const std::string v = p.name_arg(id);
+      if (!t_hybrid) p.fail(id + "() outside the equations");
+      const std::string now = name_(v, false), before = t_hybrid->pre(v);
       if (id == "pre") return before;
       if (id == "edge") return "(" + now + " != 0.0 && " + before + " == 0.0)";
       return "(" + now + " != " + before + ")";
     }
     if (id == "initial" && t_hybrid && !t_hybrid->initial.empty()) {  // a when-condition: true at the start only
-      want("(");
-      want(")");
+      p.want("(");
+      p.want(")");
       return t_hybrid->initial;
     }
     if (t_hybrid && quiet_ == 0)  // in the equations eval() runs (a parameter's binding is computed once)
       if (const auto why = refused_call(id, static_cast<bool>(t_hybrid->relation))) throw GenerateError(*why);
     if (t_calls && t_calls->raw && t_calls->call)  // an external function taking an array, a String or an enumeration
       if (const std::vector<bool> raw = t_calls->raw(id); !raw.empty()) {
-        std::vector<std::string> a = raw_args(raw);
+        std::vector<std::string> a = raw_args(p, raw);
         if (auto c = t_calls->call(id, a)) return *c;
       }
     const bool quiet = id == "noEvent" || id == "smooth";  // omc makes no events inside smooth() either
@@ -587,10 +639,10 @@ class Translator {
         {"tanh", {"std::tanh", 1}},   {"exp", {"std::exp", 1}},   {"log", {"std::log", 1}},
         {"log10", {"std::log10", 1}}, {"sqrt", {"std::sqrt", 1}}, {"abs", {"std::abs", 1}},
         {"min", {"std::min", 2}},     {"max", {"std::max", 2}}};
-    std::vector<std::string> a = args();
+    std::vector<std::string> a = p.args();
     if (quiet) --quiet_;
     auto arity = [&](std::size_t n) {
-      if (a.size() != n) fail(id + "() with " + std::to_string(a.size()) + " arguments");
+      if (a.size() != n) p.fail(id + "() with " + std::to_string(a.size()) + " arguments");
     };
     if (const auto it = fns.find(id); it != fns.end()) {
       arity(it->second.second);
@@ -609,12 +661,10 @@ class Translator {
     if (id == "sign") return arity(1), "((" + a[0] + ") > 0.0 ? 1.0 : ((" + a[0] + ") < 0.0 ? -1.0 : 0.0))";
     if (t_calls && t_calls->call)
       if (auto c = t_calls->call(id, a)) return *c;
-    fail("calls `" + id + "()`");
+    p.fail("calls `" + id + "()`");
   }
 
   std::string_view src_;
-  std::vector<Tok> t_;
-  std::size_t i_ = 0;
   int quiet_ = 0;  // inside noEvent() or smooth(): relations are evaluated as they are, never held
   const std::function<std::string(std::string_view, bool)>& name_;
 };
@@ -653,35 +703,21 @@ struct Nonlinear {
 // expression free of unknowns or a division by one throws Nonlinear; everything free of unknowns is kept as text.
 class Affine {
  public:
+  using Value = Lin;
   using Unknown = std::function<std::optional<std::size_t>(std::string_view, bool)>;
   using Alias = std::function<std::optional<std::string>(std::string_view)>;
   Affine(std::string_view src, const Unknown& unknown, const Alias& alias, int depth = 0)
-      : src_(src), t_(lex(src)), unknown_(unknown), alias_(alias), depth_(depth) {}
+      : src_(src), unknown_(unknown), alias_(alias), depth_(depth) {}
 
-  Lin run() {
-    Lin out = expr();
-    if (peek().kind != Tok::End) fail("unexpected `" + peek().s + "`");
-    return out;
-  }
+  Lin run() { return Parser<Affine>(src_, *this).run(); }
 
  private:
-  [[noreturn]] void fail(const std::string& what) const {
-    throw GenerateError(what + " in `" + std::string(src_) + "`");
-  }
+  friend class Parser<Affine>;
+  using P = Parser<Affine>;
+
   [[noreturn]] void nonlinear(const std::string& how) const {
     throw Nonlinear{how + " in `" + std::string(src_) + "`"};
   }
-  const Tok& peek() const { return t_[i_]; }
-  bool at(std::string_view s) const { return (peek().kind == Tok::Sym || peek().kind == Tok::Id) && peek().s == s; }
-  bool eat(std::string_view s) {
-    if (!at(s)) return false;
-    ++i_;
-    return true;
-  }
-  void want(std::string_view s) {
-    if (!eat(s)) fail("expected `" + std::string(s) + "`");
-  }
-
   static std::string par(const std::string& t) { return "(" + t + ")"; }
   static Lin constant(std::string c) { return {std::move(c), {}}; }
   // The text of an expression free of unknowns; `how` names the place an unknown can't be.
@@ -694,7 +730,7 @@ class Affine {
     if (a.empty()) return minus ? "-" + par(b) : b;
     return par(a) + (minus ? " - " : " + ") + par(b);
   }
-  static Lin add(Lin a, const Lin& b, bool minus) {
+  static Lin plus(Lin a, const Lin& b, bool minus) {
     a.c = sum(a.c, b.c, minus);
     for (const auto& [j, t] : b.k) a.k[j] = sum(a.k.contains(j) ? a.k[j] : "", t, minus);
     return a;
@@ -704,128 +740,63 @@ class Affine {
     for (auto& [j, t] : a.k) t = par(t) + op + par(s);
     return a;
   }
-
-  Lin expr() {
-    if (!eat("if")) return logical_or();
-    std::string out = "if " + fixed(expr(), "in an if-expression") + " then ";
-    want("then");
-    out += fixed(expr(), "in an if-expression");
-    while (eat("elseif")) {
-      out += " elseif " + fixed(expr(), "in an if-expression");
-      want("then");
-      out += " then " + fixed(expr(), "in an if-expression");
-    }
-    want("else");
-    return constant(par(out + " else " + fixed(expr(), "in an if-expression")));
-  }
-  Lin logical_or() {
-    Lin a = logical_and();
-    while (eat("or")) a = constant(par(fixed(a, "in a condition") + " or " + fixed(logical_and(), "in a condition")));
-    return a;
-  }
-  Lin logical_and() {
-    Lin a = logical_not();
-    while (eat("and")) a = constant(par(fixed(a, "in a condition") + " and " + fixed(logical_not(), "in a condition")));
-    return a;
-  }
-  Lin logical_not() {
-    if (eat("not")) return constant(par("not " + fixed(logical_not(), "in a condition")));
-    return relation();
-  }
-  Lin relation() {
-    Lin a = arithmetic();
-    for (std::string_view op : {"<=", ">=", "==", "<>", "<", ">"})
-      if (eat(op))
-        return constant(
-            par(fixed(a, "in a relation") + " " + std::string(op) + " " + fixed(arithmetic(), "in a relation")));
-    return a;
-  }
-  Lin arithmetic() {
-    Lin a;
-    if (eat("-")) a = add(Lin{}, term(), true);
-    else {
-      eat("+");
-      a = term();
-    }
-    for (;;) {
-      if (eat("+")) a = add(std::move(a), term(), false);
-      else if (eat("-")) a = add(std::move(a), term(), true);
-      else return a;
-    }
-  }
-  Lin term() {
-    Lin a = factor();
-    for (;;) {
-      if (eat("*")) {
-        Lin b = factor();
-        if (!a.k.empty() && !b.k.empty()) nonlinear("a product of unknowns");
-        if (a.k.empty()) std::swap(a, b);  // a holds the unknowns, if any; b is free of them
-        a = b.c.empty() ? Lin{} : scaled(std::move(a), b.c, " * ");
-      } else if (eat("/")) {
-        a = scaled(std::move(a), fixed(factor(), "in a divisor"), " / ");
-      } else {
-        return a;
-      }
-    }
-  }
-  Lin factor() {
-    if (eat("-")) return add(Lin{}, factor(), true);  // omc prints `x + -1.0`
-    Lin a = primary();
-    if (eat("^")) {
-      const std::string base = fixed(a, "under a power");
-      return constant(par(base) + " ^ " + par(fixed(primary(), "in an exponent")));
-    }
-    return a;
-  }
-  Lin primary() {
-    const Tok tok = peek();
-    if (tok.kind == Tok::Num) {
-      ++i_;
-      return constant(tok.s);
-    }
-    if (eat("(")) {
-      Lin a = expr();
-      want(")");
-      return a;
-    }
-    if (tok.kind != Tok::Id) fail("unexpected `" + tok.s + "`");
-    ++i_;
-    const std::string& id = tok.s;
-    if (!at("(")) {
-      if (const auto j = unknown_(id, false)) return {"", {{*j, "1"}}};
-      if (const auto bind = alias_(id)) {
-        if (depth_ > 32) fail("alias loop at " + id);
-        return par_lin(Affine(*bind, unknown_, alias_, depth_ + 1).run());
-      }
-      return constant(id);
-    }
-    if (id == "der") {
-      want("(");
-      const Tok v = peek();
-      if (v.kind != Tok::Id) fail("der() of an expression");
-      ++i_;
-      want(")");
-      if (const auto j = unknown_(v.s, true)) return {"", {{*j, "1"}}};
-      return constant("der(" + v.s + ")");
-    }
-    want("(");
-    std::string call = id + "(";
-    if (!eat(")")) {
-      do call += (call.back() == '(' ? "" : ", ") + fixed(expr(), "in " + id + "()");
-      while (eat(","));
-      want(")");
-    }
-    return constant(call + ")");
-  }
   static Lin par_lin(Lin a) {
     if (!a.c.empty()) a.c = par(a.c);
     for (auto& [j, t] : a.k) t = par(t);
     return a;
   }
 
+  Lin if_(const std::vector<Lin>& parts) const {
+    const std::string how = "in an if-expression";
+    std::string out = "if " + fixed(parts[0], how) + " then " + fixed(parts[1], how);
+    std::size_t k = 2;
+    for (; k + 1 < parts.size(); k += 2) out += " elseif " + fixed(parts[k], how) + " then " + fixed(parts[k + 1], how);
+    return constant(par(out + " else " + fixed(parts[k], how)));
+  }
+  Lin or_(const Lin& a, const Lin& b) const {
+    return constant(par(fixed(a, "in a condition") + " or " + fixed(b, "in a condition")));
+  }
+  Lin and_(const Lin& a, const Lin& b) const {
+    return constant(par(fixed(a, "in a condition") + " and " + fixed(b, "in a condition")));
+  }
+  Lin not_(const Lin& a) const { return constant(par("not " + fixed(a, "in a condition"))); }
+  Lin relation(P&, const Lin& a, std::string_view op, const Lin& b, std::size_t) const {
+    return constant(par(fixed(a, "in a relation") + " " + std::string(op) + " " + fixed(b, "in a relation")));
+  }
+  static Lin neg(const Lin& a) { return plus(Lin{}, a, true); }
+  static Lin add(Lin a, const Lin& b) { return plus(std::move(a), b, false); }
+  static Lin sub(Lin a, const Lin& b) { return plus(std::move(a), b, true); }
+  Lin mul(Lin a, Lin b) const {
+    if (!a.k.empty() && !b.k.empty()) nonlinear("a product of unknowns");
+    if (a.k.empty()) std::swap(a, b);  // a holds the unknowns, if any; b is free of them
+    return b.c.empty() ? Lin{} : scaled(std::move(a), b.c, " * ");
+  }
+  Lin div(Lin a, const Lin& b) const { return scaled(std::move(a), fixed(b, "in a divisor"), " / "); }
+  Lin pow(const Lin& a, const Lin& b) const {
+    return constant(par(fixed(a, "under a power")) + " ^ " + par(fixed(b, "in an exponent")));
+  }
+  static Lin num(const std::string& s) { return constant(s); }
+
+  Lin name(P& p, const std::string& id) {
+    if (!p.at("(")) {
+      if (const auto j = unknown_(id, false)) return {"", {{*j, "1"}}};
+      if (const auto bind = alias_(id)) {
+        if (depth_ > 32) p.fail("alias loop at " + id);
+        return par_lin(Affine(*bind, unknown_, alias_, depth_ + 1).run());
+      }
+      return constant(id);
+    }
+    if (id == "der") {
+      const std::string v = p.name_arg(id);
+      if (const auto j = unknown_(v, true)) return {"", {{*j, "1"}}};
+      return constant("der(" + v + ")");
+    }
+    std::string call = id + "(";
+    for (const Lin& a : p.args()) call += (call.back() == '(' ? "" : ", ") + fixed(a, "in " + id + "()");
+    return constant(call + ")");
+  }
+
   std::string_view src_;
-  std::vector<Tok> t_;
-  std::size_t i_ = 0;
   const Unknown& unknown_;
   const Alias& alias_;
   int depth_;
@@ -901,129 +872,44 @@ std::string print(const SymP& e) {
 // Reads Modelica text into a Sym; alias variables become their bindings (so an unknown behind one is seen).
 class SymParser {
  public:
+  using Value = SymP;
   using Alias = std::function<std::optional<std::string>(std::string_view)>;
-  SymParser(std::string_view src, const Alias& alias, int depth = 0)
-      : src_(src), t_(lex(src)), alias_(alias), depth_(depth) {}
-  SymP run() {
-    SymP out = expr();
-    if (peek().kind != Tok::End) fail("unexpected `" + peek().s + "`");
-    return out;
-  }
+  SymParser(std::string_view src, const Alias& alias, int depth = 0) : src_(src), alias_(alias), depth_(depth) {}
+
+  SymP run() { return Parser<SymParser>(src_, *this).run(); }
 
  private:
-  [[noreturn]] void fail(const std::string& what) const {
-    throw GenerateError(what + " in `" + std::string(src_) + "`");
+  friend class Parser<SymParser>;
+  using P = Parser<SymParser>;
+
+  static SymP if_(std::vector<SymP> parts) { return sym(Sym::If, "", std::move(parts)); }
+  static SymP or_(const SymP& a, const SymP& b) { return sym(Sym::Rel, "or", {a, b}); }
+  static SymP and_(const SymP& a, const SymP& b) { return sym(Sym::Rel, "and", {a, b}); }
+  static SymP not_(const SymP& a) { return sym(Sym::Not, "", {a}); }
+  static SymP relation(P&, const SymP& a, std::string_view op, const SymP& b, std::size_t) {
+    return sym(Sym::Rel, std::string(op), {a, b});
   }
-  const Tok& peek() const { return t_[i_]; }
-  bool at(std::string_view s) const { return (peek().kind == Tok::Sym || peek().kind == Tok::Id) && peek().s == s; }
-  bool eat(std::string_view s) {
-    if (!at(s)) return false;
-    ++i_;
-    return true;
-  }
-  void want(std::string_view s) {
-    if (!eat(s)) fail("expected `" + std::string(s) + "`");
-  }
-  SymP expr() {
-    if (!eat("if")) return logical_or();
-    std::vector<SymP> a{expr()};
-    want("then");
-    a.push_back(expr());
-    while (eat("elseif")) {
-      a.push_back(expr());
-      want("then");
-      a.push_back(expr());
-    }
-    want("else");
-    a.push_back(expr());
-    return sym(Sym::If, "", std::move(a));
-  }
-  SymP logical_or() {
-    SymP a = logical_and();
-    while (eat("or")) a = sym(Sym::Rel, "or", {a, logical_and()});
-    return a;
-  }
-  SymP logical_and() {
-    SymP a = logical_not();
-    while (eat("and")) a = sym(Sym::Rel, "and", {a, logical_not()});
-    return a;
-  }
-  SymP logical_not() { return eat("not") ? sym(Sym::Not, "", {logical_not()}) : relation(); }
-  SymP relation() {
-    SymP a = arithmetic();
-    for (std::string_view op : {"<=", ">=", "==", "<>", "<", ">"})
-      if (eat(op)) return sym(Sym::Rel, std::string(op), {a, arithmetic()});
-    return a;
-  }
-  SymP arithmetic() {
-    SymP a;
-    if (eat("-")) a = sym(Sym::Neg, "", {term()});
-    else {
-      eat("+");
-      a = term();
-    }
-    for (;;) {
-      if (eat("+")) a = sym(Sym::Add, "", {a, term()});
-      else if (eat("-")) a = sym(Sym::Sub, "", {a, term()});
-      else return a;
-    }
-  }
-  SymP term() {
-    SymP a = factor();
-    for (;;) {
-      if (eat("*")) a = sym(Sym::Mul, "", {a, factor()});
-      else if (eat("/")) a = sym(Sym::Div, "", {a, factor()});
-      else return a;
-    }
-  }
-  SymP factor() {
-    if (eat("-")) return sym(Sym::Neg, "", {factor()});  // omc prints `x + -1.0`
-    SymP a = primary();
-    if (eat("^")) return sym(Sym::Pow, "", {a, primary()});
-    return a;
-  }
-  SymP primary() {
-    const Tok tok = peek();
-    if (tok.kind == Tok::Num) {
-      ++i_;
-      return num_sym(tok.s);
-    }
-    if (eat("(")) {
-      SymP a = expr();
-      want(")");
-      return a;
-    }
-    if (tok.kind != Tok::Id) fail("unexpected `" + tok.s + "`");
-    ++i_;
-    const std::string& id = tok.s;
-    if (!at("(")) {
+  static SymP neg(const SymP& a) { return sym(Sym::Neg, "", {a}); }
+  static SymP add(const SymP& a, const SymP& b) { return sym(Sym::Add, "", {a, b}); }
+  static SymP sub(const SymP& a, const SymP& b) { return sym(Sym::Sub, "", {a, b}); }
+  static SymP mul(const SymP& a, const SymP& b) { return sym(Sym::Mul, "", {a, b}); }
+  static SymP div(const SymP& a, const SymP& b) { return sym(Sym::Div, "", {a, b}); }
+  static SymP pow(const SymP& a, const SymP& b) { return sym(Sym::Pow, "", {a, b}); }
+  static SymP num(const std::string& s) { return num_sym(s); }
+
+  SymP name(P& p, const std::string& id) {
+    if (!p.at("(")) {
       if (const auto bind = alias_(id)) {
-        if (depth_ > 32) fail("alias loop at " + id);
+        if (depth_ > 32) p.fail("alias loop at " + id);
         return SymParser(*bind, alias_, depth_ + 1).run();
       }
       return sym(Sym::Name, id);
     }
-    if (id == "der") {
-      want("(");
-      const Tok v = peek();
-      if (v.kind != Tok::Id) fail("der() of an expression");
-      ++i_;
-      want(")");
-      return sym(Sym::Der, v.s);
-    }
-    want("(");
-    std::vector<SymP> a;
-    if (!eat(")")) {
-      do a.push_back(expr());
-      while (eat(","));
-      want(")");
-    }
-    return call_sym(id, std::move(a));
+    if (id == "der") return sym(Sym::Der, p.name_arg(id));
+    return call_sym(id, p.args());
   }
 
   std::string_view src_;
-  std::vector<Tok> t_;
-  std::size_t i_ = 0;
   const Alias& alias_;
   int depth_;
 };

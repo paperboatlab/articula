@@ -11,6 +11,8 @@ import {
   ReactFlow,
   applyNodeChanges,
   useReactFlow,
+  useStore,
+  useStoreApi,
   type Edge,
   type EdgeProps,
   type Node,
@@ -33,6 +35,7 @@ import {
   type Connectors,
   type IconDef,
   type Point as WirePoint,
+  type WireRoute,
 } from "@paperboatlab/ui/canvas";
 import { CanvasTools, CompactBlock, SNAP, useWireBends, WireDragContext, type WireDrag } from "@paperboatlab/ui/canvas";
 import {
@@ -56,6 +59,7 @@ import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts"
 import { domainColor, domainOf } from "./domain.ts";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
+import { partGeometry, routeAll } from "./routes.ts";
 import { DiagramArt, IconArt } from "../icon/art.tsx";
 
 type PartData = { part: ComponentInst; icon: IconDef; connectors: Connectors; wires: Record<string, number> };
@@ -125,6 +129,8 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
 /** Save a wire's dragged bends (in the model's a-to-b order). */
 /** An example's diagram (paperboat#75): looked at, selected, never changed. */
 const Locked = createContext(false);
+/** Every wire's route round the parts (routes.ts), by the wire's id. */
+const Routes = createContext<Map<string, WireRoute>>(new Map());
 const SetBends = createContext<(wire: Connection, bends: WirePoint[]) => Promise<void>>(() => Promise.resolve());
 
 const sideOf = (p: Position) =>
@@ -144,11 +150,13 @@ function WireView({
 }: EdgeProps<WireEdge>) {
   const setBends = useContext(SetBends);
   const locked = useContext(Locked);
-  const from: WirePoint = [sourceX, sourceY];
-  const to: WirePoint = [targetX, targetY];
+  // routed round the parts with the others (port centre to port centre); React Flow's ends until it has measured them
+  const route = useContext(Routes).get(id)?.points;
+  const from: WirePoint = route?.[0] ?? [sourceX, sourceY];
+  const to: WirePoint = route?.[route.length - 1] ?? [targetX, targetY];
   const routed = data?.points
     ? squareUp(from, data.points, to)
-    : orthoPoints(from, sideOf(sourcePosition), to, sideOf(targetPosition));
+    : (route ?? orthoPoints(from, sideOf(sourcePosition), to, sideOf(targetPosition)));
   const { points, handles } = useWireBends(routed, !!selected && !!data && !locked, (bends) =>
     setBends(data!.wire, data!.flipped ? bends.reverse() : bends),
   );
@@ -286,6 +294,25 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     return out;
   }, [model, wire]);
 
+  // every wire routed round the parts, again whenever a part or a port moves (dragged, turned, flipped)
+  const store = useStoreApi<PartNode, WireEdge>();
+  const geometry = useStore((st) => partGeometry(st.nodeLookup));
+  const routes = useMemo(
+    () =>
+      routeAll(
+        store.getState().nodeLookup,
+        edges.map((e) => ({
+          id: e.id,
+          source: e.source,
+          sourceHandle: e.sourceHandle ?? "",
+          target: e.target,
+          targetHandle: e.targetHandle ?? "",
+        })),
+      ),
+    // biome-ignore lint/correctness/useExhaustiveDependencies: geometry is what changes in the lookup (the same Map)
+    [edges, geometry, store],
+  );
+
   // --- interaction ---
   const onNodesChange = useCallback(
     (changes: NodeChange<PartNode>[]) => setNodes((n) => applyNodeChanges(changes, n)),
@@ -415,125 +442,127 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     >
       <Locked.Provider value={locked}>
         <SetBends.Provider value={actions.bend}>
-          <WireDragContext.Provider value={drag}>
-            <ReactFlow<PartNode, WireEdge>
-              nodes={nodes}
-              edges={edges}
-              nodeTypes={nodeTypes}
-              edgeTypes={edgeTypes}
-              onNodesChange={onNodesChange}
-              connectionMode={ConnectionMode.Loose}
-              connectionRadius={SNAP.connect}
-              deleteKeyCode={null}
-              zoomOnDoubleClick={false}
-              nodesConnectable={!locked}
-              nodesDraggable={!locked}
-              proOptions={{ hideAttribution: true }}
-              onConnectStart={(_, from) => from.nodeId && setAnchor(pathFor(from.nodeId, from.handleId))}
-              onConnectEnd={() => setAnchor(null)}
-              onConnect={(c) => {
-                const a = pathFor(c.source, c.sourceHandle);
-                const b = pathFor(c.target, c.targetHandle);
-                // an array port (MultiSum's u[nu]): which element, or a new one (gap 05)
-                const ea = arrayEnd(model, a),
-                  eb = arrayEnd(model, b);
-                if (ea || eb) {
-                  const [node, handle] = eb ? [c.target, c.targetHandle] : [c.source, c.sourceHandle];
-                  const r = document
-                    .querySelector(
-                      `.react-flow__node[data-id="${node}"] .react-flow__handle[data-handleid="${handle}"]`,
-                    )
-                    ?.getBoundingClientRect();
-                  const box = root.current!.getBoundingClientRect();
-                  setPick({
-                    a,
-                    b,
-                    end: eb ? "b" : "a",
-                    ...(eb ?? ea)!,
-                    left: (r?.right ?? box.left) - box.left + 6,
-                    top: (r?.top ?? box.top) - box.top - 8,
-                  });
-                  return;
-                }
-                void api.connect(a, b).then((why) => actions.say(why ?? "", !!why));
-              }}
-              onNodeClick={(e, n) => {
-                // the store is the one source of what is selected; a click says what changes
-                setWire(null);
-                api.select(
-                  e.ctrlKey || e.metaKey
-                    ? selection.includes(n.id)
-                      ? selection.filter((s) => s !== n.id)
-                      : [...selection, n.id]
-                    : [n.id],
-                );
-                onOpen(n.id);
-              }}
-              onNodeDoubleClick={(_, n) => onEdit(n.id)}
-              onEdgeClick={(_, e) => {
-                const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
-                setWire(c ?? null);
-                api.select([]);
-              }}
-              onPaneClick={(e) => {
-                if (tool) {
-                  // T, ▭ or ╱ armed: the press places it
-                  const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-                  void actions.draw(tool, ...toUnits(at.x, at.y));
-                  setTool(null);
-                  return;
-                }
-                setWire(null);
-                api.select([]);
-                actions.say("");
-              }}
-              onNodeDragStop={(_, n) => {
-                const part = model.components.find((c) => c.name === n.id);
-                if (!part) return;
-                const [x, y] = centreFor(part, n.position);
-                void actions.move(part.name, { ...part.placement, x: snap(x), y: snap(y) });
-              }}
-            >
-              <Background />
-              <MiniMap
-                pannable
-                zoomable
-                ariaLabel="Overview of the diagram: click or drag to move the view"
-                nodeColor={(n) => (n.selected ? "var(--text)" : "var(--line-strong)")}
-                nodeStrokeColor="var(--line-strong)"
-                nodeStrokeWidth={3}
-                nodeBorderRadius={2}
-                maskColor="var(--surface-float)"
-                maskStrokeColor="var(--line-ink)"
-                maskStrokeWidth={1}
-              />
-              <CanvasTools />
-              <ViewportPortal>
-                <DiagramArt art={model.diagram} k={PX_PER_UNIT} />
-              </ViewportPortal>
-              <Panel position="bottom-left" className="diagram-tools nodrag nopan">
-                {(
-                  [
-                    ["text", "T", "Text on the diagram"],
-                    ["rect", "▭", "Rectangle"],
-                    ["line", "╱", "Line"],
-                  ] as const
-                ).map(([t, glyph, what]) => (
-                  <Key
-                    key={t}
-                    size="sm"
-                    aria-pressed={tool === t}
-                    disabled={locked}
-                    title={locked ? api.readOnly : `${what}: then a click on the diagram`}
-                    aria-label={what}
-                    onClick={() => setTool(tool === t ? null : t)}
-                  >
-                    {glyph}
-                  </Key>
-                ))}
-              </Panel>
-            </ReactFlow>
-          </WireDragContext.Provider>
+          <Routes.Provider value={routes}>
+            <WireDragContext.Provider value={drag}>
+              <ReactFlow<PartNode, WireEdge>
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={nodeTypes}
+                edgeTypes={edgeTypes}
+                onNodesChange={onNodesChange}
+                connectionMode={ConnectionMode.Loose}
+                connectionRadius={SNAP.connect}
+                deleteKeyCode={null}
+                zoomOnDoubleClick={false}
+                nodesConnectable={!locked}
+                nodesDraggable={!locked}
+                proOptions={{ hideAttribution: true }}
+                onConnectStart={(_, from) => from.nodeId && setAnchor(pathFor(from.nodeId, from.handleId))}
+                onConnectEnd={() => setAnchor(null)}
+                onConnect={(c) => {
+                  const a = pathFor(c.source, c.sourceHandle);
+                  const b = pathFor(c.target, c.targetHandle);
+                  // an array port (MultiSum's u[nu]): which element, or a new one (gap 05)
+                  const ea = arrayEnd(model, a),
+                    eb = arrayEnd(model, b);
+                  if (ea || eb) {
+                    const [node, handle] = eb ? [c.target, c.targetHandle] : [c.source, c.sourceHandle];
+                    const r = document
+                      .querySelector(
+                        `.react-flow__node[data-id="${node}"] .react-flow__handle[data-handleid="${handle}"]`,
+                      )
+                      ?.getBoundingClientRect();
+                    const box = root.current!.getBoundingClientRect();
+                    setPick({
+                      a,
+                      b,
+                      end: eb ? "b" : "a",
+                      ...(eb ?? ea)!,
+                      left: (r?.right ?? box.left) - box.left + 6,
+                      top: (r?.top ?? box.top) - box.top - 8,
+                    });
+                    return;
+                  }
+                  void api.connect(a, b).then((why) => actions.say(why ?? "", !!why));
+                }}
+                onNodeClick={(e, n) => {
+                  // the store is the one source of what is selected; a click says what changes
+                  setWire(null);
+                  api.select(
+                    e.ctrlKey || e.metaKey
+                      ? selection.includes(n.id)
+                        ? selection.filter((s) => s !== n.id)
+                        : [...selection, n.id]
+                      : [n.id],
+                  );
+                  onOpen(n.id);
+                }}
+                onNodeDoubleClick={(_, n) => onEdit(n.id)}
+                onEdgeClick={(_, e) => {
+                  const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
+                  setWire(c ?? null);
+                  api.select([]);
+                }}
+                onPaneClick={(e) => {
+                  if (tool) {
+                    // T, ▭ or ╱ armed: the press places it
+                    const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                    void actions.draw(tool, ...toUnits(at.x, at.y));
+                    setTool(null);
+                    return;
+                  }
+                  setWire(null);
+                  api.select([]);
+                  actions.say("");
+                }}
+                onNodeDragStop={(_, n) => {
+                  const part = model.components.find((c) => c.name === n.id);
+                  if (!part) return;
+                  const [x, y] = centreFor(part, n.position);
+                  void actions.move(part.name, { ...part.placement, x: snap(x), y: snap(y) });
+                }}
+              >
+                <Background />
+                <MiniMap
+                  pannable
+                  zoomable
+                  ariaLabel="Overview of the diagram: click or drag to move the view"
+                  nodeColor={(n) => (n.selected ? "var(--text)" : "var(--line-strong)")}
+                  nodeStrokeColor="var(--line-strong)"
+                  nodeStrokeWidth={3}
+                  nodeBorderRadius={2}
+                  maskColor="var(--surface-float)"
+                  maskStrokeColor="var(--line-ink)"
+                  maskStrokeWidth={1}
+                />
+                <CanvasTools />
+                <ViewportPortal>
+                  <DiagramArt art={model.diagram} k={PX_PER_UNIT} />
+                </ViewportPortal>
+                <Panel position="bottom-left" className="diagram-tools nodrag nopan">
+                  {(
+                    [
+                      ["text", "T", "Text on the diagram"],
+                      ["rect", "▭", "Rectangle"],
+                      ["line", "╱", "Line"],
+                    ] as const
+                  ).map(([t, glyph, what]) => (
+                    <Key
+                      key={t}
+                      size="sm"
+                      aria-pressed={tool === t}
+                      disabled={locked}
+                      title={locked ? api.readOnly : `${what}: then a click on the diagram`}
+                      aria-label={what}
+                      onClick={() => setTool(tool === t ? null : t)}
+                    >
+                      {glyph}
+                    </Key>
+                  ))}
+                </Panel>
+              </ReactFlow>
+            </WireDragContext.Provider>
+          </Routes.Provider>
         </SetBends.Provider>
       </Locked.Provider>
       {actions.notice.failed && (

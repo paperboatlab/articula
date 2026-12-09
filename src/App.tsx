@@ -48,7 +48,7 @@ import { omcMake } from "./library/make.ts";
 import { ExtendDialog } from "./library/LibraryClass.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
 import { OmcClient, type OmcStatus } from "./omc/omc.ts";
-import { type Message, type NotchHandle } from "@paperboatlab/ui";
+import { type NotchHandle } from "@paperboatlab/ui";
 import { ComponentPopover } from "./component/index.tsx";
 import { ComponentDialog } from "./component/ComponentDialog.tsx";
 import { atom, parseValue } from "./omc/parse.ts";
@@ -58,7 +58,8 @@ import { type Focus, type Side, type Stage } from "./shell/commands.ts";
 import { HELP, docsAt } from "./shell/docs.ts";
 import { useTheme } from "@paperboatlab/ui";
 import { Opening, openingWords } from "./shell/Opening.tsx";
-import { stopWhere, stopWords } from "./simulate/Simulate.tsx";
+import { stopCard, stopWords } from "./simulate/Simulate.tsx";
+import { listed, parseWaits } from "./state/messages.ts";
 import { type ShapeRun } from "./viewport3d/Viewport3D.tsx";
 import { type View } from "./source/Split.tsx";
 import { type RailTab } from "./shell/Rail.tsx";
@@ -67,7 +68,7 @@ import { NewClassSheet } from "./shell/NewClassSheet.tsx";
 import type { NewClassSpec } from "./shell/newClass.ts";
 import { openClassKind, openDoc, type Doc, type Workspace } from "./shell/workspace.ts";
 import { isLib, lastModel, libId, reconcile } from "./shell/strip.ts";
-import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
+import { exampleWords, useStudioStore, type OpenStep } from "./store/index.tsx";
 import type { Dialog } from "./state/dialogs.ts";
 import type { ConsoleTab } from "./state/console.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
@@ -282,42 +283,21 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // parameters changed since the last run (articula#109): the notch's key says Re-simulate
   const [changed, setChanged] = useState(0);
   // a run started from the notch shows its plots: the Simulate panel comes out
-  const onRunning = useCallback((r: boolean) => {
-    setRunning(r);
-    if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
-    if (r) setRanSaid([]); // a run that throws leaves no last run's warnings behind
-  }, []);
-  const [checked, setMessages] = useState<Message[]>([]);
-  // what omc said as it translated the last run (articula#153): an initialization it completed, a start value it assumed
-  const [ranSaid, setRanSaid] = useState<Message[]>([]);
-  // the last Check's reply and messages (articula#145): the notch's balance and the Text view's marks
-  const [lastCheck, setLastCheck] = useState<{ reply: string; messages: Message[] } | null>(null);
-  // what omc says of the Text view's text as it stands (gap 09), ahead of Check's
-  const [parsed, setParsed] = useState<Message[]>([]);
-  // a run that stopped (articula#124): its card goes in the Messages list too, first, and the notch says it
-  const [stopped, setStopped] = useState<RunFailure | null>(null);
-  const messages = useMemo<Message[]>(
-    () => [
-      ...(stopped
-        ? [
-            {
-              level: "error" as const,
-              text: `${stopWords(stopped).head}: ${stopped.text}`,
-              ...(stopped.file ? { file: stopWhere(stopped), line: stopped.line, column: stopped.column } : {}),
-            },
-          ]
-        : []),
-      ...parsed,
-      ...checked,
-      ...ranSaid,
-    ],
+  const onRunning = useCallback(
+    (r: boolean) => {
+      setRunning(r);
+      if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
+      if (r) dispatch({ type: "messages/ran", messages: [] }); // a run that throws leaves no last run's warnings behind
+    },
+    [dispatch],
+  );
+  // the model's messages (state/messages.ts): Check's, the text's, the last run's and a stopped run's card
+  const { checked, parsed, ranSaid, lastCheck, stopped, selected: selectedMessage } = state.messages;
+  const messages = useMemo(
+    () => listed({ stopped, parsed, checked, ranSaid }, stopCard),
     [stopped, parsed, checked, ranSaid],
   );
-  // the Text view's text doesn't parse: Simulate waits for it, and the run key says why (gap 09)
-  const textWaits = parsed.some((m) => m.level === "error")
-    ? "The text doesn't parse: Simulate waits for it (see the mark in Text)"
-    : undefined;
-  const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
+  const textWaits = parseWaits(state.messages);
   const [checking, setChecking] = useState(false);
   const [sourceLine, setSourceLine] = useState(0);
   const [textDirty, setTextDirty] = useState(false);
@@ -517,12 +497,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // A new document starts with no messages and no highlighted line, unless a stopped run's line opened it (pendingLine).
   const pendingLine = useRef(0);
   useEffect(() => {
-    setMessages([]);
-    setParsed([]);
-    setStopped(null);
-    setRanSaid([]);
-    setLastCheck(null);
-    setSelectedMessage(null);
+    dispatch({ type: "messages/clear" });
     setSourceLine(pendingLine.current);
     pendingLine.current = 0;
   }, [model?.name]);
@@ -762,9 +737,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     pendingLine,
     say,
     setChecking,
-    setLastCheck,
-    setMessages,
-    setSelectedMessage,
     setSourceLine,
     setStageView,
     withinOf,
@@ -1020,7 +992,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                           runCheck,
                           setEditing,
                           setExtending,
-                          setParsed,
                           setPopover,
                           setShownLib,
                           setStageView,
@@ -1071,9 +1042,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                         setChanged,
                         setFocus,
                         setLastRun,
-                        setRanSaid,
                         setShapeRun,
-                        setStopped,
                         setView,
                         show,
                         shown,
@@ -1226,7 +1195,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               set,
               setEditor,
               setLibraries,
-              setSelectedMessage,
               setSwitcher,
               settle,
               shared,

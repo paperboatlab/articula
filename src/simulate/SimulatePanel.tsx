@@ -13,6 +13,7 @@ import type { Run as TransferRun } from "../transfer/Transfer.tsx";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
 import { Simulate } from "./Simulate.tsx";
 
+import { usePage } from "../state/page.tsx";
 export type SimulatePanelProps = {
   actions: Actions;
   api: StudioApi;
@@ -27,9 +28,7 @@ export type SimulatePanelProps = {
   setChanged: Dispatch<SetStateAction<number>>;
   setFocus: Dispatch<SetStateAction<Focus>>;
   setLastRun: Dispatch<SetStateAction<TransferRun | null>>;
-  setRanSaid: Dispatch<SetStateAction<Message[]>>;
   setShapeRun: Dispatch<SetStateAction<ShapeRun | null>>;
-  setStopped: Dispatch<SetStateAction<RunFailure | null>>;
   setView: Dispatch<SetStateAction<View>>;
   show: ReturnType<typeof useToasts>["show"];
   shown: "light" | "dark";
@@ -42,6 +41,7 @@ export type SimulatePanelProps = {
 };
 
 export function SimulatePanel(o: SimulatePanelProps) {
+  const { dispatch } = usePage();
   const {
     actions,
     api,
@@ -56,9 +56,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     setChanged,
     setFocus,
     setLastRun,
-    setRanSaid,
     setShapeRun,
-    setStopped,
     setView,
     show,
     shown,
@@ -102,11 +100,15 @@ export function SimulatePanel(o: SimulatePanelProps) {
         onChanged={setChanged}
         readOnly={readOnly}
         waits={textWaits}
-        onStop={setStopped}
+        onStop={(stopped) => dispatch({ type: "messages/stopped", stopped })}
         balanced={!!lastCheck && !textDirty && checkedBalance(lastCheck).kind === "balanced"}
         onOpenLine={openStop}
         onKeep={(name, value) => api!.setParam(name, String(value))}
-        onRun={(r) => (setShapeRun(r?.shapes?.length ? r : null), setLastRun(r), setRanSaid(r?.messages ?? []))}
+        onRun={(r) => (
+          setShapeRun(r?.shapes?.length ? r : null),
+          setLastRun(r),
+          dispatch({ type: "messages/ran", messages: r?.messages ?? [] })
+        )}
       />
     </Panel>
   );

@@ -17,6 +17,7 @@ import { HELP, toast } from "./docs.ts";
 import { classOf, isLib, libId } from "./strip.ts";
 import type { Doc, GitState } from "./workspace.ts";
 
+import { usePage } from "../state/page.tsx";
 export type StageViewProps = {
   actions: Actions;
   api: StudioApi;
@@ -42,7 +43,6 @@ export type StageViewProps = {
   runCheck: (quiet?: boolean) => Promise<unknown>;
   setEditing: Dispatch<SetStateAction<string | null>>;
   setExtending: Dispatch<SetStateAction<{ cls: string; as: "copy" | "extend" } | null>>;
-  setParsed: Dispatch<SetStateAction<Message[]>>;
   setPopover: Dispatch<SetStateAction<string | null>>;
   setShownLib: Dispatch<SetStateAction<string | null>>;
   setStageView: Dispatch<SetStateAction<Stage>>;
@@ -60,6 +60,7 @@ export type StageViewProps = {
 };
 
 export function StageView(o: StageViewProps) {
+  const { dispatch } = usePage();
   const {
     actions,
     api,
@@ -85,7 +86,6 @@ export function StageView(o: StageViewProps) {
     runCheck,
     setEditing,
     setExtending,
-    setParsed,
     setPopover,
     setShownLib,
     setStageView,
@@ -185,7 +185,7 @@ export function StageView(o: StageViewProps) {
             theme={shown}
             settings={editor}
             base={model.file ? (git?.head[model.file] ?? null) : null}
-            onMessages={(m) => setParsed((was) => (JSON.stringify(was) === JSON.stringify(m) ? was : m))}
+            onMessages={(messages) => dispatch({ type: "messages/parsed", messages })}
             checked={lastCheck?.messages}
             onSaved={() => void runCheck(true)}
             onEditor={(handle) => {

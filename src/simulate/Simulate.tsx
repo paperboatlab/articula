@@ -27,6 +27,7 @@ import {
   useTicker,
   writeStored,
   type Toast,
+  type Message,
 } from "@paperboatlab/ui";
 import { Plot2D, type Plot2DLayer, type PlotAxes } from "@paperboatlab/ui/plot";
 import {
@@ -77,6 +78,13 @@ export function stopWords(f: RunFailure): { head: string; key: string } {
 /** Where a stopped run's line is, for its card: the file's name, or a library's file from the library ("Modelica 4.1.0/Blocks/Nonlinear.mo"). */
 export const stopWhere = (f: RunFailure) =>
   f.readonly ? f.file?.split("/libraries/").pop() : f.file?.split("/").pop();
+
+/** A stopped run's card in the Messages list: its head and its words, at its line. */
+export const stopCard = (f: RunFailure): Message => ({
+  level: "error",
+  text: `${stopWords(f).head}: ${f.text}`,
+  ...(f.file ? { file: stopWhere(f), line: f.line, column: f.column } : {}),
+});
 
 /** The variables of an assert's condition that the run has: "h < hmax" plots h. */
 export const conditionVars = (f: RunFailure, names: string[]) =>

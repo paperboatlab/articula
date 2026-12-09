@@ -1,0 +1,187 @@
+#pragma once
+
+// What the server's files share (internal: not under include/). The ops are spread over files by subject, each with
+// a section here: what the others call of it. server.cpp has HTTP, the WebSocket and the table of ops.
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "articula/omc.hpp"
+#include "articula/said.hpp"
+#include "articula/server.hpp"
+#include "articula/trash.hpp"
+
+namespace articula {
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+#ifdef _WIN32
+using pid_t = int;
+#endif
+
+// ── paperboat_cli.cpp: Running the paperboat CLI: its binary, a command's output or JSON, a process streamed to a log, a free port, whether a port listens.
+
+int free_port();
+std::string paperboat_bin();
+std::string paperboat_output(const std::string& args);
+std::string paperboat_version();
+pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {});
+int run_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {},
+                  std::chrono::milliseconds timeout = std::chrono::milliseconds(0));
+int run_paperboat_streaming(const std::vector<std::string>& args, const fs::path& log,
+                            const std::function<void(const std::string&)>& on_line);
+json json_at_end(const std::vector<std::string>& lines);
+std::string log_tail(const fs::path& log, std::size_t lines = 12);
+Said paperboat_failed(const std::string& what, int code, const fs::path& log);
+bool listening(int port);
+std::string quoted_folder(const std::string& given);
+json paperboat_json(const std::string& args, const std::string& what);
+json cli_list(const std::string& args);
+fs::path paperboat_home();
+
+// ── examples.cpp: Examples: where paperboat keeps them, which folder is one (read-only in place), and the example ops.
+
+struct ExampleAt {
+  fs::path root;
+  std::string id, name;
+};
+fs::path examples_cache();
+struct Examples {
+  std::vector<ExampleAt> listed;  // `example list --json`'s, each at its own folder
+  std::vector<fs::path> roots;    // the folders they are in; every folder in one is an example's
+};
+Examples example_folders(bool refresh = false);
+std::optional<ExampleAt> example_at(const fs::path& path);
+void refuse_in_example(const fs::path& path);
+json op_examples();
+json op_example_open(const json& in);
+json op_package_plan(const json& in);
+json op_example_copy(const json& in);
+
+// ── workspace.cpp: The workspace (a folder, a hub, or none: the Start page), switched at runtime, and what goes with it: hubs, recent.json, settings.json, the hub's other apps.
+
+fs::path real_path(const fs::path& p);
+bool at_or_inside(const fs::path& path, const fs::path& root);
+extern std::atomic<unsigned> places_opened;
+json op_hubs();
+json op_hub_files(const json& in);
+json op_hub_new(const json& in);
+json op_open_simplicial(const json& in);
+json op_hub_open_malachite(const json& in);
+json op_manage_runtimes();
+json op_app_open(const json& in);
+struct Place {
+  std::string kind;  // "folder", "hub", or "" (none)
+  fs::path root = {};
+  std::string name = {};
+  std::string hub = {};                   // a hub's id
+  std::optional<ExampleAt> example = {};  // an example opened in place: read-only
+};
+Place current_place();
+fs::path workspace_root();  // the open folder or hub, empty on the Start page
+std::string readonly_hint(const std::string& error, const Place& p, const std::string& work);
+fs::path example_exports(const Place& p);
+std::string home_dir();
+fs::path user_path(std::string p);
+bool inside(const fs::path& path, const fs::path& root);
+Place place_of_file(const fs::path& file);
+json op_recent();
+json op_recent_forget(const json& in);
+fs::path private_file(const std::string& what);
+json op_settings();
+json op_settings_write(const json& in);
+json work_in(Omc& omc, const Place& given);
+json op_open_folder(Omc& omc, const json& in);
+json op_connect(Omc& omc, const json& in);
+json op_tree();
+json op_open(Omc& omc, const json& in, const Session& session);
+json op_workspace();
+json op_close_workspace(Omc& omc);
+json op_about();
+json op_apps();
+json op_sessions();
+
+// ── files.cpp: The workspace's files: the tree of classes, a class file made, renamed, moved or deleted with its package.order, the trash, read and save, Git, the config file, a screenshot, data for an import.
+
+json tree_of(const fs::path& root);
+json op_git(const json& in);
+json op_create_class(const json& in);
+json op_new_package(const json& in);
+json op_duplicate_class(const json& in);
+json op_rename_class(const json& in);
+json op_delete_class(const json& in);
+json op_delete_package(const json& in);
+json op_trash_list();
+json op_trash_restore(const json& in);
+json op_trash_delete(const json& in);
+json op_trash_empty();
+json op_config();
+extern fs::path served_install;
+json op_read_file(Omc& omc, const json& in);
+json op_move_class(const json& in);
+json op_save(Omc& omc, const json& in);
+trash::Folder trash_here();
+json trash_keep();
+json op_save_screenshot(const std::string& name, const std::string& bytes);
+json op_read_data(const json& in);
+
+// ── model.cpp: Ops on the open model: load it, check it, its messages, its icon and diagram, a graphic added, generate a station; the MSL icon cache.
+
+std::string text_of(const std::string& omc_answer);
+std::string user_model(const json& in);
+// `stage` hears the steps an open waits on (the page's splash): "library" before the MSL loads.
+using Stage = std::function<void(const char*)>;
+std::string load_file(Omc& omc, const fs::path& file, const Stage& stage = {});
+json messages_json(const std::vector<OmcMessage>& messages);
+json op_check_model(Omc& omc, const json& in);
+json op_instantiate_model(Omc& omc, const json& in);
+json op_parse_text(Omc& omc, const json& in);
+json op_get_messages(Omc& omc);
+json op_icon(Omc& omc, const json& in);
+json op_diagram(Omc& omc, const json& in);
+json op_add_graphic(Omc& omc, const json& in);
+json op_set_icon(Omc& omc, const json& in);
+json op_generate(Omc& omc, const json& in, const Session& session);
+
+// ── simulate.cpp: Simulate: build the model once, run it with its inputs and overrides, read its results and why a run failed, Cancel; the MultiBody shapes.
+
+json op_cancel(Omc& omc);
+std::vector<std::string> libraries_dirs(Omc& omc);
+json op_build_fresh(Omc& omc, const json& in);
+json op_simulate(Omc& omc, const json& in, const Session& session);
+
+// ── export.cpp: Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results), export --from-pst.
+
+json op_export(Omc& omc, const json& in, const Session& session);
+std::string overrides(const json& set);
+json op_transfer(Omc& omc, const json& in, const Session& session);
+
+// ── packages.cpp: Libraries through `paperboat package`: the Libraries panel, what a model uses, check and install, Make a package.
+
+json op_packages(Omc& omc, const json& in);
+json op_uses(Omc& omc, const json& in);
+json op_package_check(const json& in);
+json op_package_install(const json& in);
+json op_package_install_state(const json& in);
+json op_open_packages();
+json op_package_make(const json& in);
+json op_package_install_made(const json& in);
+json op_package_pack(const json& in);
+
+// ── server.cpp: HTTP and WebSocket, and the articula/0 ops by name (ops(), handle()).
+
+std::string wire(const json& message);
+std::string status(OmcState state, const std::string& version, const std::string& mode);
+std::string as_utf8(std::string bytes);
+
+}  // namespace articula

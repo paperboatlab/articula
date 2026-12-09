@@ -54,6 +54,7 @@
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
+#include "text.hpp"
 
 namespace articula {
 namespace {
@@ -231,13 +232,6 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
 }
 
 // --- Studio's own ops ---
-
-std::string trim(std::string s) {
-  while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
-  std::size_t a = 0;
-  while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
-  return s.substr(a);
-}
 
 std::string text_of(const std::string& omc_answer) { return parse_value(omc_answer).atom; }
 

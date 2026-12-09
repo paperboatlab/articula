@@ -1,86 +1,65 @@
-// Articula: an OpenModelica editor (agent-docs/rebrand; the window of Julix and Malachite): the bar (mark,
-// menus, the workspace well, Check, the Console key, the runtimes key, the Panels key, the window keys); Files and Library at the left; the model's views in the middle (diagram, icon, 3D, text) with
-// the run notch in their foot (Simulate, the check, the station: articula#100); the source and Simulate's plots at the right; the Console a window (Ctrl `). Without a workspace, the Start page in the bay (the one
-// file workflow: plans/2026-11-26_11-05_one_file_workflow.md). Provides StudioContext; the popover opens on
-// a component click, the interface sheet on Alt V.
+// Articula: an OpenModelica editor (agent-docs/rebrand; the window of Julix and Malachite): the bar (mark, menus, the
+// workspace well, Check, the Console key, the runtimes key, the Panels key, the window keys); Files and Library at the
+// left; the model's views in the middle (diagram, icon, 3D, text) with the run notch in their foot (Simulate, the
+// check, the station: articula#100); the source and Simulate's plots at the right; the Console a window (Ctrl `).
+// Without a workspace, the Start page in the bay (the one file workflow: plans/2026-11-26_11-05_one_file_workflow.md).
+// Provides StudioContext; the popover opens on a component click, the interface sheet on Alt V. Studio holds what the
+// window's parts share and hands it to them: the hooks in shell/, check/ and transfer/, the page's state in state/,
+// the parts as components (TopBar, Workbench, OpenDialogs, WindowDialogs).
 
-import { ReactFlowProvider } from "@xyflow/react";
+import { DocsScope, HelpScope, type NotchHandle, useBarFit, useTheme, writeStored } from "@paperboatlab/ui";
+import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import {
-  DocsScope,
-  useBarFit,
-  HelpScope,
-  Spinner,
-  Split as Gutter,
-  readStored,
-  useScale,
-  writeStored,
-  type Theme,
-} from "@paperboatlab/ui";
-import { DocStates, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
-import { type TransferMode } from "@paperboatlab/ui";
-import { type Run as TransferRun } from "./transfer/Transfer.tsx";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Morph,
-  ServerGone,
-  serverFetch,
-  loadSettings,
-  parseRecent,
-  useSettings,
   type LoadedSettings,
-  type SettingsIO,
+  loadSettings,
+  Morph,
+  parseRecent,
+  type RecentEntry,
+  ServerGone,
   shell,
   Start,
-  type RecentEntry,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
-import { editorFromToml, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
-import { RunNotch } from "./notch/index.tsx";
+import { ReactFlowProvider } from "@xyflow/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCheck } from "./check/useCheck.ts";
 import { useClassIndex } from "./library/Library.tsx";
-import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { omcMake } from "./library/make.ts";
-import { ExtendDialog } from "./library/LibraryClass.tsx";
+import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
 import { OmcClient, type OmcStatus } from "./omc/omc.ts";
-import { type NotchHandle } from "@paperboatlab/ui";
-import { ComponentPopover } from "./component/index.tsx";
-import { ComponentDialog } from "./component/ComponentDialog.tsx";
-import { InterfaceSheet, SHEET_GAP, SHEET_W, SLIM } from "./variables/index.tsx";
-import { type Focus, type Stage } from "./shell/commands.ts";
-import { HELP, docsAt } from "./shell/docs.ts";
-import { useTheme } from "@paperboatlab/ui";
-import { Opening } from "./shell/Opening.tsx";
-import { stopCard, stopWords } from "./simulate/Simulate.tsx";
-import { listed, parseWaits } from "./state/messages.ts";
-import { type ShapeRun } from "./viewport3d/Viewport3D.tsx";
-import { type View } from "./source/Split.tsx";
-import { type RailTab } from "./shell/Rail.tsx";
-import { type TextEditorHandle } from "./text/TextStage.tsx";
-import { NewClassSheet } from "./shell/NewClassSheet.tsx";
-import type { NewClassSpec } from "./shell/newClass.ts";
-import { openDoc, type Doc, type Workspace } from "./shell/workspace.ts";
-import { isLib, lastModel, type LibTab } from "./shell/strip.ts";
-import { exampleWords, useStudioStore } from "./store/index.tsx";
-import type { Dialog } from "./state/dialogs.ts";
-import type { ConsoleTab } from "./state/console.ts";
-import { PageProvider, usePage, useWorkflow } from "./state/page.tsx";
-import { useHubs } from "./shell/hubs.ts";
-import { useStrip } from "./shell/tabs.ts";
-import { STAGE_MIN, useLayout } from "./shell/layout.ts";
 import { useClassViews } from "./shell/classViews.ts";
-import { useSwitcher } from "./shell/switcher.tsx";
-import { useStudioCommands } from "./shell/studioCommands.ts";
-import { TopBar } from "./shell/TopBar.tsx";
-import { FilesRail } from "./shell/FilesRail.tsx";
-import { StageView } from "./shell/StageView.tsx";
-import { SimulatePanel } from "./simulate/SimulatePanel.tsx";
-import { OpenDialogs } from "./shell/OpenDialogs.tsx";
-import { WindowDialogs } from "./shell/WindowDialogs.tsx";
-import { opened, type PlaceExample, usePlace } from "./shell/place.tsx";
+import type { Focus, Stage } from "./shell/commands.ts";
+import { docsAt, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
-import { useServerEvents } from "./shell/serverEvents.ts";
-import { useCheck } from "./check/useCheck.ts";
 import { useGit } from "./shell/git.ts";
+import { useHubs } from "./shell/hubs.ts";
+import { useLayout } from "./shell/layout.ts";
+import type { NewClassSpec } from "./shell/newClass.ts";
+import { OpenDialogs } from "./shell/OpenDialogs.tsx";
+import { Opening } from "./shell/Opening.tsx";
+import { opened, type PlaceExample, usePlace } from "./shell/place.tsx";
+import type { RailTab } from "./shell/Rail.tsx";
+import { useServerEvents } from "./shell/serverEvents.ts";
+import { settingsIO, useStudioSettings } from "./shell/settings.ts";
+import { isLib, lastModel, type LibTab } from "./shell/strip.ts";
+import { useStudioCommands } from "./shell/studioCommands.ts";
+import { useSwitcher } from "./shell/switcher.tsx";
+import { useStrip } from "./shell/tabs.ts";
+import { TopBar } from "./shell/TopBar.tsx";
+import { WindowDialogs } from "./shell/WindowDialogs.tsx";
+import { Workbench } from "./shell/Workbench.tsx";
+import { type Doc, openDoc, type Workspace } from "./shell/workspace.ts";
+import { stopCard } from "./simulate/Simulate.tsx";
+import type { View } from "./source/Split.tsx";
+import type { ConsoleTab } from "./state/console.ts";
+import type { Dialog } from "./state/dialogs.ts";
+import { listed, parseWaits } from "./state/messages.ts";
+import { PageProvider, usePage, useWorkflow } from "./state/page.tsx";
+import { exampleWords, useStudioStore } from "./store/index.tsx";
+import type { TextEditorHandle } from "./text/TextStage.tsx";
+import { useTransfer } from "./transfer/useTransfer.ts";
+import type { ShapeRun } from "./viewport3d/Viewport3D.tsx";
 
 function serverUrl(): string {
   const given = new URLSearchParams(location.search).get("server");
@@ -93,25 +72,6 @@ function serverUrl(): string {
 const SERVER = serverUrl();
 const PAGE_SERVER = SERVER === `ws://${location.host}` ? SERVER : "/";
 
-/** settings.json (every app's settings, the kit's schema) through the server: `paperboat settings set` writes it,
- *  and the server pushes it ({op: "settings"}) as it changes anywhere. */
-const settingsIO = (omc: OmcClient): SettingsIO => ({
-  get: () => omc.op("settings"),
-  put: (patch) => omc.op("settings_write", { patch }),
-  // the page going (a morph, a close): what is picked and not yet written, in a request that outlives the page (the
-  // socket's ops wait in turn and go with it)
-  flush: (patch) =>
-    void serverFetch(
-      "/api/settings",
-      { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(patch) },
-      PAGE_SERVER,
-    ).catch(() => {}),
-  watch: (on) => omc.onSettings(on),
-  // articula.toml's [editor] and [themes.*], what the user set there: moved into settings.json once
-  legacy: () => omc.op<{ text: string | null }>("config").then((c) => editorFromToml(c.text)),
-  legacyName: "articula.toml", // moved once, then never read again
-});
-
 export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
   const [omc, setOmc] = useState<{ client: OmcClient; settings: LoadedSettings } | null>(null);
@@ -120,7 +80,7 @@ export function App() {
     let live = true;
     // the settings first (theme, size: the first frame has them), then the studio; the editor's old copy here goes
     writeStored("articula.editor", null);
-    void loadSettings(settingsIO(client)).then((settings) => {
+    void loadSettings(settingsIO(client, PAGE_SERVER)).then((settings) => {
       if (live) setOmc({ client, settings });
     });
     return () => {
@@ -138,20 +98,7 @@ export function App() {
 }
 
 function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; loaded: LoadedSettings }) {
-  // every app's settings ($PAPERBOAT_HOME/settings.json through the kit's schema), live: a change anywhere shows here
-  const io = useMemo(() => settingsIO(omc), [omc]);
-  const [shared, set] = useSettings(io, loaded);
-  const theme = shared.theme;
-  const setTheme = useCallback((t: Theme) => set("theme", t), [set]);
-  useScale(shared.scale);
-  // the editor settings (theme, font, keys: Standard, Vim or Helix): settings.json's, every app's and window's
-  const editor = useMemo(() => editorOf(shared), [shared]);
-  const setEditor = useCallback(
-    (next: EditorSettings) => {
-      for (const [k, v] of Object.entries(editorPatch(next, editor))) set(k, v);
-    },
-    [editor, set],
-  );
+  const { shared, set, theme, setTheme, editor, setEditor } = useStudioSettings(omc, PAGE_SERVER, loaded);
   // An example opened in place (paperboat#75) is read-only: the server's word on the workspace (`example`), the
   // URL's until the workspace is read. The store refuses every edit with these words; the views lock.
   const [example, setExample] = useState<PlaceExample | null>(
@@ -193,23 +140,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   useEffect(() => () => docStates.clear(), [shownRoot, docStates]);
   const [shapeRun, setShapeRun] = useState<ShapeRun | null>(null);
   // the workflow's dialogs (state/workflow.ts)
-  const { setTransfer, setExportPick, setAskMakeFolder } = useWorkflow();
-  // Export as ▸ / Import ▸ (the kit's TransferDialog): open on a kind, else the one used last (Ctrl E)
-  const [lastRun, setLastRun] = useState<TransferRun | null>(null);
-  const lastKind = useRef(
-    readStored("articula.transfer", (v): v is Record<string, string> => typeof v === "object" && v !== null) ?? {},
-  );
-  const openTransfer = (mode: TransferMode, kind?: string) =>
-    setTransfer({ mode, kind: kind ?? lastKind.current[mode] });
-  // Change… in the export dialog: our picker over a hub (which keeps its exports), else the system's dialog
-  const pickExport = (name: string, types: string[]): Promise<string | null> => {
-    if (place?.kind === "hub") return new Promise((done) => setExportPick({ name, types, done }));
-    const sh = shell();
-    if (!sh || !place) return Promise.resolve(null);
-    return sh
-      .pickSave(name, types, "Export as")
-      .then((p) => (p && p.startsWith(`${place.root}/`) ? p.slice(place.root.length + 1) : p));
-  };
+  const { setAskMakeFolder } = useWorkflow();
   const shown = useTheme(theme);
   const { state, dispatch } = usePage();
   const { dialogs } = state;
@@ -312,6 +243,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // ── The workspace (the one file workflow): a folder, a hub, or none (the Start page); the server
   // switches it, and keeps the recent list every app shares. undefined: not read yet.
   const [place, setPlace] = useState<Place | null | undefined>(undefined);
+  const { lastRun, setLastRun, lastKind, openTransfer, pickExport } = useTransfer(place);
   const makeCalls = useMemo(() => omcMake(omc, place?.root), [omc, place?.root]); // Add files…: the folder's .mo files
   const [booted, setBooted] = useState(false); // the splash finished its unfold and handed over
   const placeRoot = useRef<string | null>(null);
@@ -329,7 +261,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     [omc],
   );
   const hub = place?.kind === "hub" ? hubs?.find((h) => h.id === place.hub) : undefined;
-  // the dialogs of the workflow: Open asks, Connect, our picker over the hub, a typed path in a browser
   const { canExport, exportReady, exportWhy, stageOptions } = useClassViews({
     model,
     omc,
@@ -725,217 +656,114 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               </div>
             </main>
           ) : (
-            <main className="ws">
-              <FilesRail
-                {...{
-                  actions,
-                  added,
-                  api,
-                  checkAll,
-                  checkMarks,
-                  checkable,
-                  duplicate,
-                  fileSteps,
-                  fit,
-                  git,
-                  libraries,
-                  model,
-                  moveEntry,
-                  nested,
-                  newPackage,
-                  notes,
-                  omc,
-                  openDialog,
-                  openDocument,
-                  openHelp,
-                  openLib,
-                  openNewClass,
-                  qualified,
-                  rail,
-                  railHidden,
-                  readOnly,
-                  removeClass,
-                  removePackage,
-                  rename,
-                  say,
-                  setChosenFiles,
-                  setExtending,
-                  setRail,
-                  show,
-                  spinning,
-                  toggle,
-                  trash,
-                  workspace,
-                }}
-              />
-              {!api || !model ? (
-                <div className="mid bay empty-bay">
-                  {banner}
-                  <main className="panel stage" aria-label="No model open" data-focus data-help={HELP.stage}>
-                    <p className="stage-empty" role="status">
-                      {fileWords ? (
-                        <span className="stage-opening">
-                          <Spinner size={16} />
-                          {fileWords.say}
-                          <span className="mono">{fileWords.detail}</span>
-                        </span>
-                      ) : (
-                        <span>No model open: pick one in Files, or New model (Ctrl N).</span>
-                      )}
-                    </p>
-                  </main>
-                </div>
-              ) : (
-                <>
-                  <Gutter
-                    label="Simulate width"
-                    size={laid.r ? 38 : simWidth}
-                    defaultSize={420}
-                    min={320}
-                    otherMin={STAGE_MIN}
-                    onSize={(w) => (setSimWidth(w), laid.r && toggle("r", false))}
-                    onHidden={() => toggle("r", true)}
-                  >
-                    <div className="mid bay">
-                      {banner}
-                      {needs.notice && (
-                        <div data-help={HELP["model-needs"]} style={{ display: "contents" }}>
-                          {needs.notice}
-                        </div>
-                      )}
-                      <StageView
-                        {...{
-                          actions,
-                          api,
-                          classes,
-                          closeDocuments,
-                          current,
-                          docMenu,
-                          docStates,
-                          docs,
-                          editor,
-                          editorHandle,
-                          git,
-                          keep,
-                          lastCheck,
-                          libClass,
-                          model,
-                          omc,
-                          openDocument,
-                          openFile,
-                          pinned,
-                          preview,
-                          readOnly,
-                          runCheck,
-                          setEditing,
-                          setExtending,
-                          setPopover,
-                          setShownLib,
-                          setStageView,
-                          setTextDirty,
-                          shapeRun,
-                          show,
-                          shown,
-                          shownDocs,
-                          sourceLine,
-                          stageOptions,
-                          stageView,
-                          strip,
-                          textDirty,
-                          textKeys,
-                        }}
-                      />
-                      <RunNotch
-                        openMode={shared.open}
-                        canExport={exportReady}
-                        why={exportWhy}
-                        beforeExport={saveCurrent}
-                        onExport={place ? () => openTransfer("export", "station") : undefined}
-                        onLog={say}
-                        running={running}
-                        checking={checking}
-                        onCheck={() => void runCheck()}
-                        onSlot={setSimSlot}
-                        handle={notch}
-                        changed={changed}
-                        stopped={stopped ? stopWords(stopped).key : undefined}
-                        waits={textWaits}
-                        checked={lastCheck}
-                        unchecked={textDirty}
-                      />
-                    </div>
-                    <SimulatePanel
-                      {...{
-                        actions,
-                        api,
-                        editor,
-                        fit,
-                        focus,
-                        lastCheck,
-                        model,
-                        onRunning,
-                        openStop,
-                        readOnly,
-                        setChanged,
-                        setFocus,
-                        setLastRun,
-                        setShapeRun,
-                        setView,
-                        show,
-                        shown,
-                        shownDocs,
-                        simSlot,
-                        simWidth,
-                        textDirty,
-                        textWaits,
-                        view,
-                      }}
-                    />
-                  </Gutter>
-                  {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}
-                  {editing && (
-                    <ComponentDialog
-                      component={editing}
-                      onApply={(e, each, items) => actions.modify(editing, e, each, items)}
-                      onClose={() => setEditing(null)}
-                    />
-                  )}
-                  <InterfaceSheet
-                    open={sheet}
-                    hidden={laid.v}
-                    overlay={fit.overlay === "v"}
-                    onFold={() => fit.fold("v")}
-                    onOpen={() => fit.set("v", false)}
-                    onClose={() => fit.set("v", true)}
-                    canExport={canExport}
-                    slot={laid.v ? SLIM : laid.r ? SHEET_W : Math.max(SLIM, SHEET_W - SHEET_GAP - simWidth)}
-                  />
-                </>
-              )}
-              {extending && (
-                <ExtendDialog
-                  key={`${extending.cls}:${extending.as}`}
-                  omc={omc}
-                  cls={extending.cls}
-                  as={extending.as}
-                  workspace={workspace}
-                  onClose={() => setExtending(null)}
-                  onCreate={async (spec) => {
-                    await createNewClass(spec);
-                    setShownLib(null);
-                  }}
-                />
-              )}
-              {dialogs.newClass && (
-                <NewClassSheet
-                  workspace={workspace}
-                  model={model}
-                  defaultWithin={dialogs.newClass.within}
-                  onClose={() => closeDialog("newClass")}
-                  onCreate={createNewClass}
-                />
-              )}
-            </main>
+            <Workbench
+              {...{
+                actions,
+                added,
+                api,
+                banner,
+                canExport,
+                changed,
+                checkAll,
+                checkMarks,
+                checkable,
+                checking,
+                classes,
+                closeDialog,
+                closeDocuments,
+                createNewClass,
+                current,
+                dialogs,
+                docMenu,
+                docStates,
+                docs,
+                duplicate,
+                editing,
+                editor,
+                editorHandle,
+                exportReady,
+                exportWhy,
+                extending,
+                fileSteps,
+                fileWords,
+                fit,
+                focus,
+                git,
+                keep,
+                laid,
+                lastCheck,
+                libClass,
+                libraries,
+                model,
+                moveEntry,
+                needs,
+                nested,
+                newPackage,
+                notch,
+                notes,
+                omc,
+                onRunning,
+                openDialog,
+                openDocument,
+                openFile,
+                openHelp,
+                openLib,
+                openNewClass,
+                openStop,
+                openTransfer,
+                pinned,
+                place,
+                popover,
+                preview,
+                qualified,
+                rail,
+                railHidden,
+                readOnly,
+                removeClass,
+                removePackage,
+                rename,
+                runCheck,
+                running,
+                saveCurrent,
+                say,
+                setChanged,
+                setChosenFiles,
+                setEditing,
+                setExtending,
+                setFocus,
+                setLastRun,
+                setPopover,
+                setRail,
+                setShapeRun,
+                setShownLib,
+                setSimSlot,
+                setSimWidth,
+                setStageView,
+                setTextDirty,
+                setView,
+                shapeRun,
+                shared,
+                sheet,
+                show,
+                shown,
+                shownDocs,
+                simSlot,
+                simWidth,
+                sourceLine,
+                spinning,
+                stageOptions,
+                stageView,
+                stopped,
+                strip,
+                textDirty,
+                textKeys,
+                textWaits,
+                toggle,
+                trash,
+                view,
+                workspace,
+              }}
+            />
           )}
           <OpenDialogs
             {...{

@@ -1,0 +1,473 @@
+// The workbench of an open folder or hub: the left card (Files and the Library), the stage with its notch, the right
+// card (the source and Simulate) on its gutter, the Variables sheet, and the dialogs of a part, Extend… and New class.
+import type { KeyBinding } from "@codemirror/view";
+import {
+  type Log,
+  type MenuEntry,
+  type NotchHandle,
+  Spinner,
+  Split as Gutter,
+  type TransferMode,
+  type usePanelFit,
+  type useToasts,
+} from "@paperboatlab/ui";
+import type { DocStates, EditorSettings } from "@paperboatlab/ui/editor";
+import type { FileHistory } from "@paperboatlab/ui/files";
+import type { SharedSettings, Workspace as Place } from "@paperboatlab/ui/workspace";
+import type { Dispatch, JSX, ReactNode, RefObject, SetStateAction } from "react";
+import { ComponentDialog } from "../component/ComponentDialog.tsx";
+import { ComponentPopover } from "../component/index.tsx";
+import { ExtendDialog } from "../library/LibraryClass.tsx";
+import type { StudioApi, StudioModel } from "../model/types.ts";
+import { RunNotch } from "../notch/index.tsx";
+import type { OmcClient } from "../omc/omc.ts";
+import { stopWords } from "../simulate/Simulate.tsx";
+import { SimulatePanel } from "../simulate/SimulatePanel.tsx";
+import type { View } from "../source/Split.tsx";
+import type { Dialog, DialogsView } from "../state/dialogs.ts";
+import type { LastCheck } from "../state/messages.ts";
+import type { Actions, RunFailure } from "../store/index.tsx";
+import type { TextEditorHandle } from "../text/TextStage.tsx";
+import type { Run as TransferRun } from "../transfer/Transfer.tsx";
+import { InterfaceSheet, SHEET_GAP, SHEET_W, SLIM } from "../variables/index.tsx";
+import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
+import type { Focus, Side, Stage } from "./commands.ts";
+import { HELP } from "./docs.ts";
+import { FilesRail } from "./FilesRail.tsx";
+import { STAGE_MIN } from "./layout.ts";
+import type { NewClassSpec } from "./newClass.ts";
+import { NewClassSheet } from "./NewClassSheet.tsx";
+import type { Nested, RailTab } from "./Rail.tsx";
+import { StageView } from "./StageView.tsx";
+import type { LibTab } from "./strip.ts";
+import type { TrashList } from "./trash.ts";
+import type { Doc, GitState, Workspace, WorkspaceEntry } from "./workspace.ts";
+
+export type WorkbenchProps = {
+  actions: Actions;
+  added: RefObject<{ id: number; model: string; file?: string } | null>;
+  api: StudioApi | null;
+  banner: JSX.Element | null;
+  canExport: boolean;
+  changed: number;
+  checkAll: (pkg: string, load?: string) => Promise<void>;
+  checkMarks: Record<string, boolean>;
+  checkable: Record<string, number>;
+  checking: boolean;
+  classes: string[];
+  closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
+  closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
+  createNewClass: (spec: NewClassSpec) => Promise<void>;
+  current: string | null;
+  dialogs: DialogsView;
+  docMenu: (file: string) => MenuEntry[];
+  docStates: DocStates;
+  docs: Doc[];
+  duplicate: (entry: WorkspaceEntry) => void;
+  editing: string | null;
+  editor: EditorSettings;
+  editorHandle: RefObject<TextEditorHandle | null>;
+  exportReady: boolean;
+  exportWhy: string;
+  extending: { cls: string; as: "copy" | "extend" } | null;
+  fileSteps: FileHistory;
+  fileWords: { say: string; detail: string } | null;
+  fit: ReturnType<typeof usePanelFit>;
+  focus: Focus;
+  git: GitState | null;
+  keep: (id: string | null) => void;
+  laid: Record<Side | "v", boolean>;
+  lastCheck: LastCheck | null;
+  libClass: LibTab | null;
+  libraries: number;
+  model: StudioModel | undefined;
+  moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => Promise<void>;
+  needs: { notice: ReactNode; recheck: () => void };
+  nested: Record<string, Nested>;
+  newPackage: (entry?: WorkspaceEntry) => void;
+  notch: RefObject<NotchHandle | null>;
+  notes: ReturnType<typeof useToasts>;
+  omc: OmcClient;
+  onRunning: (r: boolean) => void;
+  openDialog: (dialog: Dialog) => void;
+  openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
+  openFile: () => void;
+  openHelp: (query: string) => void;
+  openLib: (lib: LibTab) => void;
+  openNewClass: (entry?: WorkspaceEntry) => void;
+  openStop: (f: RunFailure) => void;
+  openTransfer: (mode: TransferMode, kind?: string) => void;
+  pinned: ReadonlySet<string>;
+  place: Place | null | undefined;
+  popover: string | null;
+  preview: string | null;
+  qualified: (entry: WorkspaceEntry) => string;
+  rail: RailTab;
+  railHidden: boolean;
+  readOnly: string | undefined;
+  removeClass: (entry: WorkspaceEntry) => void;
+  removePackage: (entry: WorkspaceEntry) => void;
+  rename: (entry: WorkspaceEntry) => void;
+  runCheck: (quiet?: boolean) => Promise<unknown>;
+  running: boolean;
+  saveCurrent: () => Promise<void>;
+  say: (text: string, level?: Log["level"]) => void;
+  setChanged: Dispatch<SetStateAction<number>>;
+  setChosenFiles: Dispatch<SetStateAction<string[]>>;
+  setEditing: Dispatch<SetStateAction<string | null>>;
+  setExtending: Dispatch<SetStateAction<{ cls: string; as: "copy" | "extend" } | null>>;
+  setFocus: Dispatch<SetStateAction<Focus>>;
+  setLastRun: Dispatch<SetStateAction<TransferRun | null>>;
+  setPopover: Dispatch<SetStateAction<string | null>>;
+  setRail: Dispatch<SetStateAction<RailTab>>;
+  setShapeRun: Dispatch<SetStateAction<ShapeRun | null>>;
+  setShownLib: Dispatch<SetStateAction<string | null>>;
+  setSimSlot: Dispatch<SetStateAction<HTMLElement | null>>;
+  setSimWidth: Dispatch<SetStateAction<number>>;
+  setStageView: Dispatch<SetStateAction<Stage>>;
+  setTextDirty: Dispatch<SetStateAction<boolean>>;
+  setView: Dispatch<SetStateAction<View>>;
+  shapeRun: ShapeRun | null;
+  shared: SharedSettings;
+  sheet: boolean;
+  show: ReturnType<typeof useToasts>["show"];
+  shown: "light" | "dark";
+  shownDocs: Doc[];
+  simSlot: HTMLElement | null;
+  simWidth: number;
+  sourceLine: number;
+  spinning: string | undefined;
+  stageOptions: { value: Stage; label: string; hint: string }[];
+  stageView: Stage;
+  stopped: RunFailure | null;
+  strip: string[];
+  textDirty: boolean;
+  textKeys: KeyBinding[];
+  textWaits: "The text doesn't parse: Simulate waits for it (see the mark in Text)" | undefined;
+  toggle: (id: string, hide?: boolean) => void;
+  trash: TrashList | null;
+  view: View;
+  workspace: Workspace | null;
+};
+
+export function Workbench(o: WorkbenchProps) {
+  const {
+    actions,
+    added,
+    api,
+    banner,
+    canExport,
+    changed,
+    checkAll,
+    checkMarks,
+    checkable,
+    checking,
+    classes,
+    closeDialog,
+    closeDocuments,
+    createNewClass,
+    current,
+    dialogs,
+    docMenu,
+    docStates,
+    docs,
+    duplicate,
+    editing,
+    editor,
+    editorHandle,
+    exportReady,
+    exportWhy,
+    extending,
+    fileSteps,
+    fileWords,
+    fit,
+    focus,
+    git,
+    keep,
+    laid,
+    lastCheck,
+    libClass,
+    libraries,
+    model,
+    moveEntry,
+    needs,
+    nested,
+    newPackage,
+    notch,
+    notes,
+    omc,
+    onRunning,
+    openDialog,
+    openDocument,
+    openFile,
+    openHelp,
+    openLib,
+    openNewClass,
+    openStop,
+    openTransfer,
+    pinned,
+    place,
+    popover,
+    preview,
+    qualified,
+    rail,
+    railHidden,
+    readOnly,
+    removeClass,
+    removePackage,
+    rename,
+    runCheck,
+    running,
+    saveCurrent,
+    say,
+    setChanged,
+    setChosenFiles,
+    setEditing,
+    setExtending,
+    setFocus,
+    setLastRun,
+    setPopover,
+    setRail,
+    setShapeRun,
+    setShownLib,
+    setSimSlot,
+    setSimWidth,
+    setStageView,
+    setTextDirty,
+    setView,
+    shapeRun,
+    shared,
+    sheet,
+    show,
+    shown,
+    shownDocs,
+    simSlot,
+    simWidth,
+    sourceLine,
+    spinning,
+    stageOptions,
+    stageView,
+    stopped,
+    strip,
+    textDirty,
+    textKeys,
+    textWaits,
+    toggle,
+    trash,
+    view,
+    workspace,
+  } = o;
+  return (
+    <main className="ws">
+      <FilesRail
+        {...{
+          actions,
+          added,
+          api,
+          checkAll,
+          checkMarks,
+          checkable,
+          duplicate,
+          fileSteps,
+          fit,
+          git,
+          libraries,
+          model,
+          moveEntry,
+          nested,
+          newPackage,
+          notes,
+          omc,
+          openDialog,
+          openDocument,
+          openHelp,
+          openLib,
+          openNewClass,
+          qualified,
+          rail,
+          railHidden,
+          readOnly,
+          removeClass,
+          removePackage,
+          rename,
+          say,
+          setChosenFiles,
+          setExtending,
+          setRail,
+          show,
+          spinning,
+          toggle,
+          trash,
+          workspace,
+        }}
+      />
+      {!api || !model ? (
+        <div className="mid bay empty-bay">
+          {banner}
+          <main className="panel stage" aria-label="No model open" data-focus data-help={HELP.stage}>
+            <p className="stage-empty" role="status">
+              {fileWords ? (
+                <span className="stage-opening">
+                  <Spinner size={16} />
+                  {fileWords.say}
+                  <span className="mono">{fileWords.detail}</span>
+                </span>
+              ) : (
+                <span>No model open: pick one in Files, or New model (Ctrl N).</span>
+              )}
+            </p>
+          </main>
+        </div>
+      ) : (
+        <>
+          <Gutter
+            label="Simulate width"
+            size={laid.r ? 38 : simWidth}
+            defaultSize={420}
+            min={320}
+            otherMin={STAGE_MIN}
+            onSize={(w) => (setSimWidth(w), laid.r && toggle("r", false))}
+            onHidden={() => toggle("r", true)}
+          >
+            <div className="mid bay">
+              {banner}
+              {needs.notice && (
+                <div data-help={HELP["model-needs"]} style={{ display: "contents" }}>
+                  {needs.notice}
+                </div>
+              )}
+              <StageView
+                {...{
+                  actions,
+                  api,
+                  classes,
+                  closeDocuments,
+                  current,
+                  docMenu,
+                  docStates,
+                  docs,
+                  editor,
+                  editorHandle,
+                  git,
+                  keep,
+                  lastCheck,
+                  libClass,
+                  model,
+                  omc,
+                  openDocument,
+                  openFile,
+                  pinned,
+                  preview,
+                  readOnly,
+                  runCheck,
+                  setEditing,
+                  setExtending,
+                  setPopover,
+                  setShownLib,
+                  setStageView,
+                  setTextDirty,
+                  shapeRun,
+                  show,
+                  shown,
+                  shownDocs,
+                  sourceLine,
+                  stageOptions,
+                  stageView,
+                  strip,
+                  textDirty,
+                  textKeys,
+                }}
+              />
+              <RunNotch
+                openMode={shared.open}
+                canExport={exportReady}
+                why={exportWhy}
+                beforeExport={saveCurrent}
+                onExport={place ? () => openTransfer("export", "station") : undefined}
+                onLog={say}
+                running={running}
+                checking={checking}
+                onCheck={() => void runCheck()}
+                onSlot={setSimSlot}
+                handle={notch}
+                changed={changed}
+                stopped={stopped ? stopWords(stopped).key : undefined}
+                waits={textWaits}
+                checked={lastCheck}
+                unchecked={textDirty}
+              />
+            </div>
+            <SimulatePanel
+              {...{
+                actions,
+                api,
+                editor,
+                fit,
+                focus,
+                lastCheck,
+                model,
+                onRunning,
+                openStop,
+                readOnly,
+                setChanged,
+                setFocus,
+                setLastRun,
+                setShapeRun,
+                setView,
+                show,
+                shown,
+                shownDocs,
+                simSlot,
+                simWidth,
+                textDirty,
+                textWaits,
+                view,
+              }}
+            />
+          </Gutter>
+          {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}
+          {editing && (
+            <ComponentDialog
+              component={editing}
+              onApply={(e, each, items) => actions.modify(editing, e, each, items)}
+              onClose={() => setEditing(null)}
+            />
+          )}
+          <InterfaceSheet
+            open={sheet}
+            hidden={laid.v}
+            overlay={fit.overlay === "v"}
+            onFold={() => fit.fold("v")}
+            onOpen={() => fit.set("v", false)}
+            onClose={() => fit.set("v", true)}
+            canExport={canExport}
+            slot={laid.v ? SLIM : laid.r ? SHEET_W : Math.max(SLIM, SHEET_W - SHEET_GAP - simWidth)}
+          />
+        </>
+      )}
+      {extending && (
+        <ExtendDialog
+          key={`${extending.cls}:${extending.as}`}
+          omc={omc}
+          cls={extending.cls}
+          as={extending.as}
+          workspace={workspace}
+          onClose={() => setExtending(null)}
+          onCreate={async (spec) => {
+            await createNewClass(spec);
+            setShownLib(null);
+          }}
+        />
+      )}
+      {dialogs.newClass && (
+        <NewClassSheet
+          workspace={workspace}
+          model={model}
+          defaultWithin={dialogs.newClass.within}
+          onClose={() => closeDialog("newClass")}
+          onCreate={createNewClass}
+        />
+      )}
+    </main>
+  );
+}

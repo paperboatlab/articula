@@ -1825,10 +1825,6 @@ std::vector<WhenClause> when_clauses(std::string_view flat) {
   return out;
 }
 
-// `components`: the model's top-level components in declaration order; probes among them;
-// `hidden`: the protected ones (private variables: computed inside, never props); `fixed`: parameters omc
-// evaluated, so no prop can change them (unfold()); `flat`: the model as instantiateModel prints it, for its initial
-// equations (none when empty).
 // The model's external functions as its DAE declares them, their C not looked for yet (generate() finds it).
 Externals externals_of(const Dae& d) {
   Externals ex;
@@ -1845,124 +1841,113 @@ std::map<std::string, std::string> wrappers(const Spec& s) {
   return out;
 }
 
-// `externals`: the model's external functions with their C found (generate()); without, externals_of(d).
-Spec build(const Dae& d, const std::string& model, const std::vector<std::string>& components,
-           const std::set<std::string>& probes, const std::set<std::string>& hidden,
-           const std::set<std::string>& fixed = {}, std::string_view flat = {}, const Externals* externals = nullptr,
-           const nlohmann::json& shapes = nlohmann::json::array()) {
-  Spec s;
-  s.model = model;
-  s.label = short_name(model);
-  s.name = station_name(model);
-  s.id = snake(s.name);
-  s.cls = ident(s.label);
+// A model's Spec from its DAE, in steps: its names, its variables by kind, the enumerations' literals, the props and
+// ports; then the equations (assignments, torn sets, when-clauses), the outputs and shapes, the states, the initial
+// problem and the parameters. `components`: the model's top-level components in declaration order; probes among them;
+// `hidden`: the protected ones (private variables: computed inside, never props); `fixed`: parameters omc evaluated,
+// so no prop can change them (unfold()); `flat`: the model as instantiateModel prints it, for its initial equations
+// and when-clauses (none when empty); `externals`: the model's external functions with their C found (generate());
+// without, externals_of(d).
+class SpecBuilder {
+ public:
+  SpecBuilder(const Dae& dae, const std::string& model_name, const std::vector<std::string>& declared,
+              const std::set<std::string>& probed, const std::set<std::string>& protected_vars,
+              const std::set<std::string>& evaluated, std::string_view flat_model, const Externals* found,
+              const nlohmann::json& shape_list)
+      : d(dae),
+        model(model_name),
+        components(declared),
+        probes(probed),
+        hidden(protected_vars),
+        fixed(evaluated),
+        flat(flat_model),
+        externals(found),
+        shapes(shape_list) {}
 
-  if (flat.empty())  // a when-clause's branches are in the flat model only (omc's dump keeps the first)
-    for (const auto& e : d.events) {
-      s.ode_blocker = "it has " + e + ", whose branches need the flat model";
-      break;
+  Spec run() {
+    names();
+    s.externals = externals ? *externals : externals_of(d);
+    wrapper = wrappers(s);
+    if (!s.ode_blocker && !d.unsupported.empty()) s.ode_blocker = "it has " + d.unsupported.front() + " equations";
+    index_variables();
+    enumerations();
+    props();
+    ports();
+    discrete_state();
+    try {
+      const Calling calling(&calls);
+      for (const auto& p : s.inputs) s.var_fields.push_back(cname(p.modelica));
+      std::optional<Holding> holding(std::in_place, &hybrid);
+      equations();
+      if (!s.ode_blocker) when_code();
+      holding.reset();
+      for (auto& start : s.discrete_starts) start = to_cpp(start, spell);
+      event_notices();
+      const std::vector<std::string> initial = s.ode_blocker ? std::vector<std::string>() : initial_problem();
+      if (!s.ode_blocker) {
+        outputs();
+        add_shapes();
+        states(initial);
+        if (!initial.empty()) initial_residuals(initial);
+        parameters();
+      }
+    } catch (const GenerateError& e) {
+      s.ode_blocker = e.what();
     }
-  s.externals = externals ? *externals : externals_of(d);
-  const std::map<std::string, std::string> wrapper = wrappers(s);
-  // An array or a String argument of an external function, from its Modelica text (articula#231); set below, once the
-  // variables can be spelled. `binding`: the parameter whose binding is being translated, for a refusal's words.
-  std::function<std::string(const ExternalFunction&, const ExternalArg&, const std::string&)> raw_arg;
-  std::string binding;
-  const Calls calls{
-      .builtin = [&](std::string_view id) -> std::string {
-        const auto it = s.externals.functions.find(std::string(id));
-        return it != s.externals.functions.end() && it->second.language == "builtin" ? it->second.c_name
-                                                                                     : std::string();
-      },
-      .raw = [&](std::string_view id) -> std::vector<bool> {
-        const auto it = s.externals.functions.find(std::string(id));
-        if (it == s.externals.functions.end() || it->second.why || it->second.language != "C") return {};
-        std::vector<bool> raw;
-        for (const auto& a : it->second.inputs) raw.push_back(a.dims > 0 || a.type == "String");
-        return std::find(raw.begin(), raw.end(), true) == raw.end() ? std::vector<bool>() : raw;
-      },
-      .call = [&](std::string_view id, const std::vector<std::string>& a) -> std::optional<std::string> {
-        const auto it = s.externals.functions.find(std::string(id));
-        if (it == s.externals.functions.end()) return std::nullopt;
-        const ExternalFunction& f = it->second;
-        if (f.why) throw GenerateError("it calls the external function " + f.name + ": " + *f.why);
-        if (a.size() != f.inputs.size())
-          throw GenerateError(f.name + "() with " + std::to_string(a.size()) + " arguments, for its " +
-                              std::to_string(f.inputs.size()) + " inputs");
-        // an MSL table read from a file (or usertab()): a station's module has no file access (articula#231)
-        if (f.c_name.starts_with("ModelicaStandardTables_"))
-          for (std::size_t k = 0; k < a.size(); ++k)
-            if (f.inputs[k].name == "fileName" || f.inputs[k].name == "tableName") {
-              std::string value;
-              try {
-                value = raw_arg(f, f.inputs[k], a[k]);
-              } catch (const GenerateError&) {  // not a constant: computed from the file's name
-              }
-              if (value == cpp_string("NoName")) continue;
-              std::string table = binding.ends_with(".tableID") ? binding.substr(0, binding.size() - 8) : binding;
-              throw GenerateError(
-                  "the table " + (table.empty() ? std::string() : table + " ") +
-                  "is read from a file (tableOnFile = true), and a station's module has no file access: give "
-                  "the table in the model (table = [...], tableOnFile = false)");
-            }
-        s.calls.insert(f.name);
-        std::string out = "::" + wrapper.at(f.name) + "(";
-        for (std::size_t k = 0; k < a.size(); ++k) {
-          const ExternalArg& in = f.inputs[k];
-          out += k ? ", " : "";
-          if (in.dims > 0 || in.type == "String") out += raw_arg(f, in, a[k]);
-          else if (in.type == "Real") out += a[k];
-          else if (in.type == "ExternalObject") out += "(" + a[k] + ").get()";
-          else if (in.type == "Boolean") out += "((" + a[k] + ") != 0.0 ? 1 : 0)";
-          else out += "static_cast<int>(std::lround(" + a[k] + "))";  // Integer, enumeration
-        }
-        out += ")";
-        if (f.outputs.empty() || f.outputs.front().type != "ExternalObject") return out;
-        // a constructor: the object held by the Params, its destructor called when the last of them goes
-        std::string type = f.name.substr(0, f.name.size() - std::string_view(".constructor").size());
-        const auto dtor = s.externals.functions.find(type + ".destructor");
-        if (dtor == s.externals.functions.end())
-          throw GenerateError("the external object " + type + " has no destructor");
-        if (dtor->second.why)
-          throw GenerateError("it calls the external function " + dtor->second.name + ": " + *dtor->second.why);
-        s.calls.insert(dtor->second.name);
-        return "std::shared_ptr<void>(" + out + ", ::" + wrapper.at(dtor->second.name) + ")";
-      }};
-  if (!s.ode_blocker && !d.unsupported.empty()) s.ode_blocker = "it has " + d.unsupported.front() + " equations";
-
-  std::map<std::string, const Var*> ordered, known, alias;
-  std::map<int, const Var*> by_id;
-  std::map<std::string, std::size_t> state_index;
-  for (const auto& v : d.ordered) {
-    ordered[v.name] = &v;
-    by_id[v.id] = &v;
-    if (v.variability == "continuousState") state_index.emplace(v.name, state_index.size());
+    if (s.ode_blocker) s.param_lines.clear(), s.eq_lines.clear();
+    return std::move(s);
   }
-  for (const auto& v : d.known) known[v.name] = &v;
-  for (const auto& v : d.alias) alias[v.name] = &v;
 
-  // An enumeration literal (Modelica.Blocks.Types.Smoothness.LinearSegments, articula#231) as its value, 1 for the first:
-  // by its type's literals, known from a parameter of that type bound to one of them, else from the external functions'
-  // enumeration inputs when the literal's name has one value in all of them.
-  std::map<std::string, std::vector<std::string>> enum_types;  // its type's name → its literals
-  std::vector<std::vector<std::string>> enum_lists;
-  const auto literals_of = [](std::string_view type) {
+ private:
+  // The station's names: its label, file, id and class.
+  void names() {
+    s.model = model;
+    s.label = short_name(model);
+    s.name = station_name(model);
+    s.id = snake(s.name);
+    s.cls = ident(s.label);
+
+    if (flat.empty())  // a when-clause's branches are in the flat model only (omc's dump keeps the first)
+      for (const auto& e : d.events) {
+        s.ode_blocker = "it has " + e + ", whose branches need the flat model";
+        break;
+      }
+  }
+
+  // The DAE's variables by name (ordered: the unknowns; known: parameters and constants; alias), the unknowns by id,
+  // and each state's index in x.
+  void index_variables() {
+    for (const auto& v : d.ordered) {
+      ordered[v.name] = &v;
+      by_id[v.id] = &v;
+      if (v.variability == "continuousState") state_index.emplace(v.name, state_index.size());
+    }
+    for (const auto& v : d.known) known[v.name] = &v;
+    for (const auto& v : d.alias) alias[v.name] = &v;
+  }
+
+  // An enumeration literal (Modelica.Blocks.Types.Smoothness.LinearSegments, articula#231) as its value, 1 for the
+  // first: by its type's literals, known from a parameter of that type bound to one of them, else from the external
+  // functions' enumeration inputs when the literal's name has one value in all of them.
+  static std::vector<std::string> literals_of(std::string_view type) {
     std::vector<std::string> out;
     if (!type.starts_with("enumeration(") || !type.ends_with(")")) return out;
     for (const auto& lit : split_list(type.substr(12, type.size() - 13)))
       out.push_back(trim(lit.substr(0, lit.find_first_of(" \t"))));
     return out;
-  };
-  for (const auto& v : d.known)
-    if (auto lits = literals_of(v.type); !lits.empty()) {
-      const std::string bound = trim(v.bind.empty() ? v.start : v.bind);
-      if (const auto dot = bound.rfind('.'); dot != std::string::npos) enum_types[bound.substr(0, dot)] = lits;
-      enum_lists.push_back(std::move(lits));
-    }
-  for (const auto& [n, f] : s.externals.functions)
-    for (const auto& a : f.inputs)
-      if (!a.literals.empty()) enum_lists.push_back(a.literals);
-  const auto enum_literal = [&](const std::string& n) -> std::optional<std::size_t> {
+  }
+  void enumerations() {
+    for (const auto& v : d.known)
+      if (auto lits = literals_of(v.type); !lits.empty()) {
+        const std::string bound = trim(v.bind.empty() ? v.start : v.bind);
+        if (const auto dot = bound.rfind('.'); dot != std::string::npos) enum_types[bound.substr(0, dot)] = lits;
+        enum_lists.push_back(std::move(lits));
+      }
+    for (const auto& [n, f] : s.externals.functions)
+      for (const auto& a : f.inputs)
+        if (!a.literals.empty()) enum_lists.push_back(a.literals);
+  }
+  std::optional<std::size_t> enum_literal(const std::string& n) const {
     const auto dot = n.rfind('.');
     if (dot == std::string::npos) return std::nullopt;
     const std::string type = n.substr(0, dot), lit = n.substr(dot + 1);
@@ -1979,79 +1964,72 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         found = i;
       }
     return found;
-  };
+  }
 
-  // C++ names, unique.
-  std::map<std::string, std::string> idents;
-  // Fields of Vars and Params (v.x, p_.k), so only C++ keywords are off limits.
-  std::set<std::string> taken = {"and",      "auto",     "bool",     "break",   "case",    "catch",     "char",
-                                 "class",    "const",    "continue", "default", "delete",  "do",        "double",
-                                 "else",     "enum",     "explicit", "extern",  "false",   "float",     "for",
-                                 "friend",   "goto",     "if",       "inline",  "int",     "long",      "namespace",
-                                 "new",      "not",      "operator", "or",      "private", "protected", "public",
-                                 "register", "return",   "short",    "signed",  "sizeof",  "static",    "struct",
-                                 "switch",   "template", "this",     "throw",   "true",    "try",       "typedef",
-                                 "union",    "unsigned", "using",    "virtual", "void",    "volatile",  "while"};
-  auto cname = [&](const std::string& n) -> const std::string& {
+  // A Modelica name's C++ name, unique: fields of Vars and Params (v.x, p_.k), so only C++ keywords are off limits.
+  const std::string& cname(const std::string& n) {
     auto it = idents.find(n);
     if (it != idents.end()) return it->second;
     std::string c = ident(n), base = c;
     if (taken.contains(c)) base = c += "_";
     for (int k = 2; !taken.insert(c).second; ++k) c = base + std::to_string(k);
     return idents[n] = c;
-  };
-
-  // Props: the top-level parameters with a value, then the fixed states' starts.
-  std::set<std::string> prop_vars;
-  for (const auto& v : d.known) {
-    if (!top_level(v) || v.variability != "parameter" || v.direction == "input" || hidden.contains(v.name)) continue;
-    if (v.type != "Real" && v.type != "Integer" && v.type != "Boolean") continue;
-    const auto value = number(v.bind.empty() ? v.start : v.bind);
-    if (fixed.contains(v.name)) {
-      s.notices.push_back("parameter " + v.name + " = " + (v.bind.empty() ? v.start : v.bind) +
-                          " is fixed in the station, not a prop: omc evaluates it, as it decides the model's structure "
-                          "(change it in the model and export again)");
-      continue;
-    }
-    if (!value) {
-      s.notices.push_back("parameter " + v.name + " = " + v.bind + " is computed, not a prop");
-      continue;
-    }
-    s.props.push_back({v.name, v.unit, *value});
-    prop_vars.insert(v.name);
   }
 
-  std::stable_sort(s.props.begin(), s.props.end(), [&](const Prop& a, const Prop& b) {
-    auto rank = [&](const Prop& p) {
-      return std::find(components.begin(), components.end(), p.id) - components.begin();
-    };
-    return rank(a) < rank(b);
-  });
+  // Props: the top-level parameters with a value (the fixed states' starts come with the states).
+  void props() {
+    for (const auto& v : d.known) {
+      if (!top_level(v) || v.variability != "parameter" || v.direction == "input" || hidden.contains(v.name)) continue;
+      if (v.type != "Real" && v.type != "Integer" && v.type != "Boolean") continue;
+      const auto value = number(v.bind.empty() ? v.start : v.bind);
+      if (fixed.contains(v.name)) {
+        s.notices.push_back(
+            "parameter " + v.name + " = " + (v.bind.empty() ? v.start : v.bind) +
+            " is fixed in the station, not a prop: omc evaluates it, as it decides the model's structure "
+            "(change it in the model and export again)");
+        continue;
+      }
+      if (!value) {
+        s.notices.push_back("parameter " + v.name + " = " + v.bind + " is computed, not a prop");
+        continue;
+      }
+      s.props.push_back({v.name, v.unit, *value});
+      prop_vars.insert(v.name);
+    }
 
-  for (const auto& v : d.known)
-    if (top_level(v) && v.direction == "input") s.inputs.push_back({v.name, v.unit, v.name});
-  for (const auto& v : d.ordered)  // an input the backend kept as an unknown
-    if (top_level(v) && v.direction == "input") s.inputs.push_back({v.name, v.unit, v.name});
-  auto by_declaration = [&](std::vector<Port>& ports) {
+    std::stable_sort(s.props.begin(), s.props.end(), [&](const Prop& a, const Prop& b) {
+      auto rank = [&](const Prop& p) {
+        return std::find(components.begin(), components.end(), p.id) - components.begin();
+      };
+      return rank(a) < rank(b);
+    });
+  }
+
+  // The inputs and outputs (and probes), each in declaration order.
+  void by_declaration(std::vector<Port>& ports) const {
     auto rank = [&](const Port& p) {
       return std::find(components.begin(), components.end(), p.modelica) - components.begin();
     };
     std::stable_sort(ports.begin(), ports.end(), [&](const Port& a, const Port& b) { return rank(a) < rank(b); });
-  };
-  by_declaration(s.inputs);
-  std::set<std::string> input_names;
-  for (const auto& p : s.inputs) input_names.insert(p.id);
+  }
+  void ports() {
+    for (const auto& v : d.known)
+      if (top_level(v) && v.direction == "input") s.inputs.push_back({v.name, v.unit, v.name});
+    for (const auto& v : d.ordered)  // an input the backend kept as an unknown
+      if (top_level(v) && v.direction == "input") s.inputs.push_back({v.name, v.unit, v.name});
+    by_declaration(s.inputs);
+    for (const auto& p : s.inputs) input_names.insert(p.id);
 
-  for (const auto* list : {&d.ordered, &d.alias, &d.known})
-    for (const auto& v : *list)
-      if (top_level(v) && (v.direction == "output" || probes.contains(v.name)))
-        s.outputs.push_back({v.name, v.unit, v.name});
-  by_declaration(s.outputs);
+    for (const auto* list : {&d.ordered, &d.alias, &d.known})
+      for (const auto& v : *list)
+        if (top_level(v) && (v.direction == "output" || probes.contains(v.name)))
+          s.outputs.push_back({v.name, v.unit, v.name});
+    by_declaration(s.outputs);
+  }
 
-  std::set<std::string> needed;            // known variables the C++ reads
-  std::set<std::string>* reads = nullptr;  // and those one binding reads, while emitting it
-  int alias_depth = 0;
-  std::function<std::string(std::string_view, bool)> spell = [&](std::string_view sv, bool der) -> std::string {
+  // A variable as the C++ reads it: a state x[i], an unknown or input v.x, a parameter p_.x (noted as needed), an
+  // alias's binding, an enumeration literal's value.
+  std::string spell_of(std::string_view sv, bool der) {
     const std::string n(sv);
     if (der) {
       if (state_index.contains(n)) return "v.der_" + cname(n);
@@ -2074,12 +2052,12 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     }
     if (const auto index = enum_literal(n)) return num(static_cast<double>(*index));
     throw GenerateError("unknown variable " + n);
-  };
+  }
 
   // An array argument (articula#231): a variable omc scalarised (table → table[1,1], table[1,2], …), a vector {a, b} or
   // a matrix [a, b; c, d], as a temporary array of its elements in row-major order, Modelica's external layout, then
   // its sizes. A String: a literal, or a parameter bound to one.
-  raw_arg = [&](const ExternalFunction& f, const ExternalArg& in, const std::string& text) -> std::string {
+  std::string raw_arg(const ExternalFunction& f, const ExternalArg& in, const std::string& text) const {
     const auto refuse = [&](const std::string& why) -> std::string {
       throw GenerateError("it calls the external function " + f.name + ": its input " + in.name + " is `" + text +
                           "`, " + why);
@@ -2163,11 +2141,59 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       out += ", std::size_t{" + std::to_string(rows.size()) + "}, std::size_t{" + std::to_string(cols) + "}";
     else out += ", std::size_t{" + std::to_string(rows.size() * cols) + "}";
     return out;
-  };
+  }
+
+  // A call to one of the model's external functions, through its C wrapper; nullopt: `id` is none of them.
+  std::optional<std::string> external_call(std::string_view id, const std::vector<std::string>& a) {
+    const auto it = s.externals.functions.find(std::string(id));
+    if (it == s.externals.functions.end()) return std::nullopt;
+    const ExternalFunction& f = it->second;
+    if (f.why) throw GenerateError("it calls the external function " + f.name + ": " + *f.why);
+    if (a.size() != f.inputs.size())
+      throw GenerateError(f.name + "() with " + std::to_string(a.size()) + " arguments, for its " +
+                          std::to_string(f.inputs.size()) + " inputs");
+    // an MSL table read from a file (or usertab()): a station's module has no file access (articula#231)
+    if (f.c_name.starts_with("ModelicaStandardTables_"))
+      for (std::size_t k = 0; k < a.size(); ++k)
+        if (f.inputs[k].name == "fileName" || f.inputs[k].name == "tableName") {
+          std::string value;
+          try {
+            value = raw_arg(f, f.inputs[k], a[k]);
+          } catch (const GenerateError&) {  // not a constant: computed from the file's name
+          }
+          if (value == cpp_string("NoName")) continue;
+          std::string table = binding.ends_with(".tableID") ? binding.substr(0, binding.size() - 8) : binding;
+          throw GenerateError(
+              "the table " + (table.empty() ? std::string() : table + " ") +
+              "is read from a file (tableOnFile = true), and a station's module has no file access: give "
+              "the table in the model (table = [...], tableOnFile = false)");
+        }
+    s.calls.insert(f.name);
+    std::string out = "::" + wrapper.at(f.name) + "(";
+    for (std::size_t k = 0; k < a.size(); ++k) {
+      const ExternalArg& in = f.inputs[k];
+      out += k ? ", " : "";
+      if (in.dims > 0 || in.type == "String") out += raw_arg(f, in, a[k]);
+      else if (in.type == "Real") out += a[k];
+      else if (in.type == "ExternalObject") out += "(" + a[k] + ").get()";
+      else if (in.type == "Boolean") out += "((" + a[k] + ") != 0.0 ? 1 : 0)";
+      else out += "static_cast<int>(std::lround(" + a[k] + "))";  // Integer, enumeration
+    }
+    out += ")";
+    if (f.outputs.empty() || f.outputs.front().type != "ExternalObject") return out;
+    // a constructor: the object held by the Params, its destructor called when the last of them goes
+    std::string type = f.name.substr(0, f.name.size() - std::string_view(".constructor").size());
+    const auto dtor = s.externals.functions.find(type + ".destructor");
+    if (dtor == s.externals.functions.end()) throw GenerateError("the external object " + type + " has no destructor");
+    if (dtor->second.why)
+      throw GenerateError("it calls the external function " + dtor->second.name + ": " + *dtor->second.why);
+    s.calls.insert(dtor->second.name);
+    return "std::shared_ptr<void>(" + out + ", ::" + wrapper.at(dtor->second.name) + ")";
+  }
 
   // A torn set of equations (a BLT block of more than one): linear in its unknowns, it is assembled as A·z = b at each
   // pass and solved with solve_torn(); else it can't be an ODE yet (F2). False when it set ode_blocker.
-  const auto torn_set = [&](const std::vector<int>& block) {
+  bool torn_set(const std::vector<int>& block) {
     std::string set;
     for (const int e : block) set += (set.empty() ? "" : ", ") + std::to_string(e);
     std::vector<const Var*> z;
@@ -2301,42 +2327,25 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     }
     s.torn = true;
     return true;
-  };
+  }
 
-  // The discrete state (F3): the discrete variables, read by pre(); then each relation the equations hold.
-  std::map<std::string, std::size_t> discrete_slot;
-  for (const auto& v : d.ordered)
-    if (v.variability == "discrete" && !v.name.starts_with("$")) {  // not omc's $whenCondition: eval() has it
-      discrete_slot.emplace(v.name, discrete_slot.size());
-      s.discrete_fields.push_back(cname(v.name));
-      s.discrete_names.push_back(v.name);
-      s.discrete_starts.push_back(v.start.empty() ? "0.0" : v.start);  // translated with the params, below
-    }
-  std::map<std::string, std::size_t> relation_index;
-  const Hybrid hybrid{
-      .relation =
-          [&](const std::string& a, std::string_view op, const std::string& b, const std::string& text) {
-            Spec::Relation r{
-                .g = "(" + a + ") - (" + b + ")", .text = text, .above = op.front() == '>', .equal = op.size() == 2};
-            const auto [it, added] = relation_index.emplace(r.g + " " + std::string(op), s.relations.size());
-            if (added) s.relations.push_back(std::move(r));
-            return "(d[" + std::to_string(s.discrete_fields.size() + it->second) + "] != 0.0)";
-          },
-      .pre = [&](std::string_view n) -> std::string {
-        if (const auto it = discrete_slot.find(std::string(n)); it != discrete_slot.end())
-          return "d[" + std::to_string(it->second) + "]";
-        return spell(n, false);  // a continuous variable: its value, as between events
-      },
-      .initial = {}};
+  // The discrete state (F3): the discrete variables, read by pre(); `hybrid` holds each relation the equations read.
+  void discrete_state() {
+    for (const auto& v : d.ordered)
+      if (v.variability == "discrete" && !v.name.starts_with("$")) {  // not omc's $whenCondition: eval() has it
+        discrete_slot.emplace(v.name, discrete_slot.size());
+        s.discrete_fields.push_back(cname(v.name));
+        s.discrete_names.push_back(v.name);
+        s.discrete_starts.push_back(v.start.empty() ? "0.0" : v.start);  // translated with the params, below
+      }
+  }
 
-  try {
-    const Calling calling(&calls);
-    for (const auto& p : s.inputs) s.var_fields.push_back(cname(p.modelica));
-    std::optional<Holding> holding(std::in_place, &hybrid);
+  // The equations eval() runs, block by block of omc's BLT: an assignment, a torn set, or a when-clause's variable.
+  void equations() {
     for (const auto& block : d.blt) {
-      if (s.ode_blocker) break;
+      if (s.ode_blocker) return;
       if (block.size() > 1) {
-        if (!torn_set(block)) break;
+        if (!torn_set(block)) return;
         continue;
       }
       const int eq_id = block.front();
@@ -2348,7 +2357,7 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         const auto slot = var ? discrete_slot.find(var->name) : discrete_slot.end();
         if (slot == discrete_slot.end()) {
           s.ode_blocker = "equation " + std::to_string(eq_id) + ", a when-clause's, assigns no discrete variable";
-          break;
+          return;
         }
         s.var_fields.push_back(cname(var->name));
         s.eq_lines.push_back("v." + cname(var->name) + " = d[" + std::to_string(slot->second) + "];");
@@ -2358,7 +2367,7 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       const auto sides = split_equation(text);
       if (!var || !sides) {
         s.ode_blocker = "equation " + std::to_string(eq_id) + " isn't an assignment";
-        break;
+        return;
       }
       const bool state = state_index.contains(var->name);
       const std::string target = state ? "der(" + var->name + ")" : var->name;
@@ -2367,107 +2376,108 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       else if (sides->second == target) rhs = sides->first;
       else {
         s.ode_blocker = "equation `" + text + "` is implicit in " + var->name;
-        break;
+        return;
       }
       const std::string field = state ? "der_" + cname(var->name) : cname(var->name);
       s.var_fields.push_back(field);
       s.eq_lines.push_back("v." + field + " = " + to_cpp(rhs, spell) + ";");
     }
-    // The when-clauses, from the flat model: a branch runs when its condition rises, the first of its clause
-    if (!s.ode_blocker) {
-      const Hybrid in_condition{.relation = hybrid.relation, .pre = hybrid.pre, .initial = "initial_"};
-      const Hybrid in_body{.relation = nullptr, .pre = hybrid.pre, .initial = ""};  // run at events: as they are
-      for (const auto& clause : when_clauses(flat)) {
-        s.when_code += "    ";
-        for (std::size_t j = 0; j < clause.size(); ++j) {
-          const auto& b = clause[j];
-          // a vector of conditions, when {a, b} (a CombiTimeTable's time events, articula#231): it runs when any rises
-          std::vector<std::string> parts = {b.condition};
-          if (b.condition.starts_with("{") && b.condition.ends_with("}"))
-            parts = split_list(std::string_view(b.condition).substr(1, b.condition.size() - 2));
-          std::string rose;
-          for (const auto& part : parts) {
-            rose += (rose.empty() ? "" : " || ") + ("rose(" + std::to_string(s.conditions.size()) + ")");
-            {
-              const Holding h(&in_condition);
-              s.conditions.push_back(to_cpp(part, spell));
-            }
-            s.condition_texts.push_back(part);
-            s.at_start.push_back(part.find("initial()") != std::string::npos);
+  }
+
+  // The when-clauses, from the flat model: a branch runs when its condition rises, the first of its clause.
+  void when_code() {
+    const Hybrid in_condition{.relation = hybrid.relation, .pre = hybrid.pre, .initial = "initial_"};
+    const Hybrid in_body{.relation = nullptr, .pre = hybrid.pre, .initial = ""};  // run at events: as they are
+    for (const auto& clause : when_clauses(flat)) {
+      s.when_code += "    ";
+      for (std::size_t j = 0; j < clause.size(); ++j) {
+        const auto& b = clause[j];
+        // a vector of conditions, when {a, b} (a CombiTimeTable's time events, articula#231): it runs when any rises
+        std::vector<std::string> parts = {b.condition};
+        if (b.condition.starts_with("{") && b.condition.ends_with("}"))
+          parts = split_list(std::string_view(b.condition).substr(1, b.condition.size() - 2));
+        std::string rose;
+        for (const auto& part : parts) {
+          rose += (rose.empty() ? "" : " || ") + ("rose(" + std::to_string(s.conditions.size()) + ")");
+          {
+            const Holding h(&in_condition);
+            s.conditions.push_back(to_cpp(part, spell));
           }
-          // The body's equations, sorted so each reads the new values of those it needs (a when-clause's equations hold
-          // together: nextTimeEvent from nextTimeEventScaled); the reinits last, from the new values too.
-          struct Assign {
-            std::string st, rhs;
-            std::size_t slot = 0;
-            std::set<std::string> reads;
-          };
-          std::vector<Assign> assigns;
-          std::vector<std::string> reinits;
-          const Holding h(&in_body);
-          for (const auto& st : b.body) {
-            if (is_call(st, "assert")) continue;
-            if (is_call(st, "terminate")) throw GenerateError("it calls terminate(), which the ODE path doesn't take");
-            if (is_call(st, "reinit")) {
-              reinits.push_back(st);
-              continue;
-            }
-            const auto sides = split_equation(st);
-            const auto slot = sides ? discrete_slot.find(sides->first) : discrete_slot.end();
-            if (slot == discrete_slot.end())
-              throw GenerateError("the when-clause's `" + st + "` assigns no discrete variable omc's back end keeps");
-            Assign a{.st = st, .rhs = sides->second, .slot = slot->second, .reads = {}};
-            const std::function<std::string(std::string_view, bool)> recording = [&](std::string_view n, bool der) {
-              a.reads.insert(std::string(n));
-              return spell(n, der);
-            };
-            to_cpp(a.rhs, recording);
-            assigns.push_back(std::move(a));
+          s.condition_texts.push_back(part);
+          s.at_start.push_back(part.find("initial()") != std::string::npos);
+        }
+        // The body's equations, sorted so each reads the new values of those it needs (a when-clause's equations hold
+        // together: nextTimeEvent from nextTimeEventScaled); the reinits last, from the new values too.
+        struct Assign {
+          std::string st, rhs;
+          std::size_t slot = 0;
+          std::set<std::string> reads;
+        };
+        std::vector<Assign> assigns;
+        std::vector<std::string> reinits;
+        const Holding h(&in_body);
+        for (const auto& st : b.body) {
+          if (is_call(st, "assert")) continue;
+          if (is_call(st, "terminate")) throw GenerateError("it calls terminate(), which the ODE path doesn't take");
+          if (is_call(st, "reinit")) {
+            reinits.push_back(st);
+            continue;
           }
-          std::map<std::string, std::size_t> now;  // a variable this branch has assigned → its slot in next
-          const std::function<std::string(std::string_view, bool)> body_spell = [&](std::string_view n, bool der) {
-            if (const auto it = now.find(std::string(n)); !der && it != now.end())
-              return "next[" + std::to_string(it->second) + "]";
+          const auto sides = split_equation(st);
+          const auto slot = sides ? discrete_slot.find(sides->first) : discrete_slot.end();
+          if (slot == discrete_slot.end())
+            throw GenerateError("the when-clause's `" + st + "` assigns no discrete variable omc's back end keeps");
+          Assign a{.st = st, .rhs = sides->second, .slot = slot->second, .reads = {}};
+          const std::function<std::string(std::string_view, bool)> recording = [&](std::string_view n, bool der) {
+            a.reads.insert(std::string(n));
             return spell(n, der);
           };
-          std::string body;
-          for (std::vector<bool> done(assigns.size(), false);
-               std::find(done.begin(), done.end(), false) != done.end();) {
-            bool moved = false;
-            for (std::size_t k = 0; k < assigns.size(); ++k) {
-              if (done[k]) continue;
-              const bool waits = std::any_of(assigns.begin(), assigns.end(), [&](const Assign& o) {
-                const std::size_t i = static_cast<std::size_t>(&o - assigns.data());
-                return i != k && !done[i] && assigns[k].reads.contains(s.discrete_names[o.slot]);
-              });
-              if (waits) continue;
-              body += "      next[" + std::to_string(assigns[k].slot) + "] = static_cast<double>(" +
-                      to_cpp(assigns[k].rhs, body_spell) + ");\n";
-              now[s.discrete_names[assigns[k].slot]] = assigns[k].slot;
-              done[k] = moved = true;
-            }
-            if (!moved)
-              throw GenerateError(
-                  "the when-clause's equations read each other in a loop, which the ODE path doesn't take");
-          }
-          for (const auto& st : reinits) {
-            const std::size_t open = st.find('('), close = st.rfind(')');
-            const std::string args = st.substr(open + 1, close - open - 1);
-            const auto parts_of = split_list(args);
-            const auto it = parts_of.size() == 2 ? state_index.find(parts_of[0]) : state_index.end();
-            if (it == state_index.end())
-              throw GenerateError("`" + st + "` reinitialises no state omc's back end keeps");
-            body += "      xr[" + std::to_string(it->second) + "] = " + to_cpp(parts_of[1], body_spell) + ";\n";
-            s.reinit = true;
-          }
-          s.when_code += std::string(j ? " else " : "") + "if (" + rose + ") {  // " +
-                         std::string(j ? "elsewhen " : "when ") + b.condition + "\n" + body + "    }";
+          to_cpp(a.rhs, recording);
+          assigns.push_back(std::move(a));
         }
-        s.when_code += "\n";
+        std::map<std::string, std::size_t> now;  // a variable this branch has assigned → its slot in next
+        const std::function<std::string(std::string_view, bool)> body_spell = [&](std::string_view n, bool der) {
+          if (const auto it = now.find(std::string(n)); !der && it != now.end())
+            return "next[" + std::to_string(it->second) + "]";
+          return spell(n, der);
+        };
+        std::string body;
+        for (std::vector<bool> done(assigns.size(), false); std::find(done.begin(), done.end(), false) != done.end();) {
+          bool moved = false;
+          for (std::size_t k = 0; k < assigns.size(); ++k) {
+            if (done[k]) continue;
+            const bool waits = std::any_of(assigns.begin(), assigns.end(), [&](const Assign& o) {
+              const std::size_t i = static_cast<std::size_t>(&o - assigns.data());
+              return i != k && !done[i] && assigns[k].reads.contains(s.discrete_names[o.slot]);
+            });
+            if (waits) continue;
+            body += "      next[" + std::to_string(assigns[k].slot) + "] = static_cast<double>(" +
+                    to_cpp(assigns[k].rhs, body_spell) + ");\n";
+            now[s.discrete_names[assigns[k].slot]] = assigns[k].slot;
+            done[k] = moved = true;
+          }
+          if (!moved)
+            throw GenerateError(
+                "the when-clause's equations read each other in a loop, which the ODE path doesn't take");
+        }
+        for (const auto& st : reinits) {
+          const std::size_t open = st.find('('), close = st.rfind(')');
+          const std::string args = st.substr(open + 1, close - open - 1);
+          const auto parts_of = split_list(args);
+          const auto it = parts_of.size() == 2 ? state_index.find(parts_of[0]) : state_index.end();
+          if (it == state_index.end()) throw GenerateError("`" + st + "` reinitialises no state omc's back end keeps");
+          body += "      xr[" + std::to_string(it->second) + "] = " + to_cpp(parts_of[1], body_spell) + ";\n";
+          s.reinit = true;
+        }
+        s.when_code += std::string(j ? " else " : "") + "if (" + rose + ") {  // " +
+                       std::string(j ? "elsewhen " : "when ") + b.condition + "\n" + body + "    }";
       }
+      s.when_code += "\n";
     }
-    holding.reset();
-    for (auto& start : s.discrete_starts) start = to_cpp(start, spell);
+  }
+
+  // What the events came to, for the notices: relations held, discrete variables, when-branches; relations not held.
+  void event_notices() {
     if (s.hybrid())
       s.notices.push_back("events: " + std::to_string(s.relations.size()) + " relations held, " +
                           std::to_string(s.discrete_fields.size()) + " discrete variables, " +
@@ -2475,116 +2485,208 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     for (const auto& text : s.unheld)
       s.notices.push_back("events: " + text +
                           " is inside a nonlinear torn set, so the ODE station evaluates it as it is, with no event");
-    std::vector<std::string> initial = s.ode_blocker ? std::vector<std::string>() : initial_equations(flat);
-    // a variable other than a state with fixed = true is held at its start too (a mass's position, when omc picked
-    // a spring's stretch for the state), as omc's initial problem holds it
-    if (!s.ode_blocker && !flat.empty())
+  }
+
+  // The initial equations, and a variable other than a state with fixed = true, held at its start too (a mass's
+  // position, when omc picked a spring's stretch for the state), as omc's initial problem holds it.
+  std::vector<std::string> initial_problem() const {
+    std::vector<std::string> initial = initial_equations(flat);
+
+    if (!flat.empty())
       for (const auto& v : d.ordered)
         if (v.fixed && !state_index.contains(v.name) && v.type == "Real" && v.direction != "input" &&
             (v.variability == "continuous" || v.variability == "continuousDummyState"))
           initial.push_back(v.name + " = " + (v.start.empty() ? "0.0" : v.start));
-    if (!s.ode_blocker) {
-      for (const auto& o : s.outputs) s.output_exprs.push_back(spell(o.modelica, false));
-      s.feedthrough = reads_inputs(s);
-      // The MultiBody shapes, each value as the equations spell its variable: before the parameters, which they may read
-      for (const auto& sh : shapes) {
-        if (sh["ident"].get<std::string>().starts_with("world.")) continue;  // the World's arrows and letters
-        Spec::Shape shape{
-            .ident = sh["ident"].get<std::string>(), .color = shape_color(sh), .kind = shape_kind(sh), .values = {}};
-        for_each_shape_value(sh, [&](const nlohmann::json& v) {
-          std::string value = "0.0";
-          if (v.is_number()) value = num(v.get<double>());
-          else try {
-              value = spell(v.get<std::string>(), false);
-            } catch (const GenerateError&) {
-              s.notices.push_back("the ODE has no " + v.get<std::string>() + "; its shape uses 0");
-            }
-          shape.values.push_back(std::move(value));
-        });
-        s.shapes.push_back(std::move(shape));
-      }
-      for (const auto& v : d.ordered) {
-        if (!state_index.contains(v.name)) continue;
-        s.states.emplace_back(v.name, v.unit);
-        s.der_fields.push_back("der_" + cname(v.name));
-        const auto value = number(v.start);
-        if (v.fixed && value) {
-          const std::string id = cname(v.name) + "_start";
-          s.props.push_back({id, v.unit, *value});
-          s.start_exprs.push_back("get_or(in, " + cpp_string(id) + ")");
-        } else {
-          s.start_exprs.push_back(v.start.empty() ? "0.0" : to_cpp(v.start, spell));
-          if (!v.fixed && initial.empty())
-            s.notices.push_back("state " + v.name + " starts at its start value " + (v.start.empty() ? "0" : v.start) +
-                                " (it has no initial equations)");
-        }
-      }
-      // The initial equations, for the states not fixed: as many as those states, each a residual through eval()
-      if (!initial.empty()) {
-        std::string names;
-        for (const auto& v : d.ordered)
-          if (state_index.contains(v.name) && !v.fixed) {
-            s.init_states.push_back(state_index.at(v.name));
-            names += (names.empty() ? "" : ", ") + v.name;
+    return initial;
+  }
+
+  // The outputs as the C++ reads them, and whether an output reads an input directly (feedthrough).
+  void outputs() {
+    for (const auto& o : s.outputs) s.output_exprs.push_back(spell(o.modelica, false));
+    s.feedthrough = reads_inputs(s);
+  }
+
+  // The MultiBody shapes, each value as the equations spell its variable: before the parameters, which they may read.
+  void add_shapes() {
+    for (const auto& sh : shapes) {
+      if (sh["ident"].get<std::string>().starts_with("world.")) continue;  // the World's arrows and letters
+      Spec::Shape shape{
+          .ident = sh["ident"].get<std::string>(), .color = shape_color(sh), .kind = shape_kind(sh), .values = {}};
+      for_each_shape_value(sh, [&](const nlohmann::json& v) {
+        std::string value = "0.0";
+        if (v.is_number()) value = num(v.get<double>());
+        else try {
+            value = spell(v.get<std::string>(), false);
+          } catch (const GenerateError&) {
+            s.notices.push_back("the ODE has no " + v.get<std::string>() + "; its shape uses 0");
           }
-        const auto count = [](std::size_t n, const std::string& what) {
-          return std::to_string(n) + " " + what + (n == 1 ? "" : "s");
-        };
-        if (initial.size() != s.init_states.size())
-          throw GenerateError(count(initial.size(), "initial equation") + " for " +
-                              count(s.init_states.size(), "state") + " not fixed" +
-                              (names.empty() ? "" : " (" + names + ")"));
-        for (const auto& eq : initial) {
-          const auto sides = split_equation(eq);
-          if (!sides) throw GenerateError("the initial equation `" + eq + "` isn't an equation of two sides");
-          s.init_residuals.push_back("(" + to_cpp(sides->first, spell) + ") - (" + to_cpp(sides->second, spell) + ")");
-        }
-        s.init_what = "the initial problem for " + names;
-        s.notices.push_back("the initial equations solve for " + names +
-                            " (Newton from the start values, the inputs at 0)");
-      }
-      // Parameters in dependency order: each after what its binding reads.
-      std::set<std::string> done, visiting;
-      std::function<void(const std::string&)> emit = [&](const std::string& n) {
-        if (done.contains(n)) return;
-        if (!visiting.insert(n).second) throw GenerateError("parameter binding loop at " + n);
-        const Var& v = *known.at(n);
-        std::string value;
-        if (prop_vars.contains(n)) {
-          value = "get_or(in, " + cpp_string(n) + ")";
-        } else {
-          const std::string expr = v.bind.empty() ? v.start : v.bind;
-          if (expr.empty()) s.notices.push_back(n + " has no value; using 0");
-          std::set<std::string> mine, *outer = reads;
-          reads = &mine;
-          const std::string outer_binding = std::exchange(binding, n);
-          value = expr.empty() ? "0.0" : to_cpp(expr, spell);
-          binding = outer_binding;
-          reads = outer;
-          if (v.type == "ExternalObject") {  // an MSL table's ID: its constructor's object (articula#231)
-            if (!value.starts_with("std::shared_ptr<void>("))
-              throw GenerateError("the external object " + n + " is bound to `" + expr + "`, not to its constructor");
-            s.object_fields.insert(cname(n));
-          }
-          for (const auto& m : mine) emit(m);
-        }
-        visiting.erase(n);
-        done.insert(n);
-        s.param_fields.push_back(cname(n));
-        s.param_lines.push_back("p_." + cname(n) + " = " + value + ";");
-      };
-      for (const std::set<std::string> first = needed; const auto& n : first) emit(n);
-      for (bool more = true; more;) {  // bindings may have pulled in more
-        more = false;
-        for (const std::set<std::string> now = needed; const auto& n : now)
-          if (!done.contains(n)) emit(n), more = true;
+        shape.values.push_back(std::move(value));
+      });
+      s.shapes.push_back(std::move(shape));
+    }
+  }
+
+  // The states, their derivatives and their starts: a fixed start is a prop.
+  void states(const std::vector<std::string>& initial) {
+    for (const auto& v : d.ordered) {
+      if (!state_index.contains(v.name)) continue;
+      s.states.emplace_back(v.name, v.unit);
+      s.der_fields.push_back("der_" + cname(v.name));
+      const auto value = number(v.start);
+      if (v.fixed && value) {
+        const std::string id = cname(v.name) + "_start";
+        s.props.push_back({id, v.unit, *value});
+        s.start_exprs.push_back("get_or(in, " + cpp_string(id) + ")");
+      } else {
+        s.start_exprs.push_back(v.start.empty() ? "0.0" : to_cpp(v.start, spell));
+        if (!v.fixed && initial.empty())
+          s.notices.push_back("state " + v.name + " starts at its start value " + (v.start.empty() ? "0" : v.start) +
+                              " (it has no initial equations)");
       }
     }
-  } catch (const GenerateError& e) {
-    s.ode_blocker = e.what();
   }
-  if (s.ode_blocker) s.param_lines.clear(), s.eq_lines.clear();
-  return s;
+
+  // The initial equations, for the states not fixed: as many as those states, each a residual through eval().
+  void initial_residuals(const std::vector<std::string>& initial) {
+    std::string names;
+    for (const auto& v : d.ordered)
+      if (state_index.contains(v.name) && !v.fixed) {
+        s.init_states.push_back(state_index.at(v.name));
+        names += (names.empty() ? "" : ", ") + v.name;
+      }
+    const auto count = [](std::size_t n, const std::string& what) {
+      return std::to_string(n) + " " + what + (n == 1 ? "" : "s");
+    };
+    if (initial.size() != s.init_states.size())
+      throw GenerateError(count(initial.size(), "initial equation") + " for " + count(s.init_states.size(), "state") +
+                          " not fixed" + (names.empty() ? "" : " (" + names + ")"));
+    for (const auto& eq : initial) {
+      const auto sides = split_equation(eq);
+      if (!sides) throw GenerateError("the initial equation `" + eq + "` isn't an equation of two sides");
+      s.init_residuals.push_back("(" + to_cpp(sides->first, spell) + ") - (" + to_cpp(sides->second, spell) + ")");
+    }
+    s.init_what = "the initial problem for " + names;
+    s.notices.push_back("the initial equations solve for " + names +
+                        " (Newton from the start values, the inputs at 0)");
+  }
+
+  // Parameters in dependency order: each after what its binding reads.
+  void parameters() {
+    std::set<std::string> done, visiting;
+    std::function<void(const std::string&)> emit = [&](const std::string& n) {
+      if (done.contains(n)) return;
+      if (!visiting.insert(n).second) throw GenerateError("parameter binding loop at " + n);
+      const Var& v = *known.at(n);
+      std::string value;
+      if (prop_vars.contains(n)) {
+        value = "get_or(in, " + cpp_string(n) + ")";
+      } else {
+        const std::string expr = v.bind.empty() ? v.start : v.bind;
+        if (expr.empty()) s.notices.push_back(n + " has no value; using 0");
+        std::set<std::string> mine, *outer = reads;
+        reads = &mine;
+        const std::string outer_binding = std::exchange(binding, n);
+        value = expr.empty() ? "0.0" : to_cpp(expr, spell);
+        binding = outer_binding;
+        reads = outer;
+        if (v.type == "ExternalObject") {  // an MSL table's ID: its constructor's object (articula#231)
+          if (!value.starts_with("std::shared_ptr<void>("))
+            throw GenerateError("the external object " + n + " is bound to `" + expr + "`, not to its constructor");
+          s.object_fields.insert(cname(n));
+        }
+        for (const auto& m : mine) emit(m);
+      }
+      visiting.erase(n);
+      done.insert(n);
+      s.param_fields.push_back(cname(n));
+      s.param_lines.push_back("p_." + cname(n) + " = " + value + ";");
+    };
+    for (const std::set<std::string> first = needed; const auto& n : first) emit(n);
+    for (bool more = true; more;) {  // bindings may have pulled in more
+      more = false;
+      for (const std::set<std::string> now = needed; const auto& n : now)
+        if (!done.contains(n)) emit(n), more = true;
+    }
+  }
+
+  const Dae& d;
+  const std::string& model;
+  const std::vector<std::string>& components;
+  const std::set<std::string>& probes;
+  const std::set<std::string>& hidden;
+  const std::set<std::string>& fixed;
+  std::string_view flat;
+  const Externals* externals;
+  const nlohmann::json& shapes;
+
+  Spec s;
+  std::map<std::string, std::string> wrapper;  // an external "C" function → its wrapper (wrappers())
+
+  std::map<std::string, const Var*> ordered, known, alias;
+  std::map<int, const Var*> by_id;
+  std::map<std::string, std::size_t> state_index;
+  std::map<std::string, std::vector<std::string>> enum_types;  // its type's name → its literals
+  std::vector<std::vector<std::string>> enum_lists;
+  std::map<std::string, std::string> idents;
+  std::set<std::string> taken = {"and",      "auto",     "bool",     "break",   "case",    "catch",     "char",
+                                 "class",    "const",    "continue", "default", "delete",  "do",        "double",
+                                 "else",     "enum",     "explicit", "extern",  "false",   "float",     "for",
+                                 "friend",   "goto",     "if",       "inline",  "int",     "long",      "namespace",
+                                 "new",      "not",      "operator", "or",      "private", "protected", "public",
+                                 "register", "return",   "short",    "signed",  "sizeof",  "static",    "struct",
+                                 "switch",   "template", "this",     "throw",   "true",    "try",       "typedef",
+                                 "union",    "unsigned", "using",    "virtual", "void",    "volatile",  "while"};
+  std::set<std::string> prop_vars;
+  std::set<std::string> input_names;
+
+  std::set<std::string> needed;            // known variables the C++ reads
+  std::set<std::string>* reads = nullptr;  // and those one binding reads, while emitting it
+  int alias_depth = 0;
+  const std::function<std::string(std::string_view, bool)> spell = [this](std::string_view n, bool der) {
+    return spell_of(n, der);
+  };
+  // The parameter whose binding is being translated, for a refusal's words.
+  std::string binding;
+  const Calls calls{
+
+      .builtin = [this](std::string_view id) -> std::string {
+        const auto it = s.externals.functions.find(std::string(id));
+        return it != s.externals.functions.end() && it->second.language == "builtin" ? it->second.c_name
+                                                                                     : std::string();
+      },
+      .raw = [this](std::string_view id) -> std::vector<bool> {
+        const auto it = s.externals.functions.find(std::string(id));
+        if (it == s.externals.functions.end() || it->second.why || it->second.language != "C") return {};
+        std::vector<bool> raw;
+        for (const auto& a : it->second.inputs) raw.push_back(a.dims > 0 || a.type == "String");
+        return std::find(raw.begin(), raw.end(), true) == raw.end() ? std::vector<bool>() : raw;
+      },
+      .call = [this](std::string_view id, const std::vector<std::string>& a) { return external_call(id, a); }};
+
+  std::map<std::string, std::size_t> discrete_slot;
+  std::map<std::string, std::size_t> relation_index;
+  const Hybrid hybrid{
+      .relation =
+          [this](const std::string& a, std::string_view op, const std::string& b, const std::string& text) {
+            Spec::Relation r{
+                .g = "(" + a + ") - (" + b + ")", .text = text, .above = op.front() == '>', .equal = op.size() == 2};
+            const auto [it, added] = relation_index.emplace(r.g + " " + std::string(op), s.relations.size());
+            if (added) s.relations.push_back(std::move(r));
+            return "(d[" + std::to_string(s.discrete_fields.size() + it->second) + "] != 0.0)";
+          },
+      .pre = [this](std::string_view n) -> std::string {
+        if (const auto it = discrete_slot.find(std::string(n)); it != discrete_slot.end())
+          return "d[" + std::to_string(it->second) + "]";
+        return spell(n, false);  // a continuous variable: its value, as between events
+      },
+      .initial = {}};
+};
+
+Spec build(const Dae& d, const std::string& model, const std::vector<std::string>& components,
+           const std::set<std::string>& probes, const std::set<std::string>& hidden,
+           const std::set<std::string>& fixed = {}, std::string_view flat = {}, const Externals* externals = nullptr,
+           const nlohmann::json& shapes = nlohmann::json::array()) {
+  return SpecBuilder(d, model, components, probes, hidden, fixed, flat, externals, shapes).run();
 }
 
 // --- files ---

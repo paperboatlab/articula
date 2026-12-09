@@ -41,6 +41,7 @@ import { failed, HELP, toast } from "./docs.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
 import { SettingsDialog } from "./SettingsDialog.tsx";
 
+import { usePage } from "../state/page.tsx";
 export type WindowDialogsProps = {
   actions: Actions;
   apps: AppEntry[];
@@ -80,7 +81,6 @@ export type WindowDialogsProps = {
   set: ReturnType<typeof useSettings>[1];
   setEditor: (next: EditorSettings) => void;
   setLibraries: Dispatch<SetStateAction<number>>;
-  setSelectedMessage: Dispatch<SetStateAction<Message | null>>;
   setSwitcher: Dispatch<SetStateAction<SwitchItem[] | null>>;
   settle: () => Promise<boolean>;
   shared: SharedSettings;
@@ -95,6 +95,7 @@ export type WindowDialogsProps = {
 };
 
 export function WindowDialogs(o: WindowDialogsProps) {
+  const { dispatch } = usePage();
   const {
     actions,
     apps,
@@ -131,7 +132,6 @@ export function WindowDialogs(o: WindowDialogsProps) {
     set,
     setEditor,
     setLibraries,
-    setSelectedMessage,
     setSwitcher,
     settle,
     shared,
@@ -199,7 +199,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
         triggerRef={conKey}
         messages={messages}
         selected={selectedMessage}
-        onSelect={setSelectedMessage}
+        onSelect={(message) => dispatch({ type: "messages/select", message })}
         onOpen={(m) => (stopped && m === messages[0] ? openStop(stopped) : openMessage(m))}
         checking={checking}
         canCheck={!!model}

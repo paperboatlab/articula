@@ -14,6 +14,7 @@ import type { ConsoleTab } from "../state/console.ts";
 import type { Actions, RunFailure } from "../store/index.tsx";
 import { type CheckResult, checkTargets, classesIn, passes, resultMessages, summary } from "./checkAll.ts";
 
+import { usePage } from "../state/page.tsx";
 export type CheckOf = {
   actions: Actions;
   api: StudioApi | null;
@@ -25,9 +26,6 @@ export type CheckOf = {
   pendingLine: RefObject<number>;
   say: (text: string, level?: Log["level"]) => void;
   setChecking: Dispatch<SetStateAction<boolean>>;
-  setLastCheck: Dispatch<SetStateAction<{ reply: string; messages: Message[] } | null>>;
-  setMessages: Dispatch<SetStateAction<Message[]>>;
-  setSelectedMessage: Dispatch<SetStateAction<Message | null>>;
   setSourceLine: Dispatch<SetStateAction<number>>;
   setStageView: Dispatch<SetStateAction<Stage>>;
   withinOf: (entry?: WorkspaceEntry) => string;
@@ -35,6 +33,7 @@ export type CheckOf = {
 };
 
 export function useCheck(o: CheckOf) {
+  const { dispatch } = usePage();
   const {
     actions,
     api,
@@ -46,9 +45,6 @@ export function useCheck(o: CheckOf) {
     pendingLine,
     say,
     setChecking,
-    setLastCheck,
-    setMessages,
-    setSelectedMessage,
     setSourceLine,
     setStageView,
     withinOf,
@@ -111,7 +107,10 @@ export function useCheck(o: CheckOf) {
         await omc.call(`loadFile("${load}")`);
       const { check: names, skipped } = await checkTargets(omc, pkg);
       const show = (head: string) =>
-        setMessages([{ level: "info", text: `Check all in ${pkg}: ${head}` }, ...results.flatMap(resultMessages)]);
+        dispatch({
+          type: "messages/checked",
+          messages: [{ level: "info", text: `Check all in ${pkg}: ${head}` }, ...results.flatMap(resultMessages)],
+        });
       for (const [i, name] of names.entries()) {
         show(`checking ${i + 1} of ${names.length}…`);
         const r = await actions.checkClass(name).catch((e: Error) => ({
@@ -142,9 +141,7 @@ export function useCheck(o: CheckOf) {
     setChecking(true);
     try {
       const result = await actions.checkModel();
-      setMessages(result.messages);
-      setLastCheck(result);
-      setSelectedMessage(null);
+      dispatch({ type: "messages/check", check: result });
       if (!quiet) openConsole("messages");
       say(
         result.messages.length
@@ -172,7 +169,7 @@ export function useCheck(o: CheckOf) {
     openMessage({ level: "error", text: f.text, line: f.line, column: f.column });
   };
   const openMessage = (message: Message) => {
-    setSelectedMessage(message);
+    dispatch({ type: "messages/select", message });
     setSourceLine(message.line ?? 0);
     setStageView("text");
     const part = model?.components.find((component) => message.text.includes(component.name))?.name;

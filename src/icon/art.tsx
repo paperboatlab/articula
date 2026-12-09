@@ -245,11 +245,15 @@ function arrowHead(from: Xy, to: Xy, kind: string, size: number, color: string, 
   );
 }
 
+/** How a part is placed: its turn (degrees anticlockwise) and its mirror, which its text undoes to stay readable. */
+type Turn = { rotation: number; mirror: boolean };
+const UPRIGHT: Turn = { rotation: 0, mirror: false };
+
 function graphic(
   pen: Pen,
   g: ArtGraphic,
   params: Record<string, unknown> | undefined,
-  mirror: boolean,
+  place: Turn,
   key: string,
 ): ReactNode {
   if (!shown(g.visible, params ?? {})) return null;
@@ -291,7 +295,13 @@ function graphic(
     const anchor = g.align === "Left" ? "start" : g.align === "Right" ? "end" : "middle";
     const x = g.align === "Left" ? Math.min(x1, x2) : g.align === "Right" ? Math.max(x1, x2) : (x1 + x2) / 2;
     const y = -(y1 + y2) / 2;
-    // a mirrored part keeps its text readable
+    // a turned or mirrored part keeps its text upright and readable: about its anchor, the text undoes the part's
+    // turn and mirror (IconArt's) and keeps only the class's own turn of it (g.rotation, undone and done again)
+    const own = g.rotation ?? 0;
+    const upright =
+      place.rotation || place.mirror
+        ? `translate(${x},${y}) rotate(${own}) scale(${place.mirror ? -1 : 1},1) rotate(${place.rotation}) rotate(${-own}) translate(${-x},${-y})`
+        : undefined;
     body = (
       <text
         x={x}
@@ -301,7 +311,7 @@ function graphic(
         textAnchor={anchor}
         dominantBaseline="central"
         style={{ fontFamily: "var(--font-sans)" }}
-        transform={mirror ? `translate(${2 * x},0) scale(-1,1)` : undefined}
+        transform={upright}
       >
         {s}
       </text>
@@ -386,7 +396,7 @@ export function IconArt({
     const [cx, cy] = [(x1 + x2) / 2, -(y1 + y2) / 2];
     return (
       <g key={i} transform={`scale(${k}) translate(${-cx},${-cy})`}>
-        {layer.g.map((g, j) => graphic(pen, g, params, mirror, String(j)))}
+        {layer.g.map((g, j) => graphic(pen, g, params, { rotation: rot, mirror }, String(j)))}
       </g>
     );
   });
@@ -415,7 +425,7 @@ export function DiagramArt({ art, k }: { art: ArtLayer[] | undefined; k: number 
   const id = "dia" + useId().replace(/[^\w-]/g, "");
   if (!art?.length) return null;
   const pen = new Pen(id, dark, mainHue(art));
-  const drawn = art.flatMap((layer, i) => layer.g.map((g, j) => graphic(pen, g, undefined, false, `${i}.${j}`)));
+  const drawn = art.flatMap((layer, i) => layer.g.map((g, j) => graphic(pen, g, undefined, UPRIGHT, `${i}.${j}`)));
   return (
     <svg className="diagram-art" width="1" height="1" aria-hidden="true">
       <defs>{pen.defs}</defs>

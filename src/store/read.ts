@@ -38,7 +38,8 @@ export function placementOf(text: Val | undefined): Placement | null {
 }
 
 /** A transformation's origin, extent and rotation (any may be missing) → the plate's centre in px; an MSL-style
- *  `extent` with no `origin` sits at the extent's centre, and an extent drawn right to left is a mirror. */
+ *  `extent` with no `origin` sits at the extent's centre. An extent drawn right to left is a mirror; one drawn top to
+ *  bottom is a mirror turned half round (flipped first, then turned, as Modelica does); both is a half turn. */
 function placed(
   origin: number[] | undefined,
   extent: number[][] | undefined,
@@ -51,12 +52,14 @@ function placed(
     cy = at(origin?.[1], y1, y2);
   if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
   const [x, y] = toPx(cx, cy);
-  const rot = Number.isFinite(rotation) ? (((Math.round(rotation! / 90) * 90) % 360) + 360) % 360 : 0;
+  const flipX = Number(x1) > Number(x2),
+    flipY = Number(y1) > Number(y2);
+  const turn = (Number.isFinite(rotation) ? Math.round(rotation! / 90) * 90 : 0) + (flipY ? 180 : 0);
   return {
     x: snap(x),
     y: snap(y),
-    rotation: rot as Placement["rotation"],
-    ...(Number(x1) > Number(x2) ? { mirror: true } : {}),
+    rotation: (((turn % 360) + 360) % 360) as Placement["rotation"],
+    ...(flipX !== flipY ? { mirror: true } : {}),
   };
 }
 

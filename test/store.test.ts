@@ -342,6 +342,16 @@ test("an array's parameters: each, or per element; undo writes `each` back as it
   ]);
 });
 
+test("a placement's flipped extent: right to left is a mirror, top to bottom a mirror turned half round, both a half turn", () => {
+  const at = (extent: string, rotation = "0.0") => placementOf(`Placement(true,0.0,0.0,${extent},${rotation},-,-)`);
+  assert.deepEqual(at("10.0,-10.0,-10.0,10.0"), { x: 0, y: 0, rotation: 0, mirror: true });
+  assert.deepEqual(at("-10.0,10.0,10.0,-10.0"), { x: 0, y: 0, rotation: 180, mirror: true });
+  assert.deepEqual(at("10.0,10.0,-10.0,-10.0"), { x: 0, y: 0, rotation: 180 });
+  // flipped first, then turned (Modelica's order): a top-to-bottom flip turned 90 is a mirror turned 270
+  assert.deepEqual(at("-10.0,10.0,10.0,-10.0", "90.0"), { x: 0, y: 0, rotation: 270, mirror: true });
+  assert.deepEqual(at("10.0,-10.0,-10.0,10.0", "90.0"), { x: 0, y: 0, rotation: 90, mirror: true });
+});
+
 test("omc's answers read as data, and a placement as the plate's centre", () => {
   assert.deepEqual(parseValue('{{A.B, R1, "c, d", "public", false}, {}}'), [
     ["A.B", "R1", "c, d", "public", "false"],

@@ -24,7 +24,7 @@ the session's mounts (`/work/project`, `/work/out`, `/work/deps`, `/work/user`) 
 flowchart LR
   P["page (src/)"] -- "articula/0, WebSocket" --> H
   subgraph S["articula-server (server/)"]
-    H["server.cpp: handle(), the ops"] --> O["omc.cpp: Omc, the session"]
+    H["server.cpp: handle(), ops(); the ops in workspace, files, model, simulate, export … .cpp"] --> O["omc.cpp: Omc, the session"]
     H --> I["icon.cpp, connectors.cpp: the importer"]
     H --> G["generate.cpp: the station generator"]
   end
@@ -59,7 +59,16 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | File | What it owns |
 | --- | --- |
 | `main.cpp` | The `articula-server` binary: argument parsing, the CLI commands, then `serve_articula`. |
-| `server.cpp`, `server.hpp` | HTTP and WebSocket (ixwebsocket), and every `articula/0` op. `handle()` answers a message; `ops()` is the table of ops by name, each with its function and whether it is disk-only. Also the workspace, `recent.json` and `settings.json`, hubs, examples, packages, simulate, export and serve, `--from-pst`. |
+| `server.cpp`, `server.hpp` | HTTP and WebSocket (ixwebsocket), and every `articula/0` op by name. `handle()` answers a message; `ops()` is the table of ops, each with its function and whether it is disk-only. `serve_articula()` starts it. |
+| `ops.hpp` | What the server's files share: the ops `ops()` routes to and the helpers they call, by the file that has them. |
+| `paperboat_cli.cpp` | The paperboat CLI: its binary, a command's output or JSON, a process streamed to a log, a free port. |
+| `workspace.cpp` | The workspace (a folder, a hub, or none: the Start page) and what goes with it: hubs, `recent.json`, `settings.json`, the hub's other apps. |
+| `examples.cpp` | Examples: where paperboat keeps them, which folder is one (read-only in place), and the example ops. |
+| `packages.cpp` | Libraries through `paperboat package`: the Libraries panel, what a model uses, check and install, Make a package. |
+| `files.cpp` | The workspace's files: the class tree, a class made, renamed, moved or deleted with its `package.order`, the trash, read and save, Git, the config file, a screenshot. |
+| `model.cpp` | Ops on the open model: load and check it, its messages, icon and diagram, a graphic added, generate a station. |
+| `simulate.cpp` | Simulate: build once, run with inputs and overrides, read results and why a run failed, Cancel. |
+| `export.cpp` | Export: a station served and stopped, Export as ▸ (station, linear, FMU, flat, equations, results), `--from-pst`. |
 | `omc.cpp`, `omc.hpp` | `Omc`: the session lease, `eval` with a timeout, restart and replay after a lost session, the path map, `allowed()` (the allow-list for expressions from the page), omc's value parser, and `PackageWatch` (library installs seen through paperboatd). |
 | `icon.cpp`, `connectors.cpp`, `import.hpp` | The importer: a class's `Icon(graphics)` into the kit's `IconDef` and its whole `art`, connectors and their domains. Icons of the Modelica Standard Library are cached under `$PAPERBOAT_HOME/cache/articula/`. |
 | `seticon.cpp` | The importer's inverse: an `IconDef` written back as a Modelica `Icon` annotation (the `set_icon` op). |
@@ -118,8 +127,8 @@ home, containers or hubs.
 
 ## Where to change what
 
-- **A new op.** Add its row to `ops()` in `server/src/server.cpp`, with `.disk_only = true` if it never needs omc;
-  if it writes a file, call `refuse_in_example` on the path. Call it from the page with `omc.op("name", args)`. No op takes an argument named `id` (that is the request's).
+- **A new op.** Write it in the file for its subject, declare it in `server/src/ops.hpp`, and add its row to `ops()` in
+  `server/src/server.cpp`, with `.disk_only = true` if it never needs omc; if it writes a file, call `refuse_in_example` on the path. Call it from the page with `omc.op("name", args)`. No op takes an argument named `id` (that is the request's).
 - **A new omc call from the page.** Build the expression in `src/store/exprs.ts` (an edit's plan in `plans.ts`);
   the function must be on the allow-list, `allowed()` in `server/src/omc.cpp`.
 - **A new menu command or shortcut.** Add it to `articulaCommands` in `src/shell/commands.ts`, with its `run`

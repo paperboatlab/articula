@@ -2,6 +2,7 @@
 
 #include "articula/import.hpp"
 #include "articula/server.hpp"
+#include "text.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -25,24 +26,12 @@ namespace fs = std::filesystem;
 
 // --- text ---
 
-std::string trim(std::string_view s) {
-  std::size_t a = 0, b = s.size();
-  while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
-  while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
-  return std::string(s.substr(a, b - a));
-}
-
 std::string read_file(const fs::path& p) {
   std::ifstream in(p, std::ios::binary);
   if (!in) throw GenerateError("cannot read " + p.string());
   std::ostringstream s;
   s << in.rdbuf();
   return s.str();
-}
-
-std::string short_name(std::string_view model) {
-  const auto dot = model.rfind('.');
-  return std::string(dot == std::string_view::npos ? model : model.substr(dot + 1));
 }
 
 std::string snake(std::string_view kebab) {

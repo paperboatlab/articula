@@ -314,8 +314,9 @@ it overrides:
 The station module
 ~~~~~~~~~~~~~~~~~~
 
-A station runs from its module, ``station.wasm``, in Julix and, from Simplicial 0.3.0 with Paperboat 0.5.0, in
-Simplicial too (Paperboat's station host, ``paperboat-station``): the generated sources compiled to
+A station runs from its module, ``station.wasm``: in Julix through JulixBase.jl (its ``Station("x.pst")``, in the
+Julia session) and, from Simplicial 0.3.0 with Paperboat 0.5.0, in Simplicial too (Paperboat's station host,
+``paperboat-station``): the generated sources compiled to
 WebAssembly in Paperboat's build image by ``paperboat module build <station dir>``, which puts it in the
 station's ``build-wasm/`` folder with ``station.wasm.json`` beside it. **Export ▸ Station** and **Linear
 station** build it, then pack it, and the ``.pst``'s ``PACKAGE.json`` gets a ``module`` entry:
@@ -340,7 +341,7 @@ station** build it, then pack it, and the ``.pst``'s ``PACKAGE.json`` gets a ``m
 Each export generates the station afresh and removes an older ``build-wasm/``, so a module built there from
 the last export's sources is never packed with this one's. (``paperboat pack`` also packs a
 ``station.wasm`` put at the station's top by hand, as it is.) Without a module the ``.pst`` is as before: it
-runs as a station, but not in Julix.
+runs as a station, but JulixBase.jl can't run it in Julix.
 
 Building the module
 ^^^^^^^^^^^^^^^^^^^
@@ -361,7 +362,8 @@ same ``station.wasm`` on every computer. Its output shows in the log and stays i
 
 When the module can't be built (no podman or docker, or the build fails), the export fails and says why, in
 Paperboat's words (with no podman or docker: install podman), and writes no ``.pst``: a station runs from its
-module, in Simplicial and in Julix alike (`paperboat#301 <https://github.com/paperboatlab/paperboat/issues/301>`_),
+module, in Simplicial and in Julix (through JulixBase.jl) alike
+(`paperboat#301 <https://github.com/paperboatlab/paperboat/issues/301>`_),
 so a ``.pst`` always carries one. Nothing half-built is left behind. Until Articula 0.2.0 an
 export without a module still wrote the ``.pst`` and said so in its notes.
 
@@ -374,8 +376,8 @@ In Articula 0.3 and older a model the equations path couldn't take went into the
 (**Path** ``FMU``, ``--path fmu``); from 0.2.0 such a station was never packed, only started in
 Simplicial on this computer. From Articula 0.4.0 there is no FMU path
 (`articula#186 <https://github.com/paperboatlab/articula/issues/186>`_): a station runs as WebAssembly, in
-Simplicial and in Julix, and an FMU is native code, loaded from its binary for one computer, which a module
-can't do. The dialog's **Path** is Auto or Equations, and Auto is the equations path. ``--path fmu`` is
+Simplicial and in Julix through JulixBase.jl, and an FMU is native code, loaded from its binary for one
+computer, which a module can't do. The dialog's **Path** is Auto or Equations, and Auto is the equations path. ``--path fmu`` is
 refused and says so (*there is no FMU path any more: … Export on the equations path: --path auto or ode*).
 A model the equations path can't take yet isn't a station until it can; export it as an FMU (**FMU**,
 ``--as fmu``) for another FMI tool instead.

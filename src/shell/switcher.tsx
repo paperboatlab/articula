@@ -14,7 +14,6 @@ import {
   recentFor,
   recentMenu,
   type SharedSettings,
-  type SwitchItem,
   switchItems,
   when,
   type Workspace as Place,
@@ -22,6 +21,7 @@ import {
 import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from "react";
 import type { MessageId, Values } from "../messages.ts";
 import type { OmcClient } from "../omc/omc.ts";
+import { useWorkflow } from "../state/page.tsx";
 import { toast } from "./docs.ts";
 import type { RailTab } from "./Rail.tsx";
 
@@ -85,7 +85,7 @@ export function useSwitcher(o: SwitcherOf) {
     toggle("l", false);
     focusFiles();
   };
-  const [switcher, setSwitcher] = useState<SwitchItem[] | null>(null);
+  const { setSwitcher } = useWorkflow();
   const [apps, setApps] = useState<AppEntry[]>([]);
   const openSwitcher = () => {
     if (!place) return;
@@ -169,9 +169,7 @@ export function useSwitcher(o: SwitcherOf) {
     openRecent,
     openSwitcher,
     recentItems,
-    setSwitcher,
     showFiles,
     switchFile,
-    switcher,
   };
 }

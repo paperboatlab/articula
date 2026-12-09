@@ -2,7 +2,7 @@
 // the documents opened and closed in it, Save as, a new hub, and an example's copy.
 /** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
  *  the page loads. Its banner tops the stage. */
-import { type Ask, ExampleBanner, exampleFromUrl, examplePackage, type Log, type useToasts } from "@paperboatlab/ui";
+import { ExampleBanner, exampleFromUrl, examplePackage, type Log, type useToasts } from "@paperboatlab/ui";
 import type { Hub } from "@paperboatlab/ui/hub";
 import {
   baseName,
@@ -18,6 +18,7 @@ import { useExamples } from "../library/examples.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
+import { useWorkflow } from "../state/page.tsx";
 import type { Actions, OpenStep } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { HELP, toast } from "./docs.ts";
@@ -35,12 +36,6 @@ export type PlaceExample = { id: string; name: string; exports?: string; cache?:
 
 /** A hub as the server lists it (`paperboat hub list --json`): the kit's Hub and its folder on this computer. */
 export type AppHub = Hub & { root: string };
-
-/** The workflow's dialogs: Open asks, Connect, our picker over the hub, a typed path in a browser. */
-export type AskFor = "open" | "connect" | "pickOpen" | "pickSave" | "folder" | "file" | "copyTo";
-
-/** The page asks before the open work goes: what is closing, and what follows. */
-export type UnsavedAsk = { closing?: string; then: (autosave: boolean) => Promise<void> | void };
 
 export type PlaceOf = {
   actions: Actions;
@@ -65,7 +60,6 @@ export type PlaceOf = {
   readHubs: () => Promise<void>;
   readRecent: () => Promise<void | undefined>;
   say: (text: string, level?: Log["level"]) => void;
-  setAsk: Dispatch<SetStateAction<AskFor | null>>;
   setDocs: Dispatch<SetStateAction<Doc[]>>;
   setExample: Dispatch<SetStateAction<PlaceExample | null>>;
   setFileOpen: Dispatch<SetStateAction<{ file: string; step?: OpenStep } | null>>;
@@ -73,9 +67,7 @@ export type PlaceOf = {
   setLibs: Dispatch<SetStateAction<LibTab[]>>;
   setPinned: Dispatch<SetStateAction<ReadonlySet<string>>>;
   setPlace: Dispatch<SetStateAction<Place | null | undefined>>;
-  setQuestion: Dispatch<SetStateAction<Ask | null>>;
   setShownLib: Dispatch<SetStateAction<string | null>>;
-  setUnsaved: Dispatch<SetStateAction<UnsavedAsk | null>>;
   setWorkspaceTick: Dispatch<SetStateAction<number>>;
   shared: SharedSettings;
   show: ReturnType<typeof useToasts>["show"];
@@ -106,7 +98,6 @@ export function usePlace(o: PlaceOf) {
     readHubs,
     readRecent,
     say,
-    setAsk,
     setDocs,
     setExample,
     setFileOpen,
@@ -114,14 +105,13 @@ export function usePlace(o: PlaceOf) {
     setLibs,
     setPinned,
     setPlace,
-    setQuestion,
     setShownLib,
-    setUnsaved,
     setWorkspaceTick,
     shared,
     show,
     strip,
   } = o;
+  const { setAsk, setUnsaved, setQuestion } = useWorkflow();
   /** A create/delete/duplicate changed the folder: read its tree again. */
   const refreshWorkspace = () => setWorkspaceTick((t) => t + 1);
 

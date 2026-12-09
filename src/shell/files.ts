@@ -1,13 +1,13 @@
 // Files' work on the folder or hub: new classes and packages, moves, duplicates, renames and removals,
 // each an undoable step (articula#213), and the trash they go to.
-import type { Ask, Log, useToasts } from "@paperboatlab/ui";
+import type { Log, useToasts } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
 import { editUndoLabels, type FileOps, type FileStep, undoFocus, useFileHistory } from "@paperboatlab/ui/files";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
-import type { PageAction } from "../state/page.tsx";
+import { type PageAction, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { HELP } from "./docs.ts";
@@ -29,7 +29,6 @@ export type FilesOf = {
   refreshWorkspace: () => void;
   say: (text: string, level?: Log["level"]) => void;
   setDocs: Dispatch<SetStateAction<Doc[]>>;
-  setQuestion: Dispatch<SetStateAction<Ask | null>>;
   show: ReturnType<typeof useToasts>["show"];
   workspace: Workspace | null;
 };
@@ -49,10 +48,10 @@ export function useFiles(o: FilesOf) {
     refreshWorkspace,
     say,
     setDocs,
-    setQuestion,
     show,
     workspace,
   } = o;
+  const { setQuestion } = useWorkflow();
   /** The qualified package of an entry (a package itself, or a class's parent), or "". */
   const withinOf = (entry?: WorkspaceEntry): string => {
     if (!workspace || !entry) return "";

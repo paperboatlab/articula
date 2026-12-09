@@ -1,14 +1,6 @@
 // The workflow's dialogs: a question, the trash, Open and Connect, the pickers over a hub, Make a package,
 // a typed path in a browser, the unsaved work on leaving, Export and Import.
-import {
-  type Ask,
-  AskDialog,
-  HelpScope,
-  type Log,
-  type TransferMode,
-  type useToasts,
-  writeStored,
-} from "@paperboatlab/ui";
+import { AskDialog, HelpScope, type Log, type useToasts, writeStored } from "@paperboatlab/ui";
 import { type FileEntry, TrashDialog } from "@paperboatlab/ui/files";
 import { ConnectHub, OpenFile, SaveFile } from "@paperboatlab/ui/hub";
 import { type MakeCalls, MakePackage } from "@paperboatlab/ui/packages";
@@ -28,25 +20,23 @@ import type { MessageId, Values } from "../messages.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
 import type { Dialog, DialogsView } from "../state/dialogs.ts";
+import { useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { ArticulaTransfer, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { HELP, news } from "./docs.ts";
-import type { AppHub, AskFor, PlaceExample, UnsavedAsk } from "./place.tsx";
+import type { AppHub, PlaceExample } from "./place.tsx";
 import type { TrashList } from "./trash.ts";
 import type { Workspace } from "./workspace.ts";
 
 export type OpenDialogsProps = {
   actions: Actions;
   api: StudioApi | null;
-  ask: AskFor | null;
-  askMakeFolder: { title: string; done: (p: string | null) => void } | null;
   closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
   connect: (id: string) => void;
   copyExample: (to?: string) => void;
   describeFile: (e: FileEntry) => JSX.Element;
   dialogs: DialogsView;
   example: PlaceExample | null;
-  exportPick: { name: string; types: string[]; done: (path: string | null) => void } | null;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   home: string | undefined;
@@ -56,7 +46,6 @@ export type OpenDialogsProps = {
   lastRun: TransferRun | null;
   loadLibrary: RefObject<(lib: string) => Promise<void>>;
   makeCalls: MakeCalls;
-  making: string[] | null;
   model: StudioModel | undefined;
   modelFile: string;
   newHub: () => void;
@@ -69,27 +58,15 @@ export type OpenDialogsProps = {
   pickLocal: () => void;
   pickMakeFolder: (title: string) => Promise<string | null>;
   place: Place | null | undefined;
-  question: Ask | null;
   refreshWorkspace: () => void;
   restoredHere: (rel: string) => void;
   saveAsTo: (path: string) => Promise<void>;
   saveCurrent: () => Promise<void>;
   say: (text: string, level?: Log["level"]) => void;
-  setAsk: Dispatch<SetStateAction<AskFor | null>>;
-  setAskMakeFolder: Dispatch<SetStateAction<{ title: string; done: (p: string | null) => void } | null>>;
-  setExportPick: Dispatch<
-    SetStateAction<{ name: string; types: string[]; done: (path: string | null) => void } | null>
-  >;
   setLibraries: Dispatch<SetStateAction<number>>;
-  setMaking: Dispatch<SetStateAction<string[] | null>>;
-  setQuestion: Dispatch<SetStateAction<Ask | null>>;
-  setTransfer: Dispatch<SetStateAction<{ mode: TransferMode; kind?: string } | null>>;
-  setUnsaved: Dispatch<SetStateAction<UnsavedAsk | null>>;
   show: ReturnType<typeof useToasts>["show"];
-  transfer: { mode: TransferMode; kind?: string } | null;
   trash: TrashList | null;
   trashChanged: () => void;
-  unsaved: UnsavedAsk | null;
   workspace: Workspace | null;
 };
 
@@ -97,15 +74,12 @@ export function OpenDialogs(o: OpenDialogsProps) {
   const {
     actions,
     api,
-    ask,
-    askMakeFolder,
     closeDialog,
     connect,
     copyExample,
     describeFile,
     dialogs,
     example,
-    exportPick,
     exportWhy,
     fail,
     home,
@@ -115,7 +89,6 @@ export function OpenDialogs(o: OpenDialogsProps) {
     lastRun,
     loadLibrary,
     makeCalls,
-    making,
     model,
     modelFile,
     newHub,
@@ -128,27 +101,33 @@ export function OpenDialogs(o: OpenDialogsProps) {
     pickLocal,
     pickMakeFolder,
     place,
-    question,
     refreshWorkspace,
     restoredHere,
     saveAsTo,
     saveCurrent,
     say,
-    setAsk,
-    setAskMakeFolder,
-    setExportPick,
     setLibraries,
-    setMaking,
-    setQuestion,
-    setTransfer,
-    setUnsaved,
     show,
-    transfer,
     trash,
     trashChanged,
-    unsaved,
     workspace,
   } = o;
+  const {
+    ask,
+    setAsk,
+    unsaved,
+    setUnsaved,
+    question,
+    setQuestion,
+    transfer,
+    setTransfer,
+    exportPick,
+    setExportPick,
+    making,
+    setMaking,
+    makeFolder: askMakeFolder,
+    setAskMakeFolder,
+  } = useWorkflow();
   return (
     <>
       {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}

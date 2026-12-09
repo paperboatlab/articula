@@ -85,7 +85,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | Path | What it owns |
 | --- | --- |
 | `main.tsx`, `App.tsx` | Entry point, and the window: the bar, menus, tabs, panels, settings, dialogs and the workspace flow. Most state lives in `Studio` in `App.tsx`. |
-| `state/` | The page's shared state: one reducer over its parts, given by one context (`PageProvider` around `Studio`, `usePage()` inside, `page.tsx`). Each part is a pure module with its own test: `dialogs.ts` (which dialog is open), `console.ts` (the Console window, its tab, the log), `messages.ts` (the model's messages: Check's, the text's, the last run's, a stopped run's card; the one selected). |
+| `state/` | The page's shared state: one reducer over its parts, given by one context (`PageProvider` around `Studio`, `usePage()` inside, `page.tsx`). Each part is a pure module with its own test: `dialogs.ts` (which dialog is open), `console.ts` (the Console window, its tab, the log), `messages.ts` (the model's messages: Check's, the text's, the last run's, a stopped run's card; the one selected), `workflow.ts` (the workflow's dialogs and what each holds: Open's asks, Unsaved, a question, Export and Import, the pickers, Make a package, Switch app; `useWorkflow()` gives them with their setters). |
 | `omc/omc.ts` | `OmcClient`, the `articula/0` client: `op(name, args)` for an op, `call(expr)` for one omc expression. |
 | `omc/parse.ts` | omc's answers (`{a, "b", {c}}`) as nested arrays. |
 | `model/types.ts` | The shared types: `StudioApi`, `StudioModel`, components, connections, export modes. |

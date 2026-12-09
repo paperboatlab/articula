@@ -19,6 +19,7 @@ import {
   type ComponentPortSummary,
 } from "./classes.ts";
 
+/** A library class dragged onto the canvas. ("squero" is Articula's name from before; the type only has to match.) */
 export const DRAG_TYPE = "application/x-squero-class";
 
 type Props = {
@@ -187,7 +188,7 @@ export function ComponentCard({
 
   return (
     <div
-      className="card squero-card"
+      className="card library-card"
       draggable
       tabIndex={0}
       title={`Drag onto canvas, or double-click to place\n${item.full}${item.comment ? `\n\n${item.comment}` : ""}`}

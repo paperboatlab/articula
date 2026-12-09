@@ -1,4 +1,4 @@
-// The split view (contracts §8.2): the generated artifacts beside the canvas. `flat` is
+// The split view: the generated artifacts beside the canvas. `flat` is
 // instantiateModel's text, `causal ODE c++` the generated station from a dry-run generate; both
 // read-only. The model's own .mo is the stage's Text view, not a pane here.
 

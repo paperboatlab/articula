@@ -1,4 +1,4 @@
-// The acausal diagram (contracts §8.2): parts on @xyflow/react with the shared Compact plate, icon
+// The acausal diagram: parts on @xyflow/react with the shared Compact plate, icon
 // and port rendering. Acausal wires have no direction, causal ones run output to input with an
 // arrow; a wire the rules refuse says why in words and is never drawn. Every edit goes to the store.
 

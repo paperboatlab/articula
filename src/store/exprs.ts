@@ -1,4 +1,4 @@
-// The omc expressions behind every Studio edit (contracts §8.2): pure text builders, so a test
+// The omc expressions behind every Studio edit: pure text builders, so a test
 // can say which expression an action sends. Each is one call on the allow-list (engine omc.cpp).
 // The canvas works in px (y down, 20px grid); Modelica's diagram is units (y up), 2px a unit.
 

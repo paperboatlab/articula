@@ -758,7 +758,7 @@ body.dragging-card .library {
 }
 
 /* Component Card */
-.squero-card {
+.library-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -772,19 +772,19 @@ body.dragging-card .library {
     border-color var(--motion),
     box-shadow var(--motion);
 }
-.squero-card:hover {
+.library-card:hover {
   border-color: var(--line-ink);
   box-shadow: var(--shadow-key);
 }
-.squero-card:focus-visible {
+.library-card:focus-visible {
   outline: 2px solid var(--line-ink);
   outline-offset: 1px;
 }
-.squero-card:active {
+.library-card:active {
   cursor: grabbing;
 }
 
-.squero-card .card-head {
+.library-card .card-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);

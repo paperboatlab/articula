@@ -27,7 +27,7 @@ test("split: the generated C++ view highlights C++", () => {
 #include <iostream>
 #include <vector>
 
-namespace squero {
+namespace station {
 class MyModel : public CausalODE {
 public:
   double evaluate(const double* x, double t) override {

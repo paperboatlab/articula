@@ -1,5 +1,5 @@
-// The seam between Lane A and Lane B in this app (contracts §8). Frozen: change only through
-// the orchestrator. Lane A implements StudioApi and provides it; Lane B only consumes it.
+// The types the page's views share: StudioApi (the open model and every edit on it, which the store in src/store/
+// provides and the views use), the model as read back from omc, its parts and wires.
 import { createContext, useContext } from "react";
 import { type Connectors, type IconDef, type IconPort, type ParamDef } from "@paperboatlab/ui/canvas";
 import type { OmcClient, OmcStatus } from "../omc/omc.ts";
@@ -18,7 +18,7 @@ export type ComponentInst = {
   params: Record<string, string>; // modifiers as Modelica text: { R: "10" }
   defaults?: Record<string, string>; // the class's numeric parameters when unset: { C: "1" }
   placement: Placement;
-  icon?: IconDef; // from the Wave 2 importer
+  icon?: IconDef; // from the server's icon importer
   art?: ArtLayer[]; // the class's own Icon graphics, drawn by IconArt over the plate
   ports: IconPort[];
 };
@@ -92,7 +92,7 @@ export interface StudioApi {
   /** An example opened in place (paperboat#75): why nothing can be changed, else undefined. Views show
    *  their edits off; the store refuses them anyway. */
   readOnly?: string;
-  omc: OmcClient; // raw squero/0 calls (checkModel for the balance count)
+  omc: OmcClient; // raw omc calls over articula/0 (checkModel for the balance count)
   select(names: string[]): void;
   /** "R1.R" sets a component modifier; "J" (no dot) sets a top-level parameter's default. */
   setParam(path: string, value: string): Promise<void>;
@@ -105,7 +105,7 @@ export interface StudioApi {
   renameVariable(from: string, to: string): Promise<void>;
   /** Refused while a modifier or binding reads it. */
   removeVariable(name: string): Promise<void>;
-  /** null when connected, else the words why not (contracts §4 rules). */
+  /** null when connected, else the words why not (store/wires.ts). */
   connect(a: string, b: string): Promise<string | null>;
   /** + Input on a causal input port, + Probe on a variable or output port. */
   addEntry(kind: "input" | "output", target: string): Promise<void>;

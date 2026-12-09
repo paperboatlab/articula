@@ -1,5 +1,4 @@
-// Studio's line to omc (#160 contracts §5): squero/0 over the Studio server's WebSocket
-// (`paperboat squero` / `squero-om`). One call is one omc expression; the server checks it
+// The page's line to Articula's server: articula/0 over its WebSocket. One call is one omc expression; the server checks it
 // against its allow-list and answers in order. Status pushes drive the top-bar chip.
 
 import { heardServer, serverReplaced, watchServer, type ServerHello } from "@paperboatlab/ui/workspace";
@@ -80,11 +79,11 @@ export class OmcClient {
     this.ws = new WebSocket(url);
     this.open = new Promise((resolve, reject) => {
       this.ws.addEventListener("open", () => resolve(), { once: true });
-      this.ws.addEventListener("error", () => reject(new Error(`no Studio server at ${url}`)), { once: true });
+      this.ws.addEventListener("error", () => reject(new Error(`no Articula server at ${url}`)), { once: true });
     });
     this.ws.addEventListener("message", (event) => this.receive(String(event.data)));
     this.ws.addEventListener("close", () => {
-      for (const w of this.waiting.values()) w.reject(new Error("the Studio server went away"));
+      for (const w of this.waiting.values()) w.reject(new Error("Articula's server went away"));
       this.waiting.clear();
       if (!this.closing) this.setStatus({ state: "failed", version: this.status.version });
       // the server went (its session stopped): this socket doesn't come back, and another server may take the port
@@ -109,7 +108,7 @@ export class OmcClient {
     return String(await this.send({ op: "omc", expr }));
   }
 
-  // One of Studio's own squero/0 ops (open, save, icon, set_icon, generate, simulate); `progress`
+  // One of Articula's own articula/0 ops (open, save, icon, set_icon, generate, simulate); `progress`
   // hears the server's {op: "progress"} pushes for this call. `id` is the message's own (the reply is matched by
   // it), so no op takes an argument of that name (articula#236: the trash's entry, an example).
   async op<T = unknown>(
@@ -250,7 +249,7 @@ export class OmcClient {
   }
 }
 
-// The top bar's chip (contracts §1): `omc 1.27.0 · ready`.
+// The top bar's chip: `omc 1.27.0 · ready`.
 export function chip(status: OmcStatus): string {
   const version = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
   // a container says so: `omc 1.27.1 · ready · podman`

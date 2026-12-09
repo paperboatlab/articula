@@ -1,6 +1,6 @@
 #pragma once
 
-// Articula's server (#160 contracts §5): protocol articula/0 over WebSocket, separate
+// Articula's server (#160): protocol articula/0 over WebSocket, separate
 // from paperboat/0. One omc for the process, shared by every client:
 //
 //   client → {"id": 1, "op": "omc", "expr": "getClassNames()"}
@@ -12,7 +12,7 @@
 // same port serves the built Studio app from `app` when given. Both answer only this computer's name at the
 // server's port (Host) and its own page (Origin, when sent); anything else gets a 403, a WebSocket a close 4403.
 //
-// The other ops are Studio's own, written here in C++ (Wave 3). Each is {id, op, …} →
+// The other ops are Articula's own. Each is {id, op, …} →
 // {id, ok: true, result: {…}} | {id, ok: false, error}:
 //
 //   open      {file?, content?}                 → {file, model, workspace}  a .mo (a relative name lands in the

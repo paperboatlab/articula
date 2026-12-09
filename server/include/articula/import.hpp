@@ -1,6 +1,6 @@
 #pragma once
 
-// Modelica `.mo` / MSL icon and connector importer (#160 contracts §3, §4, §6, §7).
+// Modelica `.mo` / MSL icon and connector importer (#160).
 // Resolves inherited connectors (`extends`), quantises `Placement(iconTransformation)` onto
 // 5-unit edge slots with collision spreading, and quantises `Icon(graphics)` onto Paperboat's
 // design-token primitive set (`view.icon`).

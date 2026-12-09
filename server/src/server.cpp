@@ -170,7 +170,8 @@ bool this_computer(const ix::WebSocketHttpHeaders& headers, int port) {
 json op_settings();  // settings.json, as `paperboat settings` reads it (below)
 
 // The built app's files, only from inside `app`; `/` is index.html.
-json op_settings_write(const json& in);  // below
+json op_settings_write(const json& in);                                      // below
+json op_save_screenshot(const std::string& name, const std::string& bytes);  // below
 
 ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request) {
   if (app.empty()) return respond(404, "text/plain", "articula/0: connect over WebSocket\n");
@@ -184,6 +185,20 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
       return respond(200, "application/json", op_settings_write({{"patch", patch}}).dump());
     } catch (const std::exception& e) {
       return respond(502, "text/plain", std::string(e.what()) + "\n");
+    }
+  }
+  // Screenshot and annotate's Save (the kit's, Alt S): POST /api/screenshot?name=<file>, the bytes as the body, into
+  // the open folder's or hub's screenshots/
+  if (request->method == "POST" && path == "/api/screenshot") {
+    const auto q = request->uri.find("?name=");
+    try {
+      if (q == std::string::npos) throw say("articula.msg.bad-request", {{"why", "a name"}});
+      return respond(200, "application/json", op_save_screenshot(request->uri.substr(q + 6), request->body).dump());
+    } catch (const Said& e) {
+      return respond(e.id == "articula.msg.bad-request" ? 400 : 403, "application/json",
+                     json{{"error", e.what()}, {"msg", e.id}}.dump());
+    } catch (const std::exception& e) {
+      return respond(500, "application/json", json{{"error", e.what()}}.dump());
     }
   }
   if (path == "/") path = "/index.html";
@@ -3703,6 +3718,48 @@ json op_transfer(Omc& omc, const json& in, const Session& session) {
   if (p.example) return transfer_export(omc, in, example_exports(p), false, session);
   return transfer_export(omc, in, p.root, p.kind == "hub",
                          session);  // a hub keeps its exports; a folder lets them go anywhere
+}
+
+// Screenshot and annotate's Save: <name>.webp, .png or .scene.toml (the kit's names: letters, digits, _ . -), bytes
+// of that kind and at most kShotMax, into screenshots/ in the open folder or hub; never into an example, never through
+// a link that leads out of it or stands in the file's place. Written whole: to a temporary name, then renamed.
+constexpr std::size_t kShotMax = std::size_t{32} << 20;  // a 4K window as PNG is well under it
+json op_save_screenshot(const std::string& name, const std::string& bytes) {
+  const Place p = current_place();
+  if (p.kind.empty()) throw say("articula.msg.no-folder-open");
+  if (bytes.size() > kShotMax) throw say("articula.msg.bad-request", {{"why", "a screenshot is at most 32 MiB"}});
+  const bool named = !name.empty() && name[0] != '.' && std::all_of(name.begin(), name.end(), [](unsigned char c) {
+    return std::isalnum(c) || c == '_' || c == '.' || c == '-';
+  });
+  const bool kind = name.ends_with(".png") ? bytes.starts_with(std::string_view("\x89PNG\r\n\x1a\n", 8))
+                    : name.ends_with(".webp")
+                        ? bytes.size() >= 12 && bytes.starts_with("RIFF") && bytes.compare(8, 4, "WEBP") == 0
+                        : name.ends_with(".scene.toml") && bytes.find('\0') == std::string::npos;
+  if (!named || !kind) throw say("articula.msg.bad-request", {{"why", "not a screenshot: " + name}});
+  if (p.example)
+    throw say("articula.msg.example-read-only",
+              {{"name", p.example->name.empty() ? p.root.filename().string() : p.example->name}});
+  const fs::path dir = p.root / "screenshots", file = dir / name;
+  refuse_in_example(file);
+  std::error_code ec;
+  const auto through_link = [&] {
+    return !at_or_inside(real_path(dir), real_path(p.root)) || fs::is_symlink(fs::symlink_status(file, ec));
+  };
+  if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
+  fs::create_directories(dir);
+  if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
+  const fs::path tmp = file.string() + ".saving";
+  fs::remove(tmp, ec);  // a link left at the temporary name goes, never written through
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (!(out << bytes)) throw say("articula.msg.cannot-write", {{"path", file.string()}});
+  }
+  fs::rename(tmp, file, ec);
+  if (ec) {
+    fs::remove(tmp, ec);
+    throw say("articula.msg.cannot-write", {{"path", file.string()}});
+  }
+  return {{"path", "screenshots/" + name}};
 }
 
 // A data file in the workspace, for an import to read (a CSV's columns, a TOML's values): its first `limit` bytes.

@@ -16,6 +16,7 @@ import { KIT_MESSAGES } from "@paperboatlab/ui";
 import { docsExport } from "@paperboatlab/ui/export";
 import { DEFAULT_EDITOR_SETTINGS } from "@paperboatlab/ui/editor";
 import { MENUS, articulaCommands } from "./src/shell/commands.ts";
+import { screenshotCommands } from "@paperboatlab/ui/annotate";
 import { APP, INTERFACE } from "./src/shell/docs.ts";
 import { MESSAGES } from "./src/messages.ts";
 import { exportKinds, importKinds } from "./src/transfer/Transfer.tsx";
@@ -31,7 +32,7 @@ const commands = articulaCommands({
   stages: [{ value: "diagram", label: "Diagram", hint: "" }, { value: "icon", label: "Icon", hint: "" }, { value: "3d", label: "3D", hint: "" }, { value: "text", label: "Text", hint: "" }],
   stage: "diagram", view: "flat", focus: "split", shown: () => true, focusMode: { on: false, onToggle: none }, theme: "system", examples: [],
   tabs: { current: null, preview: null }, on,
-});
+}).concat(screenshotCommands({ onAnnotate: none, onCopy: none, onRetake: none })); // the kit's, as App.tsx adds them
 export const files = docsExport({ app: APP, version, commands, menus: MENUS, ids: [...INTERFACE],
   messages: [...MESSAGES], kitMessages: KIT_MESSAGES, pages: { articula: "Articula" } });
 `;

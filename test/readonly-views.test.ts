@@ -11,37 +11,73 @@ import { IconView } from "../src/icon/IconView.tsx";
 import { PaperboatBlock } from "../src/sheet/PaperboatBlock.tsx";
 
 const WORDS = "03 Tank loop is an example: it opens read-only. Copy it to a folder to change it";
-const ICON = { w: 40, h: 40, g: [{ t: "rect", x: 10, y: 10, w: 20, h: 20 }], ports: [{ id: "p", side: "left", at: 50 }] };
-const api = (readOnly?: string) => ({
-  readOnly,
-  selection: [],
-  status: { state: "ready" },
-  model: {
-    name: "Basics.Loop", entries: [{ name: "p", kind: "connector", class: "FluidPort" }], params: [], connectors: {}, connections: [],
-    icon: ICON,
-    components: [{ name: "tank", class: "Basics.Tank", params: { area: "1.0" }, defaults: { area: "1" }, placement: { x: 0, y: 0, rotation: 0 }, ports: [] }],
-  },
-}) as unknown as StudioApi;
+const ICON = {
+  w: 40,
+  h: 40,
+  g: [{ t: "rect", x: 10, y: 10, w: 20, h: 20 }],
+  ports: [{ id: "p", side: "left", at: 50 }],
+};
+const api = (readOnly?: string) =>
+  ({
+    readOnly,
+    selection: [],
+    status: { state: "ready" },
+    model: {
+      name: "Basics.Loop",
+      entries: [{ name: "p", kind: "connector", class: "FluidPort" }],
+      params: [],
+      connectors: {},
+      connections: [],
+      icon: ICON,
+      components: [
+        {
+          name: "tank",
+          class: "Basics.Tank",
+          params: { area: "1.0" },
+          defaults: { area: "1" },
+          placement: { x: 0, y: 0, rotation: 0 },
+          ports: [],
+        },
+      ],
+    },
+  }) as unknown as StudioApi;
 const render = (view: () => unknown, readOnly?: string) =>
-  renderToStaticMarkup(createElement(StudioContext.Provider, { value: api(readOnly) }, createElement(ReactFlowProvider, null, createElement(view as never))));
+  renderToStaticMarkup(
+    createElement(
+      StudioContext.Provider,
+      { value: api(readOnly) },
+      createElement(ReactFlowProvider, null, createElement(view as never)),
+    ),
+  );
 /** Every opening tag in `html` that has all of `has`. */
-const tags = (html: string, ...has: string[]) => (html.match(/<[a-z]+\b[^>]*>/g) ?? []).filter((t) => has.every((h) => t.includes(h)));
+const tags = (html: string, ...has: string[]) =>
+  (html.match(/<[a-z]+\b[^>]*>/g) ?? []).filter((t) => has.every((h) => t.includes(h)));
 
 test("an example's popover: the values read-only, Bind greyed with the example's words", () => {
   const view = () => createElement(ComponentPopover, { component: "tank", onClose: () => undefined });
-  const live = render(view), example = render(view, WORDS);
+  const live = render(view),
+    example = render(view, WORDS);
   assert.deepEqual(tags(live, "readOnly"), []);
   assert.equal(tags(example, 'aria-label="tank.area"', "readOnly", "read-only").length, 1);
   assert.equal(tags(example, "<button", "disabled", `title="${WORDS}"`).length, 1, "Bind (=) greyed, saying why");
 });
 
 test("an example's icon editor: only Select, every field read-only, nothing to add or save", () => {
-  const live = render(IconView), example = render(IconView, WORDS);
+  const live = render(IconView),
+    example = render(IconView, WORDS);
   assert.deepEqual(tags(live, "icon-tool", "disabled"), []);
   assert.ok(tags(example, "icon-tool", "disabled").length >= 3, "every drawing tool but Select");
   assert.deepEqual(tags(example, 'aria-label="select"', "disabled"), []);
-  assert.equal(tags(example, 'aria-label="Size"', 'aria-readonly="true"').length, 1, "the plate's size shows but doesn't change");
-  assert.equal(tags(example, 'aria-label="p side"', "read-only", 'aria-readonly="true"').length, 1, "the pin's side: the kit Select, read-only");
+  assert.equal(
+    tags(example, 'aria-label="Size"', 'aria-readonly="true"').length,
+    1,
+    "the plate's size shows but doesn't change",
+  );
+  assert.equal(
+    tags(example, 'aria-label="p side"', "read-only", 'aria-readonly="true"').length,
+    1,
+    "the pin's side: the kit Select, read-only",
+  );
   assert.equal(tags(example, 'aria-label="p at"', "readOnly").length, 1);
   assert.equal(tags(example, 'aria-label="New connector name"', "readOnly").length, 1);
   assert.equal(tags(example, 'aria-label="Add the connector', "disabled").length, 1);

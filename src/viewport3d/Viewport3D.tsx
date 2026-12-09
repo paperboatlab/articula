@@ -11,9 +11,16 @@ export type ShapeRun = { t: number[]; series: Record<string, (number | null)[]>;
 const SPEEDS = [0.5, 1, 2, 5];
 let runs = 0;
 const FOV = 45;
-const hex = (c: number) => Math.round(Math.max(0, Math.min(255, c))).toString(16).padStart(2, "0");
+const hex = (c: number) =>
+  Math.round(Math.max(0, Math.min(255, c)))
+    .toString(16)
+    .padStart(2, "0");
 // the world axes: three plain lines from the origin, in the kit's axis colours (x red, y green, z blue)
-const AXES = [["x", [1, 0, 0], AXIS_COLORS.x], ["y", [0, 1, 0], AXIS_COLORS.y], ["z", [0, 0, 1], AXIS_COLORS.z]] as const;
+const AXES = [
+  ["x", [1, 0, 0], AXIS_COLORS.x],
+  ["y", [0, 1, 0], AXIS_COLORS.y],
+  ["z", [0, 0, 1], AXIS_COLORS.z],
+] as const;
 
 export function Viewport3D({ run, theme }: { run: ShapeRun; theme: string }) {
   const [time, setTime] = useState(0);
@@ -49,11 +56,26 @@ export function Viewport3D({ run, theme }: { run: ShapeRun; theme: string }) {
       const shape = kitShape(s.type);
       const id = `${k}:${s.ident}`;
       const color = "#" + s.color.map((v) => hex(typeof v === "number" ? v : 128)).join("");
-      out[id] = { id, shape, pos: [0, 0, 0], size: [...KIT_SIZE[shape]], matrix: entityMatrix(s, at), color, opacity: s.type === "spring" ? 0.5 : undefined };
+      out[id] = {
+        id,
+        shape,
+        pos: [0, 0, 0],
+        size: [...KIT_SIZE[shape]],
+        matrix: entityMatrix(s, at),
+        color,
+        opacity: s.type === "spring" ? 0.5 : undefined,
+      };
     });
     if (axes)
       for (const [name, dir, color] of AXES)
-        out[`axis:${name}`] = { id: `axis:${name}`, shape: "line", pos: [0, 0, 0], to: [dir[0] * reach, dir[1] * reach, dir[2] * reach], color, overlay: true };
+        out[`axis:${name}`] = {
+          id: `axis:${name}`,
+          shape: "line",
+          pos: [0, 0, 0],
+          to: [dir[0] * reach, dir[1] * reach, dir[2] * reach],
+          color,
+          overlay: true,
+        };
     return out;
   }, [run, shapes, time, axes, reach]);
 
@@ -89,23 +111,77 @@ export function Viewport3D({ run, theme }: { run: ShapeRun; theme: string }) {
       }}
     >
       <div className="viewport3d-bar" role="toolbar" aria-label="Playback">
-        <Key size="sm" round icon={playing ? "debug-pause" : "play"} label={playing ? "Pause" : "Play"} onClick={() => (time >= end && setTime(0), setPlaying(!playing))} />
-        <Key size="sm" round icon="debug-step-over" label="Step forward" onClick={() => (setPlaying(false), setTime((t) => Math.min(end, t + step)))} />
-        <input type="range" className="viewport3d-scrub" aria-label="Time" min={0} max={end} step={step || 0.001} value={time} onChange={(e) => (setPlaying(false), setTime(Number(e.target.value)))} />
+        <Key
+          size="sm"
+          round
+          icon={playing ? "debug-pause" : "play"}
+          label={playing ? "Pause" : "Play"}
+          onClick={() => (time >= end && setTime(0), setPlaying(!playing))}
+        />
+        <Key
+          size="sm"
+          round
+          icon="debug-step-over"
+          label="Step forward"
+          onClick={() => (setPlaying(false), setTime((t) => Math.min(end, t + step)))}
+        />
+        <input
+          type="range"
+          className="viewport3d-scrub"
+          aria-label="Time"
+          min={0}
+          max={end}
+          step={step || 0.001}
+          value={time}
+          onChange={(e) => (setPlaying(false), setTime(Number(e.target.value)))}
+        />
         <span className="lbl mono">{time.toFixed(2)} s</span>
-        <Select label="Speed" size="sm" value={speed} options={SPEEDS.map((s) => ({ value: s, label: `${s}×` }))} onChange={setSpeed} />
+        <Select
+          label="Speed"
+          size="sm"
+          value={speed}
+          options={SPEEDS.map((s) => ({ value: s, label: `${s}×` }))}
+          onChange={setSpeed}
+        />
         <label className="lbl">
           <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} /> loop
         </label>
         <span className="sep" />
-        <Key size="sm" aria-pressed={projection === "iso"} title={projection === "iso" ? "Isometric (parallel) view: click for Perspective" : "Perspective view: click for Isometric (parallel)"} onClick={() => setProjection((p) => (p === "iso" ? "persp" : "iso"))}>
+        <Key
+          size="sm"
+          aria-pressed={projection === "iso"}
+          title={
+            projection === "iso"
+              ? "Isometric (parallel) view: click for Perspective"
+              : "Perspective view: click for Isometric (parallel)"
+          }
+          onClick={() => setProjection((p) => (p === "iso" ? "persp" : "iso"))}
+        >
           {projection === "iso" ? "Iso" : "Persp"}
         </Key>
-        <Key size="sm" aria-pressed={grid} title="Show or hide the floor grid" onClick={() => setGrid((g) => !g)}>Grid</Key>
-        <Key size="sm" aria-pressed={axes} title="Show or hide the world axes (x red, y green, z blue)" onClick={() => setAxes((a) => !a)}>Axes</Key>
+        <Key size="sm" aria-pressed={grid} title="Show or hide the floor grid" onClick={() => setGrid((g) => !g)}>
+          Grid
+        </Key>
+        <Key
+          size="sm"
+          aria-pressed={axes}
+          title="Show or hide the world axes (x red, y green, z blue)"
+          onClick={() => setAxes((a) => !a)}
+        >
+          Axes
+        </Key>
       </div>
-      <div className="viewport3d-scene" title="Drag to orbit, right-drag to pan, wheel to zoom, F to frame; the cube turns the view, Home returns">
-        <SceneView key={`${theme}:${runNo}:${fits}`} entities={entities} view={view} grid={grid} projection={projection} />
+      <div
+        className="viewport3d-scene"
+        title="Drag to orbit, right-drag to pan, wheel to zoom, F to frame; the cube turns the view, Home returns"
+      >
+        <SceneView
+          key={`${theme}:${runNo}:${fits}`}
+          entities={entities}
+          view={view}
+          grid={grid}
+          projection={projection}
+        />
       </div>
     </section>
   );

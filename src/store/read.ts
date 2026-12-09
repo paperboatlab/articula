@@ -1,7 +1,15 @@
 // Reading the model back from omc after every edit: the .mo stays the truth, the canvas is a
 // view of what omc says. Pure over an `OmcCalls`, so a test feeds it canned answers.
 
-import type { ComponentInst, Connection, EntryPoint, ModelVar, Placement, StudioModel, Undrawn } from "../model/types.ts";
+import type {
+  ComponentInst,
+  Connection,
+  EntryPoint,
+  ModelVar,
+  Placement,
+  StudioModel,
+  Undrawn,
+} from "../model/types.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
 import { GRID, snap, toPx } from "./exprs.ts";
@@ -19,19 +27,37 @@ export function placementOf(text: Val | undefined): Placement | null {
   const call = parseCall(text);
   if (!call || call.name !== "Placement" || call.args.length < 8) return null;
   const n = (i: number) => Number(call.args[i]);
-  return placed([n(1), n(2)], [[n(3), n(4)], [n(5), n(6)]], n(7));
+  return placed(
+    [n(1), n(2)],
+    [
+      [n(3), n(4)],
+      [n(5), n(6)],
+    ],
+    n(7),
+  );
 }
 
 /** A transformation's origin, extent and rotation (any may be missing) → the plate's centre in px; an MSL-style
  *  `extent` with no `origin` sits at the extent's centre, and an extent drawn right to left is a mirror. */
-function placed(origin: number[] | undefined, extent: number[][] | undefined, rotation: number | undefined): Placement | null {
+function placed(
+  origin: number[] | undefined,
+  extent: number[][] | undefined,
+  rotation: number | undefined,
+): Placement | null {
   const [[x1, y1] = [], [x2, y2] = []] = extent ?? [];
-  const at = (o: number | undefined, a: number | undefined, b: number | undefined) => (Number.isFinite(o) ? o! : 0) + (Number(a) + Number(b)) / 2;
-  const cx = at(origin?.[0], x1, x2), cy = at(origin?.[1], y1, y2);
+  const at = (o: number | undefined, a: number | undefined, b: number | undefined) =>
+    (Number.isFinite(o) ? o! : 0) + (Number(a) + Number(b)) / 2;
+  const cx = at(origin?.[0], x1, x2),
+    cy = at(origin?.[1], y1, y2);
   if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
   const [x, y] = toPx(cx, cy);
-  const rot = Number.isFinite(rotation) ? ((Math.round(rotation! / 90) * 90) % 360 + 360) % 360 : 0;
-  return { x: snap(x), y: snap(y), rotation: rot as Placement["rotation"], ...(Number(x1) > Number(x2) ? { mirror: true } : {}) };
+  const rot = Number.isFinite(rotation) ? (((Math.round(rotation! / 90) * 90) % 360) + 360) % 360 : 0;
+  return {
+    x: snap(x),
+    y: snap(y),
+    rotation: rot as Placement["rotation"],
+    ...(Number(x1) > Number(x2) ? { mirror: true } : {}),
+  };
 }
 
 /** A wire's bends from `getNthConnectionAnnotation`: `{Line(true, {0,0}, 0, {{x,y},…}, …)}`, ends dropped. */
@@ -53,7 +79,11 @@ function bent(points: number[][]): [number, number][] | undefined {
   return out.length ? out.map(([x, y]) => [snap(x), snap(y)]) : undefined;
 }
 
-const auto = (i: number): Placement => ({ x: snap(160 + (i % 4) * 200), y: snap(120 + Math.floor(i / 4) * 160), rotation: 0 });
+const auto = (i: number): Placement => ({
+  x: snap(160 + (i % 4) * 200),
+  y: snap(120 + Math.floor(i / 4) * 160),
+  rotation: 0,
+});
 
 export type Read = { model: StudioModel; looks: IconCache };
 
@@ -74,7 +104,8 @@ export function classDefaults(omc: OmcCalls, cls: string): Promise<Record<string
       const names = list(parseValue(await omc.call(`getParameterNames(${cls})`).catch(() => "{}"))).map(atom);
       for (const id of names) {
         let v = atom(parseValue(await omc.call(`getParameterValue(${cls}, ${quoted(id)})`).catch(() => '""')));
-        if (v === "") v = atom(parseValue(await omc.call(`getComponentModifierValue(${cls}, ${id}.start)`).catch(() => '""')));
+        if (v === "")
+          v = atom(parseValue(await omc.call(`getComponentModifierValue(${cls}, ${id}.start)`).catch(() => '""')));
         if (v !== "" && Number.isFinite(Number(v))) out[id] = v;
       }
       return out;
@@ -88,7 +119,13 @@ export function classDefaults(omc: OmcCalls, cls: string): Promise<Record<string
  *  defaults (#97: an open was ~180 calls, ~10 ms each through the runtime); a model omc can't instantiate (a
  *  part whose class is missing, a typo the user is about to fix) is read call by call, as before. `onPart`: how
  *  many of the components are read, as each one is (an open says so while it waits). */
-export async function readModel(omc: OmcCalls, name: string, file: string | undefined, looks: IconCache, onPart?: (done: number, of: number) => void): Promise<StudioModel> {
+export async function readModel(
+  omc: OmcCalls,
+  name: string,
+  file: string | undefined,
+  looks: IconCache,
+  onPart?: (done: number, of: number) => void,
+): Promise<StudioModel> {
   let inst: Inst | undefined;
   try {
     const got = JSON.parse(JSON.parse(await omc.call(`getModelInstance(${name})`))) as Inst;
@@ -99,7 +136,13 @@ export async function readModel(omc: OmcCalls, name: string, file: string | unde
   return inst ? fromInstance(omc, inst, file, looks, onPart) : readByCalls(omc, name, file, looks, onPart);
 }
 
-export async function readByCalls(omc: OmcCalls, name: string, file: string | undefined, looks: IconCache, onPart?: (done: number, of: number) => void): Promise<StudioModel> {
+export async function readByCalls(
+  omc: OmcCalls,
+  name: string,
+  file: string | undefined,
+  looks: IconCache,
+  onPart?: (done: number, of: number) => void,
+): Promise<StudioModel> {
   const comps = list(parseValue(await omc.call(`getComponents(${name})`)));
   const notes = list(parseValue(await omc.call(`getComponentAnnotations(${name})`)));
   const components: ComponentInst[] = [];
@@ -139,7 +182,8 @@ export async function readByCalls(omc: OmcCalls, name: string, file: string | un
       addVar();
       continue;
     }
-    if (!typeClass.has(cls)) typeClass.set(cls, atom(parseValue(await omc.call(`getClassRestriction(${cls})`))) === "type");
+    if (!typeClass.has(cls))
+      typeClass.set(cls, atom(parseValue(await omc.call(`getClassRestriction(${cls})`))) === "type");
     if (typeClass.get(cls)) {
       addVar();
       continue;
@@ -163,22 +207,42 @@ export async function readByCalls(omc: OmcCalls, name: string, file: string | un
     const placement = placementOf(list(notes[i])[0]) ?? auto(index);
     index++;
     const defaults = await classDefaults(omc, cls);
-    components.push({ name: id, class: cls, ...(atom(c[2]) ? { comment: atom(c[2]) } : {}), ...(dims.length ? { dims } : {}), ...(condition ? { condition: { text: condition.replace(/^if\s+/, ""), on: true } } : {}), params, ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
+    components.push({
+      name: id,
+      class: cls,
+      ...(atom(c[2]) ? { comment: atom(c[2]) } : {}),
+      ...(dims.length ? { dims } : {}),
+      ...(condition ? { condition: { text: condition.replace(/^if\s+/, ""), on: true } } : {}),
+      params,
+      ...(Object.keys(defaults).length ? { defaults } : {}),
+      placement,
+      ...(look.icon ? { icon: look.icon } : {}),
+      ...(look.art?.length ? { art: look.art } : {}),
+      ports: look.icon?.ports ?? [],
+    });
 
     const causal = CAUSAL.exec(shortName(cls));
     if (causal && look.connector) {
       const other = wires.find((w) => w.a === id || w.b === id);
-      entries.push({ name: id, kind: causal[2] === "Input" ? "input" : "output", target: other ? (other.a === id ? other.b : other.a) : "" });
+      entries.push({
+        name: id,
+        kind: causal[2] === "Input" ? "input" : "output",
+        target: other ? (other.a === id ? other.b : other.a) : "",
+      });
     }
   }
 
-  const decl = new Map(comps.map((c) => [atom(list(c)[1]), { cls: atom(list(c)[0]), private: atom(list(c)[3]) === "protected" }]));
+  const decl = new Map(
+    comps.map((c) => [atom(list(c)[1]), { cls: atom(list(c)[0]), private: atom(list(c)[3]) === "protected" }]),
+  );
   const params = await readParams(omc, name, decl);
   const values = new Map(params.map((p) => [p.id, String(p.default)]));
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
   // getSimulationOptions: {startTime, stopTime, tolerance, numberOfIntervals, interval}
   const stopTime = Number(atom(list(parseValue(await omc.call(`getSimulationOptions(${name})`).catch(() => "{}")))[1]));
-  const own = await omc.op<{ icon?: StudioModel["icon"]; connectors?: StudioModel["connectors"] }>("icon", { class: name }).catch(() => ({}) as { icon?: StudioModel["icon"] });
+  const own = await omc
+    .op<{ icon?: StudioModel["icon"]; connectors?: StudioModel["connectors"] }>("icon", { class: name })
+    .catch(() => ({}) as { icon?: StudioModel["icon"] });
   return {
     name,
     ...(file ? { file } : {}),
@@ -194,7 +258,11 @@ export async function readByCalls(omc: OmcCalls, name: string, file: string | un
   };
 }
 
-async function readParams(omc: OmcCalls, model: string, decl: Map<string, { cls: string; private: boolean }>): Promise<StudioModel["params"]> {
+async function readParams(
+  omc: OmcCalls,
+  model: string,
+  decl: Map<string, { cls: string; private: boolean }>,
+): Promise<StudioModel["params"]> {
   const out: StudioModel["params"] = [];
   for (const id of list(parseValue(await omc.call(`getParameterNames(${model})`))).map(atom)) {
     const raw = atom(parseValue(await omc.call(`getParameterValue(${model}, ${quoted(id)})`)));
@@ -211,28 +279,47 @@ async function readParams(omc: OmcCalls, model: string, decl: Map<string, { cls:
 // getModelInstance's JSON (omc 1.27): what the reader below takes from it.
 type Mods = string | { [key: string]: Mods | boolean };
 type Element = {
-  $kind?: string; name: string; baseClass?: Inst; type: string | Inst; modifiers?: Mods; comment?: string; condition?: unknown;
-  prefixes?: { variability?: string; direction?: string; public?: boolean }; dims?: { absyn?: string[] };
+  $kind?: string;
+  name: string;
+  baseClass?: Inst;
+  type: string | Inst;
+  modifiers?: Mods;
+  comment?: string;
+  condition?: unknown;
+  prefixes?: { variability?: string; direction?: string; public?: boolean };
+  dims?: { absyn?: string[] };
   annotation?: { Placement?: { transformation?: { origin?: number[]; extent?: number[][]; rotation?: number } } };
 };
 type Cref = { parts: { name: string; subscripts?: unknown[] }[] };
 type Inst = {
-  name: string; restriction?: string; elements?: Element[]; annotation?: { experiment?: { StopTime?: number }; Diagram?: { graphics?: unknown[] } };
+  name: string;
+  restriction?: string;
+  elements?: Element[];
+  annotation?: { experiment?: { StopTime?: number }; Diagram?: { graphics?: unknown[] } };
   connections?: { lhs: Cref; rhs: Cref; annotation?: { Line?: { points?: number[][] } } }[];
 };
 
-const crefText = (c: Cref) => c.parts.map((p) => p.name + (p.subscripts?.length ? `[${p.subscripts.join(",")}]` : "")).join(".");
+const crefText = (c: Cref) =>
+  c.parts.map((p) => p.name + (p.subscripts?.length ? `[${p.subscripts.join(",")}]` : "")).join(".");
 /** A declaration's own binding as written (`= 300.15`), "" without one. */
-const declared = (m: Mods | boolean | undefined) => (typeof m === "string" ? m : typeof m === "object" && typeof m.$value === "string" ? m.$value : "");
+const declared = (m: Mods | boolean | undefined) =>
+  typeof m === "string" ? m : typeof m === "object" && typeof m.$value === "string" ? m.$value : "";
 /** A part's modifiers as getComponentModifierNames/Value name them: `J(phi(start = 0))` → {"phi.start": "0"}; `each`
  *  gets the ones written `each` (`R[3](each R = 10)`: "R"), which undo writes back as they were. */
-function flatMods(m: Mods | undefined, at: string, out: Record<string, string>, each: string[] = []): Record<string, string> {
+function flatMods(
+  m: Mods | undefined,
+  at: string,
+  out: Record<string, string>,
+  each: string[] = [],
+): Record<string, string> {
   if (typeof m === "string") {
     if (at) out[at] = m;
   } else if (m) {
     if (at && typeof m.$value === "string") out[at] = m.$value;
     if (at && m.each === true) each.push(at);
-    for (const [k, v] of Object.entries(m)) if (k !== "$value" && k !== "each" && k !== "final" && typeof v !== "boolean") flatMods(v, at ? `${at}.${k}` : k, out, each);
+    for (const [k, v] of Object.entries(m))
+      if (k !== "$value" && k !== "each" && k !== "final" && typeof v !== "boolean")
+        flatMods(v, at ? `${at}.${k}` : k, out, each);
   }
   return out;
 }
@@ -260,7 +347,13 @@ function defaultsIn(cls: Inst): Record<string, string> {
   return out;
 }
 
-async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined, looks: IconCache, onPart?: (done: number, of: number) => void): Promise<StudioModel> {
+async function fromInstance(
+  omc: OmcCalls,
+  inst: Inst,
+  file: string | undefined,
+  looks: IconCache,
+  onPart?: (done: number, of: number) => void,
+): Promise<StudioModel> {
   const name = inst.name;
   const wires: Connection[] = (inst.connections ?? []).map((c) => {
     const bends = c.annotation?.Line?.points && bent(c.annotation.Line.points);
@@ -276,11 +369,17 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
   for (const [i, e] of comps.entries()) {
     onPart?.(i, comps.length);
     const cls = typeof e.type === "string" ? e.type : e.type.name;
-    const restriction = typeof e.type === "string" ? "" : e.type.restriction ?? "";
+    const restriction = typeof e.type === "string" ? "" : (e.type.restriction ?? "");
     const variability = variabilityOf(e);
     if (PRIMITIVE.has(cls) || variability === "parameter" || variability === "constant" || restriction === "type") {
-      vars.push({ name: e.name, type: shortName(cls), variability, causality: e.prefixes?.direction ?? "unspecified",
-        visibility: e.prefixes?.public === false ? "protected" : "public", ...(e.comment ? { comment: e.comment } : {}) });
+      vars.push({
+        name: e.name,
+        type: shortName(cls),
+        variability,
+        causality: e.prefixes?.direction ?? "unspecified",
+        visibility: e.prefixes?.public === false ? "protected" : "public",
+        ...(e.comment ? { comment: e.comment } : {}),
+      });
       continue;
     }
     typeCache.set(cls, false);
@@ -291,10 +390,15 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
     // an array (`R[3]`) and a conditional (`if useG`): drawn as declared. The instance has the condition's value
     // (false, or {binding: true}), not its text: getNthComponentCondition counts the class's own components, as here
     const dims = e.dims?.absyn ?? [];
-    const condition = e.condition === undefined ? undefined : {
-      text: atom(parseValue(await omc.call(`getNthComponentCondition(${name}, ${i + 1})`).catch(() => '""'))).replace(/^if\s+/, ""),
-      on: e.condition !== false && (e.condition as { binding?: unknown })?.binding !== false,
-    };
+    const condition =
+      e.condition === undefined
+        ? undefined
+        : {
+            text: atom(
+              parseValue(await omc.call(`getNthComponentCondition(${name}, ${i + 1})`).catch(() => '""')),
+            ).replace(/^if\s+/, ""),
+            on: e.condition !== false && (e.condition as { binding?: unknown })?.binding !== false,
+          };
     const look = await classLook(omc, looks, cls, e.name, restriction);
     Object.assign(connectors, look.connectors);
     const t = e.annotation?.Placement?.transformation;
@@ -303,11 +407,28 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
     const each: string[] = [];
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));
     const defaults = await classDefaults(omc, cls);
-    components_.push({ name: e.name, class: cls, ...(e.comment ? { comment: e.comment } : {}), ...(dims.length ? { dims } : {}), ...(condition ? { condition } : {}), params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}, each), ...(each.length ? { each } : {}), ...(Object.keys(defaults).length ? { defaults } : {}), placement, ...(look.icon ? { icon: look.icon } : {}), ...(look.art?.length ? { art: look.art } : {}), ports: look.icon?.ports ?? [] });
+    components_.push({
+      name: e.name,
+      class: cls,
+      ...(e.comment ? { comment: e.comment } : {}),
+      ...(dims.length ? { dims } : {}),
+      ...(condition ? { condition } : {}),
+      params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}, each),
+      ...(each.length ? { each } : {}),
+      ...(Object.keys(defaults).length ? { defaults } : {}),
+      placement,
+      ...(look.icon ? { icon: look.icon } : {}),
+      ...(look.art?.length ? { art: look.art } : {}),
+      ports: look.icon?.ports ?? [],
+    });
     const causal = CAUSAL.exec(shortName(cls));
     if (causal && look.connector) {
       const other = wires.find((w) => w.a === e.name || w.b === e.name);
-      entries.push({ name: e.name, kind: causal[2] === "Input" ? "input" : "output", target: other ? (other.a === e.name ? other.b : other.a) : "" });
+      entries.push({
+        name: e.name,
+        kind: causal[2] === "Input" ? "input" : "output",
+        target: other ? (other.a === e.name ? other.b : other.a) : "",
+      });
     }
   }
   const params: StudioModel["params"] = [];
@@ -315,18 +436,25 @@ async function fromInstance(omc: OmcCalls, inst: Inst, file: string | undefined,
     if (e.prefixes?.variability !== "parameter") continue;
     const raw = declared(e.modifiers);
     const v = Number(raw);
-    const more = { modelica: typeof e.type === "string" ? e.type : e.type.name, ...(e.prefixes?.public === false ? { private: true } : {}) };
-    if (raw === "true" || raw === "false") params.push({ id: e.name, type: "boolean", default: raw === "true", ...more });
+    const more = {
+      modelica: typeof e.type === "string" ? e.type : e.type.name,
+      ...(e.prefixes?.public === false ? { private: true } : {}),
+    };
+    if (raw === "true" || raw === "false")
+      params.push({ id: e.name, type: "boolean", default: raw === "true", ...more });
     else if (raw !== "" && Number.isFinite(v)) params.push({ id: e.name, type: "number", default: v, ...more });
     else params.push({ id: e.name, type: "text", default: raw, ...more });
   }
   const values = new Map(params.map((p) => [p.id, String(p.default)]));
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
   const stopTime = stopTimeOf(inst) ?? 1;
-  const own = await omc.op<{ icon?: StudioModel["icon"] }>("icon", { class: name }).catch(() => ({}) as { icon?: StudioModel["icon"] });
+  const own = await omc
+    .op<{ icon?: StudioModel["icon"] }>("icon", { class: name })
+    .catch(() => ({}) as { icon?: StudioModel["icon"] });
   // its own Diagram(graphics), when it has any: the server's `diagram` reads them as it reads a class's Icon
   const diagram = inst.annotation?.Diagram?.graphics?.length
-    ? (await omc.op<{ art: ArtLayer[] }>("diagram", { class: name }).catch(() => ({ art: [] }))).art : [];
+    ? (await omc.op<{ art: ArtLayer[] }>("diagram", { class: name }).catch(() => ({ art: [] }))).art
+    : [];
   return {
     name,
     ...(file ? { file } : {}),

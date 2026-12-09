@@ -11,38 +11,76 @@ import path from "node:path";
 import { test } from "node:test";
 import { createRequire as requireFrom } from "node:module";
 
-const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
-const { chromium } = requireFrom(path.join(root, "package.json"))("playwright-core") as typeof import("playwright-core");
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
+const { chromium } = requireFrom(path.join(root, "package.json"))(
+  "playwright-core",
+) as typeof import("playwright-core");
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 const serverBin = path.join(root, "server/build/articula-server");
-const skip = process.platform !== "linux" ? "Linux only"
-  : !fs.existsSync(path.join(root, "dist/main.js")) ? "no dist/ (npm run build)"
-  : !fs.existsSync(serverBin) ? "no server (npm run build:server)"
-  : !chrome && "no Chrome (set CHROME)";
+const skip =
+  process.platform !== "linux"
+    ? "Linux only"
+    : !fs.existsSync(path.join(root, "dist/main.js"))
+      ? "no dist/ (npm run build)"
+      : !fs.existsSync(serverBin)
+        ? "no server (npm run build:server)"
+        : !chrome && "no Chrome (set CHROME)";
 
-test("a window whose server stopped says so once another holds its port, and asks it nothing", { skip, timeout: 90_000 }, async () => {
+test("a window whose server stopped says so once another holds its port, and asks it nothing", {
+  skip,
+  timeout: 90_000,
+}, async () => {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-gone-")));
   const port = 30780 + Math.floor(Math.random() * 9);
   // a home: its settings.json, and a stand-in CLI that keeps every write it is asked for
   const home = (name: string) => {
-    const dir = path.join(tmp, name), file = path.join(dir, "settings.json"), cli = path.join(dir, "paperboat");
+    const dir = path.join(tmp, name),
+      file = path.join(dir, "settings.json"),
+      cli = path.join(dir, "paperboat");
     fs.mkdirSync(path.join(dir, "work"), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ version: 1, rev: 1, theme: "light" }));
-    fs.writeFileSync(cli, `#!/usr/bin/env node
+    fs.writeFileSync(
+      cli,
+      `#!/usr/bin/env node
 const fs = require("node:fs"), f = ${JSON.stringify(file)};
 if (process.argv[2] !== "settings") { console.log("[]"); process.exit(0); }
 if (process.argv[3] !== "set") { console.log(fs.readFileSync(f, "utf8")); process.exit(0); }
 const s = JSON.parse(fs.readFileSync(f, "utf8")); Object.assign(s, JSON.parse(fs.readFileSync(0, "utf8"))); s.rev++;
 fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
-`, { mode: 0o755 });
+`,
+      { mode: 0o755 },
+    );
     return { dir, file, cli };
   };
   const start = (h: ReturnType<typeof home>) => {
-    const server: ChildProcess = spawn(serverBin, [path.join(h.dir, "work"), "--port", String(port), "--app", path.join(root, "dist")],
-      { env: { ...process.env, PAPERBOAT_HOME: h.dir, PAPERBOAT_BIN: h.cli, XDG_CONFIG_HOME: path.join(h.dir, "config") }, stdio: ["ignore", "pipe", "ignore"] });
-    return { server, up: new Promise<void>((ok) => server.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok())) };
+    const server: ChildProcess = spawn(
+      serverBin,
+      [path.join(h.dir, "work"), "--port", String(port), "--app", path.join(root, "dist")],
+      {
+        env: {
+          ...process.env,
+          PAPERBOAT_HOME: h.dir,
+          PAPERBOAT_BIN: h.cli,
+          XDG_CONFIG_HOME: path.join(h.dir, "config"),
+        },
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
+    return {
+      server,
+      up: new Promise<void>((ok) =>
+        server.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok()),
+      ),
+    };
   };
-  const u = home("u"), f = home("f");
+  const u = home("u"),
+    f = home("f");
   const kids: ChildProcess[] = [];
   const first = start(u);
   kids.push(first.server);
@@ -52,7 +90,7 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     const page = await (await browser.newContext()).newPage();
     await page.goto(`http://localhost:${port}/`);
     await page.locator(".bar").waitFor();
-    const other = await (await browser.newContext()).newPage();   // a second window of u's, to Reload
+    const other = await (await browser.newContext()).newPage(); // a second window of u's, to Reload
     await other.goto(`http://localhost:${port}/`);
     await other.locator(".bar").waitFor();
     assert.equal(await page.locator(".dialog").count(), 0, "nothing said while its own server is there");
@@ -68,9 +106,19 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     await page.getByRole("heading", { name: "Articula stopped" }).waitFor({ timeout: 20_000 });
     assert.ok(await page.getByRole("button", { name: "Reload" }).isVisible());
     // what the page would send its server, f's refuses: the server it came from is named
-    const status = await page.evaluate(async (id) => (await fetch("/api/settings", { method: "POST", headers: { "X-Paperboat-Server": id! }, body: JSON.stringify({ theme: "dark" }) })).status, said);
+    const status = await page.evaluate(
+      async (id) =>
+        (
+          await fetch("/api/settings", {
+            method: "POST",
+            headers: { "X-Paperboat-Server": id! },
+            body: JSON.stringify({ theme: "dark" }),
+          })
+        ).status,
+      said,
+    );
     assert.equal(status, 409);
-    await page.goto("about:blank");   // the page goes: no flush reaches f's server
+    await page.goto("about:blank"); // the page goes: no flush reaches f's server
     await new Promise((r) => setTimeout(r, 1000));
     assert.equal(JSON.parse(fs.readFileSync(f.file, "utf8")).rev, 1, "f's settings were never written");
 

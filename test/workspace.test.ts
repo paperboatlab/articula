@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closeDoc, emptyFiles, inside, neighbour, openClassKind, openDoc, visibleEntries, workspaceName, type Doc, type WorkspaceEntry } from "../src/shell/workspace.ts";
+import {
+  closeDoc,
+  emptyFiles,
+  inside,
+  neighbour,
+  openClassKind,
+  openDoc,
+  visibleEntries,
+  workspaceName,
+  type Doc,
+  type WorkspaceEntry,
+} from "../src/shell/workspace.ts";
 
 const entries: WorkspaceEntry[] = [
   { name: "Pkg", path: "/w/Pkg", kind: "package", depth: 0 },
@@ -11,11 +22,23 @@ const entries: WorkspaceEntry[] = [
 ];
 
 test("a collapsed package hides exactly its subtree", () => {
-  assert.deepEqual(visibleEntries(entries, new Set()).map((e) => e.name), ["Pkg", "A", "Sub", "B", "Quick"]);
+  assert.deepEqual(
+    visibleEntries(entries, new Set()).map((e) => e.name),
+    ["Pkg", "A", "Sub", "B", "Quick"],
+  );
   assert.deepEqual(visibleEntries(entries, new Set(["/w/Pkg"]))[0].name, "Pkg");
-  assert.deepEqual(visibleEntries(entries, new Set(["/w/Pkg"])).map((e) => e.name), ["Pkg", "Quick"]);
-  assert.deepEqual(visibleEntries(entries, new Set(["/w/Pkg/Sub"])).map((e) => e.name), ["Pkg", "A", "Sub", "Quick"]);
-  assert.deepEqual(visibleEntries(entries, new Set(["/w/Pkg", "/w/Pkg/Sub"])).map((e) => e.name), ["Pkg", "Quick"]);
+  assert.deepEqual(
+    visibleEntries(entries, new Set(["/w/Pkg"])).map((e) => e.name),
+    ["Pkg", "Quick"],
+  );
+  assert.deepEqual(
+    visibleEntries(entries, new Set(["/w/Pkg/Sub"])).map((e) => e.name),
+    ["Pkg", "A", "Sub", "Quick"],
+  );
+  assert.deepEqual(
+    visibleEntries(entries, new Set(["/w/Pkg", "/w/Pkg/Sub"])).map((e) => e.name),
+    ["Pkg", "Quick"],
+  );
 });
 
 test("documents open once and keep their order", () => {
@@ -55,7 +78,11 @@ test("a path is inside a workspace root, never a sibling that shares its start",
 });
 
 test("the open class's kind is its own: a model the tree doesn't list (a hub's pedal/ToneFilter.mo) still exports", () => {
-  assert.equal(openClassKind("model", undefined), "model", "opened through ?open=, Ctrl O, another app's Open in Articula");
+  assert.equal(
+    openClassKind("model", undefined),
+    "model",
+    "opened through ?open=, Ctrl O, another app's Open in Articula",
+  );
   assert.equal(openClassKind("block", entries[1]), "block", "omc's word over the row's");
   assert.equal(openClassKind("", { ...entries[1], classKind: "block" }), "block", "before omc answers: the row's");
   assert.equal(openClassKind("operator record", undefined), undefined, "none the views know");
@@ -64,6 +91,9 @@ test("the open class's kind is its own: a model the tree doesn't list (a hub's p
 test("an empty Files tree points to the models in a hub's plain folders", () => {
   assert.match(emptyFiles(undefined), /^No \.mo files here yet/);
   assert.match(emptyFiles([]), /^No \.mo files here yet/);
-  assert.equal(emptyFiles(["pedal/ToneFilter.mo", "pedal/Tone2.mo"]), "No package or class at the top of this folder. In its folders: pedal/ToneFilter.mo, pedal/Tone2.mo. Open one with File › Open file… (Ctrl O).");
+  assert.equal(
+    emptyFiles(["pedal/ToneFilter.mo", "pedal/Tone2.mo"]),
+    "No package or class at the top of this folder. In its folders: pedal/ToneFilter.mo, pedal/Tone2.mo. Open one with File › Open file… (Ctrl O).",
+  );
   assert.match(emptyFiles(Array.from({ length: 9 }, (_, i) => `f/M${i}.mo`)), /f\/M4\.mo and 4 more\./);
 });

@@ -154,9 +154,21 @@ export const RESISTOR_ICON: IconDef = {
   w: 1,
   h: 1,
   g: [
-    { t: "line", p: [[0, 50], [20, 50]] },
+    {
+      t: "line",
+      p: [
+        [0, 50],
+        [20, 50],
+      ],
+    },
     { t: "rect", x: 20, y: 30, w: 60, h: 40, fill: "raised", corner: "sm" },
-    { t: "line", p: [[80, 50], [100, 50]] },
+    {
+      t: "line",
+      p: [
+        [80, 50],
+        [100, 50],
+      ],
+    },
     { t: "text", x: 50, y: 50, s: "{R}", font: "mono", size: 12, stroke: "ink" },
   ],
   ports: [
@@ -170,11 +182,23 @@ export const INDUCTOR_ICON: IconDef = {
   w: 1,
   h: 1,
   g: [
-    { t: "line", p: [[0, 50], [15, 50]] },
+    {
+      t: "line",
+      p: [
+        [0, 50],
+        [15, 50],
+      ],
+    },
     { t: "arc", x: 15, y: 35, w: 25, h: 30, a0: 0, a1: 180 },
     { t: "arc", x: 40, y: 35, w: 20, h: 30, a0: 0, a1: 180 },
     { t: "arc", x: 60, y: 35, w: 25, h: 30, a0: 0, a1: 180 },
-    { t: "line", p: [[85, 50], [100, 50]] },
+    {
+      t: "line",
+      p: [
+        [85, 50],
+        [100, 50],
+      ],
+    },
   ],
   ports: [
     { id: "p", class: "PositivePin", side: "left", at: 50, variant: "filled" },
@@ -186,11 +210,18 @@ export const REAL_INPUT_ICON: IconDef = {
   w: 1,
   h: 1,
   g: [
-    { t: "poly", p: [[15, 20], [85, 50], [15, 80]], fill: "raised", stroke: "ink" },
+    {
+      t: "poly",
+      p: [
+        [15, 20],
+        [85, 50],
+        [15, 80],
+      ],
+      fill: "raised",
+      stroke: "ink",
+    },
   ],
-  ports: [
-    { id: "y", class: "RealOutput", side: "right", at: 50, variant: "filled" },
-  ],
+  ports: [{ id: "y", class: "RealOutput", side: "right", at: 50, variant: "filled" }],
 };
 
 export const DEFAULT_MODEL_ICON: IconDef = {
@@ -198,8 +229,22 @@ export const DEFAULT_MODEL_ICON: IconDef = {
   h: 1,
   g: [
     { t: "rect", x: 15, y: 20, w: 70, h: 60, fill: "raised", corner: "md" },
-    { t: "line", p: [[0, 50], [15, 50]], weight: "wire" },
-    { t: "line", p: [[85, 50], [100, 50]], weight: "wire" },
+    {
+      t: "line",
+      p: [
+        [0, 50],
+        [15, 50],
+      ],
+      weight: "wire",
+    },
+    {
+      t: "line",
+      p: [
+        [85, 50],
+        [100, 50],
+      ],
+      weight: "wire",
+    },
     { t: "ellipse", x: 35, y: 30, w: 30, h: 40, fill: "sunken" },
     { t: "text", x: 50, y: 50, s: "RL", font: "mono", size: 12, stroke: "ink" },
   ],
@@ -371,7 +416,10 @@ export function createFakeStudio(options: FakeStudioOptions = {}): FakeStudio {
     async addVariable(name: string, value: string, isPrivate: boolean): Promise<void> {
       calls.push({ method: "addVariable", args: [name, value, isPrivate] });
       const num = Number(value);
-      model.params = [...model.params, { id: name, type: "number", default: Number.isFinite(num) ? num : 0, ...(isPrivate ? { private: true } : {}) }];
+      model.params = [
+        ...model.params,
+        { id: name, type: "number", default: Number.isFinite(num) ? num : 0, ...(isPrivate ? { private: true } : {}) },
+      ];
       notify();
     },
 
@@ -384,7 +432,8 @@ export function createFakeStudio(options: FakeStudioOptions = {}): FakeStudio {
     async renameVariable(from: string, to: string): Promise<void> {
       calls.push({ method: "renameVariable", args: [from, to] });
       model.params = model.params.map((p) => (p.id === from ? { ...p, id: to } : p));
-      for (const c of model.components) for (const [k, v] of Object.entries(c.params)) if (v === from) c.params = { ...c.params, [k]: to };
+      for (const c of model.components)
+        for (const [k, v] of Object.entries(c.params)) if (v === from) c.params = { ...c.params, [k]: to };
       notify();
     },
 
@@ -451,7 +500,11 @@ export function createFakeStudio(options: FakeStudioOptions = {}): FakeStudio {
       notify();
     },
 
-    async exportStation(mode: ExportMode, onProgress: (p: ExportProgress) => void, port?: number): Promise<ExportResult> {
+    async exportStation(
+      mode: ExportMode,
+      onProgress: (p: ExportProgress) => void,
+      port?: number,
+    ): Promise<ExportResult> {
       calls.push({ method: "exportStation", args: [mode, port] });
       for (const step of exportSteps) {
         onProgress(step);

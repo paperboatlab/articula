@@ -12,16 +12,30 @@ import { test } from "node:test";
 import { freePort } from "./port.ts";
 
 const root = process.cwd();
-const { chromium } = requireFrom(path.join(root, "package.json"))("playwright-core") as typeof import("playwright-core");
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const { chromium } = requireFrom(path.join(root, "package.json"))(
+  "playwright-core",
+) as typeof import("playwright-core");
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 const serverBin = path.join(root, "server/build/articula-server");
-if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0) throw new Error("unlisted.test.ts: not in a sandbox: npm test runs in one");
+if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
+  throw new Error("unlisted.test.ts: not in a sandbox: npm test runs in one");
 const omc = spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
-const skip = process.platform !== "linux" ? "Linux only"
-  : !fs.existsSync(path.join(root, "dist/main.js")) ? "no dist/ (npm run build)"
-  : !fs.existsSync(serverBin) ? "no server (npm run build:server)"
-  : !omc ? "no omc (paperboat's omc runtime)"
-  : !chrome && "no Chrome (set CHROME)";
+const skip =
+  process.platform !== "linux"
+    ? "Linux only"
+    : !fs.existsSync(path.join(root, "dist/main.js"))
+      ? "no dist/ (npm run build)"
+      : !fs.existsSync(serverBin)
+        ? "no server (npm run build:server)"
+        : !omc
+          ? "no omc (paperboat's omc runtime)"
+          : !chrome && "no Chrome (set CHROME)";
 
 const TONE = `model ToneFilter
   parameter Real tone_hz = 800;
@@ -34,7 +48,10 @@ equation
 end ToneFilter;
 `;
 
-test("a model in a hub's plain folder, opened by ?open=: Export station and Start in Simplicial are on; Files points to it", { skip, timeout: 300_000 }, async () => {
+test("a model in a hub's plain folder, opened by ?open=: Export station and Start in Simplicial are on; Files points to it", {
+  skip,
+  timeout: 300_000,
+}, async () => {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-unlisted-")));
   const work = path.join(tmp, "hub");
   fs.mkdirSync(path.join(work, "pedal"), { recursive: true });
@@ -43,8 +60,14 @@ test("a model in a hub's plain folder, opened by ?open=: Export station and Star
   const browser = await chromium.launch({ executablePath: chrome });
   try {
     const port = await freePort();
-    server = spawn(serverBin, [work, "--port", String(port), "--app", path.join(root, "dist")],
-      { env: { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") }, stdio: ["ignore", "pipe", "inherit"] });
+    server = spawn(serverBin, [work, "--port", String(port), "--app", path.join(root, "dist")], {
+      env: {
+        ...process.env,
+        XDG_CONFIG_HOME: path.join(tmp, "config"),
+        ARTICULA_WORKSPACE: path.join(tmp, "articula"),
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
     await new Promise<void>((ok, no) => {
       server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
       server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
@@ -60,9 +83,15 @@ test("a model in a hub's plain folder, opened by ?open=: Export station and Star
       await item.waitFor();
       assert.notEqual(await item.getAttribute("aria-disabled"), "true", `${name} on`);
     }
-    assert.doesNotMatch(await page.getByRole("menu", { name: "Station and check" }).innerText(), /only a model or a block/);
+    assert.doesNotMatch(
+      await page.getByRole("menu", { name: "Station and check" }).innerText(),
+      /only a model or a block/,
+    );
     // the tree has no row for it, and says where it is
-    assert.match(await page.getByRole("tree", { name: "Workspace" }).locator("xpath=..").innerText(), /In its folders: pedal\/ToneFilter\.mo/);
+    assert.match(
+      await page.getByRole("tree", { name: "Workspace" }).locator("xpath=..").innerText(),
+      /In its folders: pedal\/ToneFilter\.mo/,
+    );
   } finally {
     await browser.close();
     server?.kill();

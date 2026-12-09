@@ -40,7 +40,14 @@ test("a turned icon stays on the grid, so the plate still draws it", () => {
 });
 
 test("a placement is the plate's centre; the node sits half a plate up and left", () => {
-  const part: ComponentInst = { name: "R1", class: "R", params: {}, placement: { x: 200, y: 100, rotation: 0 }, icon: Resistor, ports: Resistor.ports! };
+  const part: ComponentInst = {
+    name: "R1",
+    class: "R",
+    params: {},
+    placement: { x: 200, y: 100, rotation: 0 },
+    icon: Resistor,
+    ports: Resistor.ports!,
+  };
   assert.deepEqual(plateOf(part), { w: 128, h: 56 });
   assert.deepEqual(topLeft(part), [136, 72]);
   assert.deepEqual(centreFor(part, { x: 136, y: 72 }), [200, 100]);
@@ -48,8 +55,17 @@ test("a placement is the plate's centre; the node sits half a plate up and left"
 });
 
 test("search finds a part by its name first, then its path", () => {
-  const names = ["Modelica.Electrical.Analog.Basic.Resistor", "Modelica.Electrical.Analog.Basic.VariableResistor", "Modelica.Electrical.Polyphase.Basic.Resistor", "Modelica.Electrical.Analog.Basic.Ground", "Modelica.Mechanics.Rotational.Components.Inertia"];
-  assert.deepEqual(search(names, "resistor").slice(0, 2), ["Modelica.Electrical.Analog.Basic.Resistor", "Modelica.Electrical.Polyphase.Basic.Resistor"]);
+  const names = [
+    "Modelica.Electrical.Analog.Basic.Resistor",
+    "Modelica.Electrical.Analog.Basic.VariableResistor",
+    "Modelica.Electrical.Polyphase.Basic.Resistor",
+    "Modelica.Electrical.Analog.Basic.Ground",
+    "Modelica.Mechanics.Rotational.Components.Inertia",
+  ];
+  assert.deepEqual(search(names, "resistor").slice(0, 2), [
+    "Modelica.Electrical.Analog.Basic.Resistor",
+    "Modelica.Electrical.Polyphase.Basic.Resistor",
+  ]);
   assert.equal(search(names, "resistor").length, 3);
   assert.deepEqual(search(names, "rotational inertia"), []);
   assert.deepEqual(search(names, "Rotational.Components"), ["Modelica.Mechanics.Rotational.Components.Inertia"]);
@@ -64,7 +80,10 @@ function tree(): OmcCalls {
     [/^getClassRestriction\(Modelica\.Electrical\.Analog\.Basic\)/, '"package"'],
     [/^getClassRestriction\(Modelica\.Electrical\.Analog\.Partial\)/, '"model"'],
     [/^isPartial\(Modelica\.Electrical\.Analog\.Partial\)/, "true"],
-    [/^getClassNames\(Modelica, recursive=true\)/, "{Modelica, Modelica.Electrical, Modelica.Electrical.Analog.Basic.Resistor, Modelica.Electrical.UsersGuide.Foo, Modelica.Electrical.Examples.Demo, Modelica.Electrical.Analog.Interfaces.OnePort, modelica.lower}"],
+    [
+      /^getClassNames\(Modelica, recursive=true\)/,
+      "{Modelica, Modelica.Electrical, Modelica.Electrical.Analog.Basic.Resistor, Modelica.Electrical.UsersGuide.Foo, Modelica.Electrical.Examples.Demo, Modelica.Electrical.Analog.Interfaces.OnePort, modelica.lower}",
+    ],
   ];
   return {
     async call(expr: string) {
@@ -79,8 +98,17 @@ function tree(): OmcCalls {
 
 test("the tree opens a package at a time: sub-packages only, no demos", async () => {
   const omc = tree();
-  assert.deepEqual((await children(omc, "Modelica.Electrical")).map((e) => [e.name, e.kind]), [["Analog", "package"], ["Machines", "package"]]);
-  assert.deepEqual((await children(omc, "Modelica.Electrical.Analog")).map((e) => [e.name, e.kind]), [["Basic", "package"]]);
+  assert.deepEqual(
+    (await children(omc, "Modelica.Electrical")).map((e) => [e.name, e.kind]),
+    [
+      ["Analog", "package"],
+      ["Machines", "package"],
+    ],
+  );
+  assert.deepEqual(
+    (await children(omc, "Modelica.Electrical.Analog")).map((e) => [e.name, e.kind]),
+    [["Basic", "package"]],
+  );
 });
 
 test("the flat index drops packages, guides, demos and interfaces, and lowercase helpers", async () => {
@@ -99,9 +127,9 @@ test("the MSL's flat index is read once for the page; an empty one (not loaded y
   } as unknown as OmcCalls;
   assert.deepEqual(await flat(omc, "Modelica"), []);
   loaded = true;
-  const [a, b] = await Promise.all([flat(omc, "Modelica"), flat(omc, "Modelica")]);  // the App's index and the Library's
+  const [a, b] = await Promise.all([flat(omc, "Modelica"), flat(omc, "Modelica")]); // the App's index and the Library's
   assert.deepEqual([a, b, await flat(omc, "Modelica")], [["Modelica.Part"], ["Modelica.Part"], ["Modelica.Part"]]);
   await flat(omc, "Mine");
-  await flat(omc, "Mine");  // after a New class: read again
+  await flat(omc, "Mine"); // after a New class: read again
   assert.deepEqual(asked, { Modelica: 2, Mine: 2 });
 });

@@ -10,7 +10,20 @@ import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
 import { restoreExprs, type Graph } from "../src/store/diff.ts";
 import * as x from "../src/store/exprs.ts";
-import { addVariableExprs, arrayEnd, removeVariableExprs, renameVariableExprs, usesOf, connectExprs, entryExprs, freeSpot, iconPortExprs, removeEntryExprs, removeExprs, setParamExprs } from "../src/store/plans.ts";
+import {
+  addVariableExprs,
+  arrayEnd,
+  removeVariableExprs,
+  renameVariableExprs,
+  usesOf,
+  connectExprs,
+  entryExprs,
+  freeSpot,
+  iconPortExprs,
+  removeEntryExprs,
+  removeExprs,
+  setParamExprs,
+} from "../src/store/plans.ts";
 import { bendsOf, forgetClasses, placementOf, readByCalls, readModel } from "../src/store/read.ts";
 import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
 import { wireError } from "../src/store/wires.ts";
@@ -54,12 +67,24 @@ test("each action is one omc expression on the allow-list's calls", () => {
   assert.equal(x.deleteConnection("Circuit", "R1.n", "L1.p"), "deleteConnection(R1.n, L1.p, Circuit)");
   assert.equal(x.setModifier("Circuit", "R1.R", "10"), "setComponentModifierValue(Circuit, R1.R, $Code(=10))");
   assert.equal(x.setParameter("Circuit", "k", "3"), "setParameterValue(Circuit, k, 3)");
-  assert.match(x.updateComponent("Circuit", "Modelica.A.B", "R1", at), /^updateComponent\(R1, Modelica\.A\.B, Circuit, annotate=Placement/);
-  assert.match(x.addConnection("Circuit", "a.p", "b.n", [[0, 0], [20, 0]]), /annotate=Line\(points=\{\{0, 0\}, \{10, 0\}\}\)/);
+  assert.match(
+    x.updateComponent("Circuit", "Modelica.A.B", "R1", at),
+    /^updateComponent\(R1, Modelica\.A\.B, Circuit, annotate=Placement/,
+  );
+  assert.match(
+    x.addConnection("Circuit", "a.p", "b.n", [
+      [0, 0],
+      [20, 0],
+    ]),
+    /annotate=Line\(points=\{\{0, 0\}, \{10, 0\}\}\)/,
+  );
 });
 
 test("a name that is not a name never reaches omc", () => {
-  assert.throws(() => x.addComponent("Circuit", "Modelica.R", "R1; system(\"ls\")", { x: 0, y: 0, rotation: 0 }), /not a component name/);
+  assert.throws(
+    () => x.addComponent("Circuit", "Modelica.R", 'R1; system("ls")', { x: 0, y: 0, rotation: 0 }),
+    /not a component name/,
+  );
   assert.throws(() => x.addConnection("Circuit", "R1.p", "x)", undefined), /not a connector/);
   assert.throws(() => x.deleteComponent("Circuit; x", "R1"), /not a model name/);
 });
@@ -83,7 +108,10 @@ test("variables: private is protected; rename rewrites readers; remove is refuse
   m.components[0].params = { R: "k*2", T: "k_other" };
   assert.deepEqual(usesOf(m, "k"), ["R1.R"]);
   const renamed = renameVariableExprs(m, "k", "gain");
-  assert.deepEqual(renamed.slice(3), ["setComponentModifierValue(Circuit, R1.R, $Code(=gain*2))", "deleteComponent(k, Circuit)"]);
+  assert.deepEqual(renamed.slice(3), [
+    "setComponentModifierValue(Circuit, R1.R, $Code(=gain*2))",
+    "deleteComponent(k, Circuit)",
+  ]);
   assert.throws(() => removeVariableExprs(m, "k"), /R1\.R reads k/);
   m.components[0].params = {};
   assert.deepEqual(removeVariableExprs(m, "k"), ["deleteComponent(k, Circuit)"]);
@@ -91,8 +119,14 @@ test("variables: private is protected; rename rewrites readers; remove is refuse
 
 test("a wire to an array port picks its element, or a new one with its size in the same edit (gap 05)", () => {
   const m = model();
-  const sum = { name: "sum", class: "Modelica.Blocks.Math.MultiSum", params: { nu: "2" }, placement: { x: 0, y: 0, rotation: 0 as const },
-    icon: { g: [], ports: [{ id: "u", class: "RealInput", side: "left" as const, at: 50, array: "nu" }] }, ports: [{ id: "u", class: "RealInput", side: "left" as const, at: 50, array: "nu" }] };
+  const sum = {
+    name: "sum",
+    class: "Modelica.Blocks.Math.MultiSum",
+    params: { nu: "2" },
+    placement: { x: 0, y: 0, rotation: 0 as const },
+    icon: { g: [], ports: [{ id: "u", class: "RealInput", side: "left" as const, at: 50, array: "nu" }] },
+    ports: [{ id: "u", class: "RealInput", side: "left" as const, at: 50, array: "nu" }],
+  };
   m.components.push(sum);
   m.connections.push({ a: "S1.y", b: "sum.u[1]" });
   assert.deepEqual(arrayEnd(m, "sum.u"), { part: "sum", param: "nu", n: 2, taken: { 1: "S1.y" } });
@@ -126,7 +160,15 @@ test("connect: the §4 rules answer in words, a good wire is one addConnection",
 
 test("a connector of the model itself connects through: an input u feeds an inner input", () => {
   const m = model();
-  m.components.push(part("u", "Modelica.Blocks.Interfaces.RealInput", { g: [], ports: [{ id: "u", class: "RealInput", side: "right", at: 50 }] }, -100, 100));
+  m.components.push(
+    part(
+      "u",
+      "Modelica.Blocks.Interfaces.RealInput",
+      { g: [], ports: [{ id: "u", class: "RealInput", side: "right", at: 50 }] },
+      -100,
+      100,
+    ),
+  );
   assert.equal(wireError(m, "u", "V1.u"), null);
 });
 
@@ -164,24 +206,48 @@ test("splice: delete the wire, add the part, two wires through it, in that order
   const m = model();
   const through = throughPorts(Resistor.ports!, connectors, "NegativePin");
   assert.deepEqual(through, { into: "p", out: "n" });
-  const plan = splicePlan("Circuit", m.connections[0], "Modelica.Electrical.Analog.Basic.Resistor", "R2", through as { into: string; out: string }, [300, 0]);
+  const plan = splicePlan(
+    "Circuit",
+    m.connections[0],
+    "Modelica.Electrical.Analog.Basic.Resistor",
+    "R2",
+    through as { into: string; out: string },
+    [300, 0],
+  );
   assert.equal(plan.line, "Insert R2: R1.n -> p, n -> L1.p");
   assert.equal(plan.exprs.length, 4);
   assert.match(plan.exprs[0], /^deleteConnection\(R1\.n, L1\.p, Circuit\)$/);
-  assert.match(plan.exprs[1], /^addComponent\(R2, Modelica\.Electrical\.Analog\.Basic\.Resistor, Circuit, annotate=Placement/);
+  assert.match(
+    plan.exprs[1],
+    /^addComponent\(R2, Modelica\.Electrical\.Analog\.Basic\.Resistor, Circuit, annotate=Placement/,
+  );
   assert.equal(plan.exprs[2], "addConnection(R1.n, R2.p, Circuit)");
   assert.equal(plan.exprs[3], "addConnection(R2.n, L1.p, Circuit)");
   // stored the other way round, a reversed plan reads the same left to right
-  const back = splicePlan("Circuit", { a: "L1.p", b: "R1.n" }, "Modelica.Electrical.Analog.Basic.Resistor", "R2", through as { into: string; out: string }, [300, 0], true);
+  const back = splicePlan(
+    "Circuit",
+    { a: "L1.p", b: "R1.n" },
+    "Modelica.Electrical.Analog.Basic.Resistor",
+    "R2",
+    through as { into: string; out: string },
+    [300, 0],
+    true,
+  );
   assert.equal(back.line, "Insert R2: R1.n -> p, n -> L1.p");
 });
 
 test("splice into a signal wire needs an input and an output on the part, and says so", () => {
   const through = throughPorts(Resistor.ports!, connectors, "RealOutput");
   assert.match((through as { why: string }).why, /input and an output/);
-  const gain = [{ id: "u", class: "RealInput", side: "left" as const, at: 50 }, { id: "y", class: "RealOutput", side: "right" as const, at: 50 }];
+  const gain = [
+    { id: "u", class: "RealInput", side: "left" as const, at: 50 },
+    { id: "y", class: "RealOutput", side: "right" as const, at: 50 },
+  ];
   assert.deepEqual(throughPorts(gain, connectors, "RealOutput"), { into: "u", out: "y" });
-  assert.match((throughPorts(Ground.ports!, connectors, "PositivePin") as { why: string }).why, /fewer than two Pin ports/);
+  assert.match(
+    (throughPorts(Ground.ports!, connectors, "PositivePin") as { why: string }).why,
+    /fewer than two Pin ports/,
+  );
 });
 
 test("names: R1, R2 for resistors, L for inductors, the first free number", () => {
@@ -191,11 +257,18 @@ test("names: R1, R2 for resistors, L for inductors, the first free number", () =
 });
 
 test("undo replays the difference: wires out, parts, wires in; a splice undoes as one step", () => {
-  const part = (cls: string, x0: number) => ({ class: cls, params: {}, placement: { x: x0, y: 0, rotation: 0 as const } });
+  const part = (cls: string, x0: number) => ({
+    class: cls,
+    params: {},
+    placement: { x: x0, y: 0, rotation: 0 as const },
+  });
   const before: Graph = { parts: { R1: part("A.Res", 0), L1: part("A.Ind", 200) }, wires: [{ a: "R1.n", b: "L1.p" }] };
   const after: Graph = {
     parts: { ...before.parts, R2: part("A.Res", 100) },
-    wires: [{ a: "R1.n", b: "R2.p" }, { a: "R2.n", b: "L1.p" }],
+    wires: [
+      { a: "R1.n", b: "R2.p" },
+      { a: "R2.n", b: "L1.p" },
+    ],
   };
   assert.deepEqual(restoreExprs("M", after, before), [
     "deleteConnection(R1.n, R2.p, M)",
@@ -210,49 +283,106 @@ test("undo replays the difference: wires out, parts, wires in; a splice undoes a
     "addConnection(R2.n, L1.p, M)",
   ]);
   // a moved part and an edited param
-  const edited: Graph = { parts: { ...before.parts, R1: { ...before.parts.R1, placement: { x: 40, y: 0, rotation: 0 as const }, params: { R: "5" } } }, wires: before.wires };
-  assert.deepEqual(restoreExprs("M", before, edited).map((e) => e.split("(")[0]), ["updateComponent", "setComponentModifierValue"]);
-  assert.deepEqual(restoreExprs("M", edited, before).map((e) => e.split("(")[0]), ["updateComponent", "setComponentModifierValue"]);
+  const edited: Graph = {
+    parts: {
+      ...before.parts,
+      R1: { ...before.parts.R1, placement: { x: 40, y: 0, rotation: 0 as const }, params: { R: "5" } },
+    },
+    wires: before.wires,
+  };
+  assert.deepEqual(
+    restoreExprs("M", before, edited).map((e) => e.split("(")[0]),
+    ["updateComponent", "setComponentModifierValue"],
+  );
+  assert.deepEqual(
+    restoreExprs("M", edited, before).map((e) => e.split("(")[0]),
+    ["updateComponent", "setComponentModifierValue"],
+  );
   assert.deepEqual(restoreExprs("M", before, before), []);
 });
 
 test("undo and redo write an array variable's fixed back as `each fixed` (gap 02)", () => {
   const at = { x: 0, y: 0, rotation: 0 as const };
-  const fixed: Graph = { parts: { b: { class: "A.Body", params: { "r_0.fixed": "true" }, placement: at, each: ["r_0.fixed"] } }, wires: [] };
+  const fixed: Graph = {
+    parts: { b: { class: "A.Body", params: { "r_0.fixed": "true" }, placement: at, each: ["r_0.fixed"] } },
+    wires: [],
+  };
   const none: Graph = { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [] };
   assert.deepEqual(restoreExprs("M", none, fixed), ["setElementModifierValue(M, b.r_0, $Code((each fixed = true)))"]);
   assert.deepEqual(restoreExprs("M", fixed, none), ["setComponentModifierValue(M, b.r_0.fixed, $Code(()))"]);
 });
 
 test("an array's parameters: each, or per element; undo writes `each` back as it was (gap 05)", () => {
-  const m = { name: "Mixer", components: [{ name: "R", class: "A.Res", dims: ["3"], params: {}, placement: { x: 0, y: 0, rotation: 0 }, ports: [] }], connections: [], params: [], entries: [], connectors: {} } as unknown as StudioModel;
+  const m = {
+    name: "Mixer",
+    components: [
+      { name: "R", class: "A.Res", dims: ["3"], params: {}, placement: { x: 0, y: 0, rotation: 0 }, ports: [] },
+    ],
+    connections: [],
+    params: [],
+    entries: [],
+    connectors: {},
+  } as unknown as StudioModel;
   assert.deepEqual(setParamExprs(m, "R.R", "5"), ["setElementModifierValue(Mixer, R, $Code((each R = 5)))"]);
-  assert.deepEqual(setParamExprs(m, "R.R", "{10, 10, 22}"), ["setElementModifierValue(Mixer, R, $Code((R = {10, 10, 22})))"]);
+  assert.deepEqual(setParamExprs(m, "R.R", "{10, 10, 22}"), [
+    "setElementModifierValue(Mixer, R, $Code((R = {10, 10, 22})))",
+  ]);
   const at = { x: 0, y: 0, rotation: 0 as const };
   const each: Graph = { parts: { R: { class: "A.Res", params: { R: "10" }, placement: at, each: ["R"] } }, wires: [] };
   const per: Graph = { parts: { R: { class: "A.Res", params: { R: "{10, 10, 22}" }, placement: at } }, wires: [] };
   assert.deepEqual(restoreExprs("Mixer", per, each), ["setElementModifierValue(Mixer, R, $Code((each R = 10)))"]);
   assert.deepEqual(restoreExprs("Mixer", each, per), ["setElementModifierValue(Mixer, R, $Code((R = {10, 10, 22})))"]);
   // an array variable's fixed (gap 02): each, at its parent
-  const fixed: Graph = { parts: { b: { class: "A.Body", params: { "r_0.fixed": "true" }, placement: at, each: ["r_0.fixed"] } }, wires: [] };
-  assert.deepEqual(restoreExprs("M", { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [] }, fixed), ["setElementModifierValue(M, b.r_0, $Code((each fixed = true)))"]);
+  const fixed: Graph = {
+    parts: { b: { class: "A.Body", params: { "r_0.fixed": "true" }, placement: at, each: ["r_0.fixed"] } },
+    wires: [],
+  };
+  assert.deepEqual(restoreExprs("M", { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [] }, fixed), [
+    "setElementModifierValue(M, b.r_0, $Code((each fixed = true)))",
+  ]);
 });
 
 test("omc's answers read as data, and a placement as the plate's centre", () => {
-  assert.deepEqual(parseValue('{{A.B, R1, "c, d", "public", false}, {}}'), [["A.B", "R1", "c, d", "public", "false"], []]);
-  assert.deepEqual(parseValue("{Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)}"), ["Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)"]);
-  assert.deepEqual(placementOf("Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)"), { x: 80, y: 40, rotation: 90 });
-  assert.deepEqual(placementOf("Placement(true,0.0,0.0,10.0,-10.0,-10.0,10.0,-,-,-)"), { x: 0, y: 0, rotation: 0, mirror: true });
+  assert.deepEqual(parseValue('{{A.B, R1, "c, d", "public", false}, {}}'), [
+    ["A.B", "R1", "c, d", "public", "false"],
+    [],
+  ]);
+  assert.deepEqual(parseValue("{Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)}"), [
+    "Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)",
+  ]);
+  assert.deepEqual(placementOf("Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)"), {
+    x: 80,
+    y: 40,
+    rotation: 90,
+  });
+  assert.deepEqual(placementOf("Placement(true,0.0,0.0,10.0,-10.0,-10.0,10.0,-,-,-)"), {
+    x: 0,
+    y: 0,
+    rotation: 0,
+    mirror: true,
+  });
   assert.equal(placementOf("Placement(true,1,2)"), null);
-  assert.deepEqual(placementOf("Placement(true,-,-,-60.0,30.0,-40.0,50.0,-,-,-,-,-,-,-,)"), placementOf("Placement(true,-50.0,40.0,-10.0,-10.0,10.0,10.0,-,-)"));
-  assert.deepEqual(bendsOf("{Line(true, {0.0, 0.0}, 0, {{0, 0}, {20, 0}, {20, 20}, {40, 20}}, {0, 0, 0}, LinePattern.Solid)}"), [[40, 0], [40, -40]]);
+  assert.deepEqual(
+    placementOf("Placement(true,-,-,-60.0,30.0,-40.0,50.0,-,-,-,-,-,-,-,)"),
+    placementOf("Placement(true,-50.0,40.0,-10.0,-10.0,10.0,10.0,-,-)"),
+  );
+  assert.deepEqual(
+    bendsOf("{Line(true, {0.0, 0.0}, 0, {{0, 0}, {20, 0}, {20, 20}, {40, 20}}, {0, 0, 0}, LinePattern.Solid)}"),
+    [
+      [40, 0],
+      [40, -40],
+    ],
+  );
   assert.equal(bendsOf("false"), undefined);
 });
 
 /** The answers omc would give for a two-part model: R1 placed, a resistor wired to a ground. */
 function fake(): OmcCalls {
   const answers: [RegExp, string][] = [
-    [/^getComponents\(/, '{{Modelica.Electrical.Analog.Basic.Resistor, R1, "", "public", false}, {Modelica.Electrical.Analog.Basic.Ground, G, "", "public", false}, {Real, k, "", "public", false}, {Real, h, "", "protected", false}}'],
+    [
+      /^getComponents\(/,
+      '{{Modelica.Electrical.Analog.Basic.Resistor, R1, "", "public", false}, {Modelica.Electrical.Analog.Basic.Ground, G, "", "public", false}, {Real, k, "", "public", false}, {Real, h, "", "protected", false}}',
+    ],
     [/^getComponentAnnotations\(/, "{{Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,-,-)}, {}, {}}"],
     [/^getConnectionCount\(/, "1"],
     [/^getNthConnection\(M, 1\)/, '{"R1.p", "G.p", ""}'],
@@ -276,7 +406,10 @@ function fake(): OmcCalls {
     async op<T>(name: string, args: Record<string, unknown> = {}) {
       assert.equal(name, "icon");
       const cls = String(args.class);
-      return { icon: cls.endsWith("Resistor") ? Resistor : cls.endsWith("Ground") ? Ground : { g: [] }, connectors } as T;
+      return {
+        icon: cls.endsWith("Resistor") ? Resistor : cls.endsWith("Ground") ? Ground : { g: [] },
+        connectors,
+      } as T;
     },
   } as OmcCalls;
 }
@@ -285,10 +418,16 @@ test("reading a model: parts with place, modifiers and ports, wires, top-level p
   const m = await readModel(fake(), "M", "/tmp/M.mo", new Map());
   assert.equal(m.name, "M");
   assert.equal(m.file, "/tmp/M.mo");
-  assert.deepEqual(m.components.map((c) => c.name), ["R1", "G"]); // `Real k` is a parameter, not a part
+  assert.deepEqual(
+    m.components.map((c) => c.name),
+    ["R1", "G"],
+  ); // `Real k` is a parameter, not a part
   assert.deepEqual(m.components[0].placement, { x: 80, y: 40, rotation: 0 });
   assert.deepEqual(m.components[0].params, { R: "10" });
-  assert.deepEqual(m.components[0].ports.map((p) => p.id), ["p", "n"]);
+  assert.deepEqual(
+    m.components[0].ports.map((p) => p.id),
+    ["p", "n"],
+  );
   assert.equal(m.components[1].placement.x % 20, 0); // placed on the grid when the file has no Placement
   assert.deepEqual(m.connections, [{ a: "R1.p", b: "G.p" }]);
   assert.deepEqual(m.params, [
@@ -303,17 +442,22 @@ test("reading a model: parts with place, modifiers and ports, wires, top-level p
 test("reading a model says how many of its components are read, as it goes (#97)", async () => {
   const said: [number, number][] = [];
   await readModel(fake(), "M", "/tmp/M.mo", new Map(), (done, of) => said.push([done, of]));
-  assert.deepEqual(said, [[0, 4], [1, 4], [2, 4], [3, 4]]);
+  assert.deepEqual(said, [
+    [0, 4],
+    [1, 4],
+    [2, 4],
+    [3, 4],
+  ]);
 });
 
 test("drawn as declared: an array keeps its size, a conditional its condition; a protected part is counted hidden", async () => {
   const answers: [RegExp, string][] = [
     [
       /^getComponents\(/,
-      "{{A.Resistor, R1, \"\", \"public\", false, false, false, false, \"unspecified\", \"none\", \"unspecified\", {3}}, " +
-        "{A.Ground, G, \"\", \"public\", false, false, false, false, \"unspecified\", \"none\", \"unspecified\", {}}, " +
-        "{A.Ground, Gp, \"\", \"protected\", false, false, false, false, \"unspecified\", \"none\", \"unspecified\", {}}, " +
-        "{Real, k, \"\", \"public\", false, false, false, false, \"parameter\", \"none\", \"unspecified\", {}}}",
+      '{{A.Resistor, R1, "", "public", false, false, false, false, "unspecified", "none", "unspecified", {3}}, ' +
+        '{A.Ground, G, "", "public", false, false, false, false, "unspecified", "none", "unspecified", {}}, ' +
+        '{A.Ground, Gp, "", "protected", false, false, false, false, "unspecified", "none", "unspecified", {}}, ' +
+        '{Real, k, "", "public", false, false, false, false, "parameter", "none", "unspecified", {}}}',
     ],
     [/^getComponentAnnotations\(/, "{{}, {}, {}, {}}"],
     [/^getConnectionCount\(/, "0"],
@@ -335,7 +479,10 @@ test("drawn as declared: an array keeps its size, a conditional its condition; a
     },
   } as OmcCalls;
   const m = await readModel(omc, "X", undefined, new Map());
-  assert.deepEqual(m.components.map((c) => c.name), ["R1", "G"]);
+  assert.deepEqual(
+    m.components.map((c) => c.name),
+    ["R1", "G"],
+  );
   assert.deepEqual([m.components[0].dims, m.components[0].condition], [["3"], { text: "useR", on: true }]);
   assert.deepEqual([m.components[1].dims, m.components[1].condition], [undefined, undefined]);
   assert.deepEqual(m.undrawn, { hidden: 1 });
@@ -359,10 +506,20 @@ test("Look port placement is written as each entry's iconTransformation", () => 
   const m = model();
   m.components.push(part("v", "Modelica.Blocks.Interfaces.RealInput", RIN, -100, 100));
   m.entries.push({ name: "v", kind: "input", target: "V1.u" });
-  const icon = { w: 2 as const, g: [], ports: [{ id: "v", class: "RealInput", side: "left" as const, at: 25 }, { id: "gone", class: "RealInput", side: "top" as const, at: 50 }] };
+  const icon = {
+    w: 2 as const,
+    g: [],
+    ports: [
+      { id: "v", class: "RealInput", side: "left" as const, at: 25 },
+      { id: "gone", class: "RealInput", side: "top" as const, at: 50 },
+    ],
+  };
   const [one, ...rest] = iconPortExprs(m, icon);
   assert.deepEqual(rest, []); // "gone" is not an entry
-  assert.match(one, /^updateComponent\(v, Modelica\.Blocks\.Interfaces\.RealInput, Circuit, annotate=Placement\(visible=true, transformation=transformation\(origin=\{-50, -50\}/);
+  assert.match(
+    one,
+    /^updateComponent\(v, Modelica\.Blocks\.Interfaces\.RealInput, Circuit, annotate=Placement\(visible=true, transformation=transformation\(origin=\{-50, -50\}/,
+  );
   assert.match(one, /iconTransformation=iconTransformation\(extent=\{\{-210, 40\}, \{-190, 60\}\}\)\)\)$/); // x = -200, y = 100 - 25% of 200
 });
 
@@ -386,7 +543,11 @@ import chuaRead from "./fixtures/read/Chua.json";
 import brokenRead from "./fixtures/read/Broken.json";
 
 // Odd: 9, one getNthComponentCondition for G's condition's text (gap 05: drawn with it)
-for (const [fx, most] of [[oddRead, 9], [chuaRead, 2], [brokenRead, 5]] as const) {
+for (const [fx, most] of [
+  [oddRead, 9],
+  [chuaRead, 2],
+  [brokenRead, 5],
+] as const) {
   test(`one getModelInstance reads ${fx.model} as the calls did, in ${most} calls at most (#97)`, async () => {
     const answers = fx.answers as Record<string, unknown>;
     let calls = 0;
@@ -397,7 +558,10 @@ for (const [fx, most] of [[oddRead, 9], [chuaRead, 2], [brokenRead, 5]] as const
       if (a && typeof a === "object" && "error" in a) throw new Error(a.error);
       return a;
     };
-    const omc = { call: async (expr: string) => answer(`omc ${expr}`), op: async (op: string, args = {}) => answer(`${op} ${JSON.stringify(args)}`) } as unknown as OmcCalls;
+    const omc = {
+      call: async (expr: string) => answer(`omc ${expr}`),
+      op: async (op: string, args = {}) => answer(`${op} ${JSON.stringify(args)}`),
+    } as unknown as OmcCalls;
     const file = (fx.read as { file: string }).file;
     forgetClasses();
     const byCalls = await readByCalls(omc, fx.model, file, new Map());
@@ -408,13 +572,19 @@ for (const [fx, most] of [[oddRead, 9], [chuaRead, 2], [brokenRead, 5]] as const
     // the calls can't see a modifier's `each`; the instance can (gap 05)
     assert.deepEqual({ ...read, components: read.components.map(({ each: _, ...c }) => c) }, byCalls);
     // the open's progress streams from the one read too: each component, in order
-    assert.deepEqual(said, said.map((_, i) => [i, said.length]));
+    assert.deepEqual(
+      said,
+      said.map((_, i) => [i, said.length]),
+    );
     assert.ok(said.length >= read.components.length && (read.components.length === 0 || said.length > 0));
     assert.deepEqual(read, fx.read);
     assert.ok(calls <= most, `${calls} calls`);
     // an omc that can't instantiate it: read call by call, the same
     forgetClasses();
-    const refusing = { ...omc, call: (expr: string) => (expr.startsWith("getModelInstance(") ? Promise.reject(new Error("no")) : omc.call(expr)) } as OmcCalls;
+    const refusing = {
+      ...omc,
+      call: (expr: string) => (expr.startsWith("getModelInstance(") ? Promise.reject(new Error("no")) : omc.call(expr)),
+    } as OmcCalls;
     assert.deepEqual(await readModel(refusing, fx.model, file, new Map()), byCalls);
   });
 }

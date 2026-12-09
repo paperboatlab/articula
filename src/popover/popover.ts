@@ -50,7 +50,7 @@ export function parseParamBinding(paramId: string, rawValue: string): ParsedPara
   if (num !== undefined) {
     return { bound: null, numeric: num, modifierText: String(num) };
   }
-  if ( rhs.length > 0) {
+  if (rhs.length > 0) {
     return { bound: rhs, numeric: null, modifierText: `${paramId} = ${rhs}` };
   }
   return { bound: null, numeric: 0, modifierText: "0" };
@@ -66,7 +66,17 @@ export function resolveParamNumber(paramId: string, rawValue: string, model: Stu
   return 0;
 }
 
-const PREFIX: Record<string, number> = { p: 1e-12, n: 1e-9, u: 1e-6, "µ": 1e-6, m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12 };
+const PREFIX: Record<string, number> = {
+  p: 1e-12,
+  n: 1e-9,
+  u: 1e-6,
+  µ: 1e-6,
+  m: 1e-3,
+  k: 1e3,
+  M: 1e6,
+  G: 1e9,
+  T: 1e12,
+};
 
 /** A number as an engineer types it, with an SI prefix (1k, 4.7k, 10m, 2u); undefined when it isn't one (#155). */
 export function siNumber(text: string): number | undefined {
@@ -154,11 +164,7 @@ export function portActionFor(
   };
 }
 
-export async function exposeComponentPort(
-  api: StudioApi,
-  component: ComponentInst,
-  port: IconPort,
-): Promise<void> {
+export async function exposeComponentPort(api: StudioApi, component: ComponentInst, port: IconPort): Promise<void> {
   const action = portActionFor(component, port, api.model.connectors, api.model.entries);
   await api.addEntry(action.kind, `${component.name}.${port.id}`);
 }
@@ -167,7 +173,12 @@ export type Box = { x: number; y: number; w: number; h: number };
 
 /** Where the popover goes, in the container's pixels: right of the block, or left when it would
  *  run off the container, then clamped inside it. `node` is the block's box on screen. */
-export function popoverSpot(node: Box, pop: { w: number; h: number }, box: { w: number; h: number }, gap = 8): { left: number; top: number } {
+export function popoverSpot(
+  node: Box,
+  pop: { w: number; h: number },
+  box: { w: number; h: number },
+  gap = 8,
+): { left: number; top: number } {
   let left = node.x + node.w + gap;
   if (left + pop.w > box.w) left = node.x - pop.w - gap;
   const clamp = (v: number, size: number, max: number) => Math.max(8, Math.min(v, max - size - 8));

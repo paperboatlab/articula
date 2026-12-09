@@ -40,7 +40,11 @@ public:
 
   const allTokens = tokenize(cppCode, cpp);
   const of = (type: string) => allTokens.filter((t) => t.type === type).map((t) => t.text);
-  const keywords = of("keyword"), types = of("type"), preproc = of("meta"), comments = of("comment"), numbers = of("number");
+  const keywords = of("keyword"),
+    types = of("type"),
+    preproc = of("meta"),
+    comments = of("comment"),
+    numbers = of("number");
 
   assert.ok(keywords.includes("namespace"), "namespace keyword found");
   assert.ok(keywords.includes("class"), "class keyword found");
@@ -50,19 +54,68 @@ public:
   assert.ok(keywords.includes("return"), "return keyword found");
 
   assert.ok(types.includes("double"), "double type found");
-  assert.ok(preproc.some((p) => p.includes("#include")), "preprocessor #include found");
-  assert.ok(comments.some((c) => c.includes("state derivative")), "comment found");
-  assert.ok(numbers.some((n) => n.startsWith("1.5")), "a number is coloured");
+  assert.ok(
+    preproc.some((p) => p.includes("#include")),
+    "preprocessor #include found",
+  );
+  assert.ok(
+    comments.some((c) => c.includes("state derivative")),
+    "comment found",
+  );
+  assert.ok(
+    numbers.some((n) => n.startsWith("1.5")),
+    "a number is coloured",
+  );
 });
 
 test("menu: File menu is the first menu and provides core model lifecycle commands", () => {
   const commands: Command[] = [
-    { id: "file.new", label: "New Model", menu: "file", group: "model", shortcut: "Ctrl+N", chord: { key: "n", ctrl: true }, run: () => {} },
-    { id: "file.open", label: "Open / Import .mo…", menu: "file", group: "model", shortcut: "Ctrl+O", chord: { key: "o", ctrl: true }, run: () => {} },
-    { id: "file.save", label: "Save", menu: "file", group: "save", shortcut: "Ctrl+S", chord: { key: "s", ctrl: true }, run: () => {} },
-    { id: "file.save-as", label: "Save As…", menu: "file", group: "save", shortcut: "Ctrl+Shift+S", chord: { key: "s", ctrl: true, shift: true }, run: () => {} },
+    {
+      id: "file.new",
+      label: "New Model",
+      menu: "file",
+      group: "model",
+      shortcut: "Ctrl+N",
+      chord: { key: "n", ctrl: true },
+      run: () => {},
+    },
+    {
+      id: "file.open",
+      label: "Open / Import .mo…",
+      menu: "file",
+      group: "model",
+      shortcut: "Ctrl+O",
+      chord: { key: "o", ctrl: true },
+      run: () => {},
+    },
+    {
+      id: "file.save",
+      label: "Save",
+      menu: "file",
+      group: "save",
+      shortcut: "Ctrl+S",
+      chord: { key: "s", ctrl: true },
+      run: () => {},
+    },
+    {
+      id: "file.save-as",
+      label: "Save As…",
+      menu: "file",
+      group: "save",
+      shortcut: "Ctrl+Shift+S",
+      chord: { key: "s", ctrl: true, shift: true },
+      run: () => {},
+    },
     { id: "file.load-library", label: "Load Modelica Library…", menu: "file", group: "library", run: () => {} },
-    { id: "file.export", label: "Export Paperboat Station", menu: "file", group: "export", shortcut: "Ctrl+E", chord: { key: "e", ctrl: true }, run: () => {} },
+    {
+      id: "file.export",
+      label: "Export Paperboat Station",
+      menu: "file",
+      group: "export",
+      shortcut: "Ctrl+E",
+      chord: { key: "e", ctrl: true },
+      run: () => {},
+    },
     { id: "undo", label: "Undo", menu: "edit", group: "history", shortcut: "Ctrl+Z", run: () => {} },
     { id: "redo", label: "Redo", menu: "edit", group: "history", shortcut: "Ctrl+Shift+Z", run: () => {} },
     { id: "side", label: "Source and Simulate", menu: "view", group: "panes", run: () => {} },
@@ -97,24 +150,54 @@ test("export: defaultExportFolder formats model name correctly", () => {
 test("the opening splash says each step the first open waits on (#3)", async () => {
   const { openingWords } = await import("../src/shell/Opening.tsx");
   const up = { state: "checking" as const, version: "OpenModelica 1.27.1~dev", mode: "podman" };
-  assert.deepEqual(openingWords({ state: "checking", version: "" }, { step: "omc" }, ""), { say: "Starting OpenModelica", detail: "paperboatd · the omc runtime" });
-  assert.deepEqual(openingWords(up, { step: "library" }, ""), { say: "Loading the Modelica Standard Library", detail: "omc 1.27.1 · podman" });
-  assert.equal(openingWords(up, { step: "read", model: "P.DCMotor", file: "/w/P/DCMotor.mo" }, "").say, "Reading DCMotor");
-  assert.equal(openingWords(up, { step: "read", model: "P.DCMotor", file: "/w/P/DCMotor.mo", part: [2, 12] }, "").detail, "DCMotor.mo · part 3 of 12");
+  assert.deepEqual(openingWords({ state: "checking", version: "" }, { step: "omc" }, ""), {
+    say: "Starting OpenModelica",
+    detail: "paperboatd · the omc runtime",
+  });
+  assert.deepEqual(openingWords(up, { step: "library" }, ""), {
+    say: "Loading the Modelica Standard Library",
+    detail: "omc 1.27.1 · podman",
+  });
+  assert.equal(
+    openingWords(up, { step: "read", model: "P.DCMotor", file: "/w/P/DCMotor.mo" }, "").say,
+    "Reading DCMotor",
+  );
+  assert.equal(
+    openingWords(up, { step: "read", model: "P.DCMotor", file: "/w/P/DCMotor.mo", part: [2, 12] }, "").detail,
+    "DCMotor.mo · part 3 of 12",
+  );
   assert.equal(openingWords(up, { step: "file" }, "no class in x.mo").say, "The model didn't open");
-  assert.deepEqual(openingWords({ state: "failed", version: "" }, { step: "omc" }, "omc@1.27.1 exited with code 0: omc exited at start"),
-    { say: "OpenModelica didn't start", detail: "omc@1.27.1 exited with code 0: omc exited at start" });
+  assert.deepEqual(
+    openingWords(
+      { state: "failed", version: "" },
+      { step: "omc" },
+      "omc@1.27.1 exited with code 0: omc exited at start",
+    ),
+    { say: "OpenModelica didn't start", detail: "omc@1.27.1 exited with code 0: omc exited at start" },
+  );
 });
 
 test("Ctrl K: Open example: <name> for each example, in no menu, Enter opens it (paperboat#72)", () => {
   const opened: string[] = [];
-  const examples = [{ id: "modelica/05-double-pendulum", app: "articula", kind: "modelica", name: "05 Double pendulum", description: "", path: "/ex/modelica/05-double-pendulum" }];
+  const examples = [
+    {
+      id: "modelica/05-double-pendulum",
+      app: "articula",
+      kind: "modelica",
+      name: "05 Double pendulum",
+      description: "",
+      path: "/ex/modelica/05-double-pendulum",
+    },
+  ];
   const commands: Command[] = [
     { id: "view.search", label: "Command search…", menu: "view", group: "search", quiet: true, run: () => {} },
     ...exampleCommands(examples, (id) => opened.push(id)),
   ];
   const items = commandItems(commands).filter((i) => i.label.toLowerCase().includes("example"));
-  assert.deepEqual(items.map((i) => i.label), ["Open example: 05 Double pendulum"]);
+  assert.deepEqual(
+    items.map((i) => i.label),
+    ["Open example: 05 Double pendulum"],
+  );
   assert.ok(!MENUS.some((m) => m.id === commands[1].menu), "examples show only in Ctrl K");
   items[0].run();
   assert.deepEqual(opened, ["modelica/05-double-pendulum"]);

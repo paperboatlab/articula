@@ -7,10 +7,22 @@ import { EditorView } from "@codemirror/view";
 import { cpp } from "@codemirror/legacy-modes/mode/clike";
 import { Editor as CodeEditor, modelica, type EditorSettings, type Language } from "@paperboatlab/ui/editor";
 
-const CPP: Language = { id: "cpp", label: "C++", extensions: ["cpp", "hpp"], grammar: () => StreamLanguage.define(cpp) };
+const CPP: Language = {
+  id: "cpp",
+  label: "C++",
+  extensions: ["cpp", "hpp"],
+  grammar: () => StreamLanguage.define(cpp),
+};
 const LANGUAGES = { mo: modelica, cpp: CPP };
 
-export function CodeView({ code, lang, ariaLabel, settings, appTheme, line }: {
+export function CodeView({
+  code,
+  lang,
+  ariaLabel,
+  settings,
+  appTheme,
+  line,
+}: {
   code: string;
   /** A line to select and bring to the middle (a stopped run's line in a library's file), as the Text view does. */
   line?: number;
@@ -23,13 +35,25 @@ export function CodeView({ code, lang, ariaLabel, settings, appTheme, line }: {
   useEffect(() => {
     if (!view || !line) return;
     const at = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines));
-    view.dispatch({ selection: EditorSelection.range(at.from, at.to), effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
+    view.dispatch({
+      selection: EditorSelection.range(at.from, at.to),
+      effects: EditorView.scrollIntoView(at.from, { y: "center" }),
+    });
     view.focus();
   }, [line, view]);
   return (
     <div className="code-view" role="region" aria-label={ariaLabel}>
       {/* The editor owns its text after mount: a new text is a new view. */}
-      <CodeEditor key={code} value={code} settings={settings} appTheme={appTheme} ariaLabel={ariaLabel} language={LANGUAGES[lang]} readOnly onView={setView} />
+      <CodeEditor
+        key={code}
+        value={code}
+        settings={settings}
+        appTheme={appTheme}
+        ariaLabel={ariaLabel}
+        language={LANGUAGES[lang]}
+        readOnly
+        onView={setView}
+      />
     </div>
   );
 }

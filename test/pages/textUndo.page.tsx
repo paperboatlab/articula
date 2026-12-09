@@ -17,22 +17,47 @@ const disk: Record<string, string> = {
   "/w/B.mo": "model B\n  Real y;\nend B;\n",
 };
 const states = new DocStates();
-declare global { interface Window { show(file: string): void; renamed(from: string, to: string): void; trashed(file: string): void; disk: typeof disk } }
+declare global {
+  interface Window {
+    show(file: string): void;
+    renamed(from: string, to: string): void;
+    trashed(file: string): void;
+    disk: typeof disk;
+  }
+}
 window.disk = disk;
 
 function Page() {
   const [file, setFile] = useState("/w/A.mo");
   window.show = setFile;
-  window.renamed = (from, to) => { disk[to] = disk[from]; delete disk[from]; states.rename(from, to); setFile(to); };
-  window.trashed = (f) => { states.drop(f); setFile("/w/B.mo"); };
-  const model = { name: file.replace(/^.*\/|\.mo$/g, ""), file, components: [], connections: [], params: [] } as unknown as StudioModel;
+  window.renamed = (from, to) => {
+    disk[to] = disk[from];
+    delete disk[from];
+    states.rename(from, to);
+    setFile(to);
+  };
+  window.trashed = (f) => {
+    states.drop(f);
+    setFile("/w/B.mo");
+  };
+  const model = {
+    name: file.replace(/^.*\/|\.mo$/g, ""),
+    file,
+    components: [],
+    connections: [],
+    params: [],
+  } as unknown as StudioModel;
   const actions = {
     fileText: async () => disk[file] ?? "",
-    saveText: async (text: string) => { disk[file] = text; },
+    saveText: async (text: string) => {
+      disk[file] = text;
+    },
     parseText: async () => [],
   } as unknown as Actions;
-  return <div style={{ height: 500, display: "flex", flexDirection: "column" }}>
-    <TextStage model={model} actions={actions} theme="light" settings={DEFAULT_EDITOR_SETTINGS} states={states} />
-  </div>;
+  return (
+    <div style={{ height: 500, display: "flex", flexDirection: "column" }}>
+      <TextStage model={model} actions={actions} theme="light" settings={DEFAULT_EDITOR_SETTINGS} states={states} />
+    </div>
+  );
 }
 createRoot(document.getElementById("root")!).render(<Page />);

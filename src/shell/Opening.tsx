@@ -12,16 +12,34 @@ export function openingWords(status: OmcStatus, stage: OpenStep, error: string):
   const version = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
   const omc = version ? `omc ${version}${status.mode ? ` · ${status.mode}` : ""}` : "paperboatd · the omc runtime";
   // an error before omc's first answer is its session's: paperboatd's words for how it ended (#69)
-  if (error) return { say: stage.step === "omc" ? "OpenModelica didn't start" : "The model didn't open", detail: error };
+  if (error)
+    return { say: stage.step === "omc" ? "OpenModelica didn't start" : "The model didn't open", detail: error };
   if (status.state === "failed") return { say: "OpenModelica didn't start", detail: "the Articula server went away" };
   if (stage.step === "library") return { say: "Loading the Modelica Standard Library", detail: omc };
   if (stage.step === "file") return { say: "Opening the model", detail: omc };
-  if (stage.step === "read") return { say: `Reading ${stage.model.split(".").pop()}`, detail: `${stage.file.split("/").pop()} · ${stage.part ? `part ${stage.part[0] + 1} of ${stage.part[1]}` : "parts, icons and wires"}` };
+  if (stage.step === "read")
+    return {
+      say: `Reading ${stage.model.split(".").pop()}`,
+      detail: `${stage.file.split("/").pop()} · ${stage.part ? `part ${stage.part[0] + 1} of ${stage.part[1]}` : "parts, icons and wires"}`,
+    };
   return { say: "Starting OpenModelica", detail: omc };
 }
 
-export function Opening({ status, stage, error, ready, onReady, onRetry, log }: {
-  status: OmcStatus; stage: OpenStep; error: string; ready: boolean; onReady: () => void; onRetry: () => void;
+export function Opening({
+  status,
+  stage,
+  error,
+  ready,
+  onReady,
+  onRetry,
+  log,
+}: {
+  status: OmcStatus;
+  stage: OpenStep;
+  error: string;
+  ready: boolean;
+  onReady: () => void;
+  onRetry: () => void;
   /** omc's messages so far, for Show log. */
   log: () => OmcLog[];
 }) {
@@ -30,11 +48,26 @@ export function Opening({ status, stage, error, ready, onReady, onRetry, log }: 
   const { say, detail } = openingWords(status, stage, error);
   return (
     <div className="opening">
-      <Splash app="articula" say={say} detail={detail} failed={failed} ready={ready && !failed} onReady={onReady} onRetry={onRetry}
-        onLog={() => setShown((s) => (s ? null : log()))} />
+      <Splash
+        app="articula"
+        say={say}
+        detail={detail}
+        failed={failed}
+        ready={ready && !failed}
+        onReady={onReady}
+        onRetry={onRetry}
+        onLog={() => setShown((s) => (s ? null : log()))}
+      />
       {shown && (
         <pre className="opening-log" aria-label="omc's messages">
-          {shown.length ? shown.map((m, i) => <span key={i} className={m.level}>{m.text}{"\n"}</span>) : "omc has said nothing yet."}
+          {shown.length
+            ? shown.map((m, i) => (
+                <span key={i} className={m.level}>
+                  {m.text}
+                  {"\n"}
+                </span>
+              ))
+            : "omc has said nothing yet."}
         </pre>
       )}
     </div>

@@ -67,7 +67,7 @@ export type StudioModel = {
 };
 
 export type ExportProgress = { stage: "check" | "flatten" | "generate" | "build"; fraction: number };
-export type ExportMode = "serve" | "status" | "stop";  // a .pst: the `transfer` op (Export as ▸ Station)
+export type ExportMode = "serve" | "status" | "stop"; // a .pst: the `transfer` op (Export as ▸ Station)
 export type ExportResult = {
   path?: "ode";
   reason?: string;
@@ -112,7 +112,12 @@ export interface StudioApi {
   removeEntry(name: string): Promise<void>;
   /** Writes the model's Icon annotation (Look tab). */
   setIcon(icon: IconDef): Promise<void>;
-  exportStation(mode: ExportMode, onProgress: (p: ExportProgress) => void, port?: number, offset?: number): Promise<ExportResult>;
+  exportStation(
+    mode: ExportMode,
+    onProgress: (p: ExportProgress) => void,
+    port?: number,
+    offset?: number,
+  ): Promise<ExportResult>;
 }
 
 export const StudioContext = createContext<StudioApi | null>(null);

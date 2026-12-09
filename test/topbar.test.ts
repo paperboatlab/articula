@@ -12,24 +12,53 @@ import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { openTank } from "./tank.ts";
 
-const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
-const need = requireFrom(path.join(root, "package.json"));   // not bundled: playwright-core at run time
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
+const need = requireFrom(path.join(root, "package.json")); // not bundled: playwright-core at run time
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 const dist = path.join(root, "dist");
-const skip = !fs.existsSync(path.join(dist, "index.html")) ? "no dist/ (npm run build)" : !chrome && "no Chrome (set CHROME)";
+const skip = !fs.existsSync(path.join(dist, "index.html"))
+  ? "no dist/ (npm run build)"
+  : !chrome && "no Chrome (set CHROME)";
 const WINDOW = `window.paperboatWindow = { platform: "linux", minimize() {}, toggleMaximize() {}, close() {}, setZoom() {}, onMaximized(fn) { fn(false); return () => {}; } };`;
 
 /** The bar's keys in view past its inner edge or the window's (the window keys over their room); how far the bar takes the page past the window. */
-const measure = (page: Page) => page.evaluate(() => {
-  const bar = document.querySelector<HTMLElement>(".win > .bar")!, r = bar.getBoundingClientRect(), s = getComputedStyle(bar);
-  const edge = Math.min(r.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight), innerWidth) + 0.5;
-  const keys = [...bar.querySelectorAll<HTMLElement>("button, .window-keys-room"), ...document.querySelectorAll<HTMLElement>(".window-keys button")].filter((k) => k.checkVisibility());
-  const past = keys.filter((k) => k.getBoundingClientRect().right > edge).map((k) => k.getAttribute("aria-label") || k.textContent!.trim() || k.className);
-  const parts = [...bar.querySelectorAll<HTMLElement>(":scope > *, :scope > .bend > *")].map((e) => e.getBoundingClientRect().right);
-  return { past, over: Math.max(0, bar.scrollWidth - bar.clientWidth, Math.ceil(Math.max(r.right, ...parts) - document.documentElement.clientWidth)), fit: bar.dataset.fit ?? "" };
-});
+const measure = (page: Page) =>
+  page.evaluate(() => {
+    const bar = document.querySelector<HTMLElement>(".win > .bar")!,
+      r = bar.getBoundingClientRect(),
+      s = getComputedStyle(bar);
+    const edge = Math.min(r.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight), innerWidth) + 0.5;
+    const keys = [
+      ...bar.querySelectorAll<HTMLElement>("button, .window-keys-room"),
+      ...document.querySelectorAll<HTMLElement>(".window-keys button"),
+    ].filter((k) => k.checkVisibility());
+    const past = keys
+      .filter((k) => k.getBoundingClientRect().right > edge)
+      .map((k) => k.getAttribute("aria-label") || k.textContent!.trim() || k.className);
+    const parts = [...bar.querySelectorAll<HTMLElement>(":scope > *, :scope > .bend > *")].map(
+      (e) => e.getBoundingClientRect().right,
+    );
+    return {
+      past,
+      over: Math.max(
+        0,
+        bar.scrollWidth - bar.clientWidth,
+        Math.ceil(Math.max(r.right, ...parts) - document.documentElement.clientWidth),
+      ),
+      fit: bar.dataset.fit ?? "",
+    };
+  });
 
-test("narrow windows: the bar's keys show their icons only and every one is in the bar, at 720, 560 and 480 px", { skip, timeout: 120_000 }, async () => {
+test("narrow windows: the bar's keys show their icons only and every one is in the bar, at 720, 560 and 480 px", {
+  skip,
+  timeout: 120_000,
+}, async () => {
   const { chromium } = need("playwright-core") as typeof import("playwright-core");
   const browser = await chromium.launch({ executablePath: chrome });
   try {
@@ -39,9 +68,13 @@ test("narrow windows: the bar's keys show their icons only and every one is in t
     await openTank(page, dist);
     await page.evaluate(() => document.fonts.ready);
     const shot = async (name: string, height = 64) => {
-      if (process.env.PB_SHOTS) await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-topbar-${name}.png`), clip: { x: 0, y: 0, width: page.viewportSize()!.width, height } });
+      if (process.env.PB_SHOTS)
+        await page.screenshot({
+          path: path.join(process.env.PB_SHOTS, `articula-topbar-${name}.png`),
+          clip: { x: 0, y: 0, width: page.viewportSize()!.width, height },
+        });
     };
-    await page.waitForTimeout(4000);   // every transition done: the PR's wide screenshots compare pixel for pixel
+    await page.waitForTimeout(4000); // every transition done: the PR's wide screenshots compare pixel for pixel
     await shot("1280");
     assert.deepEqual(await measure(page), { past: [], over: 0, fit: "" }, "at 1280 the full bar");
 
@@ -60,14 +93,25 @@ test("narrow windows: the bar's keys show their icons only and every one is in t
     await page.waitForTimeout(600);
     const check = page.locator(".win > .bar .bend > .key.sm").first();
     assert.equal(await check.getAttribute("aria-label"), "Check");
-    assert.equal(await check.evaluate((k) => [k.textContent, k.querySelector(".bar-label")!.getBoundingClientRect().width <= 1].join()), "Check,true");
+    assert.equal(
+      await check.evaluate((k) =>
+        [k.textContent, k.querySelector(".bar-label")!.getBoundingClientRect().width <= 1].join(),
+      ),
+      "Check,true",
+    );
     assert.equal(await check.getAttribute("title"), null, "no native title");
     await check.hover();
-    await page.waitForFunction(() => document.querySelector(".bar-tip")?.textContent === "Check the modelCtrl Shift C", null, { timeout: 3000 });
-    await page.waitForTimeout(400);   // its fade in
+    await page.waitForFunction(
+      () => document.querySelector(".bar-tip")?.textContent === "Check the modelCtrl Shift C",
+      null,
+      { timeout: 3000 },
+    );
+    await page.waitForTimeout(400); // its fade in
     await shot("720-tip", 110);
     await page.getByRole("button", { name: "Console (Ctrl `)" }).hover();
-    await page.waitForFunction(() => document.querySelector(".bar-tip")?.textContent === "ConsoleCtrl `", null, { timeout: 3000 });
+    await page.waitForFunction(() => document.querySelector(".bar-tip")?.textContent === "ConsoleCtrl `", null, {
+      timeout: 3000,
+    });
 
     // the menus are one Menu key; Alt opens it
     await page.mouse.move(300, 400);

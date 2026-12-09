@@ -140,7 +140,8 @@ struct Dae {
   std::vector<std::string> events;       // a when-clause: its branches come from the flat model (when_clauses())
   std::set<int> when_equations;          // the equations a when-clause assigns (their variables are held)
   std::vector<std::string> unsupported;  // equation kinds an ODE can't hold
-  std::vector<std::string> externals;    // external objects (an MSL table's ID), made by their constructors (articula#231)
+  std::vector<std::string>
+      externals;  // external objects (an MSL table's ID), made by their constructors (articula#231)
   std::map<std::string, std::string> functions;  // the functions the model calls: name → their Modelica text
 };
 
@@ -219,15 +220,16 @@ Dae parse_dae(std::string_view xml) {
       return;
     }
     if (n == "whenEquation" && !(in_equations && depth == 0)) {  // a when-clause omc keeps among its simple equations
-      if (std::find(d.events.begin(), d.events.end(), "a when-clause") == d.events.end()) d.events.push_back("a when-clause");
+      if (std::find(d.events.begin(), d.events.end(), "a when-clause") == d.events.end())
+        d.events.push_back("a when-clause");
     }
     if (in_equations) {
       if (depth == 0 && n == "equation") d.equations[std::stoi(attr("id"))] = trim(t.text);
       else if (depth == 0 && n == "whenEquation") {
         d.when_equations.insert(std::stoi(attr("id")));
-        if (std::find(d.events.begin(), d.events.end(), "a when-clause") == d.events.end()) d.events.push_back("a when-clause");
-      }
-      else if (depth == 0) d.unsupported.push_back("<" + n + ">");
+        if (std::find(d.events.begin(), d.events.end(), "a when-clause") == d.events.end())
+          d.events.push_back("a when-clause");
+      } else if (depth == 0) d.unsupported.push_back("<" + n + ">");
       if (!t.self) ++depth;
       return;
     }
@@ -348,7 +350,8 @@ std::vector<Tok> lex(std::string_view e) {
 // runs: a relation outside noEvent() reads its held value, pre(v) the discrete state.
 struct Hybrid {
   // a relation `text`, a op b in C++ → its held value
-  std::function<std::string(const std::string& a, std::string_view op, const std::string& b, const std::string& text)> relation;
+  std::function<std::string(const std::string& a, std::string_view op, const std::string& b, const std::string& text)>
+      relation;
   std::function<std::string(std::string_view name)> pre;
   std::string initial;  // what initial() reads, in a when-condition; empty elsewhere: refused
 };
@@ -385,14 +388,18 @@ struct Holding {
 // Calls the ODE path refuses, with the reason (F3). An integer function's jumps are events where relations make
 // them (`events`); in a when-clause's body, which runs only at events, it is taken as it is.
 std::optional<std::string> refused_call(std::string_view id, bool events = true) {
-  static const std::set<std::string_view> clocked = {"sample", "Clock", "hold", "subSample", "superSample", "shiftSample",
-                                                     "backSample", "noClock", "previous", "interval", "firstTick"};
+  static const std::set<std::string_view> clocked = {"sample",      "Clock",       "hold",       "subSample",
+                                                     "superSample", "shiftSample", "backSample", "noClock",
+                                                     "previous",    "interval",    "firstTick"};
   static const std::set<std::string_view> integer = {"floor", "ceil", "integer", "div", "mod", "rem"};
-  if (clocked.contains(id)) return "it uses " + std::string(id) + "(), a sampled or clocked part, which the ODE path doesn't take";
+  if (clocked.contains(id))
+    return "it uses " + std::string(id) + "(), a sampled or clocked part, which the ODE path doesn't take";
   if (events && integer.contains(id))
     return "it calls " + std::string(id) + "() outside noEvent(), whose jumps are events the ODE path doesn't take yet";
-  if (id == "delay" || id == "spatialDistribution") return "it uses " + std::string(id) + "(), which the ODE path doesn't take";
-  if (id == "initial" || id == "terminal") return "it reads " + std::string(id) + "(), which the ODE path doesn't take yet";
+  if (id == "delay" || id == "spatialDistribution")
+    return "it uses " + std::string(id) + "(), which the ODE path doesn't take";
+  if (id == "initial" || id == "terminal")
+    return "it reads " + std::string(id) + "(), which the ODE path doesn't take yet";
   return std::nullopt;
 }
 
@@ -460,7 +467,8 @@ class Translator {
       std::string b = arithmetic();
       if (t_hybrid && t_hybrid->relation && quiet_ == 0 && op != "==" && op != "<>") {  // held (F3)
         std::string text;
-        for (std::size_t k = from; k < i_; ++k) text += (text.empty() || t_[k].s == ")" || t_[k].s == "," || t_[k - 1].s == "(" ? "" : " ") + t_[k].s;
+        for (std::size_t k = from; k < i_; ++k)
+          text += (text.empty() || t_[k].s == ")" || t_[k].s == "," || t_[k - 1].s == "(" ? "" : " ") + t_[k].s;
         return t_hybrid->relation(a, op, b, text);
       }
       return "(" + a + " " + (op == "<>" ? "!=" : std::string(op)) + " " + b + ")";
@@ -584,12 +592,12 @@ class Translator {
     const bool quiet = id == "noEvent" || id == "smooth";  // omc makes no events inside smooth() either
     if (quiet) ++quiet_;
     static const std::map<std::string_view, std::pair<std::string_view, std::size_t>> fns = {
-        {"sin", {"std::sin", 1}},   {"cos", {"std::cos", 1}},     {"tan", {"std::tan", 1}},
-        {"asin", {"std::asin", 1}}, {"acos", {"std::acos", 1}},   {"atan", {"std::atan", 1}},
+        {"sin", {"std::sin", 1}},     {"cos", {"std::cos", 1}},   {"tan", {"std::tan", 1}},
+        {"asin", {"std::asin", 1}},   {"acos", {"std::acos", 1}}, {"atan", {"std::atan", 1}},
         {"atan2", {"std::atan2", 2}}, {"sinh", {"std::sinh", 1}}, {"cosh", {"std::cosh", 1}},
-        {"tanh", {"std::tanh", 1}}, {"exp", {"std::exp", 1}},     {"log", {"std::log", 1}},
+        {"tanh", {"std::tanh", 1}},   {"exp", {"std::exp", 1}},   {"log", {"std::log", 1}},
         {"log10", {"std::log10", 1}}, {"sqrt", {"std::sqrt", 1}}, {"abs", {"std::abs", 1}},
-        {"min", {"std::min", 2}},   {"max", {"std::max", 2}}};
+        {"min", {"std::min", 2}},     {"max", {"std::max", 2}}};
     std::vector<std::string> a = args();
     if (quiet) --quiet_;
     auto arity = [&](std::size_t n) {
@@ -668,8 +676,12 @@ class Affine {
   }
 
  private:
-  [[noreturn]] void fail(const std::string& what) const { throw GenerateError(what + " in `" + std::string(src_) + "`"); }
-  [[noreturn]] void nonlinear(const std::string& how) const { throw Nonlinear{how + " in `" + std::string(src_) + "`"}; }
+  [[noreturn]] void fail(const std::string& what) const {
+    throw GenerateError(what + " in `" + std::string(src_) + "`");
+  }
+  [[noreturn]] void nonlinear(const std::string& how) const {
+    throw Nonlinear{how + " in `" + std::string(src_) + "`"};
+  }
   const Tok& peek() const { return t_[i_]; }
   bool at(std::string_view s) const { return (peek().kind == Tok::Sym || peek().kind == Tok::Id) && peek().s == s; }
   bool eat(std::string_view s) {
@@ -734,7 +746,9 @@ class Affine {
   Lin relation() {
     Lin a = arithmetic();
     for (std::string_view op : {"<=", ">=", "==", "<>", "<", ">"})
-      if (eat(op)) return constant(par(fixed(a, "in a relation") + " " + std::string(op) + " " + fixed(arithmetic(), "in a relation")));
+      if (eat(op))
+        return constant(
+            par(fixed(a, "in a relation") + " " + std::string(op) + " " + fixed(arithmetic(), "in a relation")));
     return a;
   }
   Lin arithmetic() {
@@ -836,14 +850,16 @@ struct Sym;
 using SymP = std::shared_ptr<const Sym>;
 struct Sym {
   enum Kind { Num, Name, Der, Neg, Add, Sub, Mul, Div, Pow, Call, If, Rel, Not } kind = Num;
-  std::string s;          // a number's text, a name, a function, a relation's operator
-  std::vector<SymP> a;    // operands; If: cond, value, …, else
+  std::string s;        // a number's text, a name, a function, a relation's operator
+  std::vector<SymP> a;  // operands; If: cond, value, …, else
 };
 struct NoRule {
   std::string fn;
 };
 
-SymP sym(Sym::Kind k, std::string s, std::vector<SymP> a = {}) { return std::make_shared<const Sym>(Sym{k, std::move(s), std::move(a)}); }
+SymP sym(Sym::Kind k, std::string s, std::vector<SymP> a = {}) {
+  return std::make_shared<const Sym>(Sym{k, std::move(s), std::move(a)});
+}
 SymP num_sym(const std::string& t) { return sym(Sym::Num, t); }
 bool is_num(const SymP& e, double v) {
   if (!e || e->kind != Sym::Num) return false;
@@ -897,7 +913,8 @@ std::string print(const SymP& e) {
 class SymParser {
  public:
   using Alias = std::function<std::optional<std::string>(std::string_view)>;
-  SymParser(std::string_view src, const Alias& alias, int depth = 0) : src_(src), t_(lex(src)), alias_(alias), depth_(depth) {}
+  SymParser(std::string_view src, const Alias& alias, int depth = 0)
+      : src_(src), t_(lex(src)), alias_(alias), depth_(depth) {}
   SymP run() {
     SymP out = expr();
     if (peek().kind != Tok::End) fail("unexpected `" + peek().s + "`");
@@ -905,7 +922,9 @@ class SymParser {
   }
 
  private:
-  [[noreturn]] void fail(const std::string& what) const { throw GenerateError(what + " in `" + std::string(src_) + "`"); }
+  [[noreturn]] void fail(const std::string& what) const {
+    throw GenerateError(what + " in `" + std::string(src_) + "`");
+  }
   const Tok& peek() const { return t_[i_]; }
   bool at(std::string_view s) const { return (peek().kind == Tok::Sym || peek().kind == Tok::Id) && peek().s == s; }
   bool eat(std::string_view s) {
@@ -1025,8 +1044,11 @@ SymP diff(const SymP& e, const std::function<bool(const Sym&)>& is_z) {
   const auto d = [&](const SymP& x) { return diff(x, is_z); };
   const auto n = [](const char* t) { return num_sym(t); };
   switch (e->kind) {
-    case Sym::Num: case Sym::Rel: case Sym::Not: return nullptr;
-    case Sym::Name: case Sym::Der: return is_z(*e) ? n("1.0") : nullptr;
+    case Sym::Num:
+    case Sym::Rel:
+    case Sym::Not: return nullptr;
+    case Sym::Name:
+    case Sym::Der: return is_z(*e) ? n("1.0") : nullptr;
     case Sym::Neg: return neg_sym(d(e->a[0]));
     case Sym::Add: return add_sym(d(e->a[0]), d(e->a[1]));
     case Sym::Sub: return sub_sym(d(e->a[0]), d(e->a[1]));
@@ -1076,7 +1098,8 @@ SymP diff(const SymP& e, const std::function<bool(const Sym&)>& is_z) {
         one(2);
         const SymP da = d(a[0]), db = d(a[1]);
         if (!da && !db) return nullptr;
-        return sym(Sym::If, "", {sym(Sym::Rel, f == "min" ? "<" : ">", {a[0], a[1]}), da ? da : n("0.0"), db ? db : n("0.0")});
+        return sym(Sym::If, "",
+                   {sym(Sym::Rel, f == "min" ? "<" : ">", {a[0], a[1]}), da ? da : n("0.0"), db ? db : n("0.0")});
       }
       one(1);
       const SymP u = a[0], du = d(u);
@@ -1233,21 +1256,21 @@ template <class Residual, class Jacobian>
 // one output, a scalar or an external object (a constructor), or none (a destructor); anything else is refused with
 // `why`.
 struct ExternalArg {
-  std::string name, type;  // type: Real, Integer, Boolean, String, ExternalObject or enumeration
-  std::size_t dims = 0;    // an array's dimensions; 0 for a scalar
+  std::string name, type;             // type: Real, Integer, Boolean, String, ExternalObject or enumeration
+  std::size_t dims = 0;               // an array's dimensions; 0 for a scalar
   std::vector<std::string> literals;  // an enumeration's, in order (its values are 1, 2, …)
 };
 struct ExternalFunction {
-  std::string name;              // as the equations call it: Ext.twice
-  std::string language = "C";    // the external clause's: "C", "builtin", "FORTRAN 77"
-  std::string c_name;            // the C function the external clause calls
-  std::string result;            // the output its return value sets; "" when it returns void
+  std::string name;               // as the equations call it: Ext.twice
+  std::string language = "C";     // the external clause's: "C", "builtin", "FORTRAN 77"
+  std::string c_name;             // the C function the external clause calls
+  std::string result;             // the output its return value sets; "" when it returns void
   std::vector<std::string> call;  // the external clause's arguments, each an input or an output (passed by pointer)
   std::vector<ExternalArg> inputs, outputs;
   std::optional<std::string> why;  // why the ODE path doesn't take it
   // Its C, once found (generate(): its annotations and files, through omc)
-  std::string include;              // its Include annotation, with each #include "…" pointing at the copy
-  std::set<std::string> files;      // what it needs under domain/externals/: copied headers, included files, sources
+  std::string include;          // its Include annotation, with each #include "…" pointing at the copy
+  std::set<std::string> files;  // what it needs under domain/externals/: copied headers, included files, sources
 };
 // The model's external functions, by name, with the files they need, under domain/externals/: relative path → text.
 struct Externals {
@@ -1308,7 +1331,8 @@ char* ModelicaDuplicateString(const char* str) { return std::strcpy(ModelicaAllo
 )cpp";
 
 // The same functions' declarations, for C that includes ModelicaUtilities.h when its library has none of its own.
-constexpr const char* kModelicaUtilitiesH = R"(/* ModelicaUtilities.h, as Articula gives it to an external function's C (articula#184): the functions a tool gives
+constexpr const char* kModelicaUtilitiesH =
+    R"(/* ModelicaUtilities.h, as Articula gives it to an external function's C (articula#184): the functions a tool gives
    it (MLS 12.9.6), defined in the station's domain C++. */
 #ifndef MODELICA_UTILITIES_H
 #define MODELICA_UTILITIES_H
@@ -1345,22 +1369,27 @@ char* ModelicaDuplicateStringWithErrorReturn(const char* str);
 // width, height; a missing one is 0.
 void for_each_shape_value(const nlohmann::json& sh, const std::function<void(const nlohmann::json&)>& fn) {
   for (const char* k : {"T", "r", "r_shape", "lengthDir", "widthDir"})
-    for (std::size_t i = 0; i < (std::string_view(k) == "T" ? 9u : 3u); ++i) fn(i < sh[k].size() ? sh[k][i] : nlohmann::json(0.0));
+    for (std::size_t i = 0; i < (std::string_view(k) == "T" ? 9u : 3u); ++i)
+      fn(i < sh[k].size() ? sh[k][i] : nlohmann::json(0.0));
   for (const char* k : {"length", "width", "height"}) fn(sh[k]);
 }
 
 std::string shape_color(const nlohmann::json& sh) {
   char color[8] = "#888888";
   if (sh["color"].size() == 3 && sh["color"][0].is_number() && sh["color"][1].is_number() && sh["color"][2].is_number())
-    std::snprintf(color, sizeof color, "#%02x%02x%02x", std::clamp(sh["color"][0].get<int>(), 0, 255), std::clamp(sh["color"][1].get<int>(), 0, 255),
-                  std::clamp(sh["color"][2].get<int>(), 0, 255));
+    std::snprintf(color, sizeof color, "#%02x%02x%02x", std::clamp(sh["color"][0].get<int>(), 0, 255),
+                  std::clamp(sh["color"][1].get<int>(), 0, 255), std::clamp(sh["color"][2].get<int>(), 0, 255));
   return color;
 }
 
 // 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too); ponytail: CAD parts draw as their box
 int shape_kind(const nlohmann::json& sh) {
   const std::string type = sh["type"];
-  return type == "sphere" ? 1 : (type == "cylinder" || type == "pipecylinder" || type == "pipe" || type == "gearwheel" || type == "spring" || type == "cone") ? 2 : 0;
+  return type == "sphere" ? 1
+         : (type == "cylinder" || type == "pipecylinder" || type == "pipe" || type == "gearwheel" || type == "spring" ||
+            type == "cone")
+             ? 2
+             : 0;
 }
 
 // The C++ both paths' stations draw a shape with: its look, and its entity from its 24 values.
@@ -1450,7 +1479,7 @@ struct Spec {
   std::vector<std::pair<std::string, std::string>> states;  // per state: its name and unit (Model::states())
   bool feedthrough = false;                                 // an output reads an input (Model::feedthrough())
   std::string linear;                                       // a linear station's LinearModel, as C++ (Model::linear())
-  bool torn = false;  // a torn set: eval() calls solve_torn() or solve_newton()
+  bool torn = false;                                        // a torn set: eval() calls solve_torn() or solve_newton()
   // The initial problem: start() solves these residuals (through eval()'s v and x) for these states by solve_newton()
   std::vector<std::string> init_residuals;
   std::vector<std::size_t> init_states;
@@ -1494,10 +1523,13 @@ struct Spec {
 // Whether an output reads an input, through the equations: the fields of Vars (v.<field>) each line reads.
 bool reads_inputs(const Spec& s) {
   // the fields that depend on an input: first the inputs' own, which build() puts first in Vars
-  std::set<std::string> from(s.var_fields.begin(), s.var_fields.begin() + static_cast<std::ptrdiff_t>(std::min(s.inputs.size(), s.var_fields.size())));
+  std::set<std::string> from(s.var_fields.begin(), s.var_fields.begin() + static_cast<std::ptrdiff_t>(std::min(
+                                                                              s.inputs.size(), s.var_fields.size())));
   const auto reads = [&](std::string_view code) {
     for (std::size_t at = code.find("v."); at != std::string_view::npos; at = code.find("v.", at + 2)) {
-      if (at > 0 && (std::isalnum(static_cast<unsigned char>(code[at - 1])) || code[at - 1] == '_' || code[at - 1] == '.')) continue;
+      if (at > 0 &&
+          (std::isalnum(static_cast<unsigned char>(code[at - 1])) || code[at - 1] == '_' || code[at - 1] == '.'))
+        continue;
       std::size_t end = at + 2;
       while (end < code.size() && (std::isalnum(static_cast<unsigned char>(code[end])) || code[end] == '_')) ++end;
       if (from.contains(std::string(code.substr(at + 2, end - at - 2)))) return true;
@@ -1595,7 +1627,8 @@ std::vector<std::string> split_list(std::string_view text) {
     if (c == '(' || c == '[' || c == '{') ++depth;
     else if (c == ')' || c == ']' || c == '}') --depth;
     else if (c == ',' && depth == 0) {
-      if (std::string part = trim(text.substr(from, i - from)); !part.empty() || i < text.size()) out.push_back(std::move(part));
+      if (std::string part = trim(text.substr(from, i - from)); !part.empty() || i < text.size())
+        out.push_back(std::move(part));
       from = i + 1;
     }
   }
@@ -1616,7 +1649,8 @@ std::optional<std::pair<const ExternalArg*, std::size_t>> size_arg(const Externa
   const auto parts = split_list(std::string_view(t).substr(1, t.size() - 2));
   if (parts.size() != 2) return std::nullopt;
   const std::string a = trim(parts[0]), k = trim(parts[1]);
-  if (k.empty() || !std::all_of(k.begin(), k.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) return std::nullopt;
+  if (k.empty() || !std::all_of(k.begin(), k.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
+    return std::nullopt;
   for (const auto& in : f.inputs)
     if (in.name == a && in.dims > 0) return std::pair{&in, static_cast<std::size_t>(std::stoul(k))};
   return std::nullopt;
@@ -1636,7 +1670,8 @@ std::optional<ExternalFunction> parse_external(const std::string& name, std::str
     return s.starts_with(w) && (s.size() == w.size() || std::isspace(static_cast<unsigned char>(s[w.size()])));
   };
   const std::vector<std::string> statements = flat_statements(body);
-  if (std::none_of(statements.begin(), statements.end(), [&](const std::string& st) { return word_at(st, "external"); }))
+  if (std::none_of(statements.begin(), statements.end(),
+                   [&](const std::string& st) { return word_at(st, "external"); }))
     return std::nullopt;
   // the language, which flat_statements() drops with every string: the first `external "…"` outside a comment's
   for (std::size_t k = body.find("external"); k != std::string::npos; k = body.find("external", k + 1)) {
@@ -1662,19 +1697,22 @@ std::optional<ExternalFunction> parse_external(const std::string& name, std::str
     const std::string decl = trim(std::string_view(st).substr(in ? 5 : 6));
     std::string_view rest = decl;
     std::size_t k = 0;
-    while (k < rest.size() && !std::isspace(static_cast<unsigned char>(rest[k])) && rest[k] != '[' && rest[k] != '(') ++k;
+    while (k < rest.size() && !std::isspace(static_cast<unsigned char>(rest[k])) && rest[k] != '[' && rest[k] != '(')
+      ++k;
     std::string type(rest.substr(0, k));
     std::vector<std::string> literals;
     if (type == "enumeration" && k < rest.size() && rest[k] == '(') {
       const std::size_t close = rest.find(')', k);
-      for (const auto& lit : split_list(rest.substr(k + 1, close == std::string_view::npos ? std::string_view::npos : close - k - 1)))
+      for (const auto& lit :
+           split_list(rest.substr(k + 1, close == std::string_view::npos ? std::string_view::npos : close - k - 1)))
         literals.push_back(trim(lit.substr(0, lit.find_first_of(" \t"))));
       k = close == std::string_view::npos ? rest.size() : close + 1;
     }
     std::size_t dims = 0;
     const auto count_dims = [&](std::string_view at) {  // `[:, :]` → 2
       const std::size_t close = at.find(']');
-      dims += 1 + static_cast<std::size_t>(std::count(at.begin(), at.begin() + static_cast<std::ptrdiff_t>(std::min(close, at.size())), ','));
+      dims += 1 + static_cast<std::size_t>(std::count(
+                      at.begin(), at.begin() + static_cast<std::ptrdiff_t>(std::min(close, at.size())), ','));
       return close == std::string_view::npos ? at.size() : close + 1;
     };
     if (k < rest.size() && rest[k] == '[') k += count_dims(rest.substr(k));
@@ -1710,12 +1748,15 @@ std::optional<ExternalFunction> parse_external(const std::string& name, std::str
     f.why.reset();  // the builtin takes it as it is
     return f;
   }
-  if (f.language != "C") return refuse("it is external \"" + f.language + "\"; the ODE path compiles external \"C\" functions");
-  if (const auto a = clause.find(" annotation("); a != std::string::npos) clause = trim(std::string_view(clause).substr(0, a));
+  if (f.language != "C")
+    return refuse("it is external \"" + f.language + "\"; the ODE path compiles external \"C\" functions");
+  if (const auto a = clause.find(" annotation("); a != std::string::npos)
+    clause = trim(std::string_view(clause).substr(0, a));
   std::string call = clause;
   if (const auto eq = split_equation(clause)) f.result = eq->first, call = eq->second;
   const auto open = call.find('('), close = call.rfind(')');
-  if (open == std::string::npos || close == std::string::npos || close < open) return refuse("its external clause is `" + clause + "`");
+  if (open == std::string::npos || close == std::string::npos || close < open)
+    return refuse("its external clause is `" + clause + "`");
   f.c_name = trim(std::string_view(call).substr(0, open));
   int depth = 0;
   std::string arg;
@@ -1733,15 +1774,18 @@ std::optional<ExternalFunction> parse_external(const std::string& name, std::str
   }
   if (f.why) return f;
   if (f.outputs.size() > 1 || (f.outputs.empty() && !f.name.ends_with(".destructor")))
-    return refuse("it has " + std::to_string(f.outputs.size()) + " outputs; the ODE path calls an external function with one");
+    return refuse("it has " + std::to_string(f.outputs.size()) +
+                  " outputs; the ODE path calls an external function with one");
   const auto named = [](const std::vector<ExternalArg>& v, const std::string& n) {
     return std::any_of(v.begin(), v.end(), [&](const ExternalArg& a) { return a.name == n; });
   };
-  if (!f.result.empty() && !named(f.outputs, f.result)) return refuse("its external clause sets `" + f.result + "`, not its output");
+  if (!f.result.empty() && !named(f.outputs, f.result))
+    return refuse("its external clause sets `" + f.result + "`, not its output");
   for (const auto& a : f.call) {
     if (named(f.inputs, a) || named(f.outputs, a)) continue;
     if (const auto d = size_arg(f, a); d && d->second <= d->first->dims) continue;  // size(table, 1)
-    return refuse("its external clause passes `" + a + "`; the ODE path passes inputs, outputs and their sizes as they are");
+    return refuse("its external clause passes `" + a +
+                  "`; the ODE path passes inputs, outputs and their sizes as they are");
   }
   for (const auto& o : f.outputs) {
     if (o.type == "ExternalObject" && (!f.name.ends_with(".constructor") || f.result != o.name))
@@ -1790,8 +1834,10 @@ std::string external_wrapper(const ExternalFunction& f, const std::string& wrapp
     else if (const auto d = size_arg(f, arg)) arg = d->first->name + "_size_" + std::to_string(d->second);
     args += (k ? ", " : "") + arg;
   }
-  std::string s = "/* " + f.name + " */\n" + wrapper_return(f) + " " + wrapper + "(" + (params.empty() ? "void" : params) + ") {\n";
-  if (!out && !f.inputs.empty() && f.inputs.front().type == "ExternalObject")  // a destructor: of nothing, nothing to do
+  std::string s =
+      "/* " + f.name + " */\n" + wrapper_return(f) + " " + wrapper + "(" + (params.empty() ? "void" : params) + ") {\n";
+  if (!out && !f.inputs.empty() &&
+      f.inputs.front().type == "ExternalObject")  // a destructor: of nothing, nothing to do
     s += "  if (!" + f.inputs.front().name + ") return;\n";
   if (!out) return s + "  " + f.c_name + "(" + args + ");\n}\n";
   if (out->type == "ExternalObject") return s + "  return " + f.c_name + "(" + args + ");\n}\n";
@@ -1845,7 +1891,9 @@ using WhenClause = std::vector<WhenBranch>;
 std::pair<std::string, std::string> split_then(std::string_view st) {
   int depth = 0, ifs = 0;
   const auto word = [&](std::size_t i, std::string_view w) {
-    const auto edge = [&](std::size_t k) { return k >= st.size() || !(std::isalnum(static_cast<unsigned char>(st[k])) || st[k] == '_'); };
+    const auto edge = [&](std::size_t k) {
+      return k >= st.size() || !(std::isalnum(static_cast<unsigned char>(st[k])) || st[k] == '_');
+    };
     return st.substr(i, w.size()) == w && (i == 0 || edge(i - 1)) && edge(i + w.size());
   };
   for (std::size_t i = 0; i < st.size(); ++i) {
@@ -1880,7 +1928,8 @@ std::vector<WhenClause> when_clauses(std::string_view flat) {
         if (w == "if" || w == "for") ++nest;
         else if (st == "end if" || st == "end for") --nest;
         if (w != "when") continue;
-        if (nest > 0) throw GenerateError("it has a when-clause inside an if- or for-equation, which the ODE path doesn't take");
+        if (nest > 0)
+          throw GenerateError("it has a when-clause inside an if- or for-equation, which the ODE path doesn't take");
         auto [cond, rest] = split_then(std::string_view(st).substr(4));
         out.push_back({{std::move(cond), {}}});
         open = &out.back();
@@ -1923,8 +1972,9 @@ std::map<std::string, std::string> wrappers(const Spec& s) {
 
 // `externals`: the model's external functions with their C found (generate()); without, externals_of(d).
 Spec build(const Dae& d, const std::string& model, const std::vector<std::string>& components,
-           const std::set<std::string>& probes, const std::set<std::string>& hidden, const std::set<std::string>& fixed = {},
-           std::string_view flat = {}, const Externals* externals = nullptr, const nlohmann::json& shapes = nlohmann::json::array()) {
+           const std::set<std::string>& probes, const std::set<std::string>& hidden,
+           const std::set<std::string>& fixed = {}, std::string_view flat = {}, const Externals* externals = nullptr,
+           const nlohmann::json& shapes = nlohmann::json::array()) {
   Spec s;
   s.model = model;
   s.label = short_name(model);
@@ -1946,7 +1996,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   const Calls calls{
       .builtin = [&](std::string_view id) -> std::string {
         const auto it = s.externals.functions.find(std::string(id));
-        return it != s.externals.functions.end() && it->second.language == "builtin" ? it->second.c_name : std::string();
+        return it != s.externals.functions.end() && it->second.language == "builtin" ? it->second.c_name
+                                                                                     : std::string();
       },
       .raw = [&](std::string_view id) -> std::vector<bool> {
         const auto it = s.externals.functions.find(std::string(id));
@@ -1961,7 +2012,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         const ExternalFunction& f = it->second;
         if (f.why) throw GenerateError("it calls the external function " + f.name + ": " + *f.why);
         if (a.size() != f.inputs.size())
-          throw GenerateError(f.name + "() with " + std::to_string(a.size()) + " arguments, for its " + std::to_string(f.inputs.size()) + " inputs");
+          throw GenerateError(f.name + "() with " + std::to_string(a.size()) + " arguments, for its " +
+                              std::to_string(f.inputs.size()) + " inputs");
         // an MSL table read from a file (or usertab()): a station's module has no file access (articula#231)
         if (f.c_name.starts_with("ModelicaStandardTables_"))
           for (std::size_t k = 0; k < a.size(); ++k)
@@ -1973,9 +2025,10 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
               }
               if (value == cpp_string("NoName")) continue;
               std::string table = binding.ends_with(".tableID") ? binding.substr(0, binding.size() - 8) : binding;
-              throw GenerateError("the table " + (table.empty() ? std::string() : table + " ") +
-                                  "is read from a file (tableOnFile = true), and a station's module has no file access: give "
-                                  "the table in the model (table = [...], tableOnFile = false)");
+              throw GenerateError(
+                  "the table " + (table.empty() ? std::string() : table + " ") +
+                  "is read from a file (tableOnFile = true), and a station's module has no file access: give "
+                  "the table in the model (table = [...], tableOnFile = false)");
             }
         s.calls.insert(f.name);
         std::string out = "::" + wrapper.at(f.name) + "(";
@@ -1993,8 +2046,10 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         // a constructor: the object held by the Params, its destructor called when the last of them goes
         std::string type = f.name.substr(0, f.name.size() - std::string_view(".constructor").size());
         const auto dtor = s.externals.functions.find(type + ".destructor");
-        if (dtor == s.externals.functions.end()) throw GenerateError("the external object " + type + " has no destructor");
-        if (dtor->second.why) throw GenerateError("it calls the external function " + dtor->second.name + ": " + *dtor->second.why);
+        if (dtor == s.externals.functions.end())
+          throw GenerateError("the external object " + type + " has no destructor");
+        if (dtor->second.why)
+          throw GenerateError("it calls the external function " + dtor->second.name + ": " + *dtor->second.why);
         s.calls.insert(dtor->second.name);
         return "std::shared_ptr<void>(" + out + ", ::" + wrapper.at(dtor->second.name) + ")";
       }};
@@ -2019,7 +2074,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   const auto literals_of = [](std::string_view type) {
     std::vector<std::string> out;
     if (!type.starts_with("enumeration(") || !type.ends_with(")")) return out;
-    for (const auto& lit : split_list(type.substr(12, type.size() - 13))) out.push_back(trim(lit.substr(0, lit.find_first_of(" \t"))));
+    for (const auto& lit : split_list(type.substr(12, type.size() - 13)))
+      out.push_back(trim(lit.substr(0, lit.find_first_of(" \t"))));
     return out;
   };
   for (const auto& v : d.known)
@@ -2053,13 +2109,14 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   // C++ names, unique.
   std::map<std::string, std::string> idents;
   // Fields of Vars and Params (v.x, p_.k), so only C++ keywords are off limits.
-  std::set<std::string> taken = {"and", "auto", "bool", "break", "case", "catch", "char", "class", "const",
-                                 "continue", "default", "delete", "do", "double", "else", "enum", "explicit",
-                                 "extern", "false", "float", "for", "friend", "goto", "if", "inline", "int",
-                                 "long", "namespace", "new", "not", "operator", "or", "private", "protected",
-                                 "public", "register", "return", "short", "signed", "sizeof", "static",
-                                 "struct", "switch", "template", "this", "throw", "true", "try", "typedef",
-                                 "union", "unsigned", "using", "virtual", "void", "volatile", "while"};
+  std::set<std::string> taken = {"and",      "auto",     "bool",     "break",   "case",    "catch",     "char",
+                                 "class",    "const",    "continue", "default", "delete",  "do",        "double",
+                                 "else",     "enum",     "explicit", "extern",  "false",   "float",     "for",
+                                 "friend",   "goto",     "if",       "inline",  "int",     "long",      "namespace",
+                                 "new",      "not",      "operator", "or",      "private", "protected", "public",
+                                 "register", "return",   "short",    "signed",  "sizeof",  "static",    "struct",
+                                 "switch",   "template", "this",     "throw",   "true",    "try",       "typedef",
+                                 "union",    "unsigned", "using",    "virtual", "void",    "volatile",  "while"};
   auto cname = [&](const std::string& n) -> const std::string& {
     auto it = idents.find(n);
     if (it != idents.end()) return it->second;
@@ -2090,7 +2147,9 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   }
 
   std::stable_sort(s.props.begin(), s.props.end(), [&](const Prop& a, const Prop& b) {
-    auto rank = [&](const Prop& p) { return std::find(components.begin(), components.end(), p.id) - components.begin(); };
+    auto rank = [&](const Prop& p) {
+      return std::find(components.begin(), components.end(), p.id) - components.begin();
+    };
     return rank(a) < rank(b);
   });
 
@@ -2099,7 +2158,9 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   for (const auto& v : d.ordered)  // an input the backend kept as an unknown
     if (top_level(v) && v.direction == "input") s.inputs.push_back({v.name, v.unit, v.name});
   auto by_declaration = [&](std::vector<Port>& ports) {
-    auto rank = [&](const Port& p) { return std::find(components.begin(), components.end(), p.modelica) - components.begin(); };
+    auto rank = [&](const Port& p) {
+      return std::find(components.begin(), components.end(), p.modelica) - components.begin();
+    };
     std::stable_sort(ports.begin(), ports.end(), [&](const Port& a, const Port& b) { return rank(a) < rank(b); });
   };
   by_declaration(s.inputs);
@@ -2112,7 +2173,7 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         s.outputs.push_back({v.name, v.unit, v.name});
   by_declaration(s.outputs);
 
-  std::set<std::string> needed;  // known variables the C++ reads
+  std::set<std::string> needed;            // known variables the C++ reads
   std::set<std::string>* reads = nullptr;  // and those one binding reads, while emitting it
   int alias_depth = 0;
   std::function<std::string(std::string_view, bool)> spell = [&](std::string_view sv, bool der) -> std::string {
@@ -2145,7 +2206,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
   // its sizes. A String: a literal, or a parameter bound to one.
   raw_arg = [&](const ExternalFunction& f, const ExternalArg& in, const std::string& text) -> std::string {
     const auto refuse = [&](const std::string& why) -> std::string {
-      throw GenerateError("it calls the external function " + f.name + ": its input " + in.name + " is `" + text + "`, " + why);
+      throw GenerateError("it calls the external function " + f.name + ": its input " + in.name + " is `" + text +
+                          "`, " + why);
     };
     if (in.type == "String") {
       if (text.starts_with("\"")) return text;  // a literal, as the Translator quotes it
@@ -2153,7 +2215,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       if (it == known.end() || it->second->type != "String") return refuse("which isn't a constant String");
       const std::string bound = trim(it->second->bind.empty() ? it->second->start : it->second->bind);
       const auto toks = lex(bound);
-      if (toks.size() != 2 || toks[0].kind != Tok::Str) return refuse("bound to `" + bound + "`, which isn't a constant String");
+      if (toks.size() != 2 || toks[0].kind != Tok::Str)
+        return refuse("bound to `" + bound + "`, which isn't a constant String");
       return cpp_string(toks[0].s);
     }
     std::vector<std::vector<std::string>> rows;  // its elements as Modelica text, by row (a vector: one row)
@@ -2175,8 +2238,10 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         for (const auto& v : *list) {
           if (!v.name.starts_with(text + "[") || !v.name.ends_with("]")) continue;
           std::vector<std::size_t> index;
-          for (const auto& i : split_list(std::string_view(v.name).substr(text.size() + 1, v.name.size() - text.size() - 2))) {
-            if (i.empty() || !std::all_of(i.begin(), i.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) {
+          for (const auto& i :
+               split_list(std::string_view(v.name).substr(text.size() + 1, v.name.size() - text.size() - 2))) {
+            if (i.empty() ||
+                !std::all_of(i.begin(), i.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) {
               index.clear();
               break;
             }
@@ -2196,11 +2261,14 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       for (std::size_t i = 1; i <= n; ++i)
         for (std::size_t j = 1; j <= m; ++j) {
           const auto it = at.find(dims == 2 ? std::vector<std::size_t>{i, j} : std::vector<std::size_t>{i});
-          if (it == at.end()) return refuse("an array with no element [" + std::to_string(i) + (dims == 2 ? ", " + std::to_string(j) : "") + "]");
+          if (it == at.end())
+            return refuse("an array with no element [" + std::to_string(i) +
+                          (dims == 2 ? ", " + std::to_string(j) : "") + "]");
           rows[dims == 2 ? i - 1 : 0].push_back(it->second);
         }
     }
-    if (dims != in.dims) return refuse("an array of " + std::to_string(dims) + " dimensions, for one of " + std::to_string(in.dims));
+    if (dims != in.dims)
+      return refuse("an array of " + std::to_string(dims) + " dimensions, for one of " + std::to_string(in.dims));
     std::size_t cols = rows.empty() ? 0 : rows.front().size();
     for (const auto& r : rows)
       if (r.size() != cols) return refuse("a matrix whose rows differ in length");
@@ -2210,11 +2278,14 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     for (const auto& r : rows)
       for (const auto& e : r) {
         const std::string v = to_cpp(e, spell);
-        elements += (elements.empty() ? "" : ", ") +
-                    (real ? v : in.type == "Boolean" ? "((" + v + ") != 0.0 ? 1 : 0)" : "static_cast<int>(std::lround(" + v + "))");
+        elements +=
+            (elements.empty() ? "" : ", ") + (real                   ? v
+                                              : in.type == "Boolean" ? "((" + v + ") != 0.0 ? 1 : 0)"
+                                                                     : "static_cast<int>(std::lround(" + v + "))");
       }
     std::string out = std::string(real ? "std::vector<double>{" : "std::vector<int>{") + elements + "}.data()";
-    if (dims == 2) out += ", std::size_t{" + std::to_string(rows.size()) + "}, std::size_t{" + std::to_string(cols) + "}";
+    if (dims == 2)
+      out += ", std::size_t{" + std::to_string(rows.size()) + "}, std::size_t{" + std::to_string(cols) + "}";
     else out += ", std::size_t{" + std::to_string(rows.size() * cols) + "}";
     return out;
   };
@@ -2260,7 +2331,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       Lin r;
       if (nonlinear) continue;
       try {
-        const Lin lhs = Affine(sides->first, unknown, aliased).run(), rhs = Affine(sides->second, unknown, aliased).run();
+        const Lin lhs = Affine(sides->first, unknown, aliased).run(),
+                  rhs = Affine(sides->second, unknown, aliased).run();
         r = lhs;
         r.c = rhs.c.empty() ? lhs.c : lhs.c.empty() ? "-(" + rhs.c + ")" : "(" + lhs.c + ") - (" + rhs.c + ")";
         for (const auto& [j, t] : rhs.k) r.k[j] = r.k.contains(j) ? "(" + r.k[j] + ") - (" + t + ")" : "-(" + t + ")";
@@ -2280,10 +2352,11 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       // so the model isn't at parity with omc's run); pre() reads d, which holds through the solve.
       const Hybrid* outer = t_hybrid;
       const Hybrid direct{
-          .relation = [&](const std::string& lhs, std::string_view op, const std::string& rhs, const std::string& text) {
-            if (std::find(s.unheld.begin(), s.unheld.end(), text) == s.unheld.end()) s.unheld.push_back(text);
-            return "(" + lhs + " " + std::string(op) + " " + rhs + ")";
-          },
+          .relation =
+              [&](const std::string& lhs, std::string_view op, const std::string& rhs, const std::string& text) {
+                if (std::find(s.unheld.begin(), s.unheld.end(), text) == s.unheld.end()) s.unheld.push_back(text);
+                return "(" + lhs + " " + std::string(op) + " " + rhs + ")";
+              },
           .pre = [outer](std::string_view var) { return outer->pre(var); },
           .initial = ""};
       const Holding holding_direct(outer ? &direct : nullptr);
@@ -2296,17 +2369,20 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       std::string residuals, jacobian;
       for (std::size_t i = 0; i < n; ++i) {
         const auto sides = split_equation(d.equations.at(block[i]));
-        const SymP res = sym(Sym::Sub, "", {SymParser(sides->first, aliased).run(), SymParser(sides->second, aliased).run()});
+        const SymP res =
+            sym(Sym::Sub, "", {SymParser(sides->first, aliased).run(), SymParser(sides->second, aliased).run()});
         residuals += "    out[" + std::to_string(i) + "] = " + to_cpp(print(res), zspell) + ";\n";
         for (std::size_t j = 0; j < n; ++j) {
           SymP dj;
           try {
             dj = diff(res, [&](const Sym& e) { return is_z(e) && unknown(e.s, e.kind == Sym::Der) == j; });
           } catch (const NoRule& e) {
-            s.ode_blocker = "equations " + set + " form a nonlinear torn set with a call the generator can't differentiate (" + e.fn + ")";
+            s.ode_blocker = "equations " + set +
+                            " form a nonlinear torn set with a call the generator can't differentiate (" + e.fn + ")";
             return false;
           }
-          jacobian += "    jac[" + std::to_string(i * n + j) + "] = " + (dj ? to_cpp(print(dj), zspell) : std::string("0.0")) + ";\n";
+          jacobian += "    jac[" + std::to_string(i * n + j) +
+                      "] = " + (dj ? to_cpp(print(dj), zspell) : std::string("0.0")) + ";\n";
         }
       }
       std::string starts;
@@ -2315,17 +2391,16 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         if (!state_index.contains(z[j]->name) && !z[j]->start.empty()) {
           try {
             guess = to_cpp(z[j]->start, spell);
-          } catch (const GenerateError&) {
-          }
+          } catch (const GenerateError&) {}
         }
         starts += (j ? ", " : "") + guess;
       }
       std::string line = "// the torn set of equations " + set + ", nonlinear in";
       for (const Var* v : z) line += " " + (state_index.contains(v->name) ? "der(" + v->name + ")" : v->name);
       line += "\n  const auto " + id + "_r = [&](const double* z, double* out) {\n" + residuals + "  };\n" +
-              "  const auto " + id + "_j = [&]([[maybe_unused]] const double* z, const double*, double* jac) {\n" + jacobian + "  };\n" +
-              "  double " + id + "_z[] = {" + starts + "};\n" +
-              "  solve_newton(" + id + "_z, " + std::to_string(n) + ", " + id + "_r, " + id + "_j, " +
+              "  const auto " + id + "_j = [&]([[maybe_unused]] const double* z, const double*, double* jac) {\n" +
+              jacobian + "  };\n" + "  double " + id + "_z[] = {" + starts + "};\n" + "  solve_newton(" + id + "_z, " +
+              std::to_string(n) + ", " + id + "_r, " + id + "_j, " +
               cpp_string("the nonlinear torn set of equations " + set) + ", t);";
       s.eq_lines.push_back(line);
       for (std::size_t j = 0; j < n; ++j) {
@@ -2341,7 +2416,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     for (std::size_t k = 0; k < a.size(); ++k) line += (k ? ", " : "") + a[k];
     line += "};\n  double " + id + "_b[] = {";
     for (std::size_t k = 0; k < b.size(); ++k) line += (k ? ", " : "") + b[k];
-    line += "};\n  solve_torn(" + id + "_a, " + id + "_b, " + std::to_string(n) + ", " + cpp_string("the torn set of equations " + set) + ", t);";
+    line += "};\n  solve_torn(" + id + "_a, " + id + "_b, " + std::to_string(n) + ", " +
+            cpp_string("the torn set of equations " + set) + ", t);";
     s.eq_lines.push_back(line);
     for (std::size_t j = 0; j < n; ++j) {
       const std::string field = state_index.contains(z[j]->name) ? "der_" + cname(z[j]->name) : cname(z[j]->name);
@@ -2363,14 +2439,17 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     }
   std::map<std::string, std::size_t> relation_index;
   const Hybrid hybrid{
-      .relation = [&](const std::string& a, std::string_view op, const std::string& b, const std::string& text) {
-        Spec::Relation r{.g = "(" + a + ") - (" + b + ")", .text = text, .above = op.front() == '>', .equal = op.size() == 2};
-        const auto [it, added] = relation_index.emplace(r.g + " " + std::string(op), s.relations.size());
-        if (added) s.relations.push_back(std::move(r));
-        return "(d[" + std::to_string(s.discrete_fields.size() + it->second) + "] != 0.0)";
-      },
+      .relation =
+          [&](const std::string& a, std::string_view op, const std::string& b, const std::string& text) {
+            Spec::Relation r{
+                .g = "(" + a + ") - (" + b + ")", .text = text, .above = op.front() == '>', .equal = op.size() == 2};
+            const auto [it, added] = relation_index.emplace(r.g + " " + std::string(op), s.relations.size());
+            if (added) s.relations.push_back(std::move(r));
+            return "(d[" + std::to_string(s.discrete_fields.size() + it->second) + "] != 0.0)";
+          },
       .pre = [&](std::string_view n) -> std::string {
-        if (const auto it = discrete_slot.find(std::string(n)); it != discrete_slot.end()) return "d[" + std::to_string(it->second) + "]";
+        if (const auto it = discrete_slot.find(std::string(n)); it != discrete_slot.end())
+          return "d[" + std::to_string(it->second) + "]";
         return spell(n, false);  // a continuous variable: its value, as between events
       },
       .initial = {}};
@@ -2472,11 +2551,13 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
           }
           std::map<std::string, std::size_t> now;  // a variable this branch has assigned → its slot in next
           const std::function<std::string(std::string_view, bool)> body_spell = [&](std::string_view n, bool der) {
-            if (const auto it = now.find(std::string(n)); !der && it != now.end()) return "next[" + std::to_string(it->second) + "]";
+            if (const auto it = now.find(std::string(n)); !der && it != now.end())
+              return "next[" + std::to_string(it->second) + "]";
             return spell(n, der);
           };
           std::string body;
-          for (std::vector<bool> done(assigns.size(), false); std::find(done.begin(), done.end(), false) != done.end();) {
+          for (std::vector<bool> done(assigns.size(), false);
+               std::find(done.begin(), done.end(), false) != done.end();) {
             bool moved = false;
             for (std::size_t k = 0; k < assigns.size(); ++k) {
               if (done[k]) continue;
@@ -2485,23 +2566,27 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
                 return i != k && !done[i] && assigns[k].reads.contains(s.discrete_names[o.slot]);
               });
               if (waits) continue;
-              body += "      next[" + std::to_string(assigns[k].slot) + "] = static_cast<double>(" + to_cpp(assigns[k].rhs, body_spell) + ");\n";
+              body += "      next[" + std::to_string(assigns[k].slot) + "] = static_cast<double>(" +
+                      to_cpp(assigns[k].rhs, body_spell) + ");\n";
               now[s.discrete_names[assigns[k].slot]] = assigns[k].slot;
               done[k] = moved = true;
             }
-            if (!moved) throw GenerateError("the when-clause's equations read each other in a loop, which the ODE path doesn't take");
+            if (!moved)
+              throw GenerateError(
+                  "the when-clause's equations read each other in a loop, which the ODE path doesn't take");
           }
           for (const auto& st : reinits) {
             const std::size_t open = st.find('('), close = st.rfind(')');
             const std::string args = st.substr(open + 1, close - open - 1);
             const auto parts_of = split_list(args);
             const auto it = parts_of.size() == 2 ? state_index.find(parts_of[0]) : state_index.end();
-            if (it == state_index.end()) throw GenerateError("`" + st + "` reinitialises no state omc's back end keeps");
+            if (it == state_index.end())
+              throw GenerateError("`" + st + "` reinitialises no state omc's back end keeps");
             body += "      xr[" + std::to_string(it->second) + "] = " + to_cpp(parts_of[1], body_spell) + ";\n";
             s.reinit = true;
           }
-          s.when_code += std::string(j ? " else " : "") + "if (" + rose + ") {  // " + std::string(j ? "elsewhen " : "when ") + b.condition +
-                         "\n" + body + "    }";
+          s.when_code += std::string(j ? " else " : "") + "if (" + rose + ") {  // " +
+                         std::string(j ? "elsewhen " : "when ") + b.condition + "\n" + body + "    }";
         }
         s.when_code += "\n";
       }
@@ -2510,10 +2595,11 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
     for (auto& start : s.discrete_starts) start = to_cpp(start, spell);
     if (s.hybrid())
       s.notices.push_back("events: " + std::to_string(s.relations.size()) + " relations held, " +
-                          std::to_string(s.discrete_fields.size()) + " discrete variables, " + std::to_string(s.conditions.size()) +
-                          " when-branches (articula#183)");
+                          std::to_string(s.discrete_fields.size()) + " discrete variables, " +
+                          std::to_string(s.conditions.size()) + " when-branches (articula#183)");
     for (const auto& text : s.unheld)
-      s.notices.push_back("events: " + text + " is inside a nonlinear torn set, so the ODE station evaluates it as it is, with no event");
+      s.notices.push_back("events: " + text +
+                          " is inside a nonlinear torn set, so the ODE station evaluates it as it is, with no event");
     std::vector<std::string> initial = s.ode_blocker ? std::vector<std::string>() : initial_equations(flat);
     // a variable other than a state with fixed = true is held at its start too (a mass's position, when omc picked
     // a spring's stretch for the state), as omc's initial problem holds it
@@ -2528,15 +2614,16 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
       // The MultiBody shapes, each value as the equations spell its variable: before the parameters, which they may read
       for (const auto& sh : shapes) {
         if (sh["ident"].get<std::string>().starts_with("world.")) continue;  // the World's arrows and letters
-        Spec::Shape shape{.ident = sh["ident"].get<std::string>(), .color = shape_color(sh), .kind = shape_kind(sh), .values = {}};
+        Spec::Shape shape{
+            .ident = sh["ident"].get<std::string>(), .color = shape_color(sh), .kind = shape_kind(sh), .values = {}};
         for_each_shape_value(sh, [&](const nlohmann::json& v) {
           std::string value = "0.0";
           if (v.is_number()) value = num(v.get<double>());
           else try {
-            value = spell(v.get<std::string>(), false);
-          } catch (const GenerateError&) {
-            s.notices.push_back("the ODE has no " + v.get<std::string>() + "; its shape uses 0");
-          }
+              value = spell(v.get<std::string>(), false);
+            } catch (const GenerateError&) {
+              s.notices.push_back("the ODE has no " + v.get<std::string>() + "; its shape uses 0");
+            }
           shape.values.push_back(std::move(value));
         });
         s.shapes.push_back(std::move(shape));
@@ -2553,8 +2640,8 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
         } else {
           s.start_exprs.push_back(v.start.empty() ? "0.0" : to_cpp(v.start, spell));
           if (!v.fixed && initial.empty())
-            s.notices.push_back("state " + v.name + " starts at its start value " +
-                                (v.start.empty() ? "0" : v.start) + " (it has no initial equations)");
+            s.notices.push_back("state " + v.name + " starts at its start value " + (v.start.empty() ? "0" : v.start) +
+                                " (it has no initial equations)");
         }
       }
       // The initial equations, for the states not fixed: as many as those states, each a residual through eval()
@@ -2565,17 +2652,21 @@ Spec build(const Dae& d, const std::string& model, const std::vector<std::string
             s.init_states.push_back(state_index.at(v.name));
             names += (names.empty() ? "" : ", ") + v.name;
           }
-        const auto count = [](std::size_t n, const std::string& what) { return std::to_string(n) + " " + what + (n == 1 ? "" : "s"); };
+        const auto count = [](std::size_t n, const std::string& what) {
+          return std::to_string(n) + " " + what + (n == 1 ? "" : "s");
+        };
         if (initial.size() != s.init_states.size())
-          throw GenerateError(count(initial.size(), "initial equation") + " for " + count(s.init_states.size(), "state") +
-                              " not fixed" + (names.empty() ? "" : " (" + names + ")"));
+          throw GenerateError(count(initial.size(), "initial equation") + " for " +
+                              count(s.init_states.size(), "state") + " not fixed" +
+                              (names.empty() ? "" : " (" + names + ")"));
         for (const auto& eq : initial) {
           const auto sides = split_equation(eq);
           if (!sides) throw GenerateError("the initial equation `" + eq + "` isn't an equation of two sides");
           s.init_residuals.push_back("(" + to_cpp(sides->first, spell) + ") - (" + to_cpp(sides->second, spell) + ")");
         }
         s.init_what = "the initial problem for " + names;
-        s.notices.push_back("the initial equations solve for " + names + " (Newton from the start values, the inputs at 0)");
+        s.notices.push_back("the initial equations solve for " + names +
+                            " (Newton from the start values, the inputs at 0)");
       }
       // Parameters in dependency order: each after what its binding reads.
       std::set<std::string> done, visiting;
@@ -2638,8 +2729,8 @@ void write(GenerateResult& r, const fs::path& rel, const std::string& text, bool
 }
 
 std::string header(const Spec& s, std::string_view path) {
-  return "// Generated by `articula generate` from modelica/" + s.label + ".mo (path: " +
-         std::string(path) + ").\n// Regenerate rather than edit: the next generate rewrites this file.\n";
+  return "// Generated by `articula generate` from modelica/" + s.label + ".mo (path: " + std::string(path) +
+         ").\n// Regenerate rather than edit: the next generate rewrites this file.\n";
 }
 
 std::string props_cpp(const Spec& s) {
@@ -2655,42 +2746,64 @@ std::string props_cpp(const Spec& s) {
 std::string ports_cpp(const std::vector<Port>& ports) {
   std::string out;
   for (std::size_t i = 0; i < ports.size(); ++i)
-    out += std::string(i ? ", " : "") + "{" + cpp_string(ports[i].id) + ", \"signal\", " + cpp_string(ports[i].unit) + "}";
+    out +=
+        std::string(i ? ", " : "") + "{" + cpp_string(ports[i].id) + ", \"signal\", " + cpp_string(ports[i].unit) + "}";
   return out;
 }
 
 std::string register_cpp(const Spec& s) {
   std::string conns;
   for (const auto& [cname, cdef] : s.connectors) {
-    conns += "  registry.add_connector(" + cpp_string(s.name) + ", " + cpp_string(cname) +
-             ", nlohmann::json::parse(" + cpp_string(to_json(cdef).dump()) + "));\n";
+    conns += "  registry.add_connector(" + cpp_string(s.name) + ", " + cpp_string(cname) + ", nlohmann::json::parse(" +
+             cpp_string(to_json(cdef).dump()) + "));\n";
   }
-  const std::string view_line =
-      (!s.icon.is_null() && !s.icon.empty())
-          ? ",\n                                    .view = {.icon = nlohmann::json::parse(" +
-                cpp_string(s.icon.dump()) + ")}"
-          : "";
+  const std::string view_line = (!s.icon.is_null() && !s.icon.empty())
+                                    ? ",\n                                    .view = {.icon = nlohmann::json::parse(" +
+                                          cpp_string(s.icon.dump()) + ")}"
+                                    : "";
   return "void register_" + s.id + "(paperboat::Registry& registry) {\n" + conns +
-         "  registry.add(paperboat::define_object<" + s.cls + ">(\n"
-         "      " + cpp_string(s.name) + ",\n"
-         "      {.type = " + cpp_string(s.name) + ",\n"
-         "       .label = " + cpp_string(s.label) + ",\n"
+         "  registry.add(paperboat::define_object<" + s.cls +
+         ">(\n"
+         "      " +
+         cpp_string(s.name) +
+         ",\n"
+         "      {.type = " +
+         cpp_string(s.name) +
+         ",\n"
+         "       .label = " +
+         cpp_string(s.label) +
+         ",\n"
          "       .role = \"body\",\n"
-         "       .props = {\n" + props_cpp(s) + "       .links = {},\n"
-         "       .block = paperboat::BlockDef{.type = " + cpp_string(s.name) + ",\n"
-         "                                    .label = " + cpp_string(s.label) + ",\n"
+         "       .props = {\n" +
+         props_cpp(s) +
+         "       .links = {},\n"
+         "       .block = paperboat::BlockDef{.type = " +
+         cpp_string(s.name) +
+         ",\n"
+         "                                    .label = " +
+         cpp_string(s.label) +
+         ",\n"
          "                                    .kind = paperboat::Kind::Source,\n"
-         "                                    .inputs = {" + ports_cpp(s.inputs) + "},\n"
-         "                                    .outputs = {" + ports_cpp(s.outputs) + "},\n"
+         "                                    .inputs = {" +
+         ports_cpp(s.inputs) +
+         "},\n"
+         "                                    .outputs = {" +
+         ports_cpp(s.outputs) +
+         "},\n"
          "                                    .params = {},\n"
-         "                                    .feedthrough = false" + view_line + "},\n"
-         "       .description = " + cpp_string(s.description.empty() ? "Generated from the Modelica model " + s.model : s.description) +
+         "                                    .feedthrough = false" +
+         view_line +
+         "},\n"
+         "       .description = " +
+         cpp_string(s.description.empty() ? "Generated from the Modelica model " + s.model : s.description) +
          "}));\n}\n";
 }
 
 std::string fields(const std::vector<std::string>& names, const std::set<std::string>& objects = {}) {
   std::string out;
-  for (const auto& n : names) out += objects.contains(n) ? "  std::shared_ptr<void> " + n + ";  // an external object\n" : "  double " + n + " = 0.0;\n";
+  for (const auto& n : names)
+    out += objects.contains(n) ? "  std::shared_ptr<void> " + n + ";  // an external object\n"
+                               : "  double " + n + " = 0.0;\n";
   return out;
 }
 
@@ -2706,9 +2819,10 @@ void linearize(Spec& s, const LinearSpec& l) {
   for (auto& [name, unit] : s.states) {
     std::size_t k = 0;
     if (name.size() < 4 || name.rfind("x[", 0) != 0 || name.back() != ']' ||
-        std::from_chars(name.data() + 2, name.data() + name.size() - 1, k).ptr != name.data() + name.size() - 1 || k == 0 ||
-        k > l.states.size())
-      throw GenerateError("the linear station's state " + name + " is not one of x[1.." + std::to_string(l.states.size()) + "]");
+        std::from_chars(name.data() + 2, name.data() + name.size() - 1, k).ptr != name.data() + name.size() - 1 ||
+        k == 0 || k > l.states.size())
+      throw GenerateError("the linear station's state " + name + " is not one of x[1.." +
+                          std::to_string(l.states.size()) + "]");
     xs.push_back(k - 1);
     name = l.states[k - 1];
     unit.clear();
@@ -2717,15 +2831,18 @@ void linearize(Spec& s, const LinearSpec& l) {
   for (const auto& p : s.outputs) ys.push_back(at(l.outputs, p.id, "output"));
   // A, B, C and D are props (A[i,j] … of the class transfer_export writes): an entry reads its field of Params, so
   // linear() follows a changed prop as f and g do; one omc didn't keep as a parameter is its exported number.
-  std::map<std::string, std::string> field_of;  // prop → p_.<field>, from params_of()'s `p_.<field> = get_or(in, "<prop>");`
+  std::map<std::string, std::string>
+      field_of;  // prop → p_.<field>, from params_of()'s `p_.<field> = get_or(in, "<prop>");`
   for (const auto& line : s.param_lines) {
     const auto eq = line.find(" = get_or(in, \"");
     if (line.rfind("p_.", 0) != 0 || eq == std::string::npos || !line.ends_with("\");")) continue;
     field_of[line.substr(eq + 15, line.size() - eq - 15 - 3)] = line.substr(0, eq);
   }
   const auto entry = [&](const std::vector<std::vector<double>>& m, char name, std::size_t r, std::size_t c) {
-    if (r >= m.size() || c >= m[r].size()) throw GenerateError(std::string("the linear station's ") + name + " is too small");
-    const auto it = field_of.find(std::string(1, name) + "[" + std::to_string(r + 1) + "," + std::to_string(c + 1) + "]");
+    if (r >= m.size() || c >= m[r].size())
+      throw GenerateError(std::string("the linear station's ") + name + " is too small");
+    const auto it =
+        field_of.find(std::string(1, name) + "[" + std::to_string(r + 1) + "," + std::to_string(c + 1) + "]");
     return it != field_of.end() ? it->second : num(m[r][c]);
   };
   const auto flat = [&](const std::vector<std::vector<double>>& m, const std::vector<std::size_t>& rows,
@@ -2749,8 +2866,9 @@ void linearize(Spec& s, const LinearSpec& l) {
   for (const auto& p : s.inputs) ins += (ins.empty() ? "" : ", ") + cpp_string(p.id);
   for (const auto& p : s.outputs) outs += (outs.empty() ? "" : ", ") + cpp_string(p.id);
   s.linear = ".inputs = {" + ins + "}, .outputs = {" + outs + "}, .states = " + std::to_string(xs.size()) +
-             ",\n                                         .A = " + flat(l.A, xs, xs, 'A') + ", .B = " + flat(l.B, xs, us, 'B') +
-             ", .C = " + flat(l.C, ys, xs, 'C') + ", .D = " + flat(l.D, ys, us, 'D');
+             ",\n                                         .A = " + flat(l.A, xs, xs, 'A') +
+             ", .B = " + flat(l.B, xs, us, 'B') + ", .C = " + flat(l.C, ys, xs, 'C') +
+             ", .D = " + flat(l.D, ys, us, 'D');
 }
 
 std::string ode_cpp(const Spec& s) {
@@ -2793,75 +2911,101 @@ std::string ode_cpp(const Spec& s) {
     }
     const std::string when_settle =
         nc == 0 ? std::string()
-                : "    // the when-clauses: a branch runs when its condition rises (c and not pre(c)), the first of its clause;\n"
+                : "    // the when-clauses: a branch runs when its condition rises (c and not pre(c)), the first of "
+                  "its clause;\n"
                   "    // at the start only one reading initial()\n"
-                  "    const bool c[] = {\n" + cs + "    };\n"
-                  "    const auto rose = [&](std::size_t j) {\n"
-                  "      return c[j] && d[kWhen + j] == 0.0 && (crossed != kStart || kAtStart[j]);\n    };\n"
-                  "    for (std::size_t j = 0; j < kConditions; ++j) next[kWhen + j] = c[j] ? 1.0 : 0.0;\n" + s.when_code;
+                  "    const bool c[] = {\n" +
+                      cs +
+                      "    };\n"
+                      "    const auto rose = [&](std::size_t j) {\n"
+                      "      return c[j] && d[kWhen + j] == 0.0 && (crossed != kStart || kAtStart[j]);\n    };\n"
+                      "    for (std::size_t j = 0; j < kConditions; ++j) next[kWhen + j] = c[j] ? 1.0 : 0.0;\n" +
+                      s.when_code;
     const std::string relations_settle =
         nr == 0 ? std::string()
-                : "    const double g[] = {\n" + gs + "    };\n"
-                  "    for (std::size_t k = 0; k < kRelations; ++k) {\n"
-                  "      if (k == crossed) continue;\n"
-                  "      if (g[k] != 0.0) next[kDiscrete + k] = (g[k] > 0.0) == kAbove[k] ? 1.0 : 0.0;\n"
-                  "      else if (crossed == kStart) next[kDiscrete + k] = kEqual[k] ? 1.0 : 0.0;  // at 0, as written\n"
-                  "    }\n";
+                : "    const double g[] = {\n" + gs +
+                      "    };\n"
+                      "    for (std::size_t k = 0; k < kRelations; ++k) {\n"
+                      "      if (k == crossed) continue;\n"
+                      "      if (g[k] != 0.0) next[kDiscrete + k] = (g[k] > 0.0) == kAbove[k] ? 1.0 : 0.0;\n"
+                      "      else if (crossed == kStart) next[kDiscrete + k] = kEqual[k] ? 1.0 : 0.0;  // at 0, as "
+                      "written\n"
+                      "    }\n";
     events =
         "// The discrete state d (articula#183): the discrete variables, then the held relations (1 true, 0 false). A\n"
         "// relation holds its value between events; a sign change of its function g = a − b is an event.\n"
         "template <class M>\nconstexpr bool kHasDiscrete = requires(const M& m) { m.d(); };\n"
-        "static_assert(kHasDiscrete<paperboat::Model>, \"this station's events need Simplicial with a Model's discrete state (articula#183)\");\n"
-        "constexpr std::size_t kDiscrete = " + std::to_string(nd) + ", kRelations = " + std::to_string(nr) +
+        "static_assert(kHasDiscrete<paperboat::Model>, \"this station's events need Simplicial with a Model's discrete "
+        "state (articula#183)\");\n"
+        "constexpr std::size_t kDiscrete = " +
+        std::to_string(nd) + ", kRelations = " + std::to_string(nr) +
         ", kWhen = kDiscrete + kRelations, kConditions = " + std::to_string(nc) + ";\n" +
         (nc ? "constexpr bool kAtStart[] = {" + starts_at + "};  // a condition reading initial()\n" : "") +
-        "constexpr std::size_t kStart = static_cast<std::size_t>(-1);  // settle() at the start: no relation has crossed\n"
+        "constexpr std::size_t kStart = static_cast<std::size_t>(-1);  // settle() at the start: no relation has "
+        "crossed\n"
         "constexpr int kEventRounds = 100;\n" +
-        (nr ? "constexpr bool kAbove[] = {" + above + "};  // true when g > 0\nconstexpr bool kEqual[] = {" + equal + "};  // true at g = 0\n\n"
-              "// The relations' functions, in d's order: an event is a sign change of one.\n"
-              "State crossings(double t, const State& x, const Values& in, const Params& p_, const State& d) {\n"
-              "  [[maybe_unused]] const Vars v = eval(t, x, in, p_, d);\n  return {\n" + gs + "  };\n}\n\n"
+        (nr ? "constexpr bool kAbove[] = {" + above + "};  // true when g > 0\nconstexpr bool kEqual[] = {" + equal +
+                  "};  // true at g = 0\n\n"
+                  "// The relations' functions, in d's order: an event is a sign change of one.\n"
+                  "State crossings(double t, const State& x, const Values& in, const Params& p_, const State& d) {\n"
+                  "  [[maybe_unused]] const Vars v = eval(t, x, in, p_, d);\n  return {\n" +
+                  gs + "  };\n}\n\n"
             : std::string("\n")) +
-        "// Modelica's event iteration at t: the discrete variables, the relations and the when-clauses, from the equations,\n"
-        "// until none changes (pre() reads the last round's), each round's reinit() applied after it; the relation that\n"
-        "// crossed keeps the side it took, one at exactly 0 keeps its value. At most kEventRounds, else it throws, and the\n"
+        "// Modelica's event iteration at t: the discrete variables, the relations and the when-clauses, from the "
+        "equations,\n"
+        "// until none changes (pre() reads the last round's), each round's reinit() applied after it; the relation "
+        "that\n"
+        "// crossed keeps the side it took, one at exactly 0 keeps its value. At most kEventRounds, else it throws, "
+        "and the\n"
         "// run ends.\n"
-        "void settle(double t, [[maybe_unused]] State& x, const Values& in, const Params& p_, State& d, [[maybe_unused]] std::size_t crossed) {\n"
+        "void settle(double t, [[maybe_unused]] State& x, const Values& in, const Params& p_, State& d, "
+        "[[maybe_unused]] std::size_t crossed) {\n"
         "  [[maybe_unused]] const bool initial_ = crossed == kStart;\n"
         "  for (int round = 0; round < kEventRounds; ++round) {\n"
         "    [[maybe_unused]] const Vars v = eval(t, x, in, p_, d);\n"
-        "    State next = d;\n" + (s.reinit ? "    State xr = x;\n" : "") + next + relations_settle + when_settle +
+        "    State next = d;\n" +
+        (s.reinit ? "    State xr = x;\n" : "") + next + relations_settle + when_settle +
         (s.reinit ? "    const bool moved = xr != x;\n    x = std::move(xr);\n    if (next == d && !moved) return;\n"
                   : "    if (next == d) return;\n") +
         "    d = std::move(next);\n  }\n"
         "  char when[32];\n  std::snprintf(when, sizeof when, \"%.17g\", t);\n"
-        "  throw std::runtime_error(std::string(\"the event iteration at t = \") + when + \" did not settle in \" + std::to_string(kEventRounds) + \" rounds\");\n}\n\n"
+        "  throw std::runtime_error(std::string(\"the event iteration at t = \") + when + \" did not settle in \" + "
+        "std::to_string(kEventRounds) + \" rounds\");\n}\n\n"
         "// The discrete state at the start, at the state x: the discrete variables' starts, then the event iteration\n"
         "// (a when initial() may reinit x).\n"
-        "State discrete_start(State& x, const Params& p_) {\n  State d = {" + d0 + "};\n"
+        "State discrete_start(State& x, const Params& p_) {\n  State d = {" +
+        d0 +
+        "};\n"
         "  settle(0.0, x, {}, p_, d, kStart);\n  return d;\n}\n\n";
-    members =
-        (nr ? "  // The relations' functions; one at exactly 0 is put on the side its held value has (±1e-300), as Simplicial\n"
-              "  // puts a function an event left at 0 on the side it came from: a run fires on a sign change into or through\n"
-              "  // 0, never on one out of an exact 0, so a relation at 0 is on its held side and crosses when g leaves it.\n"
-              "  State events(double t, const State& x, const Values& in) const override {\n"
-              "    State g = crossings(t, x, in, p_, d());\n"
-              "    for (std::size_t k = 0; k < kRelations; ++k)\n"
-              "      if (g[k] == 0.0) g[k] = ((d()[kDiscrete + k] != 0.0) == kAbove[k] ? 1.0 : -1.0) * 1e-300;\n"
-              "    return g;\n  }\n\n"
-              "  // A relation crossed: it takes the side its function is on now (at exactly 0, the other side from the one\n"
-              "  // it held: it came from there), then the event iteration. Another relation's event at the same time may\n"
-              "  // have settled it already, so it is not simply flipped.\n"
-              "  void on_event(std::size_t which, double t, State& x, const Values& in) override {\n"
-              "    State& d = discrete();\n"
-              "    const double g = crossings(t, x, in, p_, d)[which];\n"
-              "    d[kDiscrete + which] = g != 0.0 ? ((g > 0.0) == kAbove[which] ? 1.0 : 0.0) : d[kDiscrete + which] != 0.0 ? 0.0 : 1.0;\n"
-              "    settle(t, x, in, p_, d, which);\n  }\n\n"
-            : std::string()) +
-        "  std::vector<paperboat::toolkit::StateDef> discrete_states() const override { return {" + names + "}; }\n\n";
+    members = (nr ? "  // The relations' functions; one at exactly 0 is put on the side its held value has (±1e-300), "
+                    "as Simplicial\n"
+                    "  // puts a function an event left at 0 on the side it came from: a run fires on a sign change "
+                    "into or through\n"
+                    "  // 0, never on one out of an exact 0, so a relation at 0 is on its held side and crosses when g "
+                    "leaves it.\n"
+                    "  State events(double t, const State& x, const Values& in) const override {\n"
+                    "    State g = crossings(t, x, in, p_, d());\n"
+                    "    for (std::size_t k = 0; k < kRelations; ++k)\n"
+                    "      if (g[k] == 0.0) g[k] = ((d()[kDiscrete + k] != 0.0) == kAbove[k] ? 1.0 : -1.0) * 1e-300;\n"
+                    "    return g;\n  }\n\n"
+                    "  // A relation crossed: it takes the side its function is on now (at exactly 0, the other side "
+                    "from the one\n"
+                    "  // it held: it came from there), then the event iteration. Another relation's event at the same "
+                    "time may\n"
+                    "  // have settled it already, so it is not simply flipped.\n"
+                    "  void on_event(std::size_t which, double t, State& x, const Values& in) override {\n"
+                    "    State& d = discrete();\n"
+                    "    const double g = crossings(t, x, in, p_, d)[which];\n"
+                    "    d[kDiscrete + which] = g != 0.0 ? ((g > 0.0) == kAbove[which] ? 1.0 : 0.0) : d[kDiscrete + "
+                    "which] != 0.0 ? 0.0 : 1.0;\n"
+                    "    settle(t, x, in, p_, d, which);\n  }\n\n"
+                  : std::string()) +
+              "  std::vector<paperboat::toolkit::StateDef> discrete_states() const override { return {" + names +
+              "}; }\n\n";
     construct = " discrete() = discrete_start(state(), p_); ";  // a when initial() may reinit the state
   }
-  std::string start = "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" + starts + "}; }\n\n";
+  std::string start = "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" +
+                      starts + "}; }\n\n";
   if (const std::size_t n = s.init_states.size(); n > 0) {
     // the free states z: x is their start values with z in place; at t = 0, the inputs at 0 (none read yet)
     std::string place, residuals, guess, back;
@@ -2871,117 +3015,177 @@ std::string ode_cpp(const Spec& s) {
       guess += (j ? ", " : "") + ("x0[" + xi + "]");
       back += "  x0[" + xi + "] = init_z[" + zj + "];\n";
     }
-    for (std::size_t i = 0; i < n; ++i) residuals += "    out[" + std::to_string(i) + "] = " + s.init_residuals[i] + ";\n";
+    for (std::size_t i = 0; i < n; ++i)
+      residuals += "    out[" + std::to_string(i) + "] = " + s.init_residuals[i] + ";\n";
     const std::string m = std::to_string(n);
-    start = "// The initial state: the fixed states' starts, and the initial equations solved for the others by Newton from\n"
-            "// their start values, at t = 0 with the inputs at 0.\n"
-            "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) {\n"
-            "  State x0 = {" + starts + "};\n" +
-            (hybrid ? "  // the discrete state the initial equations read: from a copy at the start values, then dropped. The\n"
-                     "  // constructor settles again at the solved state, so a when initial() runs twice and only that second\n"
-                     "  // pass (its d and its reinit) counts; this first one must change nothing it keeps.\n"
-                     "  State xd = x0;\n  const State d = discrete_start(xd, p_);\n" : "") +
-            "  const auto init_r = [&](const double* z, double* out) {\n"
-            "    State x = x0;\n" + place +
-            "    [[maybe_unused]] const double t = 0.0;\n"
-            "    [[maybe_unused]] const Vars v = eval(0.0, x, {}, p_" + with_d + ");\n" + residuals + "  };\n"
-            "  double init_z[] = {" + guess + "};\n"
-            "  solve_newton(init_z, " + m + ", init_r, [&](const double* z, const double* r, double* jac) { fd_jacobian(init_r, z, r, jac, " + m + "); },\n"
-            "               " + cpp_string(s.init_what) + ", 0.0);\n" + back + "  return x0;\n}\n\n";
+    start =
+        "// The initial state: the fixed states' starts, and the initial equations solved for the others by Newton "
+        "from\n"
+        "// their start values, at t = 0 with the inputs at 0.\n"
+        "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) {\n"
+        "  State x0 = {" +
+        starts + "};\n" +
+        (hybrid ? "  // the discrete state the initial equations read: from a copy at the start values, then dropped. "
+                  "The\n"
+                  "  // constructor settles again at the solved state, so a when initial() runs twice and only that "
+                  "second\n"
+                  "  // pass (its d and its reinit) counts; this first one must change nothing it keeps.\n"
+                  "  State xd = x0;\n  const State d = discrete_start(xd, p_);\n"
+                : "") +
+        "  const auto init_r = [&](const double* z, double* out) {\n"
+        "    State x = x0;\n" +
+        place +
+        "    [[maybe_unused]] const double t = 0.0;\n"
+        "    [[maybe_unused]] const Vars v = eval(0.0, x, {}, p_" +
+        with_d + ");\n" + residuals +
+        "  };\n"
+        "  double init_z[] = {" +
+        guess +
+        "};\n"
+        "  solve_newton(init_z, " +
+        m + ", init_r, [&](const double* z, const double* r, double* jac) { fd_jacobian(init_r, z, r, jac, " + m +
+        "); },\n"
+        "               " +
+        cpp_string(s.init_what) + ", 0.0);\n" + back + "  return x0;\n}\n\n";
   }
   const bool solver = s.torn || !s.init_states.empty();
   const std::string d_param = hybrid ? ",\n          [[maybe_unused]] const State& d" : "";
   // The MultiBody shapes (F5, articula#185): their values from one pass over the equations, from the state now, as
   // read() reads the outputs (t = 0, no inputs: entities() is given neither)
-  std::string shapes, entities = "  std::vector<paperboat::Entity> entities(const std::string&, double) const override { return {}; }\n\n";
+  std::string shapes,
+      entities =
+          "  std::vector<paperboat::Entity> entities(const std::string&, double) const override { return {}; }\n\n";
   if (!s.shapes.empty()) {
     std::vector<std::string> looks;
     std::string rows;
     for (const auto& sh : s.shapes) {
-      looks.push_back("Look{" + cpp_string(sh.ident) + ", " + std::to_string(sh.kind) + ", " + cpp_string(sh.color) + "}");
+      looks.push_back("Look{" + cpp_string(sh.ident) + ", " + std::to_string(sh.kind) + ", " + cpp_string(sh.color) +
+                      "}");
       std::string values;
       for (const auto& v : sh.values) values += (values.empty() ? "" : ", ") + v;
       rows += "      {" + values + "},  // " + sh.ident + "\n";
     }
     const std::string n = std::to_string(s.shapes.size());
-    shapes = std::string(kShapeEntity) + "\n" + looks_cpp(looks) + "\n"
+    shapes = std::string(kShapeEntity) + "\n" + looks_cpp(looks) +
+             "\n"
              "// Each shape's values at (t, x, in), from the equations' variables.\n"
-             "std::array<std::array<double, 24>, " + n + "> shape_values(double t, const State& x, const Values& in, const Params& p_" +
-             (hybrid ? ", const State& d" : "") + ") {\n"
-             "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" + with_d + ");\n  return {{\n" + rows + "  }};\n}\n\n";
-    entities = "  // Its shapes at the state now, as read() reads the outputs: g at t = 0 with no inputs.\n"
-               "  std::vector<paperboat::Entity> entities(const std::string& id, double) const override {\n"
-               "    const auto values = shape_values(0.0, x(), {}, p_" + own_d + ");\n"
-               "    std::vector<paperboat::Entity> out;\n"
-               "    for (std::size_t i = 0; i < kShapes.size(); ++i) out.push_back(shape_entity(id, kShapes[i], values[i]));\n"
-               "    return out;\n  }\n\n";
+             "std::array<std::array<double, 24>, " +
+             n + "> shape_values(double t, const State& x, const Values& in, const Params& p_" +
+             (hybrid ? ", const State& d" : "") +
+             ") {\n"
+             "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" +
+             with_d + ");\n  return {{\n" + rows + "  }};\n}\n\n";
+    entities =
+        "  // Its shapes at the state now, as read() reads the outputs: g at t = 0 with no inputs.\n"
+        "  std::vector<paperboat::Entity> entities(const std::string& id, double) const override {\n"
+        "    const auto values = shape_values(0.0, x(), {}, p_" +
+        own_d +
+        ");\n"
+        "    std::vector<paperboat::Entity> out;\n"
+        "    for (std::size_t i = 0; i < kShapes.size(); ++i) out.push_back(shape_entity(id, kShapes[i], values[i]));\n"
+        "    return out;\n  }\n\n";
   }
   std::string externs;  // the external functions' C wrappers (F4, articula#184), and the functions their C may call
   if (!s.calls.empty()) {
     const auto wrapper = wrappers(s);
-    externs = "\n// The model's external functions (articula#184): their C, compiled as C, is under externals/; each is called\n"
-              "// through its wrapper in externals/" + s.id + "_externals.c.\nextern \"C\" {\n";
+    externs =
+        "\n// The model's external functions (articula#184): their C, compiled as C, is under externals/; each is "
+        "called\n"
+        "// through its wrapper in externals/" +
+        s.id + "_externals.c.\nextern \"C\" {\n";
     for (const auto& n : s.calls) {
       const ExternalFunction& f = s.externals.functions.at(n);
       std::string types;
-      for (const auto& [type, name] : wrapper_params(f)) types += (types.empty() ? "" : ", ") + (type == "size_t" ? "std::size_t" : type);
+      for (const auto& [type, name] : wrapper_params(f))
+        types += (types.empty() ? "" : ", ") + (type == "size_t" ? "std::size_t" : type);
       externs += wrapper_return(f) + " " + wrapper.at(n) + "(" + types + ");  // " + n + "\n";
     }
     externs += "}\n" + std::string(kModelicaUtilities);
   }
   std::string states;
-  for (const auto& [id, unit] : s.states) states += (states.empty() ? "{.id = " : ", {.id = ") + cpp_string(id) + ", .unit = " + cpp_string(unit) + "}";
-  return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n" + (shapes.empty() ? "" : "#include <array>\n") +
-         "#include <cmath>\n#include <optional>\n" + (shapes.empty() || solver || hybrid || !externs.empty() ? "" : "#include <string>\n") + "#include <vector>\n" +
-         (solver || hybrid || !externs.empty() ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n" : "") +
-         (externs.empty() ? "" : "#include <cstdarg>\n#include <cstddef>\n#include <cstdlib>\n#include <cstring>\n" + std::string(s.object_fields.empty() ? "" : "#include <memory>\n") + externs) + "\nnamespace " + s.id +
+  for (const auto& [id, unit] : s.states)
+    states += (states.empty() ? "{.id = " : ", {.id = ") + cpp_string(id) + ", .unit = " + cpp_string(unit) + "}";
+  return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n" +
+         (shapes.empty() ? "" : "#include <array>\n") + "#include <cmath>\n#include <optional>\n" +
+         (shapes.empty() || solver || hybrid || !externs.empty() ? "" : "#include <string>\n") + "#include <vector>\n" +
+         (solver || hybrid || !externs.empty()
+              ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n"
+              : "") +
+         (externs.empty() ? ""
+                          : "#include <cstdarg>\n#include <cstddef>\n#include <cstdlib>\n#include <cstring>\n" +
+                                std::string(s.object_fields.empty() ? "" : "#include <memory>\n") + externs) +
+         "\nnamespace " + s.id +
          " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
-         (solver ? std::string(kTornSolver) : std::string()) + "\n"
-         "// " + s.label + "'s parameters and constants, computed once from the props.\nstruct Params {\n" +
-         fields(s.param_fields, s.object_fields) + "};\n\n"
+         (solver ? std::string(kTornSolver) : std::string()) +
+         "\n"
+         "// " +
+         s.label + "'s parameters and constants, computed once from the props.\nstruct Params {\n" +
+         fields(s.param_fields, s.object_fields) +
+         "};\n\n"
          "// One pass over the equations: the inputs, then each unknown in solving order.\nstruct Vars {\n" +
-         fields(s.var_fields) + "};\n\n"
-         "[[maybe_unused]] Params params_of([[maybe_unused]] const Values& in) {\n  Params p_;\n" + params +
+         fields(s.var_fields) +
+         "};\n\n"
+         "[[maybe_unused]] Params params_of([[maybe_unused]] const Values& in) {\n  Params p_;\n" +
+         params +
          "  return p_;\n}\n\n"
          "Vars eval([[maybe_unused]] double t, [[maybe_unused]] const State& x, [[maybe_unused]] const Values& in,\n"
-         "          [[maybe_unused]] const Params& p_" + d_param + ") {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n" + events + start +
+         "          [[maybe_unused]] const Params& p_" +
+         d_param + ") {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n" + events + start +
          "// The outputs, g(t, x, in): a function of the time, the state and the inputs, as f is.\n"
-         "Values outputs_of(double t, const State& x, const Values& in, const Params& p_" + (hybrid ? ", const State& d" : "") + ") {\n"
-         "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" + with_d + ");\n" + outputs + "}\n\n" + shapes +
-         "class " + s.cls + " final : public paperboat::Model {\n public:\n"
-         "  explicit " + s.cls + "(const Values& props) : " + s.cls + "(props, params_of(props)) {}\n\n"
+         "Values outputs_of(double t, const State& x, const Values& in, const Params& p_" +
+         (hybrid ? ", const State& d" : "") +
+         ") {\n"
+         "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" +
+         with_d + ");\n" + outputs + "}\n\n" + shapes + "class " + s.cls +
+         " final : public paperboat::Model {\n public:\n"
+         "  explicit " +
+         s.cls + "(const Values& props) : " + s.cls +
+         "(props, params_of(props)) {}\n\n"
          "  State derivatives(double t, const State& x, const Values& in) const override {\n"
-         "    const Vars v = eval(t, x, in, p_" + own_d + ");\n    return {" + ders + "};\n  }\n\n" + members +
+         "    const Vars v = eval(t, x, in, p_" +
+         own_d + ");\n    return {" + ders + "};\n  }\n\n" + members +
          "  // g, at the run's time and state, and its inputs when it has feedthrough (else none).\n"
-         "  Values outputs(double t, const State& x, const Values& in) const override { return outputs_of(t, x, in, p_" + own_d + "); }\n\n" +
+         "  Values outputs(double t, const State& x, const Values& in) const override { return outputs_of(t, x, in, "
+         "p_" +
+         own_d + "); }\n\n" +
          (!s.linear.empty()
               ? "  // A linear station: an output reads an input when D has a nonzero entry (its props).\n"
-                "  bool feedthrough() const override { return " + s.linear_feedthrough + "; }\n\n"
-              : "  // " + std::string(s.feedthrough ? "An output reads an input: the run gives this pass's inputs to outputs()."
-                                                   : "No output reads an input: the run reads the outputs before the pass.") +
-                    "\n  bool feedthrough() const override { return " + (s.feedthrough ? "true" : "false") + "; }\n\n") +
+                "  bool feedthrough() const override { return " +
+                    s.linear_feedthrough + "; }\n\n"
+              : "  // " +
+                    std::string(s.feedthrough
+                                    ? "An output reads an input: the run gives this pass's inputs to outputs()."
+                                    : "No output reads an input: the run reads the outputs before the pass.") +
+                    "\n  bool feedthrough() const override { return " + (s.feedthrough ? "true" : "false") +
+                    "; }\n\n") +
          "  // The states, as x() holds them: the model's names and units.\n"
-         "  std::vector<paperboat::toolkit::StateDef> states() const override { return {" + states + "}; }\n\n" +
+         "  std::vector<paperboat::toolkit::StateDef> states() const override { return {" +
+         states + "}; }\n\n" +
          (s.linear.empty() ? std::string()
                            : "  // Linear: x' = A x + B u, y = C x + D u exactly, over the linked block's ports.\n"
-                             "  std::optional<paperboat::toolkit::LinearModel> linear() const override {\n    return paperboat::toolkit::LinearModel{" +
+                             "  std::optional<paperboat::toolkit::LinearModel> linear() const override {\n    return "
+                             "paperboat::toolkit::LinearModel{" +
                                  s.linear + "};\n  }\n\n") +
          "  // A readout of the state alone (the run's end, a log): g at t = 0 with no inputs. Runs read outputs().\n"
-         "  Values read() const override { return outputs_of(0.0, x(), {}, p_" + own_d + "); }\n\n" +
-         entities +
+         "  Values read() const override { return outputs_of(0.0, x(), {}, p_" +
+         own_d + "); }\n\n" + entities +
          " private:\n"
-         "  " + s.cls + "(const Values& props, Params p) : Model(start(props, p)), p_(p) {" + construct + "}  // the run's solver (Run menu)\n\n"
-         "  Params p_;\n};\n\n}  // namespace\n\n" + register_cpp(s) +
-         "\n}  // namespace " + s.id + "\n";
+         "  " +
+         s.cls + "(const Values& props, Params p) : Model(start(props, p)), p_(p) {" + construct +
+         "}  // the run's solver (Run menu)\n\n"
+         "  Params p_;\n};\n\n}  // namespace\n\n" +
+         register_cpp(s) + "\n}  // namespace " + s.id + "\n";
 }
 
 // domain/externals/<id>_externals.c: the wrappers of the external functions the station calls, each after its
 // Include (each text once) and, for one with none, its C function's prototype. C, compiled as C.
 std::string externals_c(const Spec& s) {
   const auto wrapper = wrappers(s);
-  std::string out = "/* Generated by `articula generate` from modelica/" + s.label + ".mo: the model's external functions (articula#184),\n"
-                    "   each called through a wrapper the station's C++ declares. Rewritten on every generate, as is all of\n"
-                    "   domain/externals/. */\n";
+  std::string out =
+      "/* Generated by `articula generate` from modelica/" + s.label +
+      ".mo: the model's external functions (articula#184),\n"
+      "   each called through a wrapper the station's C++ declares. Rewritten on every generate, as is all of\n"
+      "   domain/externals/. */\n";
   for (const auto& n : s.calls) {  // an array's sizes are size_t
     const auto& in = s.externals.functions.at(n).inputs;
     if (std::any_of(in.begin(), in.end(), [](const ExternalArg& a) { return a.dims > 0; })) {
@@ -2992,7 +3196,8 @@ std::string externals_c(const Spec& s) {
   std::set<std::string> included;
   for (const auto& n : s.calls) {
     const ExternalFunction& f = s.externals.functions.at(n);
-    if (!f.include.empty() && included.insert(f.include).second) out += "\n/* " + f.name + "'s Include */\n" + f.include + "\n";
+    if (!f.include.empty() && included.insert(f.include).second)
+      out += "\n/* " + f.name + "'s Include */\n" + f.include + "\n";
   }
   for (const auto& n : s.calls) {
     const ExternalFunction& f = s.externals.functions.at(n);
@@ -3012,13 +3217,15 @@ std::map<std::string, std::string> external_files(const Spec& s) {
 }
 
 std::string cmake(const Spec& s) {
-  std::string c_sources;  // the external functions' C (articula#184), compiled as C, as the station's module compiles it
+  std::string
+      c_sources;  // the external functions' C (articula#184), compiled as C, as the station's module compiles it
   for (const auto& [file, text] : external_files(s))
     if (file.ends_with(".c")) c_sources += "\n  domain/" + file;
   std::string out = R"(# Generated by `articula generate`; rewritten on every generate.
 # A Paperboat station as a project of its own: it uses the engine, the engine doesn't know it.
 cmake_minimum_required(VERSION 3.25)
-project(paperboat_)" + s.id + (!s.calls.empty() ? " LANGUAGES C CXX" : " LANGUAGES CXX") + R"()
+project(paperboat_)" +
+                    s.id + (!s.calls.empty() ? " LANGUAGES C CXX" : " LANGUAGES CXX") + R"()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -3044,9 +3251,12 @@ endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}")
 
-add_executable(paperboat-)" + s.name + " main.cpp domain/" + s.id + ".cpp" + c_sources + R"()
-target_link_libraries(paperboat-)" + s.name + R"( PRIVATE paperboat::core paperboat::warnings)
-target_compile_definitions(paperboat-)" + s.name + R"( PRIVATE
+add_executable(paperboat-)" +
+                    s.name + " main.cpp domain/" + s.id + ".cpp" + c_sources + R"()
+target_link_libraries(paperboat-)" +
+                    s.name + R"( PRIVATE paperboat::core paperboat::warnings)
+target_compile_definitions(paperboat-)" +
+                    s.name + R"( PRIVATE
   PAPERBOAT_DESCRIPTOR="${CMAKE_CURRENT_SOURCE_DIR}/descriptor.toml")
 )";
   return out;
@@ -3054,30 +3264,35 @@ target_compile_definitions(paperboat-)" + s.name + R"( PRIVATE
 
 std::string main_cpp(const Spec& s, int port, const nlohmann::json& view = nullptr) {
   return header(s, "main") + R"(
-// The model is domain/)" + s.id + R"(.cpp: a station object with a linked block. The descriptor,
+// The model is domain/)" +
+         s.id + R"(.cpp: a station object with a linked block. The descriptor,
 // next to this file, is yours: imports, starters, variables.
 
 #include <paperboat/sdk.hpp>
 
-#include "domain/)" + s.id + R"(.hpp"
+#include "domain/)" +
+         s.id + R"(.hpp"
 
 int main(int argc, char** argv) {
   static const paperboat::Registry registry = [] {
     paperboat::Registry r = paperboat::builtins();
-    )" + s.id + "::register_" + s.id + R"((r);
+    )" + s.id +
+         "::register_" + s.id + R"((r);
     return r;
   }();
   static const paperboat::Catalog catalog = paperboat::load_descriptor_file(PAPERBOAT_DESCRIPTOR, registry);
-  return paperboat::main({.engine = ")" + s.name + R"(", .catalog = &catalog)" +
-         (view.is_null() ? "" : ", .view = nlohmann::json::parse(R\"(" + view.dump() + ")\")") + R"(}, argc, argv, )" + std::to_string(port) + R"();
+  return paperboat::main({.engine = ")" +
+         s.name + R"(", .catalog = &catalog)" +
+         (view.is_null() ? "" : ", .view = nlohmann::json::parse(R\"(" + view.dump() + ")\")") + R"(}, argc, argv, )" +
+         std::to_string(port) + R"();
 }
 )";
 }
 
 std::string hpp(const Spec& s) {
   return header(s, "header") + "\n#pragma once\n\n#include <paperboat/sdk.hpp>\n\nnamespace " + s.id +
-         " {\n\n// Adds the " + s.label + " station object (and its linked block) to `registry`.\nvoid register_" + s.id +
-         "(paperboat::Registry& registry);\n\n}  // namespace " + s.id + "\n";
+         " {\n\n// Adds the " + s.label + " station object (and its linked block) to `registry`.\nvoid register_" +
+         s.id + "(paperboat::Registry& registry);\n\n}  // namespace " + s.id + "\n";
 }
 
 std::string connectors_toml(const Spec& s) {
@@ -3110,7 +3325,8 @@ std::string connectors_toml(const Spec& s) {
 }
 
 std::string descriptor(const Spec& s, bool scene = false) {
-  std::string nodes = "  { id = " + toml_string(s.name + "-1") + ", type = " + toml_string(s.name) + ", pos = [260, 0] },\n";
+  std::string nodes =
+      "  { id = " + toml_string(s.name + "-1") + ", type = " + toml_string(s.name) + ", pos = [260, 0] },\n";
   std::string edges;
   int y = 0;
   for (const auto& p : s.inputs) {
@@ -3121,38 +3337,53 @@ std::string descriptor(const Spec& s, bool scene = false) {
   }
   y = 0;
   for (const auto& p : s.outputs) {
-    nodes += "  { id = " + toml_string("graph-" + p.id) + ", type = \"graph\", pos = [520, " + std::to_string(y) + "] },\n";
+    nodes +=
+        "  { id = " + toml_string("graph-" + p.id) + ", type = \"graph\", pos = [520, " + std::to_string(y) + "] },\n";
     edges += "  { from = [" + toml_string(s.name + "-1") + ", " + toml_string(p.id) + "], to = [" +
              toml_string("graph-" + p.id) + ", \"in\"] },\n";
     y += 120;
   }
-  return "# " + s.label + " as a Paperboat station, generated by `articula generate` from\n"
-         "# modelica/" + s.label + ".mo. Written once: edit it freely, generate leaves it alone.\n"
-         "# The " + s.label + " station object is domain/" + s.id + ".cpp (its props: the model's\n"
+  return "# " + s.label +
+         " as a Paperboat station, generated by `articula generate` from\n"
+         "# modelica/" +
+         s.label +
+         ".mo. Written once: edit it freely, generate leaves it alone.\n"
+         "# The " +
+         s.label + " station object is domain/" + s.id +
+         ".cpp (its props: the model's\n"
          "# parameters and fixed starts); each one spawns a linked block on the Flow page.\n"
-         "domain = " + toml_string(s.name) + "\nimport = [\"signal\", \"math\", \"board\"]\n\n" +
-         connectors_toml(s) +
+         "domain = " +
+         toml_string(s.name) + "\nimport = [\"signal\", \"math\", \"board\"]\n\n" + connectors_toml(s) +
          (scene ? "# Its MultiBody shapes draw in the Station's 3D scene.\n[station]\nview = \"scene\"\nobjects = ["
                 : "# A model has no geometry of its own: the Station shows its objects as a graph.\n"
-                  "[station]\nview = \"graph\"\nobjects = [") + "\n  { id = " + toml_string(s.name + "-1") + ", type = " + toml_string(s.name) + " },\n]\n\n"
-         "# Starter: a step on each input, a graph on each output.\n[graph]\nnodes = [\n" + nodes + "]\nedges = [\n" +
-         edges + "]\n";
+                  "[station]\nview = \"graph\"\nobjects = [") +
+         "\n  { id = " + toml_string(s.name + "-1") + ", type = " + toml_string(s.name) +
+         " },\n]\n\n"
+         "# Starter: a step on each input, a graph on each output.\n[graph]\nnodes = [\n" +
+         nodes + "]\nedges = [\n" + edges + "]\n";
 }
 
 std::string station_toml(const Spec& s, int port) {
-  return "[station]\nformat = 0\nname = " + toml_string(s.name) + "\nversion = \"0.1.0\"\nengine = \">=0.1\"\n"
-         "language = \"cpp\"\nrun = \"build/paperboat-" + s.name + "\"\nport = " + std::to_string(port) +
-         "\ndescriptor = \"descriptor.toml\"\n";
+  return "[station]\nformat = 0\nname = " + toml_string(s.name) +
+         "\nversion = \"0.1.0\"\nengine = \">=0.1\"\n"
+         "language = \"cpp\"\nrun = \"build/paperboat-" +
+         s.name + "\"\nport = " + std::to_string(port) + "\ndescriptor = \"descriptor.toml\"\n";
 }
 
 std::string readme(const Spec& s, const GenerateResult& r) {
   std::string ins, outs;
   for (const auto& p : s.inputs) ins += (ins.empty() ? "" : ", ") + p.id;
   for (const auto& p : s.outputs) outs += (outs.empty() ? "" : ", ") + p.id;
-  return "# " + s.name + "-cpp\n\n" + s.model + " (Modelica) as a Paperboat station, generated by\n"
-         "`articula generate modelica/" + s.label + ".mo --out .` (path: " + r.path + ").\n\n"
-         "- Station: one `" + s.name + "` object; its props are the model's parameters and fixed starts.\n"
-         "- Flow: its linked block takes " + (ins.empty() ? "nothing" : ins) + " and gives " + (outs.empty() ? "nothing" : outs) +
+  return "# " + s.name + "-cpp\n\n" + s.model +
+         " (Modelica) as a Paperboat station, generated by\n"
+         "`articula generate modelica/" +
+         s.label + ".mo --out .` (path: " + r.path +
+         ").\n\n"
+         "- Station: one `" +
+         s.name +
+         "` object; its props are the model's parameters and fixed starts.\n"
+         "- Flow: its linked block takes " +
+         (ins.empty() ? "nothing" : ins) + " and gives " + (outs.empty() ? "nothing" : outs) +
          ".\n\nRegenerate after editing the `.mo`; `descriptor.toml`, `station.toml` and this file are\n"
          "written once and kept.\n";
 }
@@ -3172,7 +3403,9 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   if (parse_value(omc.call("list(" + model + ")")).atom.find("MultiBody") == std::string::npos) return m;
   const std::string prefix = label + "_visual";
   omc.call("setCommandLineOptions(\"-d=visxml\")");
-  const std::string answer = omc.call("simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix + "\")", std::chrono::minutes(5));
+  const std::string answer =
+      omc.call("simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix + "\")",
+               std::chrono::minutes(5));
   omc.call("setCommandLineOptions(\"-d=-visxml\")");
   const auto at = answer.find("resultFile = \"");
   const std::string mat = at == std::string::npos ? "" : answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
@@ -3181,21 +3414,28 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   if (mat.empty()) return m;
   // the start: each shape's two ends (its origin, then a length on), padded by its width
   const nlohmann::json start = visual_shapes(xml, [&](const std::string& c) {
-    return nlohmann::json(std::strtod(parse_value(omc.call("val(" + c + ", 0.0, \"" + mat + "\")")).atom.c_str(), nullptr));
+    return nlohmann::json(
+        std::strtod(parse_value(omc.call("val(" + c + ", 0.0, \"" + mat + "\")")).atom.c_str(), nullptr));
   });
   std::array<double, 3> lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
   for (const auto& sh : start) {
     if (sh["ident"].get<std::string>().starts_with("world.")) continue;
-    const auto n = [&](const char* k, std::size_t i) { return sh[k].size() > i && sh[k][i].is_number() ? sh[k][i].get<double>() : 0.0; };
+    const auto n = [&](const char* k, std::size_t i) {
+      return sh[k].size() > i && sh[k][i].is_number() ? sh[k][i].get<double>() : 0.0;
+    };
     const auto world = [&](double x, double y, double z) {  // Tᵀu
-      return std::array<double, 3>{n("T", 0) * x + n("T", 3) * y + n("T", 6) * z, n("T", 1) * x + n("T", 4) * y + n("T", 7) * z,
+      return std::array<double, 3>{n("T", 0) * x + n("T", 3) * y + n("T", 6) * z,
+                                   n("T", 1) * x + n("T", 4) * y + n("T", 7) * z,
                                    n("T", 2) * x + n("T", 5) * y + n("T", 8) * z};
     };
     const double len = std::hypot(n("lengthDir", 0), n("lengthDir", 1), n("lengthDir", 2));
     const double L = sh["length"].is_number() ? sh["length"].get<double>() : 0.0;
-    const double pad = std::max(sh["width"].is_number() ? sh["width"].get<double>() : 0.0, sh["height"].is_number() ? sh["height"].get<double>() : 0.0) / 2;
+    const double pad = std::max(sh["width"].is_number() ? sh["width"].get<double>() : 0.0,
+                                sh["height"].is_number() ? sh["height"].get<double>() : 0.0) /
+                       2;
     const auto rs = world(n("r_shape", 0), n("r_shape", 1), n("r_shape", 2));
-    const auto ld = len > 0 ? world(n("lengthDir", 0) / len, n("lengthDir", 1) / len, n("lengthDir", 2) / len) : std::array<double, 3>{};
+    const auto ld = len > 0 ? world(n("lengthDir", 0) / len, n("lengthDir", 1) / len, n("lengthDir", 2) / len)
+                            : std::array<double, 3>{};
     for (const double f : {0.0, 1.0})
       for (int i = 0; i < 3; ++i) {
         const double p = n("r", i) + rs[i] + ld[i] * L * f;
@@ -3207,9 +3447,10 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   const std::array<double, 3> c{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
   // ponytail: the reach is the start's box diagonal, from its centre; a model that travels further leaves it
   const double reach = std::max(0.5, std::hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
-  m.view = {{"mode", "3d"},
-            {"floor", c[1] - reach},
-            {"camera", {{"target", c}, {"eye", {c[0] + 0.6 * reach * 1.6, c[1] + 0.5 * reach * 1.6, c[2] + reach * 1.6}}}}};
+  m.view = {
+      {"mode", "3d"},
+      {"floor", c[1] - reach},
+      {"camera", {{"target", c}, {"eye", {c[0] + 0.6 * reach * 1.6, c[1] + 0.5 * reach * 1.6, c[2] + reach * 1.6}}}}};
   return m;
 }
 
@@ -3248,7 +3489,8 @@ std::map<std::string, std::vector<std::string>> annotation_values(std::string_vi
   while (i < text.size()) {
     space();
     std::size_t k = i;
-    while (k < text.size() && (std::isalnum(static_cast<unsigned char>(text[k])) || text[k] == '_' || text[k] == '.')) ++k;
+    while (k < text.size() && (std::isalnum(static_cast<unsigned char>(text[k])) || text[k] == '_' || text[k] == '.'))
+      ++k;
     const std::string key(text.substr(i, k - i));
     i = k;
     space();
@@ -3299,7 +3541,8 @@ const std::map<std::string, std::vector<std::string>> kMslLibraries = {
 // What each MSL C file is compiled with, its own switches (C-Sources): a station's module has no file system, no
 // clock and no process id, and its tables come from the model (usertab() says it has none).
 constexpr const char* kMslPrefix =
-    "/* Articula (articula#231): a station's module has no file access, no clock and no process id, so the MSL's C is built\n"
+    "/* Articula (articula#231): a station's module has no file access, no clock and no process id, so the MSL's C is "
+    "built\n"
     "   without them, as its own switches allow. */\n"
     "#define NO_FILE_SYSTEM\n#define NO_TIME\n#define NO_PID\n#define DUMMY_FUNCTION_USERTAB\n\n";
 
@@ -3327,13 +3570,15 @@ void find_c(Omc& omc, Externals& ex) {
     omc.errors();
     return yes;
   };
-  std::map<std::string, std::set<std::string>> needs;  // a copied file → the copies it includes
+  std::map<std::string, std::set<std::string>> needs;      // a copied file → the copies it includes
   std::map<std::string, std::vector<std::string>> strays;  // a copied file → what it includes from outside every root
   std::vector<std::string> stray;  // the same for the text rewrite() is given (each file's own, while it is rewritten)
   // `text` with each quoted #include found pointed at its copy (copied first), from a file in omc's `from` (or none)
   // copied to `at` (a folder under domain/externals/); `deps` gets the copies it includes.
-  std::function<std::string(const std::string&, const std::string&, const std::string&, const std::vector<Root>&, std::set<std::string>&)> rewrite =
-      [&](const std::string& text, const std::string& from, const std::string& at, const std::vector<Root>& roots, std::set<std::string>& deps) {
+  std::function<std::string(const std::string&, const std::string&, const std::string&, const std::vector<Root>&,
+                            std::set<std::string>&)>
+      rewrite = [&](const std::string& text, const std::string& from, const std::string& at,
+                    const std::vector<Root>& roots, std::set<std::string>& deps) {
         std::string out;
         std::istringstream lines(text);
         for (std::string line; std::getline(lines, line);) {
@@ -3364,7 +3609,8 @@ void find_c(Omc& omc, Externals& ex) {
                 const std::string text_of = parse_value(omc.call("readFile(" + quote(p) + ")")).atom;
                 omc.errors();
                 std::vector<std::string> theirs = std::exchange(stray, {});
-                ex.files[copy] = rewrite(text_of, fs::path(p).parent_path().generic_string(), fs::path(copy).parent_path().generic_string(), roots, mine);
+                ex.files[copy] = rewrite(text_of, fs::path(p).parent_path().generic_string(),
+                                         fs::path(copy).parent_path().generic_string(), roots, mine);
                 needs[copy] = std::move(mine);
                 strays[copy] = std::exchange(stray, std::move(theirs));
               }
@@ -3407,7 +3653,8 @@ void find_c(Omc& omc, Externals& ex) {
       return ann[key].empty() ? otherwise : ann[key].front();
     };
     const std::string include_uri = first("IncludeDirectory", "modelica://" + top + "/Resources/Include");
-    std::vector<std::string> source_uris = {"modelica://" + top + "/Resources/Source", "modelica://" + top + "/Resources/C-Sources"};
+    std::vector<std::string> source_uris = {"modelica://" + top + "/Resources/Source",
+                                            "modelica://" + top + "/Resources/C-Sources"};
     if (!ann["SourceDirectory"].empty()) source_uris.insert(source_uris.begin(), ann["SourceDirectory"].front());
     std::vector<Root> roots = {{file_of(include_uri), top + "/include"}};
     std::vector<std::string> source_dirs;
@@ -3419,7 +3666,8 @@ void find_c(Omc& omc, Externals& ex) {
     stray.clear();
     for (const auto& s : ann["Include"]) f.include += rewrite(s, {}, {}, roots, deps);
     const auto& libs = ann["Library"];
-    const bool tables = top == "Modelica" && std::find(libs.begin(), libs.end(), "ModelicaStandardTables") != libs.end();
+    const bool tables =
+        top == "Modelica" && std::find(libs.begin(), libs.end(), "ModelicaStandardTables") != libs.end();
     for (const auto& lib : libs) {
       if (lib == "m") continue;
       // The MSL's libraries (articula#231): several files each, by its C-Sources/readme.txt
@@ -3429,7 +3677,8 @@ void find_c(Omc& omc, Externals& ex) {
         f.why = "its library " + lib + " reads and writes files, and a station's module has no file access";
         break;
       }
-      const std::vector<std::string> files = msl != kMslLibraries.end() ? msl->second : std::vector<std::string>{lib + ".c"};
+      const std::vector<std::string> files =
+          msl != kMslLibraries.end() ? msl->second : std::vector<std::string>{lib + ".c"};
       std::string found;
       for (std::size_t k = 0; k < source_dirs.size() && found.empty(); ++k) {
         if (source_dirs[k].empty() || !exists((fs::path(source_dirs[k]) / files.front()).generic_string())) continue;
@@ -3445,9 +3694,11 @@ void find_c(Omc& omc, Externals& ex) {
             if (text.empty()) throw GenerateError("can't read " + p + ", " + lib + "'s C (" + f.name + ")");
             // its own folder's root first, so what it includes beside it lands beside it
             std::vector<Root> its = roots;
-            std::rotate(its.begin(), its.begin() + static_cast<std::ptrdiff_t>(1 + k), its.begin() + static_cast<std::ptrdiff_t>(2 + k));
+            std::rotate(its.begin(), its.begin() + static_cast<std::ptrdiff_t>(1 + k),
+                        its.begin() + static_cast<std::ptrdiff_t>(2 + k));
             ex.files[found] = (msl != kMslLibraries.end() ? std::string(kMslPrefix) : std::string()) +
-                              rewrite(text, fs::path(p).parent_path().generic_string(), fs::path(found).parent_path().generic_string(), its, mine);
+                              rewrite(text, fs::path(p).parent_path().generic_string(),
+                                      fs::path(found).parent_path().generic_string(), its, mine);
             needs[found] = std::move(mine);
             strays[found] = std::exchange(stray, std::move(theirs));
           }
@@ -3465,9 +3716,11 @@ void find_c(Omc& omc, Externals& ex) {
     }
     f.files = closure(deps);
     for (const auto& file : f.files)
-      if (const auto it = strays.find(file); it != strays.end()) stray.insert(stray.end(), it->second.begin(), it->second.end());
+      if (const auto it = strays.find(file); it != strays.end())
+        stray.insert(stray.end(), it->second.begin(), it->second.end());
     if (!f.why && !stray.empty())
-      f.why = "its C includes " + stray.front() + ", outside " + top + "'s include and source folders, and the station carries only what lies in them";
+      f.why = "its C includes " + stray.front() + ", outside " + top +
+              "'s include and source folders, and the station carries only what lies in them";
   }
 }
 
@@ -3569,7 +3822,8 @@ struct Unfolded {
 };
 
 // The model's own parameters a flat model has `final`, each with its base type (Real, Integer, Boolean, …).
-std::map<std::string, std::string> final_parameters(std::string_view flat, const std::map<std::string, std::string>& own) {
+std::map<std::string, std::string> final_parameters(std::string_view flat,
+                                                    const std::map<std::string, std::string>& own) {
   std::map<std::string, std::string> out;
   std::size_t at = 0;
   while (at < flat.size()) {
@@ -3622,7 +3876,8 @@ void unfold(Unfolded& u) {
     omc.call("deleteClass(" + copy + ")");
     if (omc.call("copyClass(" + u.model + ", " + quote(name) + within + ")") != "true") return omc.errors(), false;
     for (const auto& n : these)
-      if (omc.call("updateComponent(" + n + ", " + type_of.at(n) + ", " + copy + ", annotate=Evaluate(false))") != "true")
+      if (omc.call("updateComponent(" + n + ", " + type_of.at(n) + ", " + copy + ", annotate=Evaluate(false))") !=
+          "true")
         return omc.errors(), false;
     const std::string text = parse_value(omc.call("instantiateModel(" + copy + ")", std::chrono::minutes(2))).atom;
     omc.errors();
@@ -3712,8 +3967,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     if (o.progress) o.progress(stage, fraction);
   };
   progress("check", 0);
-  const bool live = o.live && !o.model.empty() &&
-                    !trim(parse_value(omc.call("getClassRestriction(" + o.model + ")")).atom).empty();
+  const bool live =
+      o.live && !o.model.empty() && !trim(parse_value(omc.call("getClassRestriction(" + o.model + ")")).atom).empty();
   if (live) {
     r.model = o.model;
     const std::string said = trim(parse_value(omc.call("checkModel(" + r.model + ")")).atom);
@@ -3732,10 +3987,13 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   // so the equations below are the model's own.
   const Multibody mb = multibody_shapes(omc, r.model, short_name(r.model));
   const auto equations = [&](const std::string& model, const std::set<std::string>& fixed) {
-    const OmValue dump = parse_value(ok_call(
-        omc, "dumpXMLDAE(" + model + ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
-             "fileNamePrefix=\"" + station_name(r.model) + "_dae\")"));
-    if (!dump.is_list || dump.size() < 2 || dump[0].atom != "true") throw GenerateError("dumpXMLDAE failed: " + omc.errors());
+    const OmValue dump =
+        parse_value(ok_call(omc, "dumpXMLDAE(" + model +
+                                     ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
+                                     "fileNamePrefix=\"" +
+                                     station_name(r.model) + "_dae\")"));
+    if (!dump.is_list || dump.size() < 2 || dump[0].atom != "true")
+      throw GenerateError("dumpXMLDAE failed: " + omc.errors());
     // its initial equations, which the back-end dump leaves out
     const std::string flat = parse_value(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))).atom;
     if (trim(flat).empty()) throw GenerateError("instantiateModel failed (for the initial equations): " + omc.errors());
@@ -3772,8 +4030,10 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
         if (const auto cit = imp.connectors.find(it->second->class_name); cit != imp.connectors.end())
           spec.connectors[cit->first] = cit->second;
       } else {
-        causal_raw.push_back(
-            {.id = p.id, .class_name = "RealInput", .full_class = "Modelica.Blocks.Interfaces.RealInput", .kind = "input"});
+        causal_raw.push_back({.id = p.id,
+                              .class_name = "RealInput",
+                              .full_class = "Modelica.Blocks.Interfaces.RealInput",
+                              .kind = "input"});
         spec.connectors.try_emplace("RealInput",
                                     ConnectorDef{.kind = "input", .handle = "triangle", .size = 8, .weight = 1.2});
       }
@@ -3789,7 +4049,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
                               .full_class = "Modelica.Blocks.Interfaces.RealOutput",
                               .kind = "output"});
         spec.connectors.try_emplace(
-            "RealOutput", ConnectorDef{.kind = "output", .handle = "circle", .alt = "filled", .size = 8, .weight = 1.2});
+            "RealOutput",
+            ConnectorDef{.kind = "output", .handle = "circle", .alt = "filled", .size = 8, .weight = 1.2});
       }
     }
 
@@ -3807,7 +4068,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
       std::string note = "icon:";
       if (imp.notice.simplified > 0) note += " simplified " + std::to_string(imp.notice.simplified);
       if (!imp.notice.dropped.empty()) note += " dropped " + std::to_string(imp.notice.dropped.size());
-      if (!port_notice.moved.empty()) note += " spread " + std::to_string(port_notice.moved.size()) + " colliding port(s)";
+      if (!port_notice.moved.empty())
+        note += " spread " + std::to_string(port_notice.moved.size()) + " colliding port(s)";
       spec.notices.push_back(std::move(note));
     }
   }
@@ -3823,11 +4085,13 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   std::string unheld;
   for (const auto& text : spec.unheld) unheld += (unheld.empty() ? "" : ", ") + text;
   if (!unheld.empty())
-    r.notices.push_back("a relation inside a nonlinear torn set (" + unheld + ") makes no event here, where omc's simulation makes one");
+    r.notices.push_back("a relation inside a nonlinear torn set (" + unheld +
+                        ") makes no event here, where omc's simulation makes one");
   r.path = "ode";
   const std::string externals = spec.calls.empty() ? "" : "its external functions compiled from their C sources";
   r.reason = o.path != "auto" ? "asked for --path " + o.path
-             : spec.hybrid() ? "ODE: its events on the Model's discrete state" + (externals.empty() ? "" : "; " + externals)
+             : spec.hybrid()
+                 ? "ODE: its events on the Model's discrete state" + (externals.empty() ? "" : "; " + externals)
              : !externals.empty() ? "ODE: no events; " + externals
                                   : "ODE: no events, no external functions";
 
@@ -3846,7 +4110,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   if (!spec.calls.empty()) {
     std::string names;
     for (const auto& n : spec.calls) names += (names.empty() ? "" : ", ") + n;
-    r.notices.push_back("external functions " + names + ": their C, copied into domain/externals/, compiled as C (articula#184)");
+    r.notices.push_back("external functions " + names +
+                        ": their C, copied into domain/externals/, compiled as C (articula#184)");
   }
   const bool scene = !spec.shapes.empty();
   const nlohmann::json view = scene ? mb.view : nlohmann::json(nullptr);
@@ -3874,14 +4139,17 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   // A kept descriptor still follows the model gaining or losing shapes: swap the generated
   // [station] lines, leaving the user's own edits alone.
   if (!o.dry && fs::exists(r.out / "descriptor.toml")) {
-    const std::string graph = "# A model has no geometry of its own: the Station shows its objects as a graph.\n[station]\nview = \"graph\"\n";
+    const std::string graph =
+        "# A model has no geometry of its own: the Station shows its objects as a graph.\n[station]\nview = "
+        "\"graph\"\n";
     const std::string shown = "# Its MultiBody shapes draw in the Station's 3D scene.\n[station]\nview = \"scene\"\n";
     std::string text = read_file(r.out / "descriptor.toml");
     const std::string& from = scene ? graph : shown;
     if (const auto at = text.find(from); at != std::string::npos) {
       text.replace(at, from.size(), scene ? shown : graph);
       std::ofstream(r.out / "descriptor.toml", std::ios::binary) << text;
-      r.notices.push_back(std::string("descriptor.toml: the Station view is now ") + (scene ? "the 3D scene" : "a graph"));
+      r.notices.push_back(std::string("descriptor.toml: the Station view is now ") +
+                          (scene ? "the 3D scene" : "a graph"));
     }
   }
   write(r, "README.md", readme(spec, r), true);
@@ -3900,7 +4168,8 @@ std::string ode_from_dae(std::string_view xml, const std::string& model, std::st
   return ode_cpp(s);
 }
 
-std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, const std::string& model, std::string_view flat) {
+std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, const std::string& model,
+                                                          std::string_view flat) {
   Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, flat);
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
   return external_files(s);

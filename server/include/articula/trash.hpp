@@ -31,7 +31,8 @@ class Folder {
   Folder(std::filesystem::path root, std::filesystem::path dir, std::string actor);
 
   /** To the trash: `rel` is a path in the root. Returns `{ id, path, kind }`. */
-  nlohmann::json put(const std::string& rel, std::chrono::system_clock::time_point now = std::chrono::system_clock::now());
+  nlohmann::json put(const std::string& rel,
+                     std::chrono::system_clock::time_point now = std::chrono::system_clock::now());
   /** What is in the trash, newest first: `[{ id, path, kind, time, actor }]`. An entry from before trashed.json is
    *  read from its folders. */
   nlohmann::json list() const;
@@ -42,7 +43,8 @@ class Folder {
   /** Gone for good: one entry, or (none) the whole trash. */
   void purge(const std::optional<std::string>& id = std::nullopt);
   /** Clears what was trashed longer than `keep` ago. Returns how many went. */
-  int clear(std::chrono::milliseconds keep, std::chrono::system_clock::time_point now = std::chrono::system_clock::now());
+  int clear(std::chrono::milliseconds keep,
+            std::chrono::system_clock::time_point now = std::chrono::system_clock::now());
 
   const std::filesystem::path& root() const { return root_; }
   const std::filesystem::path& dir() const { return dir_; }

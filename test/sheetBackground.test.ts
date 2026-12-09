@@ -10,12 +10,23 @@ import path from "node:path";
 import { test } from "node:test";
 
 const root = process.cwd();
-const { chromium } = requireFrom(path.join(root, "package.json"))("playwright-core") as typeof import("playwright-core");
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const { chromium } = requireFrom(path.join(root, "package.json"))(
+  "playwright-core",
+) as typeof import("playwright-core");
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 const css = path.join(root, "dist/main.css");
 const skip = !fs.existsSync(css) ? "no dist/ (npm run build)" : !chrome && "no Chrome (set CHROME)";
 
-test("the Variables sheet, open over the Simulate card, has the panel's background; a docked side panel stays flat", { skip, timeout: 60_000 }, async () => {
+test("the Variables sheet, open over the Simulate card, has the panel's background; a docked side panel stays flat", {
+  skip,
+  timeout: 60_000,
+}, async () => {
   const browser = await chromium.launch({ executablePath: chrome });
   try {
     const page = await browser.newPage();
@@ -24,7 +35,12 @@ test("the Variables sheet, open over the Simulate card, has the panel's backgrou
       <div class="sheet-slot"><div class="panel side studio-sheet" id="sheet"><div class="panel-inner"></div></div></div>
       <div class="sheet-slot"><div class="panel side studio-sheet hidden" id="shut"><div class="panel-inner"></div></div></div></div>`);
     const bg = (id: string) => page.locator(`#${id}`).evaluate((e) => getComputedStyle(e).backgroundColor);
-    const panel = await page.evaluate(() => { const p = document.createElement("div"); p.className = "panel"; document.body.append(p); return getComputedStyle(p).backgroundColor; });
+    const panel = await page.evaluate(() => {
+      const p = document.createElement("div");
+      p.className = "panel";
+      document.body.append(p);
+      return getComputedStyle(p).backgroundColor;
+    });
     assert.notEqual(panel, "rgba(0, 0, 0, 0)", "a panel has a background");
     assert.equal(await bg("sheet"), panel, "the open sheet: the panel's background");
     assert.equal(await bg("docked"), "rgba(0, 0, 0, 0)", "a docked side panel stays flat on the frame");

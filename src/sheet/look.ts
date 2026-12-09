@@ -1,4 +1,24 @@
-import { CELL, CORNER, DASH, FILL, FONT, iconValid, SIZE, STROKE, WEIGHT, type BlockDef, type Corner, type Dash, type Fill, type IconDef, type IconPort, type Prim, type Pt, type Stroke, type Weight } from "@paperboatlab/ui/canvas";
+import {
+  CELL,
+  CORNER,
+  DASH,
+  FILL,
+  FONT,
+  iconValid,
+  SIZE,
+  STROKE,
+  WEIGHT,
+  type BlockDef,
+  type Corner,
+  type Dash,
+  type Fill,
+  type IconDef,
+  type IconPort,
+  type Prim,
+  type Pt,
+  type Stroke,
+  type Weight,
+} from "@paperboatlab/ui/canvas";
 import type { EntryPoint, StudioModel } from "../model/types.ts";
 
 /** Rows x columns, as a matrix is counted: "1x2" is one row of two cells (wide), "2x1" two rows (tall). */
@@ -81,15 +101,16 @@ export function plateSizeKey(icon: IconDef | undefined): PlateSizeKey {
  */
 export function applyPlateSize(icon: IconDef, size: PlateSizeKey): IconDef {
   const [w, h] = PLATE_WH[size];
-  const inner = (cells: number, cell: number) => cell * cells - 16;  // the kit's 8px padding each side
+  const inner = (cells: number, cell: number) => cell * cells - 16; // the kit's 8px padding each side
   const [ow, oh, nw, nh] = [inner(icon.w ?? 1, CELL.w), inner(icon.h ?? 1, CELL.h), inner(w, CELL.w), inner(h, CELL.h)];
-  const xs: number[] = [], ys: number[] = [];
+  const xs: number[] = [],
+    ys: number[] = [];
   for (const p of icon.g) {
     if (p.t === "line" || p.t === "poly") p.p.forEach(([x, y]) => (xs.push(x), ys.push(y)));
-    else if (p.t === "text") (xs.push(p.x), ys.push(p.y));
-    else (xs.push(p.x, p.x + p.w), ys.push(p.y, p.y + p.h));
+    else if (p.t === "text") xs.push(p.x), ys.push(p.y);
+    else xs.push(p.x, p.x + p.w), ys.push(p.y, p.y + p.h);
   }
-  const reach = (vs: number[], px: number) => Math.max(0, ...vs.map((v) => (Math.abs(v - 50) * px) / 100));  // px from the centre
+  const reach = (vs: number[], px: number) => Math.max(0, ...vs.map((v) => (Math.abs(v - 50) * px) / 100)); // px from the centre
   const [rx, ry] = [reach(xs, ow), reach(ys, oh)];
   const k = Math.min(1, rx ? nw / 2 / rx : 1, ry ? nh / 2 / ry : 1);
   const X = (x: number) => snapTo5(50 + ((x - 50) * k * ow) / nw);
@@ -126,9 +147,24 @@ export function createDefaultPrim(kind: Prim["t"], style?: PrimStyle): Prim {
   const base = cleanStyle(style);
   switch (kind) {
     case "line":
-      return { t: "line", p: [[20, 50], [80, 50]], ...base };
+      return {
+        t: "line",
+        p: [
+          [20, 50],
+          [80, 50],
+        ],
+        ...base,
+      };
     case "poly":
-      return { t: "poly", p: [[30, 25], [75, 50], [30, 75]], ...base };
+      return {
+        t: "poly",
+        p: [
+          [30, 25],
+          [75, 50],
+          [30, 75],
+        ],
+        ...base,
+      };
     case "rect":
       return {
         t: "rect",
@@ -170,9 +206,25 @@ export function primFromDrag(kind: Prim["t"], a: Pt, b: Pt, style?: PrimStyle): 
     case "line":
       return { t: "line", p: [a, b], ...base };
     case "poly":
-      return { t: "poly", p: [[x, y + h], [x + w / 2, y], [x + w, y + h]], ...base };
+      return {
+        t: "poly",
+        p: [
+          [x, y + h],
+          [x + w / 2, y],
+          [x + w, y + h],
+        ],
+        ...base,
+      };
     case "rect":
-      return { t: "rect", x, y, w, h, corner: style?.corner && Object.hasOwn(CORNER, style.corner) ? style.corner : "0", ...base };
+      return {
+        t: "rect",
+        x,
+        y,
+        w,
+        h,
+        corner: style?.corner && Object.hasOwn(CORNER, style.corner) ? style.corner : "0",
+        ...base,
+      };
     case "ellipse":
       return { t: "ellipse", x, y, w, h, ...base };
     case "arc":
@@ -319,10 +371,14 @@ export function sanitizePrim(p: Prim): Prim {
   switch (p.t) {
     case "line":
     case "poly": {
-      const pts: Pt[] = (Array.isArray(p.p) && p.p.length >= 2 ? p.p : [[20, 50], [80, 50]]).map(([x, y]) => [
-        snapTo5(x),
-        snapTo5(y),
-      ]);
+      const pts: Pt[] = (
+        Array.isArray(p.p) && p.p.length >= 2
+          ? p.p
+          : [
+              [20, 50],
+              [80, 50],
+            ]
+      ).map(([x, y]) => [snapTo5(x), snapTo5(y)]);
       return { t: p.t, p: pts, ...base };
     }
     case "rect":
@@ -380,7 +436,10 @@ export function syncPortsWithEntries(icon: IconDef | undefined, entries: EntryPo
     const prev = existingPorts.find((p) => p.id === entry.name);
     const isInput = entry.kind === "input";
     const list = isInput ? inputs : outputs;
-    const idx = Math.max(0, list.findIndex((e) => e.name === entry.name));
+    const idx = Math.max(
+      0,
+      list.findIndex((e) => e.name === entry.name),
+    );
     const side: IconPort["side"] = prev?.side ?? (isInput ? "left" : "right");
     const at = prev ? snapTo5(prev.at) : defaultAt(idx, list.length);
     return {
@@ -431,11 +490,9 @@ export function sanitizeIconDef(icon: IconDef, entries?: EntryPoint[]): IconDef 
 export function paperboatIcon(model: StudioModel, overridePorts?: IconPort[]): IconDef {
   const short = model.name.split(".").pop() ?? model.name;
   const entryIds = new Set(model.entries.map((e) => e.name));
-  const ports = (
-    overridePorts ??
-    syncPortsWithEntries(model.icon, model.entries).ports ??
-    []
-  ).filter((p) => entryIds.has(p.id));
+  const ports = (overridePorts ?? syncPortsWithEntries(model.icon, model.entries).ports ?? []).filter((p) =>
+    entryIds.has(p.id),
+  );
   return {
     w: 1,
     h: 1,
@@ -455,8 +512,12 @@ export function buildPaperboatBlockDef(model: StudioModel, overridePorts?: IconP
     kind: "function",
     linked: true,
     feedthrough: false,
-    inputs: model.entries.filter((e) => e.kind === "input").map((e) => ({ id: e.name, type: "signal", ...(e.unit ? { unit: e.unit } : {}) })),
-    outputs: model.entries.filter((e) => e.kind === "output").map((e) => ({ id: e.name, type: "signal", ...(e.unit ? { unit: e.unit } : {}) })),
+    inputs: model.entries
+      .filter((e) => e.kind === "input")
+      .map((e) => ({ id: e.name, type: "signal", ...(e.unit ? { unit: e.unit } : {}) })),
+    outputs: model.entries
+      .filter((e) => e.kind === "output")
+      .map((e) => ({ id: e.name, type: "signal", ...(e.unit ? { unit: e.unit } : {}) })),
     params: [],
     view: { compact: true, icon: paperboatIcon(model, overridePorts) },
   };

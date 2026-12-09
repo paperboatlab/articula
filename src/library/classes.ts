@@ -16,11 +16,11 @@ export type ComponentPortSummary = {
 };
 
 export type ComponentCardItem = {
-  name: string;        // e.g. "Resistor"
-  full: string;        // e.g. "Modelica.Electrical.Analog.Basic.Resistor"
-  category: string;    // e.g. "Electrical"
-  subpackage: string;  // e.g. "Electrical.Analog.Basic"
-  comment: string;     // Docstring / description
+  name: string; // e.g. "Resistor"
+  full: string; // e.g. "Modelica.Electrical.Analog.Basic.Resistor"
+  category: string; // e.g. "Electrical"
+  subpackage: string; // e.g. "Electrical.Analog.Basic"
+  comment: string; // Docstring / description
   ports?: ComponentPortSummary[];
 };
 
@@ -288,15 +288,30 @@ export function searchComponents(items: ComponentCardItem[], query: string, cate
   const filtered = items.filter(byCategory);
   if (!q) return filtered;
   // the kit's rank: the short name, then the full path, then the rest; shorter names first, then by path
-  return rank(filtered, q, (it) => [it.name, it.full, [it.comment, it.category, it.subpackage, ...(it.ports?.map((p) => p.id) ?? []), ...(it.ports?.map((p) => p.class ?? "") ?? [])].filter((x): x is string => !!x)],
-    { tie: (a, b) => a.name.length - b.name.length || a.full.localeCompare(b.full) });
+  return rank(
+    filtered,
+    q,
+    (it) => [
+      it.name,
+      it.full,
+      [
+        it.comment,
+        it.category,
+        it.subpackage,
+        ...(it.ports?.map((p) => p.id) ?? []),
+        ...(it.ports?.map((p) => p.class ?? "") ?? []),
+      ].filter((x): x is string => !!x),
+    ],
+    { tie: (a, b) => a.name.length - b.name.length || a.full.localeCompare(b.full) },
+  );
 }
 
 /** How many parts sit under each package of `names`, at every depth: `A.B.C` counts for A and A.B. */
 export function packageCounts(names: string[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const n of names) {
-    for (let i = n.indexOf("."); i > 0; i = n.indexOf(".", i + 1)) out.set(n.slice(0, i), (out.get(n.slice(0, i)) ?? 0) + 1);
+    for (let i = n.indexOf("."); i > 0; i = n.indexOf(".", i + 1))
+      out.set(n.slice(0, i), (out.get(n.slice(0, i)) ?? 0) + 1);
   }
   return out;
 }
@@ -333,7 +348,7 @@ async function read(omc: OmcCalls, pkg: string): Promise<Entry[]> {
   return out.filter((e): e is Entry => e !== null);
 }
 
-const flats = new WeakMap<OmcCalls, Promise<string[]>>();  // the MSL's, per omc connection
+const flats = new WeakMap<OmcCalls, Promise<string[]>>(); // the MSL's, per omc connection
 
 /**
  * Every part under `pkg`, qualified, for searching. A name that other names are inside of is a
@@ -348,15 +363,32 @@ export function flat(omc: OmcCalls, pkg: string): Promise<string[]> {
   if (!got) {
     got = readFlat(omc, pkg);
     flats.set(omc, got);
-    got.then((names) => names.length || flats.delete(omc), () => flats.delete(omc));
+    got.then(
+      (names) => names.length || flats.delete(omc),
+      () => flats.delete(omc),
+    );
   }
   return got;
 }
 
 async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {
   const all = list(parseValue(await omc.call(`getClassNames(${pkg}, recursive=true)`))).map(atom);
-  const packages = new Set(all.flatMap((n) => n.split(".").slice(1).map((_, i, parts) => n.split(".").slice(0, parts.length - i).join("."))));
-  return all.filter((n) => n !== pkg && !packages.has(n) && isPartPath(n) && /^[A-Z]/.test(n.slice(n.lastIndexOf(".") + 1)));
+  const packages = new Set(
+    all.flatMap((n) =>
+      n
+        .split(".")
+        .slice(1)
+        .map((_, i, parts) =>
+          n
+            .split(".")
+            .slice(0, parts.length - i)
+            .join("."),
+        ),
+    ),
+  );
+  return all.filter(
+    (n) => n !== pkg && !packages.has(n) && isPartPath(n) && /^[A-Z]/.test(n.slice(n.lastIndexOf(".") + 1)),
+  );
 }
 
 /** Matches of `query` among `names` by short name first, then by path: "res" finds Resistor. */

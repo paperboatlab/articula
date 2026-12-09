@@ -16,8 +16,8 @@ enum class Err { Same, Null, Inherit };  // stderr: with stdout, to NUL, or the 
 // `out` (created or truncated; empty: NUL). The child gets these handles and no others. In a job
 // of its own, so kill_tree ends what it starts too; with `die_with_us` the job ends when this
 // process does, however it ends (prctl's PDEATHSIG on Linux). Returns the pid, or -1.
-int spawn(const std::vector<std::string>& argv, const std::filesystem::path& cwd, const std::filesystem::path& out, Err err,
-          bool die_with_us);
+int spawn(const std::vector<std::string>& argv, const std::filesystem::path& cwd, const std::filesystem::path& out,
+          Err err, bool die_with_us);
 // The same with stdout and stderr into a pipe; `read_end` is its read end (a HANDLE), -1 on failure.
 int spawn_piped(const std::vector<std::string>& argv, void** read_end);
 // Reads the pipe until it closes, a chunk at a time; false on a read error.

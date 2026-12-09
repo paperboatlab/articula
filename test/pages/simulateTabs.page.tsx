@@ -11,17 +11,36 @@ import type { Actions } from "../../src/store/index.tsx";
 // Tank's run ends when the test says (window.release()), so a tab can change while it runs
 let release = () => undefined as void;
 const actions = {
-  simulate: async (_t: number, _i: unknown, _s: unknown, _o: unknown, model: string) => model === "Tank"
-    ? (await new Promise<void>((ok) => (release = ok)), { t: [], series: {}, names: [], failure: { kind: "init", text: "Failed to solve the initialization problem.", log: "" } })
-    : { t: [0, 1], series: { "emf.w": [0, 1] }, names: ["time", "emf.w"] },
+  simulate: async (_t: number, _i: unknown, _s: unknown, _o: unknown, model: string) =>
+    model === "Tank"
+      ? (await new Promise<void>((ok) => (release = ok)),
+        {
+          t: [],
+          series: {},
+          names: [],
+          failure: { kind: "init", text: "Failed to solve the initialization problem.", log: "" },
+        })
+      : { t: [0, 1], series: { "emf.w": [0, 1] }, names: ["time", "emf.w"] },
   cancelSimulate: async () => undefined,
 } as unknown as Actions;
-const w = window as unknown as { show: (name: string) => void; stops: (string | null)[]; runs: (string | null)[]; release: () => void };
+const w = window as unknown as {
+  show: (name: string) => void;
+  stops: (string | null)[];
+  runs: (string | null)[];
+  release: () => void;
+};
 w.stops = [];
-w.runs = [];  // whose run the App was handed (the 3D view's, Export's): Tank's stops, Motor's completes
+w.runs = []; // whose run the App was handed (the 3D view's, Export's): Tank's stops, Motor's completes
 w.release = () => release();
 const root = createRoot(document.getElementById("root")!);
-w.show = (name) => root.render(<Simulate actions={actions} model={{ name, entries: [], params: [], components: [], connections: [] } as unknown as StudioModel}
-  models={["Motor", "Tank"]} onStop={(f) => w.stops.push(f?.text ?? null)}
-  onRun={(r) => void w.runs.push(r ? (r.failure ? "Tank" : "Motor") : null)} />);
+w.show = (name) =>
+  root.render(
+    <Simulate
+      actions={actions}
+      model={{ name, entries: [], params: [], components: [], connections: [] } as unknown as StudioModel}
+      models={["Motor", "Tank"]}
+      onStop={(f) => w.stops.push(f?.text ?? null)}
+      onRun={(r) => void w.runs.push(r ? (r.failure ? "Tank" : "Motor") : null)}
+    />,
+  );
 w.show("Motor");

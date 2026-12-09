@@ -38,7 +38,7 @@ std::string_view name(OmcState state);  // "ready", "checking", "failed"
 
 /** One of omc's messages, split into the level, the prose and the source span omc gave. */
 struct OmcMessage {
-  std::string level;   // error | warning | info
+  std::string level;  // error | warning | info
   std::string text;
   std::string file;
   int line = 0;
@@ -65,12 +65,12 @@ std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(con
 class Omc {
  public:
   struct Options {
-    std::string runtime = "omc@1.27";                 // the paperboatd runtime
-    std::filesystem::path project = {};               // the workspace: mounted for omc, writable
-    bool writable_project = true;                     // false: read-only, an example opened in place: the lease
-                                                      // asks for `readonly` (paperboat#91), enforced by paperboatd
-    std::chrono::milliseconds timeout{30'000};        // per request
-    int max_restarts = 3;                             // in a row, then failed
+    std::string runtime = "omc@1.27";           // the paperboatd runtime
+    std::filesystem::path project = {};         // the workspace: mounted for omc, writable
+    bool writable_project = true;               // false: read-only, an example opened in place: the lease
+                                                // asks for `readonly` (paperboat#91), enforced by paperboatd
+    std::chrono::milliseconds timeout{30'000};  // per request
+    int max_restarts = 3;                       // in a row, then failed
   };
   using StatusFn = std::function<void(OmcState, const std::string& version)>;
   using LogFn = std::function<void(const OmcMessage&)>;
@@ -126,7 +126,8 @@ class Omc {
   std::string workdir() const;
   // Runs a .mos script in a short omc of its own (an exec lease on the same project and package volume; `user`: on
   // yours, every workspace's, and no project), with the network for that step when asked: {exit code, its output}.
-  std::pair<int, std::string> script(const std::string& mos, bool network, std::chrono::milliseconds timeout, bool user = false);
+  std::pair<int, std::string> script(const std::string& mos, bool network, std::chrono::milliseconds timeout,
+                                     bool user = false);
   // A host path as omc sees it (/work/out/… in a container; the same path natively).
   std::string omc_path(const std::string& host) const;
   /** omc's paths in text it wrote itself (a run's log file), as the host's: what its answers get. */
@@ -195,4 +196,3 @@ class PackageWatch {
 namespace paperboat::modelica {
 using namespace articula;
 }
-

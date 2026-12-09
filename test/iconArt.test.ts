@@ -25,7 +25,17 @@ test("text and visible read the part's parameters", () => {
 });
 
 test("a Bezier line runs through the midpoints", () => {
-  assert.equal(smoothPath([[0, 0], [10, 10], [20, 0]], false), "M0 0 L5 -5 Q10 -10 15 -5 L20 0");
+  assert.equal(
+    smoothPath(
+      [
+        [0, 0],
+        [10, 10],
+        [20, 0],
+      ],
+      false,
+    ),
+    "M0 0 L5 -5 Q10 -10 15 -5 L20 0",
+  );
 });
 
 test("the art draws whole: gradients, a hidden graphic left out, text filled", () => {
@@ -33,9 +43,29 @@ test("the art draws whole: gradients, a hidden graphic left out, text filled", (
     {
       extent: [-100, -100, 100, 100],
       g: [
-        { t: "Rectangle", lineColor: [64, 64, 64], fillColor: [192, 192, 192], fillPattern: "HorizontalCylinder", extent: [-50, -50, 50, 50] },
-        { t: "Ellipse", lineColor: [0, 0, 255], fillColor: [255, 255, 255], fillPattern: "Solid", extent: [-20, -20, 20, 20] },
-        { t: "Line", visible: "useHeatPort", points: [[0, -100], [0, -30]], color: [191, 0, 0] },
+        {
+          t: "Rectangle",
+          lineColor: [64, 64, 64],
+          fillColor: [192, 192, 192],
+          fillPattern: "HorizontalCylinder",
+          extent: [-50, -50, 50, 50],
+        },
+        {
+          t: "Ellipse",
+          lineColor: [0, 0, 255],
+          fillColor: [255, 255, 255],
+          fillPattern: "Solid",
+          extent: [-20, -20, 20, 20],
+        },
+        {
+          t: "Line",
+          visible: "useHeatPort",
+          points: [
+            [0, -100],
+            [0, -30],
+          ],
+          color: [191, 0, 0],
+        },
         { t: "Text", extent: [-150, -40, 150, -80], text: "J=%J", lineColor: [0, 0, 0] },
       ],
     },

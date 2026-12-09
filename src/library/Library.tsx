@@ -68,17 +68,15 @@ export function Thumb({
   useEffect(() => {
     if (!seen) return;
     let live = true;
-    omc
-      .op<{ icon?: IconDef; art?: ArtLayer[] }>("icon", { class: cls })
-      .then(
-        (r) => {
-          if (!live) return;
-          setIcon(r.icon);
-          setArt(r.art);
-          if (r.icon?.ports) onLoaded?.(r.icon.ports);
-        },
-        () => undefined,
-      );
+    omc.op<{ icon?: IconDef; art?: ArtLayer[] }>("icon", { class: cls }).then(
+      (r) => {
+        if (!live) return;
+        setIcon(r.icon);
+        setArt(r.art);
+        if (r.icon?.ports) onLoaded?.(r.icon.ports);
+      },
+      () => undefined,
+    );
     return () => {
       live = false;
     };
@@ -86,7 +84,11 @@ export function Thumb({
 
   return (
     <span className="thumb" ref={box}>
-      {icon && art?.length ? <IconArt art={art} icon={icon} /> : icon ? <BlockIcon icon={icon} type={cls} fill={(t) => (t.includes("{") ? "" : t)} /> : null}
+      {icon && art?.length ? (
+        <IconArt art={art} icon={icon} />
+      ) : icon ? (
+        <BlockIcon icon={icon} type={cls} fill={(t) => (t.includes("{") ? "" : t)} />
+      ) : null}
     </span>
   );
 }
@@ -198,7 +200,11 @@ export function ComponentCard({
         document.body.classList.remove("dragging-card");
       }}
       onDoubleClick={() => onPlace(item.full)}
-      onContextMenu={(e) => { if (!onMenu) return; e.preventDefault(); onMenu(item.full, { x: e.clientX, y: e.clientY }); }}
+      onContextMenu={(e) => {
+        if (!onMenu) return;
+        e.preventDefault();
+        onMenu(item.full, { x: e.clientX, y: e.clientY });
+      }}
       onKeyDown={handleKeyDown}
       role="listitem"
     >
@@ -219,8 +225,23 @@ export function ComponentCard({
 
       <div className="card-foot">
         <span className="lbl card-hint">{item.name}</span>
-        {onMenu && <Key size="sm" kind="quiet" round icon="kebab-vertical" label={`More for ${item.name}`} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); onMenu(item.full, { x: r.left, y: r.bottom + 4 }); }} />}
-        <Key size="sm" kind="quiet" icon="add" title={`Add ${item.name} to canvas`} onClick={handleAddClick}>Add</Key>
+        {onMenu && (
+          <Key
+            size="sm"
+            kind="quiet"
+            round
+            icon="kebab-vertical"
+            label={`More for ${item.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              const r = e.currentTarget.getBoundingClientRect();
+              onMenu(item.full, { x: r.left, y: r.bottom + 4 });
+            }}
+          />
+        )}
+        <Key size="sm" kind="quiet" icon="add" title={`Add ${item.name} to canvas`} onClick={handleAddClick}>
+          Add
+        </Key>
       </div>
     </div>
   );
@@ -282,17 +303,37 @@ function TreeNode({
         className={`tree-row${chosen === node.full ? " on" : ""}${hits.has(node.full) ? " hit" : ""}`}
         style={{ paddingLeft: 8 + depth * 12 }}
       >
-        <button type="button" className="tree-caret" tabIndex={-1} aria-hidden="true" onClick={() => setOpen((o) => !o)}>
+        <button
+          type="button"
+          className="tree-caret"
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={() => setOpen((o) => !o)}
+        >
           {!leaf && <Icon name={open ? "chevron-down" : "chevron-right"} size={12} />}
         </button>
-        <button type="button" className="tree-name" onClick={() => onChoose(node.full)} onDoubleClick={() => setOpen((o) => !o)}>
+        <button
+          type="button"
+          className="tree-name"
+          onClick={() => onChoose(node.full)}
+          onDoubleClick={() => setOpen((o) => !o)}
+        >
           {node.name}
         </button>
         {counts.has(node.full) && <span className="tree-num">{counts.get(node.full)}</span>}
       </div>
       {open &&
         kids?.map((k) => (
-          <TreeNode key={k.full} omc={omc} node={k} depth={depth + 1} chosen={chosen} hits={hits} counts={counts} onChoose={onChoose} />
+          <TreeNode
+            key={k.full}
+            omc={omc}
+            node={k}
+            depth={depth + 1}
+            chosen={chosen}
+            hits={hits}
+            counts={counts}
+            onChoose={onChoose}
+          />
         ))}
     </>
   );
@@ -313,7 +354,9 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
     void (async () => {
       try {
         const tops = list(parseValue(await omc.call("getClassNames()"))).map(atom);
-        const own = tops.filter((n) => n && !["Modelica", "ModelicaServices", "Complex", "OpenModelica", model].includes(n));
+        const own = tops.filter(
+          (n) => n && !["Modelica", "ModelicaServices", "Complex", "OpenModelica", model].includes(n),
+        );
         const pkgs: Record<string, string[]> = {};
         const plain: string[] = [];
         for (const n of own) {
@@ -321,7 +364,7 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
           if (restriction === "package") pkgs[n] = await flat(omc, n).catch(() => []);
           else plain.push(n);
         }
-        if (live) (setMine(plain), setMinePackages(pkgs));
+        if (live) setMine(plain), setMinePackages(pkgs);
       } catch {
         // offline or mock
       }
@@ -332,25 +375,43 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
   }, [omc, model, loaded]);
 
   const roots = useMemo<Node[]>(
-    () => [{ name: "Modelica", full: "Modelica" }, ...Object.keys(minePackages).map((n) => ({ name: n, full: n })), ...(mine.length ? [{ name: "Project", full: PROJECT }] : [])],
+    () => [
+      { name: "Modelica", full: "Modelica" },
+      ...Object.keys(minePackages).map((n) => ({ name: n, full: n })),
+      ...(mine.length ? [{ name: "Project", full: PROJECT }] : []),
+    ],
     [minePackages, mine.length],
   );
 
   const allItems = useMemo<ComponentCardItem[]>(
     () => [
-      ...mine.map((cls) => ({ name: cls, full: cls, category: "Project", subpackage: "Project", comment: "Model in this project" })),
-      ...Object.values(minePackages).flat().map((cls) => makeComponentItem(cls)),
+      ...mine.map((cls) => ({
+        name: cls,
+        full: cls,
+        category: "Project",
+        subpackage: "Project",
+        comment: "Model in this project",
+      })),
+      ...Object.values(minePackages)
+        .flat()
+        .map((cls) => makeComponentItem(cls)),
       ...index.map((cls) => makeComponentItem(cls)),
     ],
     [index, mine, minePackages],
   );
 
   const projectSet = useMemo(() => new Set(mine), [mine]);
-  const counts = useMemo(() => packageCounts(allItems.map((i) => (projectSet.has(i.full) ? `${PROJECT}.${i.full}` : i.full))), [allItems, projectSet]);
+  const counts = useMemo(
+    () => packageCounts(allItems.map((i) => (projectSet.has(i.full) ? `${PROJECT}.${i.full}` : i.full))),
+    [allItems, projectSet],
+  );
 
   const searching = query.trim() !== "";
   const results = useMemo(() => (searching ? searchComponents(allItems, query) : []), [allItems, query, searching]);
-  const hits = useMemo(() => new Set(packageCounts(results.map((i) => (projectSet.has(i.full) ? `${PROJECT}.${i.full}` : i.full))).keys()), [results, projectSet]);
+  const hits = useMemo(
+    () => new Set(packageCounts(results.map((i) => (projectSet.has(i.full) ? `${PROJECT}.${i.full}` : i.full))).keys()),
+    [results, projectSet],
+  );
   const shown = useMemo(() => {
     if (searching) return chosen ? results.filter((i) => inPackage(i.full, chosen, projectSet)) : results;
     return chosen ? allItems.filter((i) => inPackage(i.full, chosen, projectSet)) : [];
@@ -400,12 +461,24 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
           </header>
           <div className="lib-cards" role="list" aria-label="Components list">
             {shown.length > 0 ? (
-              shown.slice(0, 300).map((item) => <ComponentCard key={item.full} item={item} omc={omc} onPlace={onPlace} onMenu={onOpenClass && ((cls, at) => setMenu({ cls, ...at }))} />)
+              shown
+                .slice(0, 300)
+                .map((item) => (
+                  <ComponentCard
+                    key={item.full}
+                    item={item}
+                    omc={omc}
+                    onPlace={onPlace}
+                    onMenu={onOpenClass && ((cls, at) => setMenu({ cls, ...at }))}
+                  />
+                ))
             ) : (
               <div className="lib-empty">
                 <p className="empty-title">{searching ? `Nothing matches “${query.trim()}”` : "No parts here"}</p>
                 {chosen && searching && (
-                  <Key size="sm" onClick={() => setChosen(null)}>Search everywhere</Key>
+                  <Key size="sm" onClick={() => setChosen(null)}>
+                    Search everywhere
+                  </Key>
                 )}
               </div>
             )}
@@ -414,16 +487,26 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
       )}
       {menu && (
         <div className="lib-card-menu" style={{ left: menu.x, top: menu.y }}>
-          <Menu label={menu.cls.slice(menu.cls.lastIndexOf(".") + 1)} onClose={() => setMenu(null)} items={[
-            { id: "add", label: model ? `Add to ${model}` : "Add", meta: "double-click", disabled: !model, run: () => onPlace(menu.cls) },
-            "-",
-            { id: "open", label: "Open (read-only)", run: () => onOpenClass?.(menu.cls) },
-            { id: "duplicate", label: "Duplicate into the workspace…", run: () => onExtend?.(menu.cls, "copy") },
-            { id: "extend", label: "Extend into a new model…", run: () => onExtend?.(menu.cls) },
-            "-",
-            { id: "docs", label: "Documentation", run: () => onHelp?.(menu.cls) },
-            { id: "copy", label: "Copy name", run: () => void navigator.clipboard?.writeText(menu.cls) },
-          ]} />
+          <Menu
+            label={menu.cls.slice(menu.cls.lastIndexOf(".") + 1)}
+            onClose={() => setMenu(null)}
+            items={[
+              {
+                id: "add",
+                label: model ? `Add to ${model}` : "Add",
+                meta: "double-click",
+                disabled: !model,
+                run: () => onPlace(menu.cls),
+              },
+              "-",
+              { id: "open", label: "Open (read-only)", run: () => onOpenClass?.(menu.cls) },
+              { id: "duplicate", label: "Duplicate into the workspace…", run: () => onExtend?.(menu.cls, "copy") },
+              { id: "extend", label: "Extend into a new model…", run: () => onExtend?.(menu.cls) },
+              "-",
+              { id: "docs", label: "Documentation", run: () => onHelp?.(menu.cls) },
+              { id: "copy", label: "Copy name", run: () => void navigator.clipboard?.writeText(menu.cls) },
+            ]}
+          />
         </div>
       )}
     </nav>
@@ -432,4 +515,5 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
 
 const PROJECT = "\u0000project";
 const shortPkg = (full: string) => (full === PROJECT ? "Project" : full.replace(/^Modelica\./, ""));
-const inPackage = (full: string, pkg: string, project: Set<string>) => (pkg === PROJECT ? project.has(full) : full.startsWith(`${pkg}.`));
+const inPackage = (full: string, pkg: string, project: Set<string>) =>
+  pkg === PROJECT ? project.has(full) : full.startsWith(`${pkg}.`);

@@ -3,11 +3,18 @@ import { test } from "node:test";
 import { bounds, entityMatrix, sampleAt, shapeMatrix, type Shape, type Value } from "../src/viewport3d/shapes.ts";
 
 const box: Shape = {
-  ident: "b", type: "box",
+  ident: "b",
+  type: "box",
   T: [0, 1, 0, -1, 0, 0, 0, 0, 1], // frame turned +90° about z: its x is world y
-  r: ["x", 0, 0], r_shape: [0.1, 0, 0],
-  lengthDir: [2, 0, 0], widthDir: [1, 1, 0], // widthDir is made square to lengthDir
-  length: 0.5, width: 0.2, height: 0.1, extra: 0, color: [255, 0, 0],
+  r: ["x", 0, 0],
+  r_shape: [0.1, 0, 0],
+  lengthDir: [2, 0, 0],
+  widthDir: [1, 1, 0], // widthDir is made square to lengthDir
+  length: 0.5,
+  width: 0.2,
+  height: 0.1,
+  extra: 0,
+  color: [255, 0, 0],
 };
 
 test("shapeMatrix maps the unit shape into world through T", () => {
@@ -27,7 +34,8 @@ test("sampleAt finds the sample at or before a time", () => {
 
 test("entityMatrix puts the kit's centred unit where shapeMatrix's unit is", () => {
   const at = (v: Value) => (typeof v === "number" ? v : 3);
-  const tf = (m: number[], p: number[]) => [0, 1, 2].map((k) => Math.round((m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k]) * 1e9) / 1e9 + 0);
+  const tf = (m: number[], p: number[]) =>
+    [0, 1, 2].map((k) => Math.round((m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k]) * 1e9) / 1e9 + 0);
   const ref = shapeMatrix(box, at);
   // a box's centre is the unit's (0.5, 0, 0)
   assert.deepEqual(tf(entityMatrix(box, at), [0, 0, 0]), tf(ref, [0.5, 0, 0]));
@@ -39,5 +47,11 @@ test("entityMatrix puts the kit's centred unit where shapeMatrix's unit is", () 
 
 test("bounds holds every corner of the shapes", () => {
   const [lo, hi] = bounds([box], (v) => (typeof v === "number" ? v : 3));
-  assert.deepEqual([lo, hi].map((v) => v.map((n) => Math.round(n * 1e9) / 1e9 + 0)), [[2.9, 0.1, -0.05], [3.1, 0.6, 0.05]]);
+  assert.deepEqual(
+    [lo, hi].map((v) => v.map((n) => Math.round(n * 1e9) / 1e9 + 0)),
+    [
+      [2.9, 0.1, -0.05],
+      [3.1, 0.6, 0.05],
+    ],
+  );
 });

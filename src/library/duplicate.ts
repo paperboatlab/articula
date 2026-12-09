@@ -8,11 +8,21 @@ import { atom, list, parseValue } from "../omc/parse.ts";
 /** Where a name starts in Modelica text (outside strings and comments, not after a dot): [index, name]. */
 export function nameStarts(text: string): [number, string][] {
   const out: [number, string][] = [];
-  for (let i = 0; i < text.length;) {
+  for (let i = 0; i < text.length; ) {
     const c = text[i];
-    if (c === '"') { for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++; i++; continue; }
-    if (text.startsWith("//", i)) { i = text.indexOf("\n", i) < 0 ? text.length : text.indexOf("\n", i); continue; }
-    if (text.startsWith("/*", i)) { i = text.indexOf("*/", i) < 0 ? text.length : text.indexOf("*/", i) + 2; continue; }
+    if (c === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+      i++;
+      continue;
+    }
+    if (text.startsWith("//", i)) {
+      i = text.indexOf("\n", i) < 0 ? text.length : text.indexOf("\n", i);
+      continue;
+    }
+    if (text.startsWith("/*", i)) {
+      i = text.indexOf("*/", i) < 0 ? text.length : text.indexOf("*/", i) + 2;
+      continue;
+    }
     if (/[A-Za-z_]/.test(c) && !/[\w.]/.test(text[i - 1] ?? "")) {
       const m = /^[A-Za-z_]\w*/.exec(text.slice(i))!;
       out.push([i, m[0]]);
@@ -29,7 +39,10 @@ function closeParen(text: string, from: number): number {
   let depth = 0;
   for (let i = from; i < text.length; i++) {
     const c = text[i];
-    if (c === '"') { for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++; continue; }
+    if (c === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+      continue;
+    }
     if (c === "(") depth++;
     else if (c === ")" && --depth === 0) return i;
   }
@@ -38,7 +51,9 @@ function closeParen(text: string, from: number): number {
 
 /** The text with each name in `full` (first segment → its full path) replaced where a name starts. */
 export function qualify(text: string, full: Map<string, string>): string {
-  let out = "", at = 0, skip = -1;
+  let out = "",
+    at = 0,
+    skip = -1;
   for (const [i, name] of nameStarts(text)) {
     // an annotation's names (Rectangle, Line, Text…) are its own records: made full, its graphics are lost (#148)
     if (i < skip) continue;
@@ -73,7 +88,8 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
   const used = new Set(nameStarts(text).map(([, n]) => n));
   for (const scope of scopes) {
     const classes = new Set(list(parseValue(await omc.call(`getClassNames(${scope})`).catch(() => "{}"))).map(atom));
-    const imports = new Map<string, string>(), everything: string[] = [];  // `import A.B.*`: every class of A.B
+    const imports = new Map<string, string>(),
+      everything: string[] = []; // `import A.B.*`: every class of A.B
     const n = Number(await omc.call(`getImportCount(${scope})`).catch(() => "0")) || 0;
     for (let k = 1; k <= n; k++) {
       const [path, alias, kind] = list(parseValue(await omc.call(`getNthImport(${scope}, ${k})`))).map(atom);
@@ -81,16 +97,30 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
       else if (kind === "qualified" && path) imports.set(path.slice(path.lastIndexOf(".") + 1), path);
       else if (kind === "unqualified" && path) everything.push(path.replace(/\.\*$/, ""));
     }
-    const inEverything = await Promise.all(everything.map(async (p) => [p, new Set(list(parseValue(await omc.call(`getClassNames(${p})`).catch(() => "{}"))).map(atom))] as const));
+    const inEverything = await Promise.all(
+      everything.map(
+        async (p) =>
+          [p, new Set(list(parseValue(await omc.call(`getClassNames(${p})`).catch(() => "{}"))).map(atom))] as const,
+      ),
+    );
     // Modelica's order: the scope's own classes, then its named and qualified imports, then its unqualified ones
     for (const u of used) {
       if (full.has(u) || own.has(u) || u === short) continue;
       if (scope !== cls && classes.has(u)) full.set(u, `${scope}.${u}`);
       else if (imports.has(u)) full.set(u, imports.get(u)!);
-      else for (const [p, names] of inEverything) if (names.has(u)) { full.set(u, `${p}.${u}`); break; }
+      else
+        for (const [p, names] of inEverything)
+          if (names.has(u)) {
+            full.set(u, `${p}.${u}`);
+            break;
+          }
     }
   }
   // its own name, at its head and its end
-  const head = new RegExp(`^(\\s*(?:(?:partial|encapsulated|final|replaceable|expandable|operator|pure|impure)\\s+)*\\w+\\s+)${short}\\b`);
-  return qualify(text, full).replace(head, `$1${name}`).replace(new RegExp(`end\\s+${short}\\s*;\\s*$`), `end ${name};`);
+  const head = new RegExp(
+    `^(\\s*(?:(?:partial|encapsulated|final|replaceable|expandable|operator|pure|impure)\\s+)*\\w+\\s+)${short}\\b`,
+  );
+  return qualify(text, full)
+    .replace(head, `$1${name}`)
+    .replace(new RegExp(`end\\s+${short}\\s*;\\s*$`), `end ${name};`);
 }

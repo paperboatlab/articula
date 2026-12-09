@@ -1,7 +1,20 @@
 // Articula's command registry: the menu bar, Ctrl K, the shortcuts and Settings › Shortcuts read it (REBRAND "Menu
 // bar"), and `npm run docs:export` writes it to docs/export/ (keys.json, commands.json) from the same list. Pure: the
 // page gives what is open and what each command does (`CommandsOf`); the export gives a window with nothing open.
-import { THEMES, exampleCommands, focusCommand, helpCommand, transferMenu, SEARCH_CHORD, type Command, type Example, type MenuEntry, type Theme, type TransferKind, type TransferMode } from "@paperboatlab/ui";
+import {
+  THEMES,
+  exampleCommands,
+  focusCommand,
+  helpCommand,
+  transferMenu,
+  SEARCH_CHORD,
+  type Command,
+  type Example,
+  type MenuEntry,
+  type Theme,
+  type TransferKind,
+  type TransferMode,
+} from "@paperboatlab/ui";
 import { editorKeyCommands, keepCommand, type EditorSettings } from "@paperboatlab/ui/editor";
 import { fileMenu, hubCommands, type Workspace } from "@paperboatlab/ui/workspace";
 import { MAKE_LABEL } from "@paperboatlab/ui/packages";
@@ -18,33 +31,89 @@ export type StageOption = { value: Stage; label: string; hint: string };
 /** What writes into the workspace: off in an example's window (paperboat#75). */
 const WRITES = new Set(["file.new", "file.save", "file.new-class", "file.new-package"]);
 /** What the commands need, in the docs' words. */
-const MODEL = "a model is open", PLACE = "a folder or hub is open";
+const MODEL = "a model is open",
+  PLACE = "a folder or hub is open";
 
 /** What the page has open, and what each command does. */
 export type CommandsOf = {
-  place: Workspace | null; model: boolean; hubs: boolean; recent: MenuEntry[];
+  place: Workspace | null;
+  model: boolean;
+  hubs: boolean;
+  recent: MenuEntry[];
   /** Why what would write into the workspace is off (an example), else undefined. */
   readOnly?: string;
   /** Files chosen in Files, for Make a package; why the station export is off, "" when it isn't. */
-  chosen: number; makeWhy: string; stationWhy: string;
-  exportKinds: TransferKind[]; importKinds: TransferKind[];
+  chosen: number;
+  makeWhy: string;
+  stationWhy: string;
+  exportKinds: TransferKind[];
+  importKinds: TransferKind[];
   /** Files' undo while the tree had the focus last ("Undo rename of Tank"), else the model's. */
-  undo: { files: boolean; undo: string; redo: string; canUndo: boolean | (() => boolean); canRedo: boolean | (() => boolean) };
-  editor: EditorSettings; setEditor: (e: EditorSettings) => void;
-  messages: number; consoleShown: boolean; messagesShown: boolean; running: boolean;
-  stages: StageOption[]; stage: Stage; view: "flat" | "cpp"; focus: Focus; shown: (side: Side) => boolean;
-  focusMode: { on: boolean; onToggle: () => void }; theme: Theme; examples: Example[];
+  undo: {
+    files: boolean;
+    undo: string;
+    redo: string;
+    canUndo: boolean | (() => boolean);
+    canRedo: boolean | (() => boolean);
+  };
+  editor: EditorSettings;
+  setEditor: (e: EditorSettings) => void;
+  messages: number;
+  consoleShown: boolean;
+  messagesShown: boolean;
+  running: boolean;
+  stages: StageOption[];
+  stage: Stage;
+  view: "flat" | "cpp";
+  focus: Focus;
+  shown: (side: Side) => boolean;
+  focusMode: { on: boolean; onToggle: () => void };
+  theme: Theme;
+  examples: Example[];
   tabs: { current: string | null; preview: string | null };
   on: {
-    newModel: () => void; openFile: () => void; openFolder: () => void; connect: () => void; save: () => void; saveAs: () => void;
-    closeFile: () => void; closePlace: () => void; settings: (page: string) => void;
-    newClass: () => void; newPackage: () => void; loadLibrary: () => void; transfer: (mode: TransferMode, kind?: string) => void;
-    undoFiles: () => void; redoFiles: () => void; undo: () => void; redo: () => void;
-    check: () => void; flat: () => void; messages: () => void; simulate: () => void; cancel: () => void; solver: () => void;
-    libraries: () => void; runtimes: () => void; search: () => void; toggle: (side: Side | "v") => void; console: () => void; notch: () => void;
-    stage: (s: Stage) => void; view: (v: "flat" | "cpp") => void; focus: (f: Focus) => void; setTheme: (t: Theme) => void;
-    help: () => void; shortcuts: () => void; about: () => void; keep: (path: string) => void;
-    openExample: (id: string) => void; offerExample: (e: Example) => void; files: () => void; switchApp: () => void; make: () => void;
+    newModel: () => void;
+    openFile: () => void;
+    openFolder: () => void;
+    connect: () => void;
+    save: () => void;
+    saveAs: () => void;
+    closeFile: () => void;
+    closePlace: () => void;
+    settings: (page: string) => void;
+    newClass: () => void;
+    newPackage: () => void;
+    loadLibrary: () => void;
+    transfer: (mode: TransferMode, kind?: string) => void;
+    undoFiles: () => void;
+    redoFiles: () => void;
+    undo: () => void;
+    redo: () => void;
+    check: () => void;
+    flat: () => void;
+    messages: () => void;
+    simulate: () => void;
+    cancel: () => void;
+    solver: () => void;
+    libraries: () => void;
+    runtimes: () => void;
+    search: () => void;
+    toggle: (side: Side | "v") => void;
+    console: () => void;
+    notch: () => void;
+    stage: (s: Stage) => void;
+    view: (v: "flat" | "cpp") => void;
+    focus: (f: Focus) => void;
+    setTheme: (t: Theme) => void;
+    help: () => void;
+    shortcuts: () => void;
+    about: () => void;
+    keep: (path: string) => void;
+    openExample: (id: string) => void;
+    offerExample: (e: Example) => void;
+    files: () => void;
+    switchApp: () => void;
+    make: () => void;
   };
 };
 
@@ -54,69 +123,313 @@ export function articulaCommands(c: CommandsOf): Command[] {
   const commands: Command[] = [
     // File: the same items in the same order in every app (the kit's fileMenu); the model's own below
     ...fileMenu({
-      noun: "model", workspace: c.place, file: c.model, hubs: c.hubs, recent: c.recent,
-      onNew: c.on.newModel, onOpenFile: c.on.openFile, onOpenFolder: c.on.openFolder, onConnect: c.on.connect,
-      onSave: c.on.save, onSaveAs: c.on.saveAs, onCloseFile: c.on.closeFile, onCloseWorkspace: c.on.closePlace,
+      noun: "model",
+      workspace: c.place,
+      file: c.model,
+      hubs: c.hubs,
+      recent: c.recent,
+      onNew: c.on.newModel,
+      onOpenFile: c.on.openFile,
+      onOpenFolder: c.on.openFolder,
+      onConnect: c.on.connect,
+      onSave: c.on.save,
+      onSaveAs: c.on.saveAs,
+      onCloseFile: c.on.closeFile,
+      onCloseWorkspace: c.on.closePlace,
       onSettings: () => c.on.settings("general"),
     }),
-    { id: "file.new-class", label: "New class…", menu: "model", group: "new", shortcut: "Ctrl Shift N", chord: { key: "n", ctrl: true, shift: true },
-      enabled: !!c.place, why: "open a folder first", when: PLACE, run: c.on.newClass },
-    { id: "file.new-package", label: "New package…", menu: "model", group: "new", enabled: !!c.place, why: "open a folder first", when: PLACE, run: c.on.newPackage },
+    {
+      id: "file.new-class",
+      label: "New class…",
+      menu: "model",
+      group: "new",
+      shortcut: "Ctrl Shift N",
+      chord: { key: "n", ctrl: true, shift: true },
+      enabled: !!c.place,
+      why: "open a folder first",
+      when: PLACE,
+      run: c.on.newClass,
+    },
+    {
+      id: "file.new-package",
+      label: "New package…",
+      menu: "model",
+      group: "new",
+      enabled: !!c.place,
+      why: "open a folder first",
+      when: PLACE,
+      run: c.on.newPackage,
+    },
     { id: "file.load-library", label: "Load a library…", menu: "model", group: "library", run: c.on.loadLibrary },
-    { id: "file.export", label: "Export…", menu: "model", group: "export", shortcut: "Ctrl E", chord: { key: "e", ctrl: true },
-      enabled: c.model && !!c.place, why: c.place ? "open a model first" : "open a folder or a hub first: an export goes into it", when: MODEL, run: () => c.on.transfer("export") },
-    { ...transferMenu("export", c.exportKinds, c.on.transfer), menu: "model", group: "export", ...needModel, enabled: c.model && !!c.place },
-    { ...transferMenu("import", c.importKinds, c.on.transfer), menu: "model", group: "export", ...needModel, enabled: c.model && !!c.place },
+    {
+      id: "file.export",
+      label: "Export…",
+      menu: "model",
+      group: "export",
+      shortcut: "Ctrl E",
+      chord: { key: "e", ctrl: true },
+      enabled: c.model && !!c.place,
+      why: c.place ? "open a model first" : "open a folder or a hub first: an export goes into it",
+      when: MODEL,
+      run: () => c.on.transfer("export"),
+    },
+    {
+      ...transferMenu("export", c.exportKinds, c.on.transfer),
+      menu: "model",
+      group: "export",
+      ...needModel,
+      enabled: c.model && !!c.place,
+    },
+    {
+      ...transferMenu("import", c.importKinds, c.on.transfer),
+      menu: "model",
+      group: "export",
+      ...needModel,
+      enabled: c.model && !!c.place,
+    },
 
     // Edit: Files' step while the tree had the focus last ("Undo rename of Tank"), else the model's
     c.undo.files
-      ? { id: "undo", label: c.undo.undo, menu: "edit", group: "history", shortcut: "Ctrl Z", enabled: c.undo.canUndo, why: "nothing to undo in Files", run: c.on.undoFiles }
-      : { id: "undo", label: "Undo", menu: "edit", group: "history", shortcut: "Ctrl Z", enabled: c.undo.canUndo, run: c.on.undo },
+      ? {
+          id: "undo",
+          label: c.undo.undo,
+          menu: "edit",
+          group: "history",
+          shortcut: "Ctrl Z",
+          enabled: c.undo.canUndo,
+          why: "nothing to undo in Files",
+          run: c.on.undoFiles,
+        }
+      : {
+          id: "undo",
+          label: "Undo",
+          menu: "edit",
+          group: "history",
+          shortcut: "Ctrl Z",
+          enabled: c.undo.canUndo,
+          run: c.on.undo,
+        },
     c.undo.files
-      ? { id: "redo", label: c.undo.redo, menu: "edit", group: "history", shortcut: "Ctrl Shift Z", enabled: c.undo.canRedo, why: "nothing to redo in Files", run: c.on.redoFiles }
-      : { id: "redo", label: "Redo", menu: "edit", group: "history", shortcut: "Ctrl Shift Z", enabled: c.undo.canRedo, run: c.on.redo },
-    ...editorKeyCommands(c.editor, c.setEditor),  // Editor keys: Standard, Vim, Helix (Settings › Editor › Keys)
+      ? {
+          id: "redo",
+          label: c.undo.redo,
+          menu: "edit",
+          group: "history",
+          shortcut: "Ctrl Shift Z",
+          enabled: c.undo.canRedo,
+          why: "nothing to redo in Files",
+          run: c.on.redoFiles,
+        }
+      : {
+          id: "redo",
+          label: "Redo",
+          menu: "edit",
+          group: "history",
+          shortcut: "Ctrl Shift Z",
+          enabled: c.undo.canRedo,
+          run: c.on.redo,
+        },
+    ...editorKeyCommands(c.editor, c.setEditor), // Editor keys: Standard, Vim, Helix (Settings › Editor › Keys)
 
     // Model (#68): Check, the flat model, Messages; Simulate and its settings
-    { id: "model.check", label: "Check", menu: "model", group: "check", shortcut: "Ctrl Shift C", chord: { key: "c", ctrl: true, shift: true }, ...needModel, run: c.on.check },
+    {
+      id: "model.check",
+      label: "Check",
+      menu: "model",
+      group: "check",
+      shortcut: "Ctrl Shift C",
+      chord: { key: "c", ctrl: true, shift: true },
+      ...needModel,
+      run: c.on.check,
+    },
     // no key: Ctrl Shift F is focus mode's in every app (the owner's choice 2026-12-07); the Model menu and Ctrl K have it
     { id: "model.flat", label: "Show the flat model", menu: "model", group: "check", ...needModel, run: c.on.flat },
-    { id: "model.messages", label: "Messages", menu: "model", group: "show", meta: c.messages ? String(c.messages) : undefined, checked: c.messagesShown, ...needModel, run: c.on.messages },
-    { id: "simulate", label: "Simulate", menu: "model", group: "simulate", shortcut: "Ctrl R", chord: { key: "r", ctrl: true }, enabled: c.model && !c.running,
-      why: c.running ? "a simulation is running" : "open a model first", when: MODEL, run: c.on.simulate },
-    { id: "cancel-simulate", label: "Cancel simulation", menu: "model", group: "simulate", enabled: c.running, why: "no simulation is running", when: "a simulation is running", run: c.on.cancel },
+    {
+      id: "model.messages",
+      label: "Messages",
+      menu: "model",
+      group: "show",
+      meta: c.messages ? String(c.messages) : undefined,
+      checked: c.messagesShown,
+      ...needModel,
+      run: c.on.messages,
+    },
+    {
+      id: "simulate",
+      label: "Simulate",
+      menu: "model",
+      group: "simulate",
+      shortcut: "Ctrl R",
+      chord: { key: "r", ctrl: true },
+      enabled: c.model && !c.running,
+      why: c.running ? "a simulation is running" : "open a model first",
+      when: MODEL,
+      run: c.on.simulate,
+    },
+    {
+      id: "cancel-simulate",
+      label: "Cancel simulation",
+      menu: "model",
+      group: "simulate",
+      enabled: c.running,
+      why: "no simulation is running",
+      when: "a simulation is running",
+      run: c.on.cancel,
+    },
     { id: "solver", label: "Simulation setup…", menu: "model", group: "solver", run: c.on.solver },
     { id: "libraries", label: "Libraries…", menu: "model", group: "libraries", run: c.on.libraries },
-    { id: "runtimes", label: "Manage runtimes…", menu: "model", group: "libraries", icon: "a-runtimes", run: c.on.runtimes },
+    {
+      id: "runtimes",
+      label: "Manage runtimes…",
+      menu: "model",
+      group: "libraries",
+      icon: "a-runtimes",
+      run: c.on.runtimes,
+    },
 
     // View
-    { id: "view.search", label: "Command search…", menu: "view", group: "search", shortcut: "Ctrl K", chord: SEARCH_CHORD, quiet: true, run: c.on.search },
-    { id: "rail", label: "Files and library", menu: "view", group: "panes", shortcut: "Ctrl B", chord: { key: "b", ctrl: true }, checked: c.shown("l"), run: () => c.on.toggle("l") },
-    { id: "side", label: "Source and Simulate", menu: "view", group: "panes", shortcut: "Ctrl Alt B", chord: { key: "b", ctrl: true, alt: true }, checked: c.shown("r"), run: () => c.on.toggle("r") },
-    { id: "console", label: "Console", menu: "view", group: "panes", shortcut: "Ctrl `", chord: { key: "`", ctrl: true }, checked: c.consoleShown, run: c.on.console },
+    {
+      id: "view.search",
+      label: "Command search…",
+      menu: "view",
+      group: "search",
+      shortcut: "Ctrl K",
+      chord: SEARCH_CHORD,
+      quiet: true,
+      run: c.on.search,
+    },
+    {
+      id: "rail",
+      label: "Files and library",
+      menu: "view",
+      group: "panes",
+      shortcut: "Ctrl B",
+      chord: { key: "b", ctrl: true },
+      checked: c.shown("l"),
+      run: () => c.on.toggle("l"),
+    },
+    {
+      id: "side",
+      label: "Source and Simulate",
+      menu: "view",
+      group: "panes",
+      shortcut: "Ctrl Alt B",
+      chord: { key: "b", ctrl: true, alt: true },
+      checked: c.shown("r"),
+      run: () => c.on.toggle("r"),
+    },
+    {
+      id: "console",
+      label: "Console",
+      menu: "view",
+      group: "panes",
+      shortcut: "Ctrl `",
+      chord: { key: "`", ctrl: true },
+      checked: c.consoleShown,
+      run: c.on.console,
+    },
     focusCommand(c.focusMode),
-    { id: "notch", label: "Simulate and check", menu: "view", group: "panes", shortcut: "Ctrl .", chord: { key: ".", ctrl: true }, ...needModel, run: c.on.notch },
-    ...c.stages.map((o): Command => ({ id: `stage-${o.value}`, label: o.label, menu: "view", group: "stage", checked: c.stage === o.value, when: MODEL, run: () => c.on.stage(o.value) })),
-    { id: "flat", label: "Flat model", menu: "view", group: "source", checked: c.view === "flat", run: () => c.on.view("flat") },
-    { id: "cpp", label: "Causal ODE (C++)", menu: "view", group: "source", checked: c.view === "cpp", run: () => c.on.view("cpp") },
-    ...(["code", "split", "scopes"] as Focus[]).map((f): Command => ({ id: `focus-${f}`, label: f === "split" ? "Source and plots" : f === "code" ? "Source only" : "Plots only",
-      menu: "view", group: "focus", checked: c.focus === f, run: () => c.on.focus(f) })),
-    { id: "sheet", label: "Interface sheet", menu: "view", group: "sheet", shortcut: "Alt V", chord: { key: "v", alt: true }, run: () => c.on.toggle("v") },
-    ...THEMES.map((t): Command => ({ id: `theme-${t}`, label: t[0].toUpperCase() + t.slice(1), menu: "view", group: "theme", checked: c.theme === t, run: () => c.on.setTheme(t) })),
+    {
+      id: "notch",
+      label: "Simulate and check",
+      menu: "view",
+      group: "panes",
+      shortcut: "Ctrl .",
+      chord: { key: ".", ctrl: true },
+      ...needModel,
+      run: c.on.notch,
+    },
+    ...c.stages.map(
+      (o): Command => ({
+        id: `stage-${o.value}`,
+        label: o.label,
+        menu: "view",
+        group: "stage",
+        checked: c.stage === o.value,
+        when: MODEL,
+        run: () => c.on.stage(o.value),
+      }),
+    ),
+    {
+      id: "flat",
+      label: "Flat model",
+      menu: "view",
+      group: "source",
+      checked: c.view === "flat",
+      run: () => c.on.view("flat"),
+    },
+    {
+      id: "cpp",
+      label: "Causal ODE (C++)",
+      menu: "view",
+      group: "source",
+      checked: c.view === "cpp",
+      run: () => c.on.view("cpp"),
+    },
+    ...(["code", "split", "scopes"] as Focus[]).map(
+      (f): Command => ({
+        id: `focus-${f}`,
+        label: f === "split" ? "Source and plots" : f === "code" ? "Source only" : "Plots only",
+        menu: "view",
+        group: "focus",
+        checked: c.focus === f,
+        run: () => c.on.focus(f),
+      }),
+    ),
+    {
+      id: "sheet",
+      label: "Interface sheet",
+      menu: "view",
+      group: "sheet",
+      shortcut: "Alt V",
+      chord: { key: "v", alt: true },
+      run: () => c.on.toggle("v"),
+    },
+    ...THEMES.map(
+      (t): Command => ({
+        id: `theme-${t}`,
+        label: t[0].toUpperCase() + t.slice(1),
+        menu: "view",
+        group: "theme",
+        checked: c.theme === t,
+        run: () => c.on.setTheme(t),
+      }),
+    ),
     // Help…: F1 is the window's own key (App: the docs' page of the focused panel or dialog, else Help), so the
     // command has the key's words but no chord of its own
     { ...helpCommand(c.on.help), chord: undefined, keyDoes: F1_DOES, menu: "help" },
     // Ctrl / in the text editor is its toggle comment: the key opens Settings only from outside it
-    { id: "help.shortcuts", label: "Keyboard shortcuts", menu: "help", group: "help", shortcut: "Ctrl /", chord: { key: "/", ctrl: true },
-      enabled: () => typeof document === "undefined" || !document.activeElement?.closest(".cm-editor"), run: c.on.shortcuts },
+    {
+      id: "help.shortcuts",
+      label: "Keyboard shortcuts",
+      menu: "help",
+      group: "help",
+      shortcut: "Ctrl /",
+      chord: { key: "/", ctrl: true },
+      enabled: () => typeof document === "undefined" || !document.activeElement?.closest(".cm-editor"),
+      run: c.on.shortcuts,
+    },
     { id: "about", label: "About Articula", menu: "help", group: "about", run: c.on.about },
-    keepCommand(c.tabs, c.on.keep),   // Keep open: Ctrl K only, as the examples
+    keepCommand(c.tabs, c.on.keep), // Keep open: Ctrl K only, as the examples
     ...exampleCommands(c.examples, c.on.openExample, c.on.offerExample),
-    ...hubCommands({ onFiles: c.on.files, onSwitch: c.on.switchApp }).map((x) => ({ ...x, enabled: !!c.place, why: "no folder open", when: PLACE })),
+    ...hubCommands({ onFiles: c.on.files, onSwitch: c.on.switchApp }).map((x) => ({
+      ...x,
+      enabled: !!c.place,
+      why: "no folder open",
+      when: PLACE,
+    })),
     // the command search's, not a menu's: the models are chosen in Files
-    { id: "package.make", label: MAKE_LABEL, menu: "files", group: "files", enabled: !!c.place && !c.readOnly && c.chosen > 0,
-      why: !c.place ? "no folder open" : c.readOnly ? "an example is read-only" : c.makeWhy, when: "files are chosen in Files",
-      meta: c.chosen ? `${c.chosen} file${c.chosen === 1 ? "" : "s"}` : undefined, run: c.on.make },
+    {
+      id: "package.make",
+      label: MAKE_LABEL,
+      menu: "files",
+      group: "files",
+      enabled: !!c.place && !c.readOnly && c.chosen > 0,
+      why: !c.place ? "no folder open" : c.readOnly ? "an example is read-only" : c.makeWhy,
+      when: "files are chosen in Files",
+      meta: c.chosen ? `${c.chosen} file${c.chosen === 1 ? "" : "s"}` : undefined,
+      run: c.on.make,
+    },
   ];
   // an example's window: nothing that would write into it runs (Save as still goes elsewhere: a copy the user keeps)
   if (c.readOnly) for (const x of commands) if (WRITES.has(x.id)) Object.assign(x, { enabled: false, why: c.readOnly });

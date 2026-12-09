@@ -120,8 +120,8 @@ void add_icon_cache(const std::filesystem::path& file, const std::string& cls, c
 // {stage, mathml?, solving?} | results {text}. `set` {name: number} overrides parameters (the operating point),
 // `at` the time to linearise at. A file at `out` already: {exists: path}, nothing written, unless `replace`.
 // Pushes {op: "progress", stage} as it goes.
-nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const std::filesystem::path& root, bool confined = true,
-                               const Session& session = {});
+nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const std::filesystem::path& root,
+                               bool confined = true, const Session& session = {});
 
 // `articula export --from-pst <old.pst>` (F6, articula#186): a station Articula exported before, an FMU-path one from
 // Articula 0.1 included, exported again on the equations path from the Modelica source its package carries
@@ -167,6 +167,6 @@ std::filesystem::path default_workspace();
 // Serves until killed. Returns 1 when the port can't be taken. port 0 = 30472, else first free of 30500..30599. `file`: a .mo to
 // open (created as a stub model when it doesn't exist) in its folder or hub, a folder to work in, or empty (the Start page).
 int serve_articula(int port, const std::filesystem::path& app = {}, Omc::Options options = {},
-                 const std::filesystem::path& file = {});
+                   const std::filesystem::path& file = {});
 
 }  // namespace articula

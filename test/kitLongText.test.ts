@@ -7,7 +7,10 @@ import path from "node:path";
 import { test } from "node:test";
 
 // run from the checkout (scripts/test.ts bundles each test elsewhere first)
-const kit = (f: string) => fs.readFileSync(path.join(process.cwd(), "node_modules/@paperboatlab/ui/src", f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const kit = (f: string) =>
+  fs
+    .readFileSync(path.join(process.cwd(), "node_modules/@paperboatlab/ui/src", f), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
 
 test("quick add: a row's text ends in an ellipsis inside the panel (#208)", () => {
   assert.match(kit("ui.css"), /\.search-row \{[^}]*grid-template-columns: 22px minmax\(0, 1fr\) auto;/);

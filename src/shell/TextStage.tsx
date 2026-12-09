@@ -94,15 +94,27 @@ export function TextStage({
   const parsedNow = useRef<Message[]>([]);
   const allMarks = (doc: Text) => {
     const m = marks.current;
-    const check = doc.toString() === m.saved ? (m.checked ?? []).filter((c) => !c.file || c.file.split("/").pop() === m.file?.split("/").pop()) : [];
+    const check =
+      doc.toString() === m.saved
+        ? (m.checked ?? []).filter((c) => !c.file || c.file.split("/").pop() === m.file?.split("/").pop())
+        : [];
     return diagnosticsOf(doc, [...parsedNow.current, ...check]);
   };
-  const lint = useMemo(() => [lintGutter(), linter(async (v) => {
-    const messages = await parse.current(v.state.doc.toString()).catch(() => [] as Message[]);
-    said.current?.(messages);
-    parsedNow.current = messages;
-    return allMarks(v.state.doc);
-  }, { delay: 750 })], []); // eslint-disable-line react-hooks/exhaustive-deps
+  const lint = useMemo(
+    () => [
+      lintGutter(),
+      linter(
+        async (v) => {
+          const messages = await parse.current(v.state.doc.toString()).catch(() => [] as Message[]);
+          said.current?.(messages);
+          parsedNow.current = messages;
+          return allMarks(v.state.doc);
+        },
+        { delay: 750 },
+      ),
+    ],
+    [],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   // a check's result comes whenever it ends, often after the lint has run: its marks go in at once (forceLinting
   // would wait for a lint that is no longer pending)
   useEffect(() => void (view && view.dispatch(setDiagnostics(view.state, allMarks(view.state.doc)))), [checked, view]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -150,7 +162,12 @@ export function TextStage({
   saveRef.current = save;
 
   useEffect(() => {
-    editorCb.current?.({ dirty, save: async () => { if (!(await saveRef.current())) throw new Error("Not saved: what you typed is still here"); } });
+    editorCb.current?.({
+      dirty,
+      save: async () => {
+        if (!(await saveRef.current())) throw new Error("Not saved: what you typed is still here");
+      },
+    });
   }, [dirty]);
   useEffect(
     () => () => {
@@ -176,17 +193,20 @@ export function TextStage({
   }, []);
 
   // Mod-s is what Vim's and Helix's `:w` runs (Ctrl S itself is the window's, above)
-  const editorKeys = useMemo<KeyBinding[]>(() => [
-    { key: "Mod-s", preventDefault: true, run: () => (void saveRef.current(), true) },
-    ...(keys ?? []),
-  ], [keys]);
+  const editorKeys = useMemo<KeyBinding[]>(
+    () => [{ key: "Mod-s", preventDefault: true, run: () => (void saveRef.current(), true) }, ...(keys ?? [])],
+    [keys],
+  );
 
   // A message's line: select it and bring it to the middle.
   useEffect(() => {
     if (!view || !line) return;
     const doc = view.state.doc;
     const at = doc.line(Math.min(Math.max(line, 1), doc.lines));
-    view.dispatch({ selection: EditorSelection.range(at.from, at.to), effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
+    view.dispatch({
+      selection: EditorSelection.range(at.from, at.to),
+      effects: EditorView.scrollIntoView(at.from, { y: "center" }),
+    });
     view.focus();
   }, [line, view]);
 
@@ -199,10 +219,19 @@ export function TextStage({
         <span className="spacer" />
         {dirty && <span className="lbl">unsaved</span>}
         {text !== null && (
-          <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(text)}>Copy</Key>
+          <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(text)}>
+            Copy
+          </Key>
         )}
-        {readOnly ? <span className="lbl" title={readOnly}>read-only</span>
-          : <Key size="sm" kind="primary" busy={busy} disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Key>}
+        {readOnly ? (
+          <span className="lbl" title={readOnly}>
+            read-only
+          </span>
+        ) : (
+          <Key size="sm" kind="primary" busy={busy} disabled={!dirty || busy} onClick={() => void save()}>
+            {busy ? "Saving…" : "Save"}
+          </Key>
+        )}
       </header>
       <div className="code-editor">
         {text === null || textOf !== model.file ? (

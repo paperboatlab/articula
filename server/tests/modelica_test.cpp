@@ -98,7 +98,6 @@ struct SetEnv {
 #endif
 #endif
 
-
 TEST_CASE("omc answers parse into lists, strings and atoms", "[modelica]") {
   const auto v = mo::parse_value(R"({{Real, x, "a \"q\"", {}}, (true, "/tmp/f.xml"), Placement(true, -1)})");
   REQUIRE(v.is_list);
@@ -142,13 +141,22 @@ TEST_CASE("an omc session that ends at start says why, at once (#69)", "[omc-sta
     });
     std::string line;
     for (char ch; ::read(c, &ch, 1) == 1;) {
-      if (ch != '\n') { line += ch; continue; }
+      if (ch != '\n') {
+        line += ch;
+        continue;
+      }
       const json m = json::parse(line);
       line.clear();
       const std::string op = m["op"];
       json result = json::object();
-      if (op == "acquire") result = {{"id", "x-2"}, {"backend", "podman"}, {"work", dir.string()}, {"deps", dir.string()}, {"ipc", (dir / "ipc").string()}};
-      if (op == "ps") result = json::array({{{"id", "x-2"}, {"state", "failed"}, {"error", "omc@1.27.1 exited with code 0"}}});
+      if (op == "acquire")
+        result = {{"id", "x-2"},
+                  {"backend", "podman"},
+                  {"work", dir.string()},
+                  {"deps", dir.string()},
+                  {"ipc", (dir / "ipc").string()}};
+      if (op == "ps")
+        result = json::array({{{"id", "x-2"}, {"state", "failed"}, {"error", "omc@1.27.1 exited with code 0"}}});
       if (op == "logs") result = {{"text", "starting\nomc exited at start\n"}};
       const std::string reply = json{{"id", m["id"]}, {"ok", true}, {"result", result}}.dump() + "\n";
       if (::write(c, reply.data(), reply.size()) < 0) break;
@@ -200,11 +208,18 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
     for (int c; (c = ::accept(control, nullptr, nullptr)) >= 0;) {
       std::string line;
       for (char ch; ::read(c, &ch, 1) == 1;) {
-        if (ch != '\n') { line += ch; continue; }
+        if (ch != '\n') {
+          line += ch;
+          continue;
+        }
         const json m = json::parse(line);
         line.clear();
         json result = json::object();
-        if (m["op"] == "acquire") result = {{"id", "x-" + std::to_string(++acquires)}, {"backend", "native"}, {"work", dir.string()}, {"ipc", (dir / "ipc").string()}};
+        if (m["op"] == "acquire")
+          result = {{"id", "x-" + std::to_string(++acquires)},
+                    {"backend", "native"},
+                    {"work", dir.string()},
+                    {"ipc", (dir / "ipc").string()}};
         if (m["op"] == "ps") result = json::array();
         const std::string reply = json{{"id", m["id"]}, {"ok", true}, {"result", result}}.dump() + "\n";
         if (::write(c, reply.data(), reply.size()) < 0) break;
@@ -216,7 +231,8 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
     const auto frame = [](int c, const json& m) {
       const std::string b = m.dump();
       const std::uint32_t n = static_cast<std::uint32_t>(b.size());
-      const char len[4] = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16), static_cast<char>(n >> 24)};
+      const char len[4] = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16),
+                           static_cast<char>(n >> 24)};
       return ::write(c, len, 4) == 4 && ::write(c, b.data(), b.size()) == static_cast<ssize_t>(b.size());
     };
     for (int c, session = 1; (c = ::accept(runtime, nullptr, nullptr)) >= 0; ++session) {
@@ -273,19 +289,23 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   // the model's setup (#111): read its annotations, write experiment(…) and the simulation flags, nothing else inside
   CHECK(mo::allowed(R"(getAnnotationNamedModifiers(M, "__OpenModelica_simulationFlags"))"));
   CHECK(mo::allowed(R"(getAnnotationModifierValue(M, "experiment", "Interval"))"));
-  CHECK(mo::allowed(R"(addClassAnnotation(M, annotate=experiment(StartTime=0, StopTime=2, Tolerance=1e-06, Interval=0.004)))"));
+  CHECK(mo::allowed(
+      R"(addClassAnnotation(M, annotate=experiment(StartTime=0, StopTime=2, Tolerance=1e-06, Interval=0.004)))"));
   CHECK(mo::allowed(R"(addClassAnnotation(M, annotate=__OpenModelica_simulationFlags(s="dassl", lv="LOG_STATS")))"));
   CHECK_FALSE(mo::allowed(R"(addClassAnnotation(M, annotate=experiment(StopTime=system("ls"))))"));
   CHECK_FALSE(mo::allowed(R"(experiment(StopTime=1))"));
   CHECK_FALSE(mo::allowed(R"(addClassAnnotation(M, annotate=Documentation(info="x")))"));
   CHECK_FALSE(mo::allowed(R"(setComponentModifierValue(M, k, $Code(=experiment(StopTime=1))))"));
-  CHECK(mo::allowed("addComponent(r1, Modelica.Electrical.Analog.Basic.Resistor, M, "
-                    "annotate=Placement(transformation(extent={{-10,-10},{10,10}})))"));
+  CHECK(
+      mo::allowed("addComponent(r1, Modelica.Electrical.Analog.Basic.Resistor, M, "
+                  "annotate=Placement(transformation(extent={{-10,-10},{10,10}})))"));
   // Import ▸ Data table writes its file as a modelica:// URI through loadResource, nested in the modifier
-  CHECK(mo::allowed(R"(setComponentModifierValue(M, table.fileName, $Code(=Modelica.Utilities.Files.loadResource("modelica://M/data/x.csv"))))"));
+  CHECK(mo::allowed(
+      R"(setComponentModifierValue(M, table.fileName, $Code(=Modelica.Utilities.Files.loadResource("modelica://M/data/x.csv"))))"));
   CHECK(mo::allowed(R"(uriToFilename("modelica://M/"))"));
   CHECK(mo::allowed("setElementModifierValue(M, body.r_0, $Code((each fixed = true)))"));  // the component dialog
-  CHECK_FALSE(mo::allowed(R"(setComponentModifierValue(M, t.fileName, $Code(=Modelica.Utilities.Files.loadResourceX("x"))))"));
+  CHECK_FALSE(
+      mo::allowed(R"(setComponentModifierValue(M, t.fileName, $Code(=Modelica.Utilities.Files.loadResourceX("x"))))"));
   CHECK_FALSE(mo::allowed(R"(system("ls"))"));
   CHECK_FALSE(mo::allowed(R"(runScript("x.mos"))"));
   CHECK_FALSE(mo::allowed(R"(getClassNames(); system("ls"))"));
@@ -300,7 +320,8 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   const std::string system_call = R"j({"id": 7, "op": "omc", "expr": "system(\"ls\")"})j";
   CHECK(mo::handle(omc, system_call).find(R"("ok":false)") != std::string::npos);
   CHECK(mo::handle(omc, R"({"id": 7, "op": "nope"})").find("unknown op") != std::string::npos);
-  CHECK(mo::handle(omc, R"({"id": 7, "op": "parse_text"})").find("parse_text needs the text") != std::string::npos);  // the Text view's marks
+  CHECK(mo::handle(omc, R"({"id": 7, "op": "parse_text"})").find("parse_text needs the text") !=
+        std::string::npos);  // the Text view's marks
 
   // a refusal names its message in the catalogue (src/messages.ts), beside the request's own id: the page's toast
   // links Learn more to it
@@ -311,10 +332,12 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   CHECK(refused["error"].get<std::string>().starts_with("no folder "));
   CHECK(json::parse(mo::handle(omc, R"({"id": 7, "op": "nope"})"))["msg"] == "articula.msg.bad-request");
   CHECK(json::parse(mo::handle(omc, system_call))["msg"] == "articula.msg.not-allowed");
-  CHECK(articula::words("articula.msg.outside-workspace", {{"path", "/a"}, {"root", "/w"}}) == "/a is outside the workspace /w");
+  CHECK(articula::words("articula.msg.outside-workspace", {{"path", "/a"}, {"root", "/w"}}) ==
+        "/a is outside the workspace /w");
 }
 
-TEST_CASE("Delete moves a class or a package to the trash, the format every app writes; restore puts it back (#213)", "[server][trash]") {
+TEST_CASE("Delete moves a class or a package to the trash, the format every app writes; restore puts it back (#213)",
+          "[server][trash]") {
   mo::Omc omc;  // never started: the trash ops only touch the disk
   const auto dir = fs::temp_directory_path() / "articula_trash_test";
   fs::remove_all(dir);
@@ -324,7 +347,10 @@ TEST_CASE("Delete moves a class or a package to the trash, the format every app 
   std::ofstream(dir / "P" / "A.mo") << "within P;\nmodel A\nend A;\n";
   std::ofstream(dir / "P" / "B.mo") << "within P;\nmodel B\nend B;\n";
   const auto call = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
-  const auto read = [](const fs::path& f) { std::ifstream in(f); return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); };
+  const auto read = [](const fs::path& f) {
+    std::ifstream in(f);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  };
   REQUIRE(call({{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
 
   // Delete… of a class: to .articula/trash/<id>/P/A.mo with trashed.json beside it, out of package.order
@@ -359,14 +385,19 @@ TEST_CASE("Delete moves a class or a package to the trash, the format every app 
   CHECK(twice["reason"] == "trash-gone");
 
   // beside a newcomer that took its name: "A (restored).mo", which isn't a class name, so not in package.order
-  const std::string again = call({{"op", "delete_class"}, {"file", (dir / "P" / "A.mo").string()}, {"name", "A"}})["result"]["id"];
+  const std::string again =
+      call({{"op", "delete_class"}, {"file", (dir / "P" / "A.mo").string()}, {"name", "A"}})["result"]["id"];
   std::ofstream(dir / "P" / "A.mo") << "within P;\nmodel A \"new\"\nend A;\n";
   CHECK(call({{"op", "trash_restore"}, {"entry", again}})["result"]["path"] == "P/A (restored).mo");
   CHECK(read(dir / "P" / "A.mo") == "within P;\nmodel A \"new\"\nend A;\n");
   CHECK(read(dir / "P" / "package.order") == "B\n");
 
   // a rename the disk no longer allows: something is in the way, and the reason says so
-  const json taken = call({{"op", "rename_class"}, {"file", (dir / "P" / "B.mo").string()}, {"name", "B"}, {"newName", "A"}, {"within", "P"}});
+  const json taken = call({{"op", "rename_class"},
+                           {"file", (dir / "P" / "B.mo").string()},
+                           {"name", "B"},
+                           {"newName", "A"},
+                           {"within", "P"}});
   CHECK(taken["ok"] == false);
   CHECK(taken["reason"] == "taken");
 
@@ -381,7 +412,8 @@ TEST_CASE("Delete moves a class or a package to the trash, the format every app 
 
   // an entry whose trashed.json names a path out of it (hand-edited, or another app's bad one): refused, nothing moves
   fs::create_directories(dir / ".articula" / "trash" / "bad-1");
-  std::ofstream(dir / ".articula" / "trash" / "bad-1" / "trashed.json") << R"({"path":"../../../P/B.mo","kind":"file","time":"2026-12-06T00:00:00.000Z"})";
+  std::ofstream(dir / ".articula" / "trash" / "bad-1" / "trashed.json")
+      << R"({"path":"../../../P/B.mo","kind":"file","time":"2026-12-06T00:00:00.000Z"})";
   const json bad = call({{"op", "trash_restore"}, {"entry", "bad-1"}});
   CHECK(bad["ok"] == false);
   CHECK(bad["reason"] == "refused");
@@ -390,7 +422,7 @@ TEST_CASE("Delete moves a class or a package to the trash, the format every app 
 
   // Delete forever and Empty trash
   call({{"op", "delete_class"}, {"file", (dir / "P" / "B.mo").string()}, {"name", "B"}});
-  CHECK(call({{"op", "trash_list"}})["result"]["list"].size() == 2);   // B, and the bad entry
+  CHECK(call({{"op", "trash_list"}})["result"]["list"].size() == 2);  // B, and the bad entry
   const json purged = call({{"id", 42}, {"op", "trash_delete"}, {"entry", "bad-1"}});
   REQUIRE(purged["ok"] == true);
   CHECK(purged["id"] == 42);
@@ -401,12 +433,16 @@ TEST_CASE("Delete moves a class or a package to the trash, the format every app 
   fs::remove_all(dir);
 }
 
-TEST_CASE("the trash keeps a user's trashed.json whole, never follows a symlink out, and keeps .tar.gz whole", "[trash]") {
+TEST_CASE("the trash keeps a user's trashed.json whole, never follows a symlink out, and keeps .tar.gz whole",
+          "[trash]") {
   namespace trash = articula::trash;
   const auto root = fs::temp_directory_path() / "articula_trash_rules";
   fs::remove_all(root);
   fs::create_directories(root);
-  const auto read = [](const fs::path& f) { std::ifstream in(f); return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); };
+  const auto read = [](const fs::path& f) {
+    std::ifstream in(f);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  };
   trash::Folder bin(root, root / ".articula" / "trash", "Articula");
   // a file named trashed.json at the root sits one folder down, and trashed.json says `stored`
   std::ofstream(root / "trashed.json") << R"({"mine":true})";
@@ -439,7 +475,8 @@ TEST_CASE("the trash keeps a user's trashed.json whole, never follows a symlink 
   // a hand-edited entry whose kind or actor isn't a string: the list still reads, and the entry restores
   std::ofstream(root / "odd.mo") << "x";
   const json odd = bin.put("odd.mo");
-  std::ofstream(root / ".articula" / "trash" / odd["id"].get<std::string>() / "trashed.json") << R"({"path":"odd.mo","kind":3,"time":"2026-12-06T00:00:00.000Z","actor":null})";
+  std::ofstream(root / ".articula" / "trash" / odd["id"].get<std::string>() / "trashed.json")
+      << R"({"path":"odd.mo","kind":3,"time":"2026-12-06T00:00:00.000Z","actor":null})";
   REQUIRE(bin.list().size() == 1);
   CHECK(bin.list()[0]["kind"] == "file");
   CHECK(bin.restore(odd["id"])["path"] == "odd.mo");
@@ -462,9 +499,13 @@ TEST_CASE("the text editor reads a .mo as UTF-8; a Latin-1 one shows, and never 
   REQUIRE(u["ok"] == true);
   CHECK(u["result"]["text"] == "\xEF\xBB\xBF" + utf8);
   // Latin-1: once a crash (dump() threw on the é), now its text as UTF-8
-  const json l = read("L.mo", "model L \"Temp\xE9rature \xB0" "C\"\nend L;\n");
+  const json l = read("L.mo",
+                      "model L \"Temp\xE9rature \xB0"
+                      "C\"\nend L;\n");
   REQUIRE(l["ok"] == true);
-  CHECK(l["result"]["text"] == "model L \"Temp\xC3\xA9rature \xC2\xB0" "C\"\nend L;\n");
+  CHECK(l["result"]["text"] ==
+        "model L \"Temp\xC3\xA9rature \xC2\xB0"
+        "C\"\nend L;\n");
   // a stray byte that isn't valid UTF-8 after a valid sequence: still Latin-1, never half of each
   CHECK(read("M.mo", "\xC3\xA9\xFF")["result"]["text"] == "\xC3\x83\xC2\xA9\xC3\xBF");
   call({{"op", "close_workspace"}});
@@ -475,32 +516,42 @@ TEST_CASE("an export stays in a hub, sets only name = number", "[transfer]") {
   mo::Omc omc;  // never started: each refusal comes before omc is asked
   const auto root = std::filesystem::temp_directory_path() / "articula_transfer_test";
   using Catch::Matchers::ContainsSubstring;
-  REQUIRE_THROWS_WITH(mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "../../etc/x.mo"}}, root, true),
-                      ContainsSubstring("inside the hub"));
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "../../etc/x.mo"}}, root, true),
+      ContainsSubstring("inside the hub"));
   REQUIRE_THROWS_WITH(mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "/etc/x.mo"}}, root, true),
                       ContainsSubstring("inside the hub"));
   // a folder lets it go anywhere: the refusal is then the kind's own, past the path check
-  REQUIRE_THROWS_WITH(mo::transfer_export(omc, {{"kind", "nope"}, {"model", "M"}, {"out", "../elsewhere/x.mo"}}, root, false),
-                      ContainsSubstring("unknown kind"));
-  REQUIRE_THROWS_WITH(mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.jl"}, {"set", {{"a", "1\" -s=x"}}}}, root),
-                      ContainsSubstring("name = number"));
-  REQUIRE_THROWS_WITH(mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.jl"}, {"set", {{"a,b", "1"}}}}, root),
-                      ContainsSubstring("name = number"));
-  REQUIRE_THROWS_WITH(mo::transfer_export(omc, {{"kind", "flat"}, {"model", "Modelica.Blocks.Math.Gain"}, {"out", "g.mo"}}, root),
-                      ContainsSubstring("not a model"));
-  REQUIRE_THROWS_WITH(mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.x"}, {"lang", "fortran"}}, root),
-                      ContainsSubstring("julia, python, matlab or modelica"));
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "nope"}, {"model", "M"}, {"out", "../elsewhere/x.mo"}}, root, false),
+      ContainsSubstring("unknown kind"));
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.jl"}, {"set", {{"a", "1\" -s=x"}}}},
+                          root),
+      ContainsSubstring("name = number"));
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.jl"}, {"set", {{"a,b", "1"}}}}, root),
+      ContainsSubstring("name = number"));
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "flat"}, {"model", "Modelica.Blocks.Math.Gain"}, {"out", "g.mo"}}, root),
+      ContainsSubstring("not a model"));
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.x"}, {"lang", "fortran"}}, root),
+      ContainsSubstring("julia, python, matlab or modelica"));
   // a file there already: say so, write nothing (omc isn't asked), unless replace
   std::filesystem::create_directories(root / "out");
   std::ofstream(root / "out" / "m.mo") << "mine";
-  CHECK(mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "out/m.mo"}}, root) == nlohmann::json{{"exists", "out/m.mo"}});
+  CHECK(mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "out/m.mo"}}, root) ==
+        nlohmann::json{{"exists", "out/m.mo"}});
   std::string kept;
   std::ifstream(root / "out" / "m.mo") >> kept;
   CHECK(kept == "mine");
-  REQUIRE_THROWS(mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "out/m.mo"}, {"replace", true}}, root));  // went on to omc
+  REQUIRE_THROWS(mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "out/m.mo"}, {"replace", true}},
+                                     root));  // went on to omc
   // the transfer op needs a workspace to export into
   mo::handle(omc, R"({"id": 1, "op": "close_workspace"})");  // an earlier test may have left one open
-  CHECK(mo::handle(omc, R"({"id": 1, "op": "transfer", "kind": "flat", "model": "M", "out": "m.mo"})").find("open a folder or a hub first") != std::string::npos);
+  CHECK(mo::handle(omc, R"({"id": 1, "op": "transfer", "kind": "flat", "model": "M", "out": "m.mo"})")
+            .find("open a folder or a hub first") != std::string::npos);
   std::filesystem::remove_all(root);
 }
 
@@ -552,8 +603,9 @@ TEST_CASE("station names come from the class's short name", "[modelica]") {
 TEST_CASE("a station exported again loses the native line an FMU-path export wrote (#186)", "[modelica]") {
   const std::string toml = "# mine\n[station]\nformat = 0\nname = \"ends\"\nport = 51311 # my port\n";
   // Articula 0.2 and 0.3 wrote it under [station]; the user's lines stay
-  CHECK(mo::without_native("# mine\n[station]\nnative = \"Ends takes the FMU path, which can't be packed into a .pst\"\nformat = 0\n"
-                           "name = \"ends\"\nport = 51311 # my port\n") == toml);
+  CHECK(mo::without_native(
+            "# mine\n[station]\nnative = \"Ends takes the FMU path, which can't be packed into a .pst\"\nformat = 0\n"
+            "name = \"ends\"\nport = 51311 # my port\n") == toml);
   CHECK(mo::without_native(toml) == toml);
   CHECK(mo::without_native("[station]\nnative = \"a\"\nnative = \"b\"\nformat = 0") == "[station]\nformat = 0");
 }
@@ -572,7 +624,9 @@ TEST_CASE("a .pst is read member by member, never outside itself (#186)", "[mode
   const fs::path dir = fs::temp_directory_path() / "articula-read-pst-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
-  write_pst(dir / "old.pst", {{"PACKAGE.json", "{}"}, {"station.toml", "[station]\n"}, {"modelica/Decay.mo", "model Decay end Decay;"},
+  write_pst(dir / "old.pst", {{"PACKAGE.json", "{}"},
+                              {"station.toml", "[station]\n"},
+                              {"modelica/Decay.mo", "model Decay end Decay;"},
                               {"fmu/Decay.fmu", std::string(1000, 'x')}});
   const auto all = mo::read_pst(dir / "old.pst", [](const std::string&) { return true; });
   CHECK(all.size() == 4);
@@ -599,9 +653,11 @@ TEST_CASE("export --from-pst refuses a package with no Modelica source, and anot
   mo::Omc omc;  // never started
   write_pst(dir / "py.pst", {{"PACKAGE.json", "{}"}, {"station.toml", "[station]\n"}, {"domain/x.py", ""}});
   CHECK_THROWS_WITH(mo::export_from_pst(omc, dir / "py.pst"),
-                    Catch::Matchers::EndsWith("py.pst carries no Modelica source (modelica/<Model>.mo): it wasn't exported by Articula"));
+                    Catch::Matchers::EndsWith(
+                        "py.pst carries no Modelica source (modelica/<Model>.mo): it wasn't exported by Articula"));
   write_pst(dir / "two.pst", {{"PACKAGE.json", "{}"}, {"modelica/A.mo", ""}, {"modelica/B.mo", ""}});
-  CHECK_THROWS_WITH(mo::export_from_pst(omc, dir / "two.pst"), Catch::Matchers::ContainsSubstring("more than one Modelica source"));
+  CHECK_THROWS_WITH(mo::export_from_pst(omc, dir / "two.pst"),
+                    Catch::Matchers::ContainsSubstring("more than one Modelica source"));
   CHECK_THROWS_WITH(mo::export_from_pst(omc, dir / "none.pst"), Catch::Matchers::EndsWith("none.pst: no such file"));
   // another file at --out: said, nothing written, unless --replace
   std::ofstream(dir / "new.pst") << "mine";
@@ -636,9 +692,10 @@ TEST_CASE("export --from-pst in place never writes over an old package it kept",
 
 TEST_CASE("there is no FMU path: --path fmu is refused before omc runs, saying what to do (#186)", "[modelica]") {
   mo::Omc omc;  // never started: the refusal comes first
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "fmu"}),
-                    "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is "
-                    "native code. Export on the equations path: --path auto or ode");
+  CHECK_THROWS_WITH(
+      mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "fmu"}),
+      "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is "
+      "native code. Export on the equations path: --path auto or ode");
   CHECK_THROWS_WITH(mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "native"}),
                     "--path is auto or ode, not native");
 }
@@ -703,10 +760,12 @@ end Bounce;
   const auto station = toml::parse_file((dir / "decay-cpp" / "station.toml").string());
   const auto name = station["station"]["name"].value<std::string>();
   REQUIRE(name == "decay");
-  CHECK(read_text(dir / "decay-cpp" / "main.cpp").find("paperboat::main({.engine = \"" + *name + "\",") != std::string::npos);
+  CHECK(read_text(dir / "decay-cpp" / "main.cpp").find("paperboat::main({.engine = \"" + *name + "\",") !=
+        std::string::npos);
 
   // a when-clause takes the ODE path (F3b, #183): its reinit, among omc's simple equations, from the flat model
-  const auto bounce = mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .path = "ode", .dry = true});
+  const auto bounce =
+      mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .path = "ode", .dry = true});
   CHECK(bounce.files.at("domain/bounce.cpp").find("xr[1] = ") != std::string::npos);
   CHECK(mo::check(omc, dir / "Bounce.mo", "Bounce").ok);
   fs::remove_all(dir);
@@ -722,8 +781,9 @@ TEST_CASE("a station's torn-set LU pivots, solves and refuses a singular set", "
   const fs::path dir = fs::temp_directory_path() / "articula-torn-lu-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
-  std::ofstream(dir / "lu.cpp") << "#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
-                               << mo::torn_solver_cpp() << R"(
+  std::ofstream(dir / "lu.cpp") << "#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n#include "
+                                   "<string>\n#include <utility>\n#include <vector>\n"
+                                << mo::torn_solver_cpp() << R"(
 int main() {
   // a zero first pivot: the rows must swap; z = (1, 2, 3)
   double a[9] = {0, 2, 1, 1, 1, 1, 2, 1, 0}, b[3] = {7, 6, 4};
@@ -745,7 +805,9 @@ int main() {
 }
 )";
   const std::string q = "'" + dir.string() + "'";
-  REQUIRE(std::system(("c++ -std=c++20 -O2 -Wall -Wextra -Wshadow -Werror -o " + q + "/lu " + q + "/lu.cpp > " + q + "/cc.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system(("c++ -std=c++20 -O2 -Wall -Wextra -Wshadow -Werror -o " + q + "/lu " + q + "/lu.cpp > " + q +
+                       "/cc.log 2>&1")
+                          .c_str()) == 0);
   REQUIRE(std::system((q + "/lu > " + q + "/out.txt").c_str()) == 0);
   std::ifstream out(dir / "out.txt");
   double z0 = 0, z1 = 0, z2 = 0;
@@ -789,11 +851,14 @@ TEST_CASE("a torn set's dummy derivative is its unknown whether written $DER.y o
 static std::string init_flat(const std::string& initial) {
   return "function Twice\n  input Real u;\n  output Real y;\nalgorithm\n  y := 2.0 * u;\nend Twice;\n\n"
          "class Init\n  parameter Real k = 2.0;\n  Real x(start = 0.5);\n  Real y(start = 1.0, fixed = true);\n"
-         "  Real z(start = 1.0);\n  Real w(start = 0.3);\n  output Real o;\n" + initial +
-         "equation\n  der(x) = 1.0 - k * x - z;\n  der(y) = z - y;\n  z + w ^ 3.0 = x;\n  w - z = sin(y);\n  o = z;\nend Init;\n";
+         "  Real z(start = 1.0);\n  Real w(start = 0.3);\n  output Real o;\n" +
+         initial +
+         "equation\n  der(x) = 1.0 - k * x - z;\n  der(y) = z - y;\n  z + w ^ 3.0 = x;\n  w - z = sin(y);\n  o = "
+         "z;\nend Init;\n";
 }
 
-TEST_CASE("start() solves the initial equations for the states not fixed, and refuses a count that doesn't match", "[articula]") {
+TEST_CASE("start() solves the initial equations for the states not fixed, and refuses a count that doesn't match",
+          "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
   const std::string code = mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  der(x) = 0.0 \"steady\";\n"));
   INFO(code);
@@ -808,10 +873,13 @@ TEST_CASE("start() solves the initial equations for the states not fixed, and re
   // none: x starts at its start value, as omc's own would (with a warning)
   const std::string none = mo::ode_from_dae(xml, "Init", init_flat(""));
   CHECK(none.find("init_r") == std::string::npos);
-  CHECK(none.find("State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {get_or(in, \"y_start\"), 0.5}; }") != std::string::npos);
+  CHECK(none.find("State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return "
+                  "{get_or(in, \"y_start\"), 0.5}; }") != std::string::npos);
   // an assert() or terminate() in the section is a check, not an equation (#203's review): still one for x
-  const std::string checked = mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  assert(k > 0.0, \"k; must be positive\");\n"
-                                                                     "  der(x) = 0.0;\n  terminate(\"never\") \"a comment\";\n"));
+  const std::string checked =
+      mo::ode_from_dae(xml, "Init",
+                       init_flat("initial equation\n  assert(k > 0.0, \"k; must be positive\");\n"
+                                 "  der(x) = 0.0;\n  terminate(\"never\") \"a comment\";\n"));
   CHECK(checked.find("solve_newton(init_z, 1, init_r,") != std::string::npos);
   // more equations than states to solve for, or an initial algorithm: not on the ODE path
   CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  der(x) = 0.0;\n  z = 0.0;\n")),
@@ -825,16 +893,42 @@ TEST_CASE("start() solves the initial equations for the states not fixed, and re
 // the DAE doesn't have draws as 0; the World's own arrows and letters never draw.
 TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#185)", "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
-  const json shapes = json::array({
-      {{"ident", "bar.vis"}, {"type", "box"}, {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}}, {"r", {"x", "z", "k"}}, {"r_shape", {0, 0, 0}},
-       {"lengthDir", {1, 0, 0}}, {"widthDir", {0, 1, 0}}, {"length", "o"}, {"width", 0.125}, {"height", "nowhere"}, {"extra", 0},
-       {"color", {255, 0, 16}}},
-      {{"ident", "ball.vis"}, {"type", "sphere"}, {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}}, {"r", {0, 0, 0}}, {"r_shape", {0, 0, 0}},
-       {"lengthDir", {1, 0, 0}}, {"widthDir", {0, 1, 0}}, {"length", 0.5}, {"width", 0.5}, {"height", 0.5}, {"extra", 0},
-       {"color", {0, 0, 255}}},
-      {{"ident", "world.x_arrowLine"}, {"type", "cylinder"}, {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}}, {"r", {0, 0, 0}},
-       {"r_shape", {0, 0, 0}}, {"lengthDir", {1, 0, 0}}, {"widthDir", {0, 1, 0}}, {"length", 1}, {"width", 0.1}, {"height", 0.1},
-       {"extra", 0}, {"color", {0, 0, 0}}}});
+  const json shapes = json::array({{{"ident", "bar.vis"},
+                                    {"type", "box"},
+                                    {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}},
+                                    {"r", {"x", "z", "k"}},
+                                    {"r_shape", {0, 0, 0}},
+                                    {"lengthDir", {1, 0, 0}},
+                                    {"widthDir", {0, 1, 0}},
+                                    {"length", "o"},
+                                    {"width", 0.125},
+                                    {"height", "nowhere"},
+                                    {"extra", 0},
+                                    {"color", {255, 0, 16}}},
+                                   {{"ident", "ball.vis"},
+                                    {"type", "sphere"},
+                                    {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}},
+                                    {"r", {0, 0, 0}},
+                                    {"r_shape", {0, 0, 0}},
+                                    {"lengthDir", {1, 0, 0}},
+                                    {"widthDir", {0, 1, 0}},
+                                    {"length", 0.5},
+                                    {"width", 0.5},
+                                    {"height", 0.5},
+                                    {"extra", 0},
+                                    {"color", {0, 0, 255}}},
+                                   {{"ident", "world.x_arrowLine"},
+                                    {"type", "cylinder"},
+                                    {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}},
+                                    {"r", {0, 0, 0}},
+                                    {"r_shape", {0, 0, 0}},
+                                    {"lengthDir", {1, 0, 0}},
+                                    {"widthDir", {0, 1, 0}},
+                                    {"length", 1},
+                                    {"width", 0.1},
+                                    {"height", 0.1},
+                                    {"extra", 0},
+                                    {"color", {0, 0, 0}}}});
   const std::string code = mo::ode_from_dae_with_shapes(xml, "Init", shapes.dump());
   INFO(code);
   CHECK(code.find("const std::array<Look, 2> kShapes = {{") != std::string::npos);
@@ -845,8 +939,8 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
   CHECK(code.find("x[1], (v.o), p_.k,") != std::string::npos);
   CHECK(code.find("v.o, 0.125, 0.0}") != std::string::npos);
   CHECK(code.find("  double k = 0.0;\n") != std::string::npos);
-  CHECK(code.find("std::array<std::array<double, 24>, 2> shape_values(double t, const State& x, const Values& in, const Params& p_)") !=
-        std::string::npos);
+  CHECK(code.find("std::array<std::array<double, 24>, 2> shape_values(double t, const State& x, const Values& in, "
+                  "const Params& p_)") != std::string::npos);
   CHECK(code.find("const auto values = shape_values(0.0, x(), {}, p_);") != std::string::npos);
   CHECK(code.find("paperboat::Entity shape_entity(") != std::string::npos);
   CHECK(code.find("entities(const std::string&, double) const override { return {}; }") == std::string::npos);
@@ -962,10 +1056,11 @@ struct Registry {
 // c++ on PATH.
 struct EventRun {
   std::string out;
-  std::vector<std::pair<int, double>> events;            // (which, t)
-  std::map<double, std::vector<double>> x, d;            // at each target, and at 0
+  std::vector<std::pair<int, double>> events;  // (which, t)
+  std::map<double, std::vector<double>> x, d;  // at each target, and at 0
   bool at(int which, double when, double margin = 1e-9) const {
-    return std::any_of(events.begin(), events.end(), [&](const auto& e) { return e.first == which && std::abs(e.second - when) < margin; });
+    return std::any_of(events.begin(), events.end(),
+                       [&](const auto& e) { return e.first == which && std::abs(e.second - when) < margin; });
   }
 };
 static std::optional<EventRun> run_events(const std::string& id, const std::string& code, const std::string& props,
@@ -975,15 +1070,17 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
   fs::remove_all(dir);
   fs::create_directories(dir / "paperboat");
   std::ofstream(dir / "paperboat" / "sdk.hpp") << kDiscreteSdk;
-  std::ofstream(dir / (id + ".hpp")) << "#pragma once\n#include <paperboat/sdk.hpp>\nnamespace " << id << " { void register_" << id
-                                     << "(paperboat::Registry&); }\n";
+  std::ofstream(dir / (id + ".hpp")) << "#pragma once\n#include <paperboat/sdk.hpp>\nnamespace " << id
+                                     << " { void register_" << id << "(paperboat::Registry&); }\n";
   std::ofstream(dir / (id + ".cpp")) << code;
   std::string list;
   for (const double t : targets) list += (list.empty() ? "" : ", ") + std::to_string(t);
-  std::ofstream(dir / "run.cpp") << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include \"" << id << ".hpp\"\n"
-                                 << "using State = paperboat::solve::State;\nint main() {\n  paperboat::Registry registry;\n  " << id
-                                 << "::register_" << id << "(registry);\n  auto m = registry.make({" << props << "});\n"
-                                 << "  const double targets[] = {" << list << "};\n  const double dt = " << dt << ";\n" << R"(
+  std::ofstream(dir / "run.cpp")
+      << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include \"" << id << ".hpp\"\n"
+      << "using State = paperboat::solve::State;\nint main() {\n  paperboat::Registry registry;\n  " << id
+      << "::register_" << id << "(registry);\n  auto m = registry.make({" << props << "});\n"
+      << "  const double targets[] = {" << list << "};\n  const double dt = " << dt << ";\n"
+      << R"(
   const auto rk4 = [&](double t, State x, double h) {
     const auto add = [](State a, const State& b, double k) { for (std::size_t i = 0; i < a.size(); ++i) a[i] += k * b[i]; return a; };
     const State k1 = m->derivatives(t, x, {}), k2 = m->derivatives(t + h / 2, add(x, k1, h / 2), {}),
@@ -1040,8 +1137,9 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
 }
 )";
   const std::string q = "'" + dir.string() + "'";
-  REQUIRE(std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -I" + q + " -o " + q + "/run " + q +
-                       "/run.cpp " + q + "/" + id + ".cpp > " + q + "/cc.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -I" + q + " -o " + q +
+                       "/run " + q + "/run.cpp " + q + "/" + id + ".cpp > " + q + "/cc.log 2>&1")
+                          .c_str()) == 0);
   REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
   EventRun r;
   r.out = read_text(dir / "out.txt");
@@ -1070,7 +1168,9 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
 // and Boolean inputs as int and an output by pointer as the external clause says; one the ODE path can't take is
 // refused with its reason. `dae/externals.xml` is omc's dump of Ext.UsesC (scaled, cube, halve, twice, and total, whose
 // input is an array).
-TEST_CASE("an external C function is called through its C wrapper; one the ODE path can't take is refused naming it (#184)", "[articula]") {
+TEST_CASE(
+    "an external C function is called through its C wrapper; one the ODE path can't take is refused naming it (#184)",
+    "[articula]") {
   using Catch::Matchers::ContainsSubstring;
   std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "externals.xml");
   const auto replace = [](std::string text, const std::string& from, const std::string& to) {
@@ -1087,15 +1187,16 @@ TEST_CASE("an external C function is called through its C wrapper; one the ODE p
   CHECK(code.find("v.y = ::uses_c_external_4(x[0]);") != std::string::npos);
   CHECK(code.find("double uses_c_external_2(double, int, int);  // Ext.scaled\n") != std::string::npos);
   CHECK(code.find("uses_c_external_3") == std::string::npos);  // total isn't called
-  CHECK(code.find("[[noreturn]] void ModelicaError(const char* string) { throw std::runtime_error(string); }") != std::string::npos);
+  CHECK(code.find("[[noreturn]] void ModelicaError(const char* string) { throw std::runtime_error(string); }") !=
+        std::string::npos);
   const auto files = mo::ode_externals_from_dae(xml, "Ext.UsesC");
   REQUIRE(files.size() == 1);
   const std::string c = files.at("externals/uses_c_externals.c");
   INFO(c);
-  CHECK(c.find("double cube(double);\n/* Ext.cube */\ndouble uses_c_external_0(double x) {\n  double y = 0;\n  y = cube(x);\n  return (double)y;\n}\n") !=
-        std::string::npos);
-  CHECK(c.find("void ext_halve(double, double*);\n/* Ext.halve */\ndouble uses_c_external_1(double x) {\n  double y = 0;\n  ext_halve(x, &y);\n") !=
-        std::string::npos);
+  CHECK(c.find("double cube(double);\n/* Ext.cube */\ndouble uses_c_external_0(double x) {\n  double y = 0;\n  y = "
+               "cube(x);\n  return (double)y;\n}\n") != std::string::npos);
+  CHECK(c.find("void ext_halve(double, double*);\n/* Ext.halve */\ndouble uses_c_external_1(double x) {\n  double y = "
+               "0;\n  ext_halve(x, &y);\n") != std::string::npos);
   CHECK(c.find("double uses_c_external_2(double x, int n, int neg) {") != std::string::npos);
 #ifndef _WIN32
   // the wrappers compile as C, warnings as errors, and pass what the clause says
@@ -1119,8 +1220,9 @@ int main(void) {
 }
 )";
     const std::string q = "'" + dir.string() + "'";
-    REQUIRE(std::system(("cc -std=c11 -Wall -Wextra -Wpedantic -Werror -o " + q + "/run " + q + "/externals.c " + q + "/main.c > " + q +
-                         "/cc.log 2>&1").c_str()) == 0);
+    REQUIRE(std::system(("cc -std=c11 -Wall -Wextra -Wpedantic -Werror -o " + q + "/run " + q + "/externals.c " + q +
+                         "/main.c > " + q + "/cc.log 2>&1")
+                            .c_str()) == 0);
     REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
     CHECK(read_text(dir / "out.txt") == "27 1.5 -6 6 6\n");
     fs::remove_all(dir);
@@ -1128,14 +1230,21 @@ int main(void) {
 #endif
   // an array input (#231): its elements in a temporary array, with its size
   const std::string with_array = mo::ode_from_dae(all, "Ext.UsesC");
-  CHECK(with_array.find("v.s = ::uses_c_external_3(std::vector<double>{x[0], (2.0 * x[0])}.data(), std::size_t{2});") != std::string::npos);
-  CHECK(mo::ode_externals_from_dae(all, "Ext.UsesC").at("externals/uses_c_externals.c").find(
-            "double ext_total(const double*, size_t);\n/* Ext.total */\ndouble uses_c_external_3(const double* x, size_t x_size_1) {\n"
-            "  double y = 0;\n  y = ext_total(x, x_size_1);\n") != std::string::npos);
+  CHECK(with_array.find("v.s = ::uses_c_external_3(std::vector<double>{x[0], (2.0 * x[0])}.data(), std::size_t{2});") !=
+        std::string::npos);
+  CHECK(mo::ode_externals_from_dae(all, "Ext.UsesC")
+            .at("externals/uses_c_externals.c")
+            .find("double ext_total(const double*, size_t);\n/* Ext.total */\ndouble uses_c_external_3(const double* "
+                  "x, size_t x_size_1) {\n"
+                  "  double y = 0;\n  y = ext_total(x, x_size_1);\n") != std::string::npos);
   // what the ODE path refuses, named: an array input given a scalar, another language; and a call it can't make an argument for
-  CHECK_THROWS_WITH(mo::ode_from_dae(replace(all, "s = Ext.total({x, 2.0 * x})", "s = Ext.total(x)"), "Ext.UsesC"),
-                    ContainsSubstring("it calls the external function Ext.total: its input x is `x`, which the ODE path can't find as an array"));
-  CHECK_THROWS_WITH(mo::ode_from_dae(replace(xml, "external &quot;C&quot; y = cube(x)", "external &quot;FORTRAN 77&quot; y = cube(x)"), "Ext.UsesC"),
+  CHECK_THROWS_WITH(
+      mo::ode_from_dae(replace(all, "s = Ext.total({x, 2.0 * x})", "s = Ext.total(x)"), "Ext.UsesC"),
+      ContainsSubstring(
+          "it calls the external function Ext.total: its input x is `x`, which the ODE path can't find as an array"));
+  CHECK_THROWS_WITH(mo::ode_from_dae(replace(xml, "external &quot;C&quot; y = cube(x)",
+                                             "external &quot;FORTRAN 77&quot; y = cube(x)"),
+                                     "Ext.UsesC"),
                     ContainsSubstring("it calls the external function Ext.cube: it is external \"FORTRAN 77\""));
 }
 
@@ -1151,28 +1260,43 @@ TEST_CASE("an MSL table's external object is made from the props and passed to i
   INFO(code);
   // wrappers in name order: u_max 0, u_min 1 (not called), getTable1DValueNoDer2 2, constructor 3, destructor 4
   CHECK(code.find("  std::shared_ptr<void> tab_tableID;  // an external object\n") != std::string::npos);
-  CHECK(code.find("p_.tab_tableID = std::shared_ptr<void>(::t1_external_3(\"NoName\", \"NoName\", std::vector<double>{p_.tab_table_1_1, "
-                  "p_.tab_table_1_2, p_.tab_table_1_3, p_.tab_table_2_1, p_.tab_table_2_2, p_.tab_table_2_3, p_.tab_table_3_1, "
-                  "p_.tab_table_3_2, p_.tab_table_3_3}.data(), std::size_t{3}, std::size_t{3}, std::vector<int>{static_cast<int>(std::lround(p_.tab_columns_1)), "
-                  "static_cast<int>(std::lround(p_.tab_columns_2))}.data(), std::size_t{2}, static_cast<int>(std::lround(1.0)), "
-                  "static_cast<int>(std::lround(2.0)), ((0.0) != 0.0 ? 1 : 0), \",\", static_cast<int>(std::lround(p_.tab_nHeaderLines))), "
-                  "::t1_external_4);") != std::string::npos);
-  CHECK(code.find("v.y = ::t1_external_2((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), v.u);") != std::string::npos);
-  CHECK(code.find("void* t1_external_3(const char*, const char*, const double*, std::size_t, std::size_t, const int*, std::size_t, int, int, int, "
-                  "const char*, int);  // Modelica.Blocks.Types.ExternalCombiTable1D.constructor\n") != std::string::npos);
-  CHECK(code.find("void t1_external_4(void*);  // Modelica.Blocks.Types.ExternalCombiTable1D.destructor\n") != std::string::npos);
+  CHECK(
+      code.find(
+          "p_.tab_tableID = std::shared_ptr<void>(::t1_external_3(\"NoName\", \"NoName\", "
+          "std::vector<double>{p_.tab_table_1_1, "
+          "p_.tab_table_1_2, p_.tab_table_1_3, p_.tab_table_2_1, p_.tab_table_2_2, p_.tab_table_2_3, p_.tab_table_3_1, "
+          "p_.tab_table_3_2, p_.tab_table_3_3}.data(), std::size_t{3}, std::size_t{3}, "
+          "std::vector<int>{static_cast<int>(std::lround(p_.tab_columns_1)), "
+          "static_cast<int>(std::lround(p_.tab_columns_2))}.data(), std::size_t{2}, "
+          "static_cast<int>(std::lround(1.0)), "
+          "static_cast<int>(std::lround(2.0)), ((0.0) != 0.0 ? 1 : 0), \",\", "
+          "static_cast<int>(std::lround(p_.tab_nHeaderLines))), "
+          "::t1_external_4);") != std::string::npos);
+  CHECK(code.find("v.y = ::t1_external_2((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), v.u);") !=
+        std::string::npos);
+  CHECK(code.find("void* t1_external_3(const char*, const char*, const double*, std::size_t, std::size_t, const int*, "
+                  "std::size_t, int, int, int, "
+                  "const char*, int);  // Modelica.Blocks.Types.ExternalCombiTable1D.constructor\n") !=
+        std::string::npos);
+  CHECK(code.find("void t1_external_4(void*);  // Modelica.Blocks.Types.ExternalCombiTable1D.destructor\n") !=
+        std::string::npos);
   CHECK(code.find("#include <memory>\n") != std::string::npos);
   const auto files = mo::ode_externals_from_dae(xml, "Tab.T1");
   REQUIRE(files.size() == 1);
   const std::string c = files.at("externals/t1_externals.c");
   INFO(c);
   // no Include: each C function's prototype as Modelica's external interface gives it (MLS 12.9.1)
-  CHECK(c.find("void* ModelicaStandardTables_CombiTable1D_init3(const char*, const char*, const double*, size_t, size_t, const int*, size_t, int, "
+  CHECK(c.find("void* ModelicaStandardTables_CombiTable1D_init3(const char*, const char*, const double*, size_t, "
+               "size_t, const int*, size_t, int, "
                "int, int, const char*, int);\n") != std::string::npos);
-  CHECK(c.find("void* t1_external_3(const char* tableName, const char* fileName, const double* table, size_t table_size_1, size_t table_size_2, "
-               "const int* columns, size_t columns_size_1, int smoothness, int extrapolation, int verboseRead, const char* delimiter, int "
-               "nHeaderLines) {\n  return ModelicaStandardTables_CombiTable1D_init3(fileName, tableName, table, table_size_1, table_size_2, "
-               "columns, columns_size_1, smoothness, extrapolation, verboseRead, delimiter, nHeaderLines);\n}\n") != std::string::npos);
+  CHECK(c.find("void* t1_external_3(const char* tableName, const char* fileName, const double* table, size_t "
+               "table_size_1, size_t table_size_2, "
+               "const int* columns, size_t columns_size_1, int smoothness, int extrapolation, int verboseRead, const "
+               "char* delimiter, int "
+               "nHeaderLines) {\n  return ModelicaStandardTables_CombiTable1D_init3(fileName, tableName, table, "
+               "table_size_1, table_size_2, "
+               "columns, columns_size_1, smoothness, extrapolation, verboseRead, delimiter, nHeaderLines);\n}\n") !=
+        std::string::npos);
   CHECK(c.find("void t1_external_4(void* externalCombiTable1D) {\n  if (!externalCombiTable1D) return;\n  "
                "ModelicaStandardTables_CombiTable1D_close(externalCombiTable1D);\n}\n") != std::string::npos);
 #ifndef _WIN32
@@ -1213,49 +1337,59 @@ int main(void) {
 }
 )";
     const std::string q = "'" + dir.string() + "'";
-    REQUIRE(std::system(("cc -std=c11 -Wall -Wextra -Wpedantic -Werror -o " + q + "/run " + q + "/externals.c " + q + "/main.c > " + q +
-                         "/cc.log 2>&1").c_str()) == 0);
+    REQUIRE(std::system(("cc -std=c11 -Wall -Wextra -Wpedantic -Werror -o " + q + "/run " + q + "/externals.c " + q +
+                         "/main.c > " + q + "/cc.log 2>&1")
+                            .c_str()) == 0);
     REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
     CHECK(read_text(dir / "out.txt") == "NoName NoName 3 3 2 3 2 1 2 0 , 0\n2.5 3.5\n1\n");
     fs::remove_all(dir);
   }
 #endif
   // a CombiTable2Ds the same way (`dae/combi_table_2d.xml`, table = [0, 1, 2; 0, 0, 1; 1, 2, 4], u1 and u2 its inputs)
-  const std::string two = mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_2d.xml"), "Tab.T2");
+  const std::string two =
+      mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_2d.xml"), "Tab.T2");
   INFO(two);
-  CHECK(two.find("std::vector<double>{p_.tab_table_1_1, p_.tab_table_1_2, p_.tab_table_1_3, p_.tab_table_2_1, p_.tab_table_2_2, "
-                 "p_.tab_table_2_3, p_.tab_table_3_1, p_.tab_table_3_2, p_.tab_table_3_3}.data(), std::size_t{3}, std::size_t{3}") != std::string::npos);
+  CHECK(two.find("std::vector<double>{p_.tab_table_1_1, p_.tab_table_1_2, p_.tab_table_1_3, p_.tab_table_2_1, "
+                 "p_.tab_table_2_2, "
+                 "p_.tab_table_2_3, p_.tab_table_3_1, p_.tab_table_3_2, p_.tab_table_3_3}.data(), std::size_t{3}, "
+                 "std::size_t{3}") != std::string::npos);
   CHECK(two.find("v.y = ::t2_external_2((p_.tab_tableID).get(), v.u1, v.u2);") != std::string::npos);
   // a table read from a file: refused with its reason (`dae/combi_table_file.xml`, tableOnFile = true)
-  CHECK_THROWS_WITH(mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_file.xml"), "Tab.TF"),
-                    "can't be an ODE: the table tab is read from a file (tableOnFile = true), and a station's module has no file access: "
-                    "give the table in the model (table = [...], tableOnFile = false)");
+  CHECK_THROWS_WITH(
+      mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_file.xml"), "Tab.TF"),
+      "can't be an ODE: the table tab is read from a file (tableOnFile = true), and a station's module has no file "
+      "access: "
+      "give the table in the model (table = [...], tableOnFile = false)");
 }
 
 // A CombiTimeTable's time events (F4b, #231): `when {time >= pre(nextTimeEvent), initial()}`, a vector of conditions,
 // runs when either rises, at the start too; its equations in the order they read each other (nextTimeEvent from the
 // nextTimeEventScaled just found). `dae/combi_time_table.xml` is omc's dump of TT (table = [0, 0; 1, 1; 1, 3; 2, 0],
 // x' = y), its flat model `combi_time_table.flat.mo`.
-TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in the event iteration (#231)", "[articula]") {
+TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in the event iteration (#231)",
+          "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_time_table.xml");
   const std::string flat = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_time_table.flat.mo");
   const std::string code = mo::ode_from_dae(xml, "Tab.TT", flat);
   INFO(code);
   CHECK(code.find("if (rose(0) || rose(1)) {  // when {time >= pre(tab.nextTimeEvent), initial()}\n"
                   "      next[0] = static_cast<double>(::tt_external_0((p_.tab_tableID).get(), v.tab_timeScaled));\n"
-                  "      next[1] = static_cast<double>(((next[0] < 1e60) ? next[0] : 1e60));\n    }") != std::string::npos);
+                  "      next[1] = static_cast<double>(((next[0] < 1e60) ? next[0] : 1e60));\n    }") !=
+        std::string::npos);
   CHECK(code.find("constexpr bool kAtStart[] = {false, true};") != std::string::npos);
   // the value between events: nextTimeEvent and its pre() both from d, as they are between events
-  CHECK(code.find("v.cse1 = ::tt_external_3((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), v.tab_timeScaled, v.tab_nextTimeEventScaled, d[0]);") !=
-        std::string::npos);
+  CHECK(code.find("v.cse1 = ::tt_external_3((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), "
+                  "v.tab_timeScaled, v.tab_nextTimeEventScaled, d[0]);") != std::string::npos);
   const auto files = mo::ode_externals_from_dae(xml, "Tab.TT", flat);
   INFO(files.at("externals/tt_externals.c"));
-  CHECK(files.at("externals/tt_externals.c").find("double ModelicaStandardTables_CombiTimeTable_nextTimeEvent(void*, double);\n") != std::string::npos);
+  CHECK(files.at("externals/tt_externals.c")
+            .find("double ModelicaStandardTables_CombiTimeTable_nextTimeEvent(void*, double);\n") != std::string::npos);
 }
 
 // Relations, pre() and a discrete variable on the ODE path (F3, #183): a relay with hysteresis, its relations held
 // in the discrete state and their crossings events; the rest of the hybrid part refused with its reason.
-TEST_CASE("a station holds its relations and discrete variables between events, and refuses what it can't take", "[articula]") {
+TEST_CASE("a station holds its relations and discrete variables between events, and refuses what it can't take",
+          "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml");  // omc's dump of Relay
   const std::string code = mo::ode_from_dae(xml, "Relay");
   INFO(code);
@@ -1263,11 +1397,13 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
   CHECK(code.find("v.on = (((!d[0]) && (d[1] != 0.0)) || (d[0] && (d[2] != 0.0)));") != std::string::npos);
   CHECK(code.find("(x[0] > 0.6)") != std::string::npos);
   std::string smooth = xml;  // omc makes no events inside smooth(), so neither does the station
-  smooth.replace(smooth.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "smooth(0, if x &gt; 0.6 then 1.0 else 0.0)");
+  smooth.replace(smooth.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40,
+                 "smooth(0, if x &gt; 0.6 then 1.0 else 0.0)");
   CHECK(mo::ode_from_dae(smooth, "Relay").find("((x[0] > 0.6) ? 1.0 : 0.0)") != std::string::npos);
   CHECK(code.find("return {{\"on\", \"\"}, {\"x < lo\", \"\"}, {\"x < hi\", \"\"}};") != std::string::npos);
 #ifndef _WIN32
-  const std::string props = R"({"lo", 0.2}, {"hi", 1.0}, {"x_start", 0.0})";  // its props' defaults, as Simplicial gives them
+  const std::string props =
+      R"({"lo", 0.2}, {"hi", 1.0}, {"x_start", 0.0})";  // its props' defaults, as Simplicial gives them
   if (const auto run = run_events("relay", code, props, {0.5, 2.0, 3.0, 3.5})) {
     INFO(run->out);
     // on from the start (x < lo, x < hi); x rises at 1/s to hi = 1 (t = 1), then falls at 0.5/s to lo = 0.2 (t = 2.6)
@@ -1286,7 +1422,8 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
   // one that starts at exactly 0 (x > 0, x(0) = 0) turns true as x leaves 0 (#207's review: a held relation flipped
   // on each event went back to false on the next step in the first, and never fired in the second). It is the first
   // relation in solving order, d[1].
-  for (const auto& [relation, at_start] : {std::pair{std::string("time &gt;= 1.0"), false}, std::pair{std::string("x &gt; 0.0"), true}}) {
+  for (const auto& [relation, at_start] :
+       {std::pair{std::string("time &gt;= 1.0"), false}, std::pair{std::string("x &gt; 0.0"), true}}) {
     std::string at_zero = xml;
     at_zero.replace(at_zero.find("noEvent(x &gt; 0.6)"), 19, relation);
     const std::string held = mo::ode_from_dae(at_zero, "Relay");
@@ -1304,14 +1441,17 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
 #endif
   // the hybrid part the ODE path doesn't take: a when-clause (for now), sample(), an integer function's events
   std::string when = xml;
-  when.replace(when.find("<equation id=\"3\">"), 0, "<whenEquation id=\"9\"><WhenOperator>on := true</WhenOperator></whenEquation>\n");
+  when.replace(when.find("<equation id=\"3\">"), 0,
+               "<whenEquation id=\"9\"><WhenOperator>on := true</WhenOperator></whenEquation>\n");
   CHECK_THROWS_WITH(mo::ode_from_dae(when, "Relay"), Catch::Matchers::ContainsSubstring("it has a when-clause"));
   std::string sampled = xml;
   sampled.replace(sampled.find("x &lt; lo or"), 9, "sample(0.0, 0.1)");
-  CHECK_THROWS_WITH(mo::ode_from_dae(sampled, "Relay"), Catch::Matchers::ContainsSubstring("it uses sample(), a sampled or clocked part"));
+  CHECK_THROWS_WITH(mo::ode_from_dae(sampled, "Relay"),
+                    Catch::Matchers::ContainsSubstring("it uses sample(), a sampled or clocked part"));
   std::string floored = xml;
   floored.replace(floored.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "floor(x)");
-  CHECK_THROWS_WITH(mo::ode_from_dae(floored, "Relay"), Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
+  CHECK_THROWS_WITH(mo::ode_from_dae(floored, "Relay"),
+                    Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
   std::string quiet = xml;
   quiet.replace(quiet.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "noEvent(floor(x))");
   CHECK_NOTHROW(mo::ode_from_dae(quiet, "Relay"));
@@ -1350,14 +1490,16 @@ end Ball2;
 TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre and initial() (#183)", "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "ball.xml");  // omc's dump of Ball2
   REQUIRE(xml.find("elsewhen") == std::string::npos);
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2"), Catch::Matchers::ContainsSubstring("whose branches need the flat model"));
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2"),
+                    Catch::Matchers::ContainsSubstring("whose branches need the flat model"));
   const std::string code = mo::ode_from_dae(xml, "Ball2", kBallFlat);
   INFO(code);
   CHECK(code.find("xr[1] = (-(p_.e * x[1]));") != std::string::npos);  // reinit(v, -e * pre(v)): v before the event
   CHECK(code.find("} else if (rose(1)) {  // elsewhen time >= 2.0") != std::string::npos);
   CHECK(code.find("v.n = d[0];") != std::string::npos);  // held between events
 #ifndef _WIN32
-  if (const auto run = run_events("ball2", code, R"({"e", 0.8}, {"g", 9.81}, {"h_start", 1.0}, {"v_start", 0.0})", {1.9, 2.1, 3.0})) {
+  if (const auto run = run_events("ball2", code, R"({"e", 0.8}, {"g", 9.81}, {"h_start", 1.0}, {"v_start", 0.0})",
+                                  {1.9, 2.1, 3.0})) {
     INFO(run->out);
     // impacts: t1 = sqrt(2h0/g), then every 2·e^k·v1/g
     const double g = 9.81, e = 0.8, v1 = std::sqrt(2 * g);
@@ -1382,7 +1524,8 @@ TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre a
   }
   // steps of 0.25 s, one ending exactly at t = 2 (#210's review): time >= 2 turns true there once and stays true, so
   // the elsewhen runs once. Flipped on each event, it went back to false and ran again a step later.
-  if (const auto run = run_events("ball2", code, R"({"e", 0.8}, {"g", 9.81}, {"h_start", 1.0}, {"v_start", 0.0})", {2.5, 3.0}, 0.25)) {
+  if (const auto run = run_events("ball2", code, R"({"e", 0.8}, {"g", 9.81}, {"h_start", 1.0}, {"v_start", 0.0})",
+                                  {2.5, 3.0}, 0.25)) {
     INFO(run->out);
     const double g = 9.81, e = 0.8, v1 = std::sqrt(2 * g);
     std::vector<double> impact = {v1 / g};
@@ -1406,9 +1549,12 @@ TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre a
     f.replace(f.find(from), from.size(), to);
     return f;
   };
-  CHECK(mo::ode_from_dae(xml, "Ball2", changed("    hit = time;\n", "    hit = floor(time);\n")).find("std::floor(t)") != std::string::npos);
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen floor(time) >= 2.0 then")),
-                    Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
+  CHECK(
+      mo::ode_from_dae(xml, "Ball2", changed("    hit = time;\n", "    hit = floor(time);\n")).find("std::floor(t)") !=
+      std::string::npos);
+  CHECK_THROWS_WITH(
+      mo::ode_from_dae(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen floor(time) >= 2.0 then")),
+      Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
   // what the ODE path doesn't take in a when-clause, with its reason
   const auto refused = [&](const std::string& from, const std::string& to) {
     std::string f = kBallFlat;
@@ -1418,13 +1564,16 @@ TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre a
   CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    terminate(\"done\");\n")),
                     Catch::Matchers::ContainsSubstring("terminate()"));
   // a vector of conditions runs when any of them rises (#231)
-  CHECK(mo::ode_from_dae(xml, "Ball2", refused("when h < 0.0 then", "when {h < 0.0, time > 5.0} then")).find("if (rose(0) || rose(1)) {") !=
-        std::string::npos);
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    if h < 0.0 then\n      hit = time;\n    end if;\n")),
-                    Catch::Matchers::ContainsSubstring("an if inside a when-clause"));
+  CHECK(mo::ode_from_dae(xml, "Ball2", refused("when h < 0.0 then", "when {h < 0.0, time > 5.0} then"))
+            .find("if (rose(0) || rose(1)) {") != std::string::npos);
+  CHECK_THROWS_WITH(
+      mo::ode_from_dae(xml, "Ball2",
+                       refused("    hit = time;\n", "    if h < 0.0 then\n      hit = time;\n    end if;\n")),
+      Catch::Matchers::ContainsSubstring("an if inside a when-clause"));
   CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    y = time;\n")),
                     Catch::Matchers::ContainsSubstring("assigns no discrete variable"));
-  CHECK_NOTHROW(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    hit = time;\n    assert(h > -1.0, \"below\");\n")));
+  CHECK_NOTHROW(mo::ode_from_dae(xml, "Ball2",
+                                 refused("    hit = time;\n", "    hit = time;\n    assert(h > -1.0, \"below\");\n")));
 }
 
 // The damped Newton a station solves its nonlinear torn sets with (F2, #182), compiled as the station compiles it.
@@ -1436,7 +1585,8 @@ TEST_CASE("a station's torn-set Newton converges from the start values and says 
   const fs::path dir = fs::temp_directory_path() / "articula-torn-newton-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
-  std::ofstream(dir / "newton.cpp") << "#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
+  std::ofstream(dir / "newton.cpp") << "#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n#include "
+                                       "<string>\n#include <utility>\n#include <vector>\n"
                                     << mo::torn_solver_cpp() << R"(
 int main() {
   // z0 + z1^3 = 1, z0 = z1: z1^3 + z1 − 1 = 0
@@ -1473,7 +1623,8 @@ int main() {
 }
 )";
   const std::string q = "'" + dir.string() + "'";
-  REQUIRE(std::system(("c++ -std=c++20 -O2 -o " + q + "/newton " + q + "/newton.cpp > " + q + "/cc.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system(
+              ("c++ -std=c++20 -O2 -o " + q + "/newton " + q + "/newton.cpp > " + q + "/cc.log 2>&1").c_str()) == 0);
   REQUIRE(std::system((q + "/newton > " + q + "/out.txt").c_str()) == 0);
   std::ifstream out(dir / "out.txt");
   double z0 = 0, z1 = 0, w1 = 0;
@@ -1490,7 +1641,8 @@ int main() {
   std::string line;
   std::getline(out, line);
   std::getline(out, line);
-  CHECK_THAT(line, Catch::Matchers::StartsWith("the nonlinear torn set of equations 7 did not converge at t = 1.5 in 50 iterations (|r| = "));
+  CHECK_THAT(line, Catch::Matchers::StartsWith(
+                       "the nonlinear torn set of equations 7 did not converge at t = 1.5 in 50 iterations (|r| = "));
   fs::remove_all(dir);
 }
 
@@ -1551,7 +1703,7 @@ end Knot;
   INFO(k);
   CHECK(k.find("solve_newton(") != std::string::npos);
   CHECK(k.find("nonlinear in") != std::string::npos);
-  CHECK(k.find("jac[") != std::string::npos);  // analytic, not finite differences
+  CHECK(k.find("jac[") != std::string::npos);             // analytic, not finite differences
   CHECK(k.find("3.0 * std::pow(") != std::string::npos);  // d(z^3)/dz
   // F3 (#183, #207's review): a relation inside the nonlinear set makes no event there, where omc makes one: auto takes
   // the equations path (there is no other, F6, #186) and says so; pre() there reads the discrete state, which holds
@@ -1567,10 +1719,12 @@ equation
   w = z;
 end KnotRelation;
 )";
-  const auto relation = mo::generate(omc, {.source = dir / "KnotRelation.mo", .model = "KnotRelation", .out = dir / "rel-cpp", .dry = true});
+  const auto relation = mo::generate(
+      omc, {.source = dir / "KnotRelation.mo", .model = "KnotRelation", .out = dir / "rel-cpp", .dry = true});
   CHECK(relation.path == "ode");
   CHECK_THAT(Catch::Detail::stringify(relation.notices),
-             Catch::Matchers::ContainsSubstring("inside a nonlinear torn set ((w) > (0.5)) makes no event here"));  // as omc writes it: z is w
+             Catch::Matchers::ContainsSubstring(
+                 "inside a nonlinear torn set ((w) > (0.5)) makes no event here"));  // as omc writes it: z is w
   std::ofstream(dir / "KnotPre.mo") << R"(model KnotPre
   Real x(start = 1, fixed = true);
   Real y, z;
@@ -1584,7 +1738,8 @@ equation
   w = z;
 end KnotPre;
 )";
-  const auto pre = mo::generate(omc, {.source = dir / "KnotPre.mo", .model = "KnotPre", .out = dir / "pre-cpp", .path = "ode", .dry = true});
+  const auto pre = mo::generate(
+      omc, {.source = dir / "KnotPre.mo", .model = "KnotPre", .out = dir / "pre-cpp", .path = "ode", .dry = true});
   CHECK(pre.path == "ode");
   CHECK(pre.files.at("domain/knot_pre.cpp").find("solve_newton(") != std::string::npos);
   fs::remove_all(dir);
@@ -1613,7 +1768,8 @@ end Relay;
   CHECK(r.path == "ode");
   CHECK(r.reason == "ODE: its events on the Model's discrete state");
   CHECK(r.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
-  const auto ode = mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "ode", .path = "ode", .dry = true});
+  const auto ode =
+      mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "ode", .path = "ode", .dry = true});
   CHECK(ode.path == "ode");
   CHECK(ode.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
   fs::remove_all(dir);
@@ -1625,23 +1781,30 @@ end Relay;
 static std::map<double, double> run_station(const fs::path& out, const std::string& name, const fs::path& flow,
                                             const std::string& node) {
   const std::string q = "'" + out.string() + "'";
-  REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q + "/cmake.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system(
+              ("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q + "/cmake.log 2>&1")
+                  .c_str()) == 0);
   REQUIRE(std::system(("cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1").c_str()) == 0);
-  REQUIRE(std::system((q + "/build/paperboat-" + name + " --run --psf '" + flow.string() + "' >" + q + "/run.jsonl 2>" + q + "/run.log").c_str()) == 0);
+  REQUIRE(std::system((q + "/build/paperboat-" + name + " --run --psf '" + flow.string() + "' >" + q + "/run.jsonl 2>" +
+                       q + "/run.log")
+                          .c_str()) == 0);
   std::map<double, double> out_v;
   std::ifstream in(out / "run.jsonl");
   for (std::string line; std::getline(in, line);) {
     const json m = json::parse(line, nullptr, false);  // a line that is no JSON (a library's print) is skipped
-    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node) out_v[m["t"].get<double>()] = m["v"].get<double>();
+    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node)
+      out_v[m["t"].get<double>()] = m["v"].get<double>();
   }
   return out_v;
 }
 
 // MotorMSD built and run on the ODE path matches QA's hand-derived ODE (reference.py: the rotor lumped into the mass,
 // m + J/r², the same model), RK4 at 0.1 ms; and a torn set that turns singular mid-run ends the run with its reason.
-TEST_CASE("a linear torn set runs as the hand-derived ODE, and a singular one stops the run (#181)", "[modelica][omc][station]") {
+TEST_CASE("a linear torn set runs as the hand-derived ODE, and a singular one stops the run (#181)",
+          "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
-  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
     SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
   const fs::path dir = fs::temp_directory_path() / "articula-torn-run-test";
   fs::remove_all(dir);
@@ -1654,7 +1817,9 @@ TEST_CASE("a linear torn set runs as the hand-derived ODE, and a singular one st
   "edges": [{"from": ["u", "y"], "to": ["motor-msd-1", "u"]}, {"from": ["motor-msd-1", "x"], "to": ["graph-x", "in"]}]},
   "run": {"duration": 5.0, "dt": 0.001, "solver": "rk4"}})";
   mo::Omc omc(in_tmp());
-  REQUIRE(mo::generate(omc, {.source = dir / "MotorMSD.mo", .model = "MotorMSD", .out = dir / "ode", .path = "ode"}).path == "ode");
+  REQUIRE(
+      mo::generate(omc, {.source = dir / "MotorMSD.mo", .model = "MotorMSD", .out = dir / "ode", .path = "ode"}).path ==
+      "ode");
   const auto x = run_station(dir / "ode", "motor-msd", dir / "open.psf", "graph-x");
   REQUIRE(x.size() > 4900);
   // reference.py: L di/dt = u − R i − kt v/r; (m + J/r²) dv/dt = kt i/r − ks x − b v
@@ -1679,7 +1844,8 @@ TEST_CASE("a linear torn set runs as the hand-derived ODE, and a singular one st
   }
   double worst = 0, at = 0;
   for (const auto& [t, v] : x)
-    if (const auto it = ref.find(std::lround(t * 1000)); it != ref.end() && std::abs(t - 1.0) > 0.0015 && std::abs(v - it->second) > worst)
+    if (const auto it = ref.find(std::lround(t * 1000));
+        it != ref.end() && std::abs(t - 1.0) > 0.0015 && std::abs(v - it->second) > worst)
       worst = std::abs(v - it->second), at = t;
   INFO("the largest difference, " << worst << " m, is at t = " << at << " s");
   CHECK(x.rbegin()->second == Catch::Approx(0.05).margin(1e-5));  // kt·V/(R·r·ks)
@@ -1703,11 +1869,16 @@ end Pinch;
     {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}}],
   "edges": [{"from": ["pinch-1", "y"], "to": ["graph-y", "in"]}]},
   "run": {"duration": 5.0, "dt": 0.25, "solver": "rk4"}})";
-  REQUIRE(mo::generate(omc, {.source = dir / "Pinch.mo", .model = "Pinch", .out = dir / "pinch", .path = "ode"}).path == "ode");
+  REQUIRE(mo::generate(omc, {.source = dir / "Pinch.mo", .model = "Pinch", .out = dir / "pinch", .path = "ode"}).path ==
+          "ode");
   const std::string q = "'" + (dir / "pinch").string() + "'";
-  REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q + "/cmake.log 2>&1").c_str()) == 0);
+  REQUIRE(std::system(
+              ("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q + "/cmake.log 2>&1")
+                  .c_str()) == 0);
   REQUIRE(std::system(("cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1").c_str()) == 0);
-  std::system((q + "/build/paperboat-pinch --run --psf '" + (dir / "pinch.psf").string() + "' >" + q + "/run.jsonl 2>&1").c_str());
+  std::system(
+      (q + "/build/paperboat-pinch --run --psf '" + (dir / "pinch.psf").string() + "' >" + q + "/run.jsonl 2>&1")
+          .c_str());
   const std::string run = read_text(dir / "pinch" / "run.jsonl");
   INFO(run);
   CHECK(run.find("is singular at t = 1") != std::string::npos);
@@ -1718,7 +1889,8 @@ end Pinch;
 // (F2, #182): y + z^3 = x, z + 2y = sin(x), x' = −y, RK4 at 10 ms.
 TEST_CASE("a nonlinear torn set runs as its ODE (#182)", "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
-  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
     SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
   const fs::path dir = fs::temp_directory_path() / "articula-newton-run-test";
   fs::remove_all(dir);
@@ -1742,14 +1914,19 @@ end Knot;
   "edges": [{"from": ["knot-1", "xo"], "to": ["graph-x", "in"]}]},
   "run": {"duration": 3.0, "dt": 0.01, "solver": "rk4"}})";
   mo::Omc omc(in_tmp());
-  REQUIRE(mo::generate(omc, {.source = dir / "Knot.mo", .model = "Knot", .out = dir / "knot", .path = "ode"}).path == "ode");
+  REQUIRE(mo::generate(omc, {.source = dir / "Knot.mo", .model = "Knot", .out = dir / "knot", .path = "ode"}).path ==
+          "ode");
   const auto x = run_station(dir / "knot", "knot", dir / "knot.psf", "graph-x");
   REQUIRE(x.size() > 290);
   // y from x: z = sin(x) − 2y and y + z^3 = x, so g(y) = y + (sin(x) − 2y)^3 − x = 0
   const auto y_of = [](double xv) {
-    const auto g = [&](double y) { const double z = std::sin(xv) - 2 * y; return y + z * z * z - xv; };
+    const auto g = [&](double y) {
+      const double z = std::sin(xv) - 2 * y;
+      return y + z * z * z - xv;
+    };
     double lo = -10, hi = 10;
-    for (int i = 0; i < 200; ++i) (g(0.5 * (lo + hi)) > 0 ? lo : hi) = 0.5 * (lo + hi);  // g(−10) > 0 > g(10), one root for x ≥ 1
+    for (int i = 0; i < 200; ++i)
+      (g(0.5 * (lo + hi)) > 0 ? lo : hi) = 0.5 * (lo + hi);  // g(−10) > 0 > g(10), one root for x ≥ 1
     return 0.5 * (lo + hi);
   };
   double s = 1, h = 0.01, worst = 0, at = 0;
@@ -1760,7 +1937,8 @@ end Knot;
     s += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
   }
   for (const auto& [t, v] : x)
-    if (const auto it = ref.find(std::lround(t * 100)); it != ref.end() && std::abs(v - it->second) > worst) worst = std::abs(v - it->second), at = t;
+    if (const auto it = ref.find(std::lround(t * 100)); it != ref.end() && std::abs(v - it->second) > worst)
+      worst = std::abs(v - it->second), at = t;
   INFO("the largest difference, " << worst << ", is at t = " << at << " s");
   CHECK(worst < 1e-9);
   fs::remove_all(dir);
@@ -1771,7 +1949,8 @@ end Knot;
 // feedthrough, the loop would be solved at the hits only, with u held over each step.
 TEST_CASE("a linear station without feedthrough closes a loop with a controller", "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
-  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
     SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
   const fs::path dir = fs::temp_directory_path() / "articula-linear-loop-test";
   fs::remove_all(dir);
@@ -1800,16 +1979,26 @@ end PlantLinear;
     {"from": ["plant-linear-1", "y"], "to": ["graph-y", "in"]}]},
   "run": {"duration": 2.0, "dt": 0.01, "solver": "rk4"}})";
   mo::Omc omc(in_tmp());
-  REQUIRE(mo::generate(omc, {.source = dir / "PlantLinear.mo", .model = "PlantLinear", .out = dir / "plant", .path = "ode",
-                             .linear = mo::LinearSpec{.states = {"plant.x"}, .inputs = {"u"}, .outputs = {"y"},
-                                                      .A = {{-1}}, .B = {{1}}, .C = {{1}}, .D = {{0}}}})
+  REQUIRE(mo::generate(omc, {.source = dir / "PlantLinear.mo",
+                             .model = "PlantLinear",
+                             .out = dir / "plant",
+                             .path = "ode",
+                             .linear = mo::LinearSpec{.states = {"plant.x"},
+                                                      .inputs = {"u"},
+                                                      .outputs = {"y"},
+                                                      .A = {{-1}},
+                                                      .B = {{1}},
+                                                      .C = {{1}},
+                                                      .D = {{0}}}})
               .path == "ode");
   const auto y = run_station(dir / "plant", "plant-linear", dir / "loop.psf", "graph-y");
   REQUIRE(y.size() > 150);
   double worst = 0, at = 0;
   for (const auto& [t, v] : y)
-    if (const double exact = 2.0 / 3.0 * (1 - std::exp(-3 * t)); std::abs(v - exact) > worst) worst = std::abs(v - exact), at = t;
-  INFO("the largest difference, " << worst << ", is at t = " << at << " s; log: " << read_text(dir / "plant" / "run.log"));
+    if (const double exact = 2.0 / 3.0 * (1 - std::exp(-3 * t)); std::abs(v - exact) > worst)
+      worst = std::abs(v - exact), at = t;
+  INFO("the largest difference, " << worst << ", is at t = " << at
+                                  << " s; log: " << read_text(dir / "plant" / "run.log"));
   CHECK(worst < 1e-6);
   fs::remove_all(dir);
 }
@@ -1838,7 +2027,8 @@ static Scene run_scene(const fs::path& out, const std::string& name, const fs::p
 
 // QA's MultiBody variant (2026-12-05): the motor turns a Revolute carrying an arm, the rack slides a Prismatic carrying
 // a block, a spring shape's length is 0.15 − pri.s, and a wall stands at 0.27 m. A torn system of 5 (F1, F2).
-static const char* kMotorMSDViz = R"(model MotorMSDViz "DC motor driving a mass-spring-damper, with MultiBody shapes for the Station's 3D view"
+static const char* kMotorMSDViz =
+    R"(model MotorMSDViz "DC motor driving a mass-spring-damper, with MultiBody shapes for the Station's 3D view"
   parameter Modelica.Units.SI.Resistance R = 1 "Armature resistance";
   parameter Modelica.Units.SI.Inductance L = 0.01 "Armature inductance";
   parameter Real kt(unit = "N.m/A") = 0.05 "Motor constant";
@@ -1887,7 +2077,8 @@ end MotorMSDViz;
 // frame. (Until F6, #186, the FMU path drew the same scene within 3.0e-7 m, 1.8e-5 rad and 1.8e-7 m over 352 frames.)
 TEST_CASE("QA's MultiBody variant draws its scene on the ODE path (#185)", "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
-  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
     SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
   const fs::path dir = fs::temp_directory_path() / "articula-multibody-test";
   fs::remove_all(dir);
@@ -2017,9 +2208,11 @@ double cube(double x) {
 #ifndef _WIN32
 // The model with C externals exports on the ODE path, its C copied in and compiled as C, and runs as its ODE:
 // x' = −2x + t³ + x/2, y = 2x, the same RK4 at 10 ms here.
-TEST_CASE("a model's external C functions are compiled into the station, which runs as its ODE (#184)", "[modelica][omc][station]") {
+TEST_CASE("a model's external C functions are compiled into the station, which runs as its ODE (#184)",
+          "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
-  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
     SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
   const fs::path dir = fs::temp_directory_path() / "articula-externals-run-test";
   fs::remove_all(dir);
@@ -2044,9 +2237,12 @@ TEST_CASE("a model's external C functions are compiled into the station, which r
   CHECK(fs::is_regular_file(ext / "Ext" / "lib" / "cubelib.h"));
   CHECK(fs::is_regular_file(ext / "ModelicaUtilities.h"));
   CHECK(read_text(ext / "uses_c_externals.c").find("#include \"Ext/include/twice.c.inc\"") != std::string::npos);
-  CHECK(read_text(ext / "Ext" / "include" / "twice.c.inc").find("#include \"../../ModelicaUtilities.h\"") != std::string::npos);
+  CHECK(read_text(ext / "Ext" / "include" / "twice.c.inc").find("#include \"../../ModelicaUtilities.h\"") !=
+        std::string::npos);
   CHECK(read_text(dir / "ode" / "CMakeLists.txt").find("LANGUAGES C CXX") != std::string::npos);
-  CHECK(std::any_of(r.notices.begin(), r.notices.end(), [](const std::string& n) { return n.find("Ext.cube, Ext.halve, Ext.scaled, Ext.twice") != std::string::npos; }));
+  CHECK(std::any_of(r.notices.begin(), r.notices.end(), [](const std::string& n) {
+    return n.find("Ext.cube, Ext.halve, Ext.scaled, Ext.twice") != std::string::npos;
+  }));
   const auto y = run_station(dir / "ode", "uses-c", dir / "uses.psf", "graph-y");
   REQUIRE(y.size() > 190);
   const double h = 0.01;
@@ -2056,16 +2252,20 @@ TEST_CASE("a model's external C functions are compiled into the station, which r
   for (long k = 0; k <= 200; ++k) {
     ref[k] = 2 * x;
     const double t = static_cast<double>(k) * h;
-    const double k1 = f(t, x), k2 = f(t + h / 2, x + h / 2 * k1), k3 = f(t + h / 2, x + h / 2 * k2), k4 = f(t + h, x + h * k3);
+    const double k1 = f(t, x), k2 = f(t + h / 2, x + h / 2 * k1), k3 = f(t + h / 2, x + h / 2 * k2),
+                 k4 = f(t + h, x + h * k3);
     x += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
   }
   double worst = 0, at = 0;
   for (const auto& [t, v] : y)
-    if (const auto it = ref.find(std::lround(t * 100)); it != ref.end() && std::abs(v - it->second) > worst) worst = std::abs(v - it->second), at = t;
+    if (const auto it = ref.find(std::lround(t * 100)); it != ref.end() && std::abs(v - it->second) > worst)
+      worst = std::abs(v - it->second), at = t;
   INFO("the largest difference, " << worst << ", is at t = " << at << " s");
   CHECK(worst < 1e-9);
   // exported again without the externals, nothing of them stays to be compiled into the module
-  std::ofstream(dir / "Plain.mo") << "model Plain\n  Real x(start = 1, fixed = true);\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n  der(x) = -x;\n  y = x;\nend Plain;\n";
+  std::ofstream(dir / "Plain.mo")
+      << "model Plain\n  Real x(start = 1, fixed = true);\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n  "
+         "der(x) = -x;\n  y = x;\nend Plain;\n";
   mo::generate(omc, {.source = dir / "Plain.mo", .model = "Plain", .out = dir / "ode", .path = "ode"});
   CHECK(!fs::exists(ext));
   fs::remove_all(dir);
@@ -2082,17 +2282,21 @@ TEST_CASE("a binary-only external function is refused on the ODE path, naming it
   write_ext_package(dir);
   mo::Omc omc(in_tmp());
   const fs::path source = dir / "Ext" / "package.mo";
-  const std::string why = "it calls the external function Ext.closed: its library closedlib comes as a binary only (no closedlib.c in "
-                          "modelica://Ext/Resources/Source, modelica://Ext/Resources/C-Sources), and the ODE path compiles an external "
-                          "function from its C sources";
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "ode", .path = "ode", .dry = true}),
-                    ContainsSubstring("can't be a station yet: " + why));
+  const std::string why =
+      "it calls the external function Ext.closed: its library closedlib comes as a binary only (no closedlib.c in "
+      "modelica://Ext/Resources/Source, modelica://Ext/Resources/C-Sources), and the ODE path compiles an external "
+      "function from its C sources";
+  CHECK_THROWS_WITH(
+      mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "ode", .path = "ode", .dry = true}),
+      ContainsSubstring("can't be a station yet: " + why));
   CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "auto", .dry = true}),
                     ContainsSubstring("can't be a station yet: " + why));
   // C that includes a file outside the library's include and source folders: refused, naming the function and the file
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesStray", .out = dir / "ode", .path = "ode", .dry = true}),
-                    ContainsSubstring("can't be a station yet: it calls the external function Ext.stray: its C includes \"../../../outside.h\" (") &&
-                        ContainsSubstring("outside.h), outside Ext's include and source folders"));
+  CHECK_THROWS_WITH(
+      mo::generate(omc, {.source = source, .model = "Ext.UsesStray", .out = dir / "ode", .path = "ode", .dry = true}),
+      ContainsSubstring("can't be a station yet: it calls the external function Ext.stray: its C includes "
+                        "\"../../../outside.h\" (") &&
+          ContainsSubstring("outside.h), outside Ext's include and source folders"));
   fs::remove_all(dir);
 }
 
@@ -2103,13 +2307,15 @@ static std::map<double, double> signal_of(const fs::path& out, const std::string
   std::ifstream in(out / "run.jsonl");
   for (std::string line; std::getline(in, line);) {
     const json m = json::parse(line, nullptr, false);
-    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node) v[m["t"].get<double>()] = m["v"].get<double>();
+    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node)
+      v[m["t"].get<double>()] = m["v"].get<double>();
   }
   return v;
 }
 
 // The largest difference of `run` from `ref` at the run's samples, and where.
-static std::pair<double, double> worst_of(const std::map<double, double>& run, const std::function<double(double)>& ref) {
+static std::pair<double, double> worst_of(const std::map<double, double>& run,
+                                          const std::function<double(double)>& ref) {
   std::pair<double, double> w{0.0, 0.0};
   for (const auto& [t, v] : run)
     if (std::abs(v - ref(t)) > w.first) w = {std::abs(v - ref(t)), t};
@@ -2119,9 +2325,11 @@ static std::pair<double, double> worst_of(const std::map<double, double>& run, c
 // The MSL's CombiTable1Ds given inline exports on the ODE path under Auto (F4b, #231): its tableID made by the MSL's
 // own C (ModelicaStandardTables, its file reading compiled out), and the run reads the table's linear interpolation,
 // its two columns, and the extrapolation through the last two points on either side.
-TEST_CASE("an MSL CombiTable1Ds given inline runs on the ODE path, matching its interpolation (#231)", "[modelica][omc][station]") {
+TEST_CASE("an MSL CombiTable1Ds given inline runs on the ODE path, matching its interpolation (#231)",
+          "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
-  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
     SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
   const fs::path dir = fs::temp_directory_path() / "articula-table1d-test";
   fs::remove_all(dir);
@@ -2153,7 +2361,8 @@ end Lookup;
   const fs::path lib = dir / "ode" / "domain" / "externals" / "Modelica" / "lib";
   CHECK(read_text(lib / "ModelicaStandardTables.c").starts_with("/* Articula (articula#231)"));
   CHECK(read_text(lib / "ModelicaStandardTables.c").find("#define NO_FILE_SYSTEM\n") != std::string::npos);
-  CHECK(read_text(lib / "ModelicaStandardTablesUsertab.c").find("#define DUMMY_FUNCTION_USERTAB\n") != std::string::npos);
+  CHECK(read_text(lib / "ModelicaStandardTablesUsertab.c").find("#define DUMMY_FUNCTION_USERTAB\n") !=
+        std::string::npos);
   CHECK(fs::is_regular_file(lib / "ModelicaStandardTables.h"));
   CHECK(!fs::exists(lib / "ModelicaIO.c"));
   CHECK(!fs::exists(lib / "ModelicaMatIO.c"));
@@ -2183,7 +2392,8 @@ end Lookup;
 // off its 10 ms clock, so x' = y integrates each piece exactly; without them RK4 would step over the jump.
 TEST_CASE("an MSL CombiTimeTable runs on the ODE path with its time events (#231)", "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
-  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
     SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
   const fs::path dir = fs::temp_directory_path() / "articula-timetable-test";
   fs::remove_all(dir);
@@ -2210,7 +2420,8 @@ end Profile;
   const auto r = mo::generate(omc, {.source = dir / "Profile.mo", .model = "Profile", .out = dir / "ode"});
   INFO(r.reason);
   REQUIRE(r.path == "ode");
-  CHECK(r.reason == "ODE: its events on the Model's discrete state; its external functions compiled from their C sources");
+  CHECK(r.reason ==
+        "ODE: its events on the Model's discrete state; its external functions compiled from their C sources");
   run_station(dir / "ode", "profile", dir / "profile.psf", "graph-y");
   const auto y = signal_of(dir / "ode", "graph-y"), area = signal_of(dir / "ode", "graph-area");
   REQUIRE(y.size() > 190);
@@ -2248,12 +2459,16 @@ equation
 end OnFile;
 )";
   mo::Omc omc(in_tmp());
-  const std::string why = "the table tab is read from a file (tableOnFile = true), and a station's module has no file access: give the "
-                          "table in the model (table = [...], tableOnFile = false)";
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "ode", .path = "ode", .dry = true}),
-                    Catch::Matchers::ContainsSubstring("can't be a station yet: " + why));
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "auto", .dry = true}),
-                    Catch::Matchers::ContainsSubstring("can't be a station yet: " + why));
+  const std::string why =
+      "the table tab is read from a file (tableOnFile = true), and a station's module has no file access: give the "
+      "table in the model (table = [...], tableOnFile = false)";
+  CHECK_THROWS_WITH(
+      mo::generate(omc,
+                   {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "ode", .path = "ode", .dry = true}),
+      Catch::Matchers::ContainsSubstring("can't be a station yet: " + why));
+  CHECK_THROWS_WITH(
+      mo::generate(omc, {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "auto", .dry = true}),
+      Catch::Matchers::ContainsSubstring("can't be a station yet: " + why));
   fs::remove_all(dir);
 }
 
@@ -2264,9 +2479,11 @@ TEST_CASE("check finds a class inside a package and loads no MSL it doesn't use 
   fs::create_directories(dir / "Basics" / "Interfaces");
   std::ofstream(dir / "Basics" / "package.mo") << "package Basics\nend Basics;\n";
   std::ofstream(dir / "Basics" / "package.order") << "Interfaces\nTank\nLoop\n";
-  std::ofstream(dir / "Basics" / "Interfaces" / "package.mo") << "within Basics;\npackage Interfaces\nend Interfaces;\n";
+  std::ofstream(dir / "Basics" / "Interfaces" / "package.mo")
+      << "within Basics;\npackage Interfaces\nend Interfaces;\n";
   std::ofstream(dir / "Basics" / "Interfaces" / "package.order") << "Port\n";
-  std::ofstream(dir / "Basics" / "Interfaces" / "Port.mo") << "within Basics.Interfaces;\nconnector Port\n  Real p;\n  flow Real q;\nend Port;\n";
+  std::ofstream(dir / "Basics" / "Interfaces" / "Port.mo")
+      << "within Basics.Interfaces;\nconnector Port\n  Real p;\n  flow Real q;\nend Port;\n";
   std::ofstream(dir / "Basics" / "Tank.mo") << R"(within Basics;
 model Tank
   parameter Real area = 2;
@@ -2292,7 +2509,8 @@ end Loop;
   CHECK(r.message.find("Modelica") == std::string::npos);
   CHECK(r.message.find("Curl") == std::string::npos);
   const auto names = mo::parse_value(omc.call("getClassNames()"));
-  CHECK(std::none_of(names.items.begin(), names.items.end(), [](const mo::OmValue& v) { return v.atom == "Modelica"; }));
+  CHECK(
+      std::none_of(names.items.begin(), names.items.end(), [](const mo::OmValue& v) { return v.atom == "Modelica"; }));
   CHECK(mo::check(omc, dir / "Basics" / "Tank.mo", "Basics.Tank").ok);
   CHECK(mo::import_model(omc, dir / "Basics" / "Tank.mo", "").to_json().is_object());  // `articula icon` too
   fs::remove_all(dir);
@@ -2333,7 +2551,8 @@ end Clamp;
   CHECK(domain.find("p_.lim = p_.umax;") != std::string::npos);  // not the folded 24.0
   CHECK(domain.find(R"({.id = "r")") == std::string::npos);
   const auto named = [&](std::string_view what) {
-    return std::any_of(r.notices.begin(), r.notices.end(), [&](const std::string& n) { return n.find(what) != std::string::npos; });
+    return std::any_of(r.notices.begin(), r.notices.end(),
+                       [&](const std::string& n) { return n.find(what) != std::string::npos; });
   };
   CHECK(named("parameter r = 2"));
   CHECK_FALSE(named("parameter umax"));
@@ -2341,7 +2560,9 @@ end Clamp;
   CHECK(read_text(dir / "Clamp.mo") == source);
   CHECK(mo::parse_value(omc.call("list(Clamp)")).atom.find("Evaluate") == std::string::npos);
   const auto names = mo::parse_value(omc.call("getClassNames()"));
-  CHECK(std::none_of(names.items.begin(), names.items.end(), [](const mo::OmValue& v) { return v.atom.find("Clamp") != std::string::npos && v.atom != "Clamp"; }));
+  CHECK(std::none_of(names.items.begin(), names.items.end(), [](const mo::OmValue& v) {
+    return v.atom.find("Clamp") != std::string::npos && v.atom != "Clamp";
+  }));
   fs::remove_all(dir);
 }
 
@@ -2370,8 +2591,10 @@ end Held;
   const auto stop = [&](std::string_view stage, double) {
     if (stage == "generate" && !stopped) stopped = true, omc.shutdown();
   };
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Held.mo", .model = "Held", .out = dir / "held-cpp", .live = true, .progress = stop}),
-                    Catch::Matchers::ContainsSubstring("shutting down"));
+  CHECK_THROWS_WITH(
+      mo::generate(
+          omc, {.source = dir / "Held.mo", .model = "Held", .out = dir / "held-cpp", .live = true, .progress = stop}),
+      Catch::Matchers::ContainsSubstring("shutting down"));
   CHECK(stopped);
   fs::remove_all(dir);
 }
@@ -2455,8 +2678,8 @@ std::string status_of(int port, const std::string& method, const std::string& pa
   std::string out;
   if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) {
     const std::string req = method + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\n" +
-                            (origin.empty() ? "" : "Origin: " + origin + "\r\n") + "Content-Length: " + std::to_string(body.size()) +
-                            "\r\nConnection: close\r\n\r\n" + body;
+                            (origin.empty() ? "" : "Origin: " + origin + "\r\n") +
+                            "Content-Length: " + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
     (void)::send(fd, req.data(), req.size(), 0);
     char buf[512];
     for (ssize_t n; (n = ::recv(fd, buf, sizeof buf, 0)) > 0;) out.append(buf, static_cast<std::size_t>(n));
@@ -2477,8 +2700,10 @@ void pipelined(int port, const std::string& origin, const std::string& host) {
   addr.sin_port = htons(static_cast<uint16_t>(port));
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   REQUIRE(::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
-  std::string req = "GET / HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: " + origin + "\r\n\r\n";
+  std::string req = "GET / HTTP/1.1\r\nHost: " + host +
+                    "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: " +
+                    origin + "\r\n\r\n";
   // a text frame, masked as a client's must be (with a zero key: the payload as it is)
   req += static_cast<char>(0x81);
   req += static_cast<char>(0x80 | 126);
@@ -2489,8 +2714,7 @@ void pipelined(int port, const std::string& origin, const std::string& host) {
   timeval two{2, 0};
   ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &two, sizeof two);
   char buf[512];
-  while (::recv(fd, buf, sizeof buf, 0) > 0) {
-  }
+  while (::recv(fd, buf, sizeof buf, 0) > 0) {}
   ::close(fd);
 }
 
@@ -2551,7 +2775,8 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
   // paperboat's CLI: settings set records that it ran
   const fs::path written = tmp / "settings-set", cli = tmp / "paperboat";
-  std::ofstream(cli) << "#!/bin/sh\n[ \"$1 $2\" = \"settings set\" ] && cat > '" << written.string() << "'\necho '{}'\n";
+  std::ofstream(cli) << "#!/bin/sh\n[ \"$1 $2\" = \"settings set\" ] && cat > '" << written.string()
+                     << "'\necho '{}'\n";
   fs::permissions(cli, fs::perms::owner_all);
   const int port = 31000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
   const pid_t pid = fork();
@@ -2563,12 +2788,13 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
     std::freopen("/dev/null", "w", stdout);
-    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app", (tmp / "dist").c_str(),
-          static_cast<char*>(nullptr));
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
   const std::string p = std::to_string(port), here = "127.0.0.1:" + p;
-  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
   // its own page loads, by any of this computer's names, and its socket works from it
   for (const std::string& name : {here, "localhost:" + p, "[::1]:" + p}) {
@@ -2594,8 +2820,9 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
     return fs::exists(written);
   };
   // another site's page: its socket closes before it says or does anything
-  for (const std::string& refused : {std::string("http://evil.example"), std::string("https://evil.example"), "http://localhost.evil.example:" + p,
-                                    "http://localhost:" + std::to_string(port + 1), "ws://evil.example:" + p, std::string("null")}) {
+  for (const std::string& refused :
+       {std::string("http://evil.example"), std::string("https://evil.example"), "http://localhost.evil.example:" + p,
+        "http://localhost:" + std::to_string(port + 1), "ws://evil.example:" + p, std::string("null")}) {
     INFO("origin " << refused);
     fs::remove(written);
     const auto got = open_from(port, refused);
@@ -2625,11 +2852,13 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   // a page's flush (POST /api/settings, a patch) is written from this server's own page, and from a rebound name
   // never: settings.json is written only by the CLI's settings set, which never runs
   const std::string patch = R"({"theme": "dark"})";
-  CHECK(refused_write([&] { CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch) == "HTTP/1.1 200 OK"); }));
+  CHECK(refused_write(
+      [&] { CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch) == "HTTP/1.1 200 OK"); }));
   for (const auto& [host, origin] : std::vector<std::pair<std::string, std::string>>{
            {evil, "http://" + evil}, {evil, ""}, {here, "http://" + evil}, {here, "http://evil.example"}}) {
     INFO("POST /api/settings, Host " << host << ", Origin " << origin);
-    CHECK_FALSE(refused_write([&] { CHECK(status_of(port, "POST", "/api/settings", host, origin, patch).starts_with("HTTP/1.1 403")); }));
+    CHECK_FALSE(refused_write(
+        [&] { CHECK(status_of(port, "POST", "/api/settings", host, origin, patch).starts_with("HTTP/1.1 403")); }));
   }
 
   ::kill(pid, SIGTERM);
@@ -2662,10 +2891,12 @@ void check_contract_tokens(const json& doc) {
   CHECK((h == 1 || h == 2));
   CHECK_FALSE((w == 2 && h == 2));
 
-  static const std::set<std::string> kStrokes = {"ink", "muted", "electrical", "translational", "thermal", "fluid", "magnetic", "rotational"};  // never "signal"
+  static const std::set<std::string> kStrokes = {"ink",     "muted", "electrical", "translational",
+                                                 "thermal", "fluid", "magnetic",   "rotational"};  // never "signal"
   static const std::set<std::string> kWeights = {"thin", "normal", "wire"};
   static const std::set<std::string> kDashes = {"solid", "axis", "dash", "dot", "dashdot"};
-  static const std::set<std::string> kFills = {"none", "ink", "raised", "sunken", "electrical", "translational", "thermal", "fluid", "magnetic", "rotational"};
+  static const std::set<std::string> kFills = {"none",          "ink",     "raised", "sunken",   "electrical",
+                                               "translational", "thermal", "fluid",  "magnetic", "rotational"};
   static const std::set<std::string> kCorners = {"0", "sm", "md"};
   static const std::set<std::string> kFonts = {"sans", "mono"};
   static const std::set<double> kSizes = {12.0, 12.5, 13.0, 15.0, 30.0};
@@ -2760,8 +2991,12 @@ TEST_CASE("checked-in MSL icon goldens obey contract §3 and §4 token tables", 
   REQUIRE(rports.size() == 3);
   CHECK(rports[0] == json{{"id", "p"}, {"class", "PositivePin"}, {"side", "left"}, {"at", 50}, {"variant", "filled"}});
   CHECK(rports[1] == json{{"id", "n"}, {"class", "NegativePin"}, {"side", "right"}, {"at", 50}, {"variant", "hollow"}});
-  CHECK(rports[2] == json{{"id", "heatPort"}, {"class", "HeatPort_a"}, {"side", "bottom"}, {"at", 50},
-                          {"variant", "filled"}, {"if", "useHeatPort"}});
+  CHECK(rports[2] == json{{"id", "heatPort"},
+                          {"class", "HeatPort_a"},
+                          {"side", "bottom"},
+                          {"at", 50},
+                          {"variant", "filled"},
+                          {"if", "useHeatPort"}});
   CHECK(resistor["connectors"]["PositivePin"]["potential"][0] == json{{"id", "v"}, {"unit", "V"}});
   CHECK(resistor["connectors"]["PositivePin"]["flow"][0] == json{{"id", "i"}, {"unit", "A"}});
   CHECK(resistor["connectors"]["HeatPort_a"]["dash"] == "dashed");
@@ -2773,8 +3008,10 @@ TEST_CASE("checked-in MSL icon goldens obey contract §3 and §4 token tables", 
   const json inertia = read_golden("Inertia");
   const auto& iports = inertia["icon"]["ports"];
   REQUIRE(iports.size() == 2);
-  CHECK(iports[0] == json{{"id", "flange_a"}, {"class", "Flange_a"}, {"side", "left"}, {"at", 50}, {"variant", "filled"}});
-  CHECK(iports[1] == json{{"id", "flange_b"}, {"class", "Flange_b"}, {"side", "right"}, {"at", 50}, {"variant", "hollow"}});
+  CHECK(iports[0] ==
+        json{{"id", "flange_a"}, {"class", "Flange_a"}, {"side", "left"}, {"at", 50}, {"variant", "filled"}});
+  CHECK(iports[1] ==
+        json{{"id", "flange_b"}, {"class", "Flange_b"}, {"side", "right"}, {"at", 50}, {"variant", "hollow"}});
   CHECK(inertia["connectors"]["Flange_a"]["size"] == 10);
   CHECK(inertia["connectors"]["Flange_a"]["weight"] == 1.8);
   CHECK(inertia["notice"]["simplified"] == 3);
@@ -2796,10 +3033,16 @@ TEST_CASE("iconTransformation quantises edge slots, snaps rotation, and spreads 
 
   // Rotation snaps to 90° (85° -> 90° anticlockwise turns (-100, 0) into (0, -100) -> bottom 50);
   // mirrored extent (x1 > x2) keeps its centre.
-  mo::RawPort rot_port{.id = "q", .class_name = "Pin", .has_placement = true,
-                       .x1 = -110, .y1 = -10, .x2 = -90, .y2 = 10, .rotation = 85.0};
-  mo::RawPort mir_port{.id = "m", .class_name = "Pin", .has_placement = true,
-                       .x1 = 110, .y1 = -10, .x2 = 90, .y2 = 10, .rotation = 0.0};
+  mo::RawPort rot_port{.id = "q",
+                       .class_name = "Pin",
+                       .has_placement = true,
+                       .x1 = -110,
+                       .y1 = -10,
+                       .x2 = -90,
+                       .y2 = 10,
+                       .rotation = 85.0};
+  mo::RawPort mir_port{
+      .id = "m", .class_name = "Pin", .has_placement = true, .x1 = 110, .y1 = -10, .x2 = 90, .y2 = 10, .rotation = 0.0};
 
   // Three ports colliding on left @ 50 spread across free 5-unit slots and record moved distances.
   mo::RawPort c1{.id = "a", .class_name = "Pin", .has_placement = true, .x1 = -110, .y1 = -2, .x2 = -90, .y2 = 2};
@@ -2837,10 +3080,13 @@ TEST_CASE("Icon(graphics) quantiser maps primitives, drops Bitmap/DynamicSelect,
       "{-175.0,-100.0,175.0,100.0,true,-,-,,{"
       "DynamicSelect(Rectangle(true,{0,0},0,{0,0,0},{255,255,255},LinePattern.Dash,FillPattern.HorizontalCylinder,0.5,"
       "BorderPattern.None,{{-100,50},{100,-50}},18.0), Rectangle(extent={{0,0},{10,10}})),"
-      "Ellipse(true,{0,0},0,{160,160,160},{0,0,0},LinePattern.Solid,FillPattern.None,0.1,{{-40,40},{40,-40}},30.0,210.0),"
-      "Polygon(true,{0,0},0,{0,0,0},{0,0,0},LinePattern.Solid,FillPattern.Solid,0.25,{{-20,10},{20,0},{-20,-10}},Smooth.None),"
+      "Ellipse(true,{0,0},0,{160,160,160},{0,0,0},LinePattern.Solid,FillPattern.None,0.1,{{-40,40},{40,-40}},30.0,210."
+      "0),"
+      "Polygon(true,{0,0},0,{0,0,0},{0,0,0},LinePattern.Solid,FillPattern.Solid,0.25,{{-20,10},{20,0},{-20,-10}},"
+      "Smooth.None),"
       "Bitmap(extent={{-10,-10},{10,10}}, fileName=\"modelica://Pkg/img.png\"),"
-      "Text(true,{0,0},0,{0,0,0},{0,0,0},LinePattern.Solid,FillPattern.None,0.25,{{-100,-60},{100,-90}},\"k=%k\",0.0,{-1,-1,-1},\"\",{},TextAlignment.Center)"
+      "Text(true,{0,0},0,{0,0,0},{0,0,0},LinePattern.Solid,FillPattern.None,0.25,{{-100,-60},{100,-90}},\"k=%k\",0.0,{-"
+      "1,-1,-1},\"\",{},TextAlignment.Center)"
       "}}");
   mo::ImportNotice notice;
   const json icon = mo::quantise_icon({wide}, {}, notice);
@@ -2877,10 +3123,13 @@ TEST_CASE("icon_art keeps the graphics whole: gradients, angles, text, a visible
       "{-100.0,-100.0,100.0,100.0,true,-,-,,{"
       "Rectangle(true,{0,0},0,{64,64,64},{192,192,192},LinePattern.Solid,FillPattern.HorizontalCylinder,0.25,"
       "BorderPattern.None,{{-100,-10},{-50,10}},0),"
-      "Line(useHeatPort,{0,0},0,{{0,-100},{0,-30}},{127,0,0},LinePattern.Dot,0.25,{Arrow.None,Arrow.Filled},3,Smooth.Bezier),"
-      "Ellipse(true,{0,0},0,{160,160,160},{0,0,0},LinePattern.Solid,FillPattern.None,0.1,{{-40,40},{40,-40}},30.0,210.0,EllipseClosure.None),"
+      "Line(useHeatPort,{0,0},0,{{0,-100},{0,-30}},{127,0,0},LinePattern.Dot,0.25,{Arrow.None,Arrow.Filled},3,Smooth."
+      "Bezier),"
+      "Ellipse(true,{0,0},0,{160,160,160},{0,0,0},LinePattern.Solid,FillPattern.None,0.1,{{-40,40},{40,-40}},30.0,210."
+      "0,EllipseClosure.None),"
       "Bitmap(extent={{-10,-10},{10,10}}, fileName=\"modelica://Pkg/img.png\"),"
-      "Text(true,{0,0},0,{0,0,0},{0,0,0},LinePattern.Solid,FillPattern.None,0.25,{{-150,-40},{150,-80}},\"R=%R\",0.0,{-1,-1,-1},\"\",{},TextAlignment.Left)"
+      "Text(true,{0,0},0,{0,0,0},{0,0,0},LinePattern.Solid,FillPattern.None,0.25,{{-150,-40},{150,-80}},\"R=%R\",0.0,{-"
+      "1,-1,-1},\"\",{},TextAlignment.Left)"
       "}}");
   const json art = mo::icon_art({anno});
   REQUIRE(art.size() == 1);
@@ -2921,7 +3170,8 @@ TEST_CASE("live omc importer matches MSL goldens and resolves array, if, and fal
 
   // Local fixture with Pin p[n] and `if useHeatPort`, copied where omc sees files (the project).
   const fs::path bus_mo = fs::temp_directory_path() / "articula-BusNode.mo";
-  fs::copy_file(fs::path(PAPERBOAT_TEST_DATA) / "modelica" / "BusNode.mo", bus_mo, fs::copy_options::overwrite_existing);
+  fs::copy_file(fs::path(PAPERBOAT_TEST_DATA) / "modelica" / "BusNode.mo", bus_mo,
+                fs::copy_options::overwrite_existing);
   const auto bus = mo::import_model(omc, bus_mo);
   check_contract_tokens(bus.to_json());
   REQUIRE(bus.icon["ports"].size() == 3);
@@ -2979,7 +3229,8 @@ static json control(const fs::path& sock, const std::string& op) {
   std::snprintf(a.sun_path, sizeof a.sun_path, "%s", sock.c_str());
   std::string line;
   const std::string m = "{\"id\": 1, \"op\": \"" + op + "\"}\n";
-  if (::connect(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::write(s, m.data(), m.size()) == static_cast<ssize_t>(m.size())) {
+  if (::connect(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 &&
+      ::write(s, m.data(), m.size()) == static_cast<ssize_t>(m.size())) {
     char c;
     pollfd p{s, POLLIN, 0};
     while (::poll(&p, 1, 10000) > 0 && ::read(s, &c, 1) == 1 && c != '\n') line += c;
@@ -3039,46 +3290,78 @@ struct Store {
     const fs::path bin = home.parent_path() / "paperboat";
     fs::create_directories(example);
     fs::create_directories(example_hub);
-    std::ofstream(bin) << "#!/bin/sh\n[ \"$*\" != \"example list --json\" ] && [ \"$1\" = example ] && printf '%s\\n' \"$@\" > " << (home.parent_path() / "example-args").string() << "\n"
-                       << "[ \"$1 $2\" = \"hub list\" ] && echo '[{\"id\": \"h1\", \"name\": \"tank-lab\", \"path\": \"" << hub.string()
-                       << "\", \"place\": \"local\", \"shown\": \"~/hubs/tank-lab\"}, {\"id\": \"hx\", \"name\": \"lab\", \"path\": \"" << example_hub.string()
-                       << "\", \"place\": \"local\", \"shown\": \"lab\"}]'\n"
-                       // every app's examples, where they are: the read-only folders (paperboat#75)
-                       << "[ \"$*\" = \"example list --json\" ] && echo '[{\"id\": \"modelica/01-decay\", \"app\": \"articula\", \"name\": \"01 Decay\", \"path\": \""
-                       << example.string() << "\"}, {\"id\": \"hubs/lab\", \"app\": \"malachite\", \"name\": \"Lab\", \"path\": \"" << example_hub.string() << "\"}]'\n"
-                       << "[ \"$1 $2 $3\" = \"app open simplicial\" ] && echo '{\"app\": \"simplicial\", \"url\": \"http://127.0.0.1:30471/\"}'\n"
-                       // the hub's other apps (paperboat-ui#129): the apps, what runs, and Malachite's page on a workspace
-                       << "[ \"$*\" = \"app list --json\" ] && echo '[{\"name\": \"malachite\", \"label\": \"Malachite\", \"opens\": [\"md\"], \"installed\": {}}]'\n"
-                       << "[ \"$*\" = \"session list --json\" ] && echo '[{\"id\": \"malachite-1\", \"app\": \"malachite\", \"url\": \"http://127.0.0.1:30474/\", \"project\": \"/w\"}]'\n"
-                       << "[ \"$1 $2 $3 $5 $6\" = \"app open malachite --no-open --json\" ] && echo \"$4\" > " << (home.parent_path() / "app-open-root").string() << " && echo '{\"url\": \"http://127.0.0.1:30474\"}'\n"
-                       << "[ \"$*\" = \"example list --app articula --json\" ] && echo '[{\"id\": \"modelica/01-decay\", \"app\": \"articula\", "
-                       << "\"kind\": \"modelica\", \"name\": \"01 Decay\", \"description\": \"exponential decay\", \"path\": \"/ex/modelica/01-decay\"}]'\n"
-                       << "[ \"$*\" = \"example open modelica/01-decay --json\" ] && echo '{\"id\": \"modelica/01-decay\", \"path\": \"/home/modelica/01-decay\", \"session\": \"s1\"}'\n"
-                       << "[ \"$*\" = \"example open modelica/99-none --json\" ] && echo '{\"error\": \"no example modelica/99-none\"}' && exit 2\n"
-                       // paperboat#296, once index-on is there: a paperboat with --index, and a package you don't have
-                       << "[ -e \"$(dirname \"$0\")/index-on\" ] && [ \"$*\" = \"example list --app articula --index --json\" ] && echo '[{\"id\": \"msl/lotka\", \"app\": \"articula\", "
-                       << "\"name\": \"Lotka\", \"source\": \"index\", \"package\": \"msl\", \"version\": \"4.0.0\", \"index\": \"paperboatlab\", \"path\": null}]' && exit 0\n"
-                       << "[ \"$*\" = \"example open msl/lotka --json\" ] && echo '{\"error\": \"msl/lotka is in msl, which you do not have\", \"install\": "
-                       << "{\"package\": \"msl\", \"version\": \"4.0.0\", \"command\": \"paperboat package install msl\"}}' && exit 2\n"
-                       << "[ \"$*\" = \"package install msl --dry-run --json\" ] && echo '{\"dry_run\": true, \"ok\": true, \"package\": \"msl\", \"addons\": [{\"kind\": \"modelica-library\", \"name\": \"Modelica\", \"state\": \"install\"}]}' && exit 0\n"
-                       << "[ \"$1 $2 $4 $6\" = \"example open --to --json\" ] && printf '{\"id\": \"%s\", \"path\": \"/ex/modelica/01-decay\"}\\n' \"$3\"\n"
-                       << "[ \"$1 $2 $4 $6 $7\" = \"example copy --to --open --json\" ] && { [ -e \"$5/01-decay\" ] && echo \"{\\\"error\\\": \\\"$5/01-decay is there already; copy it to another folder\\\"}\" && exit 2; "
-                       << "mkdir \"$5/01-decay\" && printf '{\"id\": \"%s\", \"path\": \"%s/01-decay\", \"cache\": false}\\n' \"$3\" \"$5\"; }\n"
-                       // settings: the file as it is (the real one reads it with its checks)
-                       << "[ \"$*\" = \"settings --json\" ] && { cat \"$PAPERBOAT_HOME/settings.json\" 2>/dev/null || echo '{}'; exit 0; }\n"
-                       // settings set: the patch from stdin written down, the next file put in place (the real one merges it under a lock)
-                       << "[ \"$1 $2\" = \"settings set\" ] && { stat -L -c %a /proc/self/fd/0 > " << (home.parent_path() / "settings-mode").string() << "; cat > " << (home.parent_path() / "settings-patch").string() << "; echo \"$*\" > "
-                       << (home.parent_path() / "settings-args").string() << "; grep -q refuse " << (home.parent_path() / "settings-patch").string()
-                       << " && echo '{\"error\": \"refused\"}' && exit 2; grep -q hang " << (home.parent_path() / "settings-patch").string() << " && exec sleep 60; cp " << (home.parent_path() / "settings-next").string() << " \"$PAPERBOAT_HOME/settings.json\"; echo '{}'; exit 0; }\n"
-                       // the add-ons, with their owners (articula#239): $FAKE_ADDONS is `addon list modelica-library --json`
-                       << "[ -n \"$FAKE_ADDONS\" ] && [ \"$*\" = \"addon list modelica-library --json\" ] && { cat \"$FAKE_ADDONS\"; exit 0; }\n"
-                       // the libraries (the owner, 2026-12-06: the user's, in every workspace): with $FAKE_PACKAGES, `package list omc`
-                       // is that file and a `package add` is written down (a name starting Bad can't go in); else the real paperboat's
-                       << "if [ -n \"$FAKE_PACKAGES\" ] && [ \"$1\" = package ]; then echo \"$*\" >> " << (home.parent_path() / "package-args").string() << "; "
-                       << "[ \"$2 $3\" = \"list omc\" ] && { cat \"$FAKE_PACKAGES\"; exit 0; }; "
-                       << "case $4 in Bad*) echo \"$4 can't go in: Unsatisfiable\" >&2; exit 1;; esac; exit 0; fi\n"
-                       << (real_paperboat().empty() ? "" : "[ \"$1\" = package ] && exec '" + real_paperboat() + "' \"$@\"\n")
-                       << "[ \"$1\" = launcher ] && echo \"$*\" > " << (home.parent_path() / "launcher-args").string() << "\n";
+    std::ofstream(bin)
+        << "#!/bin/sh\n[ \"$*\" != \"example list --json\" ] && [ \"$1\" = example ] && printf '%s\\n' \"$@\" > "
+        << (home.parent_path() / "example-args").string() << "\n"
+        << "[ \"$1 $2\" = \"hub list\" ] && echo '[{\"id\": \"h1\", \"name\": \"tank-lab\", \"path\": \""
+        << hub.string()
+        << "\", \"place\": \"local\", \"shown\": \"~/hubs/tank-lab\"}, {\"id\": \"hx\", \"name\": \"lab\", \"path\": \""
+        << example_hub.string()
+        << "\", \"place\": \"local\", \"shown\": \"lab\"}]'\n"
+        // every app's examples, where they are: the read-only folders (paperboat#75)
+        << "[ \"$*\" = \"example list --json\" ] && echo '[{\"id\": \"modelica/01-decay\", \"app\": \"articula\", "
+           "\"name\": \"01 Decay\", \"path\": \""
+        << example.string() << "\"}, {\"id\": \"hubs/lab\", \"app\": \"malachite\", \"name\": \"Lab\", \"path\": \""
+        << example_hub.string() << "\"}]'\n"
+        << "[ \"$1 $2 $3\" = \"app open simplicial\" ] && echo '{\"app\": \"simplicial\", \"url\": "
+           "\"http://127.0.0.1:30471/\"}'\n"
+        // the hub's other apps (paperboat-ui#129): the apps, what runs, and Malachite's page on a workspace
+        << "[ \"$*\" = \"app list --json\" ] && echo '[{\"name\": \"malachite\", \"label\": \"Malachite\", \"opens\": "
+           "[\"md\"], \"installed\": {}}]'\n"
+        << "[ \"$*\" = \"session list --json\" ] && echo '[{\"id\": \"malachite-1\", \"app\": \"malachite\", \"url\": "
+           "\"http://127.0.0.1:30474/\", \"project\": \"/w\"}]'\n"
+        << "[ \"$1 $2 $3 $5 $6\" = \"app open malachite --no-open --json\" ] && echo \"$4\" > "
+        << (home.parent_path() / "app-open-root").string() << " && echo '{\"url\": \"http://127.0.0.1:30474\"}'\n"
+        << "[ \"$*\" = \"example list --app articula --json\" ] && echo '[{\"id\": \"modelica/01-decay\", \"app\": "
+           "\"articula\", "
+        << "\"kind\": \"modelica\", \"name\": \"01 Decay\", \"description\": \"exponential decay\", \"path\": "
+           "\"/ex/modelica/01-decay\"}]'\n"
+        << "[ \"$*\" = \"example open modelica/01-decay --json\" ] && echo '{\"id\": \"modelica/01-decay\", \"path\": "
+           "\"/home/modelica/01-decay\", \"session\": \"s1\"}'\n"
+        << "[ \"$*\" = \"example open modelica/99-none --json\" ] && echo '{\"error\": \"no example "
+           "modelica/99-none\"}' && exit 2\n"
+        // paperboat#296, once index-on is there: a paperboat with --index, and a package you don't have
+        << "[ -e \"$(dirname \"$0\")/index-on\" ] && [ \"$*\" = \"example list --app articula --index --json\" ] && "
+           "echo '[{\"id\": \"msl/lotka\", \"app\": \"articula\", "
+        << "\"name\": \"Lotka\", \"source\": \"index\", \"package\": \"msl\", \"version\": \"4.0.0\", \"index\": "
+           "\"paperboatlab\", \"path\": null}]' && exit 0\n"
+        << "[ \"$*\" = \"example open msl/lotka --json\" ] && echo '{\"error\": \"msl/lotka is in msl, which you do "
+           "not have\", \"install\": "
+        << "{\"package\": \"msl\", \"version\": \"4.0.0\", \"command\": \"paperboat package install msl\"}}' && exit "
+           "2\n"
+        << "[ \"$*\" = \"package install msl --dry-run --json\" ] && echo '{\"dry_run\": true, \"ok\": true, "
+           "\"package\": \"msl\", \"addons\": [{\"kind\": \"modelica-library\", \"name\": \"Modelica\", \"state\": "
+           "\"install\"}]}' && exit 0\n"
+        << "[ \"$1 $2 $4 $6\" = \"example open --to --json\" ] && printf '{\"id\": \"%s\", \"path\": "
+           "\"/ex/modelica/01-decay\"}\\n' \"$3\"\n"
+        << "[ \"$1 $2 $4 $6 $7\" = \"example copy --to --open --json\" ] && { [ -e \"$5/01-decay\" ] && echo "
+           "\"{\\\"error\\\": \\\"$5/01-decay is there already; copy it to another folder\\\"}\" && exit 2; "
+        << "mkdir \"$5/01-decay\" && printf '{\"id\": \"%s\", \"path\": \"%s/01-decay\", \"cache\": false}\\n' \"$3\" "
+           "\"$5\"; }\n"
+        // settings: the file as it is (the real one reads it with its checks)
+        << "[ \"$*\" = \"settings --json\" ] && { cat \"$PAPERBOAT_HOME/settings.json\" 2>/dev/null || echo '{}'; exit "
+           "0; }\n"
+        // settings set: the patch from stdin written down, the next file put in place (the real one merges it under a lock)
+        << "[ \"$1 $2\" = \"settings set\" ] && { stat -L -c %a /proc/self/fd/0 > "
+        << (home.parent_path() / "settings-mode").string() << "; cat > "
+        << (home.parent_path() / "settings-patch").string() << "; echo \"$*\" > "
+        << (home.parent_path() / "settings-args").string() << "; grep -q refuse "
+        << (home.parent_path() / "settings-patch").string()
+        << " && echo '{\"error\": \"refused\"}' && exit 2; grep -q hang "
+        << (home.parent_path() / "settings-patch").string() << " && exec sleep 60; cp "
+        << (home.parent_path() / "settings-next").string()
+        << " \"$PAPERBOAT_HOME/settings.json\"; echo '{}'; exit 0; }\n"
+        // the add-ons, with their owners (articula#239): $FAKE_ADDONS is `addon list modelica-library --json`
+        << "[ -n \"$FAKE_ADDONS\" ] && [ \"$*\" = \"addon list modelica-library --json\" ] && { cat \"$FAKE_ADDONS\"; "
+           "exit 0; }\n"
+        // the libraries (the owner, 2026-12-06: the user's, in every workspace): with $FAKE_PACKAGES, `package list omc`
+        // is that file and a `package add` is written down (a name starting Bad can't go in); else the real paperboat's
+        << "if [ -n \"$FAKE_PACKAGES\" ] && [ \"$1\" = package ]; then echo \"$*\" >> "
+        << (home.parent_path() / "package-args").string() << "; "
+        << "[ \"$2 $3\" = \"list omc\" ] && { cat \"$FAKE_PACKAGES\"; exit 0; }; "
+        << "case $4 in Bad*) echo \"$4 can't go in: Unsatisfiable\" >&2; exit 1;; esac; exit 0; fi\n"
+        << (real_paperboat().empty() ? "" : "[ \"$1\" = package ] && exec '" + real_paperboat() + "' \"$@\"\n")
+        << "[ \"$1\" = launcher ] && echo \"$*\" > " << (home.parent_path() / "launcher-args").string() << "\n";
     fs::permissions(bin, fs::perms::owner_all);
     fs::create_directories(socket.parent_path());
     runtime_dir.emplace("PAPERBOAT_RUNTIME_DIR", socket.parent_path().string());
@@ -3108,7 +3391,7 @@ TEST_CASE("a Store's paperboatd is its own and stops with it", "[omc]") {
     CHECK(fs::path(std::getenv("PAPERBOAT_RUNTIME_DIR")) == store.socket.parent_path());
     mo::Omc omc(in_tmp());
     CHECK(!omc.call("getVersion()").empty());  // starts paperboatd, here on the Store's socket
-    daemon = daemon_pid(store.socket);  // from its hello (control.md)
+    daemon = daemon_pid(store.socket);         // from its hello (control.md)
     REQUIRE(daemon > 0);
   }
   CHECK(::kill(daemon, 0) != 0);  // gone with the Store, not serving the next test from its deleted home
@@ -3120,10 +3403,12 @@ TEST_CASE("a Store's paperboatd is its own and stops with it", "[omc]") {
 }  // namespace
 
 TEST_CASE("set_icon writes tokens as fixed Modelica values and refuses what it can't", "[articula]") {
-  const json icon = {{"w", 2},
-                     {"g", {{{"t", "rect"}, {"x", 15}, {"y", 35}, {"w", 70}, {"h", 30}, {"fill", "raised"}, {"corner", "md"}},
-                            {{"t", "line"}, {"p", {{5, 50}, {15, 50}}}, {"weight", "wire"}, {"dash", "axis"}},
-                            {{"t", "text"}, {"x", 50}, {"y", 50}, {"s", "R={R}"}, {"font", "mono"}, {"stroke", "muted"}}}}};
+  const json icon = {
+      {"w", 2},
+      {"g",
+       {{{"t", "rect"}, {"x", 15}, {"y", 35}, {"w", 70}, {"h", 30}, {"fill", "raised"}, {"corner", "md"}},
+        {{"t", "line"}, {"p", {{5, 50}, {15, 50}}}, {"weight", "wire"}, {"dash", "axis"}},
+        {{"t", "text"}, {"x", 50}, {"y", 50}, {"s", "R={R}"}, {"font", "mono"}, {"stroke", "muted"}}}}};
   const std::string text = mo::icon_annotation(icon);
   CHECK_THAT(text, Catch::Matchers::StartsWith("Icon(coordinateSystem(extent={{-200, -100}, {200, 100}})"));
   CHECK_THAT(text, Catch::Matchers::ContainsSubstring("fillPattern=FillPattern.Solid"));
@@ -3134,12 +3419,17 @@ TEST_CASE("set_icon writes tokens as fixed Modelica values and refuses what it c
              Catch::Matchers::ContainsSubstring("points={{-100, 100}, {100, -100}}"));
 
   CHECK_THROWS_AS(mo::icon_annotation({{"g", {{{"t", "bezier"}}}}}), mo::OmcError);
-  CHECK_THROWS_AS(mo::icon_annotation({{"g", {{{"t", "line"}, {"p", {{0, 0}, {5, 5}}}, {"stroke", "pink"}}}}}), mo::OmcError);
+  CHECK_THROWS_AS(mo::icon_annotation({{"g", {{{"t", "line"}, {"p", {{0, 0}, {5, 5}}}, {"stroke", "pink"}}}}}),
+                  mo::OmcError);
   CHECK_THROWS_AS(mo::icon_annotation({{"w", 2}, {"h", 2}, {"g", json::array()}}), mo::OmcError);
 
   mo::Omc omc;  // never started: both refuse before calling it
-  CHECK(op(omc, {{"id", 1}, {"op", "set_icon"}, {"model", "Modelica.Electrical.Analog.Basic.Resistor"}, {"icon", icon}})["ok"] == false);
-  CHECK(op(omc, {{"id", 2}, {"op", "save"}, {"model", "Modelica"}})["error"].get<std::string>().find("may edit") != std::string::npos);
+  CHECK(op(omc, {{"id", 1},
+                 {"op", "set_icon"},
+                 {"model", "Modelica.Electrical.Analog.Basic.Resistor"},
+                 {"icon", icon}})["ok"] == false);
+  CHECK(op(omc, {{"id", 2}, {"op", "save"}, {"model", "Modelica"}})["error"].get<std::string>().find("may edit") !=
+        std::string::npos);
   CHECK(op(omc, {{"id", 3}, {"op", "simulate"}, {"model", "M"}, {"stop", -1}})["ok"] == false);
 }
 
@@ -3150,8 +3440,9 @@ TEST_CASE("uses: a model's libraries, each with its version and what is loaded",
   mo::Omc omc(in_tmp());
   const fs::path file = fs::temp_directory_path() / "articula-uses" / "UsesTwo.mo";
   fs::create_directories(file.parent_path());
-  std::ofstream(file) << "model UsesTwo\n  Real x(start = 1);\nequation\n  der(x) = -x;\n"
-                      << "  annotation(uses(Modelica(version=\"4.0.0\"), NoSuchLibraryP7(version=\"10.0.0\")));\nend UsesTwo;\n";
+  std::ofstream(file)
+      << "model UsesTwo\n  Real x(start = 1);\nequation\n  der(x) = -x;\n"
+      << "  annotation(uses(Modelica(version=\"4.0.0\"), NoSuchLibraryP7(version=\"10.0.0\")));\nend UsesTwo;\n";
   REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}})["ok"] == true);
   const json uses = op(omc, {{"id", 2}, {"op", "uses"}, {"model", "UsesTwo"}});
   INFO(uses.dump());
@@ -3161,7 +3452,8 @@ TEST_CASE("uses: a model's libraries, each with its version and what is loaded",
   CHECK(r[0]["name"] == "Modelica");
   CHECK(r[0]["version"] == "4.0.0");
   // the MSL, when this session has it (an open loads it when there is one): the version loaded
-  if (const std::string msl = mo::parse_value(omc.call("getVersion(Modelica)")).atom; !msl.empty()) CHECK(r[0]["have"] == msl);
+  if (const std::string msl = mo::parse_value(omc.call("getVersion(Modelica)")).atom; !msl.empty())
+    CHECK(r[0]["have"] == msl);
   else CHECK_FALSE(r[0].contains("have"));
   CHECK(r[1] == json{{"name", "NoSuchLibraryP7"}, {"version", "10.0.0"}});
   CHECK(op(omc, {{"id", 3}, {"op", "uses"}, {"model", "UsesTwo); system(\"x\""}})["ok"] == false);  // a name only
@@ -3202,7 +3494,8 @@ TEST_CASE("set_icon round-trips the Wave 2 icon goldens through omc", "[articula
 // increases with x); the station's output o = z at t = 0 matches it and omc's simulate.
 TEST_CASE("a station starts where its initial equations put it (#182)", "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
-  if (!std::getenv("Paperboat_DIR") || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
     SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
   const fs::path dir = fs::temp_directory_path() / "articula-init-run-test";
   fs::remove_all(dir);
@@ -3239,7 +3532,14 @@ end Init;
     for (int i = 0; i < 200; ++i) (f(0.5 * (lo + hi)) > 0 ? lo : hi) = 0.5 * (lo + hi);
     return 0.5 * (lo + hi);
   };
-  const auto z_of = [&](double x) { return bisect([&](double z) { const double w = z + std::sin(1.0); return x - z - w * w * w; }, -20, 20); };
+  const auto z_of = [&](double x) {
+    return bisect(
+        [&](double z) {
+          const double w = z + std::sin(1.0);
+          return x - z - w * w * w;
+        },
+        -20, 20);
+  };
   const double x0 = bisect([&](double x) { return 1 - 2 * x - z_of(x); }, -20, 20);
   INFO("x(0) = " << x0 << ", z(0) = " << z_of(x0) << ", the station's o(0) = " << o.at(0.0));
   CHECK(std::abs(o.at(0.0) - z_of(x0)) < 1e-9);
@@ -3256,7 +3556,8 @@ end Init;
 
 // The station ABI (simplicial#256, W2) reads a Model's g, feedthrough, states and a linear one's matrices from
 // the SDK's overrides: the generated class gives them, and never packs a module built from older sources.
-TEST_CASE("the generated Model gives g, its feedthrough, its states and a linear station's matrices", "[articula][omc]") {
+TEST_CASE("the generated Model gives g, its feedthrough, its states and a linear station's matrices",
+          "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-model-overrides-test";
   fs::remove_all(dir);
@@ -3301,7 +3602,8 @@ end TwoLinear;
   fs::create_directories(dir / "leak-cpp" / "build-wasm");
   std::ofstream(dir / "leak-cpp" / "build-wasm" / "station.wasm") << "a module built from older sources";
   mo::Omc omc(in_tmp());
-  const auto r = mo::generate(omc, {.source = dir / "Leak.mo", .model = "Leak", .out = dir / "leak-cpp", .path = "ode"});
+  const auto r =
+      mo::generate(omc, {.source = dir / "Leak.mo", .model = "Leak", .out = dir / "leak-cpp", .path = "ode"});
   REQUIRE(r.path == "ode");
   CHECK_FALSE(fs::exists(dir / "leak-cpp" / "build-wasm"));  // pack would take it as this station's module
   const std::string leak = read_text(dir / "leak-cpp" / "domain" / "leak.cpp");
@@ -3315,11 +3617,20 @@ end TwoLinear;
   CHECK(leak.find("mutable") == std::string::npos);  // no time or inputs cached for read()
 
   mo::generate(omc, {.source = dir / "Still.mo", .model = "Still", .out = dir / "still-cpp", .path = "ode"});
-  CHECK(read_text(dir / "still-cpp" / "domain" / "still.cpp").find("bool feedthrough() const override { return false; }") != std::string::npos);
+  CHECK(read_text(dir / "still-cpp" / "domain" / "still.cpp")
+            .find("bool feedthrough() const override { return false; }") != std::string::npos);
 
-  const auto lin = mo::generate(omc, {.source = dir / "TwoLinear.mo", .model = "TwoLinear", .out = dir / "two-cpp", .path = "ode",
-                                      .linear = mo::LinearSpec{.states = {"tank.h", "tank.q"}, .inputs = {"f"}, .outputs = {"s"},
-                                                               .A = {{-1, 2}, {0, -3}}, .B = {{0}, {4}}, .C = {{5, 0}}, .D = {{6}}}});
+  const auto lin = mo::generate(omc, {.source = dir / "TwoLinear.mo",
+                                      .model = "TwoLinear",
+                                      .out = dir / "two-cpp",
+                                      .path = "ode",
+                                      .linear = mo::LinearSpec{.states = {"tank.h", "tank.q"},
+                                                               .inputs = {"f"},
+                                                               .outputs = {"s"},
+                                                               .A = {{-1, 2}, {0, -3}},
+                                                               .B = {{0}, {4}},
+                                                               .C = {{5, 0}},
+                                                               .D = {{6}}}});
   REQUIRE(lin.path == "ode");
   const std::string two = read_text(dir / "two-cpp" / "domain" / "two_linear.cpp");
   INFO(two);
@@ -3328,14 +3639,15 @@ end TwoLinear;
   // the matrices over the states in x()'s order: as given, or swapped when omc orders x[2] first
   // from the props, so a changed A[1,1] changes linear() as it changes f and g
   if (two.find(R"({.id = "tank.h", .unit = ""}, {.id = "tank.q", .unit = ""})") != std::string::npos)
-    CHECK(two.find(".A = {p_.A_1_1, p_.A_1_2, p_.A_2_1, p_.A_2_2}, .B = {p_.B_1_1, p_.B_2_1}, .C = {p_.C_1_1, p_.C_1_2}, .D = {p_.D_1_1}") !=
-          std::string::npos);
+    CHECK(two.find(".A = {p_.A_1_1, p_.A_1_2, p_.A_2_1, p_.A_2_2}, .B = {p_.B_1_1, p_.B_2_1}, .C = {p_.C_1_1, "
+                   "p_.C_1_2}, .D = {p_.D_1_1}") != std::string::npos);
   else {
     CHECK(two.find(R"({.id = "tank.q", .unit = ""}, {.id = "tank.h", .unit = ""})") != std::string::npos);
-    CHECK(two.find(".A = {p_.A_2_2, p_.A_2_1, p_.A_1_2, p_.A_1_1}, .B = {p_.B_2_1, p_.B_1_1}, .C = {p_.C_1_2, p_.C_1_1}, .D = {p_.D_1_1}") !=
-          std::string::npos);
+    CHECK(two.find(".A = {p_.A_2_2, p_.A_2_1, p_.A_1_2, p_.A_1_1}, .B = {p_.B_2_1, p_.B_1_1}, .C = {p_.C_1_2, "
+                   "p_.C_1_1}, .D = {p_.D_1_1}") != std::string::npos);
   }
-  CHECK(two.find("bool feedthrough() const override { return p_.D_1_1 != 0.0; }") != std::string::npos);  // from D, not g's text
+  CHECK(two.find("bool feedthrough() const override { return p_.D_1_1 != 0.0; }") !=
+        std::string::npos);  // from D, not g's text
 
   // an input named after a C++ keyword: its field is switch_, and g still reads it
   std::ofstream(dir / "Kw.mo") << R"(model Kw
@@ -3380,11 +3692,13 @@ end TornIn;
 TEST_CASE("an export builds the station module with paperboat module build, else says why", "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "articula-module-test";
   fs::remove_all(dir);
-  const fs::path bin = dir / "paperboat", station = dir / "station", log = dir / "module.log", calls = dir / "calls.txt";
+  const fs::path bin = dir / "paperboat", station = dir / "station", log = dir / "module.log",
+                 calls = dir / "calls.txt";
   fs::create_directories(station);
   // PAPERBOAT_BIN as it was, back whatever happens (a failed REQUIRE included), so later tests don't see ours
   struct Env {
-    std::optional<std::string> was = std::getenv("PAPERBOAT_BIN") ? std::optional<std::string>(std::getenv("PAPERBOAT_BIN")) : std::nullopt;
+    std::optional<std::string> was =
+        std::getenv("PAPERBOAT_BIN") ? std::optional<std::string>(std::getenv("PAPERBOAT_BIN")) : std::nullopt;
     ~Env() { was ? setenv("PAPERBOAT_BIN", was->c_str(), 1) : unsetenv("PAPERBOAT_BIN"); }
   } const env;
   const auto paperboat = [&](const std::string& body) {
@@ -3394,37 +3708,49 @@ TEST_CASE("an export builds the station module with paperboat module build, else
   setenv("PAPERBOAT_BIN", bin.c_str(), 1);
 
   // built: in the image, by paperboat, where pack takes it; its output streamed
-  paperboat("mkdir -p \"$3/build-wasm\"\necho \"building $3's module in the build image…\" >&2\nprintf wasm > \"$3/build-wasm/station.wasm\"\n"
-            "echo '{\"abi\": 1}' > \"$3/build-wasm/station.wasm.json\"\necho \"$3/build-wasm/station.wasm\"\n");
+  paperboat(
+      "mkdir -p \"$3/build-wasm\"\necho \"building $3's module in the build image…\" >&2\nprintf wasm > "
+      "\"$3/build-wasm/station.wasm\"\n"
+      "echo '{\"abi\": 1}' > \"$3/build-wasm/station.wasm.json\"\necho \"$3/build-wasm/station.wasm\"\n");
   std::vector<std::string> lines;
   mo::ModuleBuild b = mo::build_station_module(station, log, [&](const std::string& l) { lines.push_back(l); });
   CHECK(b.built);
   CHECK(b.note.empty());
   CHECK(read_text(calls) == "module build " + station.string() + "\n");  // no compiler, CMake or engine sources here
   CHECK(fs::exists(station / "build-wasm" / "station.wasm"));
-  CHECK(std::find(lines.begin(), lines.end(), "building " + station.string() + "'s module in the build image…") != lines.end());
+  CHECK(std::find(lines.begin(), lines.end(), "building " + station.string() + "'s module in the build image…") !=
+        lines.end());
 
   // no podman or docker: the note says what paperboat said, the cause and the fix
-  paperboat("echo \"paperboat: a station's module is built in Paperboat's build image, which needs podman or docker, and neither is "
-            "here: install podman (podman.io), then try again\" >&2\nexit 1\n");
+  paperboat(
+      "echo \"paperboat: a station's module is built in Paperboat's build image, which needs podman or docker, and "
+      "neither is "
+      "here: install podman (podman.io), then try again\" >&2\nexit 1\n");
   b = mo::build_station_module(station, log);
   CHECK_FALSE(b.built);
-  CHECK_THAT(b.note, Catch::Matchers::StartsWith("no station module: a station's module is built in Paperboat's build image"));
+  CHECK_THAT(b.note,
+             Catch::Matchers::StartsWith("no station module: a station's module is built in Paperboat's build image"));
   CHECK_THAT(b.note, Catch::Matchers::ContainsSubstring("install podman"));
   CHECK_FALSE(fs::exists(station / "build-wasm"));  // the earlier module isn't packed as this export's
 
   // PAPERBOAT_BACKENDS leaves no backend it can use: paperboat's message is followed by the daemon's own line, and
   // the note is still paperboat's, not that last line
-  paperboat("printf '%s\\n%s\\n' \"paperboat: a station's module is built in Paperboat's build image, which needs podman or docker, and "
-            "neither is here: install podman (podman.io), then try again\" '(runtime paperboat-runtime-wasm-build: no backend can run it)' >&2\n"
-            "exit 1\n");
+  paperboat(
+      "printf '%s\\n%s\\n' \"paperboat: a station's module is built in Paperboat's build image, which needs podman or "
+      "docker, and "
+      "neither is here: install podman (podman.io), then try again\" '(runtime paperboat-runtime-wasm-build: no "
+      "backend can run it)' >&2\n"
+      "exit 1\n");
   b = mo::build_station_module(station, log);
   CHECK_FALSE(b.built);
-  CHECK_THAT(b.note, Catch::Matchers::StartsWith("no station module: a station's module is built in Paperboat's build image"));
+  CHECK_THAT(b.note,
+             Catch::Matchers::StartsWith("no station module: a station's module is built in Paperboat's build image"));
   CHECK_THAT(b.note, Catch::Matchers::ContainsSubstring("install podman"));
 
   // a failed build leaves nothing half-built
-  paperboat("mkdir -p \"$3/build-wasm\"\necho half > \"$3/build-wasm/station.wasm\"\necho 'paperboat: the module didn'\"'\"'t build (exit 1)' >&2\nexit 1\n");
+  paperboat(
+      "mkdir -p \"$3/build-wasm\"\necho half > \"$3/build-wasm/station.wasm\"\necho 'paperboat: the module "
+      "didn'\"'\"'t build (exit 1)' >&2\nexit 1\n");
   b = mo::build_station_module(station, log);
   CHECK_FALSE(b.built);
   CHECK_THAT(b.note, Catch::Matchers::ContainsSubstring("didn't build"));
@@ -3441,7 +3767,8 @@ TEST_CASE("an export builds the station module with paperboat module build, else
 // There is no FMU path (F6, #186): a model the equations path can't take yet can't be a station yet, on Auto as on
 // Equations, and nothing is written; a folder an FMU-path export wrote (Articula 0.2, 0.3: a `native` line in its
 // station.toml, its FMU under fmu/) exported again on the equations path loses both, the user's own lines kept.
-TEST_CASE("a model the equations path can't take isn't a station; an old FMU-path folder exported again (#186)", "[articula][omc]") {
+TEST_CASE("a model the equations path can't take isn't a station; an old FMU-path folder exported again (#186)",
+          "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-no-fmu-test";
   fs::remove_all(dir);
@@ -3455,18 +3782,21 @@ equation
   end when;
 end Ends;
 )";
-  std::ofstream(dir / "Decay.mo") << "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n";
+  std::ofstream(dir / "Decay.mo")
+      << "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n";
   mo::Omc omc(in_tmp());
   for (const char* path : {"auto", "ode"})
-    CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends", .path = path}),
-                      Catch::Matchers::StartsWith("can't be a station yet: it calls terminate()"));
+    CHECK_THROWS_WITH(
+        mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends", .path = path}),
+        Catch::Matchers::StartsWith("can't be a station yet: it calls terminate()"));
   CHECK_FALSE(fs::exists(dir / "ends"));
   // an FMU-path export's folder, from Articula 0.3
   fs::create_directories(dir / "decay" / "fmu");
   std::ofstream(dir / "decay" / "fmu" / "Decay.fmu") << "an FMU";
-  std::ofstream(dir / "decay" / "station.toml") << "# mine\n[station]\nnative = \"Decay takes the FMU path, which can't be packed into a .pst\"\n"
-                                                   "format = 0\nname = \"decay\"\nversion = \"0.1.0\"\nengine = \">=0.1\"\nlanguage = \"cpp\"\n"
-                                                   "run = \"build/paperboat-decay\"\nport = 51399 # my port\ndescriptor = \"descriptor.toml\"\n";
+  std::ofstream(dir / "decay" / "station.toml")
+      << "# mine\n[station]\nnative = \"Decay takes the FMU path, which can't be packed into a .pst\"\n"
+         "format = 0\nname = \"decay\"\nversion = \"0.1.0\"\nengine = \">=0.1\"\nlanguage = \"cpp\"\n"
+         "run = \"build/paperboat-decay\"\nport = 51399 # my port\ndescriptor = \"descriptor.toml\"\n";
   const auto r = mo::generate(omc, {.source = dir / "Decay.mo", .model = "Decay", .out = dir / "decay"});
   CHECK(r.path == "ode");
   const std::string toml = read_text(dir / "decay" / "station.toml");
@@ -3504,7 +3834,8 @@ end Decay;
   CHECK(pushed.back()["stage"] == "file");
   pushed.clear();
 
-  const json icon = op(omc, {{"id", 2}, {"op", "icon"}, {"class", "Modelica.Electrical.Analog.Basic.Resistor"}}, session);
+  const json icon =
+      op(omc, {{"id", 2}, {"op", "icon"}, {"class", "Modelica.Electrical.Analog.Basic.Resistor"}}, session);
   REQUIRE(icon["ok"] == true);
   CHECK(icon["result"]["icon"]["ports"].size() == 3);  // p, n and the conditional heatPort
   CHECK(icon["result"]["connectors"].contains("PositivePin"));
@@ -3514,12 +3845,14 @@ end Decay;
   if (const char* home = std::getenv("PAPERBOAT_HOME")) {
     bool kept = false;  // in its MSL's and build's file
     for (const auto& e : fs::directory_iterator(fs::path(home) / "cache" / "articula"))
-      kept = kept || (e.path().filename().string().starts_with("icons-4.") &&
-                      read_text(e.path()).find(R"("class":"Modelica.Electrical.Analog.Basic.Resistor")") != std::string::npos);
+      kept = kept ||
+             (e.path().filename().string().starts_with("icons-4.") &&
+              read_text(e.path()).find(R"("class":"Modelica.Electrical.Analog.Basic.Resistor")") != std::string::npos);
     CHECK(kept);
   }
 
-  const json dry = op(omc, {{"id", 4}, {"op", "generate"}, {"source", file.string()}, {"model", "Decay"}, {"dry", true}}, session);
+  const json dry =
+      op(omc, {{"id", 4}, {"op", "generate"}, {"source", file.string()}, {"model", "Decay"}, {"dry", true}}, session);
   INFO(dry.dump());
   REQUIRE(dry["ok"] == true);
   CHECK(dry["result"]["path"] == "ode");
@@ -3532,7 +3865,8 @@ end Decay;
   CHECK(pushed.back()["stage"] == "generate");
   CHECK(pushed.back()["fraction"] == 1);
 
-  const json sim = op(omc, {{"id", 5}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}}, session);
+  const json sim =
+      op(omc, {{"id", 5}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}}, session);
   INFO(sim.dump());
   REQUIRE(sim["ok"] == true);
   const auto& t = sim["result"]["t"];
@@ -3545,20 +3879,35 @@ end Decay;
   CHECK(sim["result"]["rebuilt"] == true);
 
   // Re-simulate (#109): the built executable again with -override, no compile; the model's k stays 2
-  const json again = op(omc, {{"id", 51}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}, {"rerun", true}, {"overrides", {{"k", 1.0}}}}, session);
+  const json again = op(omc,
+                        {{"id", 51},
+                         {"op", "simulate"},
+                         {"model", "Decay"},
+                         {"stop", 1.0},
+                         {"vars", {"x"}},
+                         {"rerun", true},
+                         {"overrides", {{"k", 1.0}}}},
+                        session);
   INFO(again.dump());
   REQUIRE(again["ok"] == true);
   CHECK(again["result"]["rebuilt"] == false);
   CHECK(again["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-1.0)).epsilon(0.01));
-  CHECK(mo::parse_value(op(omc, {{"id", 52}, {"op", "omc"}, {"expr", "getParameterValue(Decay, \"k\")"}}, session)["result"].get<std::string>()).atom == "2");
+  CHECK(mo::parse_value(
+            op(omc, {{"id", 52}, {"op", "omc"}, {"expr", "getParameterValue(Decay, \"k\")"}}, session)["result"]
+                .get<std::string>())
+            .atom == "2");
   // the stop time (start, intervals, tolerance) can't be overridden at run time (#130): a rerun with another one builds again
-  const json longer = op(omc, {{"id", 58}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 2.0}, {"vars", {"x"}}, {"rerun", true}}, session);
+  const json longer =
+      op(omc, {{"id", 58}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 2.0}, {"vars", {"x"}}, {"rerun", true}},
+         session);
   INFO(longer.dump());
   REQUIRE(longer["ok"] == true);
   CHECK(longer["result"]["rebuilt"] == true);
   CHECK(longer["result"]["t"].back().get<double>() == Catch::Approx(2.0));
   CHECK(longer["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-4.0)).epsilon(0.02));
-  const json again2 = op(omc, {{"id", 59}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 2.0}, {"vars", {"x"}}, {"rerun", true}}, session);
+  const json again2 =
+      op(omc, {{"id", 59}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 2.0}, {"vars", {"x"}}, {"rerun", true}},
+         session);
   CHECK(again2["result"]["rebuilt"] == false);  // the same setup: the build again
   CHECK(again2["result"]["t"].back().get<double>() == Catch::Approx(2.0));
   // an equation edited since the build (#109's review): not fresh, and a rerun builds again, never the old executable
@@ -3570,7 +3919,15 @@ equation
   der(x) = -k * x / 10;
 end Decay;"))") == "true");
   CHECK(op(omc, {{"id", 61}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == false);
-  const json edited = op(omc, {{"id", 62}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}, {"rerun", true}, {"overrides", {{"k", 1.0}}}}, session);
+  const json edited = op(omc,
+                         {{"id", 62},
+                          {"op", "simulate"},
+                          {"model", "Decay"},
+                          {"stop", 1.0},
+                          {"vars", {"x"}},
+                          {"rerun", true},
+                          {"overrides", {{"k", 1.0}}}},
+                         session);
   INFO(edited.dump());
   REQUIRE(edited["ok"] == true);
   CHECK(edited["result"]["rebuilt"] == true);
@@ -3584,12 +3941,21 @@ equation
 end Decay;"))") == "true");
   CHECK(op(omc, {{"id", 64}, {"op", "build_fresh"}, {"model", "Nope"}}, session)["result"]["fresh"] == false);
   // a rebuild takes the overrides too; a bad name or value is refused before omc
-  const json built = op(omc, {{"id", 53}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}, {"overrides", {{"k", 3.0}}}}, session);
+  const json built = op(
+      omc,
+      {{"id", 53}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}, {"overrides", {{"k", 3.0}}}},
+      session);
   REQUIRE(built["ok"] == true);
   CHECK(built["result"]["rebuilt"] == true);
   CHECK(built["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-3.0)).epsilon(0.02));
-  CHECK(op(omc, {{"id", 54}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k;rm", 1.0}}}}, session)["error"].get<std::string>().find("not a parameter name") != std::string::npos);
-  CHECK(op(omc, {{"id", 55}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k", "x"}}}}, session)["error"].get<std::string>().find("needs a number") != std::string::npos);
+  CHECK(op(omc, {{"id", 54}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k;rm", 1.0}}}},
+           session)["error"]
+            .get<std::string>()
+            .find("not a parameter name") != std::string::npos);
+  CHECK(op(omc, {{"id", 55}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k", "x"}}}},
+           session)["error"]
+            .get<std::string>()
+            .find("needs a number") != std::string::npos);
 
   // A run that builds but stops (#124): no raw log thrown, a failure that says when, why and where, and what it wrote
   std::ofstream(dir / "Tank.mo") << R"(model Tank
@@ -3601,7 +3967,8 @@ equation
   assert(h < hmax, "the tank overflowed: h went past hmax");
 end Tank;
 )";
-  REQUIRE(op(omc, {{"id", 70}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Tank.mo").string()) + ")"}}, session)["ok"] == true);
+  REQUIRE(op(omc, {{"id", 70}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Tank.mo").string()) + ")"}},
+             session)["ok"] == true);
   const json tank = op(omc, {{"id", 71}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}}, session);
   INFO(tank.dump());
   REQUIRE(tank["ok"] == true);
@@ -3617,13 +3984,28 @@ end Tank;
   REQUIRE_FALSE(tank["result"]["series"]["h"].empty());  // the partial result, up to the stop
   CHECK(tank["result"]["t"].back().get<double>() == Catch::Approx(0.6).margin(0.01));
   // the same through Re-simulate: a lower rim stops it sooner; a higher one runs to the end
-  const json lower = op(omc, {{"id", 72}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}, {"rerun", true}, {"overrides", {{"hmax", 0.3}}}}, session);
+  const json lower = op(omc,
+                        {{"id", 72},
+                         {"op", "simulate"},
+                         {"model", "Tank"},
+                         {"stop", 1.0},
+                         {"rerun", true},
+                         {"overrides", {{"hmax", 0.3}}}},
+                        session);
   INFO(lower.dump());
   REQUIRE(lower["ok"] == true);
   CHECK(lower["result"]["rebuilt"] == false);
   CHECK(lower["result"]["failure"]["time"].get<double>() == Catch::Approx(0.3));
-  CHECK(lower["result"]["failure"]["file"] == (dir / "Tank.mo").string());  // the host's path, not the container's (#126 review)
-  const json higher = op(omc, {{"id", 73}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1.0}, {"rerun", true}, {"overrides", {{"hmax", 2.0}}}}, session);
+  CHECK(lower["result"]["failure"]["file"] ==
+        (dir / "Tank.mo").string());  // the host's path, not the container's (#126 review)
+  const json higher = op(omc,
+                         {{"id", 73},
+                          {"op", "simulate"},
+                          {"model", "Tank"},
+                          {"stop", 1.0},
+                          {"rerun", true},
+                          {"overrides", {{"hmax", 2.0}}}},
+                         session);
   REQUIRE(higher["ok"] == true);
   CHECK_FALSE(higher["result"].contains("failure"));
   CHECK(higher["result"]["t"].back().get<double>() == Catch::Approx(1.0));
@@ -3643,7 +4025,8 @@ equation
   connect(sine.y, limiter.u);
 end Lim;
 )";
-  REQUIRE(op(omc, {{"id", 74}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Checks.mo").string()) + ")"}}, session)["ok"] == true);
+  REQUIRE(op(omc, {{"id", 74}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Checks.mo").string()) + ")"}},
+             session)["ok"] == true);
   const json init = op(omc, {{"id", 75}, {"op", "simulate"}, {"model", "InitAssert"}, {"stop", 1.0}}, session);
   INFO(init.dump());
   REQUIRE(init["ok"] == true);
@@ -3660,17 +4043,30 @@ end Lim;
   CHECK(lim["result"]["failure"]["file"].get<std::string>().ends_with("Blocks/Nonlinear.mo"));
   CHECK(lim["result"]["failure"]["readonly"] == true);
 
-
   // Simulation setup (#111): a csv result with the user's filter, the run's flags; a word that isn't a flag is refused
-  const json setup = op(omc, {{"id", 56}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"format", "csv"}, {"filter", "x"},
-                              {"protected", true}, {"equidistant", false}, {"iim", "symbolic"}, {"lv", {"LOG_STATS"}}, {"flags", "-noEventEmit"}}, session);
+  const json setup = op(omc,
+                        {{"id", 56},
+                         {"op", "simulate"},
+                         {"model", "Decay"},
+                         {"stop", 1.0},
+                         {"format", "csv"},
+                         {"filter", "x"},
+                         {"protected", true},
+                         {"equidistant", false},
+                         {"iim", "symbolic"},
+                         {"lv", {"LOG_STATS"}},
+                         {"flags", "-noEventEmit"}},
+                        session);
   INFO(setup.dump());
   REQUIRE(setup["ok"] == true);
   CHECK(setup["result"]["names"] == json::array({"x"}));
   CHECK(setup["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-2.0)).epsilon(0.01));
-  for (const auto& [bad, why] : std::vector<std::pair<json, std::string>>{
-           {{{"flags", "-lv=LOG_STATS;rm"}}, "not a simulation flag"}, {{{"flags", "-r=/etc/x"}}, "the setup's own"},
-           {{{"lv", {"LOG_STATS,rm"}}}, "not a log stream"}, {{{"iim", "x"}}, "symbolic or none"}, {{{"format", "plt"}}, "mat or csv"}}) {
+  for (const auto& [bad, why] :
+       std::vector<std::pair<json, std::string>>{{{{"flags", "-lv=LOG_STATS;rm"}}, "not a simulation flag"},
+                                                 {{{"flags", "-r=/etc/x"}}, "the setup's own"},
+                                                 {{{"lv", {"LOG_STATS,rm"}}}, "not a log stream"},
+                                                 {{{"iim", "x"}}, "symbolic or none"},
+                                                 {{{"format", "plt"}}, "mat or csv"}}) {
     json in = {{"id", 57}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}};
     in.update(bad);
     CHECK(op(omc, in, session)["error"].get<std::string>().find(why) != std::string::npos);
@@ -3686,9 +4082,16 @@ equation
   y = x;
 end Lag;
 )";
-  REQUIRE(op(omc, {{"id", 6}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Lag.mo").string()) + ")"}}, session)["ok"] == true);
-  const json lag = op(omc, {{"id", 7}, {"op", "simulate"}, {"model", "Lag"}, {"stop", 2.0}, {"vars", {"u", "y"}},
-                            {"inputs", {{"u", {{"kind", "step"}, {"k", 3.0}, {"t0", 1.0}}}}}}, session);
+  REQUIRE(op(omc, {{"id", 6}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote((dir / "Lag.mo").string()) + ")"}},
+             session)["ok"] == true);
+  const json lag = op(omc,
+                      {{"id", 7},
+                       {"op", "simulate"},
+                       {"model", "Lag"},
+                       {"stop", 2.0},
+                       {"vars", {"u", "y"}},
+                       {"inputs", {{"u", {{"kind", "step"}, {"k", 3.0}, {"t0", 1.0}}}}}},
+                      session);
   INFO(lag.dump());
   REQUIRE(lag["ok"] == true);
   const auto& u = lag["result"]["series"]["u"];
@@ -3696,20 +4099,23 @@ end Lag;
   CHECK(u.front().get<double>() == 0.0);
   CHECK(u.back().get<double>() == Catch::Approx(3.0));
   CHECK(lag["result"]["series"]["y"].back().get<double>() == Catch::Approx(3.0 * (1 - std::exp(-1.0))).epsilon(0.01));
-  CHECK(op(omc, {{"id", 8}, {"op", "omc"}, {"expr", "getClassNames()"}}, session)["result"].get<std::string>().find("ArticulaSimHarness") ==
-        std::string::npos);  // the harness is gone
-  CHECK(op(omc, {{"id", 9}, {"op", "simulate"}, {"model", "Lag"}, {"stop", 1.0}, {"inputs", {{"u", {{"kind", "noise"}}}}}}, session)["error"]
+  CHECK(op(omc, {{"id", 8}, {"op", "omc"}, {"expr", "getClassNames()"}}, session)["result"].get<std::string>().find(
+            "ArticulaSimHarness") == std::string::npos);  // the harness is gone
+  CHECK(op(omc,
+           {{"id", 9}, {"op", "simulate"}, {"model", "Lag"}, {"stop", 1.0}, {"inputs", {{"u", {{"kind", "noise"}}}}}},
+           session)["error"]
             .get<std::string>()
             .find("constant, step, ramp or sine") != std::string::npos);
 
-
   // Generate builds what is on screen: an unsaved edit is exported and survives, the file is not reloaded.
   REQUIRE(op(omc, {{"id", 10}, {"op", "omc"}, {"expr", "setParameterValue(Decay, k, 5)"}}, session)["ok"] == true);
-  const json live = op(omc, {{"id", 11}, {"op", "generate"}, {"source", file.string()}, {"model", "Decay"}, {"dry", true}}, session);
+  const json live =
+      op(omc, {{"id", 11}, {"op", "generate"}, {"source", file.string()}, {"model", "Decay"}, {"dry", true}}, session);
   INFO(live.dump());
   REQUIRE(live["ok"] == true);
   CHECK(live["result"]["files"]["modelica/Decay.mo"].get<std::string>().find("k = 5") != std::string::npos);
-  CHECK(op(omc, {{"id", 12}, {"op", "omc"}, {"expr", "list(Decay)"}}, session)["result"].get<std::string>().find("k = 5") != std::string::npos);
+  CHECK(op(omc, {{"id", 12}, {"op", "omc"}, {"expr", "list(Decay)"}}, session)["result"].get<std::string>().find(
+            "k = 5") != std::string::npos);
 
   fs::remove_all(dir);
 }
@@ -3728,12 +4134,14 @@ TEST_CASE("the MSL icon cache keeps its classes under its key, and starts afresh
   const auto long_ago = fs::file_time_type::clock::now() - std::chrono::hours(24 * 40);
   fs::last_write_time(file, long_ago);
   CHECK(mo::read_icon_cache(file, "4.0.0 · a").size() == 2);
-  CHECK(fs::last_write_time(file) > long_ago + std::chrono::hours(24));  // read is used: pruning goes by that, not the last write
+  CHECK(fs::last_write_time(file) >
+        long_ago + std::chrono::hours(24));               // read is used: pruning goes by that, not the last write
   CHECK(mo::read_icon_cache(file, "4.1.0 · a").empty());  // another MSL (or another build): afresh
   CHECK(mo::read_icon_cache(file, "4.0.0 · a").empty());
-  std::ofstream(file, std::ios::trunc) << R"({"key":5})" << '\n' << R"({"class":"Modelica.A","icon":1})" << '\n';  // a header gone wrong
-  CHECK(mo::read_icon_cache(file, "4.0.0 · a").empty());  // no cache, not a failure
-  CHECK(read_text(file) == "{\"key\":\"4.0.0 · a\"}\n");  // and made afresh
+  std::ofstream(file, std::ios::trunc) << R"({"key":5})" << '\n'
+                                       << R"({"class":"Modelica.A","icon":1})" << '\n';  // a header gone wrong
+  CHECK(mo::read_icon_cache(file, "4.0.0 · a").empty());                                 // no cache, not a failure
+  CHECK(read_text(file) == "{\"key\":\"4.0.0 · a\"}\n");                                 // and made afresh
   fs::remove_all(dir);
 }
 
@@ -3749,7 +4157,8 @@ TEST_CASE("tree lists the workspace's classes and packages", "[articula]") {
   std::ofstream(dir / "Pkg" / "Sub" / "package.mo") << "package Sub\nend Sub;\n";
   std::ofstream(dir / "Pkg" / "Sub" / "B.mo") << "model B\nend B;\n";
   std::ofstream(dir / "Pkg" / "Port.mo") << "within Pkg;\nconnector Port\n  Real p;\nend Port;\n";
-  std::ofstream(dir / "Pkg" / "F.mo") << "within Pkg;\nfunction F\n  input Real u;\n  output Real y;\nalgorithm\n  y := u;\nend F;\n";
+  std::ofstream(dir / "Pkg" / "F.mo")
+      << "within Pkg;\nfunction F\n  input Real u;\n  output Real y;\nalgorithm\n  y := u;\nend F;\n";
   std::ofstream(dir / "Quick.mo") << "model Quick\nend Quick;\n";
   std::ofstream(dir / "notes.txt") << "not Modelica\n";
 
@@ -3762,8 +4171,11 @@ TEST_CASE("tree lists the workspace's classes and packages", "[articula]") {
   INFO(nested.dump());
   CHECK(nested["result"]["root"] == dir.string());
   std::vector<std::string> seen;
-  for (const auto& entry : nested["result"]["entries"]) seen.push_back(entry["kind"].get<std::string>() + ":" + entry["name"].get<std::string>() + ":" + std::to_string(entry["depth"].get<int>()));
-  CHECK(seen == std::vector<std::string>{"package:Pkg:0", "class:A:1", "class:F:1", "class:Port:1", "package:Sub:1", "class:B:2", "class:Quick:0"});
+  for (const auto& entry : nested["result"]["entries"])
+    seen.push_back(entry["kind"].get<std::string>() + ":" + entry["name"].get<std::string>() + ":" +
+                   std::to_string(entry["depth"].get<int>()));
+  CHECK(seen == std::vector<std::string>{"package:Pkg:0", "class:A:1", "class:F:1", "class:Port:1", "package:Sub:1",
+                                         "class:B:2", "class:Quick:0"});
   for (const auto& entry : nested["result"]["entries"]) {
     if (entry["name"] == "A") CHECK(entry["classKind"] == "model");
     if (entry["name"] == "Port") CHECK(entry["classKind"] == "connector");
@@ -3784,8 +4196,9 @@ TEST_CASE("create_class writes a class and keeps package.order in step", "[artic
   mo::Omc omc;  // never started: create_class writes files
   // only into the workspace: none open, nothing is written
   op(omc, {{"op", "close_workspace"}});
-  CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "N.mo").string()}, {"name", "N"}, {"kind", "model"}})["error"] ==
-        "open a folder first: that goes into the workspace");
+  CHECK(
+      op(omc, {{"op", "create_class"}, {"file", (dir / "N.mo").string()}, {"name", "N"}, {"kind", "model"}})["error"] ==
+      "open a folder first: that goes into the workspace");
   REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
   const json made = op(omc, {{"op", "create_class"},
                              {"file", (dir / "Pkg" / "B.mo").string()},
@@ -3803,18 +4216,36 @@ TEST_CASE("create_class writes a class and keeps package.order in step", "[artic
   CHECK(read_text(dir / "Pkg" / "package.order") == "A\nB\n");
 
   // Extend… on a library class (gap 08): the class's comment, the extends alone, a quote in the comment dropped
-  const json ext = op(omc, {{"op", "create_class"}, {"file", (dir / "MyRevolute.mo").string()}, {"name", "MyRevolute"}, {"kind", "model"},
-                            {"base", "Modelica.Mechanics.MultiBody.Joints.Revolute"}, {"comment", "Revolute \"joint\", extended"}, {"bare", true}});
+  const json ext = op(omc, {{"op", "create_class"},
+                            {"file", (dir / "MyRevolute.mo").string()},
+                            {"name", "MyRevolute"},
+                            {"kind", "model"},
+                            {"base", "Modelica.Mechanics.MultiBody.Joints.Revolute"},
+                            {"comment", "Revolute \"joint\", extended"},
+                            {"bare", true}});
   REQUIRE(ext["ok"] == true);
-  CHECK(read_text(dir / "MyRevolute.mo") == "model MyRevolute\n  \"Revolute joint, extended\"\n  extends Modelica.Mechanics.MultiBody.Joints.Revolute;\nend MyRevolute;\n");
+  CHECK(read_text(dir / "MyRevolute.mo") ==
+        "model MyRevolute\n  \"Revolute joint, extended\"\n  extends "
+        "Modelica.Mechanics.MultiBody.Joints.Revolute;\nend MyRevolute;\n");
 
   // A name that is taken, a bad name, and a bad kind are refused without touching the disk.
-  CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "Pkg" / "A.mo").string()}, {"name", "A"}, {"kind", "model"}, {"within", "Pkg"}})["ok"] == false);
-  CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "Pkg" / "1B.mo").string()}, {"name", "1B"}, {"kind", "model"}})["ok"] == false);
-  CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "Pkg" / "C.mo").string()}, {"name", "C"}, {"kind", "package"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "create_class"},
+                 {"file", (dir / "Pkg" / "A.mo").string()},
+                 {"name", "A"},
+                 {"kind", "model"},
+                 {"within", "Pkg"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "create_class"},
+                 {"file", (dir / "Pkg" / "1B.mo").string()},
+                 {"name", "1B"},
+                 {"kind", "model"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "create_class"},
+                 {"file", (dir / "Pkg" / "C.mo").string()},
+                 {"name", "C"},
+                 {"kind", "package"}})["ok"] == false);
 
   // A quick class at the root has no within and no package.order.
-  const json quick = op(omc, {{"op", "create_class"}, {"file", (dir / "Q.mo").string()}, {"name", "Q"}, {"kind", "function"}});
+  const json quick =
+      op(omc, {{"op", "create_class"}, {"file", (dir / "Q.mo").string()}, {"name", "Q"}, {"kind", "function"}});
   REQUIRE(quick["ok"] == true);
   CHECK(quick["result"]["model"] == "Q");
   CHECK_THAT(read_text(dir / "Q.mo"), Catch::Matchers::StartsWith("function Q"));
@@ -3851,7 +4282,11 @@ TEST_CASE("rename_class renames the file and the class and keeps its package.ord
 
   mo::Omc omc;  // never started: rename_class writes files
   REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);  // it renames in the workspace
-  const json made = op(omc, {{"op", "rename_class"}, {"file", (dir / "Pkg" / "B.mo").string()}, {"name", "B"}, {"newName", "Bee"}, {"within", "Pkg"}});
+  const json made = op(omc, {{"op", "rename_class"},
+                             {"file", (dir / "Pkg" / "B.mo").string()},
+                             {"name", "B"},
+                             {"newName", "Bee"},
+                             {"within", "Pkg"}});
   INFO(made.dump());
   REQUIRE(made["ok"] == true);
   CHECK(made["result"]["model"] == "Pkg.Bee");
@@ -3860,7 +4295,11 @@ TEST_CASE("rename_class renames the file and the class and keeps its package.ord
   CHECK(read_text(dir / "Pkg" / "package.order") == "A\nBee\nC\n");
 
   // A taken name is refused without touching the disk.
-  CHECK(op(omc, {{"op", "rename_class"}, {"file", (dir / "Pkg" / "Bee.mo").string()}, {"name", "Bee"}, {"newName", "C"}, {"within", "Pkg"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "rename_class"},
+                 {"file", (dir / "Pkg" / "Bee.mo").string()},
+                 {"name", "Bee"},
+                 {"newName", "C"},
+                 {"within", "Pkg"}})["ok"] == false);
   CHECK(fs::exists(dir / "Pkg" / "Bee.mo"));
   fs::remove_all(dir);
 }
@@ -3881,7 +4320,11 @@ TEST_CASE("packages and class files can be created, duplicated and deleted", "[a
   CHECK(fs::exists(dir / "Sub" / "package.mo"));
   CHECK(fs::exists(dir / "Sub" / "package.order"));
 
-  const json dup = op(omc, {{"op", "duplicate_class"}, {"file", (dir / "Pkg" / "A.mo").string()}, {"name", "A"}, {"newName", "B"}, {"within", "Pkg"}});
+  const json dup = op(omc, {{"op", "duplicate_class"},
+                            {"file", (dir / "Pkg" / "A.mo").string()},
+                            {"name", "A"},
+                            {"newName", "B"},
+                            {"within", "Pkg"}});
   INFO(dup.dump());
   REQUIRE(dup["ok"] == true);
   CHECK(dup["result"]["model"] == "Pkg.B");
@@ -3930,7 +4373,8 @@ TEST_CASE("opening a class inside a package loads the package chain", "[articula
   std::ofstream(dir / "Pkg" / "package.order") << "Sub\n";
   std::ofstream(dir / "Pkg" / "Sub" / "package.mo") << "within Pkg;\npackage Sub\nend Sub;\n";
   std::ofstream(dir / "Pkg" / "Sub" / "package.order") << "B\n";
-  std::ofstream(dir / "Pkg" / "Sub" / "B.mo") << "within Pkg.Sub;\nmodel B\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend B;\n";
+  std::ofstream(dir / "Pkg" / "Sub" / "B.mo")
+      << "within Pkg.Sub;\nmodel B\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend B;\n";
 
   mo::Omc omc(in_tmp());
   const json opened = op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / "Pkg" / "Sub" / "B.mo").string()}});
@@ -4011,8 +4455,9 @@ TEST_CASE("the allow-list has what the canvas reads and edits, and nothing that 
   CHECK(mo::allowed("getClassRestriction(Modelica.Electrical.Analog.Basic.Resistor)"));
   CHECK(mo::allowed("getModelInstance(M)"));  // an open reads the model whole in one call (#97)
   CHECK(mo::allowed("setComponentModifierValue(M, R1.R, $Code(=10))"));
-  CHECK(mo::allowed("updateComponent(R1, A.B, M, annotate=Placement(visible=true, transformation=transformation(origin={1, 2}, "
-                    "extent={{-10, -10}, {10, 10}}, rotation=90)))"));
+  CHECK(mo::allowed(
+      "updateComponent(R1, A.B, M, annotate=Placement(visible=true, transformation=transformation(origin={1, 2}, "
+      "extent={{-10, -10}, {10, 10}}, rotation=90)))"));
   CHECK(mo::allowed("setParameterValue(M, k, 3)"));
   // saving, simulating and the icon annotation are articula/0 ops of their own, confined to the user's model
   CHECK_FALSE(mo::allowed("save(M)"));
@@ -4038,7 +4483,8 @@ TEST_CASE("visual_shapes reads omc's _visual.xml", "[articula]") {
   </shape>
 </visualization>)";
   // a variable resolves to its series name, a parameter to its value
-  const json shapes = articula::visual_shapes(xml, [](const std::string& c) { return c == "body.length" ? json(0.5) : json(c); });
+  const json shapes =
+      articula::visual_shapes(xml, [](const std::string& c) { return c == "body.length" ? json(0.5) : json(c); });
   REQUIRE(shapes.size() == 1);
   CHECK(shapes[0]["ident"] == "body.shape");
   CHECK(shapes[0]["type"] == "box");
@@ -4050,7 +4496,8 @@ TEST_CASE("visual_shapes reads omc's _visual.xml", "[articula]") {
 }
 
 TEST_CASE("Articula's own folder is where a model goes without a workspace", "[articula]") {
-  CHECK(articula::default_workspace().filename() == (std::getenv("ARTICULA_WORKSPACE") ? articula::default_workspace().filename() : "articula"));
+  CHECK(articula::default_workspace().filename() ==
+        (std::getenv("ARTICULA_WORKSPACE") ? articula::default_workspace().filename() : "articula"));
 }
 
 #ifndef _WIN32
@@ -4083,19 +4530,22 @@ TEST_CASE("open_folder, connect and close switch the workspace and record it", "
   const json recent = json::parse(read_text(store.home / "recent.json"));
   REQUIRE(recent["version"] == 1);
   std::vector<std::string> seen;
-  for (const auto& e : recent["recent"]) seen.push_back(e["kind"].get<std::string>() + ":" + e["path"].get<std::string>());
+  for (const auto& e : recent["recent"])
+    seen.push_back(e["kind"].get<std::string>() + ":" + e["path"].get<std::string>());
   CHECK(seen == std::vector<std::string>{"hub:" + store.hub.string(), "folder:" + dir.string()});
   CHECK(recent["recent"][0]["hub"] == "h1");
   CHECK(recent["recent"][0]["app"] == "articula");
   CHECK(op(omc, {{"op", "recent"}})["result"]["recent"].size() == 2);
-  CHECK(op(omc, {{"op", "recent_forget"}, {"kind", "hub"}, {"path", store.hub.string()}})["result"]["recent"].size() == 1);
+  CHECK(op(omc, {{"op", "recent_forget"}, {"kind", "hub"}, {"path", store.hub.string()}})["result"]["recent"].size() ==
+        1);
   CHECK(op(omc, {{"op", "recent_forget"}})["result"]["recent"].empty());
 }
 
 TEST_CASE("recent.json keeps 40 entries and drops what isn't one", "[articula]") {
   const Store store;
   json list = json::array({json{{"kind", "folder"}}, json("junk")});
-  for (int i = 0; i < 45; ++i) list.push_back({{"kind", "file"}, {"path", "/m/" + std::to_string(i) + ".mo"}, {"app", "julix"}, {"at", 1000 - i}});
+  for (int i = 0; i < 45; ++i)
+    list.push_back({{"kind", "file"}, {"path", "/m/" + std::to_string(i) + ".mo"}, {"app", "julix"}, {"at", 1000 - i}});
   fs::create_directories(store.home);
   std::ofstream(store.home / "recent.json") << json{{"version", 1}, {"recent", list}}.dump();
   mo::Omc omc;
@@ -4120,13 +4570,16 @@ TEST_CASE("no Malachite, no hubs: the list is null, not empty", "[articula]") {
 TEST_CASE("open_simplicial: Simplicial's page on a started station, or why not", "[articula]") {
   const Store store;
   mo::Omc omc;
-  CHECK(op(omc, {{"op", "open_simplicial"}, {"port", 52431}})["result"]["url"] == "http://127.0.0.1:30471/?station=ws://localhost:52431");
+  CHECK(op(omc, {{"op", "open_simplicial"}, {"port", 52431}})["result"]["url"] ==
+        "http://127.0.0.1:30471/?station=ws://localhost:52431");
   CHECK(op(omc, {{"op", "open_simplicial"}})["ok"] == false);  // no port
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
-  CHECK_THAT(op(omc, {{"op", "open_simplicial"}, {"port", 52431}})["error"].get<std::string>(), Catch::Matchers::ContainsSubstring("paperboat app install simplicial"));
+  CHECK_THAT(op(omc, {{"op", "open_simplicial"}, {"port", 52431}})["error"].get<std::string>(),
+             Catch::Matchers::ContainsSubstring("paperboat app install simplicial"));
 }
 
-TEST_CASE("the hub's other apps: the CLI's apps and sessions, another app's page at a file, [] without paperboat", "[articula]") {
+TEST_CASE("the hub's other apps: the CLI's apps and sessions, another app's page at a file, [] without paperboat",
+          "[articula]") {
   const Store store;
   mo::Omc omc;
   CHECK(op(omc, {{"op", "apps"}})["result"][0]["name"] == "malachite");
@@ -4134,7 +4587,9 @@ TEST_CASE("the hub's other apps: the CLI's apps and sessions, another app's page
   fs::create_directories(store.hub / "notes");
   std::ofstream(store.hub / "notes" / "step 1.md") << "# Step\n";
   const std::string root = store.hub.string();
-  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "notes/step 1.md"}})["result"]["url"] == "http://127.0.0.1:30474/?open=notes/step%201.md");
+  CHECK(op(omc,
+           {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "notes/step 1.md"}})["result"]["url"] ==
+        "http://127.0.0.1:30474/?open=notes/step%201.md");
   std::string asked;
   std::getline(std::ifstream(store.home.parent_path() / "app-open-root"), asked);
   CHECK(asked == root);
@@ -4170,13 +4625,17 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
   const Store store;
   mo::Omc omc;  // never started: none of these asks omc
   const fs::path dir = store.home.parent_path(), cli = dir / "needs-paperboat", said = dir / "needs-said";
-  std::ofstream(cli) << "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " << said.string() << "\ncase \"$1 $2 $3\" in\n"
-                     << "  \"package check --needs\") echo 'reading the indexes' >&2; echo '['; echo '  {\"kind\":\"modelica-library\",\"name\":\"Buildings\",\"range\":\"10.0.0\","
-                     << "\"state\":\"missing\",\"have\":null,\"from\":null,\"install\":{\"package\":\"buildings\",\"version\":\"10.0.0\",\"update\":false}}'; echo ']' ;;\n"
-                     << "  \"package install buildings@10.0.0\") echo 'installing buildings 10.0.0'; exit 0 ;;\n"
-                     << "  \"package install ibpsa@3.0.1\") echo 'resolving'; echo \"paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\" >&2; echo 'you have 4.0.0 (loose)' >&2; exit 1 ;;\n"
-                     << "  \"launcher --page packages\") exit 0 ;;\n"
-                     << "  *) exit 1 ;;\nesac\n";
+  std::ofstream(cli)
+      << "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " << said.string() << "\ncase \"$1 $2 $3\" in\n"
+      << "  \"package check --needs\") echo 'reading the indexes' >&2; echo '['; echo '  "
+         "{\"kind\":\"modelica-library\",\"name\":\"Buildings\",\"range\":\"10.0.0\","
+      << "\"state\":\"missing\",\"have\":null,\"from\":null,\"install\":{\"package\":\"buildings\",\"version\":\"10.0."
+         "0\",\"update\":false}}'; echo ']' ;;\n"
+      << "  \"package install buildings@10.0.0\") echo 'installing buildings 10.0.0'; exit 0 ;;\n"
+      << "  \"package install ibpsa@3.0.1\") echo 'resolving'; echo \"paperboat: ibpsa can't be installed: IBPSA 3.0.1 "
+         "needs Modelica 4.1\" >&2; echo 'you have 4.0.0 (loose)' >&2; exit 1 ;;\n"
+      << "  \"launcher --page packages\") exit 0 ;;\n"
+      << "  *) exit 1 ;;\nesac\n";
   fs::permissions(cli, fs::perms::owner_all);
   setenv("PAPERBOAT_BIN", cli.c_str(), 1);
 
@@ -4191,7 +4650,9 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
     REQUIRE(started["ok"] == true);
     json state;
     for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
-      if (state = op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"]; state.value("state", "") != "working") break;
+      if (state = op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"];
+          state.value("state", "") != "working")
+        break;
     return state;
   };
   const json done = wait(op(omc, {{"op", "package_install"}, {"package", "buildings"}, {"version", "10.0.0"}}));
@@ -4199,7 +4660,9 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
   CHECK(done["line"] == "installing buildings 10.0.0");
   const json refused = wait(op(omc, {{"op", "package_install"}, {"package", "ibpsa"}, {"version", "3.0.1"}}));
   CHECK(refused["state"] == "failed");
-  CHECK(refused["error"] == "paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\n");  // its words, not its progress
+  CHECK(
+      refused["error"] ==
+      "paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\n");  // its words, not its progress
   // words that would be an option or a path: refused, and the CLI never asked
   CHECK(op(omc, {{"op", "package_install"}, {"package", "--from"}, {"version", "1.0.0"}})["ok"] == false);
   CHECK(op(omc, {{"op", "package_install"}, {"package", "ibpsa"}, {"version", "../x"}})["ok"] == false);
@@ -4209,8 +4672,9 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
   std::ifstream in(said);
   std::vector<std::string> lines;
   for (std::string line; std::getline(in, line);) lines.push_back(line);
-  CHECK(lines == std::vector<std::string>{"package check --needs " + needs.dump() + " --json", "package install buildings@10.0.0",
-                                          "package install ibpsa@3.0.1", "launcher --page packages"});
+  CHECK(lines == std::vector<std::string>{"package check --needs " + needs.dump() + " --json",
+                                          "package install buildings@10.0.0", "package install ibpsa@3.0.1",
+                                          "launcher --page packages"});
 
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
   CHECK(op(omc, {{"op", "package_check"}, {"needs", needs}})["ok"] == false);
@@ -4222,7 +4686,8 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
 // packages/ when it works in a hub, else a folder the user gave). Install it for me now is `package install --from` the
 // made folder, in the background as any install; Save as .pbpkg… is `package pack`. A refusal is the CLI's words; only
 // the workspace's own files.
-TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, the folder's own files only", "[articula]") {
+TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, the folder's own files only",
+          "[articula]") {
   const Store store;
   mo::Omc omc;  // never started: none of these asks omc
   const fs::path dir = store.base / "make", lab = dir / "lab", out = dir / "out", made = out / "mytools";
@@ -4237,25 +4702,39 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   std::ofstream(store.hub / "packages" / "hubtools" / "paperboat-package.toml") << "paperboat-package = 1\n";
   std::ofstream(store.hub / "Pump.mo") << "model Pump\nend Pump;\n";
   const fs::path cli = store.home.parent_path() / "make-paperboat", said = store.home.parent_path() / "make-said";
-  std::ofstream(cli) << "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " << said.string() << "\ncase \"$1 $2 $3\" in\n"
-                     << "  \"package make mytools\"|\"package make hubtools\") case \"$*\" in *--dry-run*) echo 'reading the kinds' >&2; "
-                     << "echo '{\"name\":\"mytools\",\"folder\":\"/x/mytools\",\"files\":[],\"addons\":[]}' ;;\n"
-                     << "    *--hub*) echo '{\"name\":\"hubtools\",\"folder\":\"" << (store.hub / "packages" / "hubtools").string() << "\",\"files\":1,\"hub\":\"h\"}' ;;\n"
-                     << "    *) echo '{\"name\":\"mytools\",\"folder\":\"" << made.string() << "\",\"files\":1,\"hub\":null}' ;; esac ;;\n"
-                     << "  \"package make taken\") echo 'checking'; echo 'paperboat: a package folder taken is already there' >&2; exit 2 ;;\n"
-                     << "  \"package make given\") echo 'reading the kinds' >&2; echo '{'; echo '  \"name\": \"given\",'; echo '  \"folder\": \"/x/given\",'; echo '  \"files\": [],'; echo '  \"addons\": [],'; echo '  \"installed\": {\"name\":\"given\",\"version\":\"2.0.0\",\"source\":\"index:paperboat-index\",\"hub\":null}'; echo '}' ;;\n"
-                     << "  \"package make control\") echo '{\"name\":\"control\",\"folder\":\"/x/control\",\"files\":[],\"addons\":[]}' ;;\n"
-                     << "  \"package list --json\") echo '['; echo '  {'; echo '    \"name\": \"control\",'; echo '    \"version\": \"1.2.0\",'; echo '    \"source\": \"index:paperboat-index\",'; echo '    \"hub\": null'; echo '  }'; echo ']' ;;\n"
-                     << "  \"package install --from\") echo 'installing mytools 0.1.0' >&2; echo '{'; echo '  \"installed\": [{\"kind\":\"modelica-library\",\"name\":\"Mytools\"}],'; echo '  \"pending\": [],'; echo '  \"skipped\": []'; echo '}' ;;\n"
-                     << "  \"package pack " << made.string() << "\") echo 'packed " << (dir / "mytools-0.1.0.pbpkg").string() << "' ;;\n"
-                     << "  *) exit 1 ;;\nesac\n";
+  std::ofstream(cli)
+      << "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " << said.string() << "\ncase \"$1 $2 $3\" in\n"
+      << "  \"package make mytools\"|\"package make hubtools\") case \"$*\" in *--dry-run*) echo 'reading the kinds' "
+         ">&2; "
+      << "echo '{\"name\":\"mytools\",\"folder\":\"/x/mytools\",\"files\":[],\"addons\":[]}' ;;\n"
+      << "    *--hub*) echo '{\"name\":\"hubtools\",\"folder\":\"" << (store.hub / "packages" / "hubtools").string()
+      << "\",\"files\":1,\"hub\":\"h\"}' ;;\n"
+      << "    *) echo '{\"name\":\"mytools\",\"folder\":\"" << made.string()
+      << "\",\"files\":1,\"hub\":null}' ;; esac ;;\n"
+      << "  \"package make taken\") echo 'checking'; echo 'paperboat: a package folder taken is already there' >&2; "
+         "exit 2 ;;\n"
+      << "  \"package make given\") echo 'reading the kinds' >&2; echo '{'; echo '  \"name\": \"given\",'; echo '  "
+         "\"folder\": \"/x/given\",'; echo '  \"files\": [],'; echo '  \"addons\": [],'; echo '  \"installed\": "
+         "{\"name\":\"given\",\"version\":\"2.0.0\",\"source\":\"index:paperboat-index\",\"hub\":null}'; echo '}' ;;\n"
+      << "  \"package make control\") echo "
+         "'{\"name\":\"control\",\"folder\":\"/x/control\",\"files\":[],\"addons\":[]}' ;;\n"
+      << "  \"package list --json\") echo '['; echo '  {'; echo '    \"name\": \"control\",'; echo '    \"version\": "
+         "\"1.2.0\",'; echo '    \"source\": \"index:paperboat-index\",'; echo '    \"hub\": null'; echo '  }'; echo "
+         "']' ;;\n"
+      << "  \"package install --from\") echo 'installing mytools 0.1.0' >&2; echo '{'; echo '  \"installed\": "
+         "[{\"kind\":\"modelica-library\",\"name\":\"Mytools\"}],'; echo '  \"pending\": [],'; echo '  \"skipped\": "
+         "[]'; echo '}' ;;\n"
+      << "  \"package pack " << made.string() << "\") echo 'packed " << (dir / "mytools-0.1.0.pbpkg").string()
+      << "' ;;\n"
+      << "  *) exit 1 ;;\nesac\n";
   fs::permissions(cli, fs::perms::owner_all);
   REQUIRE(op(omc, {{"op", "open_folder"}, {"path", lab.string()}})["ok"] == true);
   setenv("PAPERBOAT_BIN", cli.c_str(), 1);  // after the folder opens: it asks the Store's for the hubs
   const std::string valve = (lab / "Valve.mo").string(), tank = (lab / "P" / "Tank Two.mo").string();
 
   // the dry run: what the dialog shows, the CLI's JSON as it is; a path in the folder or a full one
-  const json dry = op(omc, {{"op", "package_make"}, {"name", "mytools"}, {"files", {valve, "P/Tank Two.mo"}}, {"dry", true}});
+  const json dry =
+      op(omc, {{"op", "package_make"}, {"name", "mytools"}, {"files", {valve, "P/Tank Two.mo"}}, {"dry", true}});
   INFO(dry.dump());
   REQUIRE(dry["ok"] == true);
   CHECK(dry["result"]["folder"] == "/x/mytools");
@@ -4265,14 +4744,20 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   const json control = op(omc, {{"op", "package_make"}, {"name", "control"}, {"files", {valve}}, {"dry", true}});
   REQUIRE(control["ok"] == true);
   CHECK(control["result"].value("installed", json()).is_object());
-  CHECK((control["result"]["installed"].is_object() && control["result"]["installed"].value("source", "") == "index:paperboat-index"));
+  CHECK((control["result"]["installed"].is_object() &&
+         control["result"]["installed"].value("source", "") == "index:paperboat-index"));
   // a CLI whose dry run says it itself (paperboat#375): as it is, package list never asked. Its answer and the list's
   // come pretty-printed over many lines, as paperboat 0.3.1's --json does (QA A): the whole of it is read
   const json given = op(omc, {{"op", "package_make"}, {"name", "given"}, {"files", {valve}}, {"dry", true}});
   REQUIRE(given["ok"] == true);
-  CHECK(given["result"].value("installed", json()) == json{{"name", "given"}, {"version", "2.0.0"}, {"source", "index:paperboat-index"}, {"hub", nullptr}});
+  CHECK(given["result"].value("installed", json()) ==
+        json{{"name", "given"}, {"version", "2.0.0"}, {"source", "index:paperboat-index"}, {"hub", nullptr}});
   // the make: into the folder given, with the licence
-  const json make = op(omc, {{"op", "package_make"}, {"name", "mytools"}, {"files", {valve}}, {"to", out.string()}, {"license", "CC-BY-4.0"}});
+  const json make = op(omc, {{"op", "package_make"},
+                             {"name", "mytools"},
+                             {"files", {valve}},
+                             {"to", out.string()},
+                             {"license", "CC-BY-4.0"}});
   REQUIRE(make["ok"] == true);
   CHECK(make["result"]["folder"] == made.string());
   // refused by the CLI: its words, from its own line
@@ -4302,14 +4787,17 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   fs::create_directories(other);
   std::ofstream(other / "paperboat-package.toml") << "paperboat-package = 1\n";
   CHECK(op(omc, {{"op", "package_install_made"}, {"folder", other.string()}})["ok"] == false);
-  CHECK(op(omc, {{"op", "package_pack"}, {"folder", other.string()}, {"to", dir.string()}})["error"] == "not a package made here");  // as install says
+  CHECK(op(omc, {{"op", "package_pack"}, {"folder", other.string()}, {"to", dir.string()}})["error"] ==
+        "not a package made here");  // as install says
 
   // Install it for me now: from the made folder, in the background as any install
   const json started = op(omc, {{"op", "package_install_made"}, {"folder", made.string()}});
   REQUIRE(started["ok"] == true);
   json state;
   for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
-    if (state = op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"]; state.value("state", "") != "working") break;
+    if (state = op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"];
+        state.value("state", "") != "working")
+      break;
   CHECK(state["state"] == "done");
   // what it put in, from its --json answer (pretty-printed, read whole), for the toast (QA E); its line is what it said
   CHECK(state.value("installed", -1) == 1);
@@ -4322,18 +4810,22 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   REQUIRE(packed["ok"] == true);
   CHECK(packed["result"]["line"] == "packed " + (dir / "mytools-0.1.0.pbpkg").string());
   CHECK(op(omc, {{"op", "package_pack"}, {"folder", out.string()}, {"to", dir.string()}})["ok"] == false);
-  CHECK(op(omc, {{"op", "package_pack"}, {"folder", made.string()}, {"to", "relative"}})["error"] == "relative isn't a folder to save it in");
+  CHECK(op(omc, {{"op", "package_pack"}, {"folder", made.string()}, {"to", "relative"}})["error"] ==
+        "relative isn't a folder to save it in");
 
   // in a hub: made into its packages/ (--hub), and installed from there recorded as the hub's
   setenv("PAPERBOAT_BIN", (store.home.parent_path() / "paperboat").c_str(), 1);
   REQUIRE(op(omc, {{"op", "open_folder"}, {"path", store.hub.string()}})["result"]["kind"] == "hub");
   setenv("PAPERBOAT_BIN", cli.c_str(), 1);
   const std::string pump = (store.hub / "Pump.mo").string(), hubtools = (store.hub / "packages" / "hubtools").string();
-  CHECK(op(omc, {{"op", "package_make"}, {"name", "hubtools"}, {"files", {pump}}, {"license", "CC-BY-4.0"}})["ok"] == true);
+  CHECK(op(omc, {{"op", "package_make"}, {"name", "hubtools"}, {"files", {pump}}, {"license", "CC-BY-4.0"}})["ok"] ==
+        true);
   const json hub_install = op(omc, {{"op", "package_install_made"}, {"folder", hubtools}});
   REQUIRE(hub_install["ok"] == true);
   for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
-    if (op(omc, {{"op", "package_install_state"}, {"job", hub_install["result"]["job"]}})["result"].value("state", "") != "working") break;
+    if (op(omc, {{"op", "package_install_state"}, {"job", hub_install["result"]["job"]}})["result"].value(
+            "state", "") != "working")
+      break;
 
   std::ifstream in(said);
   std::vector<std::string> lines;
@@ -4374,7 +4866,8 @@ TEST_CASE("examples: paperboat example list and open, [] without paperboat", "[a
   CHECK(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", "/work"}})["ok"] == false);
 }
 
-TEST_CASE("examples of packages you don't have: listed with --index, open says the install, the plan (paperboat#296)", "[articula]") {
+TEST_CASE("examples of packages you don't have: listed with --index, open says the install, the plan (paperboat#296)",
+          "[articula]") {
   const Store store;
   mo::Omc omc;
   // a paperboat without --index: its list as before
@@ -4398,7 +4891,8 @@ TEST_CASE("examples of packages you don't have: listed with --index, open says t
   CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}})["result"]["session"] == "s1");
 }
 
-TEST_CASE("examples: open --to the current folder and the banner's copy, the folder one quoted argument (paperboat#75)", "[articula]") {
+TEST_CASE("examples: open --to the current folder and the banner's copy, the folder one quoted argument (paperboat#75)",
+          "[articula]") {
   const Store store;
   mo::Omc omc;
   const fs::path args_file = store.home.parent_path() / "example-args";
@@ -4419,7 +4913,8 @@ TEST_CASE("examples: open --to the current folder and the banner's copy, the fol
   const json copied = op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", to.string()}});
   REQUIRE(copied["ok"] == true);
   CHECK(copied["result"]["path"] == (to / "01-decay").string());
-  CHECK(args() == std::vector<std::string>{"example", "copy", "modelica/01-decay", "--to", to.string(), "--open", "--json"});
+  CHECK(args() ==
+        std::vector<std::string>{"example", "copy", "modelica/01-decay", "--to", to.string(), "--open", "--json"});
   CHECK(fs::is_directory(to / "01-decay"));
   // copied once: the CLI refuses the second, and its words reach the page
   const json again = op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", to.string()}});
@@ -4441,11 +4936,14 @@ TEST_CASE("examples: open --to the current folder and the banner's copy, the fol
 static std::map<std::string, std::string> snapshot(const fs::path& root) {
   std::map<std::string, std::string> out;
   for (const auto& e : fs::recursive_directory_iterator(root))
-    out[fs::relative(e.path(), root).generic_string()] = e.is_regular_file() ? read_text(e.path()) : std::string("<dir>");
+    out[fs::relative(e.path(), root).generic_string()] =
+        e.is_regular_file() ? read_text(e.path()) : std::string("<dir>");
   return out;
 }
 
-TEST_CASE("an example opened in place is read-only: every write is refused, a run leaves it byte for byte (paperboat#75)", "[articula]") {
+TEST_CASE(
+    "an example opened in place is read-only: every write is refused, a run leaves it byte for byte (paperboat#75)",
+    "[articula]") {
   const Store store;
   mo::Omc omc;  // never started: each refusal comes before omc
   const fs::path ex = store.example, checkout = ex.parent_path().parent_path();
@@ -4458,7 +4956,9 @@ TEST_CASE("an example opened in place is read-only: every write is refused, a ru
   std::ofstream(ex / "data.csv") << "time,u\n0,1\n";
   // a checkout as paperboat-examples is: committed, so `git status` says whether anything changed
   const std::string git = "git -C '" + checkout.string() + "' ";
-  const bool have_git = std::system((git + "init -q && " + git + "add -A && " + git + "-c user.name=t -c user.email=t@t commit -qm ex").c_str()) == 0;
+  const bool have_git =
+      std::system((git + "init -q && " + git + "add -A && " + git + "-c user.name=t -c user.email=t@t commit -qm ex")
+                      .c_str()) == 0;
   const auto before = snapshot(ex);
   const fs::path exports = store.home.parent_path() / "articula-home";
   setenv("ARTICULA_WORKSPACE", exports.c_str(), 1);
@@ -4489,18 +4989,31 @@ TEST_CASE("an example opened in place is read-only: every write is refused, a ru
   refused({{"op", "move_class"}, {"file", plant}, {"targetDir", (ex / "Sub").string()}, {"within", "Sub"}});
   refused({{"op", "save"}, {"model", "Plant"}, {"file", plant}, {"content", "model Plant end Plant;"}});
   refused({{"op", "save"}, {"model", "Plant"}, {"file", (ex / "Saved.mo").string()}});  // Save as into it
-  refused({{"op", "open"}, {"file", (ex / "Dropped.mo").string()}, {"content", "model Dropped end Dropped;"}});  // a drop
+  refused(
+      {{"op", "open"}, {"file", (ex / "Dropped.mo").string()}, {"content", "model Dropped end Dropped;"}});  // a drop
   refused({{"op", "open"}, {"file", "Fresh.mo"}});  // New model: a bare name lands in the workspace
   refused({{"op", "generate"}, {"source", plant}, {"model", "Plant"}, {"out", (ex / "build").string()}});
-  refused({{"op", "transfer"}, {"mode", "export"}, {"kind", "results"}, {"model", "Plant"}, {"out", plant}, {"text", "t\n0\n"}, {"replace", true}});
+  refused({{"op", "transfer"},
+           {"mode", "export"},
+           {"kind", "results"},
+           {"model", "Plant"},
+           {"out", plant},
+           {"text", "t\n0\n"},
+           {"replace", true}});
   refused({{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", ex.string()}});
   // the canvas's edits, through the allow-list: none on an example's model
   refused({{"op", "omc"}, {"expr", "addComponent(r1, Modelica.Electrical.Analog.Basic.Resistor, Plant)"}});
   refused({{"op", "omc"}, {"expr", "setComponentModifierValue(Plant, x.start, $Code(=2))"}});
-  refused({{"op", "omc"}, {"expr", "updateComponent(r1, Modelica.Electrical.Analog.Basic.Resistor, Plant, annotate=Placement())"}});
+  refused({{"op", "omc"},
+           {"expr", "updateComponent(r1, Modelica.Electrical.Analog.Basic.Resistor, Plant, annotate=Placement())"}});
 
   // an export from an example goes to Articula's own folder, exports/<its folder>: a relative path too
-  const json exported = op(omc, {{"op", "transfer"}, {"mode", "export"}, {"kind", "results"}, {"model", "Plant"}, {"out", "runs/plant.csv"}, {"text", "time,x\n0,1\n"}});
+  const json exported = op(omc, {{"op", "transfer"},
+                                 {"mode", "export"},
+                                 {"kind", "results"},
+                                 {"model", "Plant"},
+                                 {"out", "runs/plant.csv"},
+                                 {"text", "time,x\n0,1\n"}});
   REQUIRE(exported["ok"] == true);
   CHECK(read_text(exports / "exports" / "01-decay" / "runs" / "plant.csv") == "time,x\n0,1\n");
   CHECK(op(omc, {{"op", "workspace"}})["result"]["example"]["exports"] == (exports / "exports" / "01-decay").string());
@@ -4531,16 +5044,25 @@ TEST_CASE("an example opened in place is read-only: every write is refused, a ru
   const fs::path mine = store.home.parent_path() / "mine";
   fs::create_directories(mine);
   REQUIRE(op(omc, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", mine.string()}})["ok"] == true);
-  fs::copy(ex, mine / "01-decay", fs::copy_options::recursive | fs::copy_options::overwrite_existing);  // what the CLI copies
+  fs::copy(ex, mine / "01-decay",
+           fs::copy_options::recursive | fs::copy_options::overwrite_existing);  // what the CLI copies
   const json copy = op(omc, {{"op", "open_folder"}, {"path", (mine / "01-decay").string()}})["result"];
   CHECK_FALSE(copy.contains("example"));
-  CHECK(op(omc, {{"op", "create_class"}, {"file", (mine / "01-decay" / "New.mo").string()}, {"name", "New"}, {"within", ""}})["ok"] == true);
-  CHECK(op(omc, {{"op", "rename_class"}, {"file", (mine / "01-decay" / "Plant.mo").string()}, {"name", "Plant"}, {"newName", "Tank"}, {"within", ""}})["ok"] == true);
+  CHECK(op(omc, {{"op", "create_class"},
+                 {"file", (mine / "01-decay" / "New.mo").string()},
+                 {"name", "New"},
+                 {"within", ""}})["ok"] == true);
+  CHECK(op(omc, {{"op", "rename_class"},
+                 {"file", (mine / "01-decay" / "Plant.mo").string()},
+                 {"name", "Plant"},
+                 {"newName", "Tank"},
+                 {"within", ""}})["ok"] == true);
   CHECK(json::parse(read_text(store.home / "recent.json"))["recent"][0]["path"] == (mine / "01-decay").string());
   unsetenv("ARTICULA_WORKSPACE");
 }
 
-TEST_CASE("PAPERBOAT_EXAMPLE: the folder the server was started on is that example, listed or not (paperboat#91)", "[articula]") {
+TEST_CASE("PAPERBOAT_EXAMPLE: the folder the server was started on is that example, listed or not (paperboat#91)",
+          "[articula]") {
   const Store store;
   mo::Omc omc;  // never started
   // a folder no list names: `example open` told the server it is modelica/01-decay
@@ -4551,7 +5073,8 @@ TEST_CASE("PAPERBOAT_EXAMPLE: the folder the server was started on is that examp
   const json opened = op(omc, {{"op", "open_folder"}, {"path", folder.string()}})["result"];
   CHECK(opened["example"]["id"] == "modelica/01-decay");
   CHECK(opened["example"]["name"] == "01 Decay");  // the list's name for that id
-  const json r = op(omc, {{"op", "create_class"}, {"file", (folder / "New.mo").string()}, {"name", "New"}, {"within", ""}});
+  const json r =
+      op(omc, {{"op", "create_class"}, {"file", (folder / "New.mo").string()}, {"name", "New"}, {"within", ""}});
   CHECK(r["ok"] == false);
   CHECK_THAT(r.value("error", ""), Catch::Matchers::ContainsSubstring("01 Decay is an example"));
   CHECK_FALSE(fs::exists(folder / "New.mo"));
@@ -4560,27 +5083,39 @@ TEST_CASE("PAPERBOAT_EXAMPLE: the folder the server was started on is that examp
   unsetenv("PAPERBOAT_EXAMPLE");
   mo::note_launched_example(folder);
   CHECK_FALSE(op(omc, {{"op", "open_folder"}, {"path", folder.string()}})["result"].contains("example"));
-  CHECK(op(omc, {{"op", "create_class"}, {"file", (folder / "New.mo").string()}, {"name", "New"}, {"within", ""}})["ok"] == true);
+  CHECK(op(omc,
+           {{"op", "create_class"}, {"file", (folder / "New.mo").string()}, {"name", "New"}, {"within", ""}})["ok"] ==
+        true);
 }
 
-TEST_CASE("example list's root: every folder in one is an example; the old markers only for a paperboat without it (paperboat#91)", "[articula]") {
+TEST_CASE(
+    "example list's root: every folder in one is an example; the old markers only for a paperboat without it "
+    "(paperboat#91)",
+    "[articula]") {
   const Store store;
   mo::Omc omc;
   const fs::path base = store.home.parent_path(), root = base / "checkout", listed = root / "modelica" / "01-decay";
-  const fs::path unlisted = root / "modelica" / "02-new", cached = store.home / "cache" / "examples" / "modelica" / "01-decay";
+  const fs::path unlisted = root / "modelica" / "02-new",
+                 cached = store.home / "cache" / "examples" / "modelica" / "01-decay";
   const fs::path dir = base / "examples-dir" / "modelica" / "01-decay";
   for (const auto& d : {listed, unlisted, cached, dir}) fs::create_directories(d);
   const fs::path bin = base / "paperboat-rooted";
-  std::ofstream(bin) << "#!/bin/sh\n[ \"$*\" = \"example list --json\" ] && echo '[{\"id\": \"modelica/01-decay\", \"app\": \"articula\", \"name\": \"01 Decay\", \"path\": \""
+  std::ofstream(bin) << "#!/bin/sh\n[ \"$*\" = \"example list --json\" ] && echo '[{\"id\": \"modelica/01-decay\", "
+                        "\"app\": \"articula\", \"name\": \"01 Decay\", \"path\": \""
                      << listed.string() << "\", \"root\": \"" << root.string() << "\"}]'\n";
   fs::permissions(bin, fs::perms::owner_all);
   setenv("PAPERBOAT_BIN", bin.c_str(), 1);
   setenv("PAPERBOAT_EXAMPLES_DIR", (base / "examples-dir").c_str(), 1);
-  const auto example_of = [&](const fs::path& p) { return op(omc, {{"op", "open_folder"}, {"path", p.string()}})["result"].value("example", json()); };
+  const auto example_of = [&](const fs::path& p) {
+    return op(omc, {{"op", "open_folder"}, {"path", p.string()}})["result"].value("example", json());
+  };
   CHECK(example_of(listed)["id"] == "modelica/01-decay");
   CHECK(example_of(unlisted)["id"] == "");  // in the root, though no list names it: read-only, without a Copy
-  CHECK(op(omc, {{"op", "create_class"}, {"file", (unlisted / "New.mo").string()}, {"name", "New"}, {"within", ""}})["ok"] == false);
-  CHECK(example_of(cached).is_null());  // paperboat named the roots: its cache and $PAPERBOAT_EXAMPLES_DIR are no guess of Articula's
+  CHECK(op(omc,
+           {{"op", "create_class"}, {"file", (unlisted / "New.mo").string()}, {"name", "New"}, {"within", ""}})["ok"] ==
+        false);
+  CHECK(example_of(cached)
+            .is_null());  // paperboat named the roots: its cache and $PAPERBOAT_EXAMPLES_DIR are no guess of Articula's
   CHECK(example_of(dir).is_null());
   // an older paperboat (no root): where it keeps them, as before
   setenv("PAPERBOAT_BIN", (base / "paperboat").c_str(), 1);
@@ -4604,23 +5139,30 @@ TEST_CASE("a run says what omc said as it translated: a start value it assumed (
   REQUIRE(sim["ok"] == true);
   bool warned = false;
   for (const auto& m : sim["result"].value("messages", json::array()))
-    warned = warned || (m["level"] == "warning" && m["text"].get<std::string>().find("initial conditions") != std::string::npos);
+    warned = warned ||
+             (m["level"] == "warning" && m["text"].get<std::string>().find("initial conditions") != std::string::npos);
   CHECK(warned);
   // the same build again (Re-simulate) translates nothing: it says nothing
-  CHECK_FALSE(op(omc, {{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}, {"rerun", true}})["result"].contains("messages"));
+  CHECK_FALSE(
+      op(omc, {{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}, {"rerun", true}})["result"].contains("messages"));
   fs::remove_all(dir);
 }
 
-TEST_CASE("running an example in place (check, flatten, generate, simulate, export) writes nothing into it (paperboat#75)", "[articula][omc]") {
+TEST_CASE(
+    "running an example in place (check, flatten, generate, simulate, export) writes nothing into it (paperboat#75)",
+    "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;
   const fs::path ex = store.example, checkout = ex.parent_path().parent_path();
   // paperboat-examples' modelica/01-decay, as it is
-  std::ofstream(ex / "Decay.mo") << "model Decay \"Exponential decay\"\n  parameter Real k = 2;\n  Real x(start = 1, fixed = true);\n"
-                                 << "equation\n  der(x) = -k * x;\n  annotation(experiment(StopTime = 1));\nend Decay;\n";
+  std::ofstream(ex / "Decay.mo")
+      << "model Decay \"Exponential decay\"\n  parameter Real k = 2;\n  Real x(start = 1, fixed = true);\n"
+      << "equation\n  der(x) = -k * x;\n  annotation(experiment(StopTime = 1));\nend Decay;\n";
   std::ofstream(ex / "README.md") << "# 01 Decay\n";
   const std::string git = "git -C '" + checkout.string() + "' ";
-  const bool have_git = std::system((git + "init -q && " + git + "add -A && " + git + "-c user.name=t -c user.email=t@t commit -qm ex").c_str()) == 0;
+  const bool have_git =
+      std::system((git + "init -q && " + git + "add -A && " + git + "-c user.name=t -c user.email=t@t commit -qm ex")
+                      .c_str()) == 0;
   const auto before = snapshot(ex);
   const fs::path exports = store.home.parent_path() / "articula-home";
   setenv("ARTICULA_WORKSPACE", exports.c_str(), 1);
@@ -4637,7 +5179,9 @@ TEST_CASE("running an example in place (check, flatten, generate, simulate, expo
   const json sim = op(omc, {{"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"vars", {"x"}}});
   INFO(sim.dump());
   CHECK(sim["ok"] == true);
-  const json flat = op(omc, {{"op", "transfer"}, {"mode", "export"}, {"kind", "flat"}, {"model", "Decay"}, {"out", "out/Decay-flat.mo"}});
+  const json flat =
+      op(omc,
+         {{"op", "transfer"}, {"mode", "export"}, {"kind", "flat"}, {"model", "Decay"}, {"out", "out/Decay-flat.mo"}});
   INFO(flat.dump());
   CHECK(flat["ok"] == true);
   CHECK(fs::is_regular_file(exports / "exports" / "01-decay" / "out" / "Decay-flat.mo"));
@@ -4648,7 +5192,8 @@ TEST_CASE("running an example in place (check, flatten, generate, simulate, expo
   CHECK(snapshot(ex) == before);
   if (have_git) {
     const fs::path status = store.home.parent_path() / "git-status";
-    REQUIRE(std::system((git + "status --porcelain --untracked-files=all --ignored > '" + status.string() + "'").c_str()) == 0);
+    REQUIRE(std::system(
+                (git + "status --porcelain --untracked-files=all --ignored > '" + status.string() + "'").c_str()) == 0);
     CHECK(read_text(status).empty());
   }
   unsetenv("ARTICULA_WORKSPACE");
@@ -4660,28 +5205,29 @@ TEST_CASE("settings: the file as it is; a patch written by paperboat settings se
   CHECK(op(omc, {{"op", "settings"}})["result"] == json::object());
   fs::create_directories(store.home);
   std::ofstream(store.home / "settings.json") << R"({"version": 1, "theme": "light", "editor.keymap": "vim"})";
-  CHECK(op(omc, {{"op", "settings"}})["result"]["editor.keymap"] == "vim");   // as it is: the kit's schema reads it
-  std::ofstream(store.home.parent_path() / "settings-next") << R"({"version": 1, "rev": 2, "theme": "dark", "editor.keymap": "vim"})";
+  CHECK(op(omc, {{"op", "settings"}})["result"]["editor.keymap"] == "vim");  // as it is: the kit's schema reads it
+  std::ofstream(store.home.parent_path() / "settings-next")
+      << R"({"version": 1, "rev": 2, "theme": "dark", "editor.keymap": "vim"})";
   const json r = op(omc, {{"op", "settings_write"}, {"patch", {{"theme", "dark"}}}});
   CHECK(r["ok"] == true);
-  CHECK(r["result"]["theme"] == "dark");   // the file as the CLI left it
+  CHECK(r["result"]["theme"] == "dark");  // the file as the CLI left it
   CHECK(read_text(store.home.parent_path() / "settings-args") == "settings set --json\n");
   CHECK(json::parse(read_text(store.home.parent_path() / "settings-patch")) == json{{"theme", "dark"}});
-  CHECK(read_text(store.home.parent_path() / "settings-mode") == "600\n");   // the patch: the user's alone
-  for (const auto& e : fs::directory_iterator(store.socket.parent_path()))   // in the runtime dir, and gone after
+  CHECK(read_text(store.home.parent_path() / "settings-mode") == "600\n");  // the patch: the user's alone
+  for (const auto& e : fs::directory_iterator(store.socket.parent_path()))  // in the runtime dir, and gone after
     CHECK_FALSE(e.path().filename().string().starts_with("articula-"));
   // the CLI refuses: said, the file as it was
   const json no = op(omc, {{"op", "settings_write"}, {"patch", {{"refuse", true}}}});
   CHECK(no["ok"] == false);
   CHECK_THAT(no.value("error", ""), Catch::Matchers::ContainsSubstring("refused"));
-  CHECK(op(omc, {{"op", "settings_write"}, {"theme", "dark"}})["ok"] == false);   // no patch
+  CHECK(op(omc, {{"op", "settings_write"}, {"theme", "dark"}})["ok"] == false);  // no patch
   // a CLI that never answers (a lock held for ever): the write fails in 10 s, and says why; the page isn't held
   const auto t0 = std::chrono::steady_clock::now();
   const json hung = op(omc, {{"op", "settings_write"}, {"patch", {{"hang", true}}}});
   CHECK(hung["ok"] == false);
   CHECK_THAT(hung.value("error", ""), Catch::Matchers::ContainsSubstring("no answer in 10 s"));
   CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(15));
-  CHECK(op(omc, {{"op", "config_write"}, {"text", "x"}})["ok"] == false);        // gone: the editor's are settings.json's
+  CHECK(op(omc, {{"op", "config_write"}, {"text", "x"}})["ok"] == false);  // gone: the editor's are settings.json's
 }
 
 TEST_CASE("a model from outside the workspace switches to its folder or its hub", "[articula][omc]") {
@@ -4701,7 +5247,9 @@ TEST_CASE("a model from outside the workspace switches to its folder or its hub"
   CHECK(json::parse(read_text(store.home / "recent.json"))["recent"][0]["hub"] == "h1");
 }
 
-TEST_CASE("read_file reads the workspace and the libraries; save writes the workspace, Save as a user's .mo (articula#141)", "[articula][omc]") {
+TEST_CASE(
+    "read_file reads the workspace and the libraries; save writes the workspace, Save as a user's .mo (articula#141)",
+    "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;  // PAPERBOAT_HOME: Paperboat's own folder, never written by a save
   const fs::path dir = store.home.parent_path() / "ws", out = store.home.parent_path() / "away";
@@ -4722,7 +5270,8 @@ TEST_CASE("read_file reads the workspace and the libraries; save writes the work
   // read_file: the workspace, and an installed library's file (the MSL's), read-only
   CHECK(op(omc, {{"op", "read_file"}, {"file", (dir / "Tank.mo").string()}})["ok"] == true);
   REQUIRE(op(omc, {{"op", "omc"}, {"expr", "loadModel(Modelica)"}})["ok"] == true);
-  const std::string nonlinear = op(omc, {{"op", "omc"}, {"expr", "getSourceFile(Modelica.Blocks.Nonlinear)"}})["result"].get<std::string>();
+  const std::string nonlinear =
+      op(omc, {{"op", "omc"}, {"expr", "getSourceFile(Modelica.Blocks.Nonlinear)"}})["result"].get<std::string>();
   const std::string msl = nonlinear.substr(1, nonlinear.size() - 2);  // omc's string, quoted
   INFO(msl);
   // installed for you, in every workspace (the owner, 2026-12-06): the runtime's user volume, as the host has it
@@ -4738,7 +5287,8 @@ TEST_CASE("read_file reads the workspace and the libraries; save writes the work
 
   // a content save stays in the workspace: not out by `..`, elsewhere, a symlinked folder or a symlink, not the MSL
   const std::string secret = read_text(out / "Secret.mo"), library = read_text(msl);
-  for (const fs::path& f : {dir / ".." / "away" / "Secret.mo", out / "Secret.mo", dir / "Away" / "Secret.mo", dir / "Link.mo", fs::path(msl)})
+  for (const fs::path& f : {dir / ".." / "away" / "Secret.mo", out / "Secret.mo", dir / "Away" / "Secret.mo",
+                            dir / "Link.mo", fs::path(msl)})
     CHECK(refused({{"op", "save"}, {"model", "Tank"}, {"file", f.string()}, {"content", "model Secret end Secret;"}}));
   CHECK(read_text(out / "Secret.mo") == secret);
   CHECK(read_text(msl) == library);
@@ -4756,11 +5306,12 @@ TEST_CASE("read_file reads the workspace and the libraries; save writes the work
   CHECK_THAT(read_text(out / "Tank.mo"), Catch::Matchers::ContainsSubstring("der(h) = -h"));
   CHECK(op(omc, {{"op", "open"}, {"file", (out / "Tank.mo").string()}})["result"]["workspace"]["root"] == out.string());
   CHECK(op(omc, {{"op", "read_file"}, {"file", (out / "Secret.mo").string()}})["ok"] == true);  // now the workspace's
-  CHECK(refused({{"op", "read_file"}, {"file", (dir / "Tank.mo").string()}}));  // and the old one isn't
+  CHECK(refused({{"op", "read_file"}, {"file", (dir / "Tank.mo").string()}}));                  // and the old one isn't
 }
 #endif
 
-TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)", "[articula]") {
+TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)",
+          "[articula]") {
   const std::string text = R"mo(model Mixer "a \"note\" annotation(Diagram(graphics = {}))"
   // annotation(Diagram(graphics = {Line()}))
   parameter Real R0 = 10;
@@ -4771,28 +5322,38 @@ TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the ot
 end Mixer;)mo";
   const std::string line = mo::new_graphic("line", 0.4, -0.2);
   CHECK(line == "Line(points = {{0, 0}, {70, 0}})");
-  CHECK(mo::diagram_with(text, line) ==
-        R"(Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash), Line(points = {{0, 0}, {70, 0}})}))");
+  CHECK(
+      mo::diagram_with(text, line) ==
+      R"(Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash), Line(points = {{0, 0}, {70, 0}})}))");
   // a Diagram without graphics, none, no annotation at all
-  CHECK(mo::diagram_with("model M\n  annotation(Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}})));\nend M;", line) ==
+  CHECK(mo::diagram_with("model M\n  annotation(Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}})));\nend M;",
+                         line) ==
         "Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}}), graphics = {Line(points = {{0, 0}, {70, 0}})})");
-  CHECK(mo::diagram_with("model M\n  annotation(experiment(StopTime = 1));\nend M;", line) == "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
-  CHECK(mo::diagram_with("model M\n  Real x annotation(Dialog(group = \"g\"));\nend M;", line) == "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
-  CHECK(mo::diagram_with("model M\n  annotation(Diagram(graphics = {}));\nend M;", line) == "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  annotation(experiment(StopTime = 1));\nend M;", line) ==
+        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  Real x annotation(Dialog(group = \"g\"));\nend M;", line) ==
+        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+  CHECK(mo::diagram_with("model M\n  annotation(Diagram(graphics = {}));\nend M;", line) ==
+        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
   CHECK(mo::new_graphic("text", 1, 2) == R"(Text(extent = {{1, 2}, {61, -8}}, textString = "A note"))");
   CHECK(mo::new_graphic("rect", 10.4, -20) == "Rectangle(extent = {{10, -20}, {70, -55}})");
   CHECK_THROWS(mo::new_graphic("system", 0, 0));
-  CHECK(mo::new_graphic("line", 1e300, -1e300) == "Line(points = {{10000, -10000}, {10070, -10000}})");  // held, not LONG_MIN
+  CHECK(mo::new_graphic("line", 1e300, -1e300) ==
+        "Line(points = {{10000, -10000}, {10070, -10000}})");  // held, not LONG_MIN
   // the page names a tool and a place, never Modelica: anything else is refused before omc
   mo::Omc never;
-  CHECK(mo::handle(never, R"({"id": 1, "op": "add_graphic", "model": "M", "tool": "system", "x": 0, "y": 0})").find("a text, a rect or a line") != std::string::npos);
-  CHECK(mo::handle(never, R"j({"id": 1, "op": "add_graphic", "model": "M", "tool": "text", "x": "1)"})j").find("needs x and y") != std::string::npos);
+  CHECK(mo::handle(never, R"({"id": 1, "op": "add_graphic", "model": "M", "tool": "system", "x": 0, "y": 0})")
+            .find("a text, a rect or a line") != std::string::npos);
+  CHECK(mo::handle(never, R"j({"id": 1, "op": "add_graphic", "model": "M", "tool": "text", "x": "1)"})j")
+            .find("needs x and y") != std::string::npos);
 }
 
 TEST_CASE("an unterminated string is one message: the lexer's quote of what follows stays on it", "[modelica]") {
   // omc 1.27.1's getErrorString for `Real h "oops;` and the lines after it
-  const auto messages = mo::parse_messages("[/w/Tank.mo:6:1-6:1:writable] Error: Lexer got '\"oops;\nequation\nde' but failed to recognize the rest: '<EOF>'\n"
-                                           "Warning: another\n");
+  const auto messages = mo::parse_messages(
+      "[/w/Tank.mo:6:1-6:1:writable] Error: Lexer got '\"oops;\nequation\nde' but failed to recognize the rest: "
+      "'<EOF>'\n"
+      "Warning: another\n");
   REQUIRE(messages.size() == 2);
   CHECK(messages[0].level == "error");
   CHECK(messages[0].line == 6);
@@ -4804,9 +5365,13 @@ TEST_CASE("an unterminated string is one message: the lexer's quote of what foll
   CHECK(plain[1].text == "something else");
 }
 
-TEST_CASE("a lookup probe's 'not found in scope <TOP>' is no message: the Console and a check's messages leave it out (#152)", "[modelica]") {
+TEST_CASE(
+    "a lookup probe's 'not found in scope <TOP>' is no message: the Console and a check's messages leave it out (#152)",
+    "[modelica]") {
   // omc 1.27.1's getErrorString after getClassRestriction on a package it hasn't loaded, then a real error
-  const auto messages = mo::parse_messages("Error: Class Basics not found in scope <TOP>.\n[/w/M.mo:3:3-3:9:writable] Error: Class Foo not found in scope M.\n");
+  const auto messages = mo::parse_messages(
+      "Error: Class Basics not found in scope <TOP>.\n[/w/M.mo:3:3-3:9:writable] Error: Class Foo not found in scope "
+      "M.\n");
   REQUIRE(messages.size() == 2);
   CHECK(mo::lookup_noise(messages[0]));
   CHECK_FALSE(mo::lookup_noise(messages[1]));
@@ -4837,19 +5402,31 @@ TEST_CASE("every op that writes, moves or deletes a file stays in the workspace 
   };
   const std::string o = (out / "Out.mo").string();
   // create_class: through a symlinked package.order (nothing written), and a NUL in the path
-  CHECK(refused({{"op", "create_class"}, {"file", (ws / "Lib" / "N.mo").string()}, {"name", "N"}, {"kind", "model"}, {"within", "Lib"}}));
+  CHECK(refused({{"op", "create_class"},
+                 {"file", (ws / "Lib" / "N.mo").string()},
+                 {"name", "N"},
+                 {"kind", "model"},
+                 {"within", "Lib"}}));
   CHECK_FALSE(fs::exists(ws / "Lib" / "N.mo"));
-  CHECK(refused({{"op", "create_class"}, {"file", (ws / "Pkg").string() + std::string("/B\0.mo", 6)}, {"name", "B"}, {"kind", "model"}}));
+  CHECK(refused({{"op", "create_class"},
+                 {"file", (ws / "Pkg").string() + std::string("/B\0.mo", 6)},
+                 {"name", "B"},
+                 {"kind", "model"}}));
   // the rest, each with a path out of the workspace
   CHECK(refused({{"op", "new_package"}, {"parent", out.string()}, {"name", "P"}}));
   CHECK(refused({{"op", "new_package"}, {"parent", (ws / ".." / "out").string()}, {"name", "P"}}));
   CHECK(refused({{"op", "duplicate_class"}, {"file", o}, {"name", "Out"}, {"newName", "Out2"}}));
   CHECK(refused({{"op", "rename_class"}, {"file", o}, {"name", "Out"}, {"newName", "Out3"}}));
   CHECK(refused({{"op", "delete_class"}, {"file", o}, {"name", "Out"}}));
-  CHECK(refused({{"op", "delete_package"}, {"dir", (out / "OutPkg").string()}, {"root", out.string()}}));  // a root the page names isn't trusted
+  CHECK(refused({{"op", "delete_package"},
+                 {"dir", (out / "OutPkg").string()},
+                 {"root", out.string()}}));  // a root the page names isn't trusted
   CHECK(refused({{"op", "move_class"}, {"file", (ws / "Pkg" / "A.mo").string()}, {"targetDir", out.string()}}));
   CHECK(refused({{"op", "move_class"}, {"file", o}, {"targetDir", ws.string()}}));
-  CHECK(refused({{"op", "rename_class"}, {"file", (ws / "Lib" / "L.mo").string()}, {"name", "L"}, {"newName", "L2"}}));  // its order leads out
+  CHECK(refused({{"op", "rename_class"},
+                 {"file", (ws / "Lib" / "L.mo").string()},
+                 {"name", "L"},
+                 {"newName", "L2"}}));  // its order leads out
   CHECK(fs::exists(ws / "Lib" / "L.mo"));
   // nothing outside changed
   CHECK(read_text(out / "order.txt") == "untouched\n");
@@ -4861,7 +5438,11 @@ TEST_CASE("every op that writes, moves or deletes a file stays in the workspace 
   CHECK_FALSE(fs::exists(ws / "Out.mo"));
   // inside, they still work
   CHECK(op(omc, {{"op", "new_package"}, {"parent", ws.string()}, {"name", "Q"}})["ok"] == true);
-  CHECK(op(omc, {{"op", "duplicate_class"}, {"file", (ws / "Pkg" / "A.mo").string()}, {"name", "A"}, {"newName", "A2"}, {"within", "Pkg"}})["ok"] == true);
+  CHECK(op(omc, {{"op", "duplicate_class"},
+                 {"file", (ws / "Pkg" / "A.mo").string()},
+                 {"name", "A"},
+                 {"newName", "A2"},
+                 {"within", "Pkg"}})["ok"] == true);
   op(omc, {{"op", "close_workspace"}});
   fs::remove_all(base);
 }
@@ -4869,19 +5450,28 @@ TEST_CASE("every op that writes, moves or deletes a file stays in the workspace 
 // paperboat#258: a Modelica library installed, updated or removed anywhere reaches every page.
 TEST_CASE("a package change: the libraries it changed, by whom; any other change is none of Articula's", "[packages]") {
   using nlohmann::json;
-  const json changed = {{"event", "packages.changed"}, {"kinds", {"julia-package", "modelica-library"}}, {"from", "launcher"},
-                        {"added", {{{"kind", "julia-package"}, {"name", "ControlSystems"}, {"version", "1.10.2"}, {"owners", {"control"}}},
-                                   {{"kind", "modelica-library"}, {"name", "Buildings"}, {"version", "10.0.0"}, {"owners", {"control"}}}}},
-                        {"removed", json::array()}, {"packages", {{{"name", "control"}, {"version", "0.3.1"}, {"was", "0.3.0"}}}}};
+  const json changed = {
+      {"event", "packages.changed"},
+      {"kinds", {"julia-package", "modelica-library"}},
+      {"from", "launcher"},
+      {"added",
+       {{{"kind", "julia-package"}, {"name", "ControlSystems"}, {"version", "1.10.2"}, {"owners", {"control"}}},
+        {{"kind", "modelica-library"}, {"name", "Buildings"}, {"version", "10.0.0"}, {"owners", {"control"}}}}},
+      {"removed", json::array()},
+      {"packages", {{{"name", "control"}, {"version", "0.3.1"}, {"was", "0.3.0"}}}}};
   const auto c = articula::package_change(changed, {"modelica-library"});
   REQUIRE(c);
-  CHECK(*c == json{{"added", {{{"name", "Buildings"}, {"version", "10.0.0"}}}}, {"removed", json::array()},
-                   {"package", {{"name", "control"}, {"version", "0.3.1"}, {"was", "0.3.0"}}}, {"from", "launcher"}});
+  CHECK(*c == json{{"added", {{{"name", "Buildings"}, {"version", "10.0.0"}}}},
+                   {"removed", json::array()},
+                   {"package", {{"name", "control"}, {"version", "0.3.1"}, {"was", "0.3.0"}}},
+                   {"from", "launcher"}});
   CHECK_FALSE(articula::package_change(changed, {"toolkit"}));  // no kind of ours
   json julia_only = changed;
   julia_only["added"].erase(1);
-  CHECK_FALSE(articula::package_change(julia_only, {"modelica-library"}));  // its kinds name ours, but none came or went
-  CHECK_FALSE(articula::package_change({{"event", "packages.failed"}, {"package", "control"}, {"why", "x"}}, {"modelica-library"}));
+  CHECK_FALSE(
+      articula::package_change(julia_only, {"modelica-library"}));  // its kinds name ours, but none came or went
+  CHECK_FALSE(articula::package_change({{"event", "packages.failed"}, {"package", "control"}, {"why", "x"}},
+                                       {"modelica-library"}));
   CHECK_FALSE(articula::package_change({{"event", "runtime.exited"}}, {"modelica-library"}));
   ::setenv("PAPERBOAT_USES", "modelica-library,example", 1);
   CHECK(articula::used_kinds() == std::vector<std::string>{"modelica-library", "example"});
@@ -4908,16 +5498,25 @@ TEST_CASE("the server follows a running paperboatd: subscribes, and passes each 
   std::mutex m;
   std::vector<json> got;
   {
-    articula::PackageWatch watch([&](const json& c) { std::lock_guard l(m); got.push_back(c); });
+    articula::PackageWatch watch([&](const json& c) {
+      std::lock_guard l(m);
+      got.push_back(c);
+    });
     const int fd = ::accept(listener, nullptr, nullptr);
     REQUIRE(fd >= 0);
     char buf[256] = {};
     const ssize_t n = ::recv(fd, buf, sizeof buf - 1, 0);
     CHECK(json::parse(std::string(buf, n > 0 ? static_cast<std::size_t>(n) : 0))["op"] == "subscribe");
     const std::string ok = "{\"id\":1,\"ok\":true,\"result\":{}}\n";
-    const std::string event = json{{"event", "packages.changed"}, {"kinds", {"modelica-library"}}, {"from", "terminal"},
-                                    {"added", {{{"kind", "modelica-library"}, {"name", "Buildings"}, {"version", "10.0.0"}}}}, {"removed", json::array()},
-                                    {"packages", {{{"name", "buildings"}, {"version", "10.0.0"}, {"was", ""}}}}}.dump() + "\n";
+    const std::string event =
+        json{{"event", "packages.changed"},
+             {"kinds", {"modelica-library"}},
+             {"from", "terminal"},
+             {"added", {{{"kind", "modelica-library"}, {"name", "Buildings"}, {"version", "10.0.0"}}}},
+             {"removed", json::array()},
+             {"packages", {{{"name", "buildings"}, {"version", "10.0.0"}, {"was", ""}}}}}
+            .dump() +
+        "\n";
     ::send(fd, ok.data(), ok.size(), 0);
     ::send(fd, event.data(), event.size(), 0);
     for (int i = 0; i < 50; ++i) {
@@ -4942,7 +5541,8 @@ TEST_CASE("the server follows a running paperboatd: subscribes, and passes each 
 #ifndef _WIN32
 // Libraries are yours, in every workspace (the owner, 2026-12-06): the panel lists and installs them through paperboat's
 // packages (`paperboat package list|add omc`), the user scope that `paperboat package` and `addon` use.
-TEST_CASE("the Libraries panel lists and installs the user's libraries through paperboat package (user scope)", "[articula]") {
+TEST_CASE("the Libraries panel lists and installs the user's libraries through paperboat package (user scope)",
+          "[articula]") {
   const Store store;
   const fs::path listed = store.home.parent_path() / "listed.json", args = store.home.parent_path() / "package-args";
   std::ofstream(listed) << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "Modelica", "version": "3.2.3"},
@@ -4958,7 +5558,8 @@ TEST_CASE("the Libraries panel lists and installs the user's libraries through p
   CHECK_THAT(read_text(args), Catch::Matchers::ContainsSubstring("package list omc --json"));
 
   fs::remove(args);
-  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "11.0.0"}})["ok"] == true);
+  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "11.0.0"}})["ok"] ==
+        true);
   CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "ModelicaTest"}})["ok"] == true);
   const std::string added = read_text(args);
   CHECK_THAT(added, Catch::Matchers::ContainsSubstring("package add omc Buildings@11.0.0\n"));
@@ -4968,7 +5569,8 @@ TEST_CASE("the Libraries panel lists and installs the user's libraries through p
   CHECK_THAT(bad["error"].get<std::string>(), Catch::Matchers::ContainsSubstring("BadLib can't go in"));
   // only a library's name and version reach the command line
   CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "x; rm"}})["ok"] == false);
-  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "1 $(x)"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "1 $(x)"}})["ok"] ==
+        false);
 }
 
 // #239: a library a package owns changes with that package. Switch to refuses it, naming the package, and adds nothing;
@@ -4977,31 +5579,42 @@ TEST_CASE("Switch to refuses a library a package owns, naming the package (#239)
   const Store store;
   const fs::path listed = store.home.parent_path() / "listed.json", addons = store.home.parent_path() / "addons.json";
   const fs::path args = store.home.parent_path() / "package-args";
-  std::ofstream(listed) << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "SystemDynamics", "version": "2.1.2"},
+  std::ofstream(listed)
+      << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "SystemDynamics", "version": "2.1.2"},
     {"name": "Buildings", "version": "10.0.0"}], "note": ""})";
   // pretty-printed, as paperboat 0.3.1 writes it
-  std::ofstream(addons) << json::parse(R"([{"kind": "modelica-library", "name": "SystemDynamics", "owner": "qa-sysdyn", "owners": ["qa-sysdyn"]},
-    {"kind": "modelica-library", "name": "Buildings", "owner": "loose", "owners": []}])").dump(2);
+  std::ofstream(addons)
+      << json::parse(
+             R"([{"kind": "modelica-library", "name": "SystemDynamics", "owner": "qa-sysdyn", "owners": ["qa-sysdyn"]},
+    {"kind": "modelica-library", "name": "Buildings", "owner": "loose", "owners": []}])")
+             .dump(2);
   const SetEnv fake("FAKE_PACKAGES", listed.string()), fake_addons("FAKE_ADDONS", addons.string());
   mo::Omc omc;
-  const json refused = op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "SystemDynamics"}, {"version", "2.1.1"}});
+  const json refused =
+      op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "SystemDynamics"}, {"version", "2.1.1"}});
   CHECK(refused["ok"] == false);
-  CHECK(refused["error"] == "SystemDynamics came with the package qa-sysdyn: it changes with that package "
-                            "(paperboat package update qa-sysdyn, or Packages in the Launcher)");
+  CHECK(refused["error"] ==
+        "SystemDynamics came with the package qa-sysdyn: it changes with that package "
+        "(paperboat package update qa-sysdyn, or Packages in the Launcher)");
   const bool added = fs::exists(args) && read_text(args).find("package add") != std::string::npos;
   CHECK_FALSE(added);
-  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "11.0.0"}})["ok"] == true);
+  CHECK(op(omc, {{"op", "packages"}, {"action", "install"}, {"name", "Buildings"}, {"version", "11.0.0"}})["ok"] ==
+        true);
   CHECK_THAT(read_text(args), Catch::Matchers::ContainsSubstring("package add omc Buildings@11.0.0\n"));
 }
 
 // QA on 0.3.1: the picker preselected Modelica 4.2.0-dev and SystemDynamics 2.1.2-master, the first of each.
-TEST_CASE("an index library's versions: releases newest first, then builds of ones to come, then branches", "[articula]") {
-  CHECK(mo::newest_first({"master", "4.2.0-dev", "3.2.3", "4.1.0+maint.om", "4.1.0", "12.0.0", "2.1.2-master", "maint/4.1.x"}) ==
-        std::vector<std::string>{"12.0.0", "4.1.0+maint.om", "4.1.0", "3.2.3", "4.2.0-dev", "2.1.2-master", "master", "maint/4.1.x"});
+TEST_CASE("an index library's versions: releases newest first, then builds of ones to come, then branches",
+          "[articula]") {
+  CHECK(mo::newest_first({"master", "4.2.0-dev", "3.2.3", "4.1.0+maint.om", "4.1.0", "12.0.0", "2.1.2-master",
+                          "maint/4.1.x"}) == std::vector<std::string>{"12.0.0", "4.1.0+maint.om", "4.1.0", "3.2.3",
+                                                                      "4.2.0-dev", "2.1.2-master", "master",
+                                                                      "maint/4.1.x"});
 }
 
 TEST_CASE("Upgrade all installs each of your libraries' newest version in the index, if it isn't there", "[articula]") {
-  const json installed = json::parse(R"([{"name": "Buildings", "versions": ["10.0.0"]}, {"name": "Gone", "versions": ["1.0"]},
+  const json installed =
+      json::parse(R"([{"name": "Buildings", "versions": ["10.0.0"]}, {"name": "Gone", "versions": ["1.0"]},
     {"name": "Modelica", "versions": ["4.0.0", "4.1.0+maint.om"]}])");
   const json index = json::parse(R"([{"name": "Buildings", "repo": "", "versions": ["11.0.0", "10.0.0", "master"]},
     {"name": "Modelica", "repo": "", "versions": ["4.1.0+maint.om", "4.0.0"]}, {"name": "Other", "repo": "", "versions": ["2.0"]}])");
@@ -5013,13 +5626,14 @@ TEST_CASE("Upgrade all installs each of your libraries' newest version in the in
 TEST_CASE("a workspace's libraries from before are installed for you; the folder keeps its copy", "[articula]") {
   const Store store;
   const fs::path listed = store.home.parent_path() / "listed.json", args = store.home.parent_path() / "package-args";
-  std::ofstream(listed) << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "Buildings", "version": "10.0.0"}], "note": ""})";
+  std::ofstream(listed)
+      << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "Buildings", "version": "10.0.0"}], "note": ""})";
   const SetEnv fake("FAKE_PACKAGES", listed.string());
   const fs::path libs = store.home.parent_path() / "deps" / ".openmodelica" / "libraries";
   // two versions of one library: only the newest moves (by version: 10.0.0 after 9.1.0, never as text), the newest
   // you have already (Buildings 10.0.0) none of it
-  for (const char* d : {"Modelica 4.1.0+maint.om", "Modelica 3.2.3", "Buildings 10.0.0", "Buildings 9.1.0", "BadLib 1.0", "Complex 4.1.0+maint.om",
-                        "Twice 9.1.0", "Twice 10.0.0"})
+  for (const char* d : {"Modelica 4.1.0+maint.om", "Modelica 3.2.3", "Buildings 10.0.0", "Buildings 9.1.0",
+                        "BadLib 1.0", "Complex 4.1.0+maint.om", "Twice 9.1.0", "Twice 10.0.0"})
     fs::create_directories(libs / d / "x");
   std::ofstream(libs / "index.json") << "{}";
   fs::create_directories(libs / ".cache");
@@ -5032,10 +5646,12 @@ TEST_CASE("a workspace's libraries from before are installed for you; the folder
   CHECK_THAT(added, !Catch::Matchers::ContainsSubstring("Buildings"));
   CHECK_THAT(added, !Catch::Matchers::ContainsSubstring("3.2.3"));
   CHECK_THAT(added, !Catch::Matchers::ContainsSubstring("Twice@9.1.0"));
-  for (const char* d : {"Modelica 4.1.0+maint.om", "Modelica 3.2.3", "Buildings 9.1.0", "BadLib 1.0"}) CHECK(fs::is_directory(libs / d / "x"));
+  for (const char* d : {"Modelica 4.1.0+maint.om", "Modelica 3.2.3", "Buildings 9.1.0", "BadLib 1.0"})
+    CHECK(fs::is_directory(libs / d / "x"));
 
   // the next start of the server: what moved is yours now, and what couldn't move is not tried again (no bell each time)
-  std::ofstream(listed) << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "Buildings", "version": "10.0.0"},
+  std::ofstream(listed)
+      << R"({"runtime": "omc", "scope": "user", "packages": [{"name": "Buildings", "version": "10.0.0"},
     {"name": "Complex", "version": "4.1.0+maint.om"}, {"name": "Modelica", "version": "4.1.0+maint.om"}, {"name": "Twice", "version": "10.0.0"}], "note": ""})";
   fs::remove(args);
   const auto [again, failed_again] = mo::move_libraries(libs, tried);
@@ -5053,4 +5669,3 @@ TEST_CASE("a workspace's libraries from before are installed for you; the folder
   CHECK_FALSE(fs::exists(args));
 }
 #endif
-

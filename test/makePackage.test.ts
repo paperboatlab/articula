@@ -15,18 +15,35 @@ import { pathToFileURL } from "node:url";
 
 const root = process.cwd();
 const need = requireFrom(path.join(root, "package.json"));
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 
-test("Make a package from these…: two models chosen in Files, made in the hub, installed and loaded", { skip: !chrome && "no Chrome (set CHROME)", timeout: 120_000 }, async () => {
+test("Make a package from these…: two models chosen in Files, made in the hub, installed and loaded", {
+  skip: !chrome && "no Chrome (set CHROME)",
+  timeout: 120_000,
+}, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-make-"));
   const { chromium } = need("playwright-core") as typeof import("playwright-core");
   const browser = await chromium.launch({ executablePath: chrome });
   try {
     await (need("esbuild") as typeof import("esbuild")).build({
-      entryPoints: [path.join(root, "test/pages/make.page.tsx")], outfile: path.join(dir, "page.js"), bundle: true, format: "iife",
-      jsx: "automatic", loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" }, logLevel: "error",
+      entryPoints: [path.join(root, "test/pages/make.page.tsx")],
+      outfile: path.join(dir, "page.js"),
+      bundle: true,
+      format: "iife",
+      jsx: "automatic",
+      loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
+      logLevel: "error",
     });
-    fs.writeFileSync(path.join(dir, "page.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>');
+    fs.writeFileSync(
+      path.join(dir, "page.html"),
+      '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>',
+    );
     const page = await browser.newPage({ viewport: { width: 1100, height: 760 } });
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -37,11 +54,15 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
       if (!process.env.PB_SHOTS) return;
       await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
       await page.emulateMedia({ colorScheme: "dark" });
-      await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = "dark";
+      });
       await page.waitForTimeout(400);
       await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}-dark.png`) });
       await page.emulateMedia({ colorScheme: "light" });
-      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = "light";
+      });
       await page.waitForTimeout(400);
     };
 
@@ -49,7 +70,11 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
     await row("PumpStation").click({ modifiers: ["Control"] });
     await row("Valve").click({ modifiers: ["Control"] });
     assert.deepEqual(await page.evaluate(() => window.chosen), ["/w/models/PumpStation.mo", "/w/models/Valve.mo"]);
-    assert.deepEqual((await calls()).filter((c) => c.startsWith("open")), [], "a Ctrl click opens nothing");
+    assert.deepEqual(
+      (await calls()).filter((c) => c.startsWith("open")),
+      [],
+      "a Ctrl click opens nothing",
+    );
     await row("Valve").click({ button: "right" });
     const item = page.getByRole("menuitem", { name: /Make a package from these….*2 files/ });
     await item.waitFor();
@@ -64,8 +89,12 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
     await page.keyboard.type("control");
     const taken = dialog.locator(".make-taken");
     await taken.waitFor();
-    assert.match(await taken.textContent() ?? "", /A package named control is installed.*from paperboat-index/);
-    assert.equal(await dialog.getByRole("button", { name: "Make package" }).isEnabled(), true, "a warning, never a refusal");
+    assert.match((await taken.textContent()) ?? "", /A package named control is installed.*from paperboat-index/);
+    assert.equal(
+      await dialog.getByRole("button", { name: "Make package" }).isEnabled(),
+      true,
+      "a warning, never a refusal",
+    );
     await page.keyboard.press("Control+A");
     await page.keyboard.type("my-tools");
     await dialog.getByText("MyTools").waitFor();
@@ -75,9 +104,16 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
     const pipe = dialog.getByRole("group", { name: "Files" }).locator(".choice-row", { hasText: "models/Pipe.mo" });
     await pipe.waitFor();
     assert.equal(await pipe.locator("input").isChecked(), false, "added unticked");
-    assert.equal(await dialog.getByRole("group", { name: "Files" }).locator(".choice-row", { hasText: "notes.md" }).count(), 0);
-    assert.equal(await dialog.getByRole("group", { name: "Files" }).locator(".choice-row").count(), 4, "the two chosen, then Pipe.mo and Tank.mo");
-    const text = await dialog.textContent() ?? "";
+    assert.equal(
+      await dialog.getByRole("group", { name: "Files" }).locator(".choice-row", { hasText: "notes.md" }).count(),
+      0,
+    );
+    assert.equal(
+      await dialog.getByRole("group", { name: "Files" }).locator(".choice-row").count(),
+      4,
+      "the two chosen, then Pipe.mo and Tank.mo",
+    );
+    const text = (await dialog.textContent()) ?? "";
     assert.match(text, /Modelica library · omc/);
     assert.match(text, /2 \.mo/);
     assert.match(text, /models: CC-BY-4\.0; free, always/);
@@ -86,11 +122,19 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
     await dialog.getByRole("button", { name: "Make package" }).click();
 
     // made in the hub, installed for you, the library loaded; one toast
-    await page.locator(".toast", { hasText: "my-tools 0.2.0 made" }).waitFor();   // the version make's answer says
-    assert.match(await page.locator(".toast", { hasText: "my-tools 0.2.0 made" }).textContent() ?? "", /in Pump study\/packages\/my-tools · installed for you · 2 add-ons/);
+    await page.locator(".toast", { hasText: "my-tools 0.2.0 made" }).waitFor(); // the version make's answer says
+    assert.match(
+      (await page.locator(".toast", { hasText: "my-tools 0.2.0 made" }).textContent()) ?? "",
+      /in Pump study\/packages\/my-tools · installed for you · 2 add-ons/,
+    );
     assert.equal(await dialog.count(), 0, "the dialog closed");
     const asked = (await calls()).filter((c) => !c.includes("--dry-run"));
-    assert.deepEqual(asked, ["files /w", "make my-tools models/PumpStation.mo models/Valve.mo --license CC-BY-4.0", "install --from /hubs/pump-study/packages/my-tools", "load MyTools"]);
+    assert.deepEqual(asked, [
+      "files /w",
+      "make my-tools models/PumpStation.mo models/Valve.mo --license CC-BY-4.0",
+      "install --from /hubs/pump-study/packages/my-tools",
+      "load MyTools",
+    ]);
     await shot("make-made");
     // one model's menu, nothing chosen: the item for it alone
     await page.keyboard.press("Escape");

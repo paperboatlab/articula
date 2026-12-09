@@ -6,11 +6,15 @@ import module from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 
-const ROOT = process.cwd();  // npm test runs here (the tests run bundled from elsewhere)
+const ROOT = process.cwd(); // npm test runs here (the tests run bundled from elsewhere)
 
 test("the previews are a .theme-light and a .theme-dark tile from the kit", () => {
-  const tokens = fs.readFileSync(module.createRequire(path.join(ROOT, "package.json")).resolve("@paperboatlab/ui/tokens.css"), "utf8");
-  assert.match(tokens, /\.theme-light \{/); assert.match(tokens, /\.theme-dark \{/);
+  const tokens = fs.readFileSync(
+    module.createRequire(path.join(ROOT, "package.json")).resolve("@paperboatlab/ui/tokens.css"),
+    "utf8",
+  );
+  assert.match(tokens, /\.theme-light \{/);
+  assert.match(tokens, /\.theme-dark \{/);
   const view = fs.readFileSync(path.join(ROOT, "src/icon/IconView.tsx"), "utf8");
   assert.match(view, /className="studio-preview-tile theme-light"/);
   assert.match(view, /className="studio-preview-tile theme-dark"/);

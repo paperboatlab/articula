@@ -18,8 +18,16 @@ const OPTIONS: { value: View; label: string }[] = [
 type Preview = Awaited<ReturnType<Actions["preview"]>>;
 
 /** Runs `load` after the model settles; the text it returns, "…" while it runs, the words it failed with. */
-function useLater<T>(model: StudioModel, load: () => Promise<T>, on: boolean): { value: T | null; error: string; busy: boolean } {
-  const [state, setState] = useState<{ value: T | null; error: string; busy: boolean }>({ value: null, error: "", busy: false });
+function useLater<T>(
+  model: StudioModel,
+  load: () => Promise<T>,
+  on: boolean,
+): { value: T | null; error: string; busy: boolean } {
+  const [state, setState] = useState<{ value: T | null; error: string; busy: boolean }>({
+    value: null,
+    error: "",
+    busy: false,
+  });
   const latest = useRef(load);
   latest.current = load;
   useEffect(() => {
@@ -60,7 +68,9 @@ export function Split({
   const cpp = useLater<Preview>(model, actions.preview, view === "cpp");
   const [file, setFile] = useState("");
   const names = Object.keys(cpp.value?.files ?? {});
-  const shown = names.includes(file) ? file : (names.find((n) => n.endsWith(".cpp") && n.startsWith("domain/")) ?? names[0] ?? "");
+  const shown = names.includes(file)
+    ? file
+    : (names.find((n) => n.endsWith(".cpp") && n.startsWith("domain/")) ?? names[0] ?? "");
 
   return (
     <section className="source-pane" aria-label="Source">
@@ -72,19 +82,50 @@ export function Split({
           <p className="code-about" role="status">
             <b>flat model</b> · instantiateModel({model.name}) · read-only
             {flat.value !== null && (
-              <Key size="sm" kind="quiet" icon="copy" style={{ marginLeft: "auto" }} onClick={() => void navigator.clipboard?.writeText(flat.value ?? "")}>Copy</Key>
+              <Key
+                size="sm"
+                kind="quiet"
+                icon="copy"
+                style={{ marginLeft: "auto" }}
+                onClick={() => void navigator.clipboard?.writeText(flat.value ?? "")}
+              >
+                Copy
+              </Key>
             )}
           </p>
-          <CodeView code={flat.value ?? (flat.error || "flattening…")} lang="mo" ariaLabel="Flat Modelica" settings={settings} appTheme={appTheme} />
+          <CodeView
+            code={flat.value ?? (flat.error || "flattening…")}
+            lang="mo"
+            ariaLabel="Flat Modelica"
+            settings={settings}
+            appTheme={appTheme}
+          />
         </>
       ) : (
         <>
           <p className="code-about" role="status">
-            {cpp.error ? cpp.error : cpp.value ? <><b>{cpp.value.path}</b> · {cpp.value.reason}</> : "checking…"}
+            {cpp.error ? (
+              cpp.error
+            ) : cpp.value ? (
+              <>
+                <b>{cpp.value.path}</b> · {cpp.value.reason}
+              </>
+            ) : (
+              "checking…"
+            )}
           </p>
-          {names.length > 1 && shown && <Tabs label="Generated files" value={shown} onChange={setFile} tabs={names.map((n) => ({ value: n, label: n }))} />}
+          {names.length > 1 && shown && (
+            <Tabs
+              label="Generated files"
+              value={shown}
+              onChange={setFile}
+              tabs={names.map((n) => ({ value: n, label: n }))}
+            />
+          )}
           <CodeView
-            code={shown ? (cpp.value?.files[shown] ?? "") : cpp.value && !names.length ? (cpp.value.notices[0] ?? "") : ""}
+            code={
+              shown ? (cpp.value?.files[shown] ?? "") : cpp.value && !names.length ? (cpp.value.notices[0] ?? "") : ""
+            }
             lang="cpp"
             ariaLabel="Generated C++"
             settings={settings}

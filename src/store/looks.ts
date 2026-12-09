@@ -7,7 +7,10 @@ import type { ArtLayer } from "../icon/art.tsx";
 
 /** `art`: the class's own Icon graphics, drawn whole by IconArt (articula#18); `icon` is their token version. */
 export type ClassLook = { icon?: IconDef; art?: ArtLayer[]; connectors: Connectors; connector?: boolean };
-export type IconCache = Map<string, Promise<{ icon?: IconDef; art?: ArtLayer[]; connectors: Connectors; connector: boolean }>>;
+export type IconCache = Map<
+  string,
+  Promise<{ icon?: IconDef; art?: ArtLayer[]; connectors: Connectors; connector: boolean }>
+>;
 
 const short = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
 
@@ -34,11 +37,19 @@ export const BUILTIN: Connectors = {
  * The look of class `cls` for an instance called `id`. A connector class (a top-level
  * `RealInput u`) is drawn as its own small plate with one port named after the instance.
  */
-export async function classLook(omc: OmcCalls, cache: IconCache, cls: string, id: string, known?: string): Promise<ClassLook> {
+export async function classLook(
+  omc: OmcCalls,
+  cache: IconCache,
+  cls: string,
+  id: string,
+  known?: string,
+): Promise<ClassLook> {
   let entry = cache.get(cls);
   if (!entry) {
     entry = (async () => {
-      const got = await omc.op<{ icon?: IconDef; art?: ArtLayer[]; connectors?: Connectors }>("icon", { class: cls }).catch(() => ({}) as { icon?: IconDef; art?: ArtLayer[]; connectors?: Connectors });
+      const got = await omc
+        .op<{ icon?: IconDef; art?: ArtLayer[]; connectors?: Connectors }>("icon", { class: cls })
+        .catch(() => ({}) as { icon?: IconDef; art?: ArtLayer[]; connectors?: Connectors });
       // `known`: the class's restriction when the caller has it already (getModelInstance says it)
       const restriction = known || (await omc.call(`getClassRestriction(${cls})`).catch(() => "")).replace(/"/g, "");
       return { icon: got.icon, art: got.art, connectors: got.connectors ?? {}, connector: restriction === "connector" };
@@ -55,7 +66,8 @@ export async function classLook(omc: OmcCalls, cache: IconCache, cls: string, id
     return { icon: { ...(icon ?? { g: [] }), ports: [port] }, art, connectors: merged, connector: true };
   }
   // A class without an Icon annotation is drawn as its name, so a part is never an empty plate.
-  const drawn: IconDef | undefined = icon && icon.g.length === 0 ? { ...icon, g: [{ t: "text", x: 50, y: 50, s: name }] } : icon;
+  const drawn: IconDef | undefined =
+    icon && icon.g.length === 0 ? { ...icon, g: [{ t: "text", x: 50, y: 50, s: name }] } : icon;
   return { icon: drawn, art, connectors: merged };
 }
 

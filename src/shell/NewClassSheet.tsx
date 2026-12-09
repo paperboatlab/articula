@@ -6,7 +6,15 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Select } from "@paperboatlab/ui";
 import type { StudioModel } from "../model/types.ts";
 import type { Workspace } from "./workspace.ts";
-import { KINDS, defaultWithin as modelWithin, fileFor, packageOptions, skeleton, type ClassKind, type NewClassSpec } from "./newClass.ts";
+import {
+  KINDS,
+  defaultWithin as modelWithin,
+  fileFor,
+  packageOptions,
+  skeleton,
+  type ClassKind,
+  type NewClassSpec,
+} from "./newClass.ts";
 import { HELP } from "./docs.ts";
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -66,7 +74,14 @@ export function NewClassSheet({
 
   return (
     <div className="new-class-overlay" role="presentation" onClick={() => !busy && onClose()}>
-      <section className="new-class-sheet" data-help={HELP["new-class"]} role="dialog" aria-modal="true" aria-label="New class" onClick={(e) => e.stopPropagation()}>
+      <section
+        className="new-class-sheet"
+        data-help={HELP["new-class"]}
+        role="dialog"
+        aria-modal="true"
+        aria-label="New class"
+        onClick={(e) => e.stopPropagation()}
+      >
         <header className="new-class-head">
           <h2>New Class</h2>
           <span className="sub">{within || "workspace root"}</span>
@@ -80,13 +95,27 @@ export function NewClassSheet({
             <div>
               <div className="new-class-field">
                 <label htmlFor="new-class-name">name</label>
-                <span className="well"><input id="new-class-name" ref={input} value={name} placeholder="ExpansionValve" onChange={(e) => setName(e.target.value)} /></span>
+                <span className="well">
+                  <input
+                    id="new-class-name"
+                    ref={input}
+                    value={name}
+                    placeholder="ExpansionValve"
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </span>
               </div>
               <div className="new-class-field">
                 <label>kind</label>
                 <div className="new-class-kinds">
                   {KINDS.map((entry) => (
-                    <button key={entry.kind} type="button" className={`new-class-kind${kind === entry.kind ? " on" : ""}`} aria-pressed={kind === entry.kind} onClick={() => setKind(entry.kind)}>
+                    <button
+                      key={entry.kind}
+                      type="button"
+                      className={`new-class-kind${kind === entry.kind ? " on" : ""}`}
+                      aria-pressed={kind === entry.kind}
+                      onClick={() => setKind(entry.kind)}
+                    >
                       <b>{entry.label}</b>
                       <span>{entry.hint}</span>
                     </button>
@@ -99,7 +128,14 @@ export function NewClassSheet({
               </div>
               <div className="new-class-field">
                 <label htmlFor="new-class-base">base class (optional)</label>
-                <span className="well"><input id="new-class-base" value={base} placeholder="Chiller.Interfaces.PartialTwoPort" onChange={(e) => setBase(e.target.value)} /></span>
+                <span className="well">
+                  <input
+                    id="new-class-base"
+                    value={base}
+                    placeholder="Chiller.Interfaces.PartialTwoPort"
+                    onChange={(e) => setBase(e.target.value)}
+                  />
+                </span>
               </div>
               <div className="new-class-field" style={{ marginBottom: 0 }}>
                 <label>file</label>

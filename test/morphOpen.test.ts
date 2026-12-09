@@ -10,7 +10,13 @@ import { test } from "node:test";
 const app = () => fs.readFileSync(path.join(process.cwd(), "src/App.tsx"), "utf8");
 
 test("Open in Malachite and Switch app open through openInApp, with the setting (articula#175)", () => {
-  assert.match(app(), /const openInMalachite = \(\) => place && void openInApp\(\{ app: "malachite", label: "Malachite" \}, \(\) => omc\.op<\{ url: string \}>\("hub_open_malachite"/);
-  assert.match(app(), /\{ mode: shared\.open, before: settle, path: "" \}\)\.then\(went, \(e\) => stay\(e, "articula\.msg\.malachite-not-opened"\)\)/);
+  assert.match(
+    app(),
+    /const openInMalachite = \(\) => place && void openInApp\(\{ app: "malachite", label: "Malachite" \}, \(\) => omc\.op<\{ url: string \}>\("hub_open_malachite"/,
+  );
+  assert.match(
+    app(),
+    /\{ mode: shared\.open, before: settle, path: "" \}\)\.then\(went, \(e\) => stay\(e, "articula\.msg\.malachite-not-opened"\)\)/,
+  );
   assert.doesNotMatch(app(), /openElsewhere\(/, "no page opens another app's page by itself");
 });

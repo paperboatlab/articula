@@ -47,40 +47,122 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
   assert.match(over.words, /16 \/ 14.*more/);
 
   // A fixed state adds an initial equation the counts leave out: checkModel is the judge.
-  const initialised = parseBalance("Check of Basics.Loop completed successfully.\nClass Basics.Loop has 10 equation(s) and 9 variable(s).\n7 of these are trivial equation(s).");
+  const initialised = parseBalance(
+    "Check of Basics.Loop completed successfully.\nClass Basics.Loop has 10 equation(s) and 9 variable(s).\n7 of these are trivial equation(s).",
+  );
   assert.equal(initialised.kind, "balanced");
   assert.equal(initialised.equations, 10);
   assert.equal(initialised.unknowns, 9);
   assert.match(initialised.words, /10 \/ 9.*checkModel passed/);
 
   // omc 1.27 says "completed successfully" for an under-determined class too: the counts decide (#144)
-  const short = parseBalance("Check of Lib.C completed successfully.\nClass Lib.C has 1 equation(s) and 2 variable(s).");
+  const short = parseBalance(
+    "Check of Lib.C completed successfully.\nClass Lib.C has 1 equation(s) and 2 variable(s).",
+  );
   assert.equal(short.kind, "under");
   assert.match(short.words, /under-determined by 1/);
 
   // Revolute, and a class extending it: its frames (an overdetermined connector, its Orientation declaring
   // equalityConstraint) bring what its 795 equations leave out of 804 unknowns (#144)
-  const rev = "Check of MyRev completed successfully.\nClass MyRev has 795 equation(s) and 804 variable(s).\n550 of these are trivial equation(s).";
-  const frame = { $kind: "component", name: "frame_a", type: { name: "Modelica.Mechanics.MultiBody.Interfaces.Frame_a", restriction: "connector", elements: [
-    { $kind: "component", name: "r_0", type: "Real" },
-    { $kind: "component", name: "R", type: { name: "Modelica.Mechanics.MultiBody.Frames.Orientation", restriction: "record", elements: [{ $kind: "component", name: "T", type: "Real" }] } }] } };
-  const volt = { name: "Modelica.Units.SI.ElectricPotential", restriction: "type", elements: [{ $kind: "extends", baseClass: "Real" }] };
-  const pin = (name: string) => ({ $kind: "component", name, type: { name: "Modelica.Electrical.Analog.Interfaces.Pin", restriction: "connector", elements: [
-    { $kind: "component", name: "v", type: volt }, { $kind: "component", name: "i", type: { ...volt, name: "Modelica.Units.SI.Current" } }] } });
-  const real = (name: string, as: string) => ({ $kind: "component", name, type: { name: `Modelica.Blocks.Interfaces.${as}`, restriction: "connector", elements: [{ $kind: "extends", baseClass: "Real" }] } });
+  const rev =
+    "Check of MyRev completed successfully.\nClass MyRev has 795 equation(s) and 804 variable(s).\n550 of these are trivial equation(s).";
+  const frame = {
+    $kind: "component",
+    name: "frame_a",
+    type: {
+      name: "Modelica.Mechanics.MultiBody.Interfaces.Frame_a",
+      restriction: "connector",
+      elements: [
+        { $kind: "component", name: "r_0", type: "Real" },
+        {
+          $kind: "component",
+          name: "R",
+          type: {
+            name: "Modelica.Mechanics.MultiBody.Frames.Orientation",
+            restriction: "record",
+            elements: [{ $kind: "component", name: "T", type: "Real" }],
+          },
+        },
+      ],
+    },
+  };
+  const volt = {
+    name: "Modelica.Units.SI.ElectricPotential",
+    restriction: "type",
+    elements: [{ $kind: "extends", baseClass: "Real" }],
+  };
+  const pin = (name: string) => ({
+    $kind: "component",
+    name,
+    type: {
+      name: "Modelica.Electrical.Analog.Interfaces.Pin",
+      restriction: "connector",
+      elements: [
+        { $kind: "component", name: "v", type: volt },
+        { $kind: "component", name: "i", type: { ...volt, name: "Modelica.Units.SI.Current" } },
+      ],
+    },
+  });
+  const real = (name: string, as: string) => ({
+    $kind: "component",
+    name,
+    type: {
+      name: `Modelica.Blocks.Interfaces.${as}`,
+      restriction: "connector",
+      elements: [{ $kind: "extends", baseClass: "Real" }],
+    },
+  });
   const instances: Record<string, object> = {
-    "Modelica.Mechanics.MultiBody.Joints.Revolute": { name: "Revolute", elements: [frame, { $kind: "component", name: "phi", type: "Real" }] },
+    "Modelica.Mechanics.MultiBody.Joints.Revolute": {
+      name: "Revolute",
+      elements: [frame, { $kind: "component", name: "phi", type: "Real" }],
+    },
     MyRev: { name: "MyRev", elements: [{ $kind: "extends", baseClass: { name: "Revolute", elements: [frame] } }] },
-    "Lib.C": { name: "Lib.C", elements: [{ $kind: "component", name: "y", type: "Real" }, { $kind: "component", name: "z", type: "Real" }] },
+    "Lib.C": {
+      name: "Lib.C",
+      elements: [
+        { $kind: "component", name: "y", type: "Real" },
+        { $kind: "component", name: "z", type: "Real" },
+      ],
+    },
     // omc 1.27.1 passes each of these one equation short (3 / 4, 6 / 7, 2 / 3): ordinary connectors excuse nothing
     PinMiss: { name: "PinMiss", elements: [pin("p"), pin("n"), { $kind: "component", name: "R", type: "Real" }] },
-    OPMiss: { name: "OPMiss", elements: [{ $kind: "extends", baseClass: { name: "Modelica.Electrical.Analog.Interfaces.OnePort", elements: [pin("p"), pin("n"), { $kind: "component", name: "v", type: volt }] } }, { $kind: "component", name: "x", type: "Real" }] },
-    BMiss: { name: "BMiss", elements: [real("u", "RealInput"), real("y", "RealOutput"), { $kind: "component", name: "z", type: "Real" }] },
+    OPMiss: {
+      name: "OPMiss",
+      elements: [
+        {
+          $kind: "extends",
+          baseClass: {
+            name: "Modelica.Electrical.Analog.Interfaces.OnePort",
+            elements: [pin("p"), pin("n"), { $kind: "component", name: "v", type: volt }],
+          },
+        },
+        { $kind: "component", name: "x", type: "Real" },
+      ],
+    },
+    BMiss: {
+      name: "BMiss",
+      elements: [real("u", "RealInput"), real("y", "RealOutput"), { $kind: "component", name: "z", type: "Real" }],
+    },
   };
   const asked: string[] = [];
-  const stub = (cls: string, reply: string) => ({ model: { name: cls }, omc: { call: async (e: string) => (asked.push(e), e.startsWith("checkModel") ? reply
-    : e.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(instances[cls]))
-    : e === "getClassNames(Modelica.Mechanics.MultiBody.Frames.Orientation)" ? "{equalityConstraint}" : e.startsWith("getClassNames") ? "{}" : "") } });
+  const stub = (cls: string, reply: string) => ({
+    model: { name: cls },
+    omc: {
+      call: async (e: string) => (
+        asked.push(e),
+        e.startsWith("checkModel")
+          ? reply
+          : e.startsWith("getModelInstance")
+            ? JSON.stringify(JSON.stringify(instances[cls]))
+            : e === "getClassNames(Modelica.Mechanics.MultiBody.Frames.Orientation)"
+              ? "{equalityConstraint}"
+              : e.startsWith("getClassNames")
+                ? "{}"
+                : ""
+      ),
+    },
+  });
   assert.equal(await overdetermined(stub("MyRev", rev).omc, "MyRev"), true);
   // a Check's reply too (the run notch's, articula#145)
   assert.equal((await balanceOf(rev, stub("MyRev", rev).omc, "MyRev")).kind, "balanced");
@@ -89,14 +171,23 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
     assert.equal(b.kind, "balanced", cls);
     assert.match(b.words, /795 \/ 804.*checkModel passed/);
   }
-  for (const [cls, e, u] of [["Lib.C", 1, 2], ["PinMiss", 3, 4], ["OPMiss", 6, 7], ["BMiss", 2, 3]] as const) {
-    const b = await checkModelBalance(stub(cls, `Check of ${cls} completed successfully.\nClass ${cls} has ${e} equation(s) and ${u} variable(s).`));
+  for (const [cls, e, u] of [
+    ["Lib.C", 1, 2],
+    ["PinMiss", 3, 4],
+    ["OPMiss", 6, 7],
+    ["BMiss", 2, 3],
+  ] as const) {
+    const b = await checkModelBalance(
+      stub(cls, `Check of ${cls} completed successfully.\nClass ${cls} has ${e} equation(s) and ${u} variable(s).`),
+    );
     assert.equal(b.kind, "under", cls);
     assert.match(b.words, /under-determined by 1/, cls);
   }
   // a balanced model asks nothing more of omc than its check
   asked.length = 0;
-  await checkModelBalance(stub("Lib.C", "Check of Lib.C completed successfully.\nClass Lib.C has 2 equation(s) and 2 variable(s)."));
+  await checkModelBalance(
+    stub("Lib.C", "Check of Lib.C completed successfully.\nClass Lib.C has 2 equation(s) and 2 variable(s)."),
+  );
   assert.deepEqual(asked, ["getErrorString()", "checkModel(Lib.C)"]);
 
   // OMC Error rejection
@@ -116,8 +207,13 @@ test("dock: undrawn declarations are worded; arrays and conditionals are drawn a
   assert.equal(undrawnNote({ components: [] }), null);
   assert.equal(undrawnNote(createDefaultModel()), null);
 
-  const declared = { components: [part("R", { dims: ["3"] }), part("ground", { condition: { text: "useGround", on: true } })] };
-  assert.deepEqual(undrawnNote(declared), { label: "all drawn as declared", title: "R[3] an array of 3 · ground if useGround" });
+  const declared = {
+    components: [part("R", { dims: ["3"] }), part("ground", { condition: { text: "useGround", on: true } })],
+  };
+  assert.deepEqual(undrawnNote(declared), {
+    label: "all drawn as declared",
+    title: "R[3] an array of 3 · ground if useGround",
+  });
 
   const hidden = undrawnNote({ ...declared, undrawn: { hidden: 2 } });
   assert.equal(hidden?.label, "2 not drawn as declared");
@@ -139,15 +235,23 @@ test("dock: dangling flow connector detection and fix choice per domain", async 
   const fixErr = await fixDanglingPort(api, initialDangling[0]);
   assert.equal(fixErr, null);
   // one edit: the Ground and its wire (a connect after it would check the model from before it, and find no G1.p)
-  assert.deepEqual(api.calls.slice(-1).map((c) => [c.method, c.args[0], c.args[1], c.args[3]]), [
-    ["addComponent", "Modelica.Electrical.Analog.Basic.Ground", "G1", [["L1.n", "G1.p"]]],
-  ]);
+  assert.deepEqual(
+    api.calls.slice(-1).map((c) => [c.method, c.args[0], c.args[1], c.args[3]]),
+    [["addComponent", "Modelica.Electrical.Analog.Basic.Ground", "G1", [["L1.n", "G1.p"]]]],
+  );
   assert.equal(findDanglingFlowPorts(api.model).length, 0, "no dangling ports after Fix: Ground");
 
   // an array part wired element by element (R[1].p … L1[3].n) is connected: no false "unconnected" (gap 05)
   const arrays = createDefaultModel();
-  arrays.connections = [{ a: "R1[1].p", b: "u_in.y" }, { a: "R1[1].n", b: "L1[2].p" }, { a: "L1[3].n", b: "R1[2].p" }];
-  assert.deepEqual(findDanglingFlowPorts(arrays).map((d) => d.portPath), []);
+  arrays.connections = [
+    { a: "R1[1].p", b: "u_in.y" },
+    { a: "R1[1].n", b: "L1[2].p" },
+    { a: "L1[3].n", b: "R1[2].p" },
+  ];
+  assert.deepEqual(
+    findDanglingFlowPorts(arrays).map((d) => d.portPath),
+    [],
+  );
 
   // 2. Translational, Rotational, and Thermal/Fluid domains
   const multiModel = createDefaultModel();
@@ -200,18 +304,27 @@ test("dock: dangling flow connector detection and fix choice per domain", async 
   assert.equal(trans.fix?.className, "Modelica.Mechanics.Translational.Components.Fixed");
   assert.equal(trans.fix?.buttonLabel, "Fix: Fixed");
   await fixDanglingPort(api2, trans);
-  assert.deepEqual(api2.calls.slice(-1).map((c) => [c.method, c.args[0], c.args[1], c.args[3]]), [
-    ["addComponent", "Modelica.Mechanics.Translational.Components.Fixed", "fixed1", [["M1.flange_a", "fixed1.flange"]]],
-  ]);
+  assert.deepEqual(
+    api2.calls.slice(-1).map((c) => [c.method, c.args[0], c.args[1], c.args[3]]),
+    [
+      [
+        "addComponent",
+        "Modelica.Mechanics.Translational.Components.Fixed",
+        "fixed1",
+        [["M1.flange_a", "fixed1.flange"]],
+      ],
+    ],
+  );
 
   const rot = list.find((d) => d.component === "J1")!;
   assert.equal(rot.domain, "rotational");
   assert.equal(rot.fix?.className, "Modelica.Mechanics.Rotational.Components.Fixed");
   assert.equal(rot.fix?.buttonLabel, "Fix: Fixed");
   await fixDanglingPort(api2, rot);
-  assert.deepEqual(api2.calls.slice(-1).map((c) => [c.method, c.args[0], c.args[1], c.args[3]]), [
-    ["addComponent", "Modelica.Mechanics.Rotational.Components.Fixed", "fixed2", [["J1.flange_b", "fixed2.flange"]]],
-  ]);
+  assert.deepEqual(
+    api2.calls.slice(-1).map((c) => [c.method, c.args[0], c.args[1], c.args[3]]),
+    [["addComponent", "Modelica.Mechanics.Rotational.Components.Fixed", "fixed2", [["J1.flange_b", "fixed2.flange"]]]],
+  );
 
   const thermal = list.find((d) => d.component === "H1")!;
   assert.equal(thermal.domain, "other");
@@ -220,11 +333,32 @@ test("dock: dangling flow connector detection and fix choice per domain", async 
 
 test("dock: a free MultiBody frame is a hint, not an error, and Fixed would clamp it: no fix (#147)", () => {
   const model = createDefaultModel();
-  model.connections = [{ a: "u_in.y", b: "R1.p" }, { a: "R1.n", b: "L1.p" }, { a: "L1.n", b: "R1.p" }];
-  model.connectors = { ...DEFAULT_CONNECTORS, Frame_b: { kind: "acausal", handle: "square", size: 10, weight: 1.8,
-    potential: [{ id: "r_0", unit: "m" }], flow: [{ id: "f", unit: "N" }, { id: "t", unit: "N.m" }] } };
-  model.components.push({ name: "boxBody2", class: "Modelica.Mechanics.MultiBody.Parts.BodyBox", params: {},
-    placement: { x: 100, y: 200, rotation: 0 }, ports: [{ id: "frame_b", class: "Frame_b", side: "right", at: 50 }] });
+  model.connections = [
+    { a: "u_in.y", b: "R1.p" },
+    { a: "R1.n", b: "L1.p" },
+    { a: "L1.n", b: "R1.p" },
+  ];
+  model.connectors = {
+    ...DEFAULT_CONNECTORS,
+    Frame_b: {
+      kind: "acausal",
+      handle: "square",
+      size: 10,
+      weight: 1.8,
+      potential: [{ id: "r_0", unit: "m" }],
+      flow: [
+        { id: "f", unit: "N" },
+        { id: "t", unit: "N.m" },
+      ],
+    },
+  };
+  model.components.push({
+    name: "boxBody2",
+    class: "Modelica.Mechanics.MultiBody.Parts.BodyBox",
+    params: {},
+    placement: { x: 100, y: 200, rotation: 0 },
+    ports: [{ id: "frame_b", class: "Frame_b", side: "right", at: 50 }],
+  });
   const [free] = findDanglingFlowPorts(model);
   assert.equal(free.portPath, "boxBody2.frame_b");
   assert.equal(free.domain, "other");
@@ -239,7 +373,15 @@ test("dock: exportStation streams progress sequence and formats result or error"
   assert.equal(defaultExportFolder(api.model.name), "rl-circuit-cpp");
 
   const seen: ExportProgress[] = [];
-  api.setExportScript([{ stage: "check", fraction: 0.25 }, { stage: "flatten", fraction: 0.5 }, { stage: "generate", fraction: 0.75 }, { stage: "build", fraction: 1.0 }], { name: "RLCircuit", port: 4100, state: "building" });
+  api.setExportScript(
+    [
+      { stage: "check", fraction: 0.25 },
+      { stage: "flatten", fraction: 0.5 },
+      { stage: "generate", fraction: 0.75 },
+      { stage: "build", fraction: 1.0 },
+    ],
+    { name: "RLCircuit", port: 4100, state: "building" },
+  );
   const outcome = await runStationExport(api, "serve", (p) => seen.push(p));
 
   assert.equal(outcome.ok, true);
@@ -279,8 +421,14 @@ test("export folder follows the generator's station_name", () => {
 
 test("omc's type-incompatible connect is explained in plain words", async () => {
   const { explainOmcError } = await import("../src/dock/dock.ts");
-  assert.match(explainOmcError("The connectors in connect(R1.n, n) are not type compatible."), /^R1\.n and n can't be wired: .*sensor/);
-  assert.match(explainOmcError("simulation failed: The connectors in connect(m.R1.n, m.n) are not type compatible."), /^R1\.n and n can't/);
+  assert.match(
+    explainOmcError("The connectors in connect(R1.n, n) are not type compatible."),
+    /^R1\.n and n can't be wired: .*sensor/,
+  );
+  assert.match(
+    explainOmcError("simulation failed: The connectors in connect(m.R1.n, m.n) are not type compatible."),
+    /^R1\.n and n can't/,
+  );
   assert.equal(explainOmcError("something else"), "something else");
 });
 
@@ -290,36 +438,87 @@ test("dock: Simplicial by a morph waits for the save, and a failed save stays (p
   await openAfterSave("morph", async () => void done.push("save"), open);
   assert.deepEqual(done, ["save", "open"]);
   done.length = 0;
-  await assert.rejects(openAfterSave("morph", async () => { throw new Error("disk full"); }, open), /disk full/);
+  await assert.rejects(
+    openAfterSave(
+      "morph",
+      async () => {
+        throw new Error("disk full");
+      },
+      open,
+    ),
+    /disk full/,
+  );
   assert.deepEqual(done, [], "no Simplicial while what is typed isn't saved");
-  await openAfterSave("window", async () => { throw new Error("not asked"); }, open);   // a new window leaves nothing
+  await openAfterSave(
+    "window",
+    async () => {
+      throw new Error("not asked");
+    },
+    open,
+  ); // a new window leaves nothing
   assert.deepEqual(done, ["open"]);
 });
 
 test("the run notch at rest (articula#100): a run, then an export, a station's build, a check, errors, balanced", () => {
   assert.deepEqual(peekOf({ errors: 0 }), { icon: "check", text: "balanced" });
   assert.deepEqual(peekOf({ errors: 1 }), { icon: "warning", tone: "danger", text: "1 error" });
-  assert.deepEqual(peekOf({ errors: 1, unparsed: true }), { icon: "warning", tone: "danger", text: "text doesn't parse" });  // gap 09: first
-  assert.deepEqual(peekOf({ errors: 0, changed: 2 }), { icon: "debug-restart", text: "Re-simulate · 2 changed" });  // #109
+  assert.deepEqual(peekOf({ errors: 1, unparsed: true }), {
+    icon: "warning",
+    tone: "danger",
+    text: "text doesn't parse",
+  }); // gap 09: first
+  assert.deepEqual(peekOf({ errors: 0, changed: 2 }), { icon: "debug-restart", text: "Re-simulate · 2 changed" }); // #109
   assert.deepEqual(peekOf({ errors: 1, changed: 2 }), { icon: "warning", tone: "danger", text: "1 error" });
-  assert.deepEqual(peekOf({ errors: 0, stopped: "Stopped at 0.6 s" }), { icon: "warning", tone: "danger", text: "Stopped at 0.6 s" });  // #124
-  assert.equal(peekOf({ errors: 0, stopped: "Stopped at 0.6 s", changed: 1 }).text, "Re-simulate · 1 changed", "a change to run says so first");
+  assert.deepEqual(peekOf({ errors: 0, stopped: "Stopped at 0.6 s" }), {
+    icon: "warning",
+    tone: "danger",
+    text: "Stopped at 0.6 s",
+  }); // #124
+  assert.equal(
+    peekOf({ errors: 0, stopped: "Stopped at 0.6 s", changed: 1 }).text,
+    "Re-simulate · 1 changed",
+    "a change to run says so first",
+  );
   assert.equal(peekOf({ errors: 3 }).text, "3 errors");
   assert.deepEqual(peekOf({ errors: 2, checking: true }), { spin: true, text: "checking" });
   assert.deepEqual(peekOf({ errors: 0, building: { elapsed: 12.7 } }), { spin: true, text: "12", unit: "s" });
   assert.deepEqual(peekOf({ errors: 0, building: {} }), { spin: true, text: "building" });
-  assert.deepEqual(peekOf({ errors: 0, exporting: 0.436, building: {} }), { icon: "package", progress: 0.436, text: "44", unit: "%" });
-  assert.deepEqual(peekOf({ errors: 1, checking: true, exporting: 0.5, simulating: 1.25 }), { spin: true, text: "1.3", unit: "s" });
+  assert.deepEqual(peekOf({ errors: 0, exporting: 0.436, building: {} }), {
+    icon: "package",
+    progress: 0.436,
+    text: "44",
+    unit: "%",
+  });
+  assert.deepEqual(peekOf({ errors: 1, checking: true, exporting: 0.5, simulating: 1.25 }), {
+    spin: true,
+    text: "1.3",
+    unit: "s",
+  });
   assert.deepEqual(peekOf({ errors: 0, simulating: 0 }), { spin: true, text: "0.0", unit: "s" });
 });
 
 test("dock (#145): a Check's error turns the balance red, and an edited text says not checked", () => {
-  const failed = checkedBalance({ reply: "", messages: [{ level: "warning", text: "w" }, { level: "error", text: "Variable qq not found in scope Tank." }] });
+  const failed = checkedBalance({
+    reply: "",
+    messages: [
+      { level: "warning", text: "w" },
+      { level: "error", text: "Variable qq not found in scope Tank." },
+    ],
+  });
   assert.equal(failed.kind, "error");
   assert.match(failed.words, /qq/);
   // the error wins over a balance in the reply, as checkModel can count and still fail
-  assert.equal(checkedBalance({ reply: "Class Tank has 1 equation(s) and 1 variable(s).", messages: [{ level: "error", text: "x" }] }).kind, "error");
-  assert.equal(checkedBalance({ reply: "Class Tank has 1 equation(s) and 1 variable(s).", messages: [] }).kind, "balanced");
+  assert.equal(
+    checkedBalance({
+      reply: "Class Tank has 1 equation(s) and 1 variable(s).",
+      messages: [{ level: "error", text: "x" }],
+    }).kind,
+    "error",
+  );
+  assert.equal(
+    checkedBalance({ reply: "Class Tank has 1 equation(s) and 1 variable(s).", messages: [] }).kind,
+    "balanced",
+  );
   assert.deepEqual(peekOf({ errors: 0, unchecked: true }), { icon: "edit", text: "not checked" });
   assert.equal(peekOf({ errors: 1, unchecked: true }).tone, "danger");
 });

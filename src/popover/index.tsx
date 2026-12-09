@@ -29,8 +29,8 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
   const [bindPrivate, setBindPrivate] = useState(false);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [, setTick] = useState(0);
-  const [bad, setBad] = useState<string | null>(null);  // the parameter whose typed value isn't a number
-  const [per, setPer] = useState<boolean | null>(null);  // an array's: per element, or each (null: as the text has it)
+  const [bad, setBad] = useState<string | null>(null); // the parameter whose typed value isn't a number
+  const [per, setPer] = useState<boolean | null>(null); // an array's: per element, or each (null: as the text has it)
 
   const comp = api.model.components.find((c) => c.name === component);
 
@@ -115,14 +115,27 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
       data-own-keys
     >
       <header className="studio-popover-head">
-        <span className="studio-popover-name">{comp.name}{comp.dims && `[${comp.dims.join(", ")}]`}</span>
+        <span className="studio-popover-name">
+          {comp.name}
+          {comp.dims && `[${comp.dims.join(", ")}]`}
+        </span>
         <span className="studio-popover-class" title={comp.class}>
-          {shortClass}{comp.dims && " · an array"}
+          {shortClass}
+          {comp.dims && " · an array"}
         </span>
       </header>
       {size > 0 && paramEntries.length > 0 && (
-        <Segmented<"each" | "per"> label="Each or per element" size="sm" readOnly={!!ro} value={perElement ? "per" : "each"} onChange={(v) => setPer(v === "per")}
-          options={[{ value: "each", label: "each" }, { value: "per", label: "per element" }]} />
+        <Segmented<"each" | "per">
+          label="Each or per element"
+          size="sm"
+          readOnly={!!ro}
+          value={perElement ? "per" : "each"}
+          onChange={(v) => setPer(v === "per")}
+          options={[
+            { value: "each", label: "each" },
+            { value: "per", label: "per element" },
+          ]}
+        />
       )}
 
       <div className="studio-popover-section">
@@ -131,146 +144,199 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
           <span className="studio-popover-class">No parameters</span>
         ) : perElement ? (
           // per element: what the part sets (R), else its first; a row per element of each
-          (paramEntries.some(([k]) => k in comp.params) ? paramEntries.filter(([k]) => k in comp.params) : paramEntries.slice(0, 1)).map(([paramId, rawVal]) => {
+          (paramEntries.some(([k]) => k in comp.params)
+            ? paramEntries.filter(([k]) => k in comp.params)
+            : paramEntries.slice(0, 1)
+          ).map(([paramId, rawVal]) => {
             const vals = elements(rawVal);
             return vals.map((v, i) => (
               <div key={`${paramId}${i}`} className="studio-param-row">
-                <span className="studio-param-id">{comp.name}[{i + 1}].{paramId}</span>
+                <span className="studio-param-id">
+                  {comp.name}[{i + 1}].{paramId}
+                </span>
                 <div className="studio-param-controls">
                   {/* a number edits; an expression (2*R0) shows as written, to change in Text */}
                   {v === "" || Number.isFinite(Number(v)) ? (
-                    <NumberField className="studio-well-input" aria-label={`${comp.name}[${i + 1}].${paramId}`} readOnly={!!ro} title={ro} value={v === "" ? resolveParamNumber(paramId, "", api.model) : Number(v)}
-                      onChange={(n) => String(n) !== v && void api.setParam(`${comp.name}.${paramId}`, `{${vals.map((x, j) => (j === i ? String(n) : x || "0")).join(", ")}}`).then(() => setTick((t) => t + 1))} />
+                    <NumberField
+                      className="studio-well-input"
+                      aria-label={`${comp.name}[${i + 1}].${paramId}`}
+                      readOnly={!!ro}
+                      title={ro}
+                      value={v === "" ? resolveParamNumber(paramId, "", api.model) : Number(v)}
+                      onChange={(n) =>
+                        String(n) !== v &&
+                        void api
+                          .setParam(
+                            `${comp.name}.${paramId}`,
+                            `{${vals.map((x, j) => (j === i ? String(n) : x || "0")).join(", ")}}`,
+                          )
+                          .then(() => setTick((t) => t + 1))
+                      }
+                    />
                   ) : (
-                    <span className="studio-bound-chip" aria-label={`${comp.name}[${i + 1}].${paramId}`} title={`${v}: an expression, changed in Text`}><span className="studio-bound-ref">{v}</span></span>
+                    <span
+                      className="studio-bound-chip"
+                      aria-label={`${comp.name}[${i + 1}].${paramId}`}
+                      title={`${v}: an expression, changed in Text`}
+                    >
+                      <span className="studio-bound-ref">{v}</span>
+                    </span>
                   )}
-                  {paramUnit(paramId, api.model) && <span className="studio-unit">{paramUnit(paramId, api.model)}</span>}
+                  {paramUnit(paramId, api.model) && (
+                    <span className="studio-unit">{paramUnit(paramId, api.model)}</span>
+                  )}
                 </div>
               </div>
             ));
           })
         ) : (
           // each: a per-element value shows its first element, until one is typed
-          paramEntries.map(([paramId, raw]) => [paramId, size && raw.trim().startsWith("{") ? elements(raw)[0] : raw]).map(([paramId, rawVal]) => {
-            const parsed = parseParamBinding(paramId, rawVal);
-            const numVal = resolveParamNumber(paramId, rawVal, api.model);
-            const unit = paramUnit(paramId, api.model, parsed.bound);
+          paramEntries
+            .map(([paramId, raw]) => [paramId, size && raw.trim().startsWith("{") ? elements(raw)[0] : raw])
+            .map(([paramId, rawVal]) => {
+              const parsed = parseParamBinding(paramId, rawVal);
+              const numVal = resolveParamNumber(paramId, rawVal, api.model);
+              const unit = paramUnit(paramId, api.model, parsed.bound);
 
-            return (
-              <div key={paramId}>
-                <div
-                  className={`studio-param-row${dropOn === paramId ? " drop-on" : ""}`}
-                  onDragOver={(e) => {
-                    if (!e.dataTransfer.types.includes(VAR_DRAG)) return;
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "link";
-                    setDropOn(paramId);
-                  }}
-                  onDragLeave={() => setDropOn(null)}
-                  onDrop={(e) => {
-                    setDropOn(null);
-                    const name = e.dataTransfer.getData(VAR_DRAG);
-                    if (!name) return;
-                    e.preventDefault();
-                    void api.setParam(`${comp.name}.${paramId}`, name).then(() => setTick((t) => t + 1));
-                  }}
-                >
-                  <span className={`studio-param-id${paramId in comp.params ? "" : " unset"}`} title={paramId in comp.params ? undefined : "Not set: the class default"}>{size ? `each ${paramId}` : paramId}</span>
-                  <div className="studio-param-controls">
-                    {parsed.bound ? (
-                      <span className="studio-bound-chip">
-                        <span className="studio-bound-ref" title={`${paramId} = ${parsed.bound}`}>
-                          {parsed.bound}
-                        </span>
-                        <span className="studio-bound-val">{numVal}</span>
-                        {unit && <span className="studio-unit">{unit}</span>}
-                        <button
-                          type="button"
-                          className="studio-key"
-                          disabled={!!ro}
-                          title={ro ?? `Unbind ${paramId} (keep ${numVal})`}
-                          onClick={() => void unbindParam(api, comp.name, paramId, parsed.bound!).then(() => setTick((t) => t + 1))}
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ) : (
-                      <>
-                        <NumberField
-                          className="studio-well-input"
-                          aria-label={`${comp.name}.${paramId}`}
-                          readOnly={!!ro}
-                          title={ro}
-                          value={numVal}
-                          aria-invalid={bad === paramId}
-                          onChange={(v) => {
-                            setBad(null);
-                            void commitParamValue(api, comp.name, paramId, v).then(() => setTick((t) => t + 1));
-                          }}
-                          onBlur={(e) => {
-                            // what the field can't read: 1k with its SI prefix, or the words why not (#155)
-                            const text = e.currentTarget.value;
-                            if (!text.trim() || Number.isFinite(Number(text))) return setBad(null);
-                            const v = siNumber(text);
-                            if (v === undefined) return setBad(paramId);
-                            setBad(null);
-                            void commitParamValue(api, comp.name, paramId, v).then(() => setTick((t) => t + 1));
-                          }}
-                        />
-                        {unit && <span className="studio-unit">{unit}</span>}
-                        <button
-                          type="button"
-                          className="studio-key"
-                          disabled={!!ro}
-                          title={ro ?? `Bind ${paramId} to a variable (or drop one here from the sheet)`}
-                          onClick={() => startBind(paramId)}
-                        >
-                          =
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-                {bad === paramId && <p role="alert" className="studio-param-error">Not a number: write 1000, 1k or 4.7m.</p>}
-                {bindingParam === paramId && (
-                  <div className="studio-bind-pick" role="listbox" aria-label={`Variables for ${paramId}`}>
-                    {api.model.params.length > 0 && <span className="studio-popover-label">Variables</span>}
-                    {api.model.params.map((v) => (
-                      <button key={v.id} type="button" role="option" aria-selected={false} className="studio-bind-item" onClick={() => void submitBind(paramId, rawVal, v.id)}>
-                        <span>= {v.id}</span>
-                        <span className="studio-unit">
-                          {String(v.default)} · {v.private ? "private" : "public"}
-                        </span>
-                      </button>
-                    ))}
-                    <form
-                      className="studio-bind-inline"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void submitBind(paramId, rawVal);
-                      }}
+              return (
+                <div key={paramId}>
+                  <div
+                    className={`studio-param-row${dropOn === paramId ? " drop-on" : ""}`}
+                    onDragOver={(e) => {
+                      if (!e.dataTransfer.types.includes(VAR_DRAG)) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "link";
+                      setDropOn(paramId);
+                    }}
+                    onDragLeave={() => setDropOn(null)}
+                    onDrop={(e) => {
+                      setDropOn(null);
+                      const name = e.dataTransfer.getData(VAR_DRAG);
+                      if (!name) return;
+                      e.preventDefault();
+                      void api.setParam(`${comp.name}.${paramId}`, name).then(() => setTick((t) => t + 1));
+                    }}
+                  >
+                    <span
+                      className={`studio-param-id${paramId in comp.params ? "" : " unset"}`}
+                      title={paramId in comp.params ? undefined : "Not set: the class default"}
                     >
-                      <input
-                        className="studio-bind-input"
-                        autoFocus
-                        spellCheck={false}
-                        value={bindName}
-                        placeholder={`${paramId}_load`}
-                        aria-label={`New variable name for ${paramId}`}
-                        onChange={(e) => setBindName(e.target.value)}
-                      />
-                      <button type="button" className="studio-key" aria-pressed={!bindPrivate} title="Public: a Station property. Private: only inside the model." onClick={() => setBindPrivate((v) => !v)}>
-                        {bindPrivate ? "private" : "public"}
-                      </button>
-                      <button type="submit" className="studio-key">
-                        New
-                      </button>
-                    </form>
+                      {size ? `each ${paramId}` : paramId}
+                    </span>
+                    <div className="studio-param-controls">
+                      {parsed.bound ? (
+                        <span className="studio-bound-chip">
+                          <span className="studio-bound-ref" title={`${paramId} = ${parsed.bound}`}>
+                            {parsed.bound}
+                          </span>
+                          <span className="studio-bound-val">{numVal}</span>
+                          {unit && <span className="studio-unit">{unit}</span>}
+                          <button
+                            type="button"
+                            className="studio-key"
+                            disabled={!!ro}
+                            title={ro ?? `Unbind ${paramId} (keep ${numVal})`}
+                            onClick={() =>
+                              void unbindParam(api, comp.name, paramId, parsed.bound!).then(() => setTick((t) => t + 1))
+                            }
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ) : (
+                        <>
+                          <NumberField
+                            className="studio-well-input"
+                            aria-label={`${comp.name}.${paramId}`}
+                            readOnly={!!ro}
+                            title={ro}
+                            value={numVal}
+                            aria-invalid={bad === paramId}
+                            onChange={(v) => {
+                              setBad(null);
+                              void commitParamValue(api, comp.name, paramId, v).then(() => setTick((t) => t + 1));
+                            }}
+                            onBlur={(e) => {
+                              // what the field can't read: 1k with its SI prefix, or the words why not (#155)
+                              const text = e.currentTarget.value;
+                              if (!text.trim() || Number.isFinite(Number(text))) return setBad(null);
+                              const v = siNumber(text);
+                              if (v === undefined) return setBad(paramId);
+                              setBad(null);
+                              void commitParamValue(api, comp.name, paramId, v).then(() => setTick((t) => t + 1));
+                            }}
+                          />
+                          {unit && <span className="studio-unit">{unit}</span>}
+                          <button
+                            type="button"
+                            className="studio-key"
+                            disabled={!!ro}
+                            title={ro ?? `Bind ${paramId} to a variable (or drop one here from the sheet)`}
+                            onClick={() => startBind(paramId)}
+                          >
+                            =
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
-            );
-          })
+                  {bad === paramId && (
+                    <p role="alert" className="studio-param-error">
+                      Not a number: write 1000, 1k or 4.7m.
+                    </p>
+                  )}
+                  {bindingParam === paramId && (
+                    <div className="studio-bind-pick" role="listbox" aria-label={`Variables for ${paramId}`}>
+                      {api.model.params.length > 0 && <span className="studio-popover-label">Variables</span>}
+                      {api.model.params.map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          role="option"
+                          aria-selected={false}
+                          className="studio-bind-item"
+                          onClick={() => void submitBind(paramId, rawVal, v.id)}
+                        >
+                          <span>= {v.id}</span>
+                          <span className="studio-unit">
+                            {String(v.default)} · {v.private ? "private" : "public"}
+                          </span>
+                        </button>
+                      ))}
+                      <form
+                        className="studio-bind-inline"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void submitBind(paramId, rawVal);
+                        }}
+                      >
+                        <input
+                          className="studio-bind-input"
+                          autoFocus
+                          spellCheck={false}
+                          value={bindName}
+                          placeholder={`${paramId}_load`}
+                          aria-label={`New variable name for ${paramId}`}
+                          onChange={(e) => setBindName(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="studio-key"
+                          aria-pressed={!bindPrivate}
+                          title="Public: a Station property. Private: only inside the model."
+                          onClick={() => setBindPrivate((v) => !v)}
+                        >
+                          {bindPrivate ? "private" : "public"}
+                        </button>
+                        <button type="submit" className="studio-key">
+                          New
+                        </button>
+                      </form>
+                    </div>
+                  )}
+                </div>
+              );
+            })
         )}
       </div>
 
@@ -290,14 +356,16 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                   <span className="studio-entry-badge" title={`Exposed as ${action.existingEntry}`}>
                     [ {action.existingEntry} ]
                   </span>
-                ) : action.causal && (
-                  <button
-                    type="button"
-                    className="studio-key"
-                    onClick={() => void exposeComponentPort(api, comp, port).then(() => setTick((t) => t + 1))}
-                  >
-                    {action.buttonLabel}
-                  </button>
+                ) : (
+                  action.causal && (
+                    <button
+                      type="button"
+                      className="studio-key"
+                      onClick={() => void exposeComponentPort(api, comp, port).then(() => setTick((t) => t + 1))}
+                    >
+                      {action.buttonLabel}
+                    </button>
+                  )
                 )}
               </div>
             );

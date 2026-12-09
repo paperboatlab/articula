@@ -74,7 +74,8 @@ std::vector<std::string> runnable(std::vector<std::string> argv) {
 
 HANDLE open_nul(DWORD access) {
   SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
-  return CreateFileW(L"NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  return CreateFileW(L"NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                     nullptr);
 }
 
 struct Entry {
@@ -86,7 +87,8 @@ std::map<int, Entry> registry;
 
 // CreateProcess with exactly `in`, `out` and `err` inherited (PROC_THREAD_ATTRIBUTE_HANDLE_LIST),
 // in a new job, suspended until it is in it.
-int create(const std::vector<std::string>& args, const fs::path& cwd, HANDLE in, HANDLE out, HANDLE err, bool die_with_us) {
+int create(const std::vector<std::string>& args, const fs::path& cwd, HANDLE in, HANDLE out, HANDLE err,
+           bool die_with_us) {
   const std::vector<std::string> argv = runnable(args);
   std::wstring line;
   for (const auto& a : argv) {
@@ -95,13 +97,15 @@ int create(const std::vector<std::string>& args, const fs::path& cwd, HANDLE in,
   }
   std::vector<HANDLE> inherit;
   for (HANDLE h : {in, out, err})
-    if (h && h != INVALID_HANDLE_VALUE && std::find(inherit.begin(), inherit.end(), h) == inherit.end()) inherit.push_back(h);
+    if (h && h != INVALID_HANDLE_VALUE && std::find(inherit.begin(), inherit.end(), h) == inherit.end())
+      inherit.push_back(h);
   SIZE_T size = 0;
   InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
   std::vector<char> storage(size);
   auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
   if (!InitializeProcThreadAttributeList(attrs, 1, 0, &size)) return -1;
-  UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit.data(), inherit.size() * sizeof(HANDLE), nullptr, nullptr);
+  UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit.data(),
+                            inherit.size() * sizeof(HANDLE), nullptr, nullptr);
 
   STARTUPINFOEXW si{};
   si.StartupInfo.cb = sizeof(si);
@@ -113,8 +117,8 @@ int create(const std::vector<std::string>& args, const fs::path& cwd, HANDLE in,
   PROCESS_INFORMATION pi{};
   const std::wstring dir = cwd.empty() ? std::wstring{} : cwd.wstring();
   const BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE,
-                                 CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT |
-                                     EXTENDED_STARTUPINFO_PRESENT,
+                                 CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP |
+                                     CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
                                  nullptr, dir.empty() ? nullptr : dir.c_str(), &si.StartupInfo, &pi);
   DeleteProcThreadAttributeList(attrs);
   if (!ok) return -1;
@@ -147,8 +151,9 @@ int spawn(const std::vector<std::string>& argv, const fs::path& cwd, const fs::p
   SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
   HANDLE in = open_nul(GENERIC_READ);
   HANDLE o = out.empty() ? open_nul(GENERIC_WRITE)
-                         : CreateFileW(out.wstring().c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &sa,
-                                       CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                         : CreateFileW(out.wstring().c_str(), GENERIC_WRITE,
+                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &sa, CREATE_ALWAYS,
+                                       FILE_ATTRIBUTE_NORMAL, nullptr);
   HANDLE e = o;
   if (err == Err::Null) {
     e = open_nul(GENERIC_WRITE);
@@ -161,7 +166,8 @@ int spawn(const std::vector<std::string>& argv, const fs::path& cwd, const fs::p
   const int pid = o == INVALID_HANDLE_VALUE ? -1 : create(argv, cwd, in, o, e, die_with_us);
   std::vector<HANDLE> opened;  // the child has its copies: close ours, each once (err may be out)
   for (HANDLE h : {in, o, e})
-    if (h && h != INVALID_HANDLE_VALUE && std::find(opened.begin(), opened.end(), h) == opened.end()) opened.push_back(h);
+    if (h && h != INVALID_HANDLE_VALUE && std::find(opened.begin(), opened.end(), h) == opened.end())
+      opened.push_back(h);
   for (HANDLE h : opened) CloseHandle(h);
   return pid;
 }
@@ -250,7 +256,8 @@ std::string which(const std::string& name) {
   }
   for (const auto& ext : exts) {
     wchar_t found[MAX_PATH];
-    if (SearchPathW(nullptr, (w + ext).c_str(), nullptr, MAX_PATH, found, nullptr) != 0) return fs::path(found).string();
+    if (SearchPathW(nullptr, (w + ext).c_str(), nullptr, MAX_PATH, found, nullptr) != 0)
+      return fs::path(found).string();
   }
   return "";
 }

@@ -14,18 +14,32 @@ import { freePort } from "./port.ts";
 import { openNotch } from "./notch-open.ts";
 import type { Browser, Page } from "playwright-core";
 
-const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
-const { chromium } = requireFrom(path.join(root, "package.json"))("playwright-core") as typeof import("playwright-core");
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
+const { chromium } = requireFrom(path.join(root, "package.json"))(
+  "playwright-core",
+) as typeof import("playwright-core");
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 const serverBin = path.join(root, "server/build/articula-server");
 // paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- npm test)
-if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0) throw new Error("plotting.test.ts: not in a sandbox: npm test runs in one");
+if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
+  throw new Error("plotting.test.ts: not in a sandbox: npm test runs in one");
 const omc = spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
-const skip = process.platform !== "linux" ? "Linux only"
-  : !fs.existsSync(path.join(root, "dist/main.js")) ? "no dist/ (npm run build)"
-  : !fs.existsSync(serverBin) ? "no server (npm run build:server)"
-  : !omc ? "no omc (paperboat's omc runtime)"
-  : !chrome && "no Chrome (set CHROME)";
+const skip =
+  process.platform !== "linux"
+    ? "Linux only"
+    : !fs.existsSync(path.join(root, "dist/main.js"))
+      ? "no dist/ (npm run build)"
+      : !fs.existsSync(serverBin)
+        ? "no server (npm run build:server)"
+        : !omc
+          ? "no omc (paperboat's omc runtime)"
+          : !chrome && "no Chrome (set CHROME)";
 
 const MODEL = `model Decay
   parameter Real k = 2 "the rate";
@@ -37,29 +51,48 @@ end Decay;
 
 test("Plotting (#119): plot tabs, an x–y plot, the runs as chips, CSV", { skip, timeout: 600_000 }, async () => {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-plots-")));
-  const work = path.join(tmp, "work"), file = path.join(work, "Decay.mo");
+  const work = path.join(tmp, "work"),
+    file = path.join(work, "Decay.mo");
   fs.mkdirSync(work);
   fs.writeFileSync(file, MODEL);
-  const env = { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") };
+  const env = {
+    ...process.env,
+    XDG_CONFIG_HOME: path.join(tmp, "config"),
+    ARTICULA_WORKSPACE: path.join(tmp, "articula"),
+  };
   let server: ChildProcess | undefined, browser: Browser | undefined;
-  const shot = async (page: Page, name: string) => process.env.PB_SHOTS && page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
+  const shot = async (page: Page, name: string) =>
+    process.env.PB_SHOTS && page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
   try {
     const port = await freePort();
-    server = spawn(serverBin, [file, "--port", String(port), "--app", path.join(root, "dist")], { env, stdio: ["ignore", "pipe", "inherit"] });
+    server = spawn(serverBin, [file, "--port", String(port), "--app", path.join(root, "dist")], {
+      env,
+      stdio: ["ignore", "pipe", "inherit"],
+    });
     await new Promise<void>((ok, no) => {
       server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
       server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
     });
     browser = await chromium.launch({ executablePath: chrome });
-    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })).newPage();
+    const page = await (
+      await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
+    ).newPage();
     await page.goto(`http://127.0.0.1:${port}/`);
-    const full = page.locator(".notch-full"), plot = page.locator(".sim-plot"), bar = page.getByRole("toolbar", { name: "Plots" });
-    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 180_000 });
+    const full = page.locator(".notch-full"),
+      plot = page.locator(".sim-plot"),
+      bar = page.getByRole("toolbar", { name: "Plots" });
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
+      timeout: 180_000,
+    });
     const simulate = async (rerun = false) => {
       await openNotch(page);
       await full.getByRole("button", { name: rerun ? "Re-simulate" : "Simulate", exact: true }).click();
       await full.getByRole("button", { name: "Simulate", exact: true }).waitFor({ timeout: 300_000 });
-      await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, { timeout: 300_000 });
+      await page.waitForFunction(
+        () => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""),
+        null,
+        { timeout: 300_000 },
+      );
     };
     await simulate();
     assert.equal(await page.getByRole("group", { name: "Runs" }).count(), 0, "one run: no chips");
@@ -84,15 +117,23 @@ test("Plotting (#119): plot tabs, an x–y plot, the runs as chips, CSV", { skip
     assert.equal(await axes.getByRole("button", { name: "x", exact: true }).innerText(), "x");
     await plot.getByText("run 2 · k=1").waitFor();
     await plot.getByText("run 1", { exact: true }).waitFor();
-    assert.deepEqual((await bar.getByRole("tab").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()), ["Plot 1", "Plot 2 x–y"]);
+    assert.deepEqual(
+      (await bar.getByRole("tab").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()),
+      ["Plot 1", "Plot 2 x–y"],
+    );
     await shot(page, "plots-xy");
     // a chip hides its run in every plot
     await chips.first().click();
     assert.equal(await chips.first().getAttribute("aria-pressed"), "false");
-    await page.waitForFunction(() => !/run 1(?! ·)/.test(document.querySelector(".sim-plot")?.textContent?.replace("run 2", "") ?? ""));
+    await page.waitForFunction(
+      () => !/run 1(?! ·)/.test(document.querySelector(".sim-plot")?.textContent?.replace("run 2", "") ?? ""),
+    );
 
     // CSV: the shown run's x and der(x)
-    const [download] = await Promise.all([page.waitForEvent("download"), bar.getByRole("button", { name: "CSV" }).click()]);
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      bar.getByRole("button", { name: "CSV" }).click(),
+    ]);
     const csv = fs.readFileSync(await download.path(), "utf8");
     assert.equal(download.suggestedFilename(), "Decay-plot2.csv");
     assert.equal(csv.split("\n")[0], "x (run 2 · k=1),der(x) (run 2 · k=1)");
@@ -100,8 +141,14 @@ test("Plotting (#119): plot tabs, an x–y plot, the runs as chips, CSV", { skip
     await bar.getByRole("tab", { name: /Plot 1/ }).click();
     await plot.getByText("x", { exact: true }).waitFor();
     await page.reload();
-    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, { timeout: 180_000 });
-    assert.equal(await page.getByRole("toolbar", { name: "Plots" }).getByRole("tab").count(), 2, "the plots are kept for the model");
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
+      timeout: 180_000,
+    });
+    assert.equal(
+      await page.getByRole("toolbar", { name: "Plots" }).getByRole("tab").count(),
+      2,
+      "the plots are kept for the model",
+    );
   } finally {
     await browser?.close();
     server?.kill();

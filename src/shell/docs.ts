@@ -7,7 +7,7 @@ import { appDocs } from "@paperboatlab/ui";
 import type { HelpEntry } from "@paperboatlab/ui/export";
 import { MESSAGES } from "../messages.ts";
 
-declare const __DOCS__: string;   // scripts/build.ts: a release's version, else "next"
+declare const __DOCS__: string; // scripts/build.ts: a release's version, else "next"
 
 /** The app's name in the docs' URLs. */
 export const APP = "articula";
@@ -63,12 +63,17 @@ export const INTERFACE = [
 export const keepsF1 = (el: Element) => !!el.closest(".stage");
 
 /** What F1 does, for its entry in Settings › Shortcuts and keys.json. */
-export const F1_DOES = "On the model (its diagram or text): Help with the class's documentation. On a panel or dialog: its page in the Interface reference. Elsewhere: Help";
+export const F1_DOES =
+  "On the model (its diagram or text): Help with the class's documentation. On a panel or dialog: its page in the Interface reference. Elsewhere: Help";
 
 /** The ids by name (`HELP.files`), the docs at this version (a release's own, else "next": __DOCS__, the kit's
  *  docsVersion in scripts/build.ts), a catalogue message as a toast with Learn more (`toast`; `news` for one said
  *  elsewhere; `failed`, which keeps the server's message when the error names one) and F1 (`f1Key(help)`: the docs'
  *  page of the panel or dialog with the focus; on the model, or with nothing focused, `help`): the kit's appDocs. */
 export const { HELP, docsAt, docsUrl, toast, news, failed, f1Key } = appDocs({
-  app: APP, version: typeof __DOCS__ === "string" ? __DOCS__ : undefined, ids: INTERFACE, messages: MESSAGES, keep: keepsF1,
+  app: APP,
+  version: typeof __DOCS__ === "string" ? __DOCS__ : undefined,
+  ids: INTERFACE,
+  messages: MESSAGES,
+  keep: keepsF1,
 });

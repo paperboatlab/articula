@@ -42,7 +42,10 @@ test("library: makeComponentItem populates rich metadata, ports, and docstring",
   assert.equal(item.subpackage, "Electrical.Analog.Basic");
   assert.ok(item.comment.includes("resistor"));
   assert.ok(item.ports && item.ports.length >= 2);
-  assert.deepEqual(item.ports?.map((p) => p.id), ["p", "n"]);
+  assert.deepEqual(
+    item.ports?.map((p) => p.id),
+    ["p", "n"],
+  );
 
   const inertia = makeComponentItem("Modelica.Mechanics.Rotational.Components.Inertia");
   assert.equal(inertia.name, "Inertia");
@@ -110,7 +113,12 @@ test("library: searchComponents respects category filter", () => {
 });
 
 test("library: packageCounts counts parts under every enclosing package", () => {
-  const c = packageCounts(["Modelica.Electrical.Analog.Basic.Resistor", "Modelica.Electrical.Analog.Basic.Capacitor", "Modelica.Blocks.Math.Add", "Top"]);
+  const c = packageCounts([
+    "Modelica.Electrical.Analog.Basic.Resistor",
+    "Modelica.Electrical.Analog.Basic.Capacitor",
+    "Modelica.Blocks.Math.Add",
+    "Top",
+  ]);
   assert.equal(c.get("Modelica"), 3);
   assert.equal(c.get("Modelica.Electrical.Analog.Basic"), 2);
   assert.equal(c.get("Modelica.Blocks"), 1);

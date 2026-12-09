@@ -6,4 +6,7 @@ import type { PanelsHidden } from "@paperboatlab/ui";
 
 export type Cards = { l: boolean; r: boolean };
 export const focusPanels = (hidden: Cards, sheet: boolean): PanelsHidden => ({ ...hidden, sheet: !sheet });
-export const fromFocusPanels = (p: PanelsHidden): { hidden: Cards; sheet: boolean } => ({ hidden: { l: !!p.l, r: !!p.r }, sheet: !p.sheet });
+export const fromFocusPanels = (p: PanelsHidden): { hidden: Cards; sheet: boolean } => ({
+  hidden: { l: !!p.l, r: !!p.r },
+  sheet: !p.sheet,
+});

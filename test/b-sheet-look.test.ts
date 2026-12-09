@@ -123,12 +123,21 @@ test("sheet: linked block preview and station props / entries wire through fake 
 
   const blockDef = buildLinkedBlockDef(api.model);
   assert.equal(blockDef.linked, true);
-  assert.deepEqual(blockDef.inputs.map((i) => [i.id, i.unit]), [["u", "V"]]);
-  assert.deepEqual(blockDef.outputs.map((o) => [o.id, o.unit]), [["i_L", "A"]]);
+  assert.deepEqual(
+    blockDef.inputs.map((i) => [i.id, i.unit]),
+    [["u", "V"]],
+  );
+  assert.deepEqual(
+    blockDef.outputs.map((o) => [o.id, o.unit]),
+    [["i_L", "A"]],
+  );
   assert.equal(iconValid(blockDef.view?.icon), true);
 
   await api.removeEntry("i_L");
-  assert.equal(api.model.entries.some((e) => e.name === "i_L"), false);
+  assert.equal(
+    api.model.entries.some((e) => e.name === "i_L"),
+    false,
+  );
 });
 
 test("look: off-grid raw primitive coordinates are sanitized onto the 5-unit grid", () => {
@@ -136,12 +145,24 @@ test("look: off-grid raw primitive coordinates are sanitized onto the 5-unit gri
     w: 1,
     h: 1,
     g: [
-      { t: "line", p: [[3, 48], [97, 52]] as Prim & { t: "line" } extends { p: infer P } ? P : never },
+      {
+        t: "line",
+        p: [
+          [3, 48],
+          [97, 52],
+        ] as Prim & { t: "line" } extends { p: infer P } ? P : never,
+      },
       { t: "rect", x: 12, y: 18, w: 63, h: 41, corner: "sm" },
     ],
   };
   const clean = sanitizeIconDef(raw);
   assert.equal(iconValid(clean), true);
-  assert.deepEqual(clean.g[0], { t: "line", p: [[5, 50], [95, 50]] });
+  assert.deepEqual(clean.g[0], {
+    t: "line",
+    p: [
+      [5, 50],
+      [95, 50],
+    ],
+  });
   assert.deepEqual(clean.g[1], { t: "rect", x: 10, y: 20, w: 65, h: 40, corner: "sm" });
 });

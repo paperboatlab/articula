@@ -40,22 +40,12 @@ import {
   tabsToClose,
   type TabClose,
 } from "@paperboatlab/ui/editor";
-import {
-  ExampleBanner,
-  ExampleOffer,
-  examplePackage,
-  chordMatches,
-  exampleFromUrl,
-  isEnabled,
-  useShortcuts,
-  type Command,
-  type TransferMode,
-} from "@paperboatlab/ui";
+import { ExampleOffer, chordMatches, isEnabled, useShortcuts, type Command, type TransferMode } from "@paperboatlab/ui";
 import { ArticulaTransfer, exportKinds, importKinds, type Run as TransferRun } from "./transfer/Transfer.tsx";
 import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { KeyBinding } from "@codemirror/view";
-import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
+import { ConnectHub, OpenFile, SaveFile } from "@paperboatlab/ui/hub";
 import { useScreenshot } from "@paperboatlab/ui/annotate";
 import {
   AppSwitcher,
@@ -97,7 +87,6 @@ import { RunNotch } from "./notch/index.tsx";
 import { checkedBalance } from "./notch/notch.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
 import { MslOffer } from "./library/MslOffer.tsx";
-import { useExamples } from "./library/examples.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { MAKE_LEAD, MAKE_WHY, madeLibraries, makeLicenceHint, omcMake } from "./library/make.ts";
 import { MakePackage } from "@paperboatlab/ui/packages";
@@ -117,7 +106,6 @@ import { LibraryModal } from "./shell/Dialogs.tsx";
 import { commandItems, MENUS } from "./shell/menus.ts";
 import { articulaCommands, type Focus, type Side, type Stage } from "./shell/commands.ts";
 import { HELP, docsAt, f1Key, failed, news, toast } from "./shell/docs.ts";
-import type { MessageId, Values } from "./messages.ts";
 import { useTheme } from "@paperboatlab/ui";
 import { Opening, openingWords } from "./shell/Opening.tsx";
 import { Simulate, stopWhere, stopWords } from "./simulate/Simulate.tsx";
@@ -127,13 +115,14 @@ import { Rail, type RailTab } from "./shell/Rail.tsx";
 import { TextStage, type TextEditorHandle } from "./text/TextStage.tsx";
 import { NewClassSheet } from "./shell/NewClassSheet.tsx";
 import type { NewClassSpec } from "./shell/newClass.ts";
-import { inside, openClassKind, openDoc, type Doc, type Workspace } from "./shell/workspace.ts";
-import { afterTabsClose, classOf, isLib, lastModel, libId, reconcile } from "./shell/strip.ts";
+import { openClassKind, openDoc, type Doc, type Workspace } from "./shell/workspace.ts";
+import { classOf, isLib, lastModel, libId, reconcile } from "./shell/strip.ts";
 import { freeSpot } from "./store/plans.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
 import type { Dialog } from "./state/dialogs.ts";
 import type { ConsoleTab } from "./state/console.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
+import { type AppHub, type AskFor, opened, type PlaceExample, type UnsavedAsk, usePlace } from "./shell/place.tsx";
 import { useFiles } from "./shell/files.ts";
 import { useServerEvents } from "./shell/serverEvents.ts";
 import { useCheck } from "./check/useCheck.ts";
@@ -153,14 +142,6 @@ function serverUrl(): string {
  *  says so (ServerGone); nothing of the page's reaches it. */
 const SERVER = serverUrl();
 const PAGE_SERVER = SERVER === `ws://${location.host}` ? SERVER : "/";
-
-/** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
- *  the page loads. Its banner tops the stage. */
-const opened = exampleFromUrl(location.search);
-
-/** How long a settled page waits to be gone before it warns on leaving again: past the kit Morph's own wait for a
- *  navigation that never comes (4 s), for a Back whose page is down (the kit says nothing back). */
-const LEAVE_MS = 6000;
 
 const PANELS: { side: Side; name: string; keys: string }[] = [
   { side: "l", name: "Files and library", keys: "Ctrl B" },
@@ -222,12 +203,6 @@ export function App() {
     </ReactFlowProvider>
   ) : null;
 }
-
-/** What the server says of a workspace that is an example: its id and name, where its exports go, GitHub's copy. */
-type PlaceExample = { id: string; name: string; exports?: string; cache?: boolean };
-
-/** A hub as the server lists it (`paperboat hub list --json`): the kit's Hub and its folder on this computer. */
-type AppHub = Hub & { root: string };
 
 function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; loaded: LoadedSettings }) {
   // every app's settings ($PAPERBOAT_HOME/settings.json through the kit's schema), live: a change anywhere shows here
@@ -532,13 +507,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   );
   const hub = place?.kind === "hub" ? hubs?.find((h) => h.id === place.hub) : undefined;
   // the dialogs of the workflow: Open asks, Connect, our picker over the hub, a typed path in a browser
-  const [ask, setAsk] = useState<"open" | "connect" | "pickOpen" | "pickSave" | "folder" | "file" | "copyTo" | null>(
-    null,
-  );
-  const [unsaved, setUnsaved] = useState<{
-    closing?: string;
-    then: (autosave: boolean) => Promise<void> | void;
-  } | null>(null);
+  const [ask, setAsk] = useState<AskFor | null>(null);
+  const [unsaved, setUnsaved] = useState<UnsavedAsk | null>(null);
   const currentEntry = workspace?.entries.find((entry) => entry.path === model?.file);
   // the open class's own kind, from omc: a model the Files tree doesn't list (a hub's pedal/ToneFilter.mo) exports too
   const [ownKind, setOwnKind] = useState("");
@@ -657,253 +627,75 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     document.title = workingFile ? `${fileDirty ? "● " : ""}${workingFile} · Articula` : "Articula";
   }, [workingFile, fileDirty]);
   /** A create/delete/duplicate changed the folder: read its tree again. */
-  const refreshWorkspace = () => setWorkspaceTick((t) => t + 1);
-
-  useEffect(() => {
-    if (actions.notice.text) say(actions.notice.text, actions.notice.failed ? "error" : "info");
-  }, [actions.notice]);
-
-  const saveCurrent = async () => {
-    const editor = editorHandle.current;
-    if (editor?.dirty) return editor.save();
-    return actions.save();
-  };
-
-  /** What the workspace is now (the server's word): the tabs and models outside it go. */
-  const applyPlace = (next: Place | null) => {
-    const root = next?.root ?? null;
-    setPlace(next);
-    setExample((next as (Place & { example?: PlaceExample }) | null)?.example ?? null);
-    void readRecent();
-    if (root === placeRoot.current) return;
-    placeRoot.current = root;
-    const keep = (f: string) => root !== null && inside(f, root);
-    setDocs((list) => list.filter((d) => keep(d.file)));
-    setPinned((now) => new Set([...now].filter(keep)));
-    for (const f of [...modelCache.current.keys()]) if (!keep(f)) modelCache.current.delete(f);
-    if (next?.kind === "hub") void readHubs();
-  };
-  const readPlace = () =>
-    omc.op<Place | { kind: null }>("workspace").then((w) => applyPlace(w.kind ? (w as Place) : null));
-  useEffect(() => void readPlace().catch((e: Error) => fail(e, "articula.msg.workspace-unreadable")), [omc]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /** Switch documents: save the current one first (unless it is being let go), so a tab is never a stale
-   *  buffer. A file from outside the workspace switches it: the server says where to. */
-  const openDocument = async (file: string, content?: string, autosave = true, look = false) => {
-    setShownLib(null); // a model picked comes in front of a lock tab (articula#154)
-    if (docs.some((d) => d.file === file)) placeTab(file, look);
-    if (file === model?.file) return;
-    const cached = content === undefined ? modelCache.current.get(file) : undefined;
-    if (!cached) setFileOpen({ file }); // before the autosave: it waits on omc too
-    try {
-      const editor = editorHandle.current;
-      if (autosave && editor?.dirty) await editor.save();
-      else if (autosave && actions.dirty) await actions.save();
-      if (cached) actions.restore(cached);
-      else {
-        await actions.openFile(file, content, (step) => setFileOpen((o) => (o?.file === file ? { file, step } : o)));
-        await readPlace();
-      }
-      if (!docs.some((d) => d.file === file)) placeTab(file, look);
-    } catch (err) {
-      fail(err as Error, "articula.msg.model-not-opened");
-    } finally {
-      setFileOpen((o) => (o?.file === file ? null : o));
-    }
-  };
-
-  /** Close tabs (the kit's rules: the right neighbour shows, else the left; none left: no model). The
-   *  shown one is saved by openDocument before it goes, unless `autosave` is off (Don't save). */
-  const closeDocuments = async (asked: string[], autosave = true) => {
-    const loaded = model?.file ?? null;
-    // the last model stays open (one model at a time in OMC): with one model open, a close that would take it leaves it
-    const paths = docs.length < 2 && lastModel(strip, asked) && loaded ? asked.filter((p) => p !== loaded) : asked;
-    const after = afterTabsClose(strip, current, loaded, paths);
-    setDocs((list) => list.filter((d) => !paths.includes(d.file)));
-    setLibs((list) => list.filter((l) => !paths.includes(libId(l.cls))));
-    setPinned((now) => new Set([...now].filter((f) => !paths.includes(f))));
-    for (const f of paths) if (!autosave) modelCache.current.delete(f);
-    if (after.load && after.load !== loaded) await openDocument(after.load, undefined, autosave, true);
-    else if (!after.load) actions.close();
-    setShownLib(after.current && isLib(after.current) ? classOf(after.current) : null);
-  };
-
-  /** Before the window goes to another app (Switch app…, another app's file, Back through a morph): Unsaved asks
-   *  first; Save saves (a save that fails stays here, its toast says why), Don't save leaves without the page asking
-   *  again (paperboat-ui#129). Cancel stays. */
-  const settle = () =>
-    new Promise<boolean>((ok) =>
-      guard(undefined, async (autosave) => {
-        try {
-          const editor = editorHandle.current;
-          if (autosave && editor?.dirty) await editor.save();
-          else if (autosave && actions.dirty) await actions.save();
-          // until the page goes; a morph that doesn't (its page down, Back's too, or a New window) gives the warning back
-          leaving.current = true;
-          clearTimeout(leftAt.current);
-          leftAt.current = window.setTimeout(() => {
-            leaving.current = false;
-          }, LEAVE_MS);
-          ok(true);
-        } catch (err) {
-          fail(err as Error, "articula.msg.not-saved");
-          ok(false);
-        }
-      }),
-    );
-  /** The window stays here (a New window opened, or the other app's page didn't answer): the page asks again on leaving. */
-  const stayed = () => {
-    clearTimeout(leftAt.current);
-    leaving.current = false;
-  };
-  const stay = (err: unknown, id: MessageId, params?: Values) => {
-    stayed();
-    fail(err as Error, id, params);
-  };
-  /** After a morph that goes: here only when it went elsewhere (New window) or not at all. */
-  const went = () => {
-    if (shared.open === "window") stayed();
-  };
-  /** Unsaved changes ask first (Save, Don't save, Cancel) before `then` lets the shown model go. */
-  const guard = (closing: string | undefined, then: (autosave: boolean) => Promise<void> | void) =>
-    model && fileDirty ? setUnsaved({ closing, then }) : void then(true);
-  const closing = place?.kind === "hub" ? "the hub" : "the folder";
-  /** Open folder, Connect, Close: the server switches; the model in the old workspace goes (asked first). */
-  // `what`: the folder or hub on its way: Start, the well and Connect to a hub say so until it is open
-  const switchPlace = (
-    what: Omit<OpeningState, "error" | "detail"> | null,
-    go: () => Promise<Place | { kind: null }>,
-  ) =>
-    guard(closing, async () => {
-      const work = async () => {
-        const w = await go();
-        const next = w.kind ? (w as Place) : null;
-        applyPlace(next);
-        if (model?.file && !(next && inside(model.file, next.root))) actions.close();
-      };
-      try {
-        await (what ? opener.open(what, work) : work());
-      } catch (e) {
-        fail(e as Error, "articula.msg.open-failed");
-        void readRecent();
-      }
-    });
-  const openFolder = (path: string) =>
-    switchPlace({ name: baseName(path), path }, () => omc.op("open_folder", { path }));
-  const connect = (id: string) =>
-    switchPlace({ name: hubs?.find((h) => h.id === id)?.name ?? "the hub", hub: id }, () =>
-      omc.op("connect", { hub: id }),
-    );
-  const closePlace = () => switchPlace(null, () => omc.op("close_workspace"));
-  const pickFolder = () => {
-    const sh = shell();
-    if (!sh) return setAsk("folder");
-    void sh.pickFolder("Open folder").then((p) => p && openFolder(p));
-  };
-  /** The banner's Copy: into the folder the example was opened from, else one picked like Open folder's;
-   *  the CLI opens the copy in a new window. */
-  const copyExample = (to?: string) => {
-    if (!example) return;
-    if (!to) {
-      const sh = shell();
-      if (!sh) return setAsk("copyTo");
-      return void sh.pickFolder("Copy the example to").then((p) => p && copyExample(p));
-    }
-    void omc.op<{ path: string }>("example_copy", { example: example.id, to }).then(
-      (r) => show(toast("articula.msg.example-copied", { name: example.name, path: tilde(r.path, home) })),
-      (e) => fail(e, "articula.msg.example-not-copied"),
-    );
-  };
-  // its Copy goes to the folder it was opened from (the URL's `to`), else one the user picks
-  const exampleTo = opened?.id === example?.id ? opened?.to : undefined;
-  // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
-  const copyTo = example ? exampleTo : place?.root;
-  // the examples for Ctrl K, Open example, and the offer to install the package of one you don't have
   const {
+    banner,
+    closeDocuments,
+    closeOffer,
+    closePlace,
+    connect,
+    copyExample,
+    exampleFooter,
     examples,
+    guard,
+    installAndOpen,
+    newHub,
     offer,
     offerExample,
-    closeOffer,
+    openConnect,
+    openDocument,
     openExample,
-    installAndOpen,
-    footer: exampleFooter,
-  } = useExamples(omc, copyTo, show, fail);
-  const banner = example && (
-    <div data-help={HELP["example-banner"]} style={{ display: "contents" }}>
-      <ExampleBanner
-        name={example.name}
-        pkg={examplePackage(
-          examples.find((x) => x.id === example.id && x.source !== "index") ?? { package: null, version: null },
-        )}
-        folder={exampleTo && tilde(exampleTo, home)}
-        cache={example.cache}
-        onCopy={() => copyExample(exampleTo)}
-      />
-    </div>
-  );
-  /** A local .mo: the system's dialog in a Paperboat window, a typed path in a browser. */
-  const pickLocal = () => {
-    const sh = shell();
-    if (!sh) return setAsk("file");
-    void sh.pickFile(["mo"], "Open a model").then((p) => p && void openDocument(p));
-  };
-  /** File › Open file…: our picker in a hub; outside one, ask (a local file or a hub) when Malachite is here. */
-  const openFile = () =>
-    place?.kind === "hub" ? setAsk("pickOpen") : malachite ? (setAsk("open"), void readHubs()) : pickLocal();
-  const openConnect = () => (setAsk("connect"), void readHubs());
-  /** Save as: our picker in a hub; the system's dialog in a Paperboat window; a download in a browser. Then
-   *  the new file is the one open (its workspace, when it lies outside). */
-  const saveAsTo = async (path: string) => {
-    const old = model?.file;
-    try {
-      await actions.saveAs(path);
-      if (old && old !== path) {
-        modelCache.current.delete(old);
-        setDocs((list) => list.filter((d) => d.file !== old));
-      }
-      await actions.openFile(path);
-      await readPlace();
-    } catch (e) {
-      fail(e as Error, "articula.msg.not-saved");
-    }
-  };
-  const saveAs = () => {
-    if (!model) return;
-    const name = model.file ? baseName(model.file) : `${model.name}.mo`;
-    if (place?.kind === "hub") return setAsk("pickSave");
-    const sh = shell();
-    if (sh)
-      return void sh.pickSave(name, ["mo"], "Save the model as").then((p) => {
-        if (p) void saveAsTo(p);
-      });
-    void actions.source().then(
-      (text) => {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([`${text}\n`], { type: "text/plain" }));
-        a.download = name;
-        a.click();
-        URL.revokeObjectURL(a.href);
-      },
-      (e: Error) => fail(e, "articula.msg.not-saved"),
-    );
-  };
-  const newHub = () =>
-    setQuestion({
-      help: HELP["new-hub"],
-      title: "New hub",
-      label: "Name",
-      placeholder: "e.g. tank-lab",
-      ok: "Make",
-      run: (name) =>
-        omc.op<AppHub[] | null>("hub_new", { name }).then(
-          (list) => {
-            setHubs(Array.isArray(list) ? list : null);
-            const made = Array.isArray(list) ? list.find((h) => h.name === name) : undefined;
-            if (made) connect(made.id);
-          },
-          (e) => fail(e, "articula.msg.hub-not-made"),
-        ),
-    });
+    openFile,
+    openFolder,
+    pickFolder,
+    pickLocal,
+    readPlace,
+    refreshWorkspace,
+    saveAs,
+    saveAsTo,
+    saveCurrent,
+    settle,
+    stay,
+    switchPlace,
+    went,
+  } = usePlace({
+    actions,
+    current,
+    docs,
+    editorHandle,
+    example,
+    fail,
+    fileDirty,
+    home,
+    hubs,
+    leaving,
+    leftAt,
+    malachite,
+    model,
+    modelCache,
+    omc,
+    opener,
+    place,
+    placeRoot,
+    placeTab,
+    readHubs,
+    readRecent,
+    say,
+    setAsk,
+    setDocs,
+    setExample,
+    setFileOpen,
+    setHubs,
+    setLibs,
+    setPinned,
+    setPlace,
+    setQuestion,
+    setShownLib,
+    setUnsaved,
+    setWorkspaceTick,
+    shared,
+    show,
+    strip,
+  });
   // a deep link opens a file (another app's Open in Articula, a morph): ?open=<path in the workspace>, or a whole path
   const deepOpen = useRef(new URLSearchParams(location.search).get("open"));
   useEffect(() => {

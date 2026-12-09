@@ -8,17 +8,17 @@ import { test } from "node:test";
 
 // run from the checkout (scripts/test.ts bundles each test elsewhere first)
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "utf8");
-const app = read("src/App.tsx"),
+const dialogs = read("src/shell/WindowDialogs.tsx"),
   settings = read("src/shell/SettingsDialog.tsx"),
   bar = read("src/shell/BarKeys.tsx");
 
 test("the libraries' words say they are yours, in every workspace (#215)", () => {
-  for (const text of [app, settings, bar]) {
+  for (const text of [dialogs, settings, bar]) {
     assert.doesNotMatch(text, /Libraries live with this workspace/);
     assert.doesNotMatch(text, /Modelica libraries live with this workspace/);
   }
-  assert.doesNotMatch(app, /tags=\{\[status\.version \|\| "omc", "this workspace"\]\}/);
-  assert.match(app, /tags=\{\[status\.version \|\| "omc", "yours, in every workspace"\]\}/);
+  assert.doesNotMatch(dialogs, /tags=\{\[status\.version \|\| "omc", "this workspace"\]\}/);
+  assert.match(dialogs, /tags=\{\[status\.version \|\| "omc", "yours, in every workspace"\]\}/);
   assert.match(bar, /<span>Your libraries are in every workspace\.<\/span>/);
   assert.match(settings, /hint="Modelica libraries are yours, in every workspace"/);
 });

@@ -5,32 +5,18 @@
 // built page's CSS (npm run build) in a Chrome or Chromium; skipped without either.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
-
-const root = process.cwd();
-const { chromium } = requireFrom(path.join(root, "package.json"))(
-  "playwright-core",
-) as typeof import("playwright-core");
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
-const css = path.join(root, "dist/main.css");
-const skip = !fs.existsSync(css) ? "no dist/ (npm run build)" : !chrome && "no Chrome (set CHROME)";
+import { skipBuilt, launch, dist } from "./browser.ts";
 
 test("the Variables sheet, open over the Simulate card, has the panel's background; a docked side panel stays flat", {
-  skip,
+  skip: skipBuilt,
   timeout: 60_000,
 }, async () => {
-  const browser = await chromium.launch({ executablePath: chrome });
+  const browser = await launch();
   try {
     const page = await browser.newPage();
-    await page.setContent(`<style>${fs.readFileSync(css, "utf8")}</style>
+    await page.setContent(`<style>${fs.readFileSync(path.join(dist, "main.css"), "utf8")}</style>
       <div class="frame"><div class="panel side" id="docked"><div class="panel-inner"></div></div>
       <div class="sheet-slot"><div class="panel side studio-sheet" id="sheet"><div class="panel-inner"></div></div></div>
       <div class="sheet-slot"><div class="panel side studio-sheet hidden" id="shut"><div class="panel-inner"></div></div></div></div>`);

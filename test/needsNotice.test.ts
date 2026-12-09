@@ -4,47 +4,23 @@
 // keeps it in light and dark, against the mockup (needs-notice-p7-3a9f). Needs a Chrome or Chromium (set CHROME).
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
-
-const root = process.cwd();
-const need = requireFrom(path.join(root, "package.json"));
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
+import { buildPage, launch, skipPage } from "./browser.ts";
 
 test("a model's needs: the notice, an install that loads, a refusal and its Details, hidden until it opens again", {
-  skip: !chrome && "no Chrome (set CHROME)",
+  skip: skipPage,
   timeout: 120_000,
 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-needs-"));
-  const { chromium } = need("playwright-core") as typeof import("playwright-core");
-  const browser = await chromium.launch({ executablePath: chrome });
+  const browser = await launch();
   try {
-    await (need("esbuild") as typeof import("esbuild")).build({
-      entryPoints: [path.join(root, "test/pages/needs.page.tsx")],
-      outfile: path.join(dir, "page.js"),
-      bundle: true,
-      format: "iife",
-      jsx: "automatic",
-      loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
-      logLevel: "error",
-    });
-    fs.writeFileSync(
-      path.join(dir, "page.html"),
-      '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>',
-    );
+    const url = await buildPage("needs", dir);
     const page = await browser.newPage({ viewport: { width: 1060, height: 560 } });
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(pathToFileURL(path.join(dir, "page.html")).href);
+    await page.goto(url);
     const calls = () => page.evaluate(() => window.calls.splice(0));
     const notice = page.locator(".needs-notice");
     const rowOf = (name: string) => page.locator(`.needs-row[data-need="${name}"]`);

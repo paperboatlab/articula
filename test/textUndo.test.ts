@@ -3,47 +3,23 @@
 // or have one where Linux keeps it); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
-
-const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
-const need = requireFrom(path.join(root, "package.json")); // not bundled: esbuild and playwright-core at run time
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
+import { buildPage, launch, skipPage } from "./browser.ts";
 
 test("the Text view keeps each file's undo across files and a rename; trashed and back, it starts afresh", {
-  skip: !chrome && "no Chrome (set CHROME)",
+  skip: skipPage,
   timeout: 120_000,
 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tundo-"));
-  const { chromium } = need("playwright-core") as typeof import("playwright-core");
-  const browser = await chromium.launch({ executablePath: chrome });
+  const browser = await launch();
   try {
-    await (need("esbuild") as typeof import("esbuild")).build({
-      entryPoints: [path.join(root, "test/pages/textUndo.page.tsx")],
-      outfile: path.join(dir, "page.js"),
-      bundle: true,
-      format: "iife",
-      jsx: "automatic",
-      loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
-      logLevel: "error",
-    });
-    fs.writeFileSync(
-      path.join(dir, "page.html"),
-      '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>',
-    );
+    const url = await buildPage("textUndo", dir);
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(pathToFileURL(path.join(dir, "page.html")).href);
+    await page.goto(url);
     const code = page.locator(".cm-content");
     const text = () => code.innerText();
     const until = async (f: () => Promise<boolean>, what: string) => {

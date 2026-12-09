@@ -5,26 +5,12 @@
 // the full bar. Needs a Chrome or Chromium (set CHROME, or have one where Linux keeps it); skipped without it or dist/.
 // PB_SHOTS=<dir> saves the screenshots.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { openTank } from "./tank.ts";
+import { dist, launch, skipBuilt } from "./browser.ts";
 
-const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
-const need = requireFrom(path.join(root, "package.json")); // not bundled: playwright-core at run time
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
-const dist = path.join(root, "dist");
-const skip = !fs.existsSync(path.join(dist, "index.html"))
-  ? "no dist/ (npm run build)"
-  : !chrome && "no Chrome (set CHROME)";
 const WINDOW = `window.paperboatWindow = { platform: "linux", minimize() {}, toggleMaximize() {}, close() {}, setZoom() {}, onMaximized(fn) { fn(false); return () => {}; } };`;
 
 /** The bar's keys in view past its inner edge or the window's (the window keys over their room); how far the bar takes the page past the window. */
@@ -56,11 +42,10 @@ const measure = (page: Page) =>
   });
 
 test("narrow windows: the bar's keys show their icons only and every one is in the bar, at 720, 560 and 480 px", {
-  skip,
+  skip: skipBuilt,
   timeout: 120_000,
 }, async () => {
-  const { chromium } = need("playwright-core") as typeof import("playwright-core");
-  const browser = await chromium.launch({ executablePath: chrome });
+  const browser = await launch();
   try {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 640 }, colorScheme: "light" });
     await ctx.addInitScript(WINDOW);

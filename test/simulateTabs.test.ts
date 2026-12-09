@@ -2,45 +2,21 @@
 // failure card, and keeps them while another tab is up. Needs a Chrome or Chromium (set CHROME); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
-
-const root = process.cwd();
-const need = requireFrom(path.join(root, "package.json"));
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
+import { buildPage, launch, skipPage } from "./browser.ts";
 
 test("each model's tab shows its own run and failure card (#146)", {
-  skip: !chrome && "no Chrome (set CHROME)",
+  skip: skipPage,
   timeout: 120_000,
 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-simtabs-"));
-  const { chromium } = need("playwright-core") as typeof import("playwright-core");
-  const browser = await chromium.launch({ executablePath: chrome });
+  const browser = await launch();
   try {
-    await (need("esbuild") as typeof import("esbuild")).build({
-      entryPoints: [path.join(root, "test/pages/simulateTabs.page.tsx")],
-      outfile: path.join(dir, "page.js"),
-      bundle: true,
-      format: "iife",
-      jsx: "automatic",
-      loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
-      logLevel: "error",
-    });
-    fs.writeFileSync(
-      path.join(dir, "page.html"),
-      '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>',
-    );
+    const url = await buildPage("simulateTabs", dir);
     const page = await browser.newPage();
-    await page.goto(pathToFileURL(path.join(dir, "page.html")).href);
+    await page.goto(url);
     const status = page.getByRole("status");
     const filter = page.getByLabel("Filter variables");
     const show = (name: string) =>

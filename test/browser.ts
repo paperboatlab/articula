@@ -1,0 +1,175 @@
+// What the browser tests share: the Chrome to drive, why a test is skipped here, a page from test/pages/ built to
+// open from a file, and Articula's own server started on a model with a browser open on it.
+// A browser test needs a Chrome or Chromium (set CHROME, or have one where Linux keeps it); one on the server also
+// needs the built page (npm run build) and server (npm run build:server), and most need omc (paperboat's omc runtime).
+// Skipped without them.
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { createRequire as requireFrom } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import type { Browser, BrowserContextOptions, LaunchOptions, Page } from "playwright-core";
+import { freePort } from "./port.ts";
+
+/** The checkout: scripts/test.ts runs the bundles from it. */
+export const root = process.cwd();
+/** A package of the checkout's, loaded at run time: esbuild and playwright-core are not bundled. */
+export const need = requireFrom(path.join(root, "package.json"));
+export const dist = path.join(root, "dist");
+export const serverBin = path.join(root, "server/build/articula-server");
+
+// the browser itself, not a wrapper script that outlives close() (Fedora's /usr/bin/chromium-browser)
+export const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
+
+/** The Chrome to drive (`chrome`), with Playwright's options. */
+export const launch = (o: LaunchOptions = {}) =>
+  (need("playwright-core") as typeof import("playwright-core")).chromium.launch({ executablePath: chrome, ...o });
+
+/** Why a test of a page from test/pages/ can't run here, or false when it can: the `skip` option of `test`. */
+export const skipPage = !chrome && "no Chrome (set CHROME)";
+
+/** Why a test of the built page without its server (tank.ts stands in, or its CSS alone) can't run here, or false. */
+export const skipBuilt = !fs.existsSync(path.join(dist, "index.html")) ? "no dist/ (npm run build)" : skipPage;
+
+/** Why a test on the built page and server can't run here (`omc`: and omc too), or false when it can. `omc` also
+ *  refuses to run outside a sandbox: such a test leases omc from paperboatd, which must be the sandbox's own. */
+export function skipServer(file: string, { omc = false } = {}): string | false {
+  if (omc) {
+    // paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- npm test)
+    if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
+      throw new Error(`${file}: not in a sandbox: npm test runs in one`);
+  }
+  return process.platform !== "linux"
+    ? "Linux only"
+    : !fs.existsSync(path.join(dist, "main.js"))
+      ? "no dist/ (npm run build)"
+      : !fs.existsSync(serverBin)
+        ? "no server (npm run build:server)"
+        : omc && !hasOmc()
+          ? "no omc (paperboat's omc runtime)"
+          : !chrome && "no Chrome (set CHROME)";
+}
+
+const hasOmc = () => spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
+
+/** A new empty folder under the system's temporary folder, by its real path (the server compares real paths). */
+export const tempDir = (prefix: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+
+/** Saves a screenshot as articula-<name>.png in $PB_SHOTS, when it is set. */
+export const shot = async (page: Page, name: string) =>
+  process.env.PB_SHOTS && page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
+
+/** Builds test/pages/<name>.page.tsx into `dir` as a page that opens from a file; returns its file:// URL. */
+export async function buildPage(name: string, dir: string): Promise<string> {
+  await (need("esbuild") as typeof import("esbuild")).build({
+    entryPoints: [path.join(root, `test/pages/${name}.page.tsx`)],
+    outfile: path.join(dir, "page.js"),
+    bundle: true,
+    format: "iife", // a classic script: file:// loads no module
+    jsx: "automatic",
+    loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
+    logLevel: "error",
+  });
+  fs.writeFileSync(
+    path.join(dir, "page.html"),
+    '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>',
+  );
+  return pathToFileURL(path.join(dir, "page.html")).href;
+}
+
+export interface Server {
+  port: number;
+  /** http://127.0.0.1:<port>/ */
+  url: string;
+  process: ChildProcess;
+}
+
+/** articula-server on `target` (a file or folder) with the built page, once it says it serves articula/0. `env` is
+ *  its whole environment; `port` is a free one unless given; `quiet` drops what it prints on stderr. */
+export async function startServer(
+  target: string,
+  env: NodeJS.ProcessEnv,
+  { port, quiet = false }: { port?: number; quiet?: boolean } = {},
+): Promise<Server> {
+  port ??= await freePort();
+  const server = spawn(serverBin, [target, "--port", String(port), "--app", dist], {
+    env,
+    stdio: ["ignore", "pipe", quiet ? "ignore" : "inherit"],
+  });
+  await new Promise<void>((ok, no) => {
+    server.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
+    server.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
+  });
+  return { port, url: `http://127.0.0.1:${port}/`, process: server };
+}
+
+/** The environment of a server in a test's folder `tmp`: its own XDG_CONFIG_HOME and ARTICULA_WORKSPACE there. */
+export const serverEnv = (tmp: string, more: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
+  ...process.env,
+  XDG_CONFIG_HOME: path.join(tmp, "config"),
+  ARTICULA_WORKSPACE: path.join(tmp, "articula"),
+  ...more,
+});
+
+export interface App extends Server {
+  browser: Browser;
+  /** A window on the server, 1440 × 900 unless `context` says otherwise, at its page unless `go` is false. */
+  page: Page;
+  /** Closes the browser, stops the server and deletes `tmp`. */
+  close(): Promise<void>;
+}
+
+/** The server on `target` in the folder `tmp` (serverEnv plus `env`) and a browser open on it. Close it in a
+ *  `finally`: it also deletes `tmp` when the start fails. */
+export async function startApp(
+  target: string,
+  tmp: string,
+  {
+    env = {},
+    context = {},
+    go = true,
+  }: { env?: NodeJS.ProcessEnv; context?: BrowserContextOptions; go?: boolean } = {},
+): Promise<App> {
+  let server: Server | undefined, browser: Browser | undefined;
+  const close = async () => {
+    await browser?.close();
+    server?.process.kill();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  };
+  try {
+    server = await startServer(target, serverEnv(tmp, env));
+    browser = await launch();
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, ...context })).newPage();
+    if (go) await page.goto(server.url);
+    return { ...server, browser, page, close };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}
+
+/** One omc expression sent from `page` to the server on `port`, on a WebSocket of its own: its answer. */
+export const omcFrom = (page: Page, port: number) => (expr: string) =>
+  page.evaluate(
+    ({ port, expr }) =>
+      new Promise<string>((ok, no) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+        ws.onopen = () => ws.send(JSON.stringify({ id: 1, op: "omc", expr }));
+        ws.onmessage = (m) => {
+          const r = JSON.parse(String(m.data));
+          if (r.id === 1) {
+            ws.close();
+            if (r.ok) ok(r.result);
+            else no(new Error(r.error));
+          }
+        };
+      }),
+    { port, expr },
+  );

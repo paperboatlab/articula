@@ -7,25 +7,10 @@
 // again. Wide again, the layout is the one the user had. Needs a Chrome or Chromium (set CHROME, or have one where
 // Linux keeps it); skipped without it or dist/. PB_SHOTS=<dir> saves the screenshots.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { openTank } from "./tank.ts";
-
-const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
-const need = requireFrom(path.join(root, "package.json")); // not bundled: playwright-core at run time
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
-const dist = path.join(root, "dist");
-const skip = !fs.existsSync(path.join(dist, "index.html"))
-  ? "no dist/ (npm run build)"
-  : !chrome && "no Chrome (set CHROME)";
+import { dist, launch, skipBuilt } from "./browser.ts";
 
 const MAIN = 420; // the stage's minimum (App.tsx STAGE_MIN)
 type Box = { name: string; x: number; y: number; w: number; h: number };
@@ -36,11 +21,10 @@ const overlaps = (row: Box[]) =>
   );
 
 test("a narrow window with a model open: Files and Simulate fold so the stage keeps its width; nothing changes at 1280 px", {
-  skip,
+  skip: skipBuilt,
   timeout: 120_000,
 }, async () => {
-  const { chromium } = need("playwright-core") as typeof import("playwright-core");
-  const browser = await chromium.launch({ executablePath: chrome });
+  const browser = await launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const errors: string[] = [];

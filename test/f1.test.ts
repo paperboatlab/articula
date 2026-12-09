@@ -4,48 +4,24 @@
 // on the kit message's page in Articula's docs (DocsScope). Needs a Chrome or Chromium (set CHROME); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { buildPage, launch, skipPage } from "./browser.ts";
 
-const root = process.cwd();
-const need = requireFrom(path.join(root, "package.json"));
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
 const DOCS = "https://paperboatlab.org/docs/articula/next/help/";
 
 test("F1: the docs' page of the focused panel or dialog, Help on the model; Learn more on a refusal and on a kit toast", {
-  skip: !chrome && "no Chrome (set CHROME)",
+  skip: skipPage,
   timeout: 120_000,
 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-f1-"));
-  const { chromium } = need("playwright-core") as typeof import("playwright-core");
-  const browser = await chromium.launch({ executablePath: chrome });
+  const browser = await launch();
   try {
-    await (need("esbuild") as typeof import("esbuild")).build({
-      entryPoints: [path.join(root, "test/pages/f1.page.tsx")],
-      outfile: path.join(dir, "page.js"),
-      bundle: true,
-      format: "iife",
-      jsx: "automatic",
-      loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
-      logLevel: "error",
-    });
-    fs.writeFileSync(
-      path.join(dir, "page.html"),
-      '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>',
-    );
+    const url = await buildPage("f1", dir);
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    const url = pathToFileURL(path.join(dir, "page.html")).href;
     const opened = () => page.evaluate(() => window.opened.splice(0));
     await page.goto(url);
 

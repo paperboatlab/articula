@@ -4,42 +4,14 @@
 // the errors in them. Needs the built page (npm run build), the built server (npm run build:server), omc (paperboat's omc
 // runtime) with the MSL and a Chrome or Chromium: set CHROME, or have one where Linux keeps it. Skipped without any of them.
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { freePort } from "./port.ts";
 import { openNotch } from "./notch-open.ts";
-import type { Browser, Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
-const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
-const { chromium } = requireFrom(path.join(root, "package.json"))(
-  "playwright-core",
-) as typeof import("playwright-core");
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
-const serverBin = path.join(root, "server/build/articula-server");
-// paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- npm test)
-if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-  throw new Error("failure.test.ts: not in a sandbox: npm test runs in one");
-const omc = spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
-const skip =
-  process.platform !== "linux"
-    ? "Linux only"
-    : !fs.existsSync(path.join(root, "dist/main.js"))
-      ? "no dist/ (npm run build)"
-      : !fs.existsSync(serverBin)
-        ? "no server (npm run build:server)"
-        : !omc
-          ? "no omc (paperboat's omc runtime)"
-          : !chrome && "no Chrome (set CHROME)";
+const skip = skipServer("failure.test.ts", { omc: true });
 
 /** A failed run's toast stays until dismissed, over the Simulate card's foot: dismissed, so it covers no row. */
 async function dismissToasts(page: Page) {
@@ -60,32 +32,13 @@ test("A run that stops (#124): a message card with when, why and the line, not o
   skip,
   timeout: 600_000,
 }, async () => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-stop-")));
+  const tmp = tempDir("articula-stop-");
   const work = path.join(tmp, "work"),
     file = path.join(work, "Tank.mo");
   fs.mkdirSync(work);
   fs.writeFileSync(file, MODEL);
-  const env = {
-    ...process.env,
-    XDG_CONFIG_HOME: path.join(tmp, "config"),
-    ARTICULA_WORKSPACE: path.join(tmp, "articula"),
-  };
-  let server: ChildProcess | undefined, browser: Browser | undefined;
-  const shot = async (page: Page, name: string) =>
-    process.env.PB_SHOTS && page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
+  const { page, close } = await startApp(file, tmp);
   try {
-    const port = await freePort();
-    server = spawn(serverBin, [file, "--port", String(port), "--app", path.join(root, "dist")], {
-      env,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    await new Promise<void>((ok, no) => {
-      server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
-      server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
-    });
-    browser = await chromium.launch({ executablePath: chrome });
-    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-    await page.goto(`http://127.0.0.1:${port}/`);
     const full = page.locator(".notch-full");
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
       timeout: 180_000,
@@ -169,9 +122,7 @@ test("A run that stops (#124): a message card with when, why and the line, not o
       timeout: 60_000,
     });
   } finally {
-    await browser?.close();
-    server?.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await close();
   }
 });
 
@@ -179,32 +130,15 @@ test("A run that stops in another file of the package (#126 review): its line op
   skip,
   timeout: 600_000,
 }, async () => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-stop2-")));
+  const tmp = tempDir("articula-stop2-");
   const pkg = path.join(tmp, "work", "Plant");
   fs.mkdirSync(pkg, { recursive: true });
   fs.writeFileSync(path.join(pkg, "package.mo"), "package Plant\nend Plant;\n");
   fs.writeFileSync(path.join(pkg, "package.order"), "Main\nTank\n");
   fs.writeFileSync(path.join(pkg, "Main.mo"), "within Plant;\nmodel Main\n  Tank tank;\nend Main;\n");
   fs.writeFileSync(path.join(pkg, "Tank.mo"), "within Plant;\n" + MODEL);
-  const env = {
-    ...process.env,
-    XDG_CONFIG_HOME: path.join(tmp, "config"),
-    ARTICULA_WORKSPACE: path.join(tmp, "articula"),
-  };
-  let server: ChildProcess | undefined, browser: Browser | undefined;
+  const { page, close } = await startApp(path.join(pkg, "Main.mo"), tmp);
   try {
-    const port = await freePort();
-    server = spawn(serverBin, [path.join(pkg, "Main.mo"), "--port", String(port), "--app", path.join(root, "dist")], {
-      env,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    await new Promise<void>((ok, no) => {
-      server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
-      server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
-    });
-    browser = await chromium.launch({ executablePath: chrome });
-    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-    await page.goto(`http://127.0.0.1:${port}/`);
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
       timeout: 180_000,
     });
@@ -230,9 +164,7 @@ test("A run that stops in another file of the package (#126 review): its line op
       /Tank/,
     );
   } finally {
-    await browser?.close();
-    server?.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await close();
   }
 });
 
@@ -240,7 +172,7 @@ test("A run that stops in a library's file (Open line): the file opens read-only
   skip,
   timeout: 600_000,
 }, async () => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-stop3-")));
+  const tmp = tempDir("articula-stop3-");
   const work = path.join(tmp, "work"),
     file = path.join(work, "Lim.mo");
   fs.mkdirSync(work);
@@ -249,25 +181,8 @@ test("A run that stops in a library's file (Open line): the file opens read-only
     file,
     "model Lim\n  Modelica.Blocks.Nonlinear.Limiter limiter(uMax = 1, uMin = 2);\n  Modelica.Blocks.Sources.Sine sine;\nequation\n  connect(sine.y, limiter.u);\nend Lim;\n",
   );
-  const env = {
-    ...process.env,
-    XDG_CONFIG_HOME: path.join(tmp, "config"),
-    ARTICULA_WORKSPACE: path.join(tmp, "articula"),
-  };
-  let server: ChildProcess | undefined, browser: Browser | undefined;
+  const { page, close } = await startApp(file, tmp);
   try {
-    const port = await freePort();
-    server = spawn(serverBin, [file, "--port", String(port), "--app", path.join(root, "dist")], {
-      env,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    await new Promise<void>((ok, no) => {
-      server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
-      server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
-    });
-    browser = await chromium.launch({ executablePath: chrome });
-    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-    await page.goto(`http://127.0.0.1:${port}/`);
     await page.locator('.react-flow__node[data-id="limiter"]').waitFor({ timeout: 180_000 });
     await openNotch(page);
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
@@ -303,8 +218,6 @@ test("A run that stops in a library's file (Open line): the file opens read-only
     await page.waitForTimeout(2000);
     assert.equal(fs.readFileSync(file, "utf8"), before, "the user's model is untouched, byte for byte");
   } finally {
-    await browser?.close();
-    server?.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await close();
   }
 });

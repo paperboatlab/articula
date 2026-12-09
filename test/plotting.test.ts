@@ -4,42 +4,13 @@
 // the errors in them. Needs the built page (npm run build), the built server (npm run build:server), omc (paperboat's omc
 // runtime) with the MSL and a Chrome or Chromium: set CHROME, or have one where Linux keeps it. Skipped without any of them.
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { freePort } from "./port.ts";
 import { openNotch } from "./notch-open.ts";
-import type { Browser, Page } from "playwright-core";
+import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
-const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
-const { chromium } = requireFrom(path.join(root, "package.json"))(
-  "playwright-core",
-) as typeof import("playwright-core");
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
-const serverBin = path.join(root, "server/build/articula-server");
-// paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- npm test)
-if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-  throw new Error("plotting.test.ts: not in a sandbox: npm test runs in one");
-const omc = spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
-const skip =
-  process.platform !== "linux"
-    ? "Linux only"
-    : !fs.existsSync(path.join(root, "dist/main.js"))
-      ? "no dist/ (npm run build)"
-      : !fs.existsSync(serverBin)
-        ? "no server (npm run build:server)"
-        : !omc
-          ? "no omc (paperboat's omc runtime)"
-          : !chrome && "no Chrome (set CHROME)";
+const skip = skipServer("plotting.test.ts", { omc: true });
 
 const MODEL = `model Decay
   parameter Real k = 2 "the rate";
@@ -50,34 +21,13 @@ end Decay;
 `;
 
 test("Plotting (#119): plot tabs, an x–y plot, the runs as chips, CSV", { skip, timeout: 600_000 }, async () => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-plots-")));
+  const tmp = tempDir("articula-plots-");
   const work = path.join(tmp, "work"),
     file = path.join(work, "Decay.mo");
   fs.mkdirSync(work);
   fs.writeFileSync(file, MODEL);
-  const env = {
-    ...process.env,
-    XDG_CONFIG_HOME: path.join(tmp, "config"),
-    ARTICULA_WORKSPACE: path.join(tmp, "articula"),
-  };
-  let server: ChildProcess | undefined, browser: Browser | undefined;
-  const shot = async (page: Page, name: string) =>
-    process.env.PB_SHOTS && page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
+  const { page, close } = await startApp(file, tmp, { context: { acceptDownloads: true } });
   try {
-    const port = await freePort();
-    server = spawn(serverBin, [file, "--port", String(port), "--app", path.join(root, "dist")], {
-      env,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    await new Promise<void>((ok, no) => {
-      server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
-      server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
-    });
-    browser = await chromium.launch({ executablePath: chrome });
-    const page = await (
-      await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
-    ).newPage();
-    await page.goto(`http://127.0.0.1:${port}/`);
     const full = page.locator(".notch-full"),
       plot = page.locator(".sim-plot"),
       bar = page.getByRole("toolbar", { name: "Plots" });
@@ -150,8 +100,6 @@ test("Plotting (#119): plot tabs, an x–y plot, the runs as chips, CSV", { skip
       "the plots are kept for the model",
     );
   } finally {
-    await browser?.close();
-    server?.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await close();
   }
 });

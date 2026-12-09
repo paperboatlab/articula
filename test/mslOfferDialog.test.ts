@@ -4,43 +4,19 @@
 // keeps it in light and dark, against the mockup. Needs a Chrome or Chromium (set CHROME).
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
-
-const root = process.cwd();
-const need = requireFrom(path.join(root, "package.json"));
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
+import { buildPage, launch, skipPage } from "./browser.ts";
 
 test("the first run's Modelica Standard Library offer: Install, Replace, Not now and Keep mine", {
-  skip: !chrome && "no Chrome (set CHROME)",
+  skip: skipPage,
   timeout: 120_000,
 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-msl-offer-"));
-  const { chromium } = need("playwright-core") as typeof import("playwright-core");
-  const browser = await chromium.launch({ executablePath: chrome });
+  const browser = await launch();
   try {
-    await (need("esbuild") as typeof import("esbuild")).build({
-      entryPoints: [path.join(root, "test/pages/mslOffer.page.tsx")],
-      outfile: path.join(dir, "page.js"),
-      bundle: true,
-      format: "iife",
-      jsx: "automatic",
-      loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
-      logLevel: "error",
-    });
-    fs.writeFileSync(
-      path.join(dir, "page.html"),
-      '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>',
-    );
+    const url = await buildPage("mslOffer", dir);
     const page = await browser.newPage({ viewport: { width: 900, height: 520 } });
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -62,7 +38,7 @@ test("the first run's Modelica Standard Library offer: Install, Replace, Not now
       });
     };
     const open = async (mode: string) => {
-      await page.goto(`${pathToFileURL(path.join(dir, "page.html")).href}?mode=${mode}`);
+      await page.goto(`${url}?mode=${mode}`);
     };
 
     // not asked before omc is up; asked once it is

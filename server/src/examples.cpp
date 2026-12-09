@@ -1,6 +1,7 @@
 // Examples: where paperboat keeps them, which folder is one (read-only in place), and the example ops.
 
 #include "ops.hpp"
+#include "state.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -62,21 +63,11 @@ namespace articula {
 // GitHub's cached copy of the examples: the banner says so (and an older paperboat's examples are there).
 fs::path examples_cache() { return paperboat_home() / "cache" / "examples"; }
 
-namespace {
-
-// The example this server was started on (PAPERBOAT_EXAMPLE, paperboat#91): its id and the folder it opened.
-std::optional<ExampleAt> launched_example;
-
-std::mutex examples_mutex;
-
-std::optional<Examples> examples_known;
-
-}  // namespace
-
 // The examples, read once and again when the workspace switches (`refresh`).
 Examples example_folders(bool refresh) {
-  std::lock_guard lock(examples_mutex);
-  if (examples_known && !refresh) return *examples_known;
+  auto& examples = server_state().examples;
+  std::lock_guard lock(examples.mutex);
+  if (examples.known && !refresh) return *examples.known;
   Examples out;
   bool rooted = false;  // paperboat 0.2.0-beta.9 and later name each one's root
   try {
@@ -100,7 +91,7 @@ Examples example_folders(bool refresh) {
     if (const char* dir = std::getenv("PAPERBOAT_EXAMPLES_DIR"); dir && *dir) out.roots.push_back(real_path(dir));
     out.roots.push_back(real_path(examples_cache()));
   }
-  examples_known = out;
+  examples.known = out;
   return out;
 }
 
@@ -108,7 +99,8 @@ Examples example_folders(bool refresh) {
 std::optional<ExampleAt> example_at(const fs::path& path) {
   if (path.empty()) return std::nullopt;
   const fs::path p = real_path(path);
-  if (launched_example && at_or_inside(p, launched_example->root)) return launched_example;
+  if (const auto& launched = server_state().examples.launched; launched && at_or_inside(p, launched->root))
+    return launched;
   const Examples known = example_folders();
   for (const ExampleAt& x : known.listed)
     if (at_or_inside(p, x.root)) return x;
@@ -122,13 +114,13 @@ namespace {
 
 // PAPERBOAT_EXAMPLE (paperboat#91): `example open <id>` started this server on `folder`, that example.
 void launched_on(const fs::path& folder) {
-  launched_example.reset();
+  server_state().examples.launched.reset();
   const char* id = std::getenv("PAPERBOAT_EXAMPLE");
   if (!id || !*id || folder.empty()) return;
   ExampleAt x{real_path(folder), id, ""};
   for (const ExampleAt& l : example_folders().listed)
     if (l.id == x.id) x.name = l.name;  // its name as the list has it, else its folder's
-  launched_example = x;
+  server_state().examples.launched = x;
 }
 
 }  // namespace

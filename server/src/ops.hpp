@@ -72,7 +72,6 @@ json op_example_copy(const json& in);
 
 fs::path real_path(const fs::path& p);
 bool at_or_inside(const fs::path& path, const fs::path& root);
-extern std::atomic<unsigned> places_opened;
 json op_hubs();
 json op_hub_files(const json& in);
 json op_hub_new(const json& in);
@@ -126,7 +125,6 @@ json op_trash_restore(const json& in);
 json op_trash_delete(const json& in);
 json op_trash_empty();
 json op_config();
-extern fs::path served_install;
 json op_read_file(Omc& omc, const json& in);
 json op_move_class(const json& in);
 json op_save(Omc& omc, const json& in);

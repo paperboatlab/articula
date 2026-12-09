@@ -61,6 +61,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `main.cpp` | The `articula-server` binary: argument parsing, the CLI commands, then `serve_articula`. |
 | `server.cpp`, `server.hpp` | HTTP and WebSocket (ixwebsocket), and every `articula/0` op by name. `handle()` answers a message; `ops()` is the table of ops, each with its function and whether it is disk-only. `serve_articula()` starts it. |
 | `ops.hpp` | What the server's files share: the ops `ops()` routes to and the helpers they call, by the file that has them. |
+| `state.hpp` | `ServerState`: what the server keeps between messages, one of each per server (`server_state()`): the workspace, the examples seen, package jobs and made folders, each model's last build and Cancel, the stations served. Each part has its lock beside what it guards. |
 | `paperboat_cli.cpp` | The paperboat CLI: its binary, a command's output or JSON, a process streamed to a log, a free port. |
 | `workspace.cpp` | The workspace (a folder, a hub, or none: the Start page) and what goes with it: hubs, `recent.json`, `settings.json`, the hub's other apps. |
 | `examples.cpp` | Examples: where paperboat keeps them, which folder is one (read-only in place), and the example ops. |

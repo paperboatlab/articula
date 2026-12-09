@@ -2,6 +2,7 @@
 // recent.json, settings.json, the hub's other apps.
 
 #include "ops.hpp"
+#include "state.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -64,9 +65,6 @@ bool at_or_inside(const fs::path& path, const fs::path& root) {
   const fs::path rel = path.lexically_relative(root);
   return !rel.empty() && *rel.begin() != "..";  // "." is the root itself
 }
-
-// Each workspace opened (work_in): its MSL may be another version, so the icon cache asks again.
-std::atomic<unsigned> places_opened{0};
 
 namespace {
 
@@ -225,17 +223,9 @@ json op_app_open(const json& in) {
 // ── The workspace (plans/2026-11-26_11-05_one_file_workflow.md): a folder, a hub, or none (the Start
 // page), switched at runtime; omc's lease follows it (its project). One per server, shared by its pages.
 
-namespace {
-
-std::mutex place_mutex;
-
-Place place;
-
-}  // namespace
-
 Place current_place() {
-  std::lock_guard lock(place_mutex);
-  return place;
+  std::lock_guard lock(server_state().workspace.mutex);
+  return server_state().workspace.place;
 }
 
 fs::path workspace_root() { return current_place().root; }
@@ -318,8 +308,6 @@ Place place_of_file(const fs::path& file) {
 
 namespace {
 
-std::mutex store_mutex;  // this server's writers; another app's write in between is last-writer-wins
-
 json read_store(const std::string& name) {
   std::ifstream in(paperboat_home() / name);
   json v = in ? json::parse(in, nullptr, false) : json();
@@ -361,7 +349,7 @@ json recent_list() {
 // One thing opened, first in the list: an older entry of the same kind and path goes.
 void remember(const std::string& kind, const fs::path& path, const std::string& hub = "") {
   try {
-    std::lock_guard lock(store_mutex);
+    std::lock_guard lock(server_state().workspace.store_mutex);
     json entry{{"kind", kind}, {"path", path.string()}, {"app", "articula"}, {"at", now_seconds()}};
     if (!hub.empty()) entry["hub"] = hub;
     json list = json::array({entry});
@@ -380,7 +368,7 @@ json op_recent() { return {{"version", 1}, {"recent", recent_list()}, {"home", h
 // One entry gone ({kind, path}: a folder that is gone), or every one (Clear recent).
 json op_recent_forget(const json& in) {
   {
-    std::lock_guard lock(store_mutex);
+    std::lock_guard lock(server_state().workspace.store_mutex);
     json list = json::array();
     if (in.contains("path"))
       for (const json& e : recent_list())
@@ -464,8 +452,8 @@ json work_in(Omc& omc, const Place& given) {
   example_folders(true);  // the examples as they are now: one may have been fetched since
   if (!next.kind.empty()) next.example = example_at(next.root);
   {
-    std::lock_guard lock(place_mutex);
-    place = next;
+    std::lock_guard lock(server_state().workspace.mutex);
+    server_state().workspace.place = next;
   }
   omc.set_project(next.root, !next.example);
   // what the trash has kept longer than it keeps things leaves as the folder opens
@@ -477,7 +465,7 @@ json work_in(Omc& omc, const Place& given) {
       std::cerr << "articula: trash: " << e.what() << "\n";
     }
   }
-  ++places_opened;
+  ++server_state().workspace.opened;
   if (!next.kind.empty() && !next.example) remember(next.kind, next.root, next.hub);
   return place_json(next);
 }

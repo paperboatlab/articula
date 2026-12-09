@@ -2,6 +2,7 @@
 // trash, read and save, Git, the config file, a screenshot, data for an import.
 
 #include "ops.hpp"
+#include "state.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -576,8 +577,6 @@ json op_config() {
           {"text", std::string((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>())}};
 }
 
-fs::path served_install;  // the app's folder this server serves (Paperboat's install of Articula), set at start
-
 namespace {
 
 // read_file reads the workspace (refuse_outside_workspace) or an installed library's file (the MSL's), never anything
@@ -603,7 +602,7 @@ fs::path save_as_target(Omc& omc, const fs::path& file) {
   std::error_code ec;
   if (fs::is_symlink(file, ec)) throw say("articula.msg.is-symlink", {{"path", file.string()}});
   const fs::path real = real_path(file);
-  std::vector<fs::path> nos = {paperboat_home(), served_install};
+  std::vector<fs::path> nos = {paperboat_home(), server_state().install};
   for (const auto& dir : libraries_dirs(omc)) nos.emplace_back(dir);
   for (const fs::path& no : nos)
     if (!no.empty() && at_or_inside(real, real_path(no)))

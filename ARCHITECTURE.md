@@ -89,16 +89,18 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `omc/parse.ts` | omc's answers (`{a, "b", {c}}`) as nested arrays. |
 | `model/types.ts` | The shared types: `StudioApi`, `StudioModel`, components, connections, export modes. |
 | `store/` | `useStudioStore` (`index.tsx`), the `StudioApi` the views share. The pure parts: `exprs.ts` (the omc expressions), `plans.ts` (what each action sends), `read.ts` (reading the model back), `diff.ts` (undo and redo through omc), `splice.ts`, `wires.ts`, `looks.ts` (icons per class). |
-| `shell/` | The window's parts: `commands.ts` (the command registry for menus, Ctrl K and shortcuts), `menus.ts`, `docs.ts` (help ids and F1), `Rail.tsx` (Files and Library), `TextStage.tsx` (the Text view) and `textLint.ts`, `NewClassSheet.tsx` and `newClass.ts`, `Opening.tsx`, `checkAll.ts`, `workspace.ts`, `strip.ts` (the tab strip), `focusPanels.ts`, `help.ts`, `Dialogs.tsx`. |
+| `shell/` | The window's parts: `commands.ts` (the command registry for menus, Ctrl K and shortcuts), `menus.ts`, `docs.ts` (help ids and F1), `Rail.tsx` (Files and Library), `NewClassSheet.tsx` and `newClass.ts`, `Opening.tsx`, `workspace.ts`, `strip.ts` (the tab strip), `focusPanels.ts`, `help.ts`, `Dialogs.tsx`. |
+| `text/` | The Text view (`TextStage.tsx`) and its lint (`textLint.ts`). |
+| `check/` | Check all (`checkAll.ts`): every class of a package checked, one after another, and the results. |
 | `messages.ts` | The message catalogue: every toast the page shows and every refusal the server sends. |
 | `canvas/` | The diagram (on @xyflow/react and the kit's canvas), quick-add (`/`), domain colours. |
-| `icon/` | The Icon view (the icon editor) and `art.tsx`, a library class's own icon drawn and restyled. |
+| `icon/` | The Icon view (the icon editor), `look.ts` (its rules: shapes, ports, the Paperboat block's look) and `art.tsx`, a library class's own icon drawn and restyled. |
 | `library/` | The Library panel (`classes.ts`, `Library.tsx`), a library class opened or duplicated, the Libraries panel (`Packages.tsx`), what a model needs (`needs.ts`, `Needs.tsx`), Make a package (`make.ts`), library news (`news.ts`). |
-| `popover/` | The component dialog: a part's parameters (`dialog.ts` reads them, `ComponentDialog.tsx` shows them). |
-| `sheet/` | The Variables sheet (`VariablesTree.tsx`), the Paperboat block, and `look.ts`, the icon editor's rules. |
-| `dock/` | The run notch: Simulate, the check and the station at the foot of the stage. |
+| `component/` | A component's popover and dialog: a part's parameters (`dialog.ts` reads them, `ComponentDialog.tsx` shows them). |
+| `variables/` | The Variables sheet (`VariablesTree.tsx`) and the Paperboat block. |
+| `notch/` | The run notch: Simulate, the check and the station at the foot of the stage. |
 | `simulate/` | Simulate: the run, plots (`plots.ts`), the variables browser, the solver and its settings (`solver.ts`). |
-| `split/` | Read-only views beside the canvas: the flat model and the generated C++. |
+| `source/` | Read-only views beside the canvas: the flat model and the generated C++. |
 | `transfer/` | Export as ▸ and Import ▸. |
 | `viewport3d/` | The 3D view of a MultiBody run. |
 | `version.ts` | The version shown in About: `package.json`'s, which `scripts/build.ts` gives the page (the server's CMake reads it there too). |

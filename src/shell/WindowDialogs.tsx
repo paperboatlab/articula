@@ -56,10 +56,7 @@ export type WindowDialogsProps = {
   example: PlaceExample | null;
   exampleFooter: (sel: SearchItem | undefined) => string | undefined;
   exportReady: boolean;
-  exportWhy:
-    | ""
-    | "only a model or a block can be exported to Paperboat"
-    | "add a public parameter or an input/output first";
+  exportWhy: string;
   helpProvider: HelpProvider;
   hub: AppHub | undefined;
   installAndOpen: (o: Offer) => void;

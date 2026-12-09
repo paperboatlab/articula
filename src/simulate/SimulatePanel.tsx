@@ -36,7 +36,7 @@ export type SimulatePanelProps = {
   simSlot: HTMLElement | null;
   simWidth: number;
   textDirty: boolean;
-  textWaits: "The text doesn't parse: Simulate waits for it (see the mark in Text)" | undefined;
+  textWaits: string | undefined;
   view: View;
 };
 

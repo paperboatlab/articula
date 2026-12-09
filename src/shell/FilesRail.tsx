@@ -10,6 +10,7 @@ import type { Actions } from "../store/index.tsx";
 import { freeSpot } from "../store/plans.ts";
 import { toast } from "./docs.ts";
 import { type Nested, Rail, type RailTab } from "./Rail.tsx";
+import type { LibTab } from "./strip.ts";
 import type { TrashList } from "./trash.ts";
 import type { GitState, Workspace, WorkspaceEntry } from "./workspace.ts";
 
@@ -34,7 +35,7 @@ export type FilesRailProps = {
   openDialog: (dialog: Dialog) => void;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
   openHelp: (query: string) => void;
-  openLib: (lib: { cls: string; file?: string; line?: number }) => void;
+  openLib: (lib: LibTab) => void;
   openNewClass: (entry?: WorkspaceEntry) => void;
   qualified: (entry: WorkspaceEntry) => string;
   rail: RailTab;

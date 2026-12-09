@@ -1,7 +1,11 @@
 // The model tabs and the read-only library classes in one strip (the hub's Preview tabs note): a tab is a model's
 // file or `lib:<class>`, placed by the kit's openTab, so a library class opened to look at it is the strip's preview
-// like any file, and once kept stands beside others as an ordinary read-only tab. Pure rules; App owns the state.
+// like any file, and once kept stands beside others as an ordinary read-only tab. Pure rules; App owns the state, and
+// `useStrip` (tabs.ts) places the tabs.
 import { afterClose } from "@paperboatlab/ui/editor";
+
+/** A library class open read-only in a lock tab (gap 08): its class, and its file and line once known. */
+export type LibTab = { cls: string; file?: string; line?: number };
 
 export const libId = (cls: string) => `lib:${cls}`;
 export const isLib = (id: string) => id.startsWith("lib:");

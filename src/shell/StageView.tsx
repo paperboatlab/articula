@@ -9,15 +9,15 @@ import { IconView } from "../icon/IconView.tsx";
 import { LibraryClass } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
+import { usePage } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { type TextEditorHandle, TextStage } from "../text/TextStage.tsx";
 import { type ShapeRun, Viewport3D } from "../viewport3d/Viewport3D.tsx";
 import type { Stage } from "./commands.ts";
 import { HELP, toast } from "./docs.ts";
-import { classOf, isLib, libId } from "./strip.ts";
+import { classOf, isLib, libId, type LibTab } from "./strip.ts";
 import type { Doc, GitState } from "./workspace.ts";
 
-import { usePage } from "../state/page.tsx";
 export type StageViewProps = {
   actions: Actions;
   api: StudioApi;
@@ -32,7 +32,7 @@ export type StageViewProps = {
   git: GitState | null;
   keep: (id: string | null) => void;
   lastCheck: { reply: string; messages: Message[] } | null;
-  libClass: { cls: string; file?: string; line?: number } | null;
+  libClass: LibTab | null;
   model: StudioModel;
   omc: OmcClient;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;

@@ -1,15 +1,17 @@
 // The workspace's flow (the one file workflow): a folder, a hub or none, switched with the open work settled first;
 // the documents opened and closed in it, Save as, a new hub, and an example's copy.
+/** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
+ *  the page loads. Its banner tops the stage. */
 import { type Ask, ExampleBanner, exampleFromUrl, examplePackage, type Log, type useToasts } from "@paperboatlab/ui";
 import type { Hub } from "@paperboatlab/ui/hub";
 import {
   baseName,
   type Opening as OpeningState,
-  type Workspace as Place,
   type SharedSettings,
   shell,
   tilde,
   type useOpening,
+  type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect } from "react";
 import { useExamples } from "../library/examples.ts";
@@ -19,11 +21,9 @@ import type { OmcClient } from "../omc/omc.ts";
 import type { Actions, OpenStep } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { HELP, toast } from "./docs.ts";
-import { afterTabsClose, classOf, isLib, lastModel, libId } from "./strip.ts";
+import { afterTabsClose, classOf, isLib, lastModel, libId, type LibTab } from "./strip.ts";
 import { type Doc, inside } from "./workspace.ts";
 
-/** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
- *  the page loads. Its banner tops the stage. */
 export const opened = exampleFromUrl(location.search);
 
 /** How long a settled page waits to be gone before it warns on leaving again: past the kit Morph's own wait for a
@@ -70,7 +70,7 @@ export type PlaceOf = {
   setExample: Dispatch<SetStateAction<PlaceExample | null>>;
   setFileOpen: Dispatch<SetStateAction<{ file: string; step?: OpenStep } | null>>;
   setHubs: Dispatch<SetStateAction<AppHub[] | null>>;
-  setLibs: Dispatch<SetStateAction<{ cls: string; file?: string; line?: number }[]>>;
+  setLibs: Dispatch<SetStateAction<LibTab[]>>;
   setPinned: Dispatch<SetStateAction<ReadonlySet<string>>>;
   setPlace: Dispatch<SetStateAction<Place | null | undefined>>;
   setQuestion: Dispatch<SetStateAction<Ask | null>>;

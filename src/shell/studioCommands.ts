@@ -50,10 +50,7 @@ export type StudioCommandsOf = {
   editor: EditorSettings;
   editorHandle: RefObject<TextEditorHandle | null>;
   examples: Example[];
-  exportWhy:
-    | ""
-    | "only a model or a block can be exported to Paperboat"
-    | "add a public parameter or an input/output first";
+  exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   fileSteps: FileHistory;
   fit: ReturnType<typeof usePanelFit>;

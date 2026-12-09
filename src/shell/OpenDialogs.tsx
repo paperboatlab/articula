@@ -47,10 +47,7 @@ export type OpenDialogsProps = {
   dialogs: DialogsView;
   example: PlaceExample | null;
   exportPick: { name: string; types: string[]; done: (path: string | null) => void } | null;
-  exportWhy:
-    | ""
-    | "only a model or a block can be exported to Paperboat"
-    | "add a public parameter or an input/output first";
+  exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   home: string | undefined;
   hub: AppHub | undefined;

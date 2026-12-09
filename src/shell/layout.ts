@@ -1,0 +1,62 @@
+// The cards' layout: which are hidden (the Panels key, Ctrl B / Ctrl Alt B) and Simulate's width, kept between
+// visits; the row as the window has room for it (the kit's usePanelFit), and Focus mode.
+import { readStored, useFocusMode, usePanelFit, writeStored } from "@paperboatlab/ui";
+import { useEffect, useMemo, useState } from "react";
+import { SHEET_OVER, SHEET_W } from "../variables/index.tsx";
+import type { Side } from "./commands.ts";
+import { focusPanels, fromFocusPanels } from "./focusPanels.ts";
+import { PANELS } from "./TopBar.tsx";
+
+// The stage's minimum width: in a narrower window Files, Simulate and the Variables sheet fold to their slim bars (the
+// kit's usePanelFit), Simulate kept longest; what else the row takes: the bay's edges and padding (2 + 2 × 14) and the
+// gutter before Simulate (14). The sheet lies over Simulate while Simulate is docked, taking no room of its own
+// (`floats`) but Simulate's width at least (SHEET_OVER); once Simulate folds or is hidden it takes its own (QA A1).
+export const STAGE_MIN = 420;
+const FILES_W = 272,
+  ROW_FIXED = 2 + 2 * 14 + 14;
+
+const isHidden = (v: unknown): v is Record<Side, boolean> =>
+  !!v && typeof v === "object" && PANELS.every((p) => typeof (v as Record<string, unknown>)[p.side] === "boolean");
+
+export function useLayout() {
+  const [sheet, setSheet] = useState(false);
+  // which cards are hidden (the Panels key, Ctrl B / Ctrl Alt B), kept between visits
+  const [hidden, setHidden] = useState<Record<Side, boolean>>(
+    () => readStored("articula.panels", isHidden) ?? { l: false, r: false },
+  );
+  useEffect(() => writeStored("articula.panels", hidden), [hidden]);
+  // The right card's width, dragged on the gutter beside it (double-click: back to 420).
+  const [simWidth, setSimWidth] = useState(
+    () => readStored("articula.simWidth", (v): v is number => typeof v === "number") ?? 420,
+  );
+  useEffect(() => writeStored("articula.simWidth", simWidth), [simWidth]);
+  // the cards as laid out: those the window has no room for folded, one opened again lying over the stage
+  const cards = useMemo(() => ({ ...hidden, v: !sheet }), [hidden, sheet]);
+  const fit = usePanelFit({
+    hidden: cards,
+    onHidden: (h) => {
+      setHidden({ l: !!h.l, r: !!h.r });
+      setSheet(!h.v);
+    },
+    main: STAGE_MIN,
+    fixed: ROW_FIXED,
+    panels: { l: FILES_W, r: sheet ? Math.max(simWidth, SHEET_OVER) : simWidth, v: SHEET_W },
+    floats: { v: "r" },
+  });
+  const laid = fit.hidden as Record<Side | "v", boolean>;
+  const toggle = fit.toggle; // a side panel shown or hidden (`hide`), or the other way round
+  // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files and library, Source, Simulate and the Variables sheet collapse, the
+  // model stays; the same key opens them again as they were (Simulate's width is kept while collapsed)
+  const focusMode = useFocusMode({
+    hidden: focusPanels(hidden, sheet),
+    remember: "articula.focus",
+    onHidden: (h) => {
+      const p = fromFocusPanels(h);
+      setHidden(p.hidden);
+      setSheet(p.sheet);
+    },
+  });
+  const side = fit.shown("r");
+  const setSide = (f: (shown: boolean) => boolean) => toggle("r", !f(side));
+  return { fit, focusMode, laid, setHidden, setSide, setSimWidth, sheet, side, simWidth, toggle };
+}

@@ -12,14 +12,12 @@ import {
   Spinner,
   Split as Gutter,
   readStored,
-  useFocusMode,
-  usePanelFit,
   useScale,
   writeStored,
   type Ask,
   type Theme,
 } from "@paperboatlab/ui";
-import { DocStates, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
+import { DocStates, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
 import { type TransferMode } from "@paperboatlab/ui";
 import { type Run as TransferRun } from "./transfer/Transfer.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,7 +25,6 @@ import {
   Morph,
   ServerGone,
   serverFetch,
-  baseName,
   loadSettings,
   parseRecent,
   useSettings,
@@ -35,8 +32,6 @@ import {
   type SettingsIO,
   shell,
   Start,
-  useOpening,
-  type Opening as OpeningState,
   type RecentEntry,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
@@ -51,13 +46,11 @@ import { OmcClient, type OmcStatus } from "./omc/omc.ts";
 import { type NotchHandle } from "@paperboatlab/ui";
 import { ComponentPopover } from "./component/index.tsx";
 import { ComponentDialog } from "./component/ComponentDialog.tsx";
-import { atom, parseValue } from "./omc/parse.ts";
-import { InterfaceSheet, SHEET_GAP, SHEET_OVER, SHEET_W, SLIM } from "./variables/index.tsx";
-import { focusPanels, fromFocusPanels } from "./shell/focusPanels.ts";
-import { type Focus, type Side, type Stage } from "./shell/commands.ts";
+import { InterfaceSheet, SHEET_GAP, SHEET_W, SLIM } from "./variables/index.tsx";
+import { type Focus, type Stage } from "./shell/commands.ts";
 import { HELP, docsAt } from "./shell/docs.ts";
 import { useTheme } from "@paperboatlab/ui";
-import { Opening, openingWords } from "./shell/Opening.tsx";
+import { Opening } from "./shell/Opening.tsx";
 import { stopCard, stopWords } from "./simulate/Simulate.tsx";
 import { listed, parseWaits } from "./state/messages.ts";
 import { type ShapeRun } from "./viewport3d/Viewport3D.tsx";
@@ -66,21 +59,25 @@ import { type RailTab } from "./shell/Rail.tsx";
 import { type TextEditorHandle } from "./text/TextStage.tsx";
 import { NewClassSheet } from "./shell/NewClassSheet.tsx";
 import type { NewClassSpec } from "./shell/newClass.ts";
-import { openClassKind, openDoc, type Doc, type Workspace } from "./shell/workspace.ts";
-import { isLib, lastModel, libId, reconcile } from "./shell/strip.ts";
-import { exampleWords, useStudioStore, type OpenStep } from "./store/index.tsx";
+import { openDoc, type Doc, type Workspace } from "./shell/workspace.ts";
+import { isLib, lastModel, type LibTab } from "./shell/strip.ts";
+import { exampleWords, useStudioStore } from "./store/index.tsx";
 import type { Dialog } from "./state/dialogs.ts";
 import type { ConsoleTab } from "./state/console.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
+import { useHubs } from "./shell/hubs.ts";
+import { useStrip } from "./shell/tabs.ts";
+import { STAGE_MIN, useLayout } from "./shell/layout.ts";
+import { useClassViews } from "./shell/classViews.ts";
 import { useSwitcher } from "./shell/switcher.tsx";
 import { useStudioCommands } from "./shell/studioCommands.ts";
-import { PANELS, TopBar } from "./shell/TopBar.tsx";
+import { TopBar } from "./shell/TopBar.tsx";
 import { FilesRail } from "./shell/FilesRail.tsx";
 import { StageView } from "./shell/StageView.tsx";
 import { SimulatePanel } from "./simulate/SimulatePanel.tsx";
 import { OpenDialogs } from "./shell/OpenDialogs.tsx";
 import { WindowDialogs } from "./shell/WindowDialogs.tsx";
-import { type AppHub, type AskFor, opened, type PlaceExample, type UnsavedAsk, usePlace } from "./shell/place.tsx";
+import { type AskFor, opened, type PlaceExample, type UnsavedAsk, usePlace } from "./shell/place.tsx";
 import { useFiles } from "./shell/files.ts";
 import { useServerEvents } from "./shell/serverEvents.ts";
 import { useCheck } from "./check/useCheck.ts";
@@ -96,9 +93,6 @@ function serverUrl(): string {
  *  says so (ServerGone); nothing of the page's reaches it. */
 const SERVER = serverUrl();
 const PAGE_SERVER = SERVER === `ws://${location.host}` ? SERVER : "/";
-
-const isHidden = (v: unknown): v is Record<Side, boolean> =>
-  !!v && typeof v === "object" && PANELS.every((p) => typeof (v as Record<string, unknown>)[p.side] === "boolean");
 
 /** settings.json (every app's settings, the kit's schema) through the server: `paperboat settings set` writes it,
  *  and the server pushes it ({op: "settings"}) as it changes anywhere. */
@@ -118,14 +112,6 @@ const settingsIO = (omc: OmcClient): SettingsIO => ({
   legacy: () => omc.op<{ text: string | null }>("config").then((c) => editorFromToml(c.text)),
   legacyName: "articula.toml", // moved once, then never read again
 });
-
-// The stage's minimum width: in a narrower window Files, Simulate and the Variables sheet fold to their slim bars (the
-// kit's usePanelFit), Simulate kept longest; what else the row takes: the bay's edges and padding (2 + 2 × 14) and the
-// gutter before Simulate (14). The sheet lies over Simulate while Simulate is docked, taking no room of its own
-// (`floats`) but Simulate's width at least (SHEET_OVER); once Simulate folds or is hidden it takes its own (QA A1).
-const STAGE_MIN = 420,
-  FILES_W = 272,
-  ROW_FIXED = 2 + 2 * 14 + 14;
 
 export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
@@ -178,49 +164,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [editing, setEditing] = useState<string | null>(null); // the component dialog's part
   // library classes opened read-only (gap 08), each a lock tab (`lib:<class>`, shell/strip.ts), and the one shown (null:
   // the model shows); one looked at is the strip's preview, kept they stand side by side; Extend…'s class
-  const [libs, setLibs] = useState<{ cls: string; file?: string; line?: number }[]>([]);
+  const [libs, setLibs] = useState<LibTab[]>([]);
   const [shownLib, setShownLib] = useState<string | null>(null);
   const libClass = shownLib ? (libs.find((l) => l.cls === shownLib) ?? null) : null;
   const [extending, setExtending] = useState<{ cls: string; as: "copy" | "extend" } | null>(null);
-  const [sheet, setSheet] = useState(false);
-  // which cards are hidden (the Panels key, Ctrl B / Ctrl Alt B), kept between visits
-  const [hidden, setHidden] = useState<Record<Side, boolean>>(
-    () => readStored("articula.panels", isHidden) ?? { l: false, r: false },
-  );
-  useEffect(() => writeStored("articula.panels", hidden), [hidden]);
-  // The right card's width, dragged on the gutter beside it (double-click: back to 420).
-  const [simWidth, setSimWidth] = useState(
-    () => readStored("articula.simWidth", (v): v is number => typeof v === "number") ?? 420,
-  );
-  useEffect(() => writeStored("articula.simWidth", simWidth), [simWidth]);
-  // the cards as laid out: those the window has no room for folded, one opened again lying over the stage
-  const cards = useMemo(() => ({ ...hidden, v: !sheet }), [hidden, sheet]);
-  const fit = usePanelFit({
-    hidden: cards,
-    onHidden: (h) => {
-      setHidden({ l: !!h.l, r: !!h.r });
-      setSheet(!h.v);
-    },
-    main: STAGE_MIN,
-    fixed: ROW_FIXED,
-    panels: { l: FILES_W, r: sheet ? Math.max(simWidth, SHEET_OVER) : simWidth, v: SHEET_W },
-    floats: { v: "r" },
-  });
-  const laid = fit.hidden as Record<Side | "v", boolean>;
-  const toggle = fit.toggle; // a side panel shown or hidden (`hide`), or the other way round
-  // Focus mode (Ctrl Shift F, View › Focus mode; paperboat-ui#67): Files and library, Source, Simulate and the Variables sheet collapse, the
-  // model stays; the same key opens them again as they were (Simulate's width is kept while collapsed)
-  const focusMode = useFocusMode({
-    hidden: focusPanels(hidden, sheet),
-    remember: "articula.focus",
-    onHidden: (h) => {
-      const p = fromFocusPanels(h);
-      setHidden(p.hidden);
-      setSheet(p.sheet);
-    },
-  });
-  const side = fit.shown("r");
-  const setSide = (f: (shown: boolean) => boolean) => toggle("r", !f(side));
+  const { fit, focusMode, laid, setHidden, setSide, setSimWidth, sheet, side, simWidth, toggle } = useLayout();
   const [running, setRunning] = useState(false);
   const [view, setView] = useState<View>("flat");
   const [focus, setFocus] = useState<Focus>("split");
@@ -313,38 +261,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   });
   // a double-click's "added" toast (gap 08): its Remove is for the model it was made in, and it goes with that model
   const added = useRef<{ id: number; model: string; file?: string } | null>(null);
-  // The hubs (paperboat#16), read on start and whenever they are offered; null without Malachite (no
-  // Malachite, no hub words).
-  const [hubs, setHubs] = useState<AppHub[] | null>(null);
-  const opener = useOpening(); // a folder or hub on its way: Start, the well and Connect to a hub say so
-  // a file on its way (openDocument, #97): the well says what omc is doing (the kit's Opening), an empty stage
-  // says so too, and past a moment (the kit's 300 ms) its Files row spins (an open tab shows from memory, at once)
-  const [fileOpen, setFileOpen] = useState<{ file: string; step?: OpenStep } | null>(null);
-  const [spun, setSpun] = useState(false);
-  useEffect(() => {
-    setSpun(false);
-    if (!fileOpen) return;
-    const t = setTimeout(() => setSpun(true), 300);
-    return () => clearTimeout(t);
-  }, [fileOpen?.file]); // eslint-disable-line react-hooks/exhaustive-deps
-  const spinning = spun ? fileOpen?.file : undefined;
-  const fileWords = fileOpen ? openingWords(status, fileOpen.step ?? { step: "file" }, "") : null;
-  const fileOpening: OpeningState | null = fileOpen &&
-    fileWords && {
-      name: baseName(fileOpen.file),
-      path: fileOpen.file,
-      detail: `${fileWords.say} · ${fileWords.detail}`,
-    };
-  const malachite = hubs !== null;
-  const readHubs = useCallback(
-    () =>
-      omc.op<AppHub[] | null>("hubs").then(
-        (h) => setHubs(Array.isArray(h) ? h : null),
-        () => setHubs(null),
-      ),
-    [omc],
-  );
-  useEffect(() => void readHubs(), [readHubs]);
+  const { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, setHubs, spinning } = useHubs({
+    omc,
+    status,
+  });
   const classes = useClassIndex(omc);
 
   const model = api?.model;
@@ -378,40 +298,24 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     return sh ? sh.pickFolder(title) : new Promise((done) => setAskMakeFolder({ title, done }));
   };
 
-  // ── The strip (shell/strip.ts): the models and the lock tabs in their order, the one shown, the preview ──
-  const strip = orderTabs(reconcile(order, [...docs.map((d) => d.file), ...libs.map((l) => libId(l.cls))]), pinned);
-  const current = shownLib ? libId(shownLib) : (model?.file ?? null);
-  /** Puts `id` in the strip by the kit's openTab: a look (`look`) in the preview tab, else kept (Settings › Editor ›
-   *  Preview tabs off: always kept). The preview it replaces closes; it is never unsaved (the first edit keeps it). */
-  const placeTab = (id: string, look: boolean) => {
-    // the model loaded under a lock tab keeps its tab: a library class looked at never takes the loaded model's place
-    // (that preview is kept instead)
-    const replaces = preview && strip.includes(preview) && !(isLib(id) && preview === model?.file) ? preview : null;
-    const next = openTab({ tabs: strip, current, preview: replaces }, id, {
-      keep: !look || !editor.previewTabs,
-      pinned,
-      dirty: (f) => f === model?.file && (actions.dirty || textDirty),
-    }); // an edited preview the effect hasn't kept yet stays
-    setOrder(next.tabs);
-    setPreview(next.preview);
-    if (!next.closed.length) return;
-    setDocs((list) => list.filter((d) => !next.closed.includes(d.file)));
-    setLibs((list) => list.filter((l) => !next.closed.includes(libId(l.cls))));
-  };
-  /** The preview becomes a normal tab, where it is: an edit, a run, a double click, Pin, Keep open. */
-  const keep = useCallback((id: string | null) => setPreview((p) => (id !== null && p === id ? null : p)), []);
-  /** A library class read-only, in a lock tab (the Library's Open (read-only), a stop in a library's file): a look. */
-  const openLib = (lib: { cls: string; file?: string; line?: number }) => {
-    const id = libId(lib.cls),
-      open = libs.some((l) => l.cls === lib.cls);
-    setLibs((list) => (open ? list.map((l) => (l.cls === lib.cls ? { ...l, ...lib } : l)) : [...list, lib]));
-    placeTab(id, true);
-    setShownLib(lib.cls);
-  };
-  // editing the model (its diagram or its text) or running it keeps it
-  useEffect(() => {
-    if (model?.file && (actions.dirty || textDirty || running)) keep(model.file);
-  }, [model?.file, actions.dirty, textDirty, running, keep]);
+  const { current, keep, openLib, placeTab, strip } = useStrip({
+    actions,
+    docs,
+    editor,
+    libs,
+    model,
+    order,
+    pinned,
+    preview,
+    running,
+    setDocs,
+    setLibs,
+    setOrder,
+    setPreview,
+    setShownLib,
+    shownLib,
+    textDirty,
+  });
 
   // ── The workspace (the one file workflow): a folder, a hub, or none (the Start page); the server
   // switches it, and keeps the recent list every app shares. undefined: not read yet.
@@ -436,53 +340,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // the dialogs of the workflow: Open asks, Connect, our picker over the hub, a typed path in a browser
   const [ask, setAsk] = useState<AskFor | null>(null);
   const [unsaved, setUnsaved] = useState<UnsavedAsk | null>(null);
-  const currentEntry = workspace?.entries.find((entry) => entry.path === model?.file);
-  // the open class's own kind, from omc: a model the Files tree doesn't list (a hub's pedal/ToneFilter.mo) exports too
-  const [ownKind, setOwnKind] = useState("");
-  useEffect(() => {
-    let live = true;
-    setOwnKind("");
-    if (model?.name)
-      void omc.call(`getClassRestriction(${model.name})`).then(
-        (a) => live && setOwnKind(atom(parseValue(a))),
-        () => undefined,
-      );
-    return () => {
-      live = false;
-    };
-  }, [omc, model?.name]);
-  const classKind = openClassKind(ownKind, currentEntry);
-  const canExport = classKind === "model" || classKind === "block";
-  // A station needs an interface: an input/output pin or a public parameter becomes the block's
-  // port / Station property. Without one the export makes nothing Paperboat can connect.
-  const publicParams = model?.params.filter((p) => !p.private).length ?? 0;
-  const hasInterface = (model?.entries.length ?? 0) > 0 || publicParams > 0;
-  const exportReady = canExport && hasInterface;
-  const exportWhy = !canExport
-    ? "only a model or a block can be exported to Paperboat"
-    : !hasInterface
-      ? "add a public parameter or an input/output first"
-      : "";
-  // A class only offers the views it can use: no diagram for a connector/record/function, no icon for a
-  // record/function, no 3D unless the model has MultiBody parts or a run.
-  const hasMultiBody =
-    Boolean(shapeRun?.shapes?.length) || Boolean(model?.components.some((c) => /MultiBody/i.test(c.class)));
-  const stageOptions = useMemo(() => {
-    const kind = classKind ?? "model";
-    const out: { value: Stage; label: string; hint: string }[] = [];
-    if (kind === "model" || kind === "block")
-      out.push({ value: "diagram", label: "Diagram", hint: "The model's parts and wires" });
-    if (kind === "model" || kind === "block" || kind === "connector")
-      out.push({ value: "icon", label: "Icon", hint: "Draw the icon and place connectors" });
-    if ((kind === "model" || kind === "block") && hasMultiBody)
-      out.push({ value: "3d", label: "3D", hint: "The last MultiBody run in 3D" });
-    out.push({ value: "text", label: "Text", hint: "The model's .mo" });
-    return out;
-  }, [classKind, hasMultiBody]);
-
-  useEffect(() => {
-    if (!stageOptions.some((o) => o.value === stageView)) setStageView(stageOptions[0]?.value ?? "text");
-  }, [stageOptions, stageView]);
+  const { canExport, exportReady, exportWhy, stageOptions } = useClassViews({
+    model,
+    omc,
+    setStageView,
+    shapeRun,
+    stageView,
+    workspace,
+  });
   useEffect(() => {
     if (popover && model && !model.components.some((c) => c.name === popover)) setPopover(null);
     if (editing && model && !model.components.some((c) => c.name === editing)) setEditing(null);

@@ -9,12 +9,13 @@ import type { OmcClient } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import type { Stage } from "../shell/commands.ts";
 import type { Nested } from "../shell/Rail.tsx";
+import type { LibTab } from "../shell/strip.ts";
 import type { Workspace, WorkspaceEntry } from "../shell/workspace.ts";
 import type { ConsoleTab } from "../state/console.ts";
+import { usePage } from "../state/page.tsx";
 import type { Actions, RunFailure } from "../store/index.tsx";
 import { type CheckResult, checkTargets, classesIn, passes, resultMessages, summary } from "./checkAll.ts";
 
-import { usePage } from "../state/page.tsx";
 export type CheckOf = {
   actions: Actions;
   api: StudioApi | null;
@@ -22,7 +23,7 @@ export type CheckOf = {
   omc: OmcClient;
   openConsole: (tab: ConsoleTab) => void;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
-  openLib: (lib: { cls: string; file?: string; line?: number }) => void;
+  openLib: (lib: LibTab) => void;
   pendingLine: RefObject<number>;
   say: (text: string, level?: Log["level"]) => void;
   setChecking: Dispatch<SetStateAction<boolean>>;

@@ -30,6 +30,8 @@ fs.writeFileSync(
 );
 // the docs F1 and Learn more open (src/shell/docs.ts): this release's, when the commit is its tag, else next (the kit's docsVersion)
 const docs = docsVersion(root);
+// the version About shows (src/version.ts): package.json's, the one place it is written
+const { version } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
 const options: esbuild.BuildOptions = {
   entryPoints: [path.join(root, "src/main.tsx")],
   bundle: true,
@@ -42,7 +44,7 @@ const options: esbuild.BuildOptions = {
   loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
   assetNames: "fonts/[name]-[hash]",
   logLevel: "warning",
-  define: { __DOCS__: JSON.stringify(docs) },
+  define: { __DOCS__: JSON.stringify(docs), __VERSION__: JSON.stringify(version) },
 };
 if (process.argv.includes("--watch")) {
   await (await esbuild.context(options)).watch();

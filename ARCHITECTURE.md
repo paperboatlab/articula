@@ -90,7 +90,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `split/` | Read-only views beside the canvas: the flat model and the generated C++. |
 | `transfer/` | Export as ▸ and Import ▸. |
 | `viewport3d/` | The 3D view of a MultiBody run. |
-| `version.ts` | The version shown in About. |
+| `version.ts` | The version shown in About: `package.json`'s, which `scripts/build.ts` gives the page (the server's CMake reads it there too). |
 
 ## Messages, help ids and the docs export
 

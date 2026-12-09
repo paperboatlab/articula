@@ -5,14 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push cancels the run before it on the same branch, main's included: only main's newest commit needs a full
+# run. A tag's release.yml is never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}  # off a pull request a run is its own group: nothing queued is ever cancelled
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # main's runs finish
+  group: ${{ github.workflow }}-${{ github.ref_type == 'tag' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   ui:
     name: Page (typecheck, tests, build)
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: scripts/lint-workflows.sh  # a workflow GitHub can't parse never runs, and says so nowhere
@@ -28,12 +31,19 @@ jobs:
     # omc comes from paperboatd (the omc runtime); without it the [omc] tests skip and the rest run.
     name: Server (build, tests)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
       CXX: g++-14
       CC: gcc-14
+      CCACHE_MAXSIZE: 300M
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
-      - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build ccache
+      - uses: actions/cache@v4 # the server's objects, between runs: a pull request rebuilds what it changed
+        with:
+          path: ~/.cache/ccache
+          key: ccache-server-${{ github.sha }}
+          restore-keys: ccache-server-
+      - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - run: cmake --build server/build
       - run: scripts/sandbox.sh -- server/build/articula_tests

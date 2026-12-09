@@ -20,6 +20,7 @@ permissions:
 jobs:
   tarball:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       CXX: g++-14
       CC: gcc-14
@@ -58,6 +59,7 @@ jobs:
   publish:
     needs: journeys
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4

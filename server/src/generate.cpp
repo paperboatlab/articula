@@ -3775,17 +3775,6 @@ void unfold(Unfolded& u) {
   if (!u.kept.empty()) u.model = copy;
 }
 
-std::string run_tool(const std::string& command) {
-  if (std::system(command.c_str()) != 0) throw GenerateError("failed: " + command);
-  return {};
-}
-
-std::string shell_quote(const std::string& s) {
-  std::string out = "'";
-  for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-  return out + "'";
-}
-
 }  // namespace
 
 std::string without_native(std::string text) {

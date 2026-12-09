@@ -1,0 +1,201 @@
+// The stage: the open tabs, then the model shown as its diagram, its icon, its text or its last run in 3D,
+// or a library class read-only.
+import type { KeyBinding } from "@codemirror/view";
+import { Icon, Key, type MenuEntry, type Message, Segmented, type useToasts } from "@paperboatlab/ui";
+import { type DocStates, type EditorSettings, EditorTabs } from "@paperboatlab/ui/editor";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import { Canvas } from "../canvas/Canvas.tsx";
+import { IconView } from "../icon/IconView.tsx";
+import { LibraryClass } from "../library/LibraryClass.tsx";
+import type { StudioApi, StudioModel } from "../model/types.ts";
+import type { OmcClient } from "../omc/omc.ts";
+import type { Actions } from "../store/index.tsx";
+import { type TextEditorHandle, TextStage } from "../text/TextStage.tsx";
+import { type ShapeRun, Viewport3D } from "../viewport3d/Viewport3D.tsx";
+import type { Stage } from "./commands.ts";
+import { HELP, toast } from "./docs.ts";
+import { classOf, isLib, libId } from "./strip.ts";
+import type { Doc, GitState } from "./workspace.ts";
+
+export type StageViewProps = {
+  actions: Actions;
+  api: StudioApi;
+  classes: string[];
+  closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
+  current: string | null;
+  docMenu: (file: string) => MenuEntry[];
+  docStates: DocStates;
+  docs: Doc[];
+  editor: EditorSettings;
+  editorHandle: RefObject<TextEditorHandle | null>;
+  git: GitState | null;
+  keep: (id: string | null) => void;
+  lastCheck: { reply: string; messages: Message[] } | null;
+  libClass: { cls: string; file?: string; line?: number } | null;
+  model: StudioModel;
+  omc: OmcClient;
+  openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
+  openFile: () => void;
+  pinned: ReadonlySet<string>;
+  preview: string | null;
+  readOnly: string | undefined;
+  runCheck: (quiet?: boolean) => Promise<unknown>;
+  setEditing: Dispatch<SetStateAction<string | null>>;
+  setExtending: Dispatch<SetStateAction<{ cls: string; as: "copy" | "extend" } | null>>;
+  setParsed: Dispatch<SetStateAction<Message[]>>;
+  setPopover: Dispatch<SetStateAction<string | null>>;
+  setShownLib: Dispatch<SetStateAction<string | null>>;
+  setStageView: Dispatch<SetStateAction<Stage>>;
+  setTextDirty: Dispatch<SetStateAction<boolean>>;
+  shapeRun: ShapeRun | null;
+  show: ReturnType<typeof useToasts>["show"];
+  shown: "light" | "dark";
+  shownDocs: Doc[];
+  sourceLine: number;
+  stageOptions: { value: Stage; label: string; hint: string }[];
+  stageView: Stage;
+  strip: string[];
+  textDirty: boolean;
+  textKeys: KeyBinding[];
+};
+
+export function StageView(o: StageViewProps) {
+  const {
+    actions,
+    api,
+    classes,
+    closeDocuments,
+    current,
+    docMenu,
+    docStates,
+    docs,
+    editor,
+    editorHandle,
+    git,
+    keep,
+    lastCheck,
+    libClass,
+    model,
+    omc,
+    openDocument,
+    openFile,
+    pinned,
+    preview,
+    readOnly,
+    runCheck,
+    setEditing,
+    setExtending,
+    setParsed,
+    setPopover,
+    setShownLib,
+    setStageView,
+    setTextDirty,
+    shapeRun,
+    show,
+    shown,
+    shownDocs,
+    sourceLine,
+    stageOptions,
+    stageView,
+    strip,
+    textDirty,
+    textKeys,
+  } = o;
+  return (
+    <main className="panel stage" aria-label={model.name} data-focus data-help={HELP.stage}>
+      <EditorTabs
+        label="Open models"
+        current={current}
+        menu={docMenu}
+        onKeep={keep}
+        tabs={strip.map((id) => {
+          const d = docs.find((x) => x.file === id),
+            cls = classOf(id);
+          return d
+            ? {
+                id,
+                label: d.name,
+                icon: <span className="ck ck-model">M</span>,
+                dirty: id === model.file && (actions.dirty || textDirty),
+                pinned: pinned.has(id),
+                closable: shownDocs.length > 1,
+                preview: id === preview,
+              }
+            : {
+                id,
+                label: cls.slice(cls.lastIndexOf(".") + 1),
+                icon: <Icon name="lock" />,
+                pinned: pinned.has(id),
+                closable: true,
+                preview: id === preview,
+              };
+        })}
+        onShow={(f) => (isLib(f) ? setShownLib(classOf(f)) : void openDocument(f, undefined, true, true))}
+        onClose={(f) => void closeDocuments([f])}
+      >
+        <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
+        {/* a lock tab has its own Diagram/Text (articula#154) */}
+        {!libClass && (
+          <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />
+        )}
+      </EditorTabs>
+      {libClass && (
+        <LibraryClass
+          key={libClass.cls}
+          omc={omc}
+          cls={libClass.cls}
+          file={libClass.file}
+          line={libClass.line}
+          settings={editor}
+          appTheme={shown}
+          onDuplicate={() => setExtending({ cls: libClass.cls, as: "copy" })}
+          onExtend={() => setExtending({ cls: libClass.cls, as: "extend" })}
+          onClose={() => void closeDocuments([libId(libClass.cls)])}
+        />
+      )}
+      <div className="stage-view" hidden={!!libClass}>
+        <div className="stage-pane" hidden={stageView !== "diagram"}>
+          <Canvas
+            api={api}
+            actions={actions}
+            classes={classes}
+            onOpen={setPopover}
+            onEdit={(n) => (setPopover(null), setEditing(n))}
+          />
+        </div>
+        {stageView === "3d" &&
+          (shapeRun?.shapes?.length ? (
+            <Viewport3D run={shapeRun} theme={shown} />
+          ) : (
+            <p className="stage-empty">
+              <span>
+                Simulate a <span className="mono">Modelica.Mechanics.MultiBody</span> model to see it here.
+              </span>
+            </p>
+          ))}
+        <div className="stage-pane" hidden={stageView !== "text"}>
+          <TextStage
+            model={model}
+            states={docStates}
+            readOnly={readOnly}
+            keys={textKeys}
+            onRefused={(why) => show(toast("articula.msg.example-not-saved", { why }))}
+            actions={actions}
+            line={sourceLine}
+            theme={shown}
+            settings={editor}
+            base={model.file ? (git?.head[model.file] ?? null) : null}
+            onMessages={(m) => setParsed((was) => (JSON.stringify(was) === JSON.stringify(m) ? was : m))}
+            checked={lastCheck?.messages}
+            onSaved={() => void runCheck(true)}
+            onEditor={(handle) => {
+              editorHandle.current = handle;
+              setTextDirty(handle?.dirty ?? false);
+            }}
+          />
+        </div>
+        {stageView === "icon" && <IconView />}
+      </div>
+    </main>
+  );
+}

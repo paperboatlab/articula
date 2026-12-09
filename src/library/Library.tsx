@@ -6,7 +6,8 @@ import { BlockIcon } from "@paperboatlab/ui/canvas";
 import { type IconDef, type IconPort } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { OmcClient } from "../omc/omc.ts";
-import { IconArt, type ArtLayer } from "../icon/art.tsx";
+import { IconArt } from "../icon/art.tsx";
+import type { ArtLayer } from "../model/types.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import {
   DEFAULT_MSL_CLASSES,

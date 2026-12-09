@@ -3,7 +3,7 @@
 
 import { type ConnectorDef, type Connectors, type IconDef, type IconPort } from "@paperboatlab/ui/canvas";
 import type { OmcCalls } from "../omc/omc.ts";
-import type { ArtLayer } from "../icon/art.tsx";
+import type { ArtLayer } from "../model/types.ts";
 
 /** `art`: the class's own Icon graphics, drawn whole by IconArt (articula#18); `icon` is their token version. */
 export type ClassLook = { icon?: IconDef; art?: ArtLayer[]; connectors: Connectors; connector?: boolean };

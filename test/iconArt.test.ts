@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { fillText, hex, IconArt, oklch, shown, smoothPath, strokeOf, type ArtLayer } from "../src/icon/art.tsx";
+import { fillText, hex, IconArt, oklch, shown, smoothPath, strokeOf } from "../src/icon/art.tsx";
+import type { ArtLayer } from "../src/model/types.ts";
 
 test("colours keep their hue, calmer: MSL blue stays blue, black becomes slate ink", () => {
   const [, c0, h0] = oklch([0, 0, 255]);

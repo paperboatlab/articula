@@ -8,13 +8,30 @@
 /* The kit's side Panel (hidden: its slim bar, in a 38 px slot at the window's right edge). Open, it
    floats over the Simulate card from that edge, so the stage keeps its width; with Simulate a slim bar the slot
    takes the sheet's width (App's usePanelFit, the `slot` prop). */
-.sheet-slot { position: relative; flex: none; width: 38px; transition: width var(--slide); }
-.sheet-slot > .panel.side { position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; }
-.sheet-slot > .panel.side:not(.hidden) { box-shadow: var(--shadow-2); }
+.sheet-slot {
+  position: relative;
+  flex: none;
+  width: 38px;
+  transition: width var(--slide);
+}
+.sheet-slot > .panel.side {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+}
+.sheet-slot > .panel.side:not(.hidden) {
+  box-shadow: var(--shadow-2);
+}
 /* opaque over what it floats on: the kit lays a docked side panel flat on the frame (`.frame .panel.side:not(.bay
    .panel) { background: none }`), which would let the model and the Simulate bar show through (QA 0.4.0 N4) */
-.frame .sheet-slot > .panel.side:not(.hidden):not(.bay .panel) { background: var(--surface-panel); }
-.studio-sheet { font: 400 var(--size-xs) var(--font-sans); }
+.frame .sheet-slot > .panel.side:not(.hidden):not(.bay .panel) {
+  background: var(--surface-panel);
+}
+.studio-sheet {
+  font: 400 var(--size-xs) var(--font-sans);
+}
 
 .studio-sheet-body {
   padding: var(--space-2) var(--space-3);
@@ -264,40 +281,224 @@
 }
 
 /* ---- Variables tree (#43): OMEdit's browser, and Paperboat's passthrough list ---------------- */
-.var-tree { display: flex; flex-direction: column; gap: 6px; }
-.var-tree-head { display: flex; align-items: center; gap: 6px; }
-.var-filter { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font: 400 var(--size-2xs) var(--font-mono); color: var(--text); }
-.var-tree-body { max-height: 330px; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
-button.var-group { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 3px 2px; font: 500 var(--size-2xs) var(--font-mono); color: var(--text); text-align: left; cursor: pointer; }
-button.var-group .lbl { margin-left: auto; }
-.var-component { display: flex; flex-direction: column; }
-.var-component-head { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 2px 2px 18px; font: 400 var(--size-3xs) var(--font-mono); color: var(--text-muted); text-align: left; cursor: pointer; }
-.var-row { display: flex; align-items: center; gap: 5px; min-height: 24px; padding: 1px 2px 1px 18px; font: 400 var(--size-3xs) var(--font-mono); color: var(--text-muted); }
-.var-row.protected { opacity: .75; }
-.component-row { padding-left: 34px; }
-.var-kind { width: 14px; flex: none; text-align: center; font-weight: 600; color: var(--text); }
-.var-kind-parameter { color: var(--accent-text); }
-.var-kind-input, .var-kind-output { color: var(--dom-signal); }
-.var-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.var-name-input { flex: 1 1 auto; min-width: 50px; border: 0; background: transparent; padding: 1px 2px; font: inherit; color: var(--text); }
-.var-type { flex: none; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .7; }
-.var-tag { flex: none; padding: 0 3px; border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: var(--size-3xs); color: var(--text-muted); }
-.var-tag.parameter { color: var(--accent-text); border-color: var(--signal); }
-.var-tag.protected { color: var(--text-muted); }
-.var-value { flex: none; min-width: 46px; text-align: right; color: var(--text); }
-.var-value-input { width: 68px; height: 22px; padding: 0 4px; border: 0; background: var(--surface-well); box-shadow: var(--well-shadow); border-radius: var(--radius-sm); font: 400 var(--size-3xs) var(--font-mono); color: var(--text); text-align: right; }
-.var-pass { flex: none; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-raised); font: 500 var(--size-3xs) var(--font-mono); color: var(--text-muted); cursor: pointer; }
-.var-pass.on { border-color: var(--line-ink); color: var(--text); }
-.var-pass-na { flex: none; width: 60px; text-align: center; color: var(--text-muted); }
-.var-empty { margin: 2px 0 4px 18px; font: 400 var(--size-3xs) var(--font-sans); color: var(--text-muted); }
+.var-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.var-tree-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.var-filter {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  font: 400 var(--size-2xs) var(--font-mono);
+  color: var(--text);
+}
+.var-tree-body {
+  max-height: 330px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+button.var-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  padding: 3px 2px;
+  font: 500 var(--size-2xs) var(--font-mono);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+button.var-group .lbl {
+  margin-left: auto;
+}
+.var-component {
+  display: flex;
+  flex-direction: column;
+}
+.var-component-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  padding: 2px 2px 2px 18px;
+  font: 400 var(--size-3xs) var(--font-mono);
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.var-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 1px 2px 1px 18px;
+  font: 400 var(--size-3xs) var(--font-mono);
+  color: var(--text-muted);
+}
+.var-row.protected {
+  opacity: 0.75;
+}
+.component-row {
+  padding-left: 34px;
+}
+.var-kind {
+  width: 14px;
+  flex: none;
+  text-align: center;
+  font-weight: 600;
+  color: var(--text);
+}
+.var-kind-parameter {
+  color: var(--accent-text);
+}
+.var-kind-input,
+.var-kind-output {
+  color: var(--dom-signal);
+}
+.var-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.var-name-input {
+  flex: 1 1 auto;
+  min-width: 50px;
+  border: 0;
+  background: transparent;
+  padding: 1px 2px;
+  font: inherit;
+  color: var(--text);
+}
+.var-type {
+  flex: none;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.7;
+}
+.var-tag {
+  flex: none;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: var(--size-3xs);
+  color: var(--text-muted);
+}
+.var-tag.parameter {
+  color: var(--accent-text);
+  border-color: var(--signal);
+}
+.var-tag.protected {
+  color: var(--text-muted);
+}
+.var-value {
+  flex: none;
+  min-width: 46px;
+  text-align: right;
+  color: var(--text);
+}
+.var-value-input {
+  width: 68px;
+  height: 22px;
+  padding: 0 4px;
+  border: 0;
+  background: var(--surface-well);
+  box-shadow: var(--well-shadow);
+  border-radius: var(--radius-sm);
+  font: 400 var(--size-3xs) var(--font-mono);
+  color: var(--text);
+  text-align: right;
+}
+.var-pass {
+  flex: none;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  font: 500 var(--size-3xs) var(--font-mono);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.var-pass.on {
+  border-color: var(--line-ink);
+  color: var(--text);
+}
+.var-pass-na {
+  flex: none;
+  width: 60px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.var-empty {
+  margin: 2px 0 4px 18px;
+  font: 400 var(--size-3xs) var(--font-sans);
+  color: var(--text-muted);
+}
 
 /* ---- Paperboat block editor (#43): one plate, its name and pins ---------------------------- */
-.paperboat-block { display: flex; flex-direction: column; gap: 8px; padding: var(--space-2); background: var(--surface-sunken); border: 1px solid var(--line); border-radius: var(--radius-md); }
-.paperboat-block-preview { display: flex; justify-content: center; min-height: 96px; align-items: center; }
-.paperboat-block-preview .plate-cap { display: none; }
-.paperboat-block-preview .compact-block { min-width: 120px; }
-.paperboat-block-ports { display: flex; flex-direction: column; gap: 2px; }
-.paperboat-block-port { display: flex; align-items: center; gap: 6px; min-height: 24px; min-width: 0; font: 400 var(--size-3xs) var(--font-mono); color: var(--text); }
-.paperboat-block-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.paperboat-block-foot { display: flex; align-items: center; gap: 8px; }
-.paperboat-block-foot .studio-prop-unit { margin-right: auto; }
+.paperboat-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--space-2);
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.paperboat-block-preview {
+  display: flex;
+  justify-content: center;
+  min-height: 96px;
+  align-items: center;
+}
+.paperboat-block-preview .plate-cap {
+  display: none;
+}
+.paperboat-block-preview .compact-block {
+  min-width: 120px;
+}
+.paperboat-block-ports {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.paperboat-block-port {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  min-width: 0;
+  font: 400 var(--size-3xs) var(--font-mono);
+  color: var(--text);
+}
+.paperboat-block-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paperboat-block-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.paperboat-block-foot .studio-prop-unit {
+  margin-right: auto;
+}

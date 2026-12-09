@@ -14,7 +14,14 @@ type Mode = "edit" | "passthrough";
 const shortName = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
 const PRIMITIVE = new Set(["Real", "Integer", "Boolean", "String"]);
 
-type ClassVar = { name: string; type: string; variability: string; causality: string; visibility: "public" | "protected"; comment?: string };
+type ClassVar = {
+  name: string;
+  type: string;
+  variability: string;
+  causality: string;
+  visibility: "public" | "protected";
+  comment?: string;
+};
 
 // One getComponents per class, once per session: a component's variables do not change under us.
 const classVars = new Map<string, Promise<ClassVar[]>>();
@@ -23,7 +30,10 @@ const restrictions = new Map<string, Promise<string>>();
 function restrictionOf(omc: OmcClient, cls: string): Promise<string> {
   let got = restrictions.get(cls);
   if (!got) {
-    got = omc.call(`getClassRestriction(${cls})`).then((raw) => atom(parseValue(raw)), () => "");
+    got = omc.call(`getClassRestriction(${cls})`).then(
+      (raw) => atom(parseValue(raw)),
+      () => "",
+    );
     restrictions.set(cls, got);
   }
   return got;
@@ -120,7 +130,9 @@ function Value({
         disabled={!!ro}
         title={ro}
         checked={param.default === true}
-        onChange={(e) => void api.setParam(param.id, String(e.target.checked)).catch((err: Error) => onError(err.message))}
+        onChange={(e) =>
+          void api.setParam(param.id, String(e.target.checked)).catch((err: Error) => onError(err.message))
+        }
       />
     );
   }
@@ -138,7 +150,17 @@ function Value({
   );
 }
 
-function VarRow({ v, param, mode, onError }: { v: ModelVar; param?: Param; mode: Mode; onError: (words: string) => void }) {
+function VarRow({
+  v,
+  param,
+  mode,
+  onError,
+}: {
+  v: ModelVar;
+  param?: Param;
+  mode: Mode;
+  onError: (words: string) => void;
+}) {
   const api = useStudio();
   const ro = api.readOnly;
   const kind = kindOf(v);
@@ -156,7 +178,8 @@ function VarRow({ v, param, mode, onError }: { v: ModelVar; param?: Param; mode:
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           onBlur={(e) => {
             const to = e.currentTarget.value.trim();
-            if (to && to !== param.id) void api.renameVariable(param.id, to).catch((err: Error) => onError(err.message));
+            if (to && to !== param.id)
+              void api.renameVariable(param.id, to).catch((err: Error) => onError(err.message));
             else e.currentTarget.value = param.id;
           }}
         />
@@ -178,18 +201,31 @@ function VarRow({ v, param, mode, onError }: { v: ModelVar; param?: Param; mode:
             className={`var-pass${param.private ? "" : " on"}`}
             aria-pressed={!param.private}
             disabled={!!ro}
-            title={ro ?? (param.private ? "Not passed to Paperboat. Click to expose it as a Station property." : "Passed to Paperboat as a Station property at run time. Click to keep it inside the model.")}
+            title={
+              ro ??
+              (param.private
+                ? "Not passed to Paperboat. Click to expose it as a Station property."
+                : "Passed to Paperboat as a Station property at run time. Click to keep it inside the model.")
+            }
             onClick={() => void api.setPrivate(param.id, !param.private).catch((e: Error) => onError(e.message))}
           >
             {param.private ? "off" : "passthrough"}
           </button>
         ) : (
-          <span className="var-pass-na" title="Only parameters can be passed; states and inputs are computed by the model.">
+          <span
+            className="var-pass-na"
+            title="Only parameters can be passed; states and inputs are computed by the model."
+          >
             —
           </span>
         )
       ) : param ? (
-        <RemoveKey label={`Remove ${param.id}`} disabled={!!ro} title={ro} onClick={() => void api.removeVariable(param.id).catch((e: Error) => onError(e.message))} />
+        <RemoveKey
+          label={`Remove ${param.id}`}
+          disabled={!!ro}
+          title={ro}
+          onClick={() => void api.removeVariable(param.id).catch((e: Error) => onError(e.message))}
+        />
       ) : null}
     </div>
   );
@@ -215,14 +251,23 @@ function ComponentRows({ component, mode }: { component: ComponentInst; mode: Mo
         const has = v.variability === "parameter" || v.variability === "constant";
         return (
           <div className="var-row component-row" key={v.name} role="treeitem">
-            <span className={`var-kind var-kind-${kind}`} title={kind}>{kind === "input" ? "→" : kind === "output" ? "←" : has ? "p" : "x"}</span>
-            <span className="var-name" title={v.comment ?? v.name}>{v.name}</span>
-            <span className="var-type" title={v.type}>{v.type}</span>
+            <span className={`var-kind var-kind-${kind}`} title={kind}>
+              {kind === "input" ? "→" : kind === "output" ? "←" : has ? "p" : "x"}
+            </span>
+            <span className="var-name" title={v.comment ?? v.name}>
+              {v.name}
+            </span>
+            <span className="var-type" title={v.type}>
+              {v.type}
+            </span>
             <span className={`var-tag ${kind}`}>{kind}</span>
             {v.visibility === "protected" && <span className="var-tag protected">protected</span>}
             <span className="var-value">{has ? value(v.name) : "—"}</span>
             {mode === "passthrough" ? (
-              <span className="var-pass-na" title="Nested variables stay inside the model; passthrough is for the model's own top-level parameters.">
+              <span
+                className="var-pass-na"
+                title="Nested variables stay inside the model; passthrough is for the model's own top-level parameters."
+              >
                 —
               </span>
             ) : null}
@@ -243,14 +288,16 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
   const vars = useMemo<ModelVar[]>(
     () =>
       model.vars ??
-      model.params.map((p): ModelVar => ({
-        name: p.id,
-        type: p.modelica ?? p.type,
-        variability: "parameter",
-        causality: "",
-        visibility: p.private ? "protected" : "public",
-        value: String(p.default),
-      })),
+      model.params.map(
+        (p): ModelVar => ({
+          name: p.id,
+          type: p.modelica ?? p.type,
+          variability: "parameter",
+          causality: "",
+          visibility: p.private ? "protected" : "public",
+          value: String(p.default),
+        }),
+      ),
     [model.vars, model.params],
   );
   const shownVars = useMemo(
@@ -258,7 +305,9 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
       vars.filter((v) => {
         if (!needle) return true;
         const p = params.get(v.name);
-        return `${v.name} ${v.type} ${kindOf(v)} ${v.comment ?? ""} ${p ? String(p.default) : ""}`.toLowerCase().includes(needle);
+        return `${v.name} ${v.type} ${kindOf(v)} ${v.comment ?? ""} ${p ? String(p.default) : ""}`
+          .toLowerCase()
+          .includes(needle);
       }),
     [vars, params, needle],
   );
@@ -284,7 +333,14 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
   return (
     <section className="var-tree" aria-label="Variables">
       <div className="var-tree-head">
-        <input className="var-filter well" type="search" placeholder="Filter variables…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Filter variables" />
+        <input
+          className="var-filter well"
+          type="search"
+          placeholder="Filter variables…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Filter variables"
+        />
         {mode === "edit" && (
           <button
             type="button"
@@ -303,29 +359,52 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
         )}
       </div>
       <div className="var-tree-body" role="tree" aria-label="Model variables">
-        <button type="button" className="var-group" aria-expanded={!collapsed.has("model")} onClick={() => toggle("model")}>
+        <button
+          type="button"
+          className="var-group"
+          aria-expanded={!collapsed.has("model")}
+          onClick={() => toggle("model")}
+        >
           <Icon className="caret" name={collapsed.has("model") ? "chevron-right" : "chevron-down"} size={12} />
           model variables
           <span className="lbl">{shownVars.length}</span>
         </button>
         {!collapsed.has("model") &&
           (shownVars.length ? (
-            shownVars.map((v) => <VarRow key={v.name} v={v} param={params.get(v.name)} mode={mode} onError={setError} />)
+            shownVars.map((v) => (
+              <VarRow key={v.name} v={v} param={params.get(v.name)} mode={mode} onError={setError} />
+            ))
           ) : (
             <p className="var-empty">{vars.length ? "No variables match." : "No top-level variables."}</p>
           ))}
 
-        <button type="button" className="var-group" aria-expanded={!collapsed.has("components")} onClick={() => toggle("components")}>
+        <button
+          type="button"
+          className="var-group"
+          aria-expanded={!collapsed.has("components")}
+          onClick={() => toggle("components")}
+        >
           <Icon className="caret" name={collapsed.has("components") ? "chevron-right" : "chevron-down"} size={12} />
           components
           <span className="lbl">{shownComponents.length}</span>
         </button>
-        {!collapsed.has("components") && <p className="var-empty">{mode === "passthrough" ? "Nested variables stay inside the model." : "Component variables; edit a parameter on the canvas."}</p>}
+        {!collapsed.has("components") && (
+          <p className="var-empty">
+            {mode === "passthrough"
+              ? "Nested variables stay inside the model."
+              : "Component variables; edit a parameter on the canvas."}
+          </p>
+        )}
         {!collapsed.has("components") &&
           (shownComponents.length ? (
             shownComponents.map((c) => (
               <div className="var-component" key={c.name}>
-                <button type="button" className="var-component-head" aria-expanded={!collapsed.has(c.name)} onClick={() => toggle(c.name)}>
+                <button
+                  type="button"
+                  className="var-component-head"
+                  aria-expanded={!collapsed.has(c.name)}
+                  onClick={() => toggle(c.name)}
+                >
                   <Icon className="caret" name={collapsed.has(c.name) ? "chevron-right" : "chevron-down"} size={12} />
                   {c.name}
                   <span className="var-type">{shortName(c.class)}</span>
@@ -337,7 +416,11 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
             <p className="var-empty">No components match.</p>
           ))}
       </div>
-      {error && <p className="studio-var-error" role="alert">{error}</p>}
+      {error && (
+        <p className="studio-var-error" role="alert">
+          {error}
+        </p>
+      )}
     </section>
   );
 }

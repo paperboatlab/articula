@@ -1,0 +1,31 @@
+# The server's C++ style, written down: Google's layout with 120 columns and the short
+# one-line forms the code already uses. clang-format comes from clang-format-node
+# (package.json), so every machine and CI run the same version.
+#
+# Based on LLVM with Google's settings spelled out, rather than on Google: Google's style
+# also formats the text of R"cpp(...)" strings, and those are the C++ a station is
+# generated from, so their text is output and keeps its own layout.
+BasedOnStyle: LLVM
+ColumnLimit: 120
+AccessModifierOffset: -1
+AlignEscapedNewlines: Left
+AllowShortBlocksOnASingleLine: Empty
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AlwaysBreakBeforeMultilineStrings: true
+BreakTemplateDeclarations: Yes
+DerivePointerAlignment: false
+IndentCaseLabels: true
+KeepEmptyLines:
+  AtStartOfBlock: false
+PackConstructorInitializers: NextLine
+PenaltyBreakBeforeFirstCallParameter: 1
+PenaltyReturnTypeOnItsOwnLine: 200
+PointerAlignment: Left
+SpacesBeforeTrailingComments: 2
+Standard: Latest
+# The code wraps its own long comments where it wants to; rewrapping them only moves words.
+ReflowComments: false
+# Include order is left as written: some headers depend on what comes before them (windows.h).
+SortIncludes: Never

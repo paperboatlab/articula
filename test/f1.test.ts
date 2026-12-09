@@ -12,19 +12,36 @@ import { pathToFileURL } from "node:url";
 
 const root = process.cwd();
 const need = requireFrom(path.join(root, "package.json"));
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 const DOCS = "https://paperboatlab.org/docs/articula/next/help/";
 
-test("F1: the docs' page of the focused panel or dialog, Help on the model; Learn more on a refusal and on a kit toast", { skip: !chrome && "no Chrome (set CHROME)", timeout: 120_000 }, async () => {
+test("F1: the docs' page of the focused panel or dialog, Help on the model; Learn more on a refusal and on a kit toast", {
+  skip: !chrome && "no Chrome (set CHROME)",
+  timeout: 120_000,
+}, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-f1-"));
   const { chromium } = need("playwright-core") as typeof import("playwright-core");
   const browser = await chromium.launch({ executablePath: chrome });
   try {
     await (need("esbuild") as typeof import("esbuild")).build({
-      entryPoints: [path.join(root, "test/pages/f1.page.tsx")], outfile: path.join(dir, "page.js"), bundle: true, format: "iife",
-      jsx: "automatic", loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" }, logLevel: "error",
+      entryPoints: [path.join(root, "test/pages/f1.page.tsx")],
+      outfile: path.join(dir, "page.js"),
+      bundle: true,
+      format: "iife",
+      jsx: "automatic",
+      loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
+      logLevel: "error",
     });
-    fs.writeFileSync(path.join(dir, "page.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>');
+    fs.writeFileSync(
+      path.join(dir, "page.html"),
+      '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>',
+    );
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -55,7 +72,11 @@ test("F1: the docs' page of the focused panel or dialog, Help on the model; Lear
     assert.equal(await kitMore.getAttribute("href"), `${DOCS}kit.msg.renamed.html`);
 
     // a kit dialog (Load a library), an AskDialog (Rename) and Ctrl K's Search, each its own page
-    for (const [show, id] of [["library", "articula.dialog.load-library"], ["rename", "articula.dialog.rename"], ["search", "articula.dialog.search"]]) {
+    for (const [show, id] of [
+      ["library", "articula.dialog.load-library"],
+      ["rename", "articula.dialog.rename"],
+      ["search", "articula.dialog.search"],
+    ]) {
       await page.goto(`${url}?show=${show}`);
       const box = page.getByRole("dialog").first();
       await box.waitFor();

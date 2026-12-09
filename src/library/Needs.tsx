@@ -45,12 +45,17 @@ const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
  *  `recheck` checks every open file again (a library installed anywhere). The rows, the installs and the kept refusal
  *  are the kit's useNeeds (paperboat-ui#221); what is Articula's is the check (uses() and package check), loading the
  *  library once it is in, and the words. */
-export function useModelNeeds(io: NeedsIO, shown: { file: string; model: string } | null, open: readonly string[], on: {
-  /** A refusal's Details: all the CLI said, for the Console. */
-  onDetails: (why: string) => void;
-  /** Find in Packages… couldn't open the Launcher. */
-  onError: (e: Error) => void;
-}): { notice: ReactNode; recheck: () => void } {
+export function useModelNeeds(
+  io: NeedsIO,
+  shown: { file: string; model: string } | null,
+  open: readonly string[],
+  on: {
+    /** A refusal's Details: all the CLI said, for the Console. */
+    onDetails: (why: string) => void;
+    /** Find in Packages… couldn't open the Launcher. */
+    onError: (e: Error) => void;
+  },
+): { notice: ReactNode; recheck: () => void } {
   const ioNow = useRef(io);
   ioNow.current = io;
   const needs = useNeeds<NeedRow, string>({
@@ -76,21 +81,32 @@ export function useModelNeeds(io: NeedsIO, shown: { file: string; model: string 
   // a file opened: checked once while it stays open
   useEffect(() => {
     if (shown?.file && shown.model && !needs.has(shown.file)) needs.ask(shown.file, shown.model);
-  }, [shown?.file, shown?.model]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown?.file, shown?.model]); // eslint-disable-line react-hooks/exhaustive-deps
   // a file closed: opening it again checks it again, and shows a hidden notice again
   const openKey = open.join("\n");
-  useEffect(() => needs.keep(open), [openKey]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => needs.keep(open), [openKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = (shown && needs.notices.find((e) => e.key === shown.file)?.rows) || [];
   const file = shown?.file ?? "";
   const name = file.slice(file.lastIndexOf("/") + 1);
   const notice = rows.length ? (
-    <NeedsNotice key={file} title={needsTitle(name, rows)} needs={rows}
-      text={<>Read from its <code>uses()</code> annotation. {needsText(rows)}</>}
-      onInstall={(r) => void needs.install(file, [r])} onInstallAll={(rs) => void needs.install(file, rs)}
-      onFind={() => void ioNow.current.openPackages().catch((e) => on.onError(e instanceof Error ? e : new Error(String(e))))}
+    <NeedsNotice
+      key={file}
+      title={needsTitle(name, rows)}
+      needs={rows}
+      text={
+        <>
+          Read from its <code>uses()</code> annotation. {needsText(rows)}
+        </>
+      }
+      onInstall={(r) => void needs.install(file, [r])}
+      onInstallAll={(rs) => void needs.install(file, rs)}
+      onFind={() =>
+        void ioNow.current.openPackages().catch((e) => on.onError(e instanceof Error ? e : new Error(String(e))))
+      }
       onDetails={(r) => on.onDetails(r.work?.why ?? "")}
-      onHide={() => needs.hide(file)} />
+      onHide={() => needs.hide(file)}
+    />
   ) : null;
   return { notice, recheck: needs.recheck };
 }

@@ -160,8 +160,8 @@ struct NamedColour {
   int b;
 };
 constexpr NamedColour kColours[] = {
-    {"electrical", 37, 99, 235},   {"translational", 21, 128, 61}, {"thermal", 185, 28, 28},
-    {"fluid", 2, 132, 199},        {"magnetic", 194, 65, 12},      {"rotational", 107, 114, 128},
+    {"electrical", 37, 99, 235}, {"translational", 21, 128, 61}, {"thermal", 185, 28, 28},
+    {"fluid", 2, 132, 199},      {"magnetic", 194, 65, 12},      {"rotational", 107, 114, 128},
 };
 
 std::string nearest_colour(const Rgb& c) {
@@ -184,8 +184,8 @@ std::string nearest_colour(const Rgb& c) {
 // greys still quantise to ink or muted.
 std::string quantise_stroke(const Rgb& c) {
   if (!c.valid) return "ink";
-  const double lum = 0.299 * static_cast<double>(c.r) + 0.587 * static_cast<double>(c.g) +
-                     0.114 * static_cast<double>(c.b);
+  const double lum =
+      0.299 * static_cast<double>(c.r) + 0.587 * static_cast<double>(c.g) + 0.114 * static_cast<double>(c.b);
   const int max_c = std::max({c.r, c.g, c.b});
   const int min_c = std::min({c.r, c.g, c.b});
   const int chroma = max_c - min_c;
@@ -202,8 +202,8 @@ std::string quantise_fill(const Rgb& c, std::string_view pattern, ImportNotice& 
   const int max_c = std::max({c.r, c.g, c.b});
   const int min_c = std::min({c.r, c.g, c.b});
   if (max_c - min_c > 40) return nearest_colour(c);
-  const double lum = 0.299 * static_cast<double>(c.r) + 0.587 * static_cast<double>(c.g) +
-                     0.114 * static_cast<double>(c.b);
+  const double lum =
+      0.299 * static_cast<double>(c.r) + 0.587 * static_cast<double>(c.g) + 0.114 * static_cast<double>(c.b);
   if (lum < 85.0) return "ink";
   if (lum >= 220.0) return "raised";
   return "sunken";
@@ -274,8 +274,7 @@ std::map<std::string, OmValue> named_args(const OmValue& args) {
     if (auto kv = split_named(item.atom)) {
       try {
         out.emplace(kv->first, parse_value(kv->second));
-      } catch (...) {
-      }
+      } catch (...) {}
     }
   }
   return out;
@@ -299,9 +298,7 @@ std::string substitute_text_params(std::string_view raw, bool& has_param) {
       }
       if (std::isalpha(static_cast<unsigned char>(raw[i + 1])) || raw[i + 1] == '_') {
         std::size_t j = i + 1;
-        while (j < raw.size() &&
-               (std::isalnum(static_cast<unsigned char>(raw[j])) || raw[j] == '_'))
-          ++j;
+        while (j < raw.size() && (std::isalnum(static_cast<unsigned char>(raw[j])) || raw[j] == '_')) ++j;
         const std::string_view param = raw.substr(i + 1, j - (i + 1));
         out += '{';
         out += param;
@@ -335,8 +332,8 @@ double nearest_font_size(double modelica_pt, double box_h_100, bool has_param) {
   return best;
 }
 
-void attach_style(nlohmann::json& prim, const std::string& stroke, const std::string& weight,
-                  const std::string& dash, const std::string& fill, bool allow_fill) {
+void attach_style(nlohmann::json& prim, const std::string& stroke, const std::string& weight, const std::string& dash,
+                  const std::string& fill, bool allow_fill) {
   if (stroke != "ink") prim["stroke"] = stroke;
   if (weight != "normal") prim["weight"] = weight;
   if (dash != "solid") prim["dash"] = dash;
@@ -371,7 +368,8 @@ std::optional<nlohmann::json> art_graphic(const OmValue& raw_item) {
   auto call = parse_call(item.atom);
   if (!call) return std::nullopt;
   const std::string& kind = call->first;
-  if (kind != "Line" && kind != "Polygon" && kind != "Rectangle" && kind != "Ellipse" && kind != "Text") return std::nullopt;
+  if (kind != "Line" && kind != "Polygon" && kind != "Rectangle" && kind != "Ellipse" && kind != "Text")
+    return std::nullopt;
   const OmValue& args = call->second;
   const auto named = named_args(args);
   const auto at = [&](std::string_view key, std::size_t pos) { return arg_at(args, named, key, pos); };
@@ -581,7 +579,8 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
         }
         const std::string fill = quantise_fill(fill_col, fill_pat, notice);
         if (is_line_none(line_pat) && fill == "none") continue;
-        const std::string stroke = is_line_none(line_pat) ? (fill == "ink" ? "ink" : "muted") : quantise_stroke(line_col);
+        const std::string stroke =
+            is_line_none(line_pat) ? (fill == "ink" ? "ink" : "muted") : quantise_stroke(line_col);
         const std::string weight = is_line_none(line_pat) ? "thin" : quantise_weight(thick);
 
         std::vector<std::array<int, 2>> pts_vec;
@@ -622,7 +621,8 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
 
         const std::string fill = quantise_fill(fill_col, fill_pat, notice);
         if (is_line_none(line_pat) && fill == "none") continue;
-        const std::string stroke = is_line_none(line_pat) ? (fill == "ink" ? "ink" : "muted") : quantise_stroke(line_col);
+        const std::string stroke =
+            is_line_none(line_pat) ? (fill == "ink" ? "ink" : "muted") : quantise_stroke(line_col);
         const std::string weight = is_line_none(line_pat) ? "thin" : quantise_weight(thick);
 
         const auto p0 = map_point(bx1, by1, ox, oy, rot, ext);
@@ -660,7 +660,8 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
 
         const std::string fill = quantise_fill(fill_col, fill_pat, notice);
         if (is_line_none(line_pat) && fill == "none") continue;
-        const std::string stroke = is_line_none(line_pat) ? (fill == "ink" ? "ink" : "muted") : quantise_stroke(line_col);
+        const std::string stroke =
+            is_line_none(line_pat) ? (fill == "ink" ? "ink" : "muted") : quantise_stroke(line_col);
         const std::string weight = is_line_none(line_pat) ? "thin" : quantise_weight(thick);
 
         const auto p0 = map_point(bx1, by1, ox, oy, rot, ext);

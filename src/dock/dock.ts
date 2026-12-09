@@ -33,7 +33,10 @@ export function parseBalance(reply: string | Error, component = false): BalanceR
       words: reply.message || "omc checkModel failed",
     };
   }
-  const text = String(reply ?? "").trim().replace(/^"(.*)"$/s, "$1").trim();
+  const text = String(reply ?? "")
+    .trim()
+    .replace(/^"(.*)"$/s, "$1")
+    .trim();
   const match = CHECK_RE.exec(text);
   if (!match) {
     return {
@@ -93,7 +96,9 @@ export function parseBalance(reply: string | Error, component = false): BalanceR
 /** What the canvas can't show as written, in the dock's words; null when nothing is missing. */
 /** What the diagram draws as declared, for the notch's ⋯: a protected part is hidden (Text shows it); an array is
  *  drawn as a stack and a conditional with its condition, so they are named, not counted as missing. */
-export function undrawnNote(model: Pick<StudioModel, "undrawn" | "components">): { label: string; title: string } | null {
+export function undrawnNote(
+  model: Pick<StudioModel, "undrawn" | "components">,
+): { label: string; title: string } | null {
   const declared = model.components.flatMap((c) => [
     ...(c.dims ? [`${c.name}[${c.dims.join(", ")}] an array of ${c.dims.join(" × ")}`] : []),
     ...(c.condition ? [`${c.name} if ${c.condition.text}`] : []),
@@ -102,7 +107,10 @@ export function undrawnNote(model: Pick<StudioModel, "undrawn" | "components">):
   if (hidden) {
     return {
       label: `${hidden} not drawn as declared`,
-      title: [`${hidden} protected part${hidden === 1 ? " is" : "s are"} hidden. Edit the .mo in Text to see the declaration.`, ...declared].join(" · "),
+      title: [
+        `${hidden} protected part${hidden === 1 ? " is" : "s are"} hidden. Edit the .mo in Text to see the declaration.`,
+        ...declared,
+      ].join(" · "),
     };
   }
   return declared.length ? { label: "all drawn as declared", title: declared.join(" · ") } : null;
@@ -112,7 +120,8 @@ export function undrawnNote(model: Pick<StudioModel, "undrawn" | "components">):
 export function explainOmcError(why: string): string {
   const wire = /connectors in connect\(([^,]+),\s*([^)]+)\) are not type compatible/.exec(why);
   const local = (path: string) => path.replace(/^m\./, ""); // Simulate's harness holds the model as m
-  if (wire) return `${local(wire[1])} and ${local(wire[2])} can't be wired: they are different kinds of port (say a pin and a signal). Delete that wire; to read a pin as a signal, put a sensor such as VoltageSensor in between.`;
+  if (wire)
+    return `${local(wire[1])} and ${local(wire[2])} can't be wired: they are different kinds of port (say a pin and a signal). Delete that wire; to read a pin as a signal, put a sensor such as VoltageSensor in between.`;
   return why;
 }
 
@@ -122,7 +131,11 @@ export function checkedBalance(check: { reply: string; messages: { level: string
   return error ? parseBalance(new Error(explainOmcError(error.text))) : parseBalance(check.reply);
 }
 
-type Elems = { name?: string; restriction?: string; elements?: { $kind?: string; type?: unknown; baseClass?: unknown; prefixes?: { public?: boolean } }[] };
+type Elems = {
+  name?: string;
+  restriction?: string;
+  elements?: { $kind?: string; type?: unknown; baseClass?: unknown; prefixes?: { public?: boolean } }[];
+};
 
 /** Whether `cls` has a public connector of an overdetermined type, inherited ones too: one holding a record or type
  *  that declares equalityConstraint (MultiBody's Orientation in a Frame). omc leaves those out of its count and passes
@@ -141,14 +154,20 @@ export async function overdetermined(omc: Pick<StudioApi["omc"], "call">, cls: s
   const connectors = (i: Elems) => {
     for (const e of i.elements ?? []) {
       if (e.$kind === "extends" && typeof e.baseClass === "object") connectors(e.baseClass as Elems);
-      else if (e.$kind === "component" && e.prefixes?.public !== false && typeof e.type === "object" && /connector/.test((e.type as Elems).restriction ?? ""))
+      else if (
+        e.$kind === "component" &&
+        e.prefixes?.public !== false &&
+        typeof e.type === "object" &&
+        /connector/.test((e.type as Elems).restriction ?? "")
+      )
         types(e.type as Elems, 0);
     }
   };
   try {
     connectors(JSON.parse(atom(parseValue(await omc.call(`getModelInstance(${cls})`)))) as Elems);
     for (const name of inside)
-      if (/(^|[{,\s])equalityConstraint([},\s]|$)/.test(await omc.call(`getClassNames(${name})`).catch(() => "{}"))) return true;
+      if (/(^|[{,\s])equalityConstraint([},\s]|$)/.test(await omc.call(`getClassNames(${name})`).catch(() => "{}")))
+        return true;
   } catch {
     // an instance omc can't give: no excuse
   }
@@ -157,12 +176,21 @@ export async function overdetermined(omc: Pick<StudioApi["omc"], "call">, cls: s
 
 /** checkModel's reply as the balance: fewer equations and checkModel passed is how a class with an overdetermined
  *  connector is (its frames bring the rest), asked only then. */
-export async function balanceOf(reply: string, omc: Pick<StudioApi["omc"], "call">, cls: string): Promise<BalanceResult> {
+export async function balanceOf(
+  reply: string,
+  omc: Pick<StudioApi["omc"], "call">,
+  cls: string,
+): Promise<BalanceResult> {
   const res = parseBalance(reply);
-  return res.kind === "under" && PASSED_RE.test(reply) && (await overdetermined(omc, cls)) ? parseBalance(reply, true) : res;
+  return res.kind === "under" && PASSED_RE.test(reply) && (await overdetermined(omc, cls))
+    ? parseBalance(reply, true)
+    : res;
 }
 
-export async function checkModelBalance(api: { omc: Pick<StudioApi["omc"], "call">; model: { name: string } }): Promise<BalanceResult> {
+export async function checkModelBalance(api: {
+  omc: Pick<StudioApi["omc"], "call">;
+  model: { name: string };
+}): Promise<BalanceResult> {
   try {
     await api.omc.call("getErrorString()").catch(() => ""); // drop what other calls left, so the error read below is checkModel's
     const reply = await api.omc.call(`checkModel(${api.model.name})`);
@@ -252,8 +280,8 @@ export function detectDomainAndFix(
     port.class.includes("Rotational") ||
     /^Flange(_[ab])?$/i.test(port.class) ||
     Boolean(
-      oneFlow && connDef?.flow?.some((f) => f.unit === "N.m" || f.id === "tau") ||
-        oneFlow && connDef?.potential?.some((p) => p.unit === "rad" || p.id === "phi"),
+      (oneFlow && connDef?.flow?.some((f) => f.unit === "N.m" || f.id === "tau")) ||
+        (oneFlow && connDef?.potential?.some((p) => p.unit === "rad" || p.id === "phi")),
     );
 
   if (isRotational) {
@@ -395,7 +423,11 @@ export async function runStationExport(
 /** Simplicial on a started station (morph mode, paperboat-ui#116): a morph leaves this page, so what is typed is
  *  saved first, and a save that fails stops it there (the window stays, the error goes to the log); a new window
  *  leaves nothing behind. `open` fetches Simplicial's address and opens it. */
-export async function openAfterSave(mode: "morph" | "window", save: (() => Promise<void>) | undefined, open: () => Promise<void>) {
+export async function openAfterSave(
+  mode: "morph" | "window",
+  save: (() => Promise<void>) | undefined,
+  open: () => Promise<void>,
+) {
   if (mode === "morph") await save?.();
   await open();
 }
@@ -420,8 +452,12 @@ export function peekOf(s: {
   unparsed?: boolean;
 }): NotchPeek {
   if (s.simulating != null) return { spin: true, text: s.simulating.toFixed(1), unit: "s" };
-  if (s.exporting != null) return { icon: "package", progress: s.exporting, text: String(Math.round(s.exporting * 100)), unit: "%" };
-  if (s.building) return s.building.elapsed !== undefined ? { spin: true, text: String(Math.floor(s.building.elapsed)), unit: "s" } : { spin: true, text: "building" };
+  if (s.exporting != null)
+    return { icon: "package", progress: s.exporting, text: String(Math.round(s.exporting * 100)), unit: "%" };
+  if (s.building)
+    return s.building.elapsed !== undefined
+      ? { spin: true, text: String(Math.floor(s.building.elapsed)), unit: "s" }
+      : { spin: true, text: "building" };
   if (s.checking) return { spin: true, text: "checking" };
   if (s.unparsed) return { icon: "warning", tone: "danger", text: "text doesn't parse" };
   if (s.errors) return { icon: "warning", tone: "danger", text: `${s.errors} ${s.errors === 1 ? "error" : "errors"}` };

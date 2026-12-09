@@ -9,7 +9,15 @@ import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
 import { type Message } from "@paperboatlab/ui";
 import type { Edge, Node } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Connection, ExportMode, ExportProgress, ExportResult, Placement, StudioApi, StudioModel } from "../model/types.ts";
+import type {
+  Connection,
+  ExportMode,
+  ExportProgress,
+  ExportResult,
+  Placement,
+  StudioApi,
+  StudioModel,
+} from "../model/types.ts";
 import type { OmcClient, OmcStatus } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import { restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
@@ -17,7 +25,18 @@ import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
-import { addVariableExprs, entryExprs, connectExprs, iconPortExprs, modifierExprs, removeEntryExprs, removeExprs, removeVariableExprs, renameVariableExprs, setParamExprs } from "./plans.ts";
+import {
+  addVariableExprs,
+  entryExprs,
+  connectExprs,
+  iconPortExprs,
+  modifierExprs,
+  removeEntryExprs,
+  removeExprs,
+  removeVariableExprs,
+  renameVariableExprs,
+  setParamExprs,
+} from "./plans.ts";
 import { endOf, split } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
@@ -31,9 +50,18 @@ export type Notice = { text: string; failed?: boolean };
 const QUIET: Notice = { text: "" };
 
 /** A run that built but stopped (articula#124): an assert, a failed initialization or else; when, its words, where. */
-export type RunFailure = { kind: "assert" | "init" | "other"; time?: number; text: string; condition?: string; file?: string; line?: number; column?: number; log: string;
+export type RunFailure = {
+  kind: "assert" | "init" | "other";
+  time?: number;
+  text: string;
+  condition?: string;
+  file?: string;
+  line?: number;
+  column?: number;
+  log: string;
   /** Its line is in an installed library's file (the MSL's), not one of the user's. */
-  readonly?: boolean };
+  readonly?: boolean;
+};
 
 export type Actions = {
   /** The latest word, for the Console; a failure also stands on the canvas. */
@@ -42,7 +70,12 @@ export type Actions = {
   move(name: string, to: Placement): Promise<void>;
   /** The component dialog's OK: each changed modifier of `part` ("" back to the class's), one edit and one undo step;
    *  `each`: its arrays, whose `fixed` is `each fixed`; `items`: the Modifiers field's (gap 07). */
-  modify(part: string, edits: Record<string, string>, each?: string[], items?: { head: string; code: string }[]): Promise<void>;
+  modify(
+    part: string,
+    edits: Record<string, string>,
+    each?: string[],
+    items?: { head: string; code: string }[],
+  ): Promise<void>;
   /** A wire to an array port's element (sum.u[2]); `grow` sets its size in the same edit (+ u[3]: nu = 3). */
   wire(a: string, b: string, grow?: { part: string; param: string; n: number }): Promise<void>;
   /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. */
@@ -61,7 +94,7 @@ export type Actions = {
   /** .mo text of the model, for the split view. */
   source(): Promise<string>;
   /** checkModel: its balance and every message omc left, for the Console and Messages panel. */
-  checkModel(): Promise<{reply: string; equations: number; unknowns: number; messages: Message[]}>;
+  checkModel(): Promise<{ reply: string; equations: number; unknowns: number; messages: Message[] }>;
   /** checkModel on a class by name (Check all: each class of a package), queued as Check is. */
   checkClass(name: string): Promise<{ reply: string; equations: number; unknowns: number; messages: Message[] }>;
   /** instantiateModel: the flat Modelica text, for the flat source view. */
@@ -73,14 +106,31 @@ export type Actions = {
   /** `onStage`: compiling, then simulating, as the server sees them. `model`: an open model by name (#73), else the current one. */
   /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
    *  still fits (articula#109). `rebuilt`: whether omc compiled. */
-  simulate(stop: number, inputs?: Record<string, Stimulus>, solver?: SolverChoice, onStage?: (stage: string) => void, model?: string,
-    more?: { overrides?: Record<string, number>; rerun?: boolean }): Promise<{ t: number[]; series: Record<string, (number | null)[]>; names: string[]; shapes?: Shape[]; rebuilt?: boolean; failure?: RunFailure; messages?: Message[] }>;
+  simulate(
+    stop: number,
+    inputs?: Record<string, Stimulus>,
+    solver?: SolverChoice,
+    onStage?: (stage: string) => void,
+    model?: string,
+    more?: { overrides?: Record<string, number>; rerun?: boolean },
+  ): Promise<{
+    t: number[];
+    series: Record<string, (number | null)[]>;
+    names: string[];
+    shapes?: Shape[];
+    rebuilt?: boolean;
+    failure?: RunFailure;
+    messages?: Message[];
+  }>;
   /** Stop the running simulation; its simulate() rejects with "cancelled". */
   cancelSimulate(): Promise<void>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(model: string): Promise<boolean>;
   /** A model's own setup (articula#111): its experiment(…), when it has one, and its __OpenModelica_simulationFlags(…). */
-  readSetup(model: string): Promise<{ experiment?: { start: number; stop: number; tolerance: number; intervals: number }; flags?: Record<string, string> }>;
+  readSetup(model: string): Promise<{
+    experiment?: { start: number; stop: number; tolerance: number; intervals: number };
+    flags?: Record<string, string>;
+  }>;
   /** Keep in the model: write the setup's annotations into the current model (an edit, saved with it). */
   keepSetup(annotations: { experiment: string; flags: string }): Promise<void>;
   dirty: boolean;
@@ -97,10 +147,29 @@ export type Actions = {
   /** The first open answered: the server's model, or none (the Start page, an empty folder). */
   ready: boolean;
   /** Writes a new class file (and package.order); opening it is the caller's next step. */
-  createClass(spec: { file: string; name: string; kind: string; within: string; base?: string; comment?: string; bare?: boolean; content?: string }): Promise<{ file: string; model: string }>;
+  createClass(spec: {
+    file: string;
+    name: string;
+    kind: string;
+    within: string;
+    base?: string;
+    comment?: string;
+    bare?: boolean;
+    content?: string;
+  }): Promise<{ file: string; model: string }>;
   newPackage(parent: string, name: string, within: string): Promise<{ path: string; name: string }>;
-  duplicateClass(spec: { file: string; name: string; newName: string; within: string }): Promise<{ file: string; model: string }>;
-  renameClass(spec: { file: string; name: string; newName: string; within: string }): Promise<{ file: string; model: string }>;
+  duplicateClass(spec: {
+    file: string;
+    name: string;
+    newName: string;
+    within: string;
+  }): Promise<{ file: string; model: string }>;
+  renameClass(spec: {
+    file: string;
+    name: string;
+    newName: string;
+    within: string;
+  }): Promise<{ file: string; model: string }>;
   /** Delete…: to the trash (it can come back); `path` is the trash's, in the folder or hub. */
   deleteClass(spec: { file: string; name: string }): Promise<Trashed>;
   deletePackage(spec: { dir: string; root: string }): Promise<Trashed>;
@@ -124,23 +193,38 @@ export type Actions = {
 export type Trashed = { id: string; path: string; kind: "file" | "folder" };
 
 const asGraph = (m: StudioModel): Graph => ({
-  parts: Object.fromEntries(m.components.map((c) => [c.name, { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) }])),
+  parts: Object.fromEntries(
+    m.components.map((c) => [
+      c.name,
+      { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) },
+    ]),
+  ),
   wires: m.connections.map((c) => ({ a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) })),
 });
 
 /** What the first open waits on (the splash): omc's session, the MSL, the file, then reading the model. */
-export type OpenStep = { step: "omc" | "library" | "file" } | { step: "read"; model: string; file: string; part?: [done: number, of: number] };
+export type OpenStep =
+  | { step: "omc" | "library" | "file" }
+  | { step: "read"; model: string; file: string; part?: [done: number, of: number] };
 
 /** Why an example takes no edit (the server says the same, and refuses them too). */
-export const exampleWords = (name: string) => `${name} is an example: it opens read-only. Copy it to a folder to change it`;
+export const exampleWords = (name: string) =>
+  `${name} is an example: it opens read-only. Copy it to a folder to change it`;
 
 /** `readOnly`: an example opened in place (paperboat#75), the words why nothing changes; every edit and every
  *  write is refused here before it reaches omc or the disk. Running it (check, simulate, export) is not. */
-export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: string): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep } {
+export function useStudioStore(
+  omc: OmcClient,
+  status: OmcStatus,
+  readOnly?: string,
+): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep } {
   const [model, setModel] = useState<StudioModel | null>(null);
   const [dirty, setDirtyState] = useState(false);
-  const dirtyNow = useRef(false);  // as of the queue's last job: a save queued behind an edit sees it
-  const setDirty = useCallback((d: boolean) => { dirtyNow.current = d; setDirtyState(d); }, []);
+  const dirtyNow = useRef(false); // as of the queue's last job: a save queued behind an edit sees it
+  const setDirty = useCallback((d: boolean) => {
+    dirtyNow.current = d;
+    setDirtyState(d);
+  }, []);
   const [selection, setSelection] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice>(QUIET);
   const [error, setError] = useState("");
@@ -181,7 +265,10 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
       for (const expr of exprs) {
         const answer = await omc.call(expr);
         if (answer === "false" || answer === "") {
-          const why = (await omc.call("getErrorString()").catch(() => "")).replace(/^"|"$/g, "").replace(/\\n/g, "\n").trim();
+          const why = (await omc.call("getErrorString()").catch(() => ""))
+            .replace(/^"|"$/g, "")
+            .replace(/\\n/g, "\n")
+            .trim();
           throw new Error(why || `omc refused ${expr.slice(0, expr.indexOf("("))}`);
         }
       }
@@ -193,34 +280,48 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
 
   const edit = useCallback(
     (exprs: string[]) =>
-      locked.current ? writable() : enqueue(() => run(exprs)).then(
-        () => setNotice(QUIET),
-        (e: Error) => {
-          setNotice({ text: e.message, failed: true });
-          void enqueue(refresh); // omc may have applied some of it; show what it has
-          throw e;
-        },
-      ),
+      locked.current
+        ? writable()
+        : enqueue(() => run(exprs)).then(
+            () => setNotice(QUIET),
+            (e: Error) => {
+              setNotice({ text: e.message, failed: true });
+              void enqueue(refresh); // omc may have applied some of it; show what it has
+              throw e;
+            },
+          ),
     [enqueue, run, refresh, writable],
   );
 
   // Open the server's model once the connection is up; none: the Start page or the folder alone.
   useEffect(() => {
     let live = true;
-    omc.op<{ file: string | null; model: string | null }>("open", {}, (step) => live && (step === "omc" || step === "library" || step === "file") && setStage({ step })).then(
-      async (opened) => {
-        if (opened.file && opened.model) {
-          setStage({ step: "read", model: opened.model, file: opened.file });
-          const m = await readModel(omc, opened.model, opened.file, looks.current,
-            (done, of) => live && setStage({ step: "read", model: opened.model!, file: opened.file!, part: [done, of] }));
-          if (!live) return;
-          setModel(m);
-          setDirty(false);
-        }
-        if (live) setReady(true);
-      },
-      (e: Error) => live && setError(e.message),
-    );
+    omc
+      .op<{ file: string | null; model: string | null }>(
+        "open",
+        {},
+        (step) => live && (step === "omc" || step === "library" || step === "file") && setStage({ step }),
+      )
+      .then(
+        async (opened) => {
+          if (opened.file && opened.model) {
+            setStage({ step: "read", model: opened.model, file: opened.file });
+            const m = await readModel(
+              omc,
+              opened.model,
+              opened.file,
+              looks.current,
+              (done, of) =>
+                live && setStage({ step: "read", model: opened.model!, file: opened.file!, part: [done, of] }),
+            );
+            if (!live) return;
+            setModel(m);
+            setDirty(false);
+          }
+          if (live) setReady(true);
+        },
+        (e: Error) => live && setError(e.message),
+      );
     return () => {
       live = false;
     };
@@ -228,11 +329,24 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
 
   // --- undo over the model's parts and wires ---
   const nodes = useMemo<PartNode[]>(
-    () => (model?.components ?? []).map((c) => ({ id: c.name, position: { x: c.placement.x, y: c.placement.y }, data: { part: { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) } } })),
+    () =>
+      (model?.components ?? []).map((c) => ({
+        id: c.name,
+        position: { x: c.placement.x, y: c.placement.y },
+        data: {
+          part: { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) },
+        },
+      })),
     [model],
   );
   const edges = useMemo<WireEdge[]>(
-    () => (model?.connections ?? []).map((c) => ({ id: `${c.a}|${c.b}`, source: split(c.a).part, target: split(c.b).part, data: { a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) } })),
+    () =>
+      (model?.connections ?? []).map((c) => ({
+        id: `${c.a}|${c.b}`,
+        source: split(c.a).part,
+        target: split(c.b).part,
+        data: { a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) },
+      })),
     [model],
   );
   const wanted = useRef<{ nodes?: PartNode[]; edges?: WireEdge[] }>({});
@@ -242,7 +356,10 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
       const m = current.current;
       if (!n || !e || !m) return;
       wanted.current = {};
-      const then: Graph = { parts: Object.fromEntries(n.map((p) => [p.id, p.data.part])), wires: e.map((w) => ({ a: w.data!.a, b: w.data!.b, ...(w.data!.points ? { points: w.data!.points } : {}) })) };
+      const then: Graph = {
+        parts: Object.fromEntries(n.map((p) => [p.id, p.data.part])),
+        wires: e.map((w) => ({ a: w.data!.a, b: w.data!.b, ...(w.data!.points ? { points: w.data!.points } : {}) })),
+      };
       void edit(restoreExprs(m.name, asGraph(m), then)).catch(() => undefined);
     });
   }, [edit]);
@@ -320,11 +437,18 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
           await refresh();
         });
       },
-      async exportStation(mode: ExportMode, onProgress: (p: ExportProgress) => void, port?: number, offset?: number): Promise<ExportResult> {
+      async exportStation(
+        mode: ExportMode,
+        onProgress: (p: ExportProgress) => void,
+        port?: number,
+        offset?: number,
+      ): Promise<ExportResult> {
         return enqueue(async () => {
           if (!model.file) throw new Error("save the model to a file first");
-          return omc.op<ExportResult>("export", { source: model.file, model: name, mode, port, offset }, (stage, fraction) =>
-            onProgress({ stage: stage as ExportProgress["stage"], fraction }),
+          return omc.op<ExportResult>(
+            "export",
+            { source: model.file, model: name, mode, port, offset },
+            (stage, fraction) => onProgress({ stage: stage as ExportProgress["stage"], fraction }),
           );
         });
       },
@@ -358,17 +482,32 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
       async draw(tool, at, y) {
         const m = current.current;
         if (!m) return;
-        await writable().then(() => enqueue(async () => {
-          // the server writes the graphic into the Diagram as its source has it
-          await omc.op("add_graphic", { model: m.name, tool, x: at, y });
-          setDirty(true);
-          await refresh();
-        })).then(() => setNotice(QUIET), (e: Error) => setNotice({ text: e.message, failed: true }));
+        await writable()
+          .then(() =>
+            enqueue(async () => {
+              // the server writes the graphic into the Diagram as its source has it
+              await omc.op("add_graphic", { model: m.name, tool, x: at, y });
+              setDirty(true);
+              await refresh();
+            }),
+          )
+          .then(
+            () => setNotice(QUIET),
+            (e: Error) => setNotice({ text: e.message, failed: true }),
+          );
       },
       async bend(wire, points) {
         const m = current.current;
         if (!m) return;
-        await edit([x.deleteConnection(m.name, wire.a, wire.b), x.addConnection(m.name, wire.a, wire.b, points.map(([px, py]) => [x.snap(px), x.snap(py)]))]).catch(() => undefined);
+        await edit([
+          x.deleteConnection(m.name, wire.a, wire.b),
+          x.addConnection(
+            m.name,
+            wire.a,
+            wire.b,
+            points.map(([px, py]) => [x.snap(px), x.snap(py)]),
+          ),
+        ]).catch(() => undefined);
       },
       async remove(names, wires) {
         const m = current.current;
@@ -378,7 +517,10 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
       },
       async place(cls, at) {
         const m = current.current!;
-        const partName = freshName(cls, m.components.map((c) => c.name));
+        const partName = freshName(
+          cls,
+          m.components.map((c) => c.name),
+        );
         await edit([x.addComponent(m.name, cls, partName, at)]).catch(() => undefined);
         return partName;
       },
@@ -389,13 +531,19 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const wireEnd = endOf(m, wire.a);
         if (!wireEnd) return { why: "that wire has an end that is gone" };
         const through = throughPorts(ports, { ...m.connectors, ...look.connectors }, wireEnd.cls);
-        if ("why" in through) return { why: `${cls.slice(cls.lastIndexOf(".") + 1)} can't go in this wire: ${through.why}` };
+        if ("why" in through)
+          return { why: `${cls.slice(cls.lastIndexOf(".") + 1)} can't go in this wire: ${through.why}` };
         const pa = m.components.find((c) => c.name === split(wire.a).part);
         const pb = m.components.find((c) => c.name === split(wire.b).part);
         // causal wires run output -> input, physical ones left to right
-        const reversed = wireEnd.kind === "acausal" ? (pa?.placement.x ?? 0) > (pb?.placement.x ?? 0) : wireEnd.kind === "input";
-        const mid: [number, number] = pa && pb ? [(pa.placement.x + pb.placement.x) / 2, (pa.placement.y + pb.placement.y) / 2] : [0, 0];
-        const partName = freshName(cls, m.components.map((c) => c.name));
+        const reversed =
+          wireEnd.kind === "acausal" ? (pa?.placement.x ?? 0) > (pb?.placement.x ?? 0) : wireEnd.kind === "input";
+        const mid: [number, number] =
+          pa && pb ? [(pa.placement.x + pb.placement.x) / 2, (pa.placement.y + pb.placement.y) / 2] : [0, 0];
+        const partName = freshName(
+          cls,
+          m.components.map((c) => c.name),
+        );
         const plan = splicePlan(m.name, wire, cls, partName, through, mid, reversed);
         return { line: plan.line, apply: () => edit(plan.exprs).catch(() => undefined) };
       },
@@ -407,20 +555,36 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
         // queued behind edits: generating reloads the file, so a half-saved edit must not be in flight
-        return enqueue(() => omc.op<{ path: "ode"; reason: string; files?: Record<string, string>; notices?: string[] }>("generate", { source: m.file, model: m.name, dry: true })).then((r) => ({ path: r.path, reason: r.reason, files: r.files ?? {}, notices: r.notices ?? [] }));
+        return enqueue(() =>
+          omc.op<{ path: "ode"; reason: string; files?: Record<string, string>; notices?: string[] }>("generate", {
+            source: m.file,
+            model: m.name,
+            dry: true,
+          }),
+        ).then((r) => ({ path: r.path, reason: r.reason, files: r.files ?? {}, notices: r.notices ?? [] }));
       },
       checkModel() {
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
-        return enqueue(() => omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", { model: m.name }));
+        return enqueue(() =>
+          omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", {
+            model: m.name,
+          }),
+        );
       },
       checkClass(name) {
-        return enqueue(() => omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", { model: name }));
+        return enqueue(() =>
+          omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", {
+            model: name,
+          }),
+        );
       },
       flatModel() {
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
-        return enqueue(() => omc.op<{ text: string; messages?: Message[] }>("instantiate_model", { model: m.name })).then((r) => {
+        return enqueue(() =>
+          omc.op<{ text: string; messages?: Message[] }>("instantiate_model", { model: m.name }),
+        ).then((r) => {
           if (!r.text) throw new Error(r.messages?.[0]?.text ?? "omc could not flatten this model");
           return r.text;
         });
@@ -428,23 +592,43 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
       simulate(stop, inputs = {}, solver, onStage, model = current.current?.name, more = {}) {
         if (!model) return Promise.reject(new Error("no model"));
         const { overrides = {}, rerun = false } = more;
-        return omc.op("simulate", { model, stop, inputs, ...solver, ...(Object.keys(overrides).length ? { overrides } : {}), ...(rerun ? { rerun } : {}) },
-          onStage && ((stage) => onStage(stage)));
+        return omc.op(
+          "simulate",
+          {
+            model,
+            stop,
+            inputs,
+            ...solver,
+            ...(Object.keys(overrides).length ? { overrides } : {}),
+            ...(rerun ? { rerun } : {}),
+          },
+          onStage && ((stage) => onStage(stage)),
+        );
       },
       cancelSimulate: () => omc.cancel(),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
       async readSetup(model) {
-        const names = async (ann: string) => list(parseValue(await omc.call(`getAnnotationNamedModifiers(${model}, "${ann}")`).catch(() => "{}"))).map(atom).filter(Boolean);
+        const names = async (ann: string) =>
+          list(parseValue(await omc.call(`getAnnotationNamedModifiers(${model}, "${ann}")`).catch(() => "{}")))
+            .map(atom)
+            .filter(Boolean);
         const out: Awaited<ReturnType<Actions["readSetup"]>> = {};
         if ((await names("experiment")).length) {
           // getSimulationOptions: {startTime, stopTime, tolerance, numberOfIntervals, interval}, the annotation's or omc's defaults
-          const [start, stop, tolerance, intervals] = list(parseValue(await omc.call(`getSimulationOptions(${model})`))).map((v) => Number(atom(v)));
+          const [start, stop, tolerance, intervals] = list(
+            parseValue(await omc.call(`getSimulationOptions(${model})`)),
+          ).map((v) => Number(atom(v)));
           out.experiment = { start, stop, tolerance, intervals };
         }
         const flags = await names("__OpenModelica_simulationFlags");
         if (flags.length) {
           out.flags = {};
-          for (const f of flags) out.flags[f] = atom(parseValue(await omc.call(`getAnnotationModifierValue(${model}, "__OpenModelica_simulationFlags", "${f}")`)));
+          for (const f of flags)
+            out.flags[f] = atom(
+              parseValue(
+                await omc.call(`getAnnotationModifierValue(${model}, "__OpenModelica_simulationFlags", "${f}")`),
+              ),
+            );
         }
         return out;
       },
@@ -501,10 +685,10 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         const raw = name.trim();
         if (!raw) return;
         const target = file?.trim() || (raw.endsWith(".mo") ? raw : `${raw}.mo`);
-        await writable();  // a bare name lands in the workspace: the example
+        await writable(); // a bare name lands in the workspace: the example
         await enqueue(async () => {
           const opened = await omc.op<{ file: string; model: string }>("open", { file: target });
-        const m = await readModel(omc, opened.model, opened.file, looks.current);
+          const m = await readModel(omc, opened.model, opened.file, looks.current);
           setModel(m);
           setDirty(false);
           setSelection([]);
@@ -515,7 +699,9 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         return writable().then(() => enqueue(() => omc.op<{ file: string; model: string }>("create_class", spec)));
       },
       newPackage(parent, name, within) {
-        return writable().then(() => enqueue(() => omc.op<{ path: string; name: string }>("new_package", { parent, name, within })));
+        return writable().then(() =>
+          enqueue(() => omc.op<{ path: string; name: string }>("new_package", { parent, name, within })),
+        );
       },
       duplicateClass(spec) {
         return writable().then(() => enqueue(() => omc.op<{ file: string; model: string }>("duplicate_class", spec)));
@@ -533,7 +719,11 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
         return omc.op<{ list: TrashItem[]; keep: number | null }>("trash_list");
       },
       trashRestore(id) {
-        return writable().then(() => enqueue(() => omc.op<{ path: string; kind: "file" | "folder"; file: string }>("trash_restore", { entry: id })));
+        return writable().then(() =>
+          enqueue(() =>
+            omc.op<{ path: string; kind: "file" | "folder"; file: string }>("trash_restore", { entry: id }),
+          ),
+        );
       },
       trashDelete(id) {
         return writable().then(() => enqueue(() => omc.op<void>("trash_delete", { entry: id })));
@@ -551,28 +741,36 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
       },
       parseText(text) {
         const m = current.current;
-        return omc.op<{ messages: Message[] }>("parse_text", { text, file: m?.file ?? `${m?.name ?? "model"}.mo` }).then((r) => r.messages);
+        return omc
+          .op<{ messages: Message[] }>("parse_text", { text, file: m?.file ?? `${m?.name ?? "model"}.mo` })
+          .then((r) => r.messages);
       },
       saveText(text) {
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
-        return writable().then(() => enqueue(async () => {
-          await omc.op("save", { model: m.name, file: m.file, content: text });
-          const opened = await omc.op<{ file: string; model: string }>("open", { file: m.file });
-          const next = await readModel(omc, opened.model, opened.file, looks.current);
-          setModel(next);
-          setDirty(false);
-          setSelection([]);
-          say(`Saved ${opened.model}`);
-        }));
+        return writable().then(() =>
+          enqueue(async () => {
+            await omc.op("save", { model: m.name, file: m.file, content: text });
+            const opened = await omc.op<{ file: string; model: string }>("open", { file: m.file });
+            const next = await readModel(omc, opened.model, opened.file, looks.current);
+            setModel(next);
+            setDirty(false);
+            setSelection([]);
+            say(`Saved ${opened.model}`);
+          }),
+        );
       },
       async openFile(file: string, content?: string, onStep?: (step: OpenStep) => void) {
         const target = file.trim();
         if (!target) return;
         await enqueue(async () => {
-          const opened = await omc.op<{ file: string; model: string }>("open", { file: target, ...(content ? { content } : {}) },
-            (step) => (step === "omc" || step === "library" || step === "file") && onStep?.({ step }));
-          const read = (part?: [number, number]) => onStep?.({ step: "read", model: opened.model, file: opened.file, ...(part ? { part } : {}) });
+          const opened = await omc.op<{ file: string; model: string }>(
+            "open",
+            { file: target, ...(content ? { content } : {}) },
+            (step) => (step === "omc" || step === "library" || step === "file") && onStep?.({ step }),
+          );
+          const read = (part?: [number, number]) =>
+            onStep?.({ step: "read", model: opened.model, file: opened.file, ...(part ? { part } : {}) });
           read();
           const m = await readModel(omc, opened.model, opened.file, looks.current, (done, of) => read([done, of]));
           setModel(m);
@@ -590,7 +788,10 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
             ans = await omc.call(`loadFile("${raw}")`).catch(() => "false");
           }
           if (ans !== "true") {
-            const why = (await omc.call("getErrorString()").catch(() => "")).replace(/^"|"$/g, "").replace(/\\n/g, "\n").trim();
+            const why = (await omc.call("getErrorString()").catch(() => ""))
+              .replace(/^"|"$/g, "")
+              .replace(/\\n/g, "\n")
+              .trim();
             throw new Error(why || `Could not load library ${raw}`);
           }
           say(`Loaded library ${raw}`);
@@ -602,4 +803,3 @@ export function useStudioStore(omc: OmcClient, status: OmcStatus, readOnly?: str
 
   return { api, actions, error, stage };
 }
-

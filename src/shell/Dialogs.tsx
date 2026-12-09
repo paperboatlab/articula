@@ -30,18 +30,44 @@ export function LibraryModal({
   };
 
   return (
-    <Dialog help={HELP["load-library"]} title="Load a Modelica library" onClose={onClose}
-      actions={<><Key kind="primary" disabled={!custom.trim()} onClick={() => handleSubmit()}>Load</Key><Key onClick={onClose}>Cancel</Key></>}>
+    <Dialog
+      help={HELP["load-library"]}
+      title="Load a Modelica library"
+      onClose={onClose}
+      actions={
+        <>
+          <Key kind="primary" disabled={!custom.trim()} onClick={() => handleSubmit()}>
+            Load
+          </Key>
+          <Key onClick={onClose}>Cancel</Key>
+        </>
+      }
+    >
       <div className="lib-quick-list">
         {COMMON_LIBRARIES.map((l) => (
-          <button key={l.name} type="button" className="lib-quick-item" onClick={() => { void onLoad(l.name); onClose(); }}>
-            <b>{l.name}</b><span className="muted">{l.desc}</span>
+          <button
+            key={l.name}
+            type="button"
+            className="lib-quick-item"
+            onClick={() => {
+              void onLoad(l.name);
+              onClose();
+            }}
+          >
+            <b>{l.name}</b>
+            <span className="muted">{l.desc}</span>
           </button>
         ))}
       </div>
       <form onSubmit={handleSubmit}>
         <label className="well ask">
-          <input ref={inputRef} value={custom} placeholder="MyLib, or a package.mo in the workspace" aria-label="Another library" onChange={(e) => setCustom(e.target.value)} />
+          <input
+            ref={inputRef}
+            value={custom}
+            placeholder="MyLib, or a package.mo in the workspace"
+            aria-label="Another library"
+            onChange={(e) => setCustom(e.target.value)}
+          />
           <em>Another library</em>
         </label>
       </form>

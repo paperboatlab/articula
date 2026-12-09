@@ -38,7 +38,8 @@ export function emptyFiles(loose: string[] | undefined): string {
 }
 
 /** Whether `path` is `root` or lies under it. */
-export const inside = (path: string, root: string) => path === root || path.startsWith(`${root.replace(/[\\/]+$/, "")}/`);
+export const inside = (path: string, root: string) =>
+  path === root || path.startsWith(`${root.replace(/[\\/]+$/, "")}/`);
 
 /** The server's `git` op: HEAD's copy of each tracked .mo, and the ones new or changed; null outside a repository. */
 export type GitState = { head: Record<string, string>; untracked: string[]; modified: string[] };

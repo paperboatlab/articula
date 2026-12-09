@@ -22,24 +22,39 @@ assert.equal(git("status", "--porcelain", "--untracked-files=all", "--ignored"),
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "articula-e2e-"));
 // the sandbox's $PAPERBOAT_HOME: omc's libraries are there (kept between runs: the MSL is fetched once)
 const env = { ...process.env, PAPERBOAT_EXAMPLES_DIR: checkout, ARTICULA_WORKSPACE: path.join(home, "articula") };
-const pbHome = process.env.PAPERBOAT_HOME || path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "paperboat");
-const listed = JSON.parse(spawnSync("paperboat", ["example", "list", "--json"], { env, encoding: "utf8" }).stdout) as { id: string; path: string }[];
+const pbHome =
+  process.env.PAPERBOAT_HOME ||
+  path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "paperboat");
+const listed = JSON.parse(spawnSync("paperboat", ["example", "list", "--json"], { env, encoding: "utf8" }).stdout) as {
+  id: string;
+  path: string;
+}[];
 const ex = listed.find((x) => x.id === id)!.path;
 const port = 30700 + Math.floor(Math.random() * 90);
-const server = spawn(path.join(root, "server/build/articula-server"), [ex, "--port", String(port)], { env, stdio: ["ignore", "pipe", "inherit"] });
+const server = spawn(path.join(root, "server/build/articula-server"), [ex, "--port", String(port)], {
+  env,
+  stdio: ["ignore", "pipe", "inherit"],
+});
 await new Promise<void>((ok) => server.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok()));
 
 const ws = new WebSocket(`ws://127.0.0.1:${port}`);
 await new Promise((ok) => (ws.onopen = ok));
 let n = 0;
 const waiting = new Map<number | string, (r: { ok: boolean; result?: unknown; error?: string }) => void>();
-ws.onmessage = (m) => { const r = JSON.parse(String(m.data)); if (r.id && "ok" in r && waiting.has(r.id)) { waiting.get(r.id)!(r); waiting.delete(r.id); } };
+ws.onmessage = (m) => {
+  const r = JSON.parse(String(m.data));
+  if (r.id && "ok" in r && waiting.has(r.id)) {
+    waiting.get(r.id)!(r);
+    waiting.delete(r.id);
+  }
+};
 // the message's `id` last, as the page sends it: no op argument stands for it (articula#236)
-const op = (o: Record<string, unknown>) => new Promise<{ ok: boolean; result?: any; error?: string }>((ok) => {
-  const msg = { ...o, id: ++n };
-  waiting.set(msg.id as number | string, ok);
-  ws.send(JSON.stringify(msg));
-});
+const op = (o: Record<string, unknown>) =>
+  new Promise<{ ok: boolean; result?: any; error?: string }>((ok) => {
+    const msg = { ...o, id: ++n };
+    waiting.set(msg.id as number | string, ok);
+    ws.send(JSON.stringify(msg));
+  });
 
 try {
   console.log(`server on ${port}, ${ex}`);
@@ -53,25 +68,36 @@ try {
   console.log(`opened ${model} in ${ex}`);
 
   // running it: nothing lands in the example
-  for (const o of [{ op: "check_model", model }, { op: "instantiate_model", model }, { op: "generate", source: file, model, dry: true },
-    { op: "simulate", model, stop: 1 }, { op: "transfer", mode: "export", kind: "flat", model, out: "out/flat.mo" }]) {
+  for (const o of [
+    { op: "check_model", model },
+    { op: "instantiate_model", model },
+    { op: "generate", source: file, model, dry: true },
+    { op: "simulate", model, stop: 1 },
+    { op: "transfer", mode: "export", kind: "flat", model, out: "out/flat.mo" },
+  ]) {
     const r = await op(o);
     assert.ok(r.ok, `${o.op}: ${r.error}`);
     console.log(`ran ${o.op}`);
   }
-  assert.ok(fs.existsSync(path.join(env.ARTICULA_WORKSPACE, "exports", path.basename(ex), "out", "flat.mo")), "the export went to Articula's folder");
+  assert.ok(
+    fs.existsSync(path.join(env.ARTICULA_WORKSPACE, "exports", path.basename(ex), "out", "flat.mo")),
+    "the export went to Articula's folder",
+  );
 
   // every write: refused with the example's words
   const dir = path.dirname(file);
   for (const o of [
-    { op: "save", model }, { op: "save", model, file, content: "model X end X;" }, { op: "save", model, file: path.join(dir, "Copy.mo") },
+    { op: "save", model },
+    { op: "save", model, file, content: "model X end X;" },
+    { op: "save", model, file: path.join(dir, "Copy.mo") },
     { op: "create_class", file: path.join(dir, "New.mo"), name: "New", kind: "model", within: "" },
     { op: "new_package", parent: dir, name: "P", within: "" },
     { op: "duplicate_class", file, name: model.split(".").pop(), newName: "Dup", within: "" },
     { op: "rename_class", file, name: model.split(".").pop(), newName: "Ren", within: "" },
     { op: "delete_class", file, name: model.split(".").pop() },
     { op: "move_class", file, targetDir: ex, within: "" },
-    { op: "open", file: "Fresh.mo" }, { op: "open", file: path.join(ex, "Drop.mo"), content: "model Drop end Drop;" },
+    { op: "open", file: "Fresh.mo" },
+    { op: "open", file: path.join(ex, "Drop.mo"), content: "model Drop end Drop;" },
     { op: "generate", source: file, model, out: path.join(ex, "build") },
     { op: "transfer", mode: "export", kind: "flat", model, out: path.join(ex, "flat.mo"), replace: true },
     { op: "omc", expr: `setParameterValue(${model}, x, 1)` },

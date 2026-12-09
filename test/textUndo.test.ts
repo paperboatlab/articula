@@ -9,28 +9,58 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
-const need = requireFrom(path.join(root, "package.json"));   // not bundled: esbuild and playwright-core at run time
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
+const need = requireFrom(path.join(root, "package.json")); // not bundled: esbuild and playwright-core at run time
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 
-test("the Text view keeps each file's undo across files and a rename; trashed and back, it starts afresh", { skip: !chrome && "no Chrome (set CHROME)", timeout: 120_000 }, async () => {
+test("the Text view keeps each file's undo across files and a rename; trashed and back, it starts afresh", {
+  skip: !chrome && "no Chrome (set CHROME)",
+  timeout: 120_000,
+}, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tundo-"));
   const { chromium } = need("playwright-core") as typeof import("playwright-core");
   const browser = await chromium.launch({ executablePath: chrome });
   try {
     await (need("esbuild") as typeof import("esbuild")).build({
-      entryPoints: [path.join(root, "test/pages/textUndo.page.tsx")], outfile: path.join(dir, "page.js"), bundle: true, format: "iife",
-      jsx: "automatic", loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" }, logLevel: "error",
+      entryPoints: [path.join(root, "test/pages/textUndo.page.tsx")],
+      outfile: path.join(dir, "page.js"),
+      bundle: true,
+      format: "iife",
+      jsx: "automatic",
+      loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
+      logLevel: "error",
     });
-    fs.writeFileSync(path.join(dir, "page.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>');
+    fs.writeFileSync(
+      path.join(dir, "page.html"),
+      '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>',
+    );
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(pathToFileURL(path.join(dir, "page.html")).href);
     const code = page.locator(".cm-content");
     const text = () => code.innerText();
-    const until = async (f: () => Promise<boolean>, what: string) => { for (let i = 0; i < 100 && !(await f()); i++) await page.waitForTimeout(50); assert.ok(await f(), `${what}: timed out; the text is ${JSON.stringify(await text())}; errors: ${errors.join(" | ")}; stage: ${await page.locator("section.stage-text").getAttribute("aria-label")}; ${await page.locator(".code-editor").innerHTML().then((h) => h.slice(0, 200))}`); };
-    const typeAtEnd = async (s: string) => { await code.click(); await page.keyboard.press("Control+End"); await page.keyboard.type(s); };
+    const until = async (f: () => Promise<boolean>, what: string) => {
+      for (let i = 0; i < 100 && !(await f()); i++) await page.waitForTimeout(50);
+      assert.ok(
+        await f(),
+        `${what}: timed out; the text is ${JSON.stringify(await text())}; errors: ${errors.join(" | ")}; stage: ${await page.locator("section.stage-text").getAttribute("aria-label")}; ${await page
+          .locator(".code-editor")
+          .innerHTML()
+          .then((h) => h.slice(0, 200))}`,
+      );
+    };
+    const typeAtEnd = async (s: string) => {
+      await code.click();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.type(s);
+    };
 
     // type in A, show B, back to A: Ctrl Z takes the typing back, Ctrl Shift Z does it again
     await until(async () => (await text()).includes("model A"), "step 1");
@@ -49,7 +79,10 @@ test("the Text view keeps each file's undo across files and a rename; trashed an
 
     // renamed (A → C): its steps go with it
     await page.evaluate(() => window.renamed("/w/A.mo", "/w/C.mo"));
-    await until(async () => (await page.evaluate(() => !!window.disk["/w/C.mo"])) && (await text()).includes("model A"), "step 6");
+    await until(
+      async () => (await page.evaluate(() => !!window.disk["/w/C.mo"])) && (await text()).includes("model A"),
+      "step 6",
+    );
     await code.click();
     await page.keyboard.press("Control+z");
     await until(async () => !(await text()).includes("// one"), "step 7");

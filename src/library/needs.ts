@@ -18,7 +18,12 @@ export function libRange(version: string): string {
 /** A model's needs: each library at the version its uses() asks for, with what omc has loaded, which Paperboat may not
  *  know of (omc's own Modelica): the CLI takes it when it has no record of its own. */
 export const moNeeds = (uses: Use[]): Need[] =>
-  uses.map((u) => ({ kind: "modelica-library", name: u.name, range: libRange(u.version), ...(u.have ? { have: u.have } : {}) }));
+  uses.map((u) => ({
+    kind: "modelica-library",
+    name: u.name,
+    range: libRange(u.version),
+    ...(u.have ? { have: u.have } : {}),
+  }));
 
 /** The libraries that come with omc (the MSL and its parts). */
 const MSL = new Set(["Modelica", "ModelicaServices", "Complex", "ModelicaReference"]);
@@ -27,7 +32,8 @@ const MSL = new Set(["Modelica", "ModelicaServices", "Complex", "ModelicaReferen
  *  loaded: the MSL "loaded (comes with omc)", another "loaded". */
 export function needRows(checks: NeedCheck[]): NeedRow[] {
   return checks.map((c) => ({
-    ...c, sub: "Modelica library",
+    ...c,
+    sub: "Modelica library",
     ...(c.state === "ok" && c.from === "" ? { detail: MSL.has(c.name) ? "loaded (comes with omc)" : "loaded" } : {}),
   }));
 }
@@ -37,8 +43,11 @@ const unmet = (rows: NeedCheck[]) => rows.filter((r) => !needMet(r));
 /** "PumpStation.mo uses 2 libraries you don't have.", or the one by name. */
 export function needsTitle(file: string, rows: NeedCheck[]): string {
   const left = unmet(rows);
-  return left.length === 1 ? `${file} uses ${left[0].name}, which you don't have.` : `${file} uses ${left.length} libraries you don't have.`;
+  return left.length === 1
+    ? `${file} uses ${left[0].name}, which you don't have.`
+    : `${file} uses ${left.length} libraries you don't have.`;
 }
 
 /** What happens meanwhile (after "Read from its uses() annotation."): the model opens either way. */
-export const needsText = (rows: NeedCheck[]) => `The model opens; it checks once ${unmet(rows).length === 1 ? "it is" : "they are"} loaded.`;
+export const needsText = (rows: NeedCheck[]) =>
+  `The model opens; it checks once ${unmet(rows).length === 1 ? "it is" : "they are"} loaded.`;

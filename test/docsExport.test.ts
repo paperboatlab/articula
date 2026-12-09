@@ -10,10 +10,14 @@ import { test } from "node:test";
 import { MESSAGES, say } from "../src/messages.ts";
 import { INTERFACE } from "../src/shell/docs.ts";
 
-const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
-const read = (dir: string, ext: RegExp) => fs.readdirSync(path.join(root, dir), { recursive: true, encoding: "utf8" })
-  .filter((f) => ext.test(f)).map((f) => ({ file: `${dir}/${f}`, text: fs.readFileSync(path.join(root, dir, f), "utf8") }));
-const page = read("src", /\.tsx?$/), server = read("server/src", /\.cpp$/);
+const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
+const read = (dir: string, ext: RegExp) =>
+  fs
+    .readdirSync(path.join(root, dir), { recursive: true, encoding: "utf8" })
+    .filter((f) => ext.test(f))
+    .map((f) => ({ file: `${dir}/${f}`, text: fs.readFileSync(path.join(root, dir, f), "utf8") }));
+const page = read("src", /\.tsx?$/),
+  server = read("server/src", /\.cpp$/);
 
 test("every panel, page and dialog id is used by the page, and every one the page uses is exported", () => {
   const used = new Set<string>();
@@ -24,14 +28,25 @@ test("every panel, page and dialog id is used by the page, and every one the pag
     assert.doesNotMatch(text, /"articula\.(panel|page|dialog)\./, `${file} types an id out: use HELP`);
   }
   const names = new Set(INTERFACE.map((e) => e.id.split(".")[2]));
-  assert.deepEqual([...used].filter((n) => !names.has(n)), [], "used, not in INTERFACE");
-  assert.deepEqual([...names].filter((n) => !used.has(n)), [], "in INTERFACE, used nowhere");
+  assert.deepEqual(
+    [...used].filter((n) => !names.has(n)),
+    [],
+    "used, not in INTERFACE",
+  );
+  assert.deepEqual(
+    [...names].filter((n) => !used.has(n)),
+    [],
+    "in INTERFACE, used nowhere",
+  );
 });
 
 test("every message id the page or the server uses is in the catalogue, from where it is said, and every one in it is used", () => {
   const from = new Map<string, string>(MESSAGES.map((m) => [m.id, m.from]));
   const used = new Set<string>();
-  for (const [files, side] of [[page, "page"], [server, "server"]] as const) {
+  for (const [files, side] of [
+    [page, "page"],
+    [server, "server"],
+  ] as const) {
     for (const { file, text } of files) {
       for (const m of text.matchAll(/"(articula\.msg\.[a-z0-9-]+)"/g)) {
         assert.ok(from.has(m[1]), `${file}: ${m[1]} isn't in src/messages.ts`);
@@ -41,14 +56,19 @@ test("every message id the page or the server uses is in the catalogue, from whe
       }
     }
   }
-  assert.deepEqual([...from.keys()].filter((id) => !used.has(id)), [], "in the catalogue, used nowhere");
+  assert.deepEqual(
+    [...from.keys()].filter((id) => !used.has(id)),
+    [],
+    "in the catalogue, used nowhere",
+  );
 });
 
 test("the catalogue: ids of the form, said once, meaning and fix, every {value} declared and used; the server's in one line", () => {
   const seen = new Set<string>();
   for (const m of MESSAGES) {
     assert.match(m.id, /^articula\.msg\.[a-z0-9]+(-[a-z0-9]+)*$/);
-    assert.ok(!seen.has(m.id), `${m.id} twice`); seen.add(m.id);
+    assert.ok(!seen.has(m.id), `${m.id} twice`);
+    seen.add(m.id);
     assert.ok(m.meaning.length > 10 && m.fix.length > 5, `${m.id}: meaning and fix`);
     const holes = new Set([...`${m.title} ${"detail" in m ? m.detail : ""}`.matchAll(/\{(\w+)\}/g)].map((x) => x[1]));
     const params = new Set(Object.keys(("params" in m ? m.params : undefined) ?? {}));
@@ -56,8 +76,10 @@ test("the catalogue: ids of the form, said once, meaning and fix, every {value} 
     // the C++ fills the title only
     if (m.from === "server") assert.ok(!("detail" in m), `${m.id}: a server message's words are its title`);
   }
-  assert.deepEqual(say("articula.msg.outside-workspace", { path: "/a/Tank.mo", root: "/w" }),
-    { id: "articula.msg.outside-workspace", title: "/a/Tank.mo is outside the workspace /w" });
+  assert.deepEqual(say("articula.msg.outside-workspace", { path: "/a/Tank.mo", root: "/w" }), {
+    id: "articula.msg.outside-workspace",
+    title: "/a/Tank.mo is outside the workspace /w",
+  });
 });
 
 test("no inline words left where the messages come from: toasts, failures, the server's refusals", () => {
@@ -65,7 +87,12 @@ test("no inline words left where the messages come from: toasts, failures, the s
     // a toast is a catalogue message (toast(id, …), failed(id, e)), or one said with its id (news(said))
     assert.doesNotMatch(text, /(show|onToast\??\.?)\(\{[^)]*\btitle:\s*[`"']/, `${file}: a toast with its own words`);
     // App's fail(e, id): a failure's toast is a catalogue message too (popover/dialog.ts's fail is its parser's)
-    if (file === "src/App.tsx") assert.doesNotMatch(text, /\bfail\([^)]*,\s*[`"'](?!articula\.msg\.)/, `${file}: a failure titled in its own words`);
+    if (file === "src/App.tsx")
+      assert.doesNotMatch(
+        text,
+        /\bfail\([^)]*,\s*[`"'](?!articula\.msg\.)/,
+        `${file}: a failure titled in its own words`,
+      );
   }
   const cpp = server.find((f) => f.file === "server/src/server.cpp")!.text;
   assert.doesNotMatch(cpp, /runtime_error\(/, "server.cpp: an error with its own words (throw say(id, values))");
@@ -73,36 +100,66 @@ test("no inline words left where the messages come from: toasts, failures, the s
 });
 
 test("docs/export and the server's header are as the code makes them, hold every id, and --check fails when stale", () => {
-  const run = (...a: string[]) => execFileSync(process.execPath, [path.join(root, "scripts/docs-export.ts"), ...a], { cwd: root, stdio: "pipe" });
+  const run = (...a: string[]) =>
+    execFileSync(process.execPath, [path.join(root, "scripts/docs-export.ts"), ...a], { cwd: root, stdio: "pipe" });
   run("--check");
   const dir = path.join(root, "docs/export");
   const help = JSON.parse(fs.readFileSync(path.join(dir, "help-ids.json"), "utf8"));
   assert.equal(help.schema, "paperboat-help-ids/1");
   assert.equal(help.app, "articula");
   const ids = help.ids.map((e: { id: string }) => e.id);
-  assert.deepEqual(ids.slice(0, INTERFACE.length), INTERFACE.map((e) => e.id), "the interface first, in window order");
+  assert.deepEqual(
+    ids.slice(0, INTERFACE.length),
+    INTERFACE.map((e) => e.id),
+    "the interface first, in window order",
+  );
   for (const m of MESSAGES) assert.ok(ids.includes(m.id), m.id);
   for (const k of ["kit.msg.failed", "kit.msg.copied"]) assert.ok(ids.includes(k), k);
-  const keys = JSON.parse(fs.readFileSync(path.join(dir, "keys.json"), "utf8")).keys as { keys: string; command: string; from?: string; does?: string }[];
+  const keys = JSON.parse(fs.readFileSync(path.join(dir, "keys.json"), "utf8")).keys as {
+    keys: string;
+    command: string;
+    from?: string;
+    does?: string;
+  }[];
   assert.ok(keys.some((k) => k.keys === "Ctrl R" && k.command === "simulate"));
   assert.ok(keys.some((k) => k.keys === "Ctrl ," && k.from === "kit"));
   // F1's entry says what it does in both places: the class's documentation on the model, the Interface reference elsewhere
   const f1 = keys.find((k) => k.keys === "F1");
   assert.match(f1?.does ?? "", /On the model \(its diagram or text\): Help with the class's documentation\./);
   assert.match(f1?.does ?? "", /On a panel or dialog: its page in the Interface reference/);
-  const commands = JSON.parse(fs.readFileSync(path.join(dir, "commands.json"), "utf8")).commands as { id: string; label: string; when?: string }[];
+  const commands = JSON.parse(fs.readFileSync(path.join(dir, "commands.json"), "utf8")).commands as {
+    id: string;
+    label: string;
+    when?: string;
+  }[];
   assert.equal(commands.find((c) => c.id === "simulate")?.when, "a model is open");
-  assert.ok(!commands.some((c) => c.id === "view.search" || c.id.startsWith("example:")), "not the quiet ones, not one per example");
-  const settings = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8")).settings as { key: string; values?: unknown[] }[];
+  assert.ok(
+    !commands.some((c) => c.id === "view.search" || c.id.startsWith("example:")),
+    "not the quiet ones, not one per example",
+  );
+  const settings = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8")).settings as {
+    key: string;
+    values?: unknown[];
+  }[];
   assert.deepEqual(settings.find((s) => s.key === "editor.fontSize")?.values, [11, 12, 12.5, 13, 14, 15, 16]);
-  const messages = JSON.parse(fs.readFileSync(path.join(dir, "messages.json"), "utf8")).messages as { id: string; from: string }[];
-  assert.ok(messages.some((m) => m.from === "server") && messages.some((m) => m.from === "page") && messages.some((m) => m.from === "kit"));
+  const messages = JSON.parse(fs.readFileSync(path.join(dir, "messages.json"), "utf8")).messages as {
+    id: string;
+    from: string;
+  }[];
+  assert.ok(
+    messages.some((m) => m.from === "server") &&
+      messages.some((m) => m.from === "page") &&
+      messages.some((m) => m.from === "kit"),
+  );
   // the header: every server message, in its words
   const hpp = fs.readFileSync(path.join(root, "server/include/articula/said.hpp"), "utf8");
-  for (const m of MESSAGES.filter((x) => x.from === "server")) assert.ok(hpp.includes(`{${JSON.stringify(m.id)}, ${JSON.stringify(m.title)}}`), m.id);
+  for (const m of MESSAGES.filter((x) => x.from === "server"))
+    assert.ok(hpp.includes(`{${JSON.stringify(m.id)}, ${JSON.stringify(m.title)}}`), m.id);
 
   // stale: a changed file, a missing one, a leftover and a changed header each fail --check; the export puts them right
-  const file = path.join(dir, "keys.json"), was = fs.readFileSync(file, "utf8"), extra = path.join(dir, "old.json");
+  const file = path.join(dir, "keys.json"),
+    was = fs.readFileSync(file, "utf8"),
+    extra = path.join(dir, "old.json");
   const hppFile = path.join(root, "server/include/articula/said.hpp");
   try {
     fs.writeFileSync(file, was.replace('"simulate"', '"simulated"'));

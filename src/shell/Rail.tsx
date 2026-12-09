@@ -6,14 +6,40 @@ import { useRef, type ReactNode } from "react";
 import { FilesMoreKey, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { makeItem } from "@paperboatlab/ui/packages";
 import { MAKE_WHY, makeFiles } from "../library/make.ts";
-import { emptyFiles, gitMark, visibleEntries, workspaceName, type GitState, type Workspace, type WorkspaceEntry } from "./workspace.ts";
+import {
+  emptyFiles,
+  gitMark,
+  visibleEntries,
+  workspaceName,
+  type GitState,
+  type Workspace,
+  type WorkspaceEntry,
+} from "./workspace.ts";
 import { HELP } from "./docs.ts";
 
-const KIND: Record<string, string> = { model: "M", block: "B", connector: "C", record: "R", function: "F", package: "P", type: "T", class: "C" };
+const KIND: Record<string, string> = {
+  model: "M",
+  block: "B",
+  connector: "C",
+  record: "R",
+  function: "F",
+  package: "P",
+  type: "T",
+  class: "C",
+};
 function Glyph({ entry }: { entry: WorkspaceEntry }) {
-  if (entry.kind === "package") return <span className="ck pkg"><Icon name="package" size={14} /></span>;
+  if (entry.kind === "package")
+    return (
+      <span className="ck pkg">
+        <Icon name="package" size={14} />
+      </span>
+    );
   const kind = entry.classKind ?? "class";
-  return <span className={`ck ck-${kind}`} title={kind}>{KIND[kind] ?? "C"}</span>;
+  return (
+    <span className={`ck ck-${kind}`} title={kind}>
+      {KIND[kind] ?? "C"}
+    </span>
+  );
 }
 
 export type RailTab = "files" | "library";
@@ -114,70 +140,185 @@ export function Rail({
     };
     // a one-file package unfolds into its classes (their depth from their name: Furuta.Parts.Broken is two in)
     const top = inner?.[0]?.name.split(".").length ?? 0;
-    return [row, ...(inner ?? []).map((c): FileEntry => ({
-      path: nestedPath(entry.path, c.name), name: c.name.slice(c.name.lastIndexOf(".") + 1), depth: entry.depth + 1 + c.name.split(".").length - top,
-      kind: c.kind === "package" ? "folder" : "file", glyph: <Glyph entry={{ ...entry, kind: c.kind === "package" ? "package" : "class", classKind: c.kind as WorkspaceEntry["classKind"] }} />,
-      badge: mark(c.name),
-    }))];
+    return [
+      row,
+      ...(inner ?? []).map(
+        (c): FileEntry => ({
+          path: nestedPath(entry.path, c.name),
+          name: c.name.slice(c.name.lastIndexOf(".") + 1),
+          depth: entry.depth + 1 + c.name.split(".").length - top,
+          kind: c.kind === "package" ? "folder" : "file",
+          glyph: (
+            <Glyph
+              entry={{
+                ...entry,
+                kind: c.kind === "package" ? "package" : "class",
+                classKind: c.kind as WorkspaceEntry["classKind"],
+              }}
+            />
+          ),
+          badge: mark(c.name),
+        }),
+      ),
+    ];
   });
-  const find = (entry?: FileEntry) => (entry ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined);
+  const find = (entry?: FileEntry) =>
+    entry ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined;
   const isPackage = (one?: WorkspaceEntry) => !!one && (one.kind === "package" || one.classKind === "package");
   // where New goes from a row: a package itself, else the package folder that holds the row (as the kit's menu does)
-  const holder = (one?: WorkspaceEntry) => (!one || one.kind === "package" ? one
-    : workspace?.entries.find((e) => e.kind === "package" && e.depth === one.depth - 1 && one.path.startsWith(`${e.path}/`)));
+  const holder = (one?: WorkspaceEntry) =>
+    !one || one.kind === "package"
+      ? one
+      : workspace?.entries.find(
+          (e) => e.kind === "package" && e.depth === one.depth - 1 && one.path.startsWith(`${e.path}/`),
+        );
   // the kit's file menu, as the tree gives it, with Check all first on a package (gap 10)
   const isClass = (path: string) => workspace?.entries.some((e) => e.path === path && e.kind === "class") ?? false;
   const menu = (entry?: FileEntry, chosen: FileEntry[] = []): MenuEntry[] => {
-    const files = makeFiles(chosen.map((c) => c.path), isClass);
-    const one = find(entry), own = !!entry && !entry.path.includes("#");
+    const files = makeFiles(
+      chosen.map((c) => c.path),
+      isClass,
+    );
+    const one = find(entry),
+      own = !!entry && !entry.path.includes("#");
     const n = one && own && isPackage(one) ? checkCount?.(one) : undefined;
-    const item = (id: string, label: string, run: () => void, more: Partial<Extract<MenuEntry, { id: string }>> = {}): MenuEntry => ({ id, label, run, ...more });
+    const item = (
+      id: string,
+      label: string,
+      run: () => void,
+      more: Partial<Extract<MenuEntry, { id: string }>> = {},
+    ): MenuEntry => ({ id, label, run, ...more });
     return [
-      ...(one && own && isPackage(one) && onCheckAll ? [item("check", "Check all", () => onCheckAll(one), n !== undefined ? { meta: `${n} ${n === 1 ? "class" : "classes"}` } : {}), "-" as const] : []),
-      ...(readOnly ? [] : [item("new", "New class…", () => onNewClass(holder(one))), item("package", "New package…", () => onNewPackage(holder(one)))]),
+      ...(one && own && isPackage(one) && onCheckAll
+        ? [
+            item(
+              "check",
+              "Check all",
+              () => onCheckAll(one),
+              n !== undefined ? { meta: `${n} ${n === 1 ? "class" : "classes"}` } : {},
+            ),
+            "-" as const,
+          ]
+        : []),
+      ...(readOnly
+        ? []
+        : [
+            item("new", "New class…", () => onNewClass(holder(one))),
+            item("package", "New package…", () => onNewPackage(holder(one))),
+          ]),
       ...(entry && one && one.kind === "class" ? [item("open", "Open", () => onOpen(one.path))] : []),
-      ...(entry && one && own && !readOnly ? ["-" as const, item("rename", "Rename…", () => onRename(one)), ...(one.kind === "class" ? [item("duplicate", "Duplicate…", () => onDuplicate(one))] : [])] : []),
+      ...(entry && one && own && !readOnly
+        ? [
+            "-" as const,
+            item("rename", "Rename…", () => onRename(one)),
+            ...(one.kind === "class" ? [item("duplicate", "Duplicate…", () => onDuplicate(one))] : []),
+          ]
+        : []),
       // Make a package from these… (paperboat#259): before Move to trash, as the mockup has it
       ...(entry && onMake && !readOnly ? ["-" as const, makeItem(files, () => onMake(files), MAKE_WHY)] : []),
-      ...(entry && one && own && !readOnly ? ["-" as const, item("delete", "Move to trash", () => onDelete(one), { icon: "trash", shortcut: "Del" })] : []),
+      ...(entry && one && own && !readOnly
+        ? ["-" as const, item("delete", "Move to trash", () => onDelete(one), { icon: "trash", shortcut: "Del" })]
+        : []),
       ...(entry && one ? ["-" as const, item("copy", "Copy path", () => onCopyPath(one))] : []),
     ];
   };
   const classes = workspace?.entries.filter((entry) => entry.kind === "class").length ?? 0;
 
   return (
-    <Panel help={tab === "files" ? HELP.files : HELP.library} name={workspaceName(workspace)} showName={false} side="left" icon={tab === "files" ? "folder" : "a-library"} width={272}
-      hidden={collapsed} overlay={overlay} onFold={onFold} onHidden={(h) => onToggle?.(h)} className="side-files"
+    <Panel
+      help={tab === "files" ? HELP.files : HELP.library}
+      name={workspaceName(workspace)}
+      showName={false}
+      side="left"
+      icon={tab === "files" ? "folder" : "a-library"}
+      width={272}
+      hidden={collapsed}
+      overlay={overlay}
+      onFold={onFold}
+      onHidden={(h) => onToggle?.(h)}
+      className="side-files"
       count={tab === "files" ? `${classes} ${classes === 1 ? "class" : "classes"}` : undefined}
-      head={<Tabs label="Files and library" value={tab} onChange={onTab} tabs={[{ value: "files", label: "Files" }, { value: "library", label: "Library" }]} />}
-      tools={tab === "files" && filesMenu ? <FilesMoreKey items={filesMenu} /> : undefined}>
+      head={
+        <Tabs
+          label="Files and library"
+          value={tab}
+          onChange={onTab}
+          tabs={[
+            { value: "files", label: "Files" },
+            { value: "library", label: "Library" },
+          ]}
+        />
+      }
+      tools={tab === "files" && filesMenu ? <FilesMoreKey items={filesMenu} /> : undefined}
+    >
       <div className="rail-body" hidden={tab !== "files"} title={workspace?.root}>
         <FileTree
           ref={tree}
           entries={entries}
           active={active}
           ariaLabel="Workspace"
-          labels={{ newFile: "New class…", newFolder: "New package…", rename: "Rename…", duplicate: "Duplicate…", delete: "Move to trash", copyPath: "Copy path", empty: emptyFiles(workspace?.loose) }}
+          labels={{
+            newFile: "New class…",
+            newFolder: "New package…",
+            rename: "Rename…",
+            duplicate: "Duplicate…",
+            delete: "Move to trash",
+            copyPath: "Copy path",
+            empty: emptyFiles(workspace?.loose),
+          }}
           menu={menu}
-          onSelect={onChoose ? (c) => onChoose(makeFiles(c.map((e) => e.path), isClass)) : undefined}
+          onSelect={
+            onChoose
+              ? (c) =>
+                  onChoose(
+                    makeFiles(
+                      c.map((e) => e.path),
+                      isClass,
+                    ),
+                  )
+              : undefined
+          }
           actions={{
             onOpen: (entry, how) => onOpen(fileOf(entry.path), how?.keep),
             // a one-file package's row opens its file as it unfolds
-            onFolder: (entry) => { const one = find(entry); if (one?.kind === "class") onOpen(one.path); },
-            onCopyPath: (entry) => { const one = find(entry); if (one) onCopyPath(one); },
-            ...(readOnly ? {} : {
-              onNewFile: (parent?: FileEntry) => onNewClass(find(parent)),
-              onNewFolder: (parent?: FileEntry) => onNewPackage(find(parent)),
-              onRename: (entry: FileEntry) => { const one = find(entry); if (one) onRename(one); },
-              onDuplicate: (entry: FileEntry) => { const one = find(entry); if (one) onDuplicate(one); },
-              onDelete: (entry: FileEntry) => { const one = find(entry); if (one) onDelete(one); },
-              onMove: (source: FileEntry, target?: FileEntry) => { const one = find(source); if (one) onMove(one, find(target)); },
-              onUndo, onRedo,
-            }),
+            onFolder: (entry) => {
+              const one = find(entry);
+              if (one?.kind === "class") onOpen(one.path);
+            },
+            onCopyPath: (entry) => {
+              const one = find(entry);
+              if (one) onCopyPath(one);
+            },
+            ...(readOnly
+              ? {}
+              : {
+                  onNewFile: (parent?: FileEntry) => onNewClass(find(parent)),
+                  onNewFolder: (parent?: FileEntry) => onNewPackage(find(parent)),
+                  onRename: (entry: FileEntry) => {
+                    const one = find(entry);
+                    if (one) onRename(one);
+                  },
+                  onDuplicate: (entry: FileEntry) => {
+                    const one = find(entry);
+                    if (one) onDuplicate(one);
+                  },
+                  onDelete: (entry: FileEntry) => {
+                    const one = find(entry);
+                    if (one) onDelete(one);
+                  },
+                  onMove: (source: FileEntry, target?: FileEntry) => {
+                    const one = find(source);
+                    if (one) onMove(one, find(target));
+                  },
+                  onUndo,
+                  onRedo,
+                }),
           }}
         />
       </div>
-      <div className="rail-body library-slot" hidden={tab !== "library"}>{children}</div>
+      <div className="rail-body library-slot" hidden={tab !== "library"}>
+        {children}
+      </div>
     </Panel>
   );
 }

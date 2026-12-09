@@ -14,18 +14,45 @@ const scale = Number(new URLSearchParams(location.search).get("scale") ?? 1);
 document.documentElement.style.zoom = String(scale);
 document.documentElement.dataset.app = "articula";
 const api = {
-  selection: [], status: { state: "ready" },
+  selection: [],
+  status: { state: "ready" },
   model: {
-    name: "Tank", entries: [{ name: "p", kind: "connector", class: "FluidPort" }], params: [], connectors: {}, connections: [], components: [],
+    name: "Tank",
+    entries: [{ name: "p", kind: "connector", class: "FluidPort" }],
+    params: [],
+    connectors: {},
+    connections: [],
+    components: [],
     icon: { w: 40, h: 40, g: [], ports: [{ id: "p", side: "bottom", at: 50 }] },
   },
 } as unknown as StudioApi;
 // one box: the 3D view draws its bar only for a run with shapes
-const box = { ident: "box", type: "box", T: [1, 0, 0, 0, 1, 0, 0, 0, 1], r: [0, 0, 0], r_shape: [0, 0, 0], lengthDir: [1, 0, 0], widthDir: [0, 1, 0], length: 1, width: 0.2, height: 0.2, extra: 0, color: [0, 0, 255] };
+const box = {
+  ident: "box",
+  type: "box",
+  T: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+  r: [0, 0, 0],
+  r_shape: [0, 0, 0],
+  lengthDir: [1, 0, 0],
+  widthDir: [0, 1, 0],
+  length: 1,
+  width: 0.2,
+  height: 0.2,
+  extra: 0,
+  color: [0, 0, 255],
+};
 const stage = { width: 330 / scale, height: 880 / scale, display: "flex", flexDirection: "column" } as const;
 createRoot(document.getElementById("root")!).render(
   <div style={{ display: "flex", gap: 20 }}>
-    <div style={stage}><StudioContext.Provider value={api}><ReactFlowProvider><IconView /></ReactFlowProvider></StudioContext.Provider></div>
-    <div style={stage}><Viewport3D run={{ t: [0, 1], series: {}, shapes: [box] }} theme="light" /></div>
+    <div style={stage}>
+      <StudioContext.Provider value={api}>
+        <ReactFlowProvider>
+          <IconView />
+        </ReactFlowProvider>
+      </StudioContext.Provider>
+    </div>
+    <div style={stage}>
+      <Viewport3D run={{ t: [0, 1], series: {}, shapes: [box] }} theme="light" />
+    </div>
   </div>,
 );

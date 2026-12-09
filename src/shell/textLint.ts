@@ -18,7 +18,9 @@ export function diagnosticsOf(doc: Text, messages: Message[]): Diagnostic[] {
       let end = at;
       while (end > 0 && /\s/.test(doc.sliceString(end - 1, end))) end--;
       out.push({
-        from: Math.max(end - 1, 0), to: end, severity,
+        from: Math.max(end - 1, 0),
+        to: end,
+        severity,
         message: `${m.text} (omc points at ${m.line}:${m.column ?? 1}, the next token): a ; is missing here.`,
         actions: [{ name: "Add ;", apply: (view, _from, to) => view.dispatch({ changes: { from: to, insert: ";" } }) }],
       });

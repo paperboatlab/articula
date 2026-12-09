@@ -8,7 +8,9 @@ import type { ComponentInst, StudioModel } from "../model/types.ts";
  *  element is its plate: "R[1].p" is part R, port p. */
 export function split(path: string): { part: string; port: string } {
   const dot = path.indexOf(".");
-  return dot < 0 ? { part: path, port: path } : { part: path.slice(0, dot).replace(/\[[^\]]*\]$/, ""), port: path.slice(dot + 1) };
+  return dot < 0
+    ? { part: path, port: path }
+    : { part: path.slice(0, dot).replace(/\[[^\]]*\]$/, ""), port: path.slice(dot + 1) };
 }
 export const pathOf = (part: ComponentInst, port: string) => (isConnector(part) ? part.name : `${part.name}.${port}`);
 
@@ -42,6 +44,7 @@ export function wireError(model: StudioModel, a: string, b: string): string | nu
 }
 
 /** Does the wire a-b already exist (either way round)? */
-export const hasWire = (model: StudioModel, a: string, b: string) => model.connections.some((c) => (c.a === a && c.b === b) || (c.a === b && c.b === a));
+export const hasWire = (model: StudioModel, a: string, b: string) =>
+  model.connections.some((c) => (c.a === a && c.b === b) || (c.a === b && c.b === a));
 
 export const kindOf = (connectors: Connectors, port: IconPort) => connectors[port.class]?.kind;

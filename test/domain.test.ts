@@ -14,14 +14,32 @@ test("domain: a class takes its domain from its path; a user's class has none", 
 });
 
 test("domain colours are the kit's tokens (paperboat-ui#165), never articula's own copy", async () => {
-  const fs = await import("node:fs"), module = await import("node:module"), path = await import("node:path");
-  const ROOT = process.cwd();  // npm test runs here (the tests run bundled from elsewhere)
-  const tokens = fs.readFileSync(module.createRequire(path.join(ROOT, "package.json")).resolve("@paperboatlab/ui/tokens.css"), "utf8");
-  const paths = ["Modelica.Blocks.Math.Gain", "Modelica.Electrical.Analog.Basic.Resistor", "Modelica.Mechanics.Rotational.Components.Damper",
-    "Modelica.Mechanics.Translational.Components.Mass", "Modelica.Mechanics.MultiBody.Parts.Body", "Modelica.Thermal.HeatTransfer.Components.HeatCapacitor",
-    "Modelica.Fluid.Vessels.OpenTank", "Modelica.Magnetic.FluxTubes.Basic.Ground"];
+  const fs = await import("node:fs"),
+    module = await import("node:module"),
+    path = await import("node:path");
+  const ROOT = process.cwd(); // npm test runs here (the tests run bundled from elsewhere)
+  const tokens = fs.readFileSync(
+    module.createRequire(path.join(ROOT, "package.json")).resolve("@paperboatlab/ui/tokens.css"),
+    "utf8",
+  );
+  const paths = [
+    "Modelica.Blocks.Math.Gain",
+    "Modelica.Electrical.Analog.Basic.Resistor",
+    "Modelica.Mechanics.Rotational.Components.Damper",
+    "Modelica.Mechanics.Translational.Components.Mass",
+    "Modelica.Mechanics.MultiBody.Parts.Body",
+    "Modelica.Thermal.HeatTransfer.Components.HeatCapacitor",
+    "Modelica.Fluid.Vessels.OpenTank",
+    "Modelica.Magnetic.FluxTubes.Basic.Ground",
+  ];
   for (const d of paths.map(domainOf)) assert.match(tokens, new RegExp(`--dom-${d}:`), `the kit defines --dom-${d}`);
-  const own = fs.readdirSync(path.join(ROOT, "src"), { recursive: true }).filter((f) => String(f).endsWith(".css"))
-    .flatMap((f) => [...fs.readFileSync(path.join(ROOT, "src", String(f)), "utf8").matchAll(/(--dom-[\w-]+)\s*:/g)].map((m) => `${f}: ${m[1]}`));
+  const own = fs
+    .readdirSync(path.join(ROOT, "src"), { recursive: true })
+    .filter((f) => String(f).endsWith(".css"))
+    .flatMap((f) =>
+      [...fs.readFileSync(path.join(ROOT, "src", String(f)), "utf8").matchAll(/(--dom-[\w-]+)\s*:/g)].map(
+        (m) => `${f}: ${m[1]}`,
+      ),
+    );
   assert.deepEqual(own, [], "no stylesheet of articula's sets a domain colour");
 });

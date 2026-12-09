@@ -44,7 +44,15 @@ export function Packages({ omc }: { omc: OmcCalls }) {
       .op<Index>("packages", { action: "index" })
       .then((found) => {
         if (!live) return;
-        setIndex(found.libraries.map((l) => ({ name: l.name, latest: l.versions[0], versions: l.versions, repo: l.repo, note: l.repo.replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/\.git$/, "") })));
+        setIndex(
+          found.libraries.map((l) => ({
+            name: l.name,
+            latest: l.versions[0],
+            versions: l.versions,
+            repo: l.repo,
+            note: l.repo.replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/\.git$/, ""),
+          })),
+        );
         setIndexState({ loading: "", error: "", loaded: true });
       })
       .catch((failure) => live && setIndexState({ loading: "", error: message(failure), loaded: false }));
@@ -67,8 +75,15 @@ export function Packages({ omc }: { omc: OmcCalls }) {
           packages: status.libraries.map((l) => ({ name: l.name, version: l.versions.join(", ") })),
           empty: "No libraries installed. Add one from the index.",
           actions: [
-            { label: "Reload", run: () => void run("reading the libraries", () => omc.op<Status>("packages", { action: "status" })) },
-            { label: "Upgrade all", title: "Install the newest version of every installed library", run: () => void run("upgrading the libraries", () => omc.op<Status>("packages", { action: "upgrade" })) },
+            {
+              label: "Reload",
+              run: () => void run("reading the libraries", () => omc.op<Status>("packages", { action: "status" })),
+            },
+            {
+              label: "Upgrade all",
+              title: "Install the newest version of every installed library",
+              run: () => void run("upgrading the libraries", () => omc.op<Status>("packages", { action: "upgrade" })),
+            },
           ],
         }
       }
@@ -82,7 +97,9 @@ export function Packages({ omc }: { omc: OmcCalls }) {
         pickVersion: true,
         add: (name, version) =>
           // its toast is the package change's (App's onPackages: added, in the Library now), not one of its own
-          void run(`installing ${name}${version ? ` ${version}` : ""}`, () => omc.op<Status>("packages", { action: "install", name, version: version ?? "" })),
+          void run(`installing ${name}${version ? ` ${version}` : ""}`, () =>
+            omc.op<Status>("packages", { action: "install", name, version: version ?? "" }),
+          ),
       }}
     />
   );

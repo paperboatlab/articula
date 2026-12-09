@@ -17,7 +17,9 @@ const STATUS: OmcStatus = { state: "ready", version: "OpenModelica 1.27.0" };
 function store(readOnly?: string) {
   const sent: string[] = [];
   const omc = {
-    op: (op: string) => (sent.push(op), Promise.resolve({ file: "/ex/New.mo", model: "New", path: "/ex/P", name: "P" })),
+    op: (op: string) => (
+      sent.push(op), Promise.resolve({ file: "/ex/New.mo", model: "New", path: "/ex/P", name: "P" })
+    ),
     call: (expr: string) => (sent.push(expr), Promise.resolve("true")),
     cancel: () => Promise.resolve(),
   } as unknown as OmcClient;
@@ -49,16 +51,44 @@ test("an example's store refuses every write with the words pointing to Copy, an
 test("a folder that isn't an example takes the same writes (the copy is a normal folder)", async () => {
   const { actions, sent } = store();
   for (const [, run] of writes(actions)) await run();
-  assert.deepEqual(sent.filter((s) => !s.includes("(")).slice(0, 8), ["create_class", "new_package", "duplicate_class", "rename_class", "delete_class", "delete_package", "move_class", "open"]);
+  assert.deepEqual(sent.filter((s) => !s.includes("(")).slice(0, 8), [
+    "create_class",
+    "new_package",
+    "duplicate_class",
+    "rename_class",
+    "delete_class",
+    "delete_package",
+    "move_class",
+    "open",
+  ]);
 });
 
 test("an example's Files rail: no drag to move (nor New, Rename, Duplicate, Delete in its menu)", () => {
-  const workspace: Workspace = { root: "/ex", entries: [{ name: "Plant", path: "/ex/Plant.mo", kind: "class", classKind: "model", depth: 0 }] } as Workspace;
+  const workspace: Workspace = {
+    root: "/ex",
+    entries: [{ name: "Plant", path: "/ex/Plant.mo", kind: "class", classKind: "model", depth: 0 }],
+  } as Workspace;
   const noop = () => undefined;
-  const rail = (readOnly: boolean) => renderToStaticMarkup(createElement(Rail, {
-    tab: "files", onTab: noop, workspace, git: null, onOpen: noop, onNewClass: noop, onNewPackage: noop, onDuplicate: noop, onRename: noop,
-    onDelete: noop, onCopyPath: noop, onMove: noop, readOnly, children: null,
-  }));
+  const rail = (readOnly: boolean) =>
+    renderToStaticMarkup(
+      createElement(Rail, {
+        tab: "files",
+        onTab: noop,
+        workspace,
+        git: null,
+        onOpen: noop,
+        onNewClass: noop,
+        onNewPackage: noop,
+        onDuplicate: noop,
+        onRename: noop,
+        onDelete: noop,
+        onCopyPath: noop,
+        onMove: noop,
+        readOnly,
+        // biome-ignore lint/correctness/noChildrenProp: createElement's props, and Rail's props require children
+        children: null,
+      }),
+    );
   assert.match(rail(false), /draggable="true"/);
   assert.doesNotMatch(rail(true), /draggable="true"/);
 });

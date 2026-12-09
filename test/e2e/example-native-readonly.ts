@@ -24,19 +24,27 @@ if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inhe
 const daemon = process.env.PAPERBOATD || "paperboatd";
 const cli = process.env.PAPERBOAT_BIN || "paperboat";
 const version = spawnSync(daemon, ["--version"], { encoding: "utf8" }).stdout ?? "";
-const [, major, minor, patch, beta] = (version.match(/(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?/) ?? []).map((v) => (v === undefined ? Infinity : Number(v)));
-const recent = major !== undefined && (major * 1e6 + minor * 1e3 + patch > 2000 || (major * 1e6 + minor * 1e3 + patch === 2000 && beta >= 9));
+const [, major, minor, patch, beta] = (version.match(/(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?/) ?? []).map((v) =>
+  v === undefined ? Infinity : Number(v),
+);
+const recent =
+  major !== undefined &&
+  (major * 1e6 + minor * 1e3 + patch > 2000 || (major * 1e6 + minor * 1e3 + patch === 2000 && beta >= 9));
 assert.ok(recent, `paperboatd 0.2.0-beta.9 or newer (read-only leases), not "${version.trim()}"`);
 assert.equal(spawnSync("sh", ["-c", "command -v omc"]).status, 0, "an omc on PATH for the native backend");
 
 const id = "modelica/99-writes";
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-ro-")));
-const checkout = path.join(tmp, "examples"), ex = path.join(checkout, id);
-const escape = path.join(ex, "escaped.txt");
+const checkout = path.join(tmp, "examples"),
+  ex = path.join(checkout, id);
+const escapePath = path.join(ex, "escaped.txt");
 fs.mkdirSync(ex, { recursive: true });
 // a paperboat-examples checkout as the CLI finds one (golden.py at its top), with two models whose code writes
 fs.writeFileSync(path.join(checkout, "golden.py"), "");
-fs.writeFileSync(path.join(ex, "example.toml"), 'app = "articula"\nname = "99 Writes"\ndescription = "A model that writes a file"\n');
+fs.writeFileSync(
+  path.join(ex, "example.toml"),
+  'app = "articula"\nname = "99 Writes"\ndescription = "A model that writes a file"\n',
+);
 const writer = (name: string, file: string) => `model ${name} "Writes ${file} as it starts"
   function put
     input String file;
@@ -62,51 +70,76 @@ equation
   end when;
 end ${name};
 `;
-fs.writeFileSync(path.join(ex, "Escape.mo"), writer("Escape", escape));        // into the example, by absolute path
-fs.writeFileSync(path.join(ex, "Scratch.mo"), writer("Scratch", "scratch.txt"));  // relative: the lease's work folder
+fs.writeFileSync(path.join(ex, "Escape.mo"), writer("Escape", escapePath)); // into the example, by absolute path
+fs.writeFileSync(path.join(ex, "Scratch.mo"), writer("Scratch", "scratch.txt")); // relative: the lease's work folder
 const git = (...a: string[]) => spawnSync("git", ["-C", checkout, ...a], { encoding: "utf8" });
-for (const a of [["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "examples"]])
+for (const a of [
+  ["init", "-q"],
+  ["add", "-A"],
+  ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "examples"],
+])
   assert.equal(git(...a).status, 0, `git ${a[0]}`);
 const status = () => git("status", "--porcelain", "--untracked-files=all", "--ignored").stdout;
 assert.equal(status(), "", "the checkout starts clean");
 
 const runtimeDir = path.join(tmp, "run");
 const env = {
-  ...process.env, PAPERBOAT_HOME: path.join(tmp, "home"), PAPERBOAT_RUNTIME_DIR: runtimeDir, PAPERBOAT_BACKENDS: "native",
-  PAPERBOATD: daemon, PAPERBOAT_BIN: cli, PAPERBOAT_EXAMPLES_DIR: checkout, ARTICULA_WORKSPACE: path.join(tmp, "articula"),
-  PAPERBOAT_EXAMPLE: id,  // as `paperboat example open` starts the server
+  ...process.env,
+  PAPERBOAT_HOME: path.join(tmp, "home"),
+  PAPERBOAT_RUNTIME_DIR: runtimeDir,
+  PAPERBOAT_BACKENDS: "native",
+  PAPERBOATD: daemon,
+  PAPERBOAT_BIN: cli,
+  PAPERBOAT_EXAMPLES_DIR: checkout,
+  ARTICULA_WORKSPACE: path.join(tmp, "articula"),
+  PAPERBOAT_EXAMPLE: id, // as `paperboat example open` starts the server
 };
-const listed = JSON.parse(spawnSync(cli, ["example", "list", "--json"], { env, encoding: "utf8" }).stdout) as { id: string; path: string; root?: string }[];
+const listed = JSON.parse(spawnSync(cli, ["example", "list", "--json"], { env, encoding: "utf8" }).stdout) as {
+  id: string;
+  path: string;
+  root?: string;
+}[];
 assert.equal(fs.realpathSync(listed.find((x) => x.id === id)!.path), ex, "paperboat lists the example");
 
 // paperboatd's control socket (paperboat/docs/control.md): one request, its reply
-const control = (op: string, args: Record<string, unknown> = {}) => new Promise<any>((ok, no) => {
-  const s = net.createConnection(path.join(runtimeDir, "control.sock"));
-  let buf = "";
-  s.on("error", no);
-  s.on("connect", () => s.write(JSON.stringify({ id: 1, op, args }) + "\n"));
-  s.on("data", (d) => {
-    buf += d;
-    for (let at; (at = buf.indexOf("\n")) >= 0; buf = buf.slice(at + 1)) {
-      const m = JSON.parse(buf.slice(0, at));
-      if (m.id === 1) return void (s.end(), m.ok ? ok(m.result) : no(new Error(m.error)));
-    }
+const control = (op: string, args: Record<string, unknown> = {}) =>
+  new Promise<any>((ok, no) => {
+    const s = net.createConnection(path.join(runtimeDir, "control.sock"));
+    let buf = "";
+    s.on("error", no);
+    s.on("connect", () => s.write(JSON.stringify({ id: 1, op, args }) + "\n"));
+    s.on("data", (d) => {
+      buf += d;
+      for (let at: number; (at = buf.indexOf("\n")) >= 0; buf = buf.slice(at + 1)) {
+        const m = JSON.parse(buf.slice(0, at));
+        if (m.id === 1) return void (s.end(), m.ok ? ok(m.result) : no(new Error(m.error)));
+      }
+    });
   });
-});
 
 const port = 30700 + Math.floor(Math.random() * 90);
-const server = spawn(path.join(root, "server/build/articula-server"), [ex, "--port", String(port)], { env, stdio: ["ignore", "pipe", "inherit"] });
+const server = spawn(path.join(root, "server/build/articula-server"), [ex, "--port", String(port)], {
+  env,
+  stdio: ["ignore", "pipe", "inherit"],
+});
 await new Promise<void>((ok) => server.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok()));
 const ws = new WebSocket(`ws://127.0.0.1:${port}`);
 await new Promise((ok) => (ws.onopen = ok));
 let n = 0;
 const waiting = new Map<number, (r: { ok: boolean; result?: any; error?: string }) => void>();
-ws.onmessage = (m) => { const r = JSON.parse(String(m.data)); if (r.id && "ok" in r && waiting.has(r.id)) { waiting.get(r.id)!(r); waiting.delete(r.id); } };
-const op = (o: Record<string, unknown>) => new Promise<{ ok: boolean; result?: any; error?: string }>((ok) => {
-  const msg = { id: ++n, ...o };
-  waiting.set(msg.id, ok);
-  ws.send(JSON.stringify(msg));
-});
+ws.onmessage = (m) => {
+  const r = JSON.parse(String(m.data));
+  if (r.id && "ok" in r && waiting.has(r.id)) {
+    waiting.get(r.id)!(r);
+    waiting.delete(r.id);
+  }
+};
+const op = (o: Record<string, unknown>) =>
+  new Promise<{ ok: boolean; result?: any; error?: string }>((ok) => {
+    const msg = { id: ++n, ...o };
+    waiting.set(msg.id, ok);
+    ws.send(JSON.stringify(msg));
+  });
 
 try {
   console.log(`server on ${port}, ${ex}; ${version.trim()}, native`);
@@ -120,11 +153,19 @@ try {
   assert.equal(escaped.ok, false, "a write into the example was let through");
   assert.match(escaped.error ?? "", /Permission denied/, escaped.error);
   assert.match(escaped.error ?? "", /is read-only: it is an example; copy it/, escaped.error);
-  assert.ok(!fs.existsSync(escape), "nothing landed in the example");
+  assert.ok(!fs.existsSync(escapePath), "nothing landed in the example");
   console.log(`refused: ${escaped.error}`);
 
   // the lease: read-only, held by Landlock natively
-  const leases = (await control("ps")) as { owner: string; mode: string; backend: string; readonly?: boolean; isolation?: string[]; work: string; project: string }[];
+  const leases = (await control("ps")) as {
+    owner: string;
+    mode: string;
+    backend: string;
+    readonly?: boolean;
+    isolation?: string[];
+    work: string;
+    project: string;
+  }[];
   const lease = leases.find((l) => l.mode === "session" && l.owner === `articula:${ex}`);
   assert.ok(lease, `omc's lease: ${JSON.stringify(leases)}`);
   assert.equal(lease.backend, "native");
@@ -135,14 +176,26 @@ try {
   assert.ok((await op({ op: "open", file: path.join(ex, "Scratch.mo") })).ok);
   const scratch = await op({ op: "simulate", model: "Scratch", stop: 0.1 });
   assert.ok(scratch.ok, scratch.error);
-  assert.equal(fs.readFileSync(path.join(lease.work, "scratch.txt"), "utf8"), "written\n", "the relative write is in the work folder");
+  assert.equal(
+    fs.readFileSync(path.join(lease.work, "scratch.txt"), "utf8"),
+    "written\n",
+    "the relative write is in the work folder",
+  );
   const flat = await op({ op: "transfer", mode: "export", kind: "flat", model: "Scratch", out: "out/flat.mo" });
   assert.ok(flat.ok, flat.error);
-  assert.ok(fs.existsSync(path.join(env.ARTICULA_WORKSPACE, "exports", path.basename(ex), "out", "flat.mo")), "the export is in Articula's folder");
+  assert.ok(
+    fs.existsSync(path.join(env.ARTICULA_WORKSPACE, "exports", path.basename(ex), "out", "flat.mo")),
+    "the export is in Articula's folder",
+  );
   console.log(`relative write in ${lease.work}, export in ${env.ARTICULA_WORKSPACE}`);
 
   // the app's own refusal still comes first for its ops
-  const saved = await op({ op: "save", model: "Scratch", file: path.join(ex, "Scratch.mo"), content: "model Scratch end Scratch;" });
+  const saved = await op({
+    op: "save",
+    model: "Scratch",
+    file: path.join(ex, "Scratch.mo"),
+    content: "model Scratch end Scratch;",
+  });
   assert.match(saved.error ?? "", /is an example: it opens read-only/);
 
   assert.equal(status(), "", "the example is byte for byte as it was");
@@ -151,7 +204,16 @@ try {
   ws.close();
   server.kill("SIGTERM");
   await new Promise((ok) => server.once("exit", ok));
-  await control("shutdown").catch(() => {});  // the test's own daemon, on its own socket: wait until it is gone
-  for (let i = 0; i < 100 && (await control("hello").then(() => true, () => false)); i++) await new Promise((ok) => setTimeout(ok, 100));
+  await control("shutdown").catch(() => {}); // the test's own daemon, on its own socket: wait until it is gone
+  for (
+    let i = 0;
+    i < 100 &&
+    (await control("hello").then(
+      () => true,
+      () => false,
+    ));
+    i++
+  )
+    await new Promise((ok) => setTimeout(ok, 100));
   fs.rmSync(tmp, { recursive: true, force: true });
 }

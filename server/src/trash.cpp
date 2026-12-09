@@ -82,8 +82,7 @@ std::optional<json> meta_of(const fs::path& at) {
   try {
     json m = json::parse(in);
     if (m.is_object()) return m;
-  } catch (const std::exception&) {
-  }
+  } catch (const std::exception&) {}
   return std::nullopt;
 }
 
@@ -100,7 +99,9 @@ std::pair<std::string, std::string> split_ext(const std::string& p) {
 }
 
 Folder::Folder(fs::path root, fs::path dir, std::string actor)
-    : root_(fs::absolute(std::move(root)).lexically_normal()), dir_(fs::absolute(std::move(dir)).lexically_normal()), actor_(std::move(actor)) {}
+    : root_(fs::absolute(std::move(root)).lexically_normal()),
+      dir_(fs::absolute(std::move(dir)).lexically_normal()),
+      actor_(std::move(actor)) {}
 
 fs::path Folder::inside(const std::string& rel) const {
   if (rel.empty() || rel.find('\0') != std::string::npos || fs::path(rel).is_absolute())
@@ -153,21 +154,42 @@ json Folder::list() const {
     if (!id_ok(id) || !e.is_directory()) continue;
     if (const auto m = meta_of(e.path()); m && (*m)["path"].is_string()) {
       // a field that isn't a string (a hand-edited entry, another app's bad one) reads as missing: the list still reads
-      const auto text = [&](const char* k, const char* none) { const auto it = m->find(k); return it != m->end() && it->is_string() ? it->get<std::string>() : std::string(none); };
-      out.push_back({{"id", id}, {"path", (*m)["path"]}, {"kind", text("kind", "file") == "folder" ? "folder" : "file"}, {"time", text("time", "")}, {"actor", text("actor", "")}});
+      const auto text = [&](const char* k, const char* none) {
+        const auto it = m->find(k);
+        return it != m->end() && it->is_string() ? it->get<std::string>() : std::string(none);
+      };
+      out.push_back({{"id", id},
+                     {"path", (*m)["path"]},
+                     {"kind", text("kind", "file") == "folder" ? "folder" : "file"},
+                     {"time", text("time", "")},
+                     {"actor", text("actor", "")}});
       continue;
     }
     // an older entry (Julix's `<time>/<path>`): the path is the one thing it holds, down its single folders
     fs::path rel;
-    auto names = [&](const fs::path& d) { std::vector<fs::path> n; for (const auto& x : fs::directory_iterator(e.path() / d, ec)) n.push_back(x.path().filename()); return n; };
+    auto names = [&](const fs::path& d) {
+      std::vector<fs::path> n;
+      for (const auto& x : fs::directory_iterator(e.path() / d, ec)) n.push_back(x.path().filename());
+      return n;
+    };
     auto here = names(rel);
-    while (here.size() == 1 && fs::is_directory(e.path() / rel / here[0])) { rel /= here[0]; here = names(rel); }
+    while (here.size() == 1 && fs::is_directory(e.path() / rel / here[0])) {
+      rel /= here[0];
+      here = names(rel);
+    }
     const fs::path one = here.size() == 1 ? rel / here[0] : rel;
     if (one.empty()) continue;
-    const auto when = std::chrono::system_clock::now() + std::chrono::duration_cast<std::chrono::system_clock::duration>(fs::last_write_time(e.path(), ec) - fs::file_time_type::clock::now());
-    out.push_back({{"id", id}, {"path", generic(one)}, {"kind", fs::is_directory(e.path() / one) ? "folder" : "file"}, {"time", iso(when)}, {"actor", ""}});
+    const auto when =
+        std::chrono::system_clock::now() + std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                                               fs::last_write_time(e.path(), ec) - fs::file_time_type::clock::now());
+    out.push_back({{"id", id},
+                   {"path", generic(one)},
+                   {"kind", fs::is_directory(e.path() / one) ? "folder" : "file"},
+                   {"time", iso(when)},
+                   {"actor", ""}});
   }
-  std::sort(out.begin(), out.end(), [](const json& a, const json& b) { return a["time"].get<std::string>() > b["time"].get<std::string>(); });
+  std::sort(out.begin(), out.end(),
+            [](const json& a, const json& b) { return a["time"].get<std::string>() > b["time"].get<std::string>(); });
   return out;
 }
 
@@ -181,22 +203,24 @@ json Folder::restore(const std::string& id, const std::optional<std::string>& to
   const std::string path = t["path"];
   // where the entry says it is: inside the entry, never its own trashed.json (a bad or hand-edited entry)
   const auto m = meta_of(at);
-  const std::string stored = m && (*m).contains("stored") && (*m)["stored"].is_string() ? (*m)["stored"].get<std::string>() : path;
+  const std::string stored =
+      m && (*m).contains("stored") && (*m)["stored"].is_string() ? (*m)["stored"].get<std::string>() : path;
   const fs::path item = (at / fs::path(stored)).lexically_normal();
-  if (fs::path(path).is_absolute() || fs::path(stored).is_absolute() || item == at.lexically_normal() || !under(item, at) ||
-      (m && item == (at / "trashed.json").lexically_normal()) || !under(landing(item), real(at)))
+  if (fs::path(path).is_absolute() || fs::path(stored).is_absolute() || item == at.lexically_normal() ||
+      !under(item, at) || (m && item == (at / "trashed.json").lexically_normal()) || !under(landing(item), real(at)))
     throw Refused(path + ": its trash entry names a path outside it", "refused");
   if (!present(item)) throw Refused(path + " isn't in the trash any more", "trash-gone");
   std::string dest = to.value_or(path);
   inside(dest);
   const auto [stem, ext] = split_ext(dest);
-  for (int n = 1; present(inside(dest)); n++) dest = stem + " (restored" + (n > 1 ? " " + std::to_string(n) : "") + ")" + ext;
+  for (int n = 1; present(inside(dest)); n++)
+    dest = stem + " (restored" + (n > 1 ? " " + std::to_string(n) : "") + ")" + ext;
   const fs::path abs = inside(dest);
   fs::create_directories(abs.parent_path());
   fs::rename(item, abs);
   std::error_code ec;
   fs::remove(at / "trashed.json", ec);
-  for (fs::path d = item.parent_path(); under(d, at); d = d.parent_path())   // the folders left empty, the entry's too
+  for (fs::path d = item.parent_path(); under(d, at); d = d.parent_path())  // the folders left empty, the entry's too
     if (!fs::is_empty(d, ec) || ec || !fs::remove(d, ec)) break;
   return {{"path", generic(fs::path(dest).lexically_normal())}, {"kind", t["kind"]}};
 }
@@ -213,7 +237,7 @@ void Folder::purge(const std::optional<std::string>& id) {
 }
 
 int Folder::clear(std::chrono::milliseconds keep, std::chrono::system_clock::time_point now) {
-  const std::string cutoff = iso(now - keep);   // the same ISO form: older sorts first
+  const std::string cutoff = iso(now - keep);  // the same ISO form: older sorts first
   int n = 0;
   for (const auto& t : list()) {
     const std::string time = t["time"];

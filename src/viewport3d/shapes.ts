@@ -23,7 +23,11 @@ type Vec = [number, number, number];
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const scale = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k];
 const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const cross = (a: Vec, b: Vec): Vec => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
 const unit = (a: Vec): Vec => {
   const n = Math.hypot(...a);
   return n > 1e-12 ? scale(a, 1 / n) : [0, 0, 0];
@@ -36,12 +40,20 @@ const unit = (a: Vec): Vec => {
 export function shapeMatrix(s: Shape, at: (v: Value) => number): number[] {
   const v3 = (a: Value[]): Vec => [at(a[0] ?? 0), at(a[1] ?? 0), at(a[2] ?? 0)];
   const T = s.T.map(at);
-  const toWorld = (u: Vec): Vec => [T[0] * u[0] + T[3] * u[1] + T[6] * u[2], T[1] * u[0] + T[4] * u[1] + T[7] * u[2], T[2] * u[0] + T[5] * u[1] + T[8] * u[2]];
+  const toWorld = (u: Vec): Vec => [
+    T[0] * u[0] + T[3] * u[1] + T[6] * u[2],
+    T[1] * u[0] + T[4] * u[1] + T[7] * u[2],
+    T[2] * u[0] + T[5] * u[1] + T[8] * u[2],
+  ];
   const ex = unit(v3(s.lengthDir));
   let ey = unit(sub(v3(s.widthDir), scale(ex, dot(v3(s.widthDir), ex))));
   if (!Math.hypot(...ey)) ey = unit(cross(ex, Math.abs(ex[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
   const ez = cross(ex, ey);
-  const [X, Y, Z] = [toWorld(scale(ex, at(s.length))), toWorld(scale(ey, at(s.width))), toWorld(scale(ez, at(s.height)))];
+  const [X, Y, Z] = [
+    toWorld(scale(ex, at(s.length))),
+    toWorld(scale(ey, at(s.width))),
+    toWorld(scale(ez, at(s.height))),
+  ];
   const r = v3(s.r);
   const p = toWorld(v3(s.r_shape));
   return [...X, 0, ...Y, 0, ...Z, 0, r[0] + p[0], r[1] + p[1], r[2] + p[2], 1];
@@ -77,12 +89,18 @@ export function entityMatrix(s: Shape, at: (v: Value) => number): number[] {
 export function kitShape(type: string): "box" | "sphere" | "cylinder" | "cone" {
   if (type === "sphere") return "sphere";
   if (type === "cone") return "cone";
-  if (type === "cylinder" || type === "pipecylinder" || type === "pipe" || type === "gearwheel" || type === "spring") return "cylinder";
+  if (type === "cylinder" || type === "pipecylinder" || type === "pipe" || type === "gearwheel" || type === "spring")
+    return "cylinder";
   // ponytail: beam and file:// CAD parts draw as their box; load meshes when CAD import lands (#44 §4)
   return "box";
 }
 
-export const KIT_SIZE = { box: [1, 1, 1], sphere: [0.5, 0.5, 0.5], cylinder: [0.5, 1, 0.5], cone: [0.5, 1, 0.5] } as const;
+export const KIT_SIZE = {
+  box: [1, 1, 1],
+  sphere: [0.5, 0.5, 0.5],
+  cylinder: [0.5, 1, 0.5],
+  cone: [0.5, 1, 0.5],
+} as const;
 
 /** The world box [min, max] around the shapes at sample `at`: the unit's eight corners through shapeMatrix. */
 export function bounds(shapes: Shape[], at: (v: Value) => number): [Vec, Vec] {
@@ -90,12 +108,19 @@ export function bounds(shapes: Shape[], at: (v: Value) => number): [Vec, Vec] {
   const hi: Vec = [-Infinity, -Infinity, -Infinity];
   for (const s of shapes) {
     const m = shapeMatrix(s, at);
-    for (const x of [0, 1]) for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5])
-      for (let k = 0; k < 3; k++) {
-        const w = m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k];
-        lo[k] = Math.min(lo[k], w);
-        hi[k] = Math.max(hi[k], w);
-      }
+    for (const x of [0, 1])
+      for (const y of [-0.5, 0.5])
+        for (const z of [-0.5, 0.5])
+          for (let k = 0; k < 3; k++) {
+            const w = m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k];
+            lo[k] = Math.min(lo[k], w);
+            hi[k] = Math.max(hi[k], w);
+          }
   }
-  return shapes.length ? [lo, hi] : [[0, 0, 0], [0, 0, 0]];
+  return shapes.length
+    ? [lo, hi]
+    : [
+        [0, 0, 0],
+        [0, 0, 0],
+      ];
 }

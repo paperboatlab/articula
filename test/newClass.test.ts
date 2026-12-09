@@ -26,7 +26,10 @@ test("the open model picks its own package, or the root", () => {
 });
 
 test("package choices are the root then the tree", () => {
-  assert.deepEqual(packageOptions(workspace).map((o) => o.value), ["", "Pkg", "Pkg.Sub"]);
+  assert.deepEqual(
+    packageOptions(workspace).map((o) => o.value),
+    ["", "Pkg", "Pkg.Sub"],
+  );
   assert.deepEqual(packageOptions(null), [{ value: "", label: "workspace root" }]);
 });
 

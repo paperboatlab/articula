@@ -6,14 +6,24 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { StudioModel } from "../src/model/types.ts";
 import type { OmcClient, OmcStatus } from "../src/omc/omc.ts";
-import { Simulate, changedOf, conditionVars, outputWarnings, overridable, stopWhere, stopWords } from "../src/simulate/Simulate.tsx";
+import {
+  Simulate,
+  changedOf,
+  conditionVars,
+  outputWarnings,
+  overridable,
+  stopWhere,
+  stopWords,
+} from "../src/simulate/Simulate.tsx";
 import { useStudioStore, type Actions } from "../src/store/index.tsx";
 
 const STATUS: OmcStatus = { state: "ready", version: "OpenModelica 1.27.0" };
 
 test("simulate sends the picked model to the op", async () => {
   const sent: [string, unknown][] = [];
-  const omc = { op: (op: string, args: unknown) => (sent.push([op, args]), Promise.resolve({ t: [], series: {}, names: [] })) } as unknown as OmcClient;
+  const omc = {
+    op: (op: string, args: unknown) => (sent.push([op, args]), Promise.resolve({ t: [], series: {}, names: [] })),
+  } as unknown as OmcClient;
   let actions: Actions | undefined;
   const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
   renderToStaticMarkup(createElement(Probe));
@@ -25,7 +35,8 @@ test("simulate sends the picked model to the op", async () => {
 
 test("the Select lists the open models when there is more than one", () => {
   const model = { name: "Motor", entries: [] } as unknown as StudioModel;
-  const html = (models: string[]) => renderToStaticMarkup(createElement(Simulate, { actions: {} as Actions, model, models }));
+  const html = (models: string[]) =>
+    renderToStaticMarkup(createElement(Simulate, { actions: {} as Actions, model, models }));
   assert.match(html(["Motor", "Pendulum"]), /aria-label="Model to simulate"/);
   assert.match(html(["Motor", "Pendulum"]), />Motor</);
   assert.doesNotMatch(html(["Motor"]), /Model to simulate/);
@@ -33,11 +44,18 @@ test("the Select lists the open models when there is more than one", () => {
 
 test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and the op is as before", async () => {
   const sent: unknown[] = [];
-  const omc = { op: (_: string, args: unknown) => (sent.push(args), Promise.resolve({ t: [], series: {}, names: [], rebuilt: false })) } as unknown as OmcClient;
+  const omc = {
+    op: (_: string, args: unknown) => (
+      sent.push(args), Promise.resolve({ t: [], series: {}, names: [], rebuilt: false })
+    ),
+  } as unknown as OmcClient;
   let actions: Actions | undefined;
   const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
   renderToStaticMarkup(createElement(Probe));
-  const r = await actions!.simulate(1, {}, undefined, undefined, "Pendulum", { overrides: { alpha0: 0.3 }, rerun: true });
+  const r = await actions!.simulate(1, {}, undefined, undefined, "Pendulum", {
+    overrides: { alpha0: 0.3 },
+    rerun: true,
+  });
   assert.equal(r.rebuilt, false);
   await actions!.simulate(1, {}, undefined, undefined, "Pendulum", { overrides: {} });
   assert.deepEqual(sent, [
@@ -50,31 +68,67 @@ test("what Re-simulate would change: the overrides that differ from the shown ru
   assert.deepEqual(changedOf({}, {}), []);
   assert.deepEqual(changedOf({ alpha0: 0.3 }, {}), ["alpha0"]);
   assert.deepEqual(changedOf({ alpha0: 0.3 }, { alpha0: 0.3 }), []);
-  assert.deepEqual(changedOf({}, { alpha0: 0.3 }), ["alpha0"]);  // back to the model's value is a change too
+  assert.deepEqual(changedOf({}, { alpha0: 0.3 }), ["alpha0"]); // back to the model's value is a change too
   assert.deepEqual(changedOf({ mp: 1, Bp: 2 }, { mp: 1 }), ["Bp"]);
-  const model = { params: [{ id: "alpha0", type: "number", default: 0.035 }, { id: "on", type: "boolean", default: true }] } as unknown as StudioModel;
-  assert.deepEqual(overridable(model).map((p) => p.id), ["alpha0"]);
+  const model = {
+    params: [
+      { id: "alpha0", type: "number", default: 0.035 },
+      { id: "on", type: "boolean", default: true },
+    ],
+  } as unknown as StudioModel;
+  assert.deepEqual(
+    overridable(model).map((p) => p.id),
+    ["alpha0"],
+  );
 });
 
 test("a run that stopped (#124): its words, and the variables of an assert's condition", () => {
-  const f = { kind: "assert" as const, time: 0.6, text: "the tank overflowed", condition: "h < hmax", file: "/w/Tank.mo", line: 7, column: 3, log: "" };
+  const f = {
+    kind: "assert" as const,
+    time: 0.6,
+    text: "the tank overflowed",
+    condition: "h < hmax",
+    file: "/w/Tank.mo",
+    line: 7,
+    column: 3,
+    log: "",
+  };
   assert.deepEqual(stopWords(f), { head: "Simulation stopped at t = 0.6 s", key: "Stopped at 0.6 s" });
-  assert.deepEqual(stopWords({ kind: "init", text: "Failed to solve the initialization problem.", log: "" }), { head: "Initialization failed", key: "Init failed" });
+  assert.deepEqual(stopWords({ kind: "init", text: "Failed to solve the initialization problem.", log: "" }), {
+    head: "Initialization failed",
+    key: "Init failed",
+  });
   assert.deepEqual(stopWords({ kind: "other", text: "x", log: "" }).key, "Stopped");
   assert.deepEqual(conditionVars(f, ["h", "der(h)"]), ["h"], "hmax is a parameter, not a result column");
-  assert.deepEqual(conditionVars({ ...f, condition: "tank.level[2] < 3 and v > 0" }, ["tank.level[2]", "v"]), ["tank.level[2]", "v"]);
+  assert.deepEqual(conditionVars({ ...f, condition: "tank.level[2] < 3 and v > 0" }, ["tank.level[2]", "v"]), [
+    "tank.level[2]",
+    "v",
+  ]);
 });
 
 test("where a stopped run's line is (#126 review): a file's name, or a library's file from the library", () => {
   const f = { kind: "init" as const, text: "", log: "" };
   assert.equal(stopWhere({ ...f, file: "/home/u/work/Tank.mo" }), "Tank.mo");
-  assert.equal(stopWhere({ ...f, file: "/home/u/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo", readonly: true }), "Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo");
+  assert.equal(
+    stopWhere({
+      ...f,
+      file: "/home/u/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo",
+      readonly: true,
+    }),
+    "Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo",
+  );
 });
 
 test("a library file's class (Open line in a library's file): its library, folders and file; a package.mo is its folder", async () => {
   const { classOfLibraryFile } = await import("../src/library/LibraryClass.tsx");
-  assert.equal(classOfLibraryFile("/h/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo"), "Modelica.Blocks.Nonlinear");
-  assert.equal(classOfLibraryFile("/h/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/package.mo"), "Modelica.Blocks");
+  assert.equal(
+    classOfLibraryFile("/h/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo"),
+    "Modelica.Blocks.Nonlinear",
+  );
+  assert.equal(
+    classOfLibraryFile("/h/.openmodelica/libraries/Modelica 4.1.0+maint.om/Blocks/package.mo"),
+    "Modelica.Blocks",
+  );
   assert.equal(classOfLibraryFile("/h/.openmodelica/libraries/Complex 4.1.0+maint.om.mo"), "Complex");
 });
 
@@ -83,13 +137,23 @@ test("a Re-simulate keeps the build's translation warnings (#162 review); a rebu
   const said = [{ level: "warning" as const, text: "The initial conditions are not fully specified." }];
   const built = { t: [], series: {}, names: [], rebuilt: true, messages: said };
   assert.deepEqual(withBuildSaid(built, { t: [1], series: {}, names: [], rebuilt: false }).messages, said);
-  assert.equal(withBuildSaid(built, { t: [], series: {}, names: [], rebuilt: true }).messages, undefined, "a rebuild that said nothing");
+  assert.equal(
+    withBuildSaid(built, { t: [], series: {}, names: [], rebuilt: true }).messages,
+    undefined,
+    "a rebuild that said nothing",
+  );
   assert.equal(withBuildSaid(null, { t: [], series: {}, names: [], rebuilt: false }).messages, undefined);
 });
 
 test("an output set by an equation, not a wire, isn't called unwired once Check balanced the model (QA 0.3.1)", () => {
-  const ball = { name: "BouncingBall", components: [], connections: [], params: [], connectors: {},
-    entries: [{ name: "y", kind: "output", target: "" }] } as unknown as StudioModel;
-  assert.equal(outputWarnings(ball).length, 1);   // no Check yet: it may be unbalanced
-  assert.deepEqual(outputWarnings(ball, true), []);   // `y = h`: the last Check balanced it
+  const ball = {
+    name: "BouncingBall",
+    components: [],
+    connections: [],
+    params: [],
+    connectors: {},
+    entries: [{ name: "y", kind: "output", target: "" }],
+  } as unknown as StudioModel;
+  assert.equal(outputWarnings(ball).length, 1); // no Check yet: it may be unbalanced
+  assert.deepEqual(outputWarnings(ball, true), []); // `y = h`: the last Check balanced it
 });

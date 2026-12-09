@@ -1,0 +1,6 @@
+# Commits git blame skips: formatting only. GitHub reads this file; locally:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# A commit rebased onto a new main gets a new hash: put the new one here.
+
+# Format the whole tree: npm run format (Biome, clang-format)
+8c1e72ad847c51e7390ee7f081088e8e218e0295

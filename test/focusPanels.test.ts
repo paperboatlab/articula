@@ -14,7 +14,14 @@ test("focus mode: Files, Simulate and the Variables sheet collapse; the key brin
   // the sheet opened again by hand: focus mode still holds for Files
   assert.ok(focusHeld(before, focusPanels(on.hidden, true)));
   const back = fromFocusPanels(focusRestore(before, focusPanels(on.hidden, on.sheet)));
-  assert.deepEqual(back, { hidden: { l: false, r: true }, sheet: true }, "as before: Files open, Simulate shut, the sheet open");
+  assert.deepEqual(
+    back,
+    { hidden: { l: false, r: true }, sheet: true },
+    "as before: Files open, Simulate shut, the sheet open",
+  );
   // focus mode remembered from before the sheet was part of it: the sheet stays as it is
-  assert.deepEqual(fromFocusPanels(focusRestore({ l: false, r: false }, focusPanels({ l: true, r: true }, false))), { hidden: { l: false, r: false }, sheet: false });
+  assert.deepEqual(fromFocusPanels(focusRestore({ l: false, r: false }, focusPanels({ l: true, r: true }, false))), {
+    hidden: { l: false, r: false },
+    sheet: false,
+  });
 });

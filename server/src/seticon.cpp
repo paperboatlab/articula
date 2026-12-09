@@ -58,7 +58,8 @@ std::string color(const std::string& stroke) {
 std::string icon_annotation(const json& icon) {
   const int w = icon.value("w", 1);
   const int h = icon.value("h", 1);
-  if ((w != 1 && w != 2) || (h != 1 && h != 2) || (w == 2 && h == 2)) throw OmcError("icon: size must be 1x1, 2x1 or 1x2");
+  if ((w != 1 && w != 2) || (h != 1 && h != 2) || (w == 2 && h == 2))
+    throw OmcError("icon: size must be 1x1, 2x1 or 1x2");
   const Frame f{-100.0 * w, -100.0 * h, 200.0 * w, 200.0 * h};
   const double ext_w = f.w;
 
@@ -69,19 +70,36 @@ std::string icon_annotation(const json& icon) {
     const std::string t = g.value("t", "");
     const std::string stroke = color(g.value("stroke", "ink"));
     const std::string weight = pick(g, "weight", {{"thin", "0.1"}, {"normal", "0.25"}, {"wire", "0.5"}}, "normal");
-    const std::string pattern = pick(g, "dash", {{"solid", "LinePattern.Solid"}, {"axis", "LinePattern.Dash"}, {"dash", "LinePattern.Dash"}, {"dot", "LinePattern.Dot"}, {"dashdot", "LinePattern.DashDot"}}, "solid");
+    const std::string pattern = pick(g, "dash",
+                                     {{"solid", "LinePattern.Solid"},
+                                      {"axis", "LinePattern.Dash"},
+                                      {"dash", "LinePattern.Dash"},
+                                      {"dot", "LinePattern.Dot"},
+                                      {"dashdot", "LinePattern.DashDot"}},
+                                     "solid");
     const std::string fill = pick(g, "fill",
-                                  {{"none", "FillPattern.None"}, {"ink", "FillPattern.Solid"},
-                                   {"raised", "FillPattern.Solid"}, {"sunken", "FillPattern.Solid"},
-                                   {"electrical", "FillPattern.Solid"}, {"translational", "FillPattern.Solid"},
-                                   {"thermal", "FillPattern.Solid"}, {"fluid", "FillPattern.Solid"},
-                                   {"magnetic", "FillPattern.Solid"}, {"rotational", "FillPattern.Solid"}},
+                                  {{"none", "FillPattern.None"},
+                                   {"ink", "FillPattern.Solid"},
+                                   {"raised", "FillPattern.Solid"},
+                                   {"sunken", "FillPattern.Solid"},
+                                   {"electrical", "FillPattern.Solid"},
+                                   {"translational", "FillPattern.Solid"},
+                                   {"thermal", "FillPattern.Solid"},
+                                   {"fluid", "FillPattern.Solid"},
+                                   {"magnetic", "FillPattern.Solid"},
+                                   {"rotational", "FillPattern.Solid"}},
                                   "none");
-    const std::string fill_color = pick(g, "fill", {{"none", "{255, 255, 255}"}, {"ink", "{0, 0, 0}"},
-                                                    {"raised", "{255, 255, 255}"}, {"sunken", "{192, 192, 192}"},
-                                                    {"electrical", "{37, 99, 235}"}, {"translational", "{21, 128, 61}"},
-                                                    {"thermal", "{185, 28, 28}"}, {"fluid", "{2, 132, 199}"},
-                                                    {"magnetic", "{194, 65, 12}"}, {"rotational", "{107, 114, 128}"}},
+    const std::string fill_color = pick(g, "fill",
+                                        {{"none", "{255, 255, 255}"},
+                                         {"ink", "{0, 0, 0}"},
+                                         {"raised", "{255, 255, 255}"},
+                                         {"sunken", "{192, 192, 192}"},
+                                         {"electrical", "{37, 99, 235}"},
+                                         {"translational", "{21, 128, 61}"},
+                                         {"thermal", "{185, 28, 28}"},
+                                         {"fluid", "{2, 132, 199}"},
+                                         {"magnetic", "{194, 65, 12}"},
+                                         {"rotational", "{107, 114, 128}"}},
                                         "none");
     const std::string style = "lineColor=" + stroke + ", fillColor=" + fill_color + ", pattern=" + pattern +
                               ", fillPattern=" + fill + ", lineThickness=" + weight;
@@ -104,8 +122,9 @@ std::string icon_annotation(const json& icon) {
       item = "Ellipse(" + f.box(g) + ", " + style + ")";
     } else if (t == "arc") {
       item = "Ellipse(" + f.box(g) + ", lineColor=" + stroke + ", pattern=" + pattern +
-             ", fillPattern=FillPattern.None, lineThickness=" + weight + ", startAngle=" + num(g.at("a0").get<double>()) +
-             ", endAngle=" + num(g.at("a1").get<double>()) + ", closure=EllipseClosure.None)";
+             ", fillPattern=FillPattern.None, lineThickness=" + weight +
+             ", startAngle=" + num(g.at("a0").get<double>()) + ", endAngle=" + num(g.at("a1").get<double>()) +
+             ", closure=EllipseClosure.None)";
     } else if (t == "text") {
       std::string s;
       for (const char c : g.at("s").get<std::string>()) {  // {param} → %param, a literal % → %%
@@ -115,8 +134,9 @@ std::string icon_annotation(const json& icon) {
       }
       const double x = g.at("x"), y = g.at("y");
       const std::string font = pick(g, "font", {{"sans", "Arial"}, {"mono", "Courier New"}}, "sans");
-      item = "Text(extent={" + f.pt({x - 40.0, y + 10.0}) + ", " + f.pt({x + 40.0, y - 10.0}) + "}, textString=" +
-             quote(s) + ", fontSize=" + num(g.value("size", 12.0)) + ", textColor=" + stroke + ", fontName=" + quote(font) + ")";
+      item = "Text(extent={" + f.pt({x - 40.0, y + 10.0}) + ", " + f.pt({x + 40.0, y - 10.0}) +
+             "}, textString=" + quote(s) + ", fontSize=" + num(g.value("size", 12.0)) + ", textColor=" + stroke +
+             ", fontName=" + quote(font) + ")";
     } else {
       throw OmcError("icon: unknown primitive \"" + t + "\"");
     }

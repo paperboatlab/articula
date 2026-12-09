@@ -11,18 +11,35 @@ import { pathToFileURL } from "node:url";
 
 const root = process.cwd();
 const need = requireFrom(path.join(root, "package.json"));
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 
-test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree, ⋯ › Trash (n)…", { skip: !chrome && "no Chrome (set CHROME)", timeout: 120_000 }, async () => {
+test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree, ⋯ › Trash (n)…", {
+  skip: !chrome && "no Chrome (set CHROME)",
+  timeout: 120_000,
+}, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-fundo-"));
   const { chromium } = need("playwright-core") as typeof import("playwright-core");
   const browser = await chromium.launch({ executablePath: chrome });
   try {
     await (need("esbuild") as typeof import("esbuild")).build({
-      entryPoints: [path.join(root, "test/pages/filesUndo.page.tsx")], outfile: path.join(dir, "page.js"), bundle: true, format: "iife",
-      jsx: "automatic", loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" }, logLevel: "error",
+      entryPoints: [path.join(root, "test/pages/filesUndo.page.tsx")],
+      outfile: path.join(dir, "page.js"),
+      bundle: true,
+      format: "iife",
+      jsx: "automatic",
+      loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
+      logLevel: "error",
     });
-    fs.writeFileSync(path.join(dir, "page.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>');
+    fs.writeFileSync(
+      path.join(dir, "page.html"),
+      '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><body><div id="root"></div><script src="page.js"></script>',
+    );
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -34,12 +51,18 @@ test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree
       if (!process.env.PB_SHOTS) return;
       for (const theme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: theme });
-        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.evaluate((t) => {
+          document.documentElement.dataset.theme = t;
+        }, theme);
         await page.waitForTimeout(400);
-        await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}${theme === "dark" ? "-dark" : ""}.png`) });
+        await page.screenshot({
+          path: path.join(process.env.PB_SHOTS, `articula-${name}${theme === "dark" ? "-dark" : ""}.png`),
+        });
       }
       await page.emulateMedia({ colorScheme: "light" });
-      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = "light";
+      });
     };
 
     // the row's menu says Move to trash; Del moves it with no question
@@ -48,7 +71,10 @@ test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree
     await page.keyboard.press("Escape");
     await row("Tank").click();
     await page.keyboard.press("Delete");
-    assert.deepEqual((await calls()).filter((c) => c !== "open"), ["trash Tank"]);
+    assert.deepEqual(
+      (await calls()).filter((c) => c !== "open"),
+      ["trash Tank"],
+    );
     assert.equal(await page.getByRole("dialog").count(), 0, "no question");
     // Ctrl Z and Ctrl Shift Z in the tree are Files' undo and redo
     await row("Pump").focus();

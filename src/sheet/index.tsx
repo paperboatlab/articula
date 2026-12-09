@@ -12,14 +12,21 @@ import "./sheet.css";
 import { HELP } from "../shell/docs.ts";
 
 /** The sheet's width; a slim bar's; the gap between Simulate's card and the sheet's slot (the row's gutter). */
-export const SHEET_W = 396, SLIM = SLIM_WIDTH, SHEET_GAP = 14;
+export const SHEET_W = 396,
+  SLIM = SLIM_WIDTH,
+  SHEET_GAP = 14;
 /** The narrowest Simulate the sheet lies over without reaching past it onto the stage. */
 export const SHEET_OVER = SHEET_W - SLIM - SHEET_GAP;
 
 export type InterfaceSheetProps = {
-  open: boolean; onOpen: () => void; onClose: () => void; canExport: boolean;
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  canExport: boolean;
   /** As laid out (App's usePanelFit): folded for want of room, and opened again over the stage (`overlay`, put away by `onFold`). */
-  hidden?: boolean; overlay?: boolean; onFold?: () => void;
+  hidden?: boolean;
+  overlay?: boolean;
+  onFold?: () => void;
   /** The slot's width in the row: the slim bar's, or the room the open sheet takes beside Simulate (all of it once Simulate is a slim bar). */
   slot?: number;
 };
@@ -34,7 +41,16 @@ function initialTabFromUrl(): SheetTab {
   return "interface";
 }
 
-export function InterfaceSheet({ open, onOpen, onClose, canExport, hidden = !open, overlay, onFold, slot }: InterfaceSheetProps) {
+export function InterfaceSheet({
+  open,
+  onOpen,
+  onClose,
+  canExport,
+  hidden = !open,
+  overlay,
+  onFold,
+  slot,
+}: InterfaceSheetProps) {
   const api = useStudio();
   const ro = api.readOnly; // an example: nothing to remove
   const [tab, setTab] = useState<SheetTab>(initialTabFromUrl);
@@ -52,17 +68,42 @@ export function InterfaceSheet({ open, onOpen, onClose, canExport, hidden = !ope
     // edge while Simulate is docked, and takes its own room in the row once Simulate is a slim bar (`slot`): it never
     // covers the stage, except as a look opened from its slim bar in a window too narrow for it.
     <div className="sheet-slot" data-own-keys style={slot === undefined ? undefined : { width: slot }}>
-      <Panel help={HELP.variables} name="Variables" side="right" icon="a-variables" width={SHEET_W} hidden={hidden} overlay={overlay} onFold={onFold} onHidden={(h) => (h ? onClose() : onOpen())}
-        count={api.model.vars?.length ?? api.model.params.length} className="studio-sheet"
-        head={<Segmented<SheetTab>
-          label="Tab"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "interface", label: "variables", hint: "Every top-level variable, then each component's parameters" },
-            ...(canExport ? [{ value: "paperboat" as const, label: "paperboat", hint: "Parameters passed to the model at run time, and the linked block" }] : []),
-          ]}
-        />}>
+      <Panel
+        help={HELP.variables}
+        name="Variables"
+        side="right"
+        icon="a-variables"
+        width={SHEET_W}
+        hidden={hidden}
+        overlay={overlay}
+        onFold={onFold}
+        onHidden={(h) => (h ? onClose() : onOpen())}
+        count={api.model.vars?.length ?? api.model.params.length}
+        className="studio-sheet"
+        head={
+          <Segmented<SheetTab>
+            label="Tab"
+            value={tab}
+            onChange={setTab}
+            options={[
+              {
+                value: "interface",
+                label: "variables",
+                hint: "Every top-level variable, then each component's parameters",
+              },
+              ...(canExport
+                ? [
+                    {
+                      value: "paperboat" as const,
+                      label: "paperboat",
+                      hint: "Parameters passed to the model at run time, and the linked block",
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        }
+      >
         <div className="studio-sheet-body">
           {tab === "interface" ? (
             <>
@@ -83,7 +124,12 @@ export function InterfaceSheet({ open, onOpen, onClose, canExport, hidden = !ope
                             {entry.name}
                           </span>
                           {entry.unit && <span className="studio-prop-unit">{entry.unit}</span>}
-                          <RemoveKey label={`Remove ${entry.name}`} disabled={!!ro} title={ro} onClick={() => void api.removeEntry(entry.name)} />
+                          <RemoveKey
+                            label={`Remove ${entry.name}`}
+                            disabled={!!ro}
+                            title={ro}
+                            onClick={() => void api.removeEntry(entry.name)}
+                          />
                         </div>
                       ))
                     )}
@@ -100,7 +146,12 @@ export function InterfaceSheet({ open, onOpen, onClose, canExport, hidden = !ope
                             {entry.name}
                           </span>
                           {entry.unit && <span className="studio-prop-unit">{entry.unit}</span>}
-                          <RemoveKey label={`Remove ${entry.name}`} disabled={!!ro} title={ro} onClick={() => void api.removeEntry(entry.name)} />
+                          <RemoveKey
+                            label={`Remove ${entry.name}`}
+                            disabled={!!ro}
+                            title={ro}
+                            onClick={() => void api.removeEntry(entry.name)}
+                          />
                         </div>
                       ))
                     )}
@@ -114,8 +165,9 @@ export function InterfaceSheet({ open, onOpen, onClose, canExport, hidden = !ope
                 <div className="studio-sheet-subhead">Parameters passed to Paperboat</div>
                 <VariablesTree model={api.model} mode="passthrough" />
                 <p className="studio-handoff-note">
-                  A <b>passthrough</b> parameter becomes a Station property; Paperboat sets it when the model starts. Everything else stays
-                  inside the model. The icon and the connector pins are drawn on the canvas: <b>View ▸ Icon</b>.
+                  A <b>passthrough</b> parameter becomes a Station property; Paperboat sets it when the model starts.
+                  Everything else stays inside the model. The icon and the connector pins are drawn on the canvas:{" "}
+                  <b>View ▸ Icon</b>.
                 </p>
               </section>
 
@@ -123,7 +175,8 @@ export function InterfaceSheet({ open, onOpen, onClose, canExport, hidden = !ope
                 <div className="studio-sheet-subhead">Paperboat block</div>
                 <PaperboatBlock />
                 <p className="studio-handoff-note">
-                  Paperboat opens <code>{folderHint}</code> via File › Station… The Modelica icon is drawn in <b>View ▸ Icon</b>.
+                  Paperboat opens <code>{folderHint}</code> via File › Station… The Modelica icon is drawn in{" "}
+                  <b>View ▸ Icon</b>.
                 </p>
               </section>
             </>

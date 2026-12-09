@@ -10,7 +10,8 @@ export const classOf = (id: string) => id.slice("lib:".length);
 /** The strip in order: `order` as far as its tabs are still open, then the open ones it hasn't placed (the server's
  *  first model, a Save as) at the end. */
 export function reconcile(order: readonly string[], open: readonly string[]): string[] {
-  const here = new Set(open), placed = new Set(order);
+  const here = new Set(open),
+    placed = new Set(order);
   return [...order.filter((t) => here.has(t)), ...open.filter((t) => !placed.has(t))];
 }
 
@@ -20,10 +21,18 @@ export const lastModel = (tabs: readonly string[], paths: readonly string[]) =>
 
 /** After `paths` close: the strip, the tab shown, and the model to load under it (the loaded one while it stays; the
  *  shown tab when it is a model; else the first model left). */
-export function afterTabsClose(tabs: readonly string[], current: string | null, loaded: string | null, paths: readonly string[]) {
+export function afterTabsClose(
+  tabs: readonly string[],
+  current: string | null,
+  loaded: string | null,
+  paths: readonly string[],
+) {
   const after = afterClose(tabs, current, paths);
-  const load = after.current && !isLib(after.current) ? after.current
-    : loaded && !paths.includes(loaded) ? loaded
-    : after.tabs.find((t) => !isLib(t)) ?? null;
+  const load =
+    after.current && !isLib(after.current)
+      ? after.current
+      : loaded && !paths.includes(loaded)
+        ? loaded
+        : (after.tabs.find((t) => !isLib(t)) ?? null);
   return { ...after, load };
 }

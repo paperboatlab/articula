@@ -11,16 +11,35 @@ export function setParamExprs(model: StudioModel, path: string, value: string): 
   // an array's parameter: `each R = 10`, or per element `R = {10, 10, 22}` (merged at the part, which drops the `each`)
   const [part, param, deeper] = path.split(".");
   if (param && !deeper && model.components.find((c) => c.name === part)?.dims)
-    return [x.setElementModifier(model.name, part, `(${value.trim().startsWith("{") ? "" : "each "}${param} = ${value.trim() || "0"})`)];
+    return [
+      x.setElementModifier(
+        model.name,
+        part,
+        `(${value.trim().startsWith("{") ? "" : "each "}${param} = ${value.trim() || "0"})`,
+      ),
+    ];
   if (path.includes(".")) return [x.setModifier(model.name, path, value)];
-  return model.params.some((p) => p.id === path) ? [x.setParameter(model.name, path, value)] : addVariableExprs(model, path, value, false);
+  return model.params.some((p) => p.id === path)
+    ? [x.setParameter(model.name, path, value)]
+    : addVariableExprs(model, path, value, false);
 }
 
 /** `parameter Real name = value`, in the protected section when private. */
-export function addVariableExprs(model: StudioModel, name: string, value: string, isPrivate: boolean, cls = "Real"): string[] {
+export function addVariableExprs(
+  model: StudioModel,
+  name: string,
+  value: string,
+  isPrivate: boolean,
+  cls = "Real",
+): string[] {
   if (!/^[A-Za-z_]\w*$/.test(name)) throw new Error(`${name || "an empty name"} isn't a Modelica name`);
-  if (model.params.some((p) => p.id === name) || model.components.some((c) => c.name === name)) throw new Error(`${name} is taken`);
-  return [x.addPlain(model.name, cls, name), x.setVariable(model.name, name, isPrivate), x.setParameter(model.name, name, value)];
+  if (model.params.some((p) => p.id === name) || model.components.some((c) => c.name === name))
+    throw new Error(`${name} is taken`);
+  return [
+    x.addPlain(model.name, cls, name),
+    x.setVariable(model.name, name, isPrivate),
+    x.setParameter(model.name, name, value),
+  ];
 }
 
 const reads = (name: string) => new RegExp(`(?<![\\w.])${name}(?!\\w)`, "g");
@@ -29,8 +48,14 @@ const reads = (name: string) => new RegExp(`(?<![\\w.])${name}(?!\\w)`, "g");
 export function usesOf(model: StudioModel, name: string): string[] {
   const re = reads(name);
   return [
-    ...model.components.flatMap((c) => Object.entries(c.params).filter(([, v]) => v.match(re)).map(([k]) => `${c.name}.${k}`)),
-    ...model.params.filter((p) => p.id !== name && typeof p.default === "string" && p.default.match(re)).map((p) => p.id),
+    ...model.components.flatMap((c) =>
+      Object.entries(c.params)
+        .filter(([, v]) => v.match(re))
+        .map(([k]) => `${c.name}.${k}`),
+    ),
+    ...model.params
+      .filter((p) => p.id !== name && typeof p.default === "string" && p.default.match(re))
+      .map((p) => p.id),
   ];
 }
 
@@ -42,31 +67,49 @@ export function renameVariableExprs(model: StudioModel, from: string, to: string
   const re = reads(from);
   const out = addVariableExprs(model, to, String(p.default), !!p.private, p.modelica ?? "Real");
   for (const c of model.components)
-    for (const [k, v] of Object.entries(c.params)) if (v.match(re)) out.push(x.setModifier(model.name, `${c.name}.${k}`, v.replace(re, to)));
+    for (const [k, v] of Object.entries(c.params))
+      if (v.match(re)) out.push(x.setModifier(model.name, `${c.name}.${k}`, v.replace(re, to)));
   for (const q of model.params)
-    if (q.id !== from && typeof q.default === "string" && q.default.match(re)) out.push(x.setParameter(model.name, q.id, q.default.replace(re, to)));
+    if (q.id !== from && typeof q.default === "string" && q.default.match(re))
+      out.push(x.setParameter(model.name, q.id, q.default.replace(re, to)));
   return [...out, x.deleteComponent(model.name, from)];
 }
 
 export function removeVariableExprs(model: StudioModel, name: string): string[] {
   const uses = usesOf(model, name);
-  if (uses.length) throw new Error(`${uses.join(", ")} ${uses.length > 1 ? "read" : "reads"} ${name}: unbind ${uses.length > 1 ? "them" : "it"} first`);
+  if (uses.length)
+    throw new Error(
+      `${uses.join(", ")} ${uses.length > 1 ? "read" : "reads"} ${name}: unbind ${uses.length > 1 ? "them" : "it"} first`,
+    );
   return [x.deleteComponent(model.name, name)];
 }
 
 /** One wire a-b: refused in words (the §4 rules, a wire that is already there), or the one expression. */
 /** `grow`: the wire goes to a new element of an array port (+ u[3]), so its size (nu = 3) is set in the same edit. */
-export function connectExprs(model: StudioModel, a: string, b: string, grow?: { part: string; param: string; n: number }): { error: string } | { exprs: string[] } {
+export function connectExprs(
+  model: StudioModel,
+  a: string,
+  b: string,
+  grow?: { part: string; param: string; n: number },
+): { error: string } | { exprs: string[] } {
   const why = wireError(model, a, b);
   if (why) return { error: why };
   if (hasWire(model, a, b)) return { error: "those two are already wired" };
-  return { exprs: [...(grow ? [x.setModifier(model.name, `${grow.part}.${grow.param}`, String(grow.n))] : []), x.addConnection(model.name, a, b)] };
+  return {
+    exprs: [
+      ...(grow ? [x.setModifier(model.name, `${grow.part}.${grow.param}`, String(grow.n))] : []),
+      x.addConnection(model.name, a, b),
+    ],
+  };
 }
 
 /** A wire's end on an array port with no element named (`sum.u`, MultiSum's u[nu]): its size's parameter, the size, and
  *  what each element taken is wired to. Null for any other end. `sizedBy`: the size is an expression (nu = nIn), so it
  *  isn't the picker's to grow; its value then comes from the model's parameter, and is at least the highest element wired. */
-export function arrayEnd(model: StudioModel, path: string): { part: string; param: string; n: number; taken: Record<number, string>; sizedBy?: string } | null {
+export function arrayEnd(
+  model: StudioModel,
+  path: string,
+): { part: string; param: string; n: number; taken: Record<number, string>; sizedBy?: string } | null {
   const found = path.endsWith("]") ? null : portOf(model, path);
   if (!found?.port.array) return null;
   const param = found.port.array;
@@ -77,7 +120,8 @@ export function arrayEnd(model: StudioModel, path: string): { part: string; para
   const taken: Record<number, string> = {};
   const element = new RegExp(`^${path.replace(/[.[\]]/g, "\\$&")}\\[(\\d+)\\]$`);
   for (const c of model.connections) {
-    const ia = element.exec(c.a), ib = element.exec(c.b);
+    const ia = element.exec(c.a),
+      ib = element.exec(c.b);
     if (ia) taken[Number(ia[1])] = c.b;
     if (ib) taken[Number(ib[1])] = c.a;
   }
@@ -88,18 +132,31 @@ export function arrayEnd(model: StudioModel, path: string): { part: string; para
 /** `+ Input` / `+ Probe`: a RealInput or RealOutput on the model, wired to the port `target`. */
 export function entryExprs(model: StudioModel, kind: "input" | "output", target: string): string[] {
   const end = target.includes(".") ? endOf(model, target) : null;
-  if (!end) throw new Error("a probe or input needs a port to attach to; variables need an annotation in the .mo for now");
+  if (!end)
+    throw new Error("a probe or input needs a port to attach to; variables need an annotation in the .mo for now");
   // a RealOutput on a pin (connect(R1.n, y)) is a type error omc refuses: simulate and export both fail
-  if (end.kind !== kind) throw new Error(`${target} is not a signal ${kind}; put a sensor on it and ${kind === "input" ? "drive" : "probe"} the sensor`);
+  if (end.kind !== kind)
+    throw new Error(
+      `${target} is not a signal ${kind}; put a sensor on it and ${kind === "input" ? "drive" : "probe"} the sensor`,
+    );
   const taken = model.components.map((c) => c.name);
   // named for the port it joins (V1.v -> v, S2.w -> w), else u/y; a taken name gets a number
   const port = split(target).port;
   const base = /^[a-z]\w*$/i.test(port) && !taken.includes(port) ? port : kind === "input" ? "u" : "y";
-  const name = !taken.includes(base) ? base : [...Array(99).keys()].map((i) => `${base}${i + 1}`).find((n) => !taken.includes(n))!;
+  const name = !taken.includes(base)
+    ? base
+    : [...Array(99).keys()].map((i) => `${base}${i + 1}`).find((n) => !taken.includes(n))!;
   const part = model.components.find((c) => c.name === split(target).part);
-  const at = { x: x.snap((part?.placement.x ?? 0) + (kind === "input" ? -200 : 200)), y: part?.placement.y ?? 0, rotation: 0 as const };
+  const at = {
+    x: x.snap((part?.placement.x ?? 0) + (kind === "input" ? -200 : 200)),
+    y: part?.placement.y ?? 0,
+    rotation: 0 as const,
+  };
   const cls = kind === "input" ? "Modelica.Blocks.Interfaces.RealInput" : "Modelica.Blocks.Interfaces.RealOutput";
-  return [x.addComponent(model.name, cls, name, at), kind === "input" ? x.addConnection(model.name, name, target) : x.addConnection(model.name, target, name)];
+  return [
+    x.addComponent(model.name, cls, name, at),
+    kind === "input" ? x.addConnection(model.name, name, target) : x.addConnection(model.name, target, name),
+  ];
 }
 
 /** The Look tab's port placement, written back as each entry's iconTransformation (the inverse of the importer's quantise_ports). */
@@ -112,9 +169,11 @@ export function iconPortExprs(model: StudioModel, icon: IconDef): string[] {
     if (!part) continue;
     const along = port.at / 100;
     const at: [number, number] =
-      port.side === "left" ? [-halfW, halfH - along * 2 * halfH]
-      : port.side === "right" ? [halfW, halfH - along * 2 * halfH]
-      : [-halfW + along * 2 * halfW, port.side === "top" ? halfH : -halfH];
+      port.side === "left"
+        ? [-halfW, halfH - along * 2 * halfH]
+        : port.side === "right"
+          ? [halfW, halfH - along * 2 * halfH]
+          : [-halfW + along * 2 * halfW, port.side === "top" ? halfH : -halfH];
     out.push(x.updateComponent(model.name, part.class, part.name, part.placement, at));
   }
   return out;
@@ -140,8 +199,12 @@ export function removeExprs(model: StudioModel, names: string[], wires: Connecti
 }
 
 /** The nearest free grid spot at or after `from` (a drop, the view's centre): parts never land on one another. */
-export function freeSpot(model: StudioModel, from: { x: number; y: number } = { x: 200, y: 160 }): { x: number; y: number; rotation: 0 } {
-  const taken = (p: { x: number; y: number }) => model.components.some((c) => Math.abs(c.placement.x - p.x) < 100 && Math.abs(c.placement.y - p.y) < 80);
+export function freeSpot(
+  model: StudioModel,
+  from: { x: number; y: number } = { x: 200, y: 160 },
+): { x: number; y: number; rotation: 0 } {
+  const taken = (p: { x: number; y: number }) =>
+    model.components.some((c) => Math.abs(c.placement.x - p.x) < 100 && Math.abs(c.placement.y - p.y) < 80);
   const start = { x: x.snap(from.x), y: x.snap(from.y) };
   for (let i = 0; i < 200; i++) {
     const p = { x: start.x + (i % 6) * 140, y: start.y + Math.floor(i / 6) * 120 };
@@ -153,17 +216,30 @@ export function freeSpot(model: StudioModel, from: { x: number; y: number } = { 
 /** The edits as omc calls, one per changed row: "" goes back to the class's value (the modifier removed). `each`:
  *  arrays, whose `fixed` is written `each fixed` (undo and redo write it back so: PartSnap.each); `items`: the Modifiers
  *  field's, merged as written. `array`: the part is one (R[3]): a value is written `each`, a {…} one per element (#149). */
-export function modifierExprs(model: string, part: string, now: Record<string, string>, edits: Record<string, string>, each: string[] = [], items: { head: string; code: string }[] = [], array = false): string[] {
+export function modifierExprs(
+  model: string,
+  part: string,
+  now: Record<string, string>,
+  edits: Record<string, string>,
+  each: string[] = [],
+  items: { head: string; code: string }[] = [],
+  array = false,
+): string[] {
   // the Modifiers field first: a line omc can't parse fails before anything else is written
   const out = items.map((i) => x.setElementModifier(model, i.head ? `${part}.${i.head}` : part, i.code));
   for (const [name, raw] of Object.entries(edits)) {
     const v = raw.trim();
     if (v === "" ? !(name in now) : now[name] === v) continue;
     const [head, sub] = name.split(".");
-    out.push(v === "" ? x.clearModifier(model, `${part}.${name}`)
-      : array && !v.startsWith("{") ? x.setElementModifier(model, sub ? `${part}.${head}` : part, `(each ${sub ?? head} = ${v})`)
-      : sub === "fixed" && each.includes(head) && (v === "true" || v === "false") ? x.setElementModifier(model, `${part}.${head}`, `(each fixed = ${v})`)
-      : x.setModifier(model, `${part}.${name}`, v));
+    out.push(
+      v === ""
+        ? x.clearModifier(model, `${part}.${name}`)
+        : array && !v.startsWith("{")
+          ? x.setElementModifier(model, sub ? `${part}.${head}` : part, `(each ${sub ?? head} = ${v})`)
+          : sub === "fixed" && each.includes(head) && (v === "true" || v === "false")
+            ? x.setElementModifier(model, `${part}.${head}`, `(each fixed = ${v})`)
+            : x.setModifier(model, `${part}.${name}`, v),
+    );
   }
   return out;
 }

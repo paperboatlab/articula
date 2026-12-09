@@ -44,7 +44,11 @@ export type ArtLayer = { extent: [number, number, number, number]; g: ArtGraphic
 // ---------------------------------------------------------------- colour (OKLCH)
 
 const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-const gam = (c: number) => Math.round(255 * (Math.min(1, Math.max(0, c)) <= 0.0031308 ? 12.92 * Math.max(0, c) : 1.055 * Math.min(1, c) ** (1 / 2.4) - 0.055));
+const gam = (c: number) =>
+  Math.round(
+    255 *
+      (Math.min(1, Math.max(0, c)) <= 0.0031308 ? 12.92 * Math.max(0, c) : 1.055 * Math.min(1, c) ** (1 / 2.4) - 0.055),
+  );
 
 export function oklch([R, G, B]: [number, number, number]): [number, number, number] {
   const [r, g, b] = [lin(R), lin(G), lin(B)];
@@ -66,7 +70,11 @@ export function hex(L: number, C: number, H: number): string {
     const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
     const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
     const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
-    rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+    rgb = [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    ];
     if (rgb.every((v) => v >= -0.001 && v <= 1.001)) break;
   }
   return "#" + rgb.map((v) => gam(v).toString(16).padStart(2, "0")).join("");
@@ -108,11 +116,23 @@ const subscribe = (cb: () => void) => {
   watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   return () => watch.disconnect();
 };
-const useDark = () => useSyncExternalStore(subscribe, () => document.documentElement.dataset.theme === "dark", () => false);
+const useDark = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => document.documentElement.dataset.theme === "dark",
+    () => false,
+  );
 
 // ---------------------------------------------------------------- drawing
 
-const HATCH: Record<string, string> = { Horizontal: "M0 3H6", Vertical: "M3 0V6", Cross: "M0 3H6M3 0V6", Forward: "M0 6L6 0", Backward: "M0 0L6 6", CrossDiag: "M0 6L6 0M0 0L6 6" };
+const HATCH: Record<string, string> = {
+  Horizontal: "M0 3H6",
+  Vertical: "M3 0V6",
+  Cross: "M0 3H6M3 0V6",
+  Forward: "M0 6L6 0",
+  Backward: "M0 0L6 6",
+  CrossDiag: "M0 6L6 0M0 0L6 6",
+};
 const DASH: Record<string, string> = { Dash: "4 2", Dot: "1 2", DashDot: "4 2 1 2", DashDotDot: "4 2 1 2 1 2" };
 const width = (t = 0.25) => (t <= 0.3 ? 1.5 : t <= 0.6 ? 2 : 2.75);
 
@@ -159,18 +179,46 @@ class Pen {
     const id = `${this.id}-${++this.n}`;
     const stop = (o: number, l: number, c = C) => <stop key={o} offset={o} stopColor={hex(l, c, H)} />;
     if (pattern === "Solid") {
-      const [top, bot] = white ? (this.dark ? [[0.36, C * 0.6], [0.28, C]] : [[0.995, 0.006], [0.925, C]]) : [[L + 0.1, C * 0.7], [L - 0.08, C * 1.1]];
-      this.defs.push(<linearGradient key={id} id={id} x1="0" y1="0" x2="0" y2="1">{stop(0, top[0], top[1])}{stop(1, bot[0], bot[1])}</linearGradient>);
+      const [top, bot] = white
+        ? this.dark
+          ? [
+              [0.36, C * 0.6],
+              [0.28, C],
+            ]
+          : [
+              [0.995, 0.006],
+              [0.925, C],
+            ]
+        : [
+            [L + 0.1, C * 0.7],
+            [L - 0.08, C * 1.1],
+          ];
+      this.defs.push(
+        <linearGradient key={id} id={id} x1="0" y1="0" x2="0" y2="1">
+          {stop(0, top[0], top[1])}
+          {stop(1, bot[0], bot[1])}
+        </linearGradient>,
+      );
     } else if (pattern === "HorizontalCylinder" || pattern === "VerticalCylinder") {
       if (white) L = this.dark ? 0.42 : 0.9;
       const v = pattern === "HorizontalCylinder";
       this.defs.push(
         <linearGradient key={id} id={id} x1="0" y1="0" x2={v ? 0 : 1} y2={v ? 1 : 0}>
-          {stop(0, L - 0.16)}{stop(0.32, L + 0.08)}{stop(0.55, L)}{stop(1, L - 0.22)}
+          {stop(0, L - 0.16)}
+          {stop(0.32, L + 0.08)}
+          {stop(0.55, L)}
+          {stop(1, L - 0.22)}
         </linearGradient>,
       );
     } else if (pattern === "Sphere") {
-      this.defs.push(<radialGradient key={id} id={id} cx=".38" cy=".34" r=".7">{stop(0, L + 0.2)}{stop(0.25, L + 0.08)}{stop(0.7, L - 0.06)}{stop(1, L - 0.22)}</radialGradient>);
+      this.defs.push(
+        <radialGradient key={id} id={id} cx=".38" cy=".34" r=".7">
+          {stop(0, L + 0.2)}
+          {stop(0.25, L + 0.08)}
+          {stop(0.7, L - 0.06)}
+          {stop(1, L - 0.22)}
+        </radialGradient>,
+      );
     } else {
       this.defs.push(
         <pattern key={id} id={id} width="6" height="6" patternUnits="userSpaceOnUse">
@@ -183,7 +231,14 @@ class Pen {
 
   line(color: Rgb, pattern = "Solid", thickness?: number) {
     if (pattern === "None") return null;
-    return { stroke: strokeOf(color, this.dark), strokeWidth: width(thickness), strokeDasharray: DASH[pattern], strokeLinejoin: "miter" as const, strokeMiterlimit: 4, vectorEffect: "non-scaling-stroke" as const };
+    return {
+      stroke: strokeOf(color, this.dark),
+      strokeWidth: width(thickness),
+      strokeDasharray: DASH[pattern],
+      strokeLinejoin: "miter" as const,
+      strokeMiterlimit: 4,
+      vectorEffect: "non-scaling-stroke" as const,
+    };
   }
 }
 
@@ -204,12 +259,29 @@ function arrowHead(from: Xy, to: Xy, kind: string, size: number, color: string, 
   const [bx, by] = [to[0], -to[1]];
   const len = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
   const [dx, dy] = [(to[0] - from[0]) / len, -(to[1] - from[1]) / len]; // along the line, on screen
-  const back = (side: number): Xy => [bx - size * dx - side * size * 0.45 * dy, by - size * dy + side * size * 0.45 * dx];
+  const back = (side: number): Xy => [
+    bx - size * dx - side * size * 0.45 * dy,
+    by - size * dy + side * size * 0.45 * dx,
+  ];
   const corners: Xy[] = kind === "Half" ? [[bx, by], back(1)] : [[bx, by], back(1), back(-1)];
-  return <polygon key={key} points={corners.map((c) => c.join(",")).join(" ")} fill={kind === "Filled" ? color : "none"} stroke={color} vectorEffect="non-scaling-stroke" />;
+  return (
+    <polygon
+      key={key}
+      points={corners.map((c) => c.join(",")).join(" ")}
+      fill={kind === "Filled" ? color : "none"}
+      stroke={color}
+      vectorEffect="non-scaling-stroke"
+    />
+  );
 }
 
-function graphic(pen: Pen, g: ArtGraphic, params: Record<string, unknown> | undefined, mirror: boolean, key: string): ReactNode {
+function graphic(
+  pen: Pen,
+  g: ArtGraphic,
+  params: Record<string, unknown> | undefined,
+  mirror: boolean,
+  key: string,
+): ReactNode {
   if (!shown(g.visible, params ?? {})) return null;
   const [ox, oy] = g.origin ?? [0, 0];
   const transform = ox || oy || g.rotation ? `translate(${ox},${-oy}) rotate(${-(g.rotation ?? 0)})` : undefined;
@@ -220,9 +292,17 @@ function graphic(pen: Pen, g: ArtGraphic, params: Record<string, unknown> | unde
     const p = g.points;
     body = (
       <>
-        {g.smooth === "Bezier" ? <path d={smoothPath(p, false)} fill="none" {...line} /> : <polyline points={pts(p)} fill="none" {...line} />}
-        {g.arrow?.[0] && g.arrow[0] !== "None" && arrowHead(p[1], p[0], g.arrow[0], g.arrowSize ?? 3, line.stroke, "a0")}
-        {g.arrow?.[1] && g.arrow[1] !== "None" && arrowHead(p[p.length - 2], p[p.length - 1], g.arrow[1], g.arrowSize ?? 3, line.stroke, "a1")}
+        {g.smooth === "Bezier" ? (
+          <path d={smoothPath(p, false)} fill="none" {...line} />
+        ) : (
+          <polyline points={pts(p)} fill="none" {...line} />
+        )}
+        {g.arrow?.[0] &&
+          g.arrow[0] !== "None" &&
+          arrowHead(p[1], p[0], g.arrow[0], g.arrowSize ?? 3, line.stroke, "a0")}
+        {g.arrow?.[1] &&
+          g.arrow[1] !== "None" &&
+          arrowHead(p[p.length - 2], p[p.length - 1], g.arrow[1], g.arrowSize ?? 3, line.stroke, "a1")}
       </>
     );
   } else if (g.t === "Text" && g.extent && g.text !== undefined) {
@@ -232,13 +312,27 @@ function graphic(pen: Pen, g: ArtGraphic, params: Record<string, unknown> | unde
     const [w, h] = [Math.abs(x2 - x1), Math.abs(y2 - y1)];
     const size = g.fontSize ? g.fontSize * 1.4 : Math.min(h * 0.78, w / Math.max(1, s.length * 0.58));
     const [, C] = oklch(g.textColor ?? g.lineColor ?? [0, 0, 0]);
-    const fill = C < 0.03 ? (pen.dark ? hex(0.7, 0.01, NEUTRAL_H) : hex(0.44, 0.012, NEUTRAL_H)) : strokeOf(g.textColor ?? g.lineColor ?? null, pen.dark);
+    const fill =
+      C < 0.03
+        ? pen.dark
+          ? hex(0.7, 0.01, NEUTRAL_H)
+          : hex(0.44, 0.012, NEUTRAL_H)
+        : strokeOf(g.textColor ?? g.lineColor ?? null, pen.dark);
     const anchor = g.align === "Left" ? "start" : g.align === "Right" ? "end" : "middle";
     const x = g.align === "Left" ? Math.min(x1, x2) : g.align === "Right" ? Math.max(x1, x2) : (x1 + x2) / 2;
     const y = -(y1 + y2) / 2;
     // a mirrored part keeps its text readable
     body = (
-      <text x={x} y={y} fontSize={size.toFixed(1)} fill={fill} textAnchor={anchor} dominantBaseline="central" style={{ fontFamily: "var(--font-sans)" }} transform={mirror ? `translate(${2 * x},0) scale(-1,1)` : undefined}>
+      <text
+        x={x}
+        y={y}
+        fontSize={size.toFixed(1)}
+        fill={fill}
+        textAnchor={anchor}
+        dominantBaseline="central"
+        style={{ fontFamily: "var(--font-sans)" }}
+        transform={mirror ? `translate(${2 * x},0) scale(-1,1)` : undefined}
+      >
         {s}
       </text>
     );
@@ -247,7 +341,12 @@ function graphic(pen: Pen, g: ArtGraphic, params: Record<string, unknown> | unde
     const stroke = line ?? { stroke: "none" };
     if (g.t === "Polygon" && g.points) {
       const fill = pen.fill(g.fillColor ?? null, g.fillPattern);
-      body = g.smooth === "Bezier" ? <path d={smoothPath(g.points, true)} fill={fill} {...stroke} /> : <polygon points={pts(g.points)} fill={fill} {...stroke} />;
+      body =
+        g.smooth === "Bezier" ? (
+          <path d={smoothPath(g.points, true)} fill={fill} {...stroke} />
+        ) : (
+          <polygon points={pts(g.points)} fill={fill} {...stroke} />
+        );
     } else if (g.t === "Rectangle" && g.extent) {
       const [x1, y1, x2, y2] = g.extent;
       const [x, y, w, h] = [Math.min(x1, x2), -Math.max(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
@@ -259,17 +358,28 @@ function graphic(pen: Pen, g: ArtGraphic, params: Record<string, unknown> | unde
       const [cx, cy, rx, ry] = [(x1 + x2) / 2, -(y1 + y2) / 2, Math.abs(x2 - x1) / 2, Math.abs(y2 - y1) / 2];
       const fill = pen.fill(g.fillColor ?? null, g.fillPattern);
       const [a0, a1] = [g.startAngle ?? 0, g.endAngle ?? 360];
-      if (a1 !== a0 && (a1 - a0) % 360 === 0) body = <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill={fill} {...stroke} />;
+      if (a1 !== a0 && (a1 - a0) % 360 === 0)
+        body = <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill={fill} {...stroke} />;
       else {
-        const at = (a: number) => `${cx + rx * Math.cos((a * Math.PI) / 180)} ${cy - ry * Math.sin((a * Math.PI) / 180)}`;
+        const at = (a: number) =>
+          `${cx + rx * Math.cos((a * Math.PI) / 180)} ${cy - ry * Math.sin((a * Math.PI) / 180)}`;
         const large = (((a1 - a0) % 360) + 360) % 360 > 180 ? 1 : 0;
         const arc = `A${rx} ${ry} 0 ${large} 0 ${at(a1)}`;
-        const d = g.closure === "Radial" ? `M${cx} ${cy} L${at(a0)} ${arc} Z` : `M${at(a0)} ${arc}${g.closure === "Chord" ? " Z" : ""}`;
+        const d =
+          g.closure === "Radial"
+            ? `M${cx} ${cy} L${at(a0)} ${arc} Z`
+            : `M${at(a0)} ${arc}${g.closure === "Chord" ? " Z" : ""}`;
         body = <path d={d} fill={g.closure === "None" ? "none" : fill} {...stroke} />;
       }
     }
   }
-  return body && <g key={key} transform={transform}>{body}</g>;
+  return (
+    body && (
+      <g key={key} transform={transform}>
+        {body}
+      </g>
+    )
+  );
 }
 
 const PAD = 8; // the kit's plate inset for icon art (icon.ts)
@@ -278,7 +388,17 @@ const PAD = 8; // the kit's plate inset for icon art (icon.ts)
  * The class's graphics as an SVG the size of `icon`'s plate (turned and mirrored as `place` says),
  * or null when there is nothing to draw.
  */
-export function IconArt({ art, icon, place, params }: { art: ArtLayer[] | undefined; icon: IconDef; place?: Pick<Placement, "rotation" | "mirror">; params?: Record<string, unknown> }) {
+export function IconArt({
+  art,
+  icon,
+  place,
+  params,
+}: {
+  art: ArtLayer[] | undefined;
+  icon: IconDef;
+  place?: Pick<Placement, "rotation" | "mirror">;
+  params?: Record<string, unknown>;
+}) {
   const dark = useDark();
   const id = "art" + useId().replace(/[^\w-]/g, "");
   if (!art?.length) return null;
@@ -308,7 +428,10 @@ export function IconArt({ art, icon, place, params }: { art: ArtLayer[] | undefi
           <feDropShadow dx="0" dy="0.6" stdDeviation="0.6" floodColor="#000" floodOpacity={dark ? 0.45 : 0.13} />
         </filter>
       </defs>
-      <g transform={`translate(${w / 2},${h / 2}) rotate(${-rot}) scale(${mirror ? -1 : 1},1)`} filter={`url(#${id}-sh)`}>
+      <g
+        transform={`translate(${w / 2},${h / 2}) rotate(${-rot}) scale(${mirror ? -1 : 1},1)`}
+        filter={`url(#${id}-sh)`}
+      >
         {layers}
       </g>
     </svg>

@@ -6,7 +6,16 @@ import type { NeedCheck } from "@paperboatlab/ui/packages";
 import { libRange, moNeeds, needRows, needsText, needsTitle } from "../src/library/needs.ts";
 import { refusedWork } from "@paperboatlab/ui/packages";
 
-const check = (more: Partial<NeedCheck>): NeedCheck => ({ kind: "modelica-library", name: "Buildings", range: "10.0.0", state: "missing", have: null, from: null, install: null, ...more });
+const check = (more: Partial<NeedCheck>): NeedCheck => ({
+  kind: "modelica-library",
+  name: "Buildings",
+  range: "10.0.0",
+  state: "missing",
+  have: null,
+  from: null,
+  install: null,
+  ...more,
+});
 
 test("a uses() version is the range it asks for: three numbers, or any version when it names none", () => {
   assert.equal(libRange("10.0.0"), "10.0.0");
@@ -20,15 +29,18 @@ test("a uses() version is the range it asks for: three numbers, or any version w
 });
 
 test("a model's needs are its uses(), each a modelica-library with its range, and what omc has loaded", () => {
-  assert.deepEqual(moNeeds([
-    { name: "Modelica", version: "4.0.0", have: "4.0.0" },
-    { name: "Buildings", version: "10.0.0" },
-    { name: "IBPSA", version: "3.0" },
-  ]), [
-    { kind: "modelica-library", name: "Modelica", range: "4.0.0", have: "4.0.0" },
-    { kind: "modelica-library", name: "Buildings", range: "10.0.0" },
-    { kind: "modelica-library", name: "IBPSA", range: "3.0.0" },
-  ]);
+  assert.deepEqual(
+    moNeeds([
+      { name: "Modelica", version: "4.0.0", have: "4.0.0" },
+      { name: "Buildings", version: "10.0.0" },
+      { name: "IBPSA", version: "3.0" },
+    ]),
+    [
+      { kind: "modelica-library", name: "Modelica", range: "4.0.0", have: "4.0.0" },
+      { kind: "modelica-library", name: "Buildings", range: "10.0.0" },
+      { kind: "modelica-library", name: "IBPSA", range: "3.0.0" },
+    ],
+  );
   assert.deepEqual(moNeeds([]), []);
 });
 
@@ -36,16 +48,33 @@ test("each row is a Modelica library; omc's own MSL, met, says it is loaded and 
   const rows = needRows([
     check({ name: "Modelica", range: "4.0.0", state: "ok", have: "4.0.0", from: "" }),
     check({ install: { package: "buildings", version: "10.0.0", update: false } }),
-    check({ name: "IBPSA", range: "3.0.0", state: "old", have: "2.1.0", from: "ibpsa", install: { package: "ibpsa", version: "3.0.1", update: true } }),
+    check({
+      name: "IBPSA",
+      range: "3.0.0",
+      state: "old",
+      have: "2.1.0",
+      from: "ibpsa",
+      install: { package: "ibpsa", version: "3.0.1", update: true },
+    }),
     check({ name: "Mine", range: "1.0.0", state: "ok", have: "1.0.0", from: "" }),
   ]);
-  assert.deepEqual(rows.map((r) => r.sub), ["Modelica library", "Modelica library", "Modelica library", "Modelica library"]);
-  assert.deepEqual(rows.map((r) => r.detail), ["loaded (comes with omc)", undefined, undefined, "loaded"]);
+  assert.deepEqual(
+    rows.map((r) => r.sub),
+    ["Modelica library", "Modelica library", "Modelica library", "Modelica library"],
+  );
+  assert.deepEqual(
+    rows.map((r) => r.detail),
+    ["loaded (comes with omc)", undefined, undefined, "loaded"],
+  );
   assert.equal(rows[1].install?.version, "10.0.0", "the check's own row, kept");
 });
 
 test("the title counts the libraries you don't have, and names one; the line says the model opens meanwhile", () => {
-  const rows = [check({ name: "Modelica", state: "ok", have: "4.0.0" }), check({}), check({ name: "IBPSA", state: "old", have: "2.1.0" })];
+  const rows = [
+    check({ name: "Modelica", state: "ok", have: "4.0.0" }),
+    check({}),
+    check({ name: "IBPSA", state: "old", have: "2.1.0" }),
+  ];
   assert.equal(needsTitle("PumpStation.mo", rows), "PumpStation.mo uses 2 libraries you don't have.");
   assert.equal(needsTitle("PumpStation.mo", [check({})]), "PumpStation.mo uses Buildings, which you don't have.");
   assert.equal(needsText(rows), "The model opens; it checks once they are loaded.");
@@ -54,12 +83,21 @@ test("the title counts the libraries you don't have, and names one; the line say
 
 test("a refusal in the resolver's words: its reason, not the CLI's own lead-in again", () => {
   // the kit's words (paperboat-ui#221), as Articula said them
-  assert.equal(refusedWork("ibpsa", "paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\nmore\n").text,
-    "can't be installed · IBPSA 3.0.1 needs Modelica 4.1; you have 4.0.0 (loose) · nothing was changed");
+  assert.equal(
+    refusedWork(
+      "ibpsa",
+      "paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\nmore\n",
+    ).text,
+    "can't be installed · IBPSA 3.0.1 needs Modelica 4.1; you have 4.0.0 (loose) · nothing was changed",
+  );
   assert.equal(refusedWork("ibpsa", "no network").text, "can't be installed · no network · nothing was changed");
 });
 
 test("the CLI's own refusal reads once: its reason, not its lead-in and nothing was changed: again (paperboat-ui#221)", () => {
-  const why = "paperboat: ibpsa can't be installed: it conflicts with your packages, or can't be resolved; nothing was changed:\nIBPSA 3.0.1 needs Modelica 4.1\n";
-  assert.equal(refusedWork("ibpsa", why).text, "can't be installed · IBPSA 3.0.1 needs Modelica 4.1 · nothing was changed");
+  const why =
+    "paperboat: ibpsa can't be installed: it conflicts with your packages, or can't be resolved; nothing was changed:\nIBPSA 3.0.1 needs Modelica 4.1\n";
+  assert.equal(
+    refusedWork("ibpsa", why).text,
+    "can't be installed · IBPSA 3.0.1 needs Modelica 4.1 · nothing was changed",
+  );
 });

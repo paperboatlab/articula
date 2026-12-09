@@ -24,10 +24,20 @@ export type SolverChoice = {
 };
 
 /** The log streams Simulation setup offers (-lv). */
-export const LOGS = [["LOG_STATS", "Statistics"], ["LOG_INIT", "Initialization"], ["LOG_SOLVER", "Solver steps"], ["LOG_NLS", "Nonlinear systems"]] as const;
+export const LOGS = [
+  ["LOG_STATS", "Statistics"],
+  ["LOG_INIT", "Initialization"],
+  ["LOG_SOLVER", "Solver steps"],
+  ["LOG_NLS", "Nonlinear systems"],
+] as const;
 
 const str = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-const n = (v: number) => (!Number.isFinite(v) ? "0" : v !== 0 && Math.abs(v) < 1e-3 ? (+v.toPrecision(12)).toExponential() : String(+v.toPrecision(12)));  // 1e-6, not 0.000001
+const n = (v: number) =>
+  !Number.isFinite(v)
+    ? "0"
+    : v !== 0 && Math.abs(v) < 1e-3
+      ? (+v.toPrecision(12)).toExponential()
+      : String(+v.toPrecision(12)); // 1e-6, not 0.000001
 
 /** "a=1, b=2" to {a: 1, b: 2}; a part that isn't name=number is dropped (the field says so). */
 export function overridesOf(text = ""): Record<string, number> {
@@ -41,11 +51,19 @@ export function overridesOf(text = ""): Record<string, number> {
 
 /** The model's annotations for a setup and a stop time: what Keep in the model writes. */
 export function setupAnnotations(v: SolverChoice, stop: number): { experiment: string; flags: string } {
-  const start = v.start ?? DEFAULTS.start, intervals = v.intervals ?? DEFAULTS.intervals, tolerance = v.tolerance ?? DEFAULTS.tolerance;
+  const start = v.start ?? DEFAULTS.start,
+    intervals = v.intervals ?? DEFAULTS.intervals,
+    tolerance = v.tolerance ?? DEFAULTS.tolerance;
   const flags: [string, string][] = [["s", v.method]];
   if (v.iim) flags.push(["iim", v.iim]);
   if (v.lv?.length) flags.push(["lv", v.lv.join(",")]);
-  if (v.override?.trim()) flags.push(["override", Object.entries(overridesOf(v.override)).map(([k, x]) => `${k}=${x}`).join(",")]);
+  if (v.override?.trim())
+    flags.push([
+      "override",
+      Object.entries(overridesOf(v.override))
+        .map(([k, x]) => `${k}=${x}`)
+        .join(","),
+    ]);
   if (v.protected) flags.push(["emit_protected", "()"]);
   if (v.equidistant === false) flags.push(["noEquidistantTimeGrid", "()"]);
   if (v.events === false) flags.push(["noEventEmit", "()"]);
@@ -60,10 +78,21 @@ export function setupAnnotations(v: SolverChoice, stop: number): { experiment: s
 }
 
 /** A setup from the model's annotations (what omc reads back), over `base`; null when the model has neither. */
-export function fromAnnotations(base: SolverChoice, read: { experiment?: { start: number; stop: number; tolerance: number; intervals: number }; flags?: Record<string, string> }): { solver: SolverChoice; stop?: number } | null {
+export function fromAnnotations(
+  base: SolverChoice,
+  read: {
+    experiment?: { start: number; stop: number; tolerance: number; intervals: number };
+    flags?: Record<string, string>;
+  },
+): { solver: SolverChoice; stop?: number } | null {
   if (!read.experiment && !read.flags) return null;
   const v: SolverChoice = { ...base };
-  if (read.experiment) Object.assign(v, { start: read.experiment.start, tolerance: read.experiment.tolerance, intervals: Math.round(read.experiment.intervals) });
+  if (read.experiment)
+    Object.assign(v, {
+      start: read.experiment.start,
+      tolerance: read.experiment.tolerance,
+      intervals: Math.round(read.experiment.intervals),
+    });
   const more: string[] = [];
   for (const [k, x] of Object.entries(read.flags ?? {})) {
     if (k === "s" && SOLVERS.some((s) => s.id === x)) v.method = x;
@@ -80,21 +109,96 @@ export function fromAnnotations(base: SolverChoice, read: { experiment?: { start
 }
 
 export const SOLVERS: SolverInfo[] = [
-  { id: "dassl", label: "DASSL", family: "implicit", blurb: "omc's default: BDF for stiff DAEs, robust", options: ["tolerance", "intervals", "start"], recommended: true },
-  { id: "ida", label: "IDA (SUNDIALS)", family: "implicit", blurb: "BDF for DAEs, sparse-friendly; large models", options: ["tolerance", "intervals", "start"] },
-  { id: "cvode", label: "CVODE (SUNDIALS)", family: "implicit", blurb: "BDF for stiff ODEs; what an exported FMU runs", options: ["tolerance", "intervals", "start"] },
-  { id: "gbode", label: "GBODE", family: "adaptive", blurb: "Adaptive Runge–Kutta family, error-controlled", options: ["tolerance", "intervals", "start"] },
-  { id: "rungekutta", label: "Runge–Kutta 4", family: "explicit", blurb: "Classic RK4, one step per interval", options: ["intervals", "start"] },
-  { id: "heun", label: "Heun (RK2)", family: "explicit", blurb: "Second order, one step per interval", options: ["intervals", "start"] },
-  { id: "euler", label: "Euler", family: "explicit", blurb: "First order; for checking, not accuracy", options: ["intervals", "start"] },
-  { id: "impeuler", label: "Implicit Euler", family: "implicit", blurb: "First order, stable on stiff systems", options: ["intervals", "start"] },
-  { id: "trapezoid", label: "Trapezoid", family: "implicit", blurb: "Second order implicit, no damping of oscillations", options: ["intervals", "start"] },
+  {
+    id: "dassl",
+    label: "DASSL",
+    family: "implicit",
+    blurb: "omc's default: BDF for stiff DAEs, robust",
+    options: ["tolerance", "intervals", "start"],
+    recommended: true,
+  },
+  {
+    id: "ida",
+    label: "IDA (SUNDIALS)",
+    family: "implicit",
+    blurb: "BDF for DAEs, sparse-friendly; large models",
+    options: ["tolerance", "intervals", "start"],
+  },
+  {
+    id: "cvode",
+    label: "CVODE (SUNDIALS)",
+    family: "implicit",
+    blurb: "BDF for stiff ODEs; what an exported FMU runs",
+    options: ["tolerance", "intervals", "start"],
+  },
+  {
+    id: "gbode",
+    label: "GBODE",
+    family: "adaptive",
+    blurb: "Adaptive Runge–Kutta family, error-controlled",
+    options: ["tolerance", "intervals", "start"],
+  },
+  {
+    id: "rungekutta",
+    label: "Runge–Kutta 4",
+    family: "explicit",
+    blurb: "Classic RK4, one step per interval",
+    options: ["intervals", "start"],
+  },
+  {
+    id: "heun",
+    label: "Heun (RK2)",
+    family: "explicit",
+    blurb: "Second order, one step per interval",
+    options: ["intervals", "start"],
+  },
+  {
+    id: "euler",
+    label: "Euler",
+    family: "explicit",
+    blurb: "First order; for checking, not accuracy",
+    options: ["intervals", "start"],
+  },
+  {
+    id: "impeuler",
+    label: "Implicit Euler",
+    family: "implicit",
+    blurb: "First order, stable on stiff systems",
+    options: ["intervals", "start"],
+  },
+  {
+    id: "trapezoid",
+    label: "Trapezoid",
+    family: "implicit",
+    blurb: "Second order implicit, no damping of oscillations",
+    options: ["intervals", "start"],
+  },
 ];
 
 export const OPTIONS: SolverOptionInfo[] = [
-  { key: "tolerance", label: "Tolerance", hint: "Relative error per step; smaller is slower and closer.", group: "Accuracy", valid: (v) => v > 0 && v < 1 },
-  { key: "intervals", label: "Output intervals", hint: "Samples in the result; fixed-step solvers take one step each.", group: "Steps", whole: true, valid: (v) => v >= 1 && v <= 1_000_000 },
-  { key: "start", label: "Start time", unit: "s", hint: "Where the run begins; stop is set in the run dock.", group: "Time", valid: (v) => Number.isFinite(v) },
+  {
+    key: "tolerance",
+    label: "Tolerance",
+    hint: "Relative error per step; smaller is slower and closer.",
+    group: "Accuracy",
+    valid: (v) => v > 0 && v < 1,
+  },
+  {
+    key: "intervals",
+    label: "Output intervals",
+    hint: "Samples in the result; fixed-step solvers take one step each.",
+    group: "Steps",
+    whole: true,
+    valid: (v) => v >= 1 && v <= 1_000_000,
+  },
+  {
+    key: "start",
+    label: "Start time",
+    unit: "s",
+    hint: "Where the run begins; stop is set in the run dock.",
+    group: "Time",
+    valid: (v) => Number.isFinite(v),
+  },
 ];
 
 export const DEFAULTS: Record<string, number> = { tolerance: 1e-6, intervals: 500, start: 0 };

@@ -19,16 +19,26 @@ export function makeFiles(chosen: readonly string[], isClass: (path: string) => 
 export const MAKE_LEAD = "From Articula: the models you selected. A single model is wrapped in a package.mo.";
 export const MAKE_WHY = "choose models in Files first: Shift or Ctrl click";
 /** Beside the licence: a Modelica library is a model's, CC-BY-4.0. */
-export const makeLicenceHint = (kinds: string[]) => (kinds.length === 1 && kinds[0] === "modelica-library" ? "models: CC-BY-4.0; free, always" : undefined);
+export const makeLicenceHint = (kinds: string[]) =>
+  kinds.length === 1 && kinds[0] === "modelica-library" ? "models: CC-BY-4.0; free, always" : undefined;
 
 /** What it made that this session can load: each Modelica library by its module name (`loadModel(Mytools)`). */
-export const madeLibraries = (addons: MakeDry["addons"]) => addons.filter((a) => a.kind === "modelica-library").map((a) => a.name);
+export const madeLibraries = (addons: MakeDry["addons"]) =>
+  addons.filter((a) => a.kind === "modelica-library").map((a) => a.name);
 
 /** An install job (package_install, package_install_made) to its end: its latest line heard; a refusal throws its words.
  *  How many add-ons it put in, when the job says (a made package's install: its --json answer). */
-export async function waitJob(omc: Pick<OmcCalls, "op">, job: number, onLine: (line: string) => void, what: string): Promise<number | undefined> {
-  for (let said = ""; ;) {
-    const j = await omc.op<{ state: string; line: string; error: string; installed?: number }>("package_install_state", { job });
+export async function waitJob(
+  omc: Pick<OmcCalls, "op">,
+  job: number,
+  onLine: (line: string) => void,
+  what: string,
+): Promise<number | undefined> {
+  for (let said = ""; ; ) {
+    const j = await omc.op<{ state: string; line: string; error: string; installed?: number }>(
+      "package_install_state",
+      { job },
+    );
     if (j.line && j.line !== said) onLine((said = j.line));
     if (j.state === "done") return typeof j.installed === "number" ? j.installed : undefined;
     if (j.state === "failed") throw new Error(j.error || `${what} can't be installed`);
@@ -43,11 +53,15 @@ export function omcMake(omc: Pick<OmcCalls, "op">, root: string | undefined): Ma
     make: (body) => omc.op<MakeDry>("package_make", body),
     install: async (folder, onLine) => {
       const { job } = await omc.op<{ job: number }>("package_install_made", { folder });
-      return waitJob(omc, job, onLine, folder.slice(folder.lastIndexOf("/") + 1));   // what it put in: the toast says it (QA E)
+      return waitJob(omc, job, onLine, folder.slice(folder.lastIndexOf("/") + 1)); // what it put in: the toast says it (QA E)
     },
     pack: async (folder, to) => (await omc.op<{ line: string }>("package_pack", { folder, to })).line,
     openPackages: () => omc.op("open_packages").then(() => {}),
-    others: root ? async () => (await omc.op<{ path: string; kind: string }[]>("hub_files", { root }))
-      .filter((e) => e.kind === "file" && e.path.endsWith(".mo")).map((e) => e.path) : undefined,
+    others: root
+      ? async () =>
+          (await omc.op<{ path: string; kind: string }[]>("hub_files", { root }))
+            .filter((e) => e.kind === "file" && e.path.endsWith(".mo"))
+            .map((e) => e.path)
+      : undefined,
   };
 }

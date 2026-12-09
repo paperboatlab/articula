@@ -13,18 +13,32 @@ import path from "node:path";
 import { test } from "node:test";
 import { openTank } from "./tank.ts";
 
-const root = process.cwd();   // scripts/test.ts runs the bundle from the checkout
-const need = requireFrom(path.join(root, "package.json"));   // not bundled: playwright-core at run time
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
+const need = requireFrom(path.join(root, "package.json")); // not bundled: playwright-core at run time
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 const dist = path.join(root, "dist");
-const skip = !fs.existsSync(path.join(dist, "index.html")) ? "no dist/ (npm run build)" : !chrome && "no Chrome (set CHROME)";
+const skip = !fs.existsSync(path.join(dist, "index.html"))
+  ? "no dist/ (npm run build)"
+  : !chrome && "no Chrome (set CHROME)";
 
-const MAIN = 420;   // the stage's minimum (App.tsx STAGE_MIN)
+const MAIN = 420; // the stage's minimum (App.tsx STAGE_MIN)
 type Box = { name: string; x: number; y: number; w: number; h: number };
 /** Cards side by side that overlap: one starts before the one to its right ends. */
-const overlaps = (row: Box[]) => row.flatMap((a) => row.filter((b) => a !== b && a.x < b.x && a.x + a.w > b.x + 0.5).map((b) => `${a.name} over ${b.name}`));
+const overlaps = (row: Box[]) =>
+  row.flatMap((a) =>
+    row.filter((b) => a !== b && a.x < b.x && a.x + a.w > b.x + 0.5).map((b) => `${a.name} over ${b.name}`),
+  );
 
-test("a narrow window with a model open: Files and Simulate fold so the stage keeps its width; nothing changes at 1280 px", { skip, timeout: 120_000 }, async () => {
+test("a narrow window with a model open: Files and Simulate fold so the stage keeps its width; nothing changes at 1280 px", {
+  skip,
+  timeout: 120_000,
+}, async () => {
   const { chromium } = need("playwright-core") as typeof import("playwright-core");
   const browser = await chromium.launch({ executablePath: chrome });
   try {
@@ -32,14 +46,29 @@ test("a narrow window with a model open: Files and Simulate fold so the stage ke
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     await openTank(page, dist);
-    const settle = () => page.waitForTimeout(900);   // the panels' slide
-    const shot = async (name: string) => { if (process.env.PB_SHOTS) await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) }); };
-    const size = async (width: number) => { await page.setViewportSize({ width, height: 800 }); await settle(); };
-    const box = (sel: string) => page.locator(sel).first().evaluate((e) => {
-      const r = e.getBoundingClientRect();
-      return { name: e.getAttribute("aria-label") ?? e.className, x: r.x, y: r.y, w: r.width, h: r.height };
-    }) as Promise<Box>;
-    const cards = async () => ({ files: await box(".panel.side-files"), bay: await box(".mid.bay"), stage: await box("main.panel.stage"), simulate: await box(".panel.simside") });
+    const settle = () => page.waitForTimeout(900); // the panels' slide
+    const shot = async (name: string) => {
+      if (process.env.PB_SHOTS)
+        await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
+    };
+    const size = async (width: number) => {
+      await page.setViewportSize({ width, height: 800 });
+      await settle();
+    };
+    const box = (sel: string) =>
+      page
+        .locator(sel)
+        .first()
+        .evaluate((e) => {
+          const r = e.getBoundingClientRect();
+          return { name: e.getAttribute("aria-label") ?? e.className, x: r.x, y: r.y, w: r.width, h: r.height };
+        }) as Promise<Box>;
+    const cards = async () => ({
+      files: await box(".panel.side-files"),
+      bay: await box(".mid.bay"),
+      stage: await box("main.panel.stage"),
+      simulate: await box(".panel.simside"),
+    });
     const slim = (b: Box) => b.w <= 40;
 
     await settle();
@@ -47,8 +76,15 @@ test("a narrow window with a model open: Files and Simulate fold so the stage ke
       await size(width);
       await shot(`open-${width}`);
       const c = await cards();
-      if (width === 1280) assert.ok(!slim(c.files) && !slim(c.simulate), `at 1280 Files and Simulate docked as before (${JSON.stringify(c)})`);
-      assert.ok(c.stage.w >= MAIN - 0.5 || (slim(c.files) && slim(c.simulate)), `at ${width} the stage keeps ${MAIN} px, or Files and Simulate are slim bars (${JSON.stringify(c)})`);
+      if (width === 1280)
+        assert.ok(
+          !slim(c.files) && !slim(c.simulate),
+          `at 1280 Files and Simulate docked as before (${JSON.stringify(c)})`,
+        );
+      assert.ok(
+        c.stage.w >= MAIN - 0.5 || (slim(c.files) && slim(c.simulate)),
+        `at ${width} the stage keeps ${MAIN} px, or Files and Simulate are slim bars (${JSON.stringify(c)})`,
+      );
       assert.deepEqual(overlaps([c.files, c.bay, c.simulate]), [], `at ${width} no panel covers another`);
       assert.ok(c.simulate.x + c.simulate.w <= width + 0.5, `at ${width} Simulate ends inside the window`);
     }
@@ -59,14 +95,17 @@ test("a narrow window with a model open: Files and Simulate fold so the stage ke
     assert.ok(slim(was.simulate), "at 720 Simulate is folded");
     await page.getByRole("button", { name: "Show Simulate" }).click();
     await settle();
-    const over = await box(".panel.simside > .panel-inner"), now = await cards();
-    assert.ok(over.w >= 400 && over.x < now.stage.x + now.stage.w, `Simulate's card lies over the stage (${JSON.stringify(over)})`);
+    const over = await box(".panel.simside > .panel-inner"),
+      now = await cards();
+    assert.ok(
+      over.w >= 400 && over.x < now.stage.x + now.stage.w,
+      `Simulate's card lies over the stage (${JSON.stringify(over)})`,
+    );
     assert.equal(now.stage.w, was.stage.w, "the stage isn't squeezed");
     await shot("overlay-720");
     await page.mouse.click(now.stage.x + 20, now.stage.y + now.stage.h / 2);
     await settle();
     assert.equal(await page.locator(".panel.overlay").count(), 0, "a click in the stage folds it again");
-
 
     // Esc folds an overlay, the diagram's canvas on screen (its keys took every Esc: QA K2)
     await size(720);
@@ -84,14 +123,26 @@ test("a narrow window with a model open: Files and Simulate fold so the stage ke
     await settle();
     const sheetBox = () => box(".panel.studio-sheet");
     // what is at a point: Simulate's slim bar must be hit there, not the sheet
-    const hits = (b: Box, sel: string) => page.evaluate(([x, y, s]) => !!document.elementFromPoint(x as number, y as number)?.closest(s as string), [b.x + b.w / 2, b.y + b.h / 2, sel]);
+    const hits = (b: Box, sel: string) =>
+      page.evaluate(
+        ([x, y, s]) => !!document.elementFromPoint(x as number, y as number)?.closest(s as string),
+        [b.x + b.w / 2, b.y + b.h / 2, sel],
+      );
     for (const width of [1280, 1152, 1024, 800, 640, 480]) {
       await size(width);
       await shot(`sheet-${width}`);
-      const c = await cards(), sh = await sheetBox();
-      assert.ok(sh.x >= c.stage.x + c.stage.w - 0.5, `at ${width} the sheet doesn't cover the stage (sheet ${JSON.stringify(sh)}, stage ${JSON.stringify(c.stage)})`);
-      assert.ok(c.stage.w >= MAIN - 0.5 || (slim(c.files) && slim(c.simulate) && slim(sh)), `at ${width} the stage keeps ${MAIN} px or every side panel is a slim bar`);
-      if (slim(c.simulate)) assert.ok(await hits(c.simulate, ".panel.simside"), `at ${width} Simulate's slim bar can be clicked`);
+      const c = await cards(),
+        sh = await sheetBox();
+      assert.ok(
+        sh.x >= c.stage.x + c.stage.w - 0.5,
+        `at ${width} the sheet doesn't cover the stage (sheet ${JSON.stringify(sh)}, stage ${JSON.stringify(c.stage)})`,
+      );
+      assert.ok(
+        c.stage.w >= MAIN - 0.5 || (slim(c.files) && slim(c.simulate) && slim(sh)),
+        `at ${width} the stage keeps ${MAIN} px or every side panel is a slim bar`,
+      );
+      if (slim(c.simulate))
+        assert.ok(await hits(c.simulate, ".panel.simside"), `at ${width} Simulate's slim bar can be clicked`);
     }
     // 800: the sheet folded; opened again it lies over the stage, leaving some of it, and Esc folds it
     await size(800);
@@ -128,7 +179,10 @@ test("a narrow window with a model open: Files and Simulate fold so the stage ke
       const card = await box(".panel.simside > .panel-inner");
       await shot(`wide-simulate-${width}`);
       assert.ok(card.x >= 0, `at ${width} Simulate's card inside the window (${JSON.stringify(card)})`);
-      assert.ok(card.x >= c.stage.x + 40, `at ${width} some of the stage still shows (card ${JSON.stringify(card)}, stage ${JSON.stringify(c.stage)})`);
+      assert.ok(
+        card.x >= c.stage.x + 40,
+        `at ${width} some of the stage still shows (card ${JSON.stringify(card)}, stage ${JSON.stringify(c.stage)})`,
+      );
       await page.mouse.click(c.stage.x + 20, c.stage.y + c.stage.h / 2);
       await settle();
       assert.equal(await page.locator(".panel.overlay").count(), 0, `at ${width} a click in the stage folds it`);

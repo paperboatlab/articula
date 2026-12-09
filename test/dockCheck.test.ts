@@ -12,23 +12,50 @@ import { test } from "node:test";
 import { freePort } from "./port.ts";
 
 const root = process.cwd();
-const { chromium } = requireFrom(path.join(root, "package.json"))("playwright-core") as typeof import("playwright-core");
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/lib64/chromium-browser/chromium-browser", "/usr/lib/chromium/chromium", "/usr/bin/chromium"].find((p) => p && fs.existsSync(p));
+const { chromium } = requireFrom(path.join(root, "package.json"))(
+  "playwright-core",
+) as typeof import("playwright-core");
+const chrome = [
+  process.env.CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/lib64/chromium-browser/chromium-browser",
+  "/usr/lib/chromium/chromium",
+  "/usr/bin/chromium",
+].find((p) => p && fs.existsSync(p));
 const serverBin = path.join(root, "server/build/articula-server");
-if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0) throw new Error("dockCheck.test.ts: not in a sandbox: npm test runs in one");
+if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
+  throw new Error("dockCheck.test.ts: not in a sandbox: npm test runs in one");
 const omc = spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
-const skip = process.platform !== "linux" ? "Linux only"
-  : !fs.existsSync(path.join(root, "dist/main.js")) ? "no dist/ (npm run build)"
-  : !fs.existsSync(serverBin) ? "no server (npm run build:server)"
-  : !omc ? "no omc (paperboat's omc runtime)"
-  : !chrome && "no Chrome (set CHROME)";
+const skip =
+  process.platform !== "linux"
+    ? "Linux only"
+    : !fs.existsSync(path.join(root, "dist/main.js"))
+      ? "no dist/ (npm run build)"
+      : !fs.existsSync(serverBin)
+        ? "no server (npm run build:server)"
+        : !omc
+          ? "no omc (paperboat's omc runtime)"
+          : !chrome && "no Chrome (set CHROME)";
 
-test("the notch follows a check: red on its error after a save, not checked while the text is edited (#145)", { skip, timeout: 240_000 }, () =>
-  walk("Tank", "model Tank\n  Real h(start = 1, fixed = true);\n  Real q = 1;\nequation\n  der(h) = q;\nend Tank;\n", 4));
+test(
+  "the notch follows a check: red on its error after a save, not checked while the text is edited (#145)",
+  { skip, timeout: 240_000 },
+  () =>
+    walk(
+      "Tank",
+      "model Tank\n  Real h(start = 1, fixed = true);\n  Real q = 1;\nequation\n  der(h) = q;\nend Tank;\n",
+      4,
+    ),
+);
 
 // a check slower than the lint's pause (a MultiBody model): its mark still comes, after the text's own lint has run
 test("a slow check's error is marked in the text too (#145 review)", { skip, timeout: 300_000 }, () =>
-  walk("Swing", "model Swing\n  extends Modelica.Mechanics.MultiBody.Examples.Elementary.DoublePendulum;\n  Real z(start = 0, fixed = true);\n  Real q = 1;\nequation\n  der(z) = q;\nend Swing;\n", 5));
+  walk(
+    "Swing",
+    "model Swing\n  extends Modelica.Mechanics.MultiBody.Examples.Elementary.DoublePendulum;\n  Real z(start = 0, fixed = true);\n  Real q = 1;\nequation\n  der(z) = q;\nend Swing;\n",
+    5,
+  ),
+);
 
 /** `name`.mo in the Text view: q made qq on line `at` (0-based) and saved, then fixed and saved again. */
 async function walk(name: string, text: string, at: number) {
@@ -40,8 +67,18 @@ async function walk(name: string, text: string, at: number) {
   const browser = await chromium.launch({ executablePath: chrome });
   try {
     const port = await freePort();
-    server = spawn(serverBin, [path.join(work, `${name}.mo`), "--port", String(port), "--app", path.join(root, "dist")],
-      { env: { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") }, stdio: ["ignore", "pipe", "inherit"] });
+    server = spawn(
+      serverBin,
+      [path.join(work, `${name}.mo`), "--port", String(port), "--app", path.join(root, "dist")],
+      {
+        env: {
+          ...process.env,
+          XDG_CONFIG_HOME: path.join(tmp, "config"),
+          ARTICULA_WORKSPACE: path.join(tmp, "articula"),
+        },
+        stdio: ["ignore", "pipe", "inherit"],
+      },
+    );
     await new Promise<void>((ok, no) => {
       server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
       server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
@@ -79,23 +116,52 @@ async function walk(name: string, text: string, at: number) {
 // Revolute's frames (an overdetermined connector) bring the rest: omc counts 795 equations of 804 unknowns, and passes
 // it, balanced. One equation short, with no connector or ordinary ones (pins, a OnePort, a block's), omc passes it too,
 // and it is under-determined (#144)
-test("the notch: an extended Revolute is balanced; a model short of an equation, pins or not, is under-determined (#144)", { skip, timeout: 480_000 }, async () => {
+test("the notch: an extended Revolute is balanced; a model short of an equation, pins or not, is under-determined (#144)", {
+  skip,
+  timeout: 480_000,
+}, async () => {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-dock-")));
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
-  fs.writeFileSync(path.join(work, "MyRev.mo"), "model MyRev\n  extends Modelica.Mechanics.MultiBody.Joints.Revolute;\nend MyRev;\n");
-  fs.writeFileSync(path.join(work, "Short.mo"), "model Short\n  Real y;\n  Real z;\nequation\n  der(y) = z;\nend Short;\n");
-  const pins = "  Modelica.Electrical.Analog.Interfaces.PositivePin p;\n  Modelica.Electrical.Analog.Interfaces.NegativePin n;\n";
-  fs.writeFileSync(path.join(work, "PinMiss.mo"), `model PinMiss\n${pins}  parameter Real R = 1;\nequation\n  p.v - n.v = R*p.i;\nend PinMiss;\n`);
-  fs.writeFileSync(path.join(work, "OPMiss.mo"), "model OPMiss\n  extends Modelica.Electrical.Analog.Interfaces.OnePort;\n  Real x;\nequation\n  v = 2*i;\nend OPMiss;\n");
-  fs.writeFileSync(path.join(work, "BMiss.mo"), "block BMiss\n  Modelica.Blocks.Interfaces.RealInput u;\n  Modelica.Blocks.Interfaces.RealOutput y;\n  Real z;\nequation\n  y = 2*u;\nend BMiss;\n");
+  fs.writeFileSync(
+    path.join(work, "MyRev.mo"),
+    "model MyRev\n  extends Modelica.Mechanics.MultiBody.Joints.Revolute;\nend MyRev;\n",
+  );
+  fs.writeFileSync(
+    path.join(work, "Short.mo"),
+    "model Short\n  Real y;\n  Real z;\nequation\n  der(y) = z;\nend Short;\n",
+  );
+  const pins =
+    "  Modelica.Electrical.Analog.Interfaces.PositivePin p;\n  Modelica.Electrical.Analog.Interfaces.NegativePin n;\n";
+  fs.writeFileSync(
+    path.join(work, "PinMiss.mo"),
+    `model PinMiss\n${pins}  parameter Real R = 1;\nequation\n  p.v - n.v = R*p.i;\nend PinMiss;\n`,
+  );
+  fs.writeFileSync(
+    path.join(work, "OPMiss.mo"),
+    "model OPMiss\n  extends Modelica.Electrical.Analog.Interfaces.OnePort;\n  Real x;\nequation\n  v = 2*i;\nend OPMiss;\n",
+  );
+  fs.writeFileSync(
+    path.join(work, "BMiss.mo"),
+    "block BMiss\n  Modelica.Blocks.Interfaces.RealInput u;\n  Modelica.Blocks.Interfaces.RealOutput y;\n  Real z;\nequation\n  y = 2*u;\nend BMiss;\n",
+  );
   const browser = await chromium.launch({ executablePath: chrome });
   const servers: ChildProcess[] = [];
   try {
     const open = async (file: string) => {
       const port = await freePort();
-      const server = spawn(serverBin, [path.join(work, file), "--port", String(port), "--app", path.join(root, "dist")],
-        { env: { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), ARTICULA_WORKSPACE: path.join(tmp, "articula") }, stdio: ["ignore", "pipe", "inherit"] });
+      const server = spawn(
+        serverBin,
+        [path.join(work, file), "--port", String(port), "--app", path.join(root, "dist")],
+        {
+          env: {
+            ...process.env,
+            XDG_CONFIG_HOME: path.join(tmp, "config"),
+            ARTICULA_WORKSPACE: path.join(tmp, "articula"),
+          },
+          stdio: ["ignore", "pipe", "inherit"],
+        },
+      );
       servers.push(server);
       await new Promise<void>((ok, no) => {
         server.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
@@ -107,10 +173,16 @@ test("the notch: an extended Revolute is balanced; a model short of an equation,
     };
     const rev = await open("MyRev.mo");
     await rev.locator(".notch-peek").getByText("balanced").waitFor({ timeout: 180_000 });
-    assert.match(await rev.getByLabel("Equation and unknown balance").getAttribute("title") ?? "", /795 \/ 804.*checkModel passed/);
+    assert.match(
+      (await rev.getByLabel("Equation and unknown balance").getAttribute("title")) ?? "",
+      /795 \/ 804.*checkModel passed/,
+    );
     for (const name of ["Short", "PinMiss", "OPMiss", "BMiss"]) {
       const page = await open(`${name}.mo`);
-      await page.locator(".notch-peek").getByText(/\d+ errors?/).waitFor({ timeout: 180_000 });
+      await page
+        .locator(".notch-peek")
+        .getByText(/\d+ errors?/)
+        .waitFor({ timeout: 180_000 });
       assert.match(await page.getByLabel("Equation and unknown balance").innerText(), /under-determined by 1/, name);
     }
   } finally {

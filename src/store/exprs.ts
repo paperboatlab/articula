@@ -29,7 +29,9 @@ export const toPx = (x: number, y: number): [number, number] => [x * PX_PER_UNIT
 export function placementAnnotation(at: Placement, onIcon?: [number, number]): string {
   const [x, y] = toUnits(at.x, at.y);
   const extent = at.mirror ? "{{10, -10}, {-10, 10}}" : "{{-10, -10}, {10, 10}}";
-  const icon = onIcon ? `, iconTransformation=iconTransformation(extent={{${num(onIcon[0] - 10)}, ${num(onIcon[1] - 10)}}, {${num(onIcon[0] + 10)}, ${num(onIcon[1] + 10)}}})` : "";
+  const icon = onIcon
+    ? `, iconTransformation=iconTransformation(extent={{${num(onIcon[0] - 10)}, ${num(onIcon[1] - 10)}}, {${num(onIcon[0] + 10)}, ${num(onIcon[1] + 10)}}})`
+    : "";
   return `Placement(visible=true, transformation=transformation(origin={${num(x)}, ${num(y)}}, extent=${extent}${at.rotation ? `, rotation=${at.rotation.toFixed(1)}` : ""})${icon})`;
 }
 
@@ -81,6 +83,7 @@ export const setVariable = (model: string, name: string, isPrivate: boolean) =>
 /** A class annotation that Simulation setup keeps in the model (articula#111): `experiment(…)` or
  *  `__OpenModelica_simulationFlags(…)`, built by solver.ts from checked values. omc merges it into the class's annotation. */
 export const classAnnotation = (model: string, annotation: string) => {
-  if (!/^(experiment|__OpenModelica_simulationFlags)\(/.test(annotation)) throw new Error(`not a setup annotation: ${annotation}`);
+  if (!/^(experiment|__OpenModelica_simulationFlags)\(/.test(annotation))
+    throw new Error(`not a setup annotation: ${annotation}`);
   return `addClassAnnotation(${check(CLASS, "a model name", model)}, annotate=${annotation})`;
 };

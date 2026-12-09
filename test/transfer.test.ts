@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { relPath, defaultOut, exportKinds, importKinds, linearBlock, moMatrix, parseSet, runCsv } from "../src/transfer/Transfer.tsx";
+import {
+  relPath,
+  defaultOut,
+  exportKinds,
+  importKinds,
+  linearBlock,
+  moMatrix,
+  parseSet,
+  runCsv,
+} from "../src/transfer/Transfer.tsx";
 
 test("the operating point: name = number, comma-separated; anything else is named", () => {
   assert.deepEqual(parseSet("alpha0=0, km = 0.04"), { set: { alpha0: "0", km: "0.04" } });
@@ -18,15 +27,38 @@ test("exports land where they belong: stations/, the model's out/, runs/", () =>
 });
 
 test("a run as CSV: time, then each series; a missing value is empty", () => {
-  assert.equal(runCsv({ t: [0, 0.5], series: { theta: [0, 0.1], alpha: [3, null] } }), "time,theta,alpha\n0,0,3\n0.5,0.1,\n");
+  assert.equal(
+    runCsv({ t: [0, 0.5], series: { theta: [0, 0.1], alpha: [3, null] } }),
+    "time,theta,alpha\n0,0,3\n0.5,0.1,\n",
+  );
 });
 
 test("a linear import: K alone is u = −K x, A, B, C, D a StateSpace", () => {
-  assert.equal(moMatrix([[1, 2], [3, 4]]), "[1, 2; 3, 4]");
+  assert.equal(
+    moMatrix([
+      [1, 2],
+      [3, 4],
+    ]),
+    "[1, 2; 3, 4]",
+  );
   assert.equal(moMatrix([1, 2]), "[1, 2]");
-  assert.deepEqual(linearBlock({ K: [-9.6, -80.8, -4, -7.6], Ts: 0.002 }), { cls: "Modelica.Blocks.Math.MatrixGain", mods: { K: "[9.6, 80.8, 4, 7.6]" } });
-  const ss = linearBlock({ A: [[0, 1], [-2, -3]], B: [[0], [1]], C: [[1, 0]], D: [[0]] });
-  assert.deepEqual(ss, { cls: "Modelica.Blocks.Continuous.StateSpace", mods: { A: "[0, 1; -2, -3]", B: "[0; 1]", C: "[1, 0]", D: "[0]" } });
+  assert.deepEqual(linearBlock({ K: [-9.6, -80.8, -4, -7.6], Ts: 0.002 }), {
+    cls: "Modelica.Blocks.Math.MatrixGain",
+    mods: { K: "[9.6, 80.8, 4, 7.6]" },
+  });
+  const ss = linearBlock({
+    A: [
+      [0, 1],
+      [-2, -3],
+    ],
+    B: [[0], [1]],
+    C: [[1, 0]],
+    D: [[0]],
+  });
+  assert.deepEqual(ss, {
+    cls: "Modelica.Blocks.Continuous.StateSpace",
+    mods: { A: "[0, 1; -2, -3]", B: "[0; 1]", C: "[1, 0]", D: "[0]" },
+  });
   assert.deepEqual(linearBlock({ Ts: 1 }), { why: "the file has neither K nor A, B, C and D" });
 });
 

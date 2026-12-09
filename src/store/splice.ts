@@ -16,15 +16,23 @@ const family = (c: string) => (/^(Positive|Negative)Pin$/.test(c) ? "Pin" : c.re
  * of the wire's connector family (R2.p, R2.n); for a causal one, its first input and first output.
  * null when the part has no way through (the words say why in `why`).
  */
-export function throughPorts(ports: IconPort[], connectors: Connectors, wireClass: string): { into: string; out: string } | { why: string } {
+export function throughPorts(
+  ports: IconPort[],
+  connectors: Connectors,
+  wireClass: string,
+): { into: string; out: string } | { why: string } {
   const kind = (p: IconPort) => connectors[p.class]?.kind;
   if (connectors[wireClass]?.kind === "acausal") {
     const same = ports.filter((p) => kind(p) === "acausal" && family(p.class) === family(wireClass));
-    return same.length >= 2 ? { into: same[0].id, out: same[1].id } : { why: `it has fewer than two ${family(wireClass)} ports to run the wire through` };
+    return same.length >= 2
+      ? { into: same[0].id, out: same[1].id }
+      : { why: `it has fewer than two ${family(wireClass)} ports to run the wire through` };
   }
   const input = ports.find((p) => kind(p) === "input");
   const output = ports.find((p) => kind(p) === "output");
-  return input && output ? { into: input.id, out: output.id } : { why: "it needs an input and an output to run a signal through" };
+  return input && output
+    ? { into: input.id, out: output.id }
+    : { why: "it needs an input and an output to run a signal through" };
 }
 
 /**
@@ -32,7 +40,15 @@ export function throughPorts(ports: IconPort[], connectors: Connectors, wireClas
  * is entered at the wire's `a` end, or its `b` end when `reversed`: a causal wire runs output
  * to input, a physical one runs left to right, however omc happens to store it.
  */
-export function splicePlan(model: string, wire: Connection, cls: string, name: string, through: { into: string; out: string }, mid: [number, number], reversed = false): SplicePlan {
+export function splicePlan(
+  model: string,
+  wire: Connection,
+  cls: string,
+  name: string,
+  through: { into: string; out: string },
+  mid: [number, number],
+  reversed = false,
+): SplicePlan {
   const [from, to] = reversed ? [wire.b, wire.a] : [wire.a, wire.b];
   const at: Placement = { x: x.snap(mid[0]), y: x.snap(mid[1]), rotation: 0 };
   return {
@@ -48,7 +64,16 @@ export function splicePlan(model: string, wire: Connection, cls: string, name: s
 }
 
 /** The letters circuits name parts by; any other part takes its first letter. */
-const LETTER: Record<string, string> = { Inductor: "L", Capacitor: "C", Ground: "G", SignalVoltage: "V", ConstantVoltage: "V", StepVoltage: "V", SignalCurrent: "I", ConstantCurrent: "I" };
+const LETTER: Record<string, string> = {
+  Inductor: "L",
+  Capacitor: "C",
+  Ground: "G",
+  SignalVoltage: "V",
+  ConstantVoltage: "V",
+  StepVoltage: "V",
+  SignalCurrent: "I",
+  ConstantCurrent: "I",
+};
 
 /** R, L, C… the part's letter and the first free number: Resistor → R1, R2. */
 export function freshName(cls: string, taken: Iterable<string>): string {

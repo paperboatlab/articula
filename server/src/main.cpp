@@ -26,37 +26,37 @@ namespace mo = articula;
 namespace {
 
 void print_help(std::string_view prog) {
-  std::cout << "Articula (" << ARTICULA_VERSION << "): Modelica editor server & tools\n\n"
-            << "Usage:\n"
-            << "  " << prog << " [<folder>|Model.mo] [options]        The editor: articula/0 server and web app\n"
-            << "  " << prog << " generate <Model.mo> [options]        Make a Paperboat station from Modelica\n"
-            << "  " << prog << " check <Model.mo> [--model <Name>]    omc's checkModel on Modelica model\n"
-            << "  " << prog << " icon <Model.mo|Name> [--class <Name>] Import icon & connectors as JSON\n"
-            << "  " << prog << " export <Model.mo> --model <Name> --as <kind> [--out <file>] [options]\n"
-            << "                   kind: station | linear-station | linear | fmu | flat | equations\n"
-            << "                   --set a=1,b=2 (the operating point)  --at <s>  --lang julia|python|matlab|modelica\n"
-            << "                   --fmi 2.0|3.0  --type cs|me  --solver cvode|euler  --stage flat|optimiser|backEnd  --replace\n"
-            << "  " << prog << " export --from-pst <old.pst> [--out <new.pst>] [--replace]\n"
-            << "                   A station exported before (an FMU one too) exported again from the Modelica inside it,\n"
-            << "                   its names kept; in place unless --out, the old one kept as <name>.old.pst\n"
-            << "                   (one kept before is never written over: --replace numbers this one, <name>.old-2.pst)\n"
-            << "\nomc runs as Paperboat's omc runtime (paperboat runtime list); Modelica libraries are its\n"
-            << "packages, yours in every folder: paperboat package add omc Modelica\n\n"
-            << "  " << prog << " --help | --version\n"
-            << "Server options:\n"
-            << "  --port <N>       Listen port (default: 30472, else first free of 30500..30599)\n"
-            << "  --app <dir>      Directory of built web app (default: ./dist)\n"
-            << "  --version <V>    Target version tag\n\n"
-            << "Generate options:\n"
-            << "  --model <Name>   Qualified Modelica model name inside file\n"
-            << "  --out <dir>      Output station directory (default: <model>-cpp/)\n"
-            << "  --path <path>    auto | ode, the same: the equations path (default: auto)\n";
+  std::cout
+      << "Articula (" << ARTICULA_VERSION << "): Modelica editor server & tools\n\n"
+      << "Usage:\n"
+      << "  " << prog << " [<folder>|Model.mo] [options]        The editor: articula/0 server and web app\n"
+      << "  " << prog << " generate <Model.mo> [options]        Make a Paperboat station from Modelica\n"
+      << "  " << prog << " check <Model.mo> [--model <Name>]    omc's checkModel on Modelica model\n"
+      << "  " << prog << " icon <Model.mo|Name> [--class <Name>] Import icon & connectors as JSON\n"
+      << "  " << prog << " export <Model.mo> --model <Name> --as <kind> [--out <file>] [options]\n"
+      << "                   kind: station | linear-station | linear | fmu | flat | equations\n"
+      << "                   --set a=1,b=2 (the operating point)  --at <s>  --lang julia|python|matlab|modelica\n"
+      << "                   --fmi 2.0|3.0  --type cs|me  --solver cvode|euler  --stage flat|optimiser|backEnd  "
+         "--replace\n"
+      << "  " << prog << " export --from-pst <old.pst> [--out <new.pst>] [--replace]\n"
+      << "                   A station exported before (an FMU one too) exported again from the Modelica inside it,\n"
+      << "                   its names kept; in place unless --out, the old one kept as <name>.old.pst\n"
+      << "                   (one kept before is never written over: --replace numbers this one, <name>.old-2.pst)\n"
+      << "\nomc runs as Paperboat's omc runtime (paperboat runtime list); Modelica libraries are its\n"
+      << "packages, yours in every folder: paperboat package add omc Modelica\n\n"
+      << "  " << prog << " --help | --version\n"
+      << "Server options:\n"
+      << "  --port <N>       Listen port (default: 30472, else first free of 30500..30599)\n"
+      << "  --app <dir>      Directory of built web app (default: ./dist)\n"
+      << "  --version <V>    Target version tag\n\n"
+      << "Generate options:\n"
+      << "  --model <Name>   Qualified Modelica model name inside file\n"
+      << "  --out <dir>      Output station directory (default: <model>-cpp/)\n"
+      << "  --path <path>    auto | ode, the same: the equations path (default: auto)\n";
 }
 
 // omc sees only the lease's project: the folder holding `path` (a top package's parent for a package).
-mo::Omc::Options around(const fs::path& path) {
-  return {.project = mo::workspace_of(fs::absolute(path))};
-}
+mo::Omc::Options around(const fs::path& path) { return {.project = mo::workspace_of(fs::absolute(path))}; }
 
 int cmd_icon(const std::vector<std::string_view>& args) {
   if (args.empty()) {
@@ -153,7 +153,8 @@ int cmd_export_from_pst(const std::vector<std::string_view>& args) {
       // the flag read before `++i`: on the right of `=` it is evaluated first (C++17), so the test read the value (QA B1)
       const bool to_out = args[i] == "--out";
       if (i + 1 >= args.size()) {
-        std::cerr << "error: " << (to_out ? "--out needs the .pst to write" : "--from-pst needs the .pst to convert") << '\n';
+        std::cerr << "error: " << (to_out ? "--out needs the .pst to write" : "--from-pst needs the .pst to convert")
+                  << '\n';
         return 2;
       }
       (to_out ? out : pst) = std::string(args[++i]);
@@ -171,16 +172,18 @@ int cmd_export_from_pst(const std::vector<std::string_view>& args) {
     const auto r = mo::export_from_pst(omc, pst, out, replace);
     if (r.contains("exists")) {
       std::cerr << "error: " << r["exists"].get<std::string>() << " is there already ("
-                << (r.value("kept", false) ? "the old package an earlier run kept, the original: --replace converts it again and keeps "
-                                             "that one, setting this one aside numbered, <name>.old-2.pst and on"
-                                           : "--replace writes over it")
+                << (r.value("kept", false)
+                        ? "the old package an earlier run kept, the original: --replace converts it again and keeps "
+                          "that one, setting this one aside numbered, <name>.old-2.pst and on"
+                        : "--replace writes over it")
                 << ")\n";
       return 1;
     }
-    std::cout << "wrote " << r.value("path", std::string()) << " (" << r.value("bytes", 0) << " bytes), " << r.value("model", std::string())
-              << " on the equations path\n";
+    std::cout << "wrote " << r.value("path", std::string()) << " (" << r.value("bytes", 0) << " bytes), "
+              << r.value("model", std::string()) << " on the equations path\n";
     if (r.contains("old")) std::cout << "kept the old package as " << r["old"].get<std::string>() << '\n';
-    for (const auto& n : r["notes"]) if (!n.get<std::string>().empty()) std::cout << "  " << n.get<std::string>() << '\n';
+    for (const auto& n : r["notes"])
+      if (!n.get<std::string>().empty()) std::cout << "  " << n.get<std::string>() << '\n';
     return 0;
   } catch (const std::exception& e) {
     std::cerr << "error: " << e.what() << '\n';
@@ -189,7 +192,8 @@ int cmd_export_from_pst(const std::vector<std::string_view>& args) {
 }
 
 int cmd_export(const std::vector<std::string_view>& args) {
-  if (std::find(args.begin(), args.end(), "--from-pst") != args.end()) return cmd_export_from_pst(args);  // --out first too
+  if (std::find(args.begin(), args.end(), "--from-pst") != args.end())
+    return cmd_export_from_pst(args);  // --out first too
   if (args.empty() || args[0] == "--help" || args[0] == "-h") {
     std::cerr << "usage: articula export <Model.mo> --model <Name> --as <kind> [--out <file>] (articula help)\n";
     std::cerr << "       articula export --from-pst <old.pst> [--out <new.pst>] [--replace]\n";
@@ -197,8 +201,9 @@ int cmd_export(const std::vector<std::string_view>& args) {
   }
   const fs::path source = fs::absolute(std::string(args[0]));
   nlohmann::json in{{"source", source.string()}, {"set", nlohmann::json::object()}};
-  static const std::map<std::string_view, const char*> flag{{"--model", "model"}, {"--as", "kind"}, {"--out", "out"}, {"--lang", "lang"},
-      {"--fmi", "fmi"}, {"--type", "fmuType"}, {"--solver", "fmu_solver"}, {"--stage", "stage"}, {"--path", "path"}};
+  static const std::map<std::string_view, const char*> flag{
+      {"--model", "model"},  {"--as", "kind"},           {"--out", "out"},     {"--lang", "lang"}, {"--fmi", "fmi"},
+      {"--type", "fmuType"}, {"--solver", "fmu_solver"}, {"--stage", "stage"}, {"--path", "path"}};
   for (std::size_t i = 1; i < args.size(); ++i) {
     if (args[i] == "--replace") {
       in["replace"] = true;
@@ -213,7 +218,10 @@ int cmd_export(const std::vector<std::string_view>& args) {
       std::stringstream all(value);
       for (std::string kv; std::getline(all, kv, ',');) {
         const auto eq = kv.find('=');
-        if (eq == std::string::npos) { std::cerr << "error: --set takes name=number\n"; return 2; }
+        if (eq == std::string::npos) {
+          std::cerr << "error: --set takes name=number\n";
+          return 2;
+        }
         in["set"][kv.substr(0, eq)] = kv.substr(eq + 1);
       }
     } else if (args[i] == "--at") {
@@ -232,22 +240,26 @@ int cmd_export(const std::vector<std::string_view>& args) {
     return 2;
   }
   if (!in.contains("out")) {
-    static const std::map<std::string, std::string> ext{{"station", ".pst"}, {"linear-station", ".pst"}, {"fmu", ".fmu"}, {"flat", ".flat.mo"}, {"equations", ".xml"}};
-    const std::map<std::string, std::string> lang{{"julia", ".jl"}, {"python", ".py"}, {"matlab", ".m"}, {"modelica", ".mo"}};
+    static const std::map<std::string, std::string> ext{
+        {"station", ".pst"}, {"linear-station", ".pst"}, {"fmu", ".fmu"}, {"flat", ".flat.mo"}, {"equations", ".xml"}};
+    const std::map<std::string, std::string> lang{
+        {"julia", ".jl"}, {"python", ".py"}, {"matlab", ".m"}, {"modelica", ".mo"}};
     const std::string stem = model.substr(model.rfind('.') == std::string::npos ? 0 : model.rfind('.') + 1);
     in["out"] = stem + (kind == "linear" ? lang.at(in.value("lang", "julia")) : ext.contains(kind) ? ext.at(kind) : "");
   }
   try {
     mo::Omc omc(around(source));
     omc.call("loadModel(Modelica)");
-    if (omc.call("loadFile(" + mo::quote(omc.omc_path(source.string())) + ")") != "true") throw std::runtime_error(omc.errors());
+    if (omc.call("loadFile(" + mo::quote(omc.omc_path(source.string())) + ")") != "true")
+      throw std::runtime_error(omc.errors());
     const auto r = mo::transfer_export(omc, in, fs::current_path(), false);
     if (r.contains("exists")) {
       std::cerr << "error: " << r["exists"].get<std::string>() << " is there already (--replace writes over it)\n";
       return 1;
     }
     std::cout << "wrote " << r.value("path", std::string()) << " (" << r.value("bytes", 0) << " bytes)\n";
-    for (const auto& n : r["notes"]) if (!n.get<std::string>().empty()) std::cout << "  " << n.get<std::string>() << '\n';
+    for (const auto& n : r["notes"])
+      if (!n.get<std::string>().empty()) std::cout << "  " << n.get<std::string>() << '\n';
     return 0;
   } catch (const std::exception& e) {
     std::cerr << "error: " << e.what() << '\n';
@@ -313,7 +325,8 @@ int main(int argc, char** argv) {
 
   // bin/articula always passes `--app <dist>` first; a command after it is still that command (#46),
   // and only the server reads --app.
-  static const std::set<std::string_view> commands{"help", "--help", "-h", "--version", "-v", "generate", "check", "export", "icon"};
+  static const std::set<std::string_view> commands{"help",     "--help", "-h",     "--version", "-v",
+                                                   "generate", "check",  "export", "icon"};
   if (args.size() >= 3 && args[0] == "--app" && commands.contains(args[2])) args.erase(args.begin(), args.begin() + 2);
 
   if (!args.empty()) {

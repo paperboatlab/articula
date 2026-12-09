@@ -35,7 +35,9 @@ type Elem = {
   value?: { binding?: unknown; value?: unknown };
   prefixes?: { public?: boolean; final?: boolean; outer?: boolean; variability?: string };
   comment?: string;
-  annotation?: { Dialog?: { tab?: string; group?: string; enable?: unknown; colorSelector?: boolean; showStartAttribute?: boolean } };
+  annotation?: {
+    Dialog?: { tab?: string; group?: string; enable?: unknown; colorSelector?: boolean; showStartAttribute?: boolean };
+  };
 };
 export type Inst = { name: string; restriction?: string; elements?: Elem[] };
 
@@ -56,10 +58,21 @@ function unitOf(t: string | Inst | undefined): string {
 }
 
 const literal = (v: unknown): string | undefined =>
-  typeof v === "number" || typeof v === "boolean" ? String(v)
-    : Array.isArray(v) && v.every((n) => typeof n === "number") ? `{${v.join(", ")}}` : undefined;
+  typeof v === "number" || typeof v === "boolean"
+    ? String(v)
+    : Array.isArray(v) && v.every((n) => typeof n === "number")
+      ? `{${v.join(", ")}}`
+      : undefined;
 
-type Node = { $kind?: string; parts?: { name: string }[]; name?: string; op?: string; exp?: unknown; lhs?: unknown; rhs?: unknown };
+type Node = {
+  $kind?: string;
+  parts?: { name: string }[];
+  name?: string;
+  op?: string;
+  exp?: unknown;
+  lhs?: unknown;
+  rhs?: unknown;
+};
 
 /** An enable expression in Modelica's words: `controllerType == SimpleController.PD or …`. */
 function words(e: unknown): string {
@@ -87,14 +100,16 @@ export function dialogRows(inst: Inst): Row[] {
         continue;
       }
       if (e.$kind !== "component" || !e.name) continue;
-      const p = e.prefixes ?? {}, dlg = e.annotation?.Dialog;
+      const p = e.prefixes ?? {},
+        dlg = e.annotation?.Dialog;
       const type = typeof e.type === "object" ? e.type : undefined;
       if (p.public === false || p.final || p.outer || type?.restriction === "connector") continue;
       if (p.variability !== "parameter" && !dlg) continue;
       const start = !!dlg?.showStartAttribute && p.variability !== "parameter";
-      const tn = typeof e.type === "string" ? e.type : type?.name ?? "";
+      const tn = typeof e.type === "string" ? e.type : (type?.name ?? "");
       const enumOf = type?.elements?.some((t) => t.$kind === "extends" && t.baseClass === "enumeration")
-        ? type.elements!.filter((t) => t.$kind === "component" && t.name).map((t) => `${tn}.${t.name}`) : undefined;
+        ? type.elements!.filter((t) => t.$kind === "component" && t.name).map((t) => `${tn}.${t.name}`)
+        : undefined;
       const value = literal(e.value?.value) ?? literal(e.value?.binding);
       rows.push({
         name: e.name,
@@ -103,7 +118,11 @@ export function dialogRows(inst: Inst): Row[] {
         tab: dlg?.tab || "General",
         group: dlg?.group || "Parameters",
         unit: unquote(typeof e.modifiers === "object" ? binding(e.modifiers.unit as Mods) : "") || unitOf(type),
-        dflt: start ? (typeof e.modifiers === "object" ? binding(e.modifiers.start as Mods) : "") : binding(e.modifiers),
+        dflt: start
+          ? typeof e.modifiers === "object"
+            ? binding(e.modifiers.start as Mods)
+            : ""
+          : binding(e.modifiers),
         ...(start && (e.dims?.typed?.length || e.dims?.absyn?.length) ? { vec: true } : {}),
         ...(value !== undefined ? { value } : {}),
         ...(enumOf ? { options: enumOf } : {}),
@@ -118,11 +137,18 @@ export function dialogRows(inst: Inst): Row[] {
 
 /** The public, non-final elements a part's modifier may name, inherited ones too: parameters and variables, then connectors. */
 export function elementNames(inst: Inst): string[] {
-  const out = new Set<string>(), ports = new Set<string>();
+  const out = new Set<string>(),
+    ports = new Set<string>();
   const walk = (cls: Inst) => {
     for (const e of cls.elements ?? []) {
       if (e.$kind === "extends" && typeof e.baseClass === "object") walk(e.baseClass);
-      else if (e.$kind === "component" && e.name && e.prefixes?.public !== false && !e.prefixes?.outer && !e.prefixes?.final)
+      else if (
+        e.$kind === "component" &&
+        e.name &&
+        e.prefixes?.public !== false &&
+        !e.prefixes?.outer &&
+        !e.prefixes?.final
+      )
         (typeof e.type === "object" && e.type.restriction === "connector" ? ports : out).add(e.name);
     }
   };
@@ -139,9 +165,21 @@ export function elementTree(inst: Inst, depth = 0): Tree {
   const walk = (cls: Inst) => {
     for (const e of cls.elements ?? []) {
       if (e.$kind === "extends" && typeof e.baseClass === "object") walk(e.baseClass);
-      else if (e.$kind === "component" && e.name && e.prefixes?.public !== false && !e.prefixes?.outer && !e.prefixes?.final) {
-        const scalar = typeof e.type === "object" ? e.type.restriction === "type" : ["Real", "Integer", "Boolean", "String"].includes(e.type ?? "");
-        out[e.name] = { scalar, sub: !scalar && typeof e.type === "object" && depth < 4 ? elementTree(e.type, depth + 1) : {} };
+      else if (
+        e.$kind === "component" &&
+        e.name &&
+        e.prefixes?.public !== false &&
+        !e.prefixes?.outer &&
+        !e.prefixes?.final
+      ) {
+        const scalar =
+          typeof e.type === "object"
+            ? e.type.restriction === "type"
+            : ["Real", "Integer", "Boolean", "String"].includes(e.type ?? "");
+        out[e.name] = {
+          scalar,
+          sub: !scalar && typeof e.type === "object" && depth < 4 ? elementTree(e.type, depth + 1) : {},
+        };
       }
     }
   };
@@ -151,20 +189,31 @@ export function elementTree(inst: Inst, depth = 0): Tree {
 
 /** The elements of a predefined type (Real, SI.Angle, an enumeration): their modifiers name attributes. */
 export function scalarNames(inst: Inst): string[] {
-  return Object.entries(elementTree(inst)).filter(([, n]) => n.scalar).map(([name]) => name);
+  return Object.entries(elementTree(inst))
+    .filter(([, n]) => n.scalar)
+    .map(([name]) => name);
 }
 
 /** Splits at the commas outside brackets and strings; null when a bracket or a string doesn't close. */
 function topLevel(text: string): string[] | null {
   const out: string[] = [];
-  let depth = 0, at = 0, quoted = false;
+  let depth = 0,
+    at = 0,
+    quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+      continue;
+    }
     if (c === '"') quoted = true;
     else if ("({[".includes(c)) depth++;
     else if (")}]".includes(c) && --depth < 0) return null;
-    else if (c === "," && depth === 0) { out.push(text.slice(at, i).trim()); at = i + 1; }
+    else if (c === "," && depth === 0) {
+      out.push(text.slice(at, i).trim());
+      at = i + 1;
+    }
   }
   if (depth || quoted) return null;
   out.push(text.slice(at).trim());
@@ -172,22 +221,44 @@ function topLevel(text: string): string[] | null {
 }
 
 /** A predefined type's attributes (Real's; Integer's, Boolean's and an enumeration's are among them). */
-const ATTRS = ["quantity", "unit", "displayUnit", "min", "max", "start", "fixed", "nominal", "unbounded", "stateSelect"];
+const ATTRS = [
+  "quantity",
+  "unit",
+  "displayUnit",
+  "min",
+  "max",
+  "start",
+  "fixed",
+  "nominal",
+  "unbounded",
+  "stateSelect",
+];
 
 /** The Modifiers field (gap 07): `phi(nominal = 0.1), k = 2` as the calls that merge each item into the part's
  *  modifier (`head`, "" for the part itself, and `code` for `$Code(…)`), what the live line shows for them, or the words
  *  for why not. `tree`: the part's elements, by which each name of a modifier is checked (#150). */
-export function parseModifiers(text: string, names: string[], cls: string, tree: Tree = {}): { items: { head: string; code: string }[]; shown: Record<string, string>; error?: string } {
+export function parseModifiers(
+  text: string,
+  names: string[],
+  cls: string,
+  tree: Tree = {},
+): { items: { head: string; code: string }[]; shown: Record<string, string>; error?: string } {
   const parts = topLevel(text);
-  if (!parts) return { items: [], shown: {}, error: "Error: Parser error: Unexpected end of modifier (unbalanced brackets)." };
-  const items: { head: string; code: string }[] = [], shown: Record<string, string> = {};
+  if (!parts)
+    return { items: [], shown: {}, error: "Error: Parser error: Unexpected end of modifier (unbalanced brackets)." };
+  const items: { head: string; code: string }[] = [],
+    shown: Record<string, string> = {};
   const fail = (error: string) => ({ items: [], shown: {}, error });
   for (const p of parts) {
     // `final J = 2`, `each n = {…}`, `redeclare package Medium = …`: merged at the part as written (no call in it, which
     // the server's allow-list would refuse there)
-    const pre = /^((?:(?:each|final)\s+)+|redeclare\s+(?:(?:replaceable|final|each)\s+)*(?:package|model|block|record|function|connector|type|class)\s+)([A-Za-z_]\w*)\s*=\s*([^()]+)$/.exec(p);
+    const pre =
+      /^((?:(?:each|final)\s+)+|redeclare\s+(?:(?:replaceable|final|each)\s+)*(?:package|model|block|record|function|connector|type|class)\s+)([A-Za-z_]\w*)\s*=\s*([^()]+)$/.exec(
+        p,
+      );
     if (pre) {
-      if (!pre[1].startsWith("redeclare") && !names.includes(pre[2])) return fail(`Error: Modified element ${pre[2]} not found in class ${cls}.`);
+      if (!pre[1].startsWith("redeclare") && !names.includes(pre[2]))
+        return fail(`Error: Modified element ${pre[2]} not found in class ${cls}.`);
       items.push({ head: "", code: `(${p})` });
       shown[`${pre[1].trim().replace(/\s+/g, " ")} ${pre[2]}`] = pre[3].trim();
       continue;
@@ -199,28 +270,34 @@ export function parseModifiers(text: string, names: string[], cls: string, tree:
     if (!names.includes(first)) return fail(`Error: Modified element ${first} not found in class ${cls}.`);
     // each name after a dot, against its class (a class omc gave no elements for isn't checked): an attribute of a
     // predefined type ends the path and takes no modifier of its own
-    let node: Tree[string] | undefined = tree[first], at = first;
+    let node: Tree[string] | undefined = tree[first],
+      at = first;
     for (const [k, seg] of rest.entries()) {
       if (!node) break;
       if (node.scalar) {
         const attr = rest.slice(k).join(".");
-        if (!ATTRS.includes(attr)) return fail(`Error: ${attr} is not an attribute of ${at}: one of ${ATTRS.join(", ")}.`);
+        if (!ATTRS.includes(attr))
+          return fail(`Error: ${attr} is not an attribute of ${at}: one of ${ATTRS.join(", ")}.`);
         if (paren) return fail(`Error: ${attr}(…) is not a modifier of ${at}: write ${head} = value.`);
         node = undefined;
         break;
       }
-      if (Object.keys(node.sub).length && !node.sub[seg]) return fail(`Error: Modified element ${seg} not found in class ${at}.`);
+      if (Object.keys(node.sub).length && !node.sub[seg])
+        return fail(`Error: Modified element ${seg} not found in class ${at}.`);
       node = node.sub[seg];
       at = `${at}.${seg}`;
     }
     // `phi()` is an empty modification: omc would drop phi's modifier, not add to it
-    if (paren && !inner!.trim() && value === undefined) return fail(`${head}(…) is empty: give it a modifier, such as ${head}(nominal = 1).`);
+    if (paren && !inner!.trim() && value === undefined)
+      return fail(`${head}(…) is empty: give it a modifier, such as ${head}(nominal = 1).`);
     for (const sub of topLevel(inner ?? "") ?? []) {
       const kv = /^((?:(?:each|final)\s+)*([A-Za-z_]\w*))\s*=\s*([\s\S]+)$/.exec(sub);
       if (!kv) return fail(`Error: Parser error: “${sub}” in ${head}(…) is not name = value.`);
       // omc takes phi(nominall = 1) and only its check says no
-      if (node?.scalar && !ATTRS.includes(kv[2])) return fail(`Error: ${kv[2]} is not an attribute of ${head}: one of ${ATTRS.join(", ")}.`);
-      if (node && !node.scalar && Object.keys(node.sub).length && !node.sub[kv[2]]) return fail(`Error: Modified element ${kv[2]} not found in class ${head}.`);
+      if (node?.scalar && !ATTRS.includes(kv[2]))
+        return fail(`Error: ${kv[2]} is not an attribute of ${head}: one of ${ATTRS.join(", ")}.`);
+      if (node && !node.scalar && Object.keys(node.sub).length && !node.sub[kv[2]])
+        return fail(`Error: Modified element ${kv[2]} not found in class ${head}.`);
       shown[`${head}.${kv[1]}`] = kv[3].trim();
     }
     if (value !== undefined) shown[head] = value.trim();
@@ -246,7 +323,8 @@ export function layout(rows: Row[]): { tab: string; groups: { group: string; row
     if (!g) t.groups.push((g = { group: r.group, rows: [] }));
     g.rows.push(r);
   }
-  for (const t of tabs) for (const g of t.groups) g.rows.sort((a, b) => Number(b.kind === "start") - Number(a.kind === "start"));
+  for (const t of tabs)
+    for (const g of t.groups) g.rows.sort((a, b) => Number(b.kind === "start") - Number(a.kind === "start"));
   return tabs.sort((a, b) => Number(b.tab === "General") - Number(a.tab === "General"));
 }
 
@@ -265,9 +343,13 @@ export function enabled(row: Row, rows: Row[], value: (name: string) => string):
       // a literal only: true, false or one of the row's enumeration literals; a parameter (= ctype) isn't evaluated here
       return v === "true" ? true : v === "false" ? false : row?.options?.find((o) => o === v || o.endsWith(`.${v}`));
     }
-    if (n?.$kind === "unary_op" && n.op === "not") { const b = val(n.exp); return typeof b === "boolean" ? !b : undefined; }
+    if (n?.$kind === "unary_op" && n.op === "not") {
+      const b = val(n.exp);
+      return typeof b === "boolean" ? !b : undefined;
+    }
     if (n?.$kind !== "binary_op") return undefined;
-    const l = val(n.lhs), r = val(n.rhs);
+    const l = val(n.lhs),
+      r = val(n.rhs);
     if (n.op === "and") return l === false || r === false ? false : l === true && r === true ? true : undefined;
     if (n.op === "or") return l === true || r === true ? true : l === false && r === false ? false : undefined;
     if ((n.op !== "==" && n.op !== "<>") || l === undefined || r === undefined) return undefined;
@@ -301,7 +383,11 @@ export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
       for (const r of rows) {
         const dot = r.dflt.lastIndexOf(".");
         if (r.kind !== "color" || r.value || !/^[A-Z][\w.]*\.\w+$/.test(r.dflt)) continue;
-        const v = atom(parseValue(await omc.call(`getParameterValue(${r.dflt.slice(0, dot)}, "${r.dflt.slice(dot + 1)}")`).catch(() => '""')));
+        const v = atom(
+          parseValue(
+            await omc.call(`getParameterValue(${r.dflt.slice(0, dot)}, "${r.dflt.slice(dot + 1)}")`).catch(() => '""'),
+          ),
+        );
         if (rgb(v)) r.value = v;
       }
       return { rows, names: elementNames(inst), tree: elementTree(inst) };
@@ -317,24 +403,38 @@ export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
 /** The part's modifier as the text will read after OK: `phi.start`, `phi.fixed` as `phi(start = …, fixed = …)`;
  *  `changed` marks what the edits change. Unset ("") rows drop out. `each`: arrays, whose fixed is `each fixed`.
  *  `array`: the part is one, whose values are `each` but a {…} one (#149). */
-export function modifierParts(now: Record<string, string>, edits: Record<string, string>, each: string[] = [], array = false): { text: string; changed: boolean }[] {
+export function modifierParts(
+  now: Record<string, string>,
+  edits: Record<string, string>,
+  each: string[] = [],
+  array = false,
+): { text: string; changed: boolean }[] {
   const all = (v: string) => (array && !v.startsWith("{") ? "each " : "");
   const after: Record<string, string> = { ...now, ...edits };
   const heads = new Map<string, { own?: string; subs: string[]; changed: boolean }>();
   for (const [k, raw] of Object.entries(after)) {
     const v = raw.trim();
     if (!v) continue;
-    const dot = k.indexOf("."), head = dot < 0 ? k : k.slice(0, dot);
+    const dot = k.indexOf("."),
+      head = dot < 0 ? k : k.slice(0, dot);
     const h = heads.get(head) ?? { subs: [], changed: false };
     if (dot < 0) h.own = v;
-    else h.subs.push(`${all(v) || (each.includes(head) && k.slice(dot + 1) === "fixed" ? "each " : "")}${k.slice(dot + 1)} = ${v}`);
+    else
+      h.subs.push(
+        `${all(v) || (each.includes(head) && k.slice(dot + 1) === "fixed" ? "each " : "")}${k.slice(dot + 1)} = ${v}`,
+      );
     h.changed ||= k in edits && (now[k] ?? "") !== v;
     heads.set(head, h);
   }
-  for (const k of Object.keys(edits)) if (!edits[k].trim() && now[k] !== undefined) {
-    const head = k.split(".")[0];
-    heads.set(head, { ...(heads.get(head) ?? { subs: [] }), changed: true });
-  }
-  return [...heads].filter(([, h]) => h.own !== undefined || h.subs.length)
-    .map(([head, h]) => ({ text: `${h.own !== undefined ? all(h.own) : ""}${head}${h.subs.length ? `(${h.subs.join(", ")})` : ""}${h.own !== undefined ? ` = ${h.own}` : ""}`, changed: h.changed }));
+  for (const k of Object.keys(edits))
+    if (!edits[k].trim() && now[k] !== undefined) {
+      const head = k.split(".")[0];
+      heads.set(head, { ...(heads.get(head) ?? { subs: [] }), changed: true });
+    }
+  return [...heads]
+    .filter(([, h]) => h.own !== undefined || h.subs.length)
+    .map(([head, h]) => ({
+      text: `${h.own !== undefined ? all(h.own) : ""}${head}${h.subs.length ? `(${h.subs.join(", ")})` : ""}${h.own !== undefined ? ` = ${h.own}` : ""}`,
+      changed: h.changed,
+    }));
 }

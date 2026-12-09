@@ -89,8 +89,8 @@ struct ImportedModel {
   nlohmann::json icon = nlohmann::json::object();    // IconDef JSON: {w?, h?, g: [...], ports?: [...]}
   std::map<std::string, ConnectorDef> connectors{};  // keyed by short connector class name
   ImportNotice notice{};
-  IconExtent extent{};               // raw Icon coordinateSystem extent (for generator re-quantisation)
-  std::vector<RawPort> raw_ports{};  // raw resolved connector ports before edge-slot quantisation
+  IconExtent extent{};                           // raw Icon coordinateSystem extent (for generator re-quantisation)
+  std::vector<RawPort> raw_ports{};              // raw resolved connector ports before edge-slot quantisation
   nlohmann::json art = nlohmann::json::array();  // icon_art: the graphics unquantised (not in to_json)
 
   nlohmann::json to_json() const;  // {icon, connectors, notice}
@@ -108,8 +108,7 @@ bool parse_placement(const OmValue& annotations, RawPort& port);
 
 // Quantises raw ports onto `{side, at}` (0..100, multiples of 5, rotation snapped to 90°,
 // mirroring kept) and spreads collisions evenly across free slots on that side.
-std::vector<IconPort> quantise_ports(const std::vector<RawPort>& raw, ImportNotice& notice,
-                                     IconExtent extent = {});
+std::vector<IconPort> quantise_ports(const std::vector<RawPort>& raw, ImportNotice& notice, IconExtent extent = {});
 
 // Quantises a sequence of `getIconAnnotation` values (base-to-derived order) plus `ports`
 // into a token-only `IconDef` JSON object (`view.icon`).

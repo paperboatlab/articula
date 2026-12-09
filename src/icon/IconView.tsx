@@ -4,7 +4,24 @@
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
-import { CELL, CORNER, DASH, FILL, FONT, STROKE, WEIGHT, type Corner, type Dash, type Fill, type IconDef, type IconPort, type Prim, type Pt, type Stroke, type Weight } from "@paperboatlab/ui/canvas";
+import {
+  CELL,
+  CORNER,
+  DASH,
+  FILL,
+  FONT,
+  STROKE,
+  WEIGHT,
+  type Corner,
+  type Dash,
+  type Fill,
+  type IconDef,
+  type IconPort,
+  type Prim,
+  type Pt,
+  type Stroke,
+  type Weight,
+} from "@paperboatlab/ui/canvas";
 import { CompactBlock } from "@paperboatlab/ui/canvas";
 import { Key, NumberField } from "@paperboatlab/ui";
 import { Segmented } from "@paperboatlab/ui";
@@ -57,24 +74,66 @@ const HANDLES: ("nw" | "ne" | "sw" | "se")[] = ["nw", "ne", "sw", "se"];
 
 /** The tool buttons are icons, not words: the canvas is the subject. */
 function ToolIcon({ tool }: { tool: Tool }) {
-  const common = { viewBox: "0 0 16 16", "aria-hidden": true, fill: "none", stroke: "currentColor", strokeWidth: 1.35, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+  const common = {
+    viewBox: "0 0 16 16",
+    "aria-hidden": true,
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.35,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+  } as const;
   switch (tool) {
     case "select":
-      return <svg {...common}><path d="M3.5 2.5 8 13l1.4-4.2L13.5 7z" /></svg>;
+      return (
+        <svg {...common}>
+          <path d="M3.5 2.5 8 13l1.4-4.2L13.5 7z" />
+        </svg>
+      );
     case "line":
-      return <svg {...common}><path d="M3 13 13 3" /></svg>;
+      return (
+        <svg {...common}>
+          <path d="M3 13 13 3" />
+        </svg>
+      );
     case "rect":
-      return <svg {...common}><rect x="2.5" y="3.5" width="11" height="9" rx="1" /></svg>;
+      return (
+        <svg {...common}>
+          <rect x="2.5" y="3.5" width="11" height="9" rx="1" />
+        </svg>
+      );
     case "ellipse":
-      return <svg {...common}><ellipse cx="8" cy="8" rx="5.5" ry="4.5" /></svg>;
+      return (
+        <svg {...common}>
+          <ellipse cx="8" cy="8" rx="5.5" ry="4.5" />
+        </svg>
+      );
     case "poly":
-      return <svg {...common}><path d="M8 2.5 14 13.5H2z" /></svg>;
+      return (
+        <svg {...common}>
+          <path d="M8 2.5 14 13.5H2z" />
+        </svg>
+      );
     case "arc":
-      return <svg {...common}><path d="M2.5 11a5.5 5.5 0 0 1 11 0" /><path d="M2.5 13h11" opacity=".45" /></svg>;
+      return (
+        <svg {...common}>
+          <path d="M2.5 11a5.5 5.5 0 0 1 11 0" />
+          <path d="M2.5 13h11" opacity=".45" />
+        </svg>
+      );
     case "text":
-      return <svg {...common}><path d="M3 3h10M8 3v10M5.5 13h5" /></svg>;
+      return (
+        <svg {...common}>
+          <path d="M3 3h10M8 3v10M5.5 13h5" />
+        </svg>
+      );
     case "pin":
-      return <svg {...common}><circle cx="5" cy="5" r="2.2" /><path d="m6.6 6.6 6 6M10.5 9.5l-1 2.5 2.5-1" /></svg>;
+      return (
+        <svg {...common}>
+          <circle cx="5" cy="5" r="2.2" />
+          <path d="m6.6 6.6 6 6M10.5 9.5l-1 2.5 2.5-1" />
+        </svg>
+      );
   }
 }
 
@@ -92,8 +151,16 @@ const COLOUR_LABELS: Record<string, string> = {
   raised: "raised",
   sunken: "sunken",
 };
-const STROKE_SWATCHES = Object.entries(STROKE).map(([token, color]) => ({ token, color, label: COLOUR_LABELS[token] ?? token }));
-const FILL_SWATCHES = Object.entries(FILL).map(([token, color]) => ({ token, color, label: COLOUR_LABELS[token] ?? token }));
+const STROKE_SWATCHES = Object.entries(STROKE).map(([token, color]) => ({
+  token,
+  color,
+  label: COLOUR_LABELS[token] ?? token,
+}));
+const FILL_SWATCHES = Object.entries(FILL).map(([token, color]) => ({
+  token,
+  color,
+  label: COLOUR_LABELS[token] ?? token,
+}));
 
 function ColorRow({
   label,
@@ -110,7 +177,12 @@ function ColorRow({
   onChange: (token: string) => void;
 }) {
   return (
-    <div className={`icon-colours${readOnly ? " read-only" : ""}`} role="radiogroup" aria-label={label} aria-readonly={!!readOnly || undefined}>
+    <div
+      className={`icon-colours${readOnly ? " read-only" : ""}`}
+      role="radiogroup"
+      aria-label={label}
+      aria-readonly={!!readOnly || undefined}
+    >
       <span className="lbl">{label}</span>
       <span className="icon-swatches">
         {swatches.map((swatch) => (
@@ -123,7 +195,9 @@ function ColorRow({
             title={readOnly ?? `${label}: ${swatch.label}`}
             className={`icon-swatch${swatch.token === "none" ? " none" : ""}${swatch.token === value ? " on" : ""}`}
             style={swatch.token === "none" ? undefined : { background: swatch.color }}
-            onClick={() => { if (!readOnly) onChange(swatch.token); }}
+            onClick={() => {
+              if (!readOnly) onChange(swatch.token);
+            }}
           />
         ))}
       </span>
@@ -394,18 +468,62 @@ export function IconView() {
       case "poly":
         return <polygon key={idx} {...common} fill={fill} points={p.p.map(([x, y]) => `${X(x)},${Y(y)}`).join(" ")} />;
       case "rect":
-        return <rect key={idx} {...common} fill={fill} x={X(p.x)} y={Y(p.y)} width={X(p.w)} height={Y(p.h)} rx={CORNER[p.corner ?? "0"]} />;
+        return (
+          <rect
+            key={idx}
+            {...common}
+            fill={fill}
+            x={X(p.x)}
+            y={Y(p.y)}
+            width={X(p.w)}
+            height={Y(p.h)}
+            rx={CORNER[p.corner ?? "0"]}
+          />
+        );
       case "ellipse":
-        return <ellipse key={idx} {...common} fill={fill} cx={X(p.x + p.w / 2)} cy={Y(p.y + p.h / 2)} rx={X(p.w / 2)} ry={Y(p.h / 2)} />;
+        return (
+          <ellipse
+            key={idx}
+            {...common}
+            fill={fill}
+            cx={X(p.x + p.w / 2)}
+            cy={Y(p.y + p.h / 2)}
+            rx={X(p.w / 2)}
+            ry={Y(p.h / 2)}
+          />
+        );
       case "arc": {
         const [cx, cy, rx, ry] = [p.x + p.w / 2, p.y + p.h / 2, p.w / 2, p.h / 2];
-        const at = (a: number) => `${X(cx + rx * Math.cos((a * Math.PI) / 180))},${Y(cy - ry * Math.sin((a * Math.PI) / 180))}`;
+        const at = (a: number) =>
+          `${X(cx + rx * Math.cos((a * Math.PI) / 180))},${Y(cy - ry * Math.sin((a * Math.PI) / 180))}`;
         const sweep = (((p.a1 - p.a0) % 360) + 360) % 360;
-        return <path key={idx} {...common} fill={fill} d={`M${at(p.a0)}A${X(rx)},${Y(ry)} 0 ${sweep > 180 ? 1 : 0} 0 ${at(p.a1)}`} />;
+        return (
+          <path
+            key={idx}
+            {...common}
+            fill={fill}
+            d={`M${at(p.a0)}A${X(rx)},${Y(ry)} 0 ${sweep > 180 ? 1 : 0} 0 ${at(p.a1)}`}
+          />
+        );
       }
       case "text":
         return (
-          <text key={idx} x={X(p.x)} y={Y(p.y)} fill={stroke} textAnchor="middle" dominantBaseline="central" fontFamily={FONT[p.font ?? "sans"]} fontSize={p.size ?? 12} style={{ cursor: tool === "select" ? "move" : "crosshair", opacity: ghost ? 0.55 : 1, pointerEvents: ghost ? "none" : undefined }} onPointerDown={(e) => onShapeDown(e, idx)}>
+          <text
+            key={idx}
+            x={X(p.x)}
+            y={Y(p.y)}
+            fill={stroke}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontFamily={FONT[p.font ?? "sans"]}
+            fontSize={p.size ?? 12}
+            style={{
+              cursor: tool === "select" ? "move" : "crosshair",
+              opacity: ghost ? 0.55 : 1,
+              pointerEvents: ghost ? "none" : undefined,
+            }}
+            onPointerDown={(e) => onShapeDown(e, idx)}
+          >
             {p.s}
           </text>
         );
@@ -413,32 +531,63 @@ export function IconView() {
   };
 
   const box = selectedPrim ? primBounds(selectedPrim) : null;
-  const portAt = (p: IconPort): Pt => (p.side === "left" ? [0, p.at] : p.side === "right" ? [100, p.at] : p.side === "top" ? [p.at, 0] : [p.at, 100]);
+  const portAt = (p: IconPort): Pt =>
+    p.side === "left" ? [0, p.at] : p.side === "right" ? [100, p.at] : p.side === "top" ? [p.at, 0] : [p.at, 100];
 
   return (
     <section className="icon-view" aria-label={`${shortModel} icon`}>
       <header className="icon-view-bar">
         <div className="icon-tools" role="toolbar" aria-label="Drawing tools">
           {TOOLS.map((t) => (
-            <Key key={t.tool} size="sm" kind="quiet" className="icon-tool" title={ro && t.tool !== "select" ? ro : `${t.label} — ${t.hint}`} aria-label={t.label} aria-pressed={tool === t.tool}
-              disabled={(t.tool === "pin" && ports.length === 0) || (!!ro && t.tool !== "select")} onClick={() => setTool(t.tool)}>
+            <Key
+              key={t.tool}
+              size="sm"
+              kind="quiet"
+              className="icon-tool"
+              title={ro && t.tool !== "select" ? ro : `${t.label} — ${t.hint}`}
+              aria-label={t.label}
+              aria-pressed={tool === t.tool}
+              disabled={(t.tool === "pin" && ports.length === 0) || (!!ro && t.tool !== "select")}
+              onClick={() => setTool(t.tool)}
+            >
               <ToolIcon tool={t.tool} />
             </Key>
           ))}
         </div>
         <span className="sep" />
-        <Key size="sm" aria-pressed={grid} onClick={() => setGrid((g) => !g)}>Grid</Key>
-        <Key size="sm" aria-pressed={snap} onClick={() => setSnap((s) => !s)}>Snap</Key>
+        <Key size="sm" aria-pressed={grid} onClick={() => setGrid((g) => !g)}>
+          Grid
+        </Key>
+        <Key size="sm" aria-pressed={snap} onClick={() => setSnap((s) => !s)}>
+          Snap
+        </Key>
         <span className="sep" />
-        <Key size="sm" disabled={!selectedPrim || !!ro} onClick={duplicate} title={ro ?? "Duplicate (Ctrl D)"}>Duplicate</Key>
-        <Key size="sm" disabled={!selectedPrim || !!ro} title={ro} onClick={() => bring("front")}>Front</Key>
-        <Key size="sm" disabled={!selectedPrim || !!ro} title={ro} onClick={() => bring("back")}>Back</Key>
-        <Key size="sm" disabled={!selectedPrim || !!ro} title={ro} onClick={() => selected >= 0 && (change((icon) => removePrimAt(icon, selected)), setSelected(Math.max(0, selected - 1)))}>Delete</Key>
+        <Key size="sm" disabled={!selectedPrim || !!ro} onClick={duplicate} title={ro ?? "Duplicate (Ctrl D)"}>
+          Duplicate
+        </Key>
+        <Key size="sm" disabled={!selectedPrim || !!ro} title={ro} onClick={() => bring("front")}>
+          Front
+        </Key>
+        <Key size="sm" disabled={!selectedPrim || !!ro} title={ro} onClick={() => bring("back")}>
+          Back
+        </Key>
+        <Key
+          size="sm"
+          disabled={!selectedPrim || !!ro}
+          title={ro}
+          onClick={() =>
+            selected >= 0 && (change((icon) => removePrimAt(icon, selected)), setSelected(Math.max(0, selected - 1)))
+          }
+        >
+          Delete
+        </Key>
         <span className="spacer" />
         <span className="icon-count">
           {draft.g.length} shapes · {plateSizeKey(draft)}
         </span>
-        <Key size="sm" kind="primary" disabled={!dirty || !!ro} title={ro} onClick={() => void save()}>{saved ? "Saved" : "Save"}</Key>
+        <Key size="sm" kind="primary" disabled={!dirty || !!ro} title={ro} onClick={() => void save()}>
+          {saved ? "Saved" : "Save"}
+        </Key>
       </header>
       <div className="icon-view-body">
         <div className={`icon-canvas${tool === "select" ? " select" : ""}`}>
@@ -456,7 +605,13 @@ export function IconView() {
             {grid &&
               GRID_STEPS.flatMap((gx) =>
                 GRID_STEPS.map((gy) => (
-                  <circle key={`${gx}-${gy}`} className="studio-look-grid-dot" cx={X(gx)} cy={Y(gy)} r={gx % 25 === 0 && gy % 25 === 0 ? 0.9 : 0.45} />
+                  <circle
+                    key={`${gx}-${gy}`}
+                    className="studio-look-grid-dot"
+                    cx={X(gx)}
+                    cy={Y(gy)}
+                    r={gx % 25 === 0 && gy % 25 === 0 ? 0.9 : 0.45}
+                  />
                 )),
               )}
             {draft.g.map((p, idx) => drawPrim(p, idx))}
@@ -478,18 +633,32 @@ export function IconView() {
                     svgRef.current?.setPointerCapture?.(e.pointerId);
                   }}
                 >
-                  <title>{port.id} · {port.side} {port.at}</title>
+                  <title>
+                    {port.id} · {port.side} {port.at}
+                  </title>
                 </rect>
               );
             })}
-            {box && <rect className="studio-look-sel-box" x={X(box.x)} y={Y(box.y)} width={X(box.w)} height={Y(box.h)} />}
+            {box && (
+              <rect className="studio-look-sel-box" x={X(box.x)} y={Y(box.y)} width={X(box.w)} height={Y(box.h)} />
+            )}
             {box &&
               selectedPrim &&
               (selectedPrim.t === "rect" || selectedPrim.t === "ellipse" || selectedPrim.t === "arc") &&
               HANDLES.map((corner) => {
                 const hx = corner.includes("w") ? box.x : box.x + box.w;
                 const hy = corner.includes("n") ? box.y : box.y + box.h;
-                return <rect key={corner} className="icon-handle" x={X(hx) - 1.8} y={Y(hy) - 1.8} width={3.6} height={3.6} onPointerDown={(e) => onHandleDown(e, selected, corner)} />;
+                return (
+                  <rect
+                    key={corner}
+                    className="icon-handle"
+                    x={X(hx) - 1.8}
+                    y={Y(hy) - 1.8}
+                    width={3.6}
+                    height={3.6}
+                    onPointerDown={(e) => onHandleDown(e, selected, corner)}
+                  />
+                );
               })}
           </svg>
           <span className="icon-hint">
@@ -508,16 +677,52 @@ export function IconView() {
             <h3>shape</h3>
             {selectedPrim ? (
               <div className="studio-look-choices">
-                <ColorRow label="stroke" readOnly={ro} value={selectedPrim.stroke ?? "ink"} swatches={STROKE_SWATCHES} onChange={(stroke) => patchSelected({ stroke: stroke as Stroke })} />
-                <Segmented<Weight> label="Weight" readOnly={!!ro} value={selectedPrim.weight ?? "normal"} onChange={(weight) => patchSelected({ weight })} options={WEIGHT_OPTIONS} />
-                <ColorRow label="fill" readOnly={ro} value={selectedPrim.fill ?? "none"} swatches={FILL_SWATCHES} onChange={(fill) => patchSelected({ fill: fill as Fill })} />
-                <Segmented<Dash> label="Dash" readOnly={!!ro} value={selectedPrim.dash ?? "solid"} onChange={(dash) => patchSelected({ dash })} options={DASH_OPTIONS} />
+                <ColorRow
+                  label="stroke"
+                  readOnly={ro}
+                  value={selectedPrim.stroke ?? "ink"}
+                  swatches={STROKE_SWATCHES}
+                  onChange={(stroke) => patchSelected({ stroke: stroke as Stroke })}
+                />
+                <Segmented<Weight>
+                  label="Weight"
+                  readOnly={!!ro}
+                  value={selectedPrim.weight ?? "normal"}
+                  onChange={(weight) => patchSelected({ weight })}
+                  options={WEIGHT_OPTIONS}
+                />
+                <ColorRow
+                  label="fill"
+                  readOnly={ro}
+                  value={selectedPrim.fill ?? "none"}
+                  swatches={FILL_SWATCHES}
+                  onChange={(fill) => patchSelected({ fill: fill as Fill })}
+                />
+                <Segmented<Dash>
+                  label="Dash"
+                  readOnly={!!ro}
+                  value={selectedPrim.dash ?? "solid"}
+                  onChange={(dash) => patchSelected({ dash })}
+                  options={DASH_OPTIONS}
+                />
                 {selectedPrim.t === "rect" && (
-                  <Segmented<Corner> label="Corner" readOnly={!!ro} value={selectedPrim.corner ?? "0"} onChange={(corner) => patchSelected({ corner })} options={CORNER_OPTIONS} />
+                  <Segmented<Corner>
+                    label="Corner"
+                    readOnly={!!ro}
+                    value={selectedPrim.corner ?? "0"}
+                    onChange={(corner) => patchSelected({ corner })}
+                    options={CORNER_OPTIONS}
+                  />
                 )}
                 {selectedPrim.t === "text" && (
                   <>
-                    <Segmented<"sans" | "mono"> label="Font" readOnly={!!ro} value={selectedPrim.font ?? "sans"} onChange={(font) => patchSelected({ font })} options={FONT_OPTIONS} />
+                    <Segmented<"sans" | "mono">
+                      label="Font"
+                      readOnly={!!ro}
+                      value={selectedPrim.font ?? "sans"}
+                      onChange={(font) => patchSelected({ font })}
+                      options={FONT_OPTIONS}
+                    />
                     <Segmented<"12" | "12.5" | "13" | "15" | "30">
                       label="Size"
                       readOnly={!!ro}
@@ -525,7 +730,14 @@ export function IconView() {
                       onChange={(sz) => patchSelected({ size: Number(sz) as 12 | 12.5 | 13 | 15 | 30 })}
                       options={SIZE_OPTIONS}
                     />
-                    <input className={`studio-prop-input${ro ? " read-only" : ""}`} readOnly={!!ro} title={ro} value={selectedPrim.s} aria-label="Text" onChange={(e) => patchSelected({ s: e.target.value })} />
+                    <input
+                      className={`studio-prop-input${ro ? " read-only" : ""}`}
+                      readOnly={!!ro}
+                      title={ro}
+                      value={selectedPrim.s}
+                      aria-label="Text"
+                      onChange={(e) => patchSelected({ s: e.target.value })}
+                    />
                   </>
                 )}
               </div>
@@ -538,12 +750,20 @@ export function IconView() {
             <section className="icon-section">
               <h3>geometry</h3>
               <div className="icon-geometry">
-                <label>x <NumberField readOnly={!!ro} value={selectedPrim.x} onChange={(x) => patchSelected({ x })} /></label>
-                <label>y <NumberField readOnly={!!ro} value={selectedPrim.y} onChange={(y) => patchSelected({ y })} /></label>
+                <label>
+                  x <NumberField readOnly={!!ro} value={selectedPrim.x} onChange={(x) => patchSelected({ x })} />
+                </label>
+                <label>
+                  y <NumberField readOnly={!!ro} value={selectedPrim.y} onChange={(y) => patchSelected({ y })} />
+                </label>
                 {"w" in selectedPrim && (
                   <>
-                    <label>w <NumberField readOnly={!!ro} value={selectedPrim.w} onChange={(w) => patchSelected({ w })} /></label>
-                    <label>h <NumberField readOnly={!!ro} value={selectedPrim.h} onChange={(h) => patchSelected({ h })} /></label>
+                    <label>
+                      w <NumberField readOnly={!!ro} value={selectedPrim.w} onChange={(w) => patchSelected({ w })} />
+                    </label>
+                    <label>
+                      h <NumberField readOnly={!!ro} value={selectedPrim.h} onChange={(h) => patchSelected({ h })} />
+                    </label>
                   </>
                 )}
               </div>
@@ -552,7 +772,13 @@ export function IconView() {
 
           <section className="icon-section">
             <h3>plate</h3>
-            <Segmented<PlateSizeKey> label="Size" readOnly={!!ro} value={plateSizeKey(draft)} onChange={(sz) => change((icon) => applyPlateSize(icon, sz))} options={PLATE_SIZES.map((s) => ({ value: s, label: s }))} />
+            <Segmented<PlateSizeKey>
+              label="Size"
+              readOnly={!!ro}
+              value={plateSizeKey(draft)}
+              onChange={(sz) => change((icon) => applyPlateSize(icon, sz))}
+              options={PLATE_SIZES.map((s) => ({ value: s, label: s }))}
+            />
           </section>
 
           <section className="icon-section">
@@ -563,7 +789,12 @@ export function IconView() {
                 .map((p, i) => ({ p, i }))
                 .reverse()
                 .map(({ p, i }) => (
-                  <button key={i} type="button" className={`icon-layer${selected === i ? " on" : ""}`} onClick={() => setSelected(i)}>
+                  <button
+                    key={i}
+                    type="button"
+                    className={`icon-layer${selected === i ? " on" : ""}`}
+                    onClick={() => setSelected(i)}
+                  >
                     <span className="icon-layer-kind">{p.t}</span>
                     <span className="icon-layer-name">{p.t === "text" ? p.s : `${p.t} ${i + 1}`}</span>
                   </button>
@@ -578,18 +809,68 @@ export function IconView() {
             ) : (
               ports.map((port) => (
                 <div key={port.id} className={`studio-look-port-row${selectedPort === port.id ? " on" : ""}`}>
-                  <button type="button" className="icon-port-pick" onClick={() => setSelectedPort(port.id)} title="Place this connector with the pin tool">
+                  <button
+                    type="button"
+                    className="icon-port-pick"
+                    onClick={() => setSelectedPort(port.id)}
+                    title="Place this connector with the pin tool"
+                  >
                     {port.id}
                   </button>
-                  <SideSelect label={`${port.id} side`} readOnly={ro} value={port.side} onChange={(side) => change((icon) => setPortPlacement(icon, api.model.entries, port.id, side, port.at))} />
-                  <NumberField className="studio-look-at-input" aria-label={`${port.id} at`} readOnly={!!ro} title={ro} value={port.at} onChange={(at) => change((icon) => setPortPlacement(icon, api.model.entries, port.id, port.side, at))} />
+                  <SideSelect
+                    label={`${port.id} side`}
+                    readOnly={ro}
+                    value={port.side}
+                    onChange={(side) =>
+                      change((icon) => setPortPlacement(icon, api.model.entries, port.id, side, port.at))
+                    }
+                  />
+                  <NumberField
+                    className="studio-look-at-input"
+                    aria-label={`${port.id} at`}
+                    readOnly={!!ro}
+                    title={ro}
+                    value={port.at}
+                    onChange={(at) =>
+                      change((icon) => setPortPlacement(icon, api.model.entries, port.id, port.side, at))
+                    }
+                  />
                 </div>
               ))
             )}
             <div className="icon-add-connector">
-              <span className="well sm"><input className={ro ? "read-only" : undefined} readOnly={!!ro} title={ro} value={connName} placeholder="name" aria-label="New connector name" onChange={(e) => setConnName(e.target.value)} /></span>
-              <span className="well sm"><input className={ro ? "read-only" : undefined} readOnly={!!ro} title={ro} value={connClass} placeholder="class" aria-label="New connector class" onChange={(e) => setConnClass(e.target.value)} /></span>
-              <Key size="sm" round icon="add" busy={connBusy} disabled={connBusy || !!ro} title={ro} label="Add the connector to the model, then place its pin" onClick={() => void addConnector()} />
+              <span className="well sm">
+                <input
+                  className={ro ? "read-only" : undefined}
+                  readOnly={!!ro}
+                  title={ro}
+                  value={connName}
+                  placeholder="name"
+                  aria-label="New connector name"
+                  onChange={(e) => setConnName(e.target.value)}
+                />
+              </span>
+              <span className="well sm">
+                <input
+                  className={ro ? "read-only" : undefined}
+                  readOnly={!!ro}
+                  title={ro}
+                  value={connClass}
+                  placeholder="class"
+                  aria-label="New connector class"
+                  onChange={(e) => setConnClass(e.target.value)}
+                />
+              </span>
+              <Key
+                size="sm"
+                round
+                icon="add"
+                busy={connBusy}
+                disabled={connBusy || !!ro}
+                title={ro}
+                label="Add the connector to the model, then place its pin"
+                onClick={() => void addConnector()}
+              />
             </div>
           </section>
 
@@ -598,19 +879,35 @@ export function IconView() {
             <div className="studio-preview-pair">
               <div className="studio-preview-tile theme-light">
                 <ReactFlowProvider>
-                  <CompactBlock id={`${shortModel}-light`} def={linkedBlockDef} params={{}} selected={false} connectors={api.model.connectors} />
+                  <CompactBlock
+                    id={`${shortModel}-light`}
+                    def={linkedBlockDef}
+                    params={{}}
+                    selected={false}
+                    connectors={api.model.connectors}
+                  />
                 </ReactFlowProvider>
                 <span className="studio-preview-caption">light</span>
               </div>
               <div className="studio-preview-tile theme-dark">
                 <ReactFlowProvider>
-                  <CompactBlock id={`${shortModel}-dark`} def={linkedBlockDef} params={{}} selected={false} connectors={api.model.connectors} />
+                  <CompactBlock
+                    id={`${shortModel}-dark`}
+                    def={linkedBlockDef}
+                    params={{}}
+                    selected={false}
+                    connectors={api.model.connectors}
+                  />
                 </ReactFlowProvider>
                 <span className="studio-preview-caption">dark</span>
               </div>
             </div>
           </section>
-          {error && <p className="studio-var-error" role="alert">{error}</p>}
+          {error && (
+            <p className="studio-var-error" role="alert">
+              {error}
+            </p>
+          )}
         </aside>
       </div>
     </section>

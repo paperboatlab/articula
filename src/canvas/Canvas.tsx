@@ -21,9 +21,31 @@ import {
   ViewportPortal,
 } from "@xyflow/react";
 import { Key } from "@paperboatlab/ui";
-import { flipPlacement, netWireType, orthoPoints, rotatePlacement, roundedPolyline, squareUp, useCanvasHotkeys, type BlockDef, type Connectors, type IconDef, type Point as WirePoint } from "@paperboatlab/ui/canvas";
+import {
+  flipPlacement,
+  netWireType,
+  orthoPoints,
+  rotatePlacement,
+  roundedPolyline,
+  squareUp,
+  useCanvasHotkeys,
+  type BlockDef,
+  type Connectors,
+  type IconDef,
+  type Point as WirePoint,
+} from "@paperboatlab/ui/canvas";
 import { CanvasTools, CompactBlock, SNAP, useWireBends, WireDragContext, type WireDrag } from "@paperboatlab/ui/canvas";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+} from "react";
 import { DRAG_TYPE } from "../library/Library.tsx";
 import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
@@ -39,9 +61,16 @@ import { DiagramArt, IconArt } from "../icon/art.tsx";
 type PartData = { part: ComponentInst; icon: IconDef; connectors: Connectors; wires: Record<string, number> };
 type PartNode = Node<PartData, "part">;
 /** `points`: the bends in drawn order (source end first); `wire`: the connection as the model has it. */
-type WireData = { points?: WirePoint[]; wire: Connection; flipped: boolean; kind: string; causal: boolean; missing: boolean; color?: string };
+type WireData = {
+  points?: WirePoint[];
+  wire: Connection;
+  flipped: boolean;
+  kind: string;
+  causal: boolean;
+  missing: boolean;
+  color?: string;
+};
 type WireEdge = Edge<WireData, "wire">;
-
 
 /** The model's own connector seen from inside: its input feeds the parts (a wire's source), its output takes one in. */
 function inside(connectors: Connectors, part: ComponentInst): Connectors {
@@ -53,15 +82,42 @@ function inside(connectors: Connectors, part: ComponentInst): Connectors {
 
 function PartView({ id, data, selected }: NodeProps<PartNode>) {
   const { part, icon, connectors, wires } = data;
-  const def = useMemo<BlockDef>(() => ({ type: part.class, label: part.name, kind: "function", inputs: [], outputs: [], params: [], view: { compact: true, icon } }), [part.class, part.name, icon]);
+  const def = useMemo<BlockDef>(
+    () => ({
+      type: part.class,
+      label: part.name,
+      kind: "function",
+      inputs: [],
+      outputs: [],
+      params: [],
+      view: { compact: true, icon },
+    }),
+    [part.class, part.name, icon],
+  );
   const params = { ...part.defaults, ...part.params };
   const art = part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={params} />;
   const { dims, condition } = part;
   return (
     <>
-      <CompactBlock id={id} def={def} params={params} selected={selected} connectors={connectors} wires={wires} art={art} />
-      {dims && <span className="part-tag part-dims" title={`${part.name}: an array of ${dims.join(" × ")}`}>[{dims.join(", ")}]</span>}
-      {condition && <span className="part-tag part-if">{condition.on ? `if ${condition.text}` : `off: ${condition.text} = false`}</span>}
+      <CompactBlock
+        id={id}
+        def={def}
+        params={params}
+        selected={selected}
+        connectors={connectors}
+        wires={wires}
+        art={art}
+      />
+      {dims && (
+        <span className="part-tag part-dims" title={`${part.name}: an array of ${dims.join(" × ")}`}>
+          [{dims.join(", ")}]
+        </span>
+      )}
+      {condition && (
+        <span className="part-tag part-if">
+          {condition.on ? `if ${condition.text}` : `off: ${condition.text} = false`}
+        </span>
+      )}
     </>
   );
 }
@@ -71,20 +127,43 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
 const Locked = createContext(false);
 const SetBends = createContext<(wire: Connection, bends: WirePoint[]) => Promise<void>>(() => Promise.resolve());
 
-const sideOf = (p: Position) => (p === Position.Left ? "left" : p === Position.Top ? "top" : p === Position.Bottom ? "bottom" : "right");
+const sideOf = (p: Position) =>
+  p === Position.Left ? "left" : p === Position.Top ? "top" : p === Position.Bottom ? "bottom" : "right";
 
-function WireView({ id, data, selected, markerEnd, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition }: EdgeProps<WireEdge>) {
+function WireView({
+  id,
+  data,
+  selected,
+  markerEnd,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+}: EdgeProps<WireEdge>) {
   const setBends = useContext(SetBends);
   const locked = useContext(Locked);
   const from: WirePoint = [sourceX, sourceY];
   const to: WirePoint = [targetX, targetY];
-  const routed = data?.points ? squareUp(from, data.points, to) : orthoPoints(from, sideOf(sourcePosition), to, sideOf(targetPosition));
-  const { points, handles } = useWireBends(routed, !!selected && !!data && !locked, (bends) => setBends(data!.wire, data!.flipped ? bends.reverse() : bends));
+  const routed = data?.points
+    ? squareUp(from, data.points, to)
+    : orthoPoints(from, sideOf(sourcePosition), to, sideOf(targetPosition));
+  const { points, handles } = useWireBends(routed, !!selected && !!data && !locked, (bends) =>
+    setBends(data!.wire, data!.flipped ? bends.reverse() : bends),
+  );
   const path = roundedPolyline(points, 8);
   return (
     <>
       <path d={path} className="wire-casing" />
-      <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={16} style={data?.color ? { stroke: data.color } : undefined} className={`wire-${data?.kind ?? "signal"}${data?.missing ? " wire-missing" : ""}${selected ? " lit" : ""}`} />
+      <BaseEdge
+        id={id}
+        path={path}
+        markerEnd={markerEnd}
+        interactionWidth={16}
+        style={data?.color ? { stroke: data.color } : undefined}
+        className={`wire-${data?.kind ?? "signal"}${data?.missing ? " wire-missing" : ""}${selected ? " lit" : ""}`}
+      />
       {handles}
     </>
   );
@@ -93,14 +172,23 @@ function WireView({ id, data, selected, markerEnd, sourceX, sourceY, targetX, ta
 const nodeTypes = { part: PartView };
 const edgeTypes = { wire: WireView };
 
-type Props = { api: StudioApi; actions: Actions; classes: string[]; onOpen(name: string): void; /** A double-click: the component dialog. */ onEdit(name: string): void };
+type Props = {
+  api: StudioApi;
+  actions: Actions;
+  classes: string[];
+  onOpen(name: string): void /** A double-click: the component dialog. */;
+  onEdit(name: string): void;
+};
 
 export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const { model, selection } = api;
-  const locked = !!api.readOnly;  // rotate, flip, delete and the rest go through the store, which refuses them
+  const locked = !!api.readOnly; // rotate, flip, delete and the rest go through the store, which refuses them
   // a wire dropped on an array port: the picker for its element, at the port
-  const [pick, setPick] = useState<(NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; left: number; top: number }) | null>(null);
-  const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null);  // the diagram's own graphics: armed, then a press places it
+  const [pick, setPick] = useState<
+    | (NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; left: number; top: number })
+    | null
+  >(null);
+  const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null); // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
   const root = useRef<HTMLDivElement>(null);
   const [wire, setWire] = useState<Connection | null>(null);
@@ -133,8 +221,28 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       model.components.map((part) => {
         const [x, y] = topLeft(part);
         // drawn as declared: an array as a stack, a conditional dashed with its condition, faded when it is off
-        const as = [part.dims && "part-array", part.condition && "part-cond", part.condition?.on === false && "part-off"].filter(Boolean).join(" ");
-        return { id: part.name, type: "part", position: { x, y }, ...(as ? { className: as } : {}), measured: prev.find((n) => n.id === part.name)?.measured, style: { "--ink": domainColor(domainOf(part.class)) } as CSSProperties, selected: selection.includes(part.name), data: { part, icon: placedIcon(part), connectors: isConnector(part) ? inside(model.connectors, part) : model.connectors, wires: counts[part.name] ?? {} } };
+        const as = [
+          part.dims && "part-array",
+          part.condition && "part-cond",
+          part.condition?.on === false && "part-off",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return {
+          id: part.name,
+          type: "part",
+          position: { x, y },
+          ...(as ? { className: as } : {}),
+          measured: prev.find((n) => n.id === part.name)?.measured,
+          style: { "--ink": domainColor(domainOf(part.class)) } as CSSProperties,
+          selected: selection.includes(part.name),
+          data: {
+            part,
+            icon: placedIcon(part),
+            connectors: isConnector(part) ? inside(model.connectors, part) : model.connectors,
+            wires: counts[part.name] ?? {},
+          },
+        };
       }),
     );
   }, [model, counts, selection]);
@@ -157,27 +265,42 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       out.push({
         id: `${c.a}|${c.b}`,
         type: "wire",
-        ...(off(pa.part) || off(pb.part) ? { className: "part-off" } : {}),  // a conditional part's wires go with it
+        ...(off(pa.part) || off(pb.part) ? { className: "part-off" } : {}), // a conditional part's wires go with it
         source: pa.part,
-        sourceHandle: pa.port.replace(/\[\d+\]$/, ""),  // u[2] of an array port is drawn to the port u
+        sourceHandle: pa.port.replace(/\[\d+\]$/, ""), // u[2] of an array port is drawn to the port u
         target: pb.part,
         targetHandle: pb.port.replace(/\[\d+\]$/, ""),
         selected: wire?.a === c.a && wire.b === c.b,
         markerEnd: kind === "signal" ? { type: MarkerType.ArrowClosed, width: 14, height: 14 } : undefined,
-        data: { ...(c.points ? { points: flipped ? [...c.points].reverse() : c.points } : {}), wire: c, flipped, kind, causal: kind === "signal", missing: !ea || !eb, ...(color ? { color } : {}) },
+        data: {
+          ...(c.points ? { points: flipped ? [...c.points].reverse() : c.points } : {}),
+          wire: c,
+          flipped,
+          kind,
+          causal: kind === "signal",
+          missing: !ea || !eb,
+          ...(color ? { color } : {}),
+        },
       });
     }
     return out;
   }, [model, wire]);
 
   // --- interaction ---
-  const onNodesChange = useCallback((changes: NodeChange<PartNode>[]) => setNodes((n) => applyNodeChanges(changes, n)), []);
+  const onNodesChange = useCallback(
+    (changes: NodeChange<PartNode>[]) => setNodes((n) => applyNodeChanges(changes, n)),
+    [],
+  );
   const centre = () => {
     const rect = root.current?.getBoundingClientRect();
-    const p = flow.screenToFlowPosition({ x: (rect?.left ?? 0) + (rect?.width ?? 0) / 2, y: (rect?.top ?? 0) + (rect?.height ?? 0) / 2 });
+    const p = flow.screenToFlowPosition({
+      x: (rect?.left ?? 0) + (rect?.width ?? 0) / 2,
+      y: (rect?.top ?? 0) + (rect?.height ?? 0) / 2,
+    });
     return { x: snap(p.x), y: snap(p.y), rotation: 0 as const };
   };
-  const place = (cls: string, at = freeSpot(model, centre())) => void actions.place(cls, at).then((name) => api.select([name]));
+  const place = (cls: string, at = freeSpot(model, centre())) =>
+    void actions.place(cls, at).then((name) => api.select([name]));
 
   const onDrop = (e: DragEvent) => {
     const cls = e.dataTransfer.getData(DRAG_TYPE);
@@ -205,21 +328,27 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     [anchor, model],
   );
 
-  const rotateSelected = useCallback(async (cw: boolean) => {
-    if (!selection.length) return;
-    for (const part of model.components.filter((c) => selection.includes(c.name))) {
-      const next = rotatePlacement(part.placement, cw);
-      await actions.move(part.name, { ...part.placement, ...next });
-    }
-  }, [selection, model.components, actions]);
+  const rotateSelected = useCallback(
+    async (cw: boolean) => {
+      if (!selection.length) return;
+      for (const part of model.components.filter((c) => selection.includes(c.name))) {
+        const next = rotatePlacement(part.placement, cw);
+        await actions.move(part.name, { ...part.placement, ...next });
+      }
+    },
+    [selection, model.components, actions],
+  );
 
-  const flipSelected = useCallback(async (axis: "x" | "y") => {
-    if (!selection.length) return;
-    for (const part of model.components.filter((c) => selection.includes(c.name))) {
-      const next = flipPlacement(part.placement, axis);
-      await actions.move(part.name, { ...part.placement, ...next });
-    }
-  }, [selection, model.components, actions]);
+  const flipSelected = useCallback(
+    async (axis: "x" | "y") => {
+      if (!selection.length) return;
+      for (const part of model.components.filter((c) => selection.includes(c.name))) {
+        const next = flipPlacement(part.placement, axis);
+        await actions.move(part.name, { ...part.placement, ...next });
+      }
+    },
+    [selection, model.components, actions],
+  );
 
   const duplicateSelected = useCallback(async () => {
     if (!selection.length) return;
@@ -244,7 +373,10 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
 
   const deleteSelected = useCallback(() => {
     if (wire || selection.length) {
-      void actions.remove(selection.filter((s) => model.components.some((c) => c.name === s)), wire ? [wire] : []);
+      void actions.remove(
+        selection.filter((s) => model.components.some((c) => c.name === s)),
+        wire ? [wire] : [],
+      );
       setWire(null);
     }
   }, [wire, selection, model.components, actions]);
@@ -273,93 +405,136 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const refused = useCallback((why: string) => latest.current.say(why, true), []);
 
   return (
-    <div ref={root} className="canvas" tabIndex={0} onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={onDrop} data-testid="canvas">
+    <div
+      ref={root}
+      className="canvas"
+      tabIndex={0}
+      onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()}
+      onDrop={onDrop}
+      data-testid="canvas"
+    >
       <Locked.Provider value={locked}>
-      <SetBends.Provider value={actions.bend}>
-      <WireDragContext.Provider value={drag}>
-        <ReactFlow<PartNode, WireEdge>
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          onNodesChange={onNodesChange}
-          connectionMode={ConnectionMode.Loose}
-          connectionRadius={SNAP.connect}
-          deleteKeyCode={null}
-          zoomOnDoubleClick={false}
-          nodesConnectable={!locked}
-          nodesDraggable={!locked}
-          proOptions={{ hideAttribution: true }}
-          onConnectStart={(_, from) => from.nodeId && setAnchor(pathFor(from.nodeId, from.handleId))}
-          onConnectEnd={() => setAnchor(null)}
-          onConnect={(c) => {
-            const a = pathFor(c.source, c.sourceHandle);
-            const b = pathFor(c.target, c.targetHandle);
-            // an array port (MultiSum's u[nu]): which element, or a new one (gap 05)
-            const ea = arrayEnd(model, a), eb = arrayEnd(model, b);
-            if (ea || eb) {
-              const [node, handle] = eb ? [c.target, c.targetHandle] : [c.source, c.sourceHandle];
-              const r = document.querySelector(`.react-flow__node[data-id="${node}"] .react-flow__handle[data-handleid="${handle}"]`)?.getBoundingClientRect();
-              const box = root.current!.getBoundingClientRect();
-              setPick({ a, b, end: eb ? "b" : "a", ...(eb ?? ea)!, left: (r?.right ?? box.left) - box.left + 6, top: (r?.top ?? box.top) - box.top - 8 });
-              return;
-            }
-            void api.connect(a, b).then((why) => actions.say(why ?? "", !!why));
-          }}
-          onNodeClick={(e, n) => {
-            // the store is the one source of what is selected; a click says what changes
-            setWire(null);
-            api.select(e.ctrlKey || e.metaKey ? (selection.includes(n.id) ? selection.filter((s) => s !== n.id) : [...selection, n.id]) : [n.id]);
-            onOpen(n.id);
-          }}
-          onNodeDoubleClick={(_, n) => onEdit(n.id)}
-          onEdgeClick={(_, e) => {
-            const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
-            setWire(c ?? null);
-            api.select([]);
-          }}
-          onPaneClick={(e) => {
-            if (tool) {  // T, ▭ or ╱ armed: the press places it
-              const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-              void actions.draw(tool, ...toUnits(at.x, at.y));
-              setTool(null);
-              return;
-            }
-            setWire(null);
-            api.select([]);
-            actions.say("");
-          }}
-          onNodeDragStop={(_, n) => {
-            const part = model.components.find((c) => c.name === n.id);
-            if (!part) return;
-            const [x, y] = centreFor(part, n.position);
-            void actions.move(part.name, { ...part.placement, x: snap(x), y: snap(y) });
-          }}
-        >
-          <Background />
-          <MiniMap
-            pannable
-            zoomable
-            ariaLabel="Overview of the diagram: click or drag to move the view"
-            nodeColor={(n) => (n.selected ? "var(--text)" : "var(--line-strong)")}
-            nodeStrokeColor="var(--line-strong)"
-            nodeStrokeWidth={3}
-            nodeBorderRadius={2}
-            maskColor="var(--surface-float)"
-            maskStrokeColor="var(--line-ink)"
-            maskStrokeWidth={1}
-          />
-          <CanvasTools />
-          <ViewportPortal><DiagramArt art={model.diagram} k={PX_PER_UNIT} /></ViewportPortal>
-          <Panel position="bottom-left" className="diagram-tools nodrag nopan">
-            {([["text", "T", "Text on the diagram"], ["rect", "▭", "Rectangle"], ["line", "╱", "Line"]] as const).map(([t, glyph, what]) => (
-              <Key key={t} size="sm" aria-pressed={tool === t} disabled={locked} title={locked ? api.readOnly : `${what}: then a click on the diagram`} aria-label={what}
-                onClick={() => setTool(tool === t ? null : t)}>{glyph}</Key>
-            ))}
-          </Panel>
-        </ReactFlow>
-      </WireDragContext.Provider>
-      </SetBends.Provider>
+        <SetBends.Provider value={actions.bend}>
+          <WireDragContext.Provider value={drag}>
+            <ReactFlow<PartNode, WireEdge>
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              onNodesChange={onNodesChange}
+              connectionMode={ConnectionMode.Loose}
+              connectionRadius={SNAP.connect}
+              deleteKeyCode={null}
+              zoomOnDoubleClick={false}
+              nodesConnectable={!locked}
+              nodesDraggable={!locked}
+              proOptions={{ hideAttribution: true }}
+              onConnectStart={(_, from) => from.nodeId && setAnchor(pathFor(from.nodeId, from.handleId))}
+              onConnectEnd={() => setAnchor(null)}
+              onConnect={(c) => {
+                const a = pathFor(c.source, c.sourceHandle);
+                const b = pathFor(c.target, c.targetHandle);
+                // an array port (MultiSum's u[nu]): which element, or a new one (gap 05)
+                const ea = arrayEnd(model, a),
+                  eb = arrayEnd(model, b);
+                if (ea || eb) {
+                  const [node, handle] = eb ? [c.target, c.targetHandle] : [c.source, c.sourceHandle];
+                  const r = document
+                    .querySelector(
+                      `.react-flow__node[data-id="${node}"] .react-flow__handle[data-handleid="${handle}"]`,
+                    )
+                    ?.getBoundingClientRect();
+                  const box = root.current!.getBoundingClientRect();
+                  setPick({
+                    a,
+                    b,
+                    end: eb ? "b" : "a",
+                    ...(eb ?? ea)!,
+                    left: (r?.right ?? box.left) - box.left + 6,
+                    top: (r?.top ?? box.top) - box.top - 8,
+                  });
+                  return;
+                }
+                void api.connect(a, b).then((why) => actions.say(why ?? "", !!why));
+              }}
+              onNodeClick={(e, n) => {
+                // the store is the one source of what is selected; a click says what changes
+                setWire(null);
+                api.select(
+                  e.ctrlKey || e.metaKey
+                    ? selection.includes(n.id)
+                      ? selection.filter((s) => s !== n.id)
+                      : [...selection, n.id]
+                    : [n.id],
+                );
+                onOpen(n.id);
+              }}
+              onNodeDoubleClick={(_, n) => onEdit(n.id)}
+              onEdgeClick={(_, e) => {
+                const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
+                setWire(c ?? null);
+                api.select([]);
+              }}
+              onPaneClick={(e) => {
+                if (tool) {
+                  // T, ▭ or ╱ armed: the press places it
+                  const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                  void actions.draw(tool, ...toUnits(at.x, at.y));
+                  setTool(null);
+                  return;
+                }
+                setWire(null);
+                api.select([]);
+                actions.say("");
+              }}
+              onNodeDragStop={(_, n) => {
+                const part = model.components.find((c) => c.name === n.id);
+                if (!part) return;
+                const [x, y] = centreFor(part, n.position);
+                void actions.move(part.name, { ...part.placement, x: snap(x), y: snap(y) });
+              }}
+            >
+              <Background />
+              <MiniMap
+                pannable
+                zoomable
+                ariaLabel="Overview of the diagram: click or drag to move the view"
+                nodeColor={(n) => (n.selected ? "var(--text)" : "var(--line-strong)")}
+                nodeStrokeColor="var(--line-strong)"
+                nodeStrokeWidth={3}
+                nodeBorderRadius={2}
+                maskColor="var(--surface-float)"
+                maskStrokeColor="var(--line-ink)"
+                maskStrokeWidth={1}
+              />
+              <CanvasTools />
+              <ViewportPortal>
+                <DiagramArt art={model.diagram} k={PX_PER_UNIT} />
+              </ViewportPortal>
+              <Panel position="bottom-left" className="diagram-tools nodrag nopan">
+                {(
+                  [
+                    ["text", "T", "Text on the diagram"],
+                    ["rect", "▭", "Rectangle"],
+                    ["line", "╱", "Line"],
+                  ] as const
+                ).map(([t, glyph, what]) => (
+                  <Key
+                    key={t}
+                    size="sm"
+                    aria-pressed={tool === t}
+                    disabled={locked}
+                    title={locked ? api.readOnly : `${what}: then a click on the diagram`}
+                    aria-label={what}
+                    onClick={() => setTool(tool === t ? null : t)}
+                  >
+                    {glyph}
+                  </Key>
+                ))}
+              </Panel>
+            </ReactFlow>
+          </WireDragContext.Provider>
+        </SetBends.Provider>
       </Locked.Provider>
       {actions.notice.failed && (
         <p className="notice" role="alert">
@@ -368,23 +543,56 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       )}
       {pick && (
         <div className="port-pick" style={{ left: pick.left, top: pick.top }}>
-          <Menu label={`Element of ${pick[pick.end]}`} onClose={() => setPick(null)}
+          <Menu
+            label={`Element of ${pick[pick.end]}`}
+            onClose={() => setPick(null)}
             head={`Connect ${pick.end === "b" ? pick.a : pick.b} to ${pick[pick.end]}[ ]`}
             items={[
               ...Array.from({ length: pick.n }, (_, k): MenuEntry => {
-                const i = k + 1, other = pick.taken[i];
-                return { id: `e${i}`, label: `${split(pick[pick.end]).port}[${i}]`, disabled: !!other, why: other, meta: other ? undefined : "free",
-                  run: () => void actions.wire(pick.end === "a" ? `${pick.a}[${i}]` : pick.a, pick.end === "b" ? `${pick.b}[${i}]` : pick.b) };
+                const i = k + 1,
+                  other = pick.taken[i];
+                return {
+                  id: `e${i}`,
+                  label: `${split(pick[pick.end]).port}[${i}]`,
+                  disabled: !!other,
+                  why: other,
+                  meta: other ? undefined : "free",
+                  run: () =>
+                    void actions.wire(
+                      pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
+                      pick.end === "b" ? `${pick.b}[${i}]` : pick.b,
+                    ),
+                };
               }),
               // a size that is an expression (nu = nIn) is the model's: no grow over it
-              { id: "grow", label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`, meta: pick.sizedBy ? undefined : `${pick.param} = ${pick.n + 1}`,
-                disabled: !!pick.sizedBy, why: pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
-                run: () => void actions.wire(pick.end === "a" ? `${pick.a}[${pick.n + 1}]` : pick.a, pick.end === "b" ? `${pick.b}[${pick.n + 1}]` : pick.b, { part: pick.part, param: pick.param, n: pick.n + 1 }) },
-            ]} />
+              {
+                id: "grow",
+                label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`,
+                meta: pick.sizedBy ? undefined : `${pick.param} = ${pick.n + 1}`,
+                disabled: !!pick.sizedBy,
+                why: pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
+                run: () =>
+                  void actions.wire(
+                    pick.end === "a" ? `${pick.a}[${pick.n + 1}]` : pick.a,
+                    pick.end === "b" ? `${pick.b}[${pick.n + 1}]` : pick.b,
+                    { part: pick.part, param: pick.param, n: pick.n + 1 },
+                  ),
+              },
+            ]}
+          />
         </div>
       )}
-      {quick && <QuickAdd names={classes} wire={selectedWire} plan={plan} onPlace={place} onRefused={refused} at={root.current?.getBoundingClientRect()} onClose={() => (setQuick(false), root.current?.focus())} />}
+      {quick && (
+        <QuickAdd
+          names={classes}
+          wire={selectedWire}
+          plan={plan}
+          onPlace={place}
+          onRefused={refused}
+          at={root.current?.getBoundingClientRect()}
+          onClose={() => (setQuick(false), root.current?.focus())}
+        />
+      )}
     </div>
   );
 }
-

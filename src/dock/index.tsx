@@ -4,7 +4,17 @@
 // stop time and the solver (Simulate's own, in `onSlot`), the check (the balance, or an error with its Fix; 2 or more in a
 // popover), and ⋯ (Export station…, Start in Simplicial, Check). It never covers the canvas tools; the minimap steps aside.
 import { useEffect, useRef, useState, type Ref } from "react";
-import { MenuKey, Notch, NotchKey, NotchSep, Popover, useTicker, type MenuEntry, type NotchAvoid, type NotchHandle } from "@paperboatlab/ui";
+import {
+  MenuKey,
+  Notch,
+  NotchKey,
+  NotchSep,
+  Popover,
+  useTicker,
+  type MenuEntry,
+  type NotchAvoid,
+  type NotchHandle,
+} from "@paperboatlab/ui";
 import { useStudio, type ExportMode, type ExportProgress } from "../model/types.ts";
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
 import {
@@ -100,7 +110,15 @@ export function RunNotch({
     ratio: "… / …",
     words: "checking balance…",
   });
-  const [running, setRunning] = useState<{ port: number; up: boolean; ready?: boolean; line?: string; stage?: string; elapsed?: number; error?: string } | null>(null);
+  const [running, setRunning] = useState<{
+    port: number;
+    up: boolean;
+    ready?: boolean;
+    line?: string;
+    stage?: string;
+    elapsed?: number;
+    error?: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   // an export's or a station's last word goes to the Console
@@ -128,7 +146,7 @@ export function RunNotch({
     setBalancing(true);
     const timer = setTimeout(() => {
       void checkModelBalance({ omc, model: { name: modelName } }).then((res) => {
-        if (!cancelled) (setBalance(res), setBalancing(false));
+        if (!cancelled) setBalance(res), setBalancing(false);
       });
     }, 300);
     return () => {
@@ -142,9 +160,13 @@ export function RunNotch({
     let live = true;
     const res = checkedBalance(checked);
     // Revolute's fewer equations: a component's (#144)
-    void (res.kind === "under" ? balanceOf(checked.reply, omc, modelName) : Promise.resolve(res)).then((b) => live && (setBalance(b), setBalancing(false)));
-    return () => { live = false; };
-  }, [checked]);  // eslint-disable-line react-hooks/exhaustive-deps
+    void (res.kind === "under" ? balanceOf(checked.reply, omc, modelName) : Promise.resolve(res)).then(
+      (b) => live && (setBalance(b), setBalancing(false)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [checked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dangling = findDanglingFlowPorts(api.model);
   const undrawn = undrawnNote(api.model);
@@ -167,9 +189,14 @@ export function RunNotch({
     if (again) await runStationExport(api, "stop", () => {}, again);
     setRunning(null);
     setProgress({ stage: "check", fraction: 0 });
-    const res = await runStationExport(api, mode, (p) => {
-      setProgress({ ...p });
-    }, again);
+    const res = await runStationExport(
+      api,
+      mode,
+      (p) => {
+        setProgress({ ...p });
+      },
+      again,
+    );
     setProgress(null);
     if (!(mode === "serve" && res.ok)) report(res); // a started station reports in the notch as it comes up
     if (mode === "serve" && res.ok && res.result.port) {
@@ -191,7 +218,7 @@ export function RunNotch({
         const chunk = res.result?.log ?? "";
         if (chunk) {
           logPending.current += chunk;
-          for (let at; (at = logPending.current.indexOf("\n")) >= 0;) {
+          for (let at: number; (at = logPending.current.indexOf("\n")) >= 0; ) {
             const line = logPending.current.slice(0, at).trimEnd();
             logPending.current = logPending.current.slice(at + 1);
             if (line) onLog?.(line, "info");
@@ -201,7 +228,9 @@ export function RunNotch({
         if (res.ok && res.result.state === "building") {
           const line = (logPending.current || chunk).trim().split("\n").pop();
           const { stage, elapsed, error } = res.result;
-          return setRunning((r) => (r && r.port === pollPort ? { ...r, line, stage, elapsed, error: res.result.failed ? error : undefined } : r));
+          return setRunning((r) =>
+            r && r.port === pollPort ? { ...r, line, stage, elapsed, error: res.result.failed ? error : undefined } : r,
+          );
         }
         if (!res.ok) {
           if (res.result?.tail && !chunk.includes(res.result.tail)) onLog?.(res.result.tail.trimEnd(), "error");
@@ -242,8 +271,11 @@ export function RunNotch({
   // a click opens it as the setting says; the open on its own when the station is ready always takes a new window
   // (a morph leaves this page, which only the user's own click may do)
   const openSimplicial = (port: number, mode: OpenMode = "window") =>
-    void openAfterSave(mode, beforeExport, () => omc.op<{ url: string }>("open_simplicial", { port }).then((r) => openElsewhere(r.url, { app: "simplicial", label: "Simplicial" }, mode)))
-      .catch((e: Error) => onLog?.(e.message, "error"));
+    void openAfterSave(mode, beforeExport, () =>
+      omc
+        .op<{ url: string }>("open_simplicial", { port })
+        .then((r) => openElsewhere(r.url, { app: "simplicial", label: "Simplicial" }, mode)),
+    ).catch((e: Error) => onLog?.(e.message, "error"));
   const readyPort = running?.ready ? running.port : null;
   useEffect(() => {
     if (readyPort) openSimplicial(readyPort);
@@ -259,7 +291,12 @@ export function RunNotch({
   };
 
   // While it builds, paperboat's own stage and clock (pb#332), else the log's last line.
-  const STAGE: Record<string, string> = { prepare: "preparing", configure: "configuring", compile: "compiling", waiting: "starting" };
+  const STAGE: Record<string, string> = {
+    prepare: "preparing",
+    configure: "configuring",
+    compile: "compiling",
+    waiting: "starting",
+  };
   const stationWords = !running
     ? null
     : running.error
@@ -267,72 +304,182 @@ export function RunNotch({
       : !running.up && running.stage
         ? `${STAGE[running.stage] ?? "building"} the station for :${running.port}…${running.elapsed !== undefined ? ` ${Math.floor(running.elapsed)}s` : ""}`
         : !running.up
-      ? `building for :${running.port}${running.line ? `: ${running.line.slice(0, 90)}` : "…"}`
-      : !running.ready
-        ? `started on :${running.port}, waiting for it to answer…`
-        : `running in Simplicial on :${running.port}`;
+          ? `building for :${running.port}${running.line ? `: ${running.line.slice(0, 90)}` : "…"}`
+          : !running.ready
+            ? `started on :${running.port}, waiting for it to answer…`
+            : `running in Simplicial on :${running.port}`;
 
   // the key visual at rest, the busiest state first
   const errors = notchErrors(dangling.length, isBalanced);
-  const peek = <Peek simulating={simulating} exporting={progress ? progress.fraction : null} errors={errors} checking={balancing || checking} changed={changed} stopped={stopped} unchecked={unchecked} unparsed={!!waits}
-    building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null} />;
+  const peek = (
+    <Peek
+      simulating={simulating}
+      exporting={progress ? progress.fraction : null}
+      errors={errors}
+      checking={balancing || checking}
+      changed={changed}
+      stopped={stopped}
+      unchecked={unchecked}
+      unparsed={!!waits}
+      building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null}
+    />
+  );
 
   // ⋯ (a MenuKey) and the errors' list (a Popover) float over the page above their keys, ending at their right edge:
   // the notch's content may scroll and clip them
   const [errorsOpen, setErrorsOpen] = useState(false);
   const errKey = useRef<HTMLButtonElement>(null);
-  const fixKey = (item: DanglingPort) => item.fix && (
-    <button type="button" className="run-fix" onClick={() => void handleFix(item)}>Fix: {item.fix.buttonLabel.replace(/^Fix:\s*/, "")}</button>
-  );
+  const fixKey = (item: DanglingPort) =>
+    item.fix && (
+      <button type="button" className="run-fix" onClick={() => void handleFix(item)}>
+        Fix: {item.fix.buttonLabel.replace(/^Fix:\s*/, "")}
+      </button>
+    );
   const blocked = !isBalanced || busy || !canExport;
   const more: MenuEntry[] = [
-    { id: "export", label: "Export station…", disabled: blocked || !onExport, why: !canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words, run: () => onExport?.() },
-    { id: "start", label: running ? "Restart the station" : "Start in Simplicial", disabled: blocked, why: !canExport ? why : balance.words, run: () => void handleExport("serve") },
-    ...(running?.ready ? [{ id: "open", label: "Open in Simplicial", disabled: busy, run: () => openSimplicial(running.port, openMode) }] : []),
-    ...(running ? [{ id: "stop", label: `Stop the station :${running.port}`, disabled: busy, run: () => void handleStop() }] : []),
+    {
+      id: "export",
+      label: "Export station…",
+      disabled: blocked || !onExport,
+      why: !canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words,
+      run: () => onExport?.(),
+    },
+    {
+      id: "start",
+      label: running ? "Restart the station" : "Start in Simplicial",
+      disabled: blocked,
+      why: !canExport ? why : balance.words,
+      run: () => void handleExport("serve"),
+    },
+    ...(running?.ready
+      ? [{ id: "open", label: "Open in Simplicial", disabled: busy, run: () => openSimplicial(running.port, openMode) }]
+      : []),
+    ...(running
+      ? [{ id: "stop", label: `Stop the station :${running.port}`, disabled: busy, run: () => void handleStop() }]
+      : []),
     "-",
-    { id: "check", label: "Check model", shortcut: "Ctrl Shift C", disabled: checking || !onCheck, run: () => onCheck?.() },
+    {
+      id: "check",
+      label: "Check model",
+      shortcut: "Ctrl Shift C",
+      disabled: checking || !onCheck,
+      run: () => onCheck?.(),
+    },
     ...(undrawn ? [{ note: `${undrawn.label} · ${undrawn.title}` }] : []),
   ];
 
   const pill = (
-    <output className={`run-balance${isBalanced ? "" : " unbalanced"}${balancing ? " wait" : ""}`} aria-label="Equation and unknown balance" title={balance.words}>
+    <output
+      className={`run-balance${isBalanced ? "" : " unbalanced"}${balancing ? " wait" : ""}`}
+      aria-label="Equation and unknown balance"
+      title={balance.words}
+    >
       <span className="dot" aria-hidden="true" />
       <span>{balancing ? "checking…" : isBalanced ? `${balance.equations} / ${balance.unknowns}` : balance.words}</span>
     </output>
   );
   const errorsKey = (
-    <button ref={errKey} type="button" className={`run-errors${isBalanced ? " hint" : ""}`} aria-expanded={errorsOpen} aria-label={`${dangling.length} unconnected: Fix them`} onClick={() => setErrorsOpen((o) => !o)}>
-      {dangling.length}<span className="run-word"> unconnected</span> ▾
+    <button
+      ref={errKey}
+      type="button"
+      className={`run-errors${isBalanced ? " hint" : ""}`}
+      aria-expanded={errorsOpen}
+      aria-label={`${dangling.length} unconnected: Fix them`}
+      onClick={() => setErrorsOpen((o) => !o)}
+    >
+      {dangling.length}
+      <span className="run-word"> unconnected</span> ▾
     </button>
   );
 
   return (
     <>
-      <span className="run-said" role="status" aria-live="polite">{simulating ? "simulating" : progress ? progress.stage : `${balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}</span>
-      <Notch help={HELP.notch} label="Simulate and check" shortcut={null} keys="Ctrl ." handle={handle} openOn={progress ? "export" : simulating || (changed ? `changed ${changed}` : undefined)} avoid={AVOID} peek={peek} drops={DROPS}>
+      <span className="run-said" role="status" aria-live="polite">
+        {simulating
+          ? "simulating"
+          : progress
+            ? progress.stage
+            : `${balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}
+      </span>
+      <Notch
+        help={HELP.notch}
+        label="Simulate and check"
+        shortcut={null}
+        keys="Ctrl ."
+        handle={handle}
+        openOn={progress ? "export" : simulating || (changed ? `changed ${changed}` : undefined)}
+        avoid={AVOID}
+        peek={peek}
+        drops={DROPS}
+      >
         <span className="run-notch" data-own-keys>
           <span ref={onSlot} className="run-sim" />
           <NotchSep />
           <span className="run-mid" data-notch-fit>
-          {waits && <span className="run-err one run-waits" title={waits}><span>{waits}</span></span>}
-          {(!dangling.length || !isBalanced) && pill}
-          {dangling.length === 1 && <span className={`run-err one${isBalanced ? " hint" : ""}`} title={dangling[0].label}><span>{dangling[0].portPath}<span className="run-wide"> unconnected</span></span>{fixKey(dangling[0])}</span>}
-          {dangling.length > 0 && <span className={dangling.length === 1 ? "run-err-narrow" : ""}>{errorsKey}</span>}
-          {progress && <span className="run-stage">{progress.stage}</span>}
-          {stationWords && !progress && (
-            <span className={`run-stage station-${running?.error ? "failed" : running?.ready ? "ready" : "wait"}`} title={stationWords}>
-              {running && !running.up && !running.error && <span className="wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>}
-              {stationWords}
-            </span>
-          )}
+            {waits && (
+              <span className="run-err one run-waits" title={waits}>
+                <span>{waits}</span>
+              </span>
+            )}
+            {(!dangling.length || !isBalanced) && pill}
+            {dangling.length === 1 && (
+              <span className={`run-err one${isBalanced ? " hint" : ""}`} title={dangling[0].label}>
+                <span>
+                  {dangling[0].portPath}
+                  <span className="run-wide"> unconnected</span>
+                </span>
+                {fixKey(dangling[0])}
+              </span>
+            )}
+            {dangling.length > 0 && <span className={dangling.length === 1 ? "run-err-narrow" : ""}>{errorsKey}</span>}
+            {progress && <span className="run-stage">{progress.stage}</span>}
+            {stationWords && !progress && (
+              <span
+                className={`run-stage station-${running?.error ? "failed" : running?.ready ? "ready" : "wait"}`}
+                title={stationWords}
+              >
+                {running && !running.up && !running.error && (
+                  <span className="wave" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                )}
+                {stationWords}
+              </span>
+            )}
           </span>
-          <MenuKey kind="quiet" round icon="kebab-vertical" label="More: Export station…, Start in Simplicial, Check" menu="Station and check" items={more} side="above" align="end" gap={12} />
+          <MenuKey
+            kind="quiet"
+            round
+            icon="kebab-vertical"
+            label="More: Export station…, Start in Simplicial, Check"
+            menu="Station and check"
+            items={more}
+            side="above"
+            align="end"
+            gap={12}
+          />
         </span>
       </Notch>
       {errorsOpen && dangling.length > 0 && (
-        <Popover anchor={errKey} label="Unconnected connectors" side="above" align="end" gap={12} className="run-errs" onClose={() => setErrorsOpen(false)}>
-          {dangling.map((item) => <span key={item.portPath} className={`run-err${isBalanced ? " hint" : ""}`}><span>{item.label}</span>{fixKey(item)}</span>)}
+        <Popover
+          anchor={errKey}
+          label="Unconnected connectors"
+          side="above"
+          align="end"
+          gap={12}
+          className="run-errs"
+          onClose={() => setErrorsOpen(false)}
+        >
+          {dangling.map((item) => (
+            <span key={item.portPath} className={`run-err${isBalanced ? " hint" : ""}`}>
+              <span>{item.label}</span>
+              {fixKey(item)}
+            </span>
+          ))}
         </Popover>
       )}
     </>

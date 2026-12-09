@@ -457,7 +457,7 @@ station's own equations, the same pass that gives its outputs. The
 camera starts on the shapes as they are at the start. A box, sphere or cylinder draws as itself; a cone,
 pipe, gear wheel or spring as a cylinder of its length and width, and a CAD file as its box. A shape whose
 value the equations don't have draws it as 0, and the export's notes name it. MultiBody models are often
-torn systems (above); QA's motor turning an arm and sliding a block on a spring exports on the equations
+torn systems (above); a motor turning an arm and sliding a block on a spring exports on the equations
 path and draws what OpenModelica's animation draws.
 
 In the station, the model's parameters (a ``parameter Real C1F``) are props of its Station object,

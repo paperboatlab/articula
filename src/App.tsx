@@ -6,7 +6,6 @@
 
 import { ReactFlowProvider } from "@xyflow/react";
 import {
-  About,
   AppMark,
   AskDialog,
   DocsScope,
@@ -20,12 +19,7 @@ import {
   PanelsKey,
   RuntimesKey,
   Search,
-  GeneralSettings,
   Segmented,
-  SettingRow,
-  Settings,
-  SettingsSection,
-  ShortcutList,
   Spinner,
   Split as Gutter,
   Toasts,
@@ -44,7 +38,6 @@ import {
 import { HelpWindow } from "@paperboatlab/ui";
 import {
   DocStates,
-  EditorSettingsPane,
   EditorTabs,
   openTab,
   orderTabs,
@@ -141,7 +134,6 @@ import {
   MessageList,
   logText,
   messageCounts,
-  type Credit,
   type Log,
   type Message,
   type NotchHandle,
@@ -159,7 +151,6 @@ import { commandItems, MENUS } from "./shell/menus.ts";
 import { articulaCommands, type Focus, type Side, type Stage } from "./shell/commands.ts";
 import { HELP, docsAt, f1Key, failed, news, toast } from "./shell/docs.ts";
 import type { MessageId, Values } from "./messages.ts";
-import { STUDIO_VERSION } from "./version.ts";
 import { useTheme } from "@paperboatlab/ui";
 import { Opening, openingWords } from "./shell/Opening.tsx";
 import { Simulate, stopWhere, stopWords } from "./simulate/Simulate.tsx";
@@ -185,6 +176,8 @@ import { freeSpot } from "./store/plans.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
 import type { Dialog } from "./state/dialogs.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
+import { AboutDialog } from "./shell/AboutDialog.tsx";
+import { SettingsDialog } from "./shell/SettingsDialog.tsx";
 
 function serverUrl(): string {
   const given = new URLSearchParams(location.search).get("server");
@@ -273,18 +266,6 @@ type PlaceExample = { id: string; name: string; exports?: string; cache?: boolea
 
 /** A hub as the server lists it (`paperboat hub list --json`): the kit's Hub and its folder on this computer. */
 type AppHub = Hub & { root: string };
-
-// About's "Built on": Articula's own; the kit's (React, @xyflow/react, CodeMirror, uPlot, ...) follow.
-const CREDITS: Credit[] = [
-  ["OpenModelica (omc)", "compiles and simulates models", "OSMC-PL / GPL-3.0", "https://openmodelica.org"],
-  [
-    "Modelica Standard Library",
-    "component models",
-    "BSD-3-Clause",
-    "https://github.com/modelica/ModelicaStandardLibrary",
-  ],
-  ["three.js", "the 3D view", "MIT", "https://threejs.org"],
-];
 
 function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; loaded: LoadedSettings }) {
   // every app's settings ($PAPERBOAT_HOME/settings.json through the kit's schema), live: a change anywhere shows here
@@ -410,19 +391,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     dispatch({ type: "dialogs/close", dialog });
   const openSettings = (page: string) => dispatch({ type: "dialogs/settings", page });
   const openHelp = (query: string) => dispatch({ type: "dialogs/help", query });
-  // About's Paperboat: undefined while the server is asked, null when it isn't installed.
-  const [paperboat, setPaperboat] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    if (!dialogs.about) return;
-    let live = true;
-    omc.op<{ paperboat?: string | null }>("about").then(
-      (r) => live && setPaperboat(r.paperboat ?? null),
-      () => live && setPaperboat(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [omc, dialogs.about]);
   const [logs, setLogs] = useState<Log[]>([]);
   // the Console: a window from the bar's key (Ctrl `), as Simplicial's, never a docked panel
   const [consoleShown, setConsoleShown] = useState(false);
@@ -2588,148 +2556,25 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             </HelpScope>
           )}
 
-          {dialogs.about && (
-            <HelpScope id={HELP.about}>
-              <About
-                app="articula"
-                role="Acausal physical modelling on OpenModelica"
-                version={STUDIO_VERSION}
-                paperboat={paperboat}
-                info={`omc ${/\d+\.\d+\.\d+/.exec(status.version)?.[0] ?? "…"} · protocol articula/0`}
-                repo="paperboatlab/articula"
-                credits={CREDITS}
-                onClose={() => closeDialog("about")}
-              />
-            </HelpScope>
-          )}
-          {dialogs.settings && (
-            <HelpScope id={HELP.settings}>
-              <Settings
-                app="Articula"
-                page={dialogs.settings}
-                onClose={() => closeDialog("settings")}
-                pages={[
-                  {
-                    id: "general",
-                    label: "General",
-                    icon: "a-settings",
-                    body: <GeneralSettings settings={shared} set={set} />,
-                  },
-                  {
-                    id: "articula",
-                    label: "Articula",
-                    icon: "mark-articula",
-                    body: (
-                      <>
-                        <SettingsSection title="OpenModelica">
-                          <SettingRow
-                            label="omc"
-                            hint={`${status.state === "ready" ? "Running" : status.state === "failed" ? "Stopped: the next call starts a new session" : "Starting"}${status.mode ? `, ${status.mode === "native" ? "on this computer" : `in ${status.mode}`}` : ""}; one session per workspace`}
-                          >
-                            <span className="well">{omcVersion ?? "…"}</span>
-                          </SettingRow>
-                          <SettingRow label="Libraries" hint="Modelica libraries are yours, in every workspace">
-                            <Key
-                              size="sm"
-                              icon="package"
-                              onClick={() => (closeDialog("settings"), openDialog("packages"))}
-                            >
-                              Libraries…
-                            </Key>
-                          </SettingRow>
-                        </SettingsSection>
-                        <SettingsSection title="Simulation">
-                          <SettingRow label="Solver" hint="omc's integrator, kept per model">
-                            <Key
-                              size="sm"
-                              disabled={!model}
-                              title={model ? undefined : "open a model first"}
-                              onClick={() => (closeDialog("settings"), commands.find((c) => c.id === "solver")?.run())}
-                            >
-                              Simulation setup…
-                            </Key>
-                          </SettingRow>
-                        </SettingsSection>
-                        <SettingsSection title="Export">
-                          <SettingRow
-                            label="Station"
-                            hint="A model or block becomes a Paperboat station (.pst) for Simplicial"
-                          >
-                            <Key
-                              size="sm"
-                              disabled={!exportReady}
-                              title={exportWhy || undefined}
-                              onClick={() => (closeDialog("settings"), openTransfer("export", "station"))}
-                            >
-                              Export station…
-                            </Key>
-                          </SettingRow>
-                        </SettingsSection>
-                      </>
-                    ),
-                  },
-                  {
-                    id: "editor",
-                    label: "Editor",
-                    icon: "file-code",
-                    body: <EditorSettingsPane settings={editor} onSettings={setEditor} />,
-                  },
-                  ...(place?.kind === "hub"
-                    ? [
-                        {
-                          id: "hub",
-                          label: "Hub",
-                          icon: "mark-malachite" as const,
-                          body: (
-                            <div className="hub-settings">
-                              <SettingsSection title="The hub">
-                                <SettingRow label="Name">
-                                  <span className="well">{place.name}</span>
-                                </SettingRow>
-                                <SettingRow label="Folder">
-                                  <span className="well wide" title={place.root}>
-                                    <Icon name="folder" size={14} />
-                                    <span>{`\u200e${hub?.path ?? place.root}`}</span>
-                                  </span>
-                                </SettingRow>
-                                <SettingRow label="Switch hub" hint="The open models close; unsaved changes ask first">
-                                  <Key size="sm" onClick={() => (closeDialog("settings"), openConnect())}>
-                                    Switch hub…
-                                  </Key>
-                                </SettingRow>
-                                <SettingRow label="Close hub" hint="Back to the Start page">
-                                  <Key size="sm" onClick={() => (closeDialog("settings"), closePlace())}>
-                                    Close hub
-                                  </Key>
-                                </SettingRow>
-                                <SettingRow
-                                  label="The hub's own settings"
-                                  hint="Its author, history and what it leaves out are set in Malachite"
-                                >
-                                  <Key
-                                    size="sm"
-                                    icon="mark-malachite"
-                                    onClick={() => (closeDialog("settings"), openInMalachite())}
-                                  >
-                                    Open in Malachite
-                                  </Key>
-                                </SettingRow>
-                              </SettingsSection>
-                            </div>
-                          ),
-                        },
-                      ]
-                    : []),
-                  {
-                    id: "shortcuts",
-                    label: "Shortcuts",
-                    icon: "keys",
-                    body: <ShortcutList commands={commands} menus={MENUS} />,
-                  },
-                ]}
-              />
-            </HelpScope>
-          )}
+          <AboutDialog omc={omc} status={status} />
+          <SettingsDialog
+            settings={shared}
+            set={set}
+            status={status}
+            editor={editor}
+            setEditor={setEditor}
+            commands={commands}
+            place={place}
+            hub={hub}
+            modelOpen={!!model}
+            exportReady={exportReady}
+            exportWhy={exportWhy}
+            onSolver={() => commands.find((c) => c.id === "solver")?.run()}
+            onExport={() => openTransfer("export", "station")}
+            onConnect={openConnect}
+            onClosePlace={closePlace}
+            onMalachite={() => void openInMalachite()}
+          />
           {consoleShown && (
             <HelpScope id={HELP.console}>
               <ConsoleWindow

@@ -94,9 +94,13 @@ test("no inline words left where the messages come from: toasts, failures, the s
         `${file}: a failure titled in its own words`,
       );
   }
-  const cpp = server.find((f) => f.file === "server/src/server.cpp")!.text;
-  assert.doesNotMatch(cpp, /runtime_error\(/, "server.cpp: an error with its own words (throw say(id, values))");
-  assert.doesNotMatch(cpp, /out\["error"\] = "/, "server.cpp: a refusal with its own words");
+  // the ops: server.cpp and the files it routes to (each includes ops.hpp)
+  const ops = server.filter((f) => f.file === "server/src/server.cpp" || f.text.includes('#include "ops.hpp"'));
+  assert.ok(ops.length > 1, "the ops' files");
+  for (const { file, text } of ops) {
+    assert.doesNotMatch(text, /runtime_error\(/, `${file}: an error with its own words (throw say(id, values))`);
+    assert.doesNotMatch(text, /out\["error"\] = "/, `${file}: a refusal with its own words`);
+  }
 });
 
 test("docs/export and the server's header are as the code makes them, hold every id, and --check fails when stale", () => {

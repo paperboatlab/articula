@@ -2843,7 +2843,7 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   CHECK_FALSE(refused_write([&] { pipelined(port, "http://evil.example", here); }));
   CHECK_FALSE(refused_write([&] { pipelined(port, "http://" + evil, evil); }));
   for (const std::string method : {"GET", "POST"})
-    for (const std::string path : {"/", "/index.html", "/api/settings"}) {
+    for (const std::string path : {"/", "/index.html", "/api/settings", "/api/screenshot?name=a.png"}) {
       INFO(method << " " << path);
       CHECK(status_of(port, method, path, evil, "http://" + evil).starts_with("HTTP/1.1 403"));
       CHECK(status_of(port, method, path, evil).starts_with("HTTP/1.1 403"));
@@ -2862,6 +2862,13 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
         [&] { CHECK(status_of(port, "POST", "/api/settings", host, origin, patch).starts_with("HTTP/1.1 403")); }));
   }
 
+  // Screenshot and annotate's Save (POST /api/screenshot): from this server's own page, refused with no folder open,
+  // and nothing written anywhere
+  const std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0d", 12);
+  CHECK(status_of(port, "POST", "/api/screenshot?name=a.png", here, "http://" + here, png).starts_with("HTTP/1.1 403"));
+  CHECK(
+      status_of(port, "POST", "/api/screenshot?name=../a.png", here, "http://" + here, png).starts_with("HTTP/1.1 4"));
+  CHECK_FALSE(fs::exists(tmp / "screenshots"));
   ::kill(pid, SIGTERM);
   int status = 0;
   ::waitpid(pid, &status, 0);

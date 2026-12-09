@@ -1,6 +1,7 @@
 // Libraries through `paperboat package`: the Libraries panel, what a model uses, check and install, Make a package.
 
 #include "ops.hpp"
+#include "state.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -269,32 +270,19 @@ json op_package_check(const json& in) {
 
 namespace {
 
-// One install in the background (it may build for minutes, and a connection answers one op at a time): `{job}`, then
-// `package_install_state {job}` for its state, the CLI's latest line, and its words when it fails (`job`, not `id`: a
-// message's own id is its reply's).
-struct PackageJob {
-  std::string package, version, state, line, error;
-  int installed = -1;  // how many add-ons it put in, from its --json answer (a made package's install); -1: not said
-};
-
-std::mutex package_jobs_lock;
-
-std::map<int, PackageJob> package_jobs;
-
-int package_jobs_next = 1;
-
 // `paperboat <args>` as an install job, named `package` (and `version`): the one already at work for them, else a new one.
 json start_install(const std::vector<std::string>& args, const std::string& package, const std::string& version) {
-  std::lock_guard lock(package_jobs_lock);
-  for (const auto& [id, j] : package_jobs)
+  auto& packages = server_state().packages;
+  std::lock_guard lock(packages.jobs_mutex);
+  for (const auto& [id, j] : packages.jobs)
     if (j.package == package && j.version == version && j.state == "working") return {{"job", id}};
-  const int id = package_jobs_next++;
-  package_jobs[id] = PackageJob{package, version, "working", "", ""};
-  while (package_jobs.size() > 32) package_jobs.erase(package_jobs.begin());
-  std::thread([args, id] {
+  const int id = packages.next_job++;
+  packages.jobs[id] = PackageJob{package, version, "working", "", ""};
+  while (packages.jobs.size() > 32) packages.jobs.erase(packages.jobs.begin());
+  std::thread([args, id, &packages] {
     const auto set = [&](auto&& change) {
-      std::lock_guard l(package_jobs_lock);
-      if (const auto it = package_jobs.find(id); it != package_jobs.end()) change(it->second);
+      std::lock_guard l(packages.jobs_mutex);
+      if (const auto it = packages.jobs.find(id); it != packages.jobs.end()) change(it->second);
     };
     try {
       const fs::path log = private_file("install");
@@ -350,10 +338,11 @@ json op_package_install(const json& in) {
 }
 
 json op_package_install_state(const json& in) {
-  std::lock_guard lock(package_jobs_lock);
+  auto& jobs = server_state().packages.jobs;
+  std::lock_guard lock(server_state().packages.jobs_mutex);
   const int job = in.contains("job") && in["job"].is_number_integer() ? in["job"].get<int>() : 0;
-  const auto it = package_jobs.find(job);
-  if (it == package_jobs.end()) throw say("articula.msg.bad-request", {{"why", "no install " + std::to_string(job)}});
+  const auto it = jobs.find(job);
+  if (it == jobs.end()) throw say("articula.msg.bad-request", {{"why", "no install " + std::to_string(job)}});
   const PackageJob& j = it->second;
   json out = {{"package", j.package}, {"version", j.version}, {"state", j.state}, {"line", j.line}, {"error", j.error}};
   if (j.installed >= 0)
@@ -385,12 +374,6 @@ std::optional<fs::path> given_folder(const std::string& typed) {
   return user_path(typed);
 }
 
-// The folders this server's make wrote: Install it for me now and Save as .pbpkg… take only these, so the page can
-// install or pack nothing but what was just made from its own files.
-std::mutex made_lock;
-
-std::set<fs::path> made_folders;
-
 fs::path made_key(const fs::path& p) {
   std::error_code ec;
   const fs::path c = fs::weakly_canonical(p, ec);
@@ -400,8 +383,8 @@ fs::path made_key(const fs::path& p) {
 bool is_package(const std::optional<fs::path>& p) {
   std::error_code ec;
   if (!p || !fs::is_regular_file(*p / "paperboat-package.toml", ec)) return false;
-  std::lock_guard lock(made_lock);
-  return made_folders.contains(made_key(*p));
+  std::lock_guard lock(server_state().packages.made_mutex);
+  return server_state().packages.made.contains(made_key(*p));
 }
 
 // {name, files: [paths in the folder or hub], dry?, to? (the folder it goes in; none in a hub: its packages/), license?}:
@@ -476,8 +459,8 @@ json op_package_make(const json& in) {
     throw say("articula.msg.paperboat-said", {{"why", said.empty() ? "can't run " + paperboat_bin() : said}});
   }
   if (!dry && out.contains("folder") && out["folder"].is_string()) {
-    std::lock_guard lock(made_lock);
-    made_folders.insert(made_key(out["folder"].get<std::string>()));
+    std::lock_guard lock(server_state().packages.made_mutex);
+    server_state().packages.made.insert(made_key(out["folder"].get<std::string>()));
   }
   if (dry && !out.contains("installed")) out["installed"] = installed_named(name);  // the CLI's own since paperboat#375
   return out;

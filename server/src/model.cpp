@@ -2,6 +2,7 @@
 // the MSL icon cache.
 
 #include "ops.hpp"
+#include "state.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -154,18 +155,18 @@ json op_icon(Omc& omc, const json& in) {
   static std::mutex cache_mutex;
   static std::map<std::string, json> cache;  // this MSL's classes: they never change under Studio
   static fs::path disk;                      // the file `cache` was read from, and is kept in (#97)
-  static unsigned seen = ~0u;                // the places_opened `cache` was chosen at
+  static unsigned seen = ~0u;                // the workspaces opened when `cache` was chosen
   if (is_msl(cls)) {
     std::lock_guard lock(cache_mutex);
-    if (seen == places_opened)
+    if (seen == server_state().workspace.opened)
       if (const auto it = cache.find(cls); it != cache.end()) return it->second;
   }
   ensure_library(omc, cls);
   if (const fs::path dir = paperboat_home() / "cache" / "articula"; is_msl(cls)) {
     std::lock_guard lock(cache_mutex);
-    if (seen != places_opened ||
+    if (seen != server_state().workspace.opened ||
         disk.parent_path() != dir) {  // omc never waits on this lock, so asking it here is safe
-      seen = places_opened;
+      seen = server_state().workspace.opened;
       // shortcut: the build's date and time stand for the importer's version; a dev build of icon.cpp alone keeps the old file
       const std::string key = parse_value(omc.call("getVersion(Modelica)")).atom + " · " + __DATE__ + " " + __TIME__;
       std::string name = "icons-" + key + ".jsonl";  // a file per MSL and build: two of either never write one file

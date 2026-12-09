@@ -2,6 +2,7 @@
 // export --from-pst.
 
 #include "ops.hpp"
+#include "state.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -55,17 +56,13 @@ namespace articula {
 
 namespace {
 
-// Stations started by "serve": port -> (`paperboat start` pid, its log).
-std::mutex served_mutex;
-
-std::map<int, std::pair<pid_t, fs::path>> served;
-
 // "status": building (not listening yet), running, or exited (with the log's tail). `offset`
 // asks for the log from that byte on: the console streams a long build instead of re-reading it.
 json serve_status(int port, std::size_t offset) {
-  std::lock_guard lock(served_mutex);
-  const auto it = served.find(port);
-  if (it == served.end()) throw say("articula.msg.no-station", {{"port", std::to_string(port)}});
+  auto& served = server_state().served;
+  std::lock_guard lock(served.mutex);
+  const auto it = served.stations.find(port);
+  if (it == served.stations.end()) throw say("articula.msg.no-station", {{"port", std::to_string(port)}});
   const auto [pid, log] = it->second;
   std::string state = listening(port) ? "running" : "building";
 #ifdef _WIN32
@@ -76,7 +73,7 @@ json serve_status(int port, std::size_t offset) {
   if (waitpid(pid, &st, WNOHANG) == pid) {
 #endif
     state = "exited";
-    served.erase(it);
+    served.stations.erase(it);
   }
   std::error_code ec;
   const auto size = fs::file_size(log, ec);
@@ -115,8 +112,9 @@ json serve_status(int port, std::size_t offset) {
 
 // "stop": end the session it was started in (Simplicial's `run` and the station under it).
 json serve_stop(int port) {
-  std::lock_guard lock(served_mutex);
-  if (const auto it = served.find(port); it != served.end()) {
+  auto& served = server_state().served;
+  std::lock_guard lock(served.mutex);
+  if (const auto it = served.stations.find(port); it != served.stations.end()) {
 #ifdef _WIN32
     win32::kill_tree(it->second.first);  // its job: the build or station it started too
     win32::wait(it->second.first);
@@ -124,7 +122,7 @@ json serve_stop(int port) {
     kill(-it->second.first, SIGTERM);
     waitpid(it->second.first, nullptr, 0);
 #endif
-    served.erase(it);
+    served.stations.erase(it);
   }
   return json{{"port", port}, {"state", "stopped"}};
 }
@@ -200,8 +198,8 @@ json op_export(Omc& omc, const json& in, const Session& session) {
     const pid_t pid =
         spawn_paperboat({"run", dir.string(), "--port", std::to_string(port), "--verbose", "--time"}, log);
     {
-      std::lock_guard lock(served_mutex);
-      served[port] = {pid, log};
+      std::lock_guard lock(server_state().served.mutex);
+      server_state().served.stations[port] = {pid, log};
     }
     out["name"] = stem;
     out["state"] = "building";

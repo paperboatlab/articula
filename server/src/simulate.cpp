@@ -2,6 +2,7 @@
 // the MultiBody shapes.
 
 #include "ops.hpp"
+#include "state.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -118,8 +119,6 @@ std::map<std::string, bool> top_inputs(Omc& omc, const std::string& model) {
 // in /proc with that folder as their cwd: how Simulate tells compiling from simulating, and how
 // Cancel stops it. omc itself and a container's init live there too and are left alone.
 
-std::atomic<bool> g_cancelled{false};
-
 struct RunProc {
   int pid;
   bool simulator;  // the model's executable (in the work folder), not the compiler
@@ -159,7 +158,7 @@ std::vector<RunProc> run_processes(const Omc& omc) {
 /** Cancel: stop whatever the run has going in omc's work folder, for a second (make starts the next
     step); when none shows (not Linux, or omc itself is busy), end omc's session instead. */
 json op_cancel(Omc& omc) {
-  g_cancelled = true;
+  server_state().simulate.cancelled = true;
   int stopped = 0;
 #ifdef __linux__
   for (int i = 0; i < 10; ++i) {
@@ -172,15 +171,6 @@ json op_cancel(Omc& omc) {
 }
 
 namespace {
-
-// The last build of each model (articula#109): Re-simulate runs its executable again with -override, no compile.
-struct Built {
-  std::string result, prefix, signature, fingerprint;
-};
-
-std::mutex built_mutex;
-
-std::map<std::string, Built> g_built;
 
 /** "-override=a=1,b=2" from {"a": 1, "b": 2}: names as Modelica writes them, finite numbers only. */
 std::string override_flag(const json& overrides, const std::string& prefix) {
@@ -304,9 +294,10 @@ json failure_of(Omc& omc, const std::string& log) {
 bool build_fresh(Omc& omc, const std::string& model) {
   std::string fingerprint;
   {
-    std::lock_guard lock(built_mutex);
-    const auto it = g_built.find(model);
-    if (it == g_built.end()) return false;
+    auto& simulate = server_state().simulate;
+    std::lock_guard lock(simulate.built_mutex);
+    const auto it = simulate.built.find(model);
+    if (it == simulate.built.end()) return false;
     fingerprint = it->second.fingerprint;
   }
   return build_fingerprint(omc) == fingerprint;
@@ -330,7 +321,7 @@ json simulate_run(Omc& omc, const json& in);  // below
 }  // namespace
 
 json op_simulate(Omc& omc, const json& in, const Session& session) {
-  g_cancelled = false;
+  server_state().simulate.cancelled = false;
   // While omc works, say whether it compiles or simulates (progress pushes for this request).
   std::jthread watch([&](std::stop_token stop) {
     if (!session.push) return;
@@ -351,7 +342,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   try {
     return simulate_run(omc, in);
   } catch (const std::exception&) {
-    if (g_cancelled) throw say("articula.msg.cancelled");
+    if (server_state().simulate.cancelled) throw say("articula.msg.cancelled");
     throw;
   }
 }
@@ -473,8 +464,9 @@ json simulate_run(Omc& omc, const json& in) {
   if (in.value("rerun", false)) {
     Built last;
     {
-      std::lock_guard lock(built_mutex);
-      if (const auto it = g_built.find(model); it != g_built.end() && it->second.signature == signature)
+      auto& simulate = server_state().simulate;
+      std::lock_guard lock(simulate.built_mutex);
+      if (const auto it = simulate.built.find(model); it != simulate.built.end() && it->second.signature == signature)
         last = it->second;
     }
     const auto cut = last.result.rfind("_res.");
@@ -586,8 +578,8 @@ json simulate_run(Omc& omc, const json& in) {
   if (!failed.empty()) out["failure"] = failure_of(omc, failed);
   if (rebuilt) {
     const std::string fingerprint = build_fingerprint(omc);
-    std::lock_guard lock(built_mutex);
-    g_built[model] = {mat, prefix, signature, fingerprint};
+    std::lock_guard lock(server_state().simulate.built_mutex);
+    server_state().simulate.built[model] = {mat, prefix, signature, fingerprint};
   }
   // A filtered run lacks what the shapes read: shapes only for a full one (and one that ran to its end).
   if (filter.empty() && wanted.empty() && !csv_out && failed.empty()) {

@@ -1,0 +1,79 @@
+// The server's state: what it keeps between messages, one of each per server, shared by its pages. Each part has its
+// lock beside what the lock guards.
+
+#pragma once
+
+#include <atomic>
+#include <filesystem>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+
+#include "ops.hpp"
+
+namespace articula {
+
+// One install in the background (it may build for minutes, and a connection answers one op at a time): `{job}`, then
+// `package_install_state {job}` for its state, the CLI's latest line, and its words when it fails (`job`, not `id`: a
+// message's own id is its reply's).
+struct PackageJob {
+  std::string package, version, state, line, error;
+  int installed = -1;  // how many add-ons it put in, from its --json answer (a made package's install); -1: not said
+};
+
+// The last build of a model (articula#109): Re-simulate runs its executable again with -override, no compile.
+struct Built {
+  std::string result, prefix, signature, fingerprint;
+};
+
+struct ServerState {
+  // The workspace (plans/2026-11-26_11-05_one_file_workflow.md): a folder, a hub, or none (the Start page), switched
+  // at runtime; omc's lease follows it (its project).
+  struct {
+    std::mutex mutex;
+    Place place;
+    // Each workspace opened (work_in): its MSL may be another version, so the icon cache asks again.
+    std::atomic<unsigned> opened{0};
+    std::mutex store_mutex;  // recent.json and settings.json: this server's writers; another app's in between is
+                             // last-writer-wins
+  } workspace;
+
+  struct {
+    // The example this server was started on (PAPERBOAT_EXAMPLE, paperboat#91): its id and the folder it opened.
+    std::optional<ExampleAt> launched;
+    std::mutex mutex;
+    std::optional<Examples> known;  // `example list`'s answer, until a refresh
+  } examples;
+
+  struct {
+    std::mutex jobs_mutex;
+    std::map<int, PackageJob> jobs;
+    int next_job = 1;
+    // The folders this server's make wrote: Install it for me now and Save as .pbpkg… take only these, so the page
+    // can install or pack nothing but what was just made from its own files.
+    std::mutex made_mutex;
+    std::set<std::filesystem::path> made;
+  } packages;
+
+  struct {
+    std::atomic<bool> cancelled{false};  // Cancel: the run at work stops
+    std::mutex built_mutex;
+    std::map<std::string, Built> built;  // by model
+  } simulate;
+
+  // Stations started by "serve": port -> (`paperboat start` pid, its log).
+  struct {
+    std::mutex mutex;
+    std::map<int, std::pair<pid_t, std::filesystem::path>> stations;
+  } served;
+
+  std::filesystem::path install;  // the app's folder this server serves (Paperboat's install of Articula), set at start
+};
+
+// This server's state.
+ServerState& server_state();
+
+}  // namespace articula

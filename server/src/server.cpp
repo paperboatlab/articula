@@ -1,6 +1,7 @@
 // The transport for articula/0: the only file in engine/modelica that knows sockets.
 
 #include "ops.hpp"
+#include "state.hpp"
 
 #include "articula/server.hpp"
 #include "articula/said.hpp"
@@ -59,6 +60,11 @@
 #include "text.hpp"
 
 namespace articula {
+
+ServerState& server_state() {
+  static ServerState one;
+  return one;
+}
 
 namespace {
 
@@ -437,7 +443,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
 }
 
 int serve_articula(int port, const fs::path& app, Omc::Options options, const fs::path& given) {
-  if (!app.empty()) served_install = real_path(app).parent_path();
+  if (!app.empty()) server_state().install = real_path(app).parent_path();
   ix::initNetSystem();
   // Nothing named: no workspace (the Start page). A folder: it, no model yet. A file: its folder or hub.
   const fs::path file = given.empty() || fs::is_directory(given) ? fs::path() : user_path(given.string());

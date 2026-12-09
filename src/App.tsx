@@ -7,7 +7,6 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import {
   AppMark,
-  AskDialog,
   DocsScope,
   useBarFit,
   HelpScope,
@@ -15,11 +14,9 @@ import {
   Key,
   MenuBar,
   Panel,
-  Search,
   Segmented,
   Spinner,
   Split as Gutter,
-  Toasts,
   readStored,
   useFocusMode,
   usePanelFit,
@@ -30,7 +27,6 @@ import {
   type SearchItem,
   type Theme,
 } from "@paperboatlab/ui";
-import { HelpWindow } from "@paperboatlab/ui";
 import {
   DocStates,
   EditorTabs,
@@ -40,16 +36,13 @@ import {
   tabsToClose,
   type TabClose,
 } from "@paperboatlab/ui/editor";
-import { ExampleOffer, chordMatches, isEnabled, useShortcuts, type Command, type TransferMode } from "@paperboatlab/ui";
-import { ArticulaTransfer, exportKinds, importKinds, type Run as TransferRun } from "./transfer/Transfer.tsx";
+import { chordMatches, isEnabled, useShortcuts, type Command, type TransferMode } from "@paperboatlab/ui";
+import { exportKinds, importKinds, type Run as TransferRun } from "./transfer/Transfer.tsx";
 import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { KeyBinding } from "@codemirror/view";
-import { ConnectHub, OpenFile, SaveFile } from "@paperboatlab/ui/hub";
 import { useScreenshot } from "@paperboatlab/ui/annotate";
 import {
-  AppSwitcher,
-  AskOpen,
   Morph,
   ServerGone,
   serverFetch,
@@ -70,9 +63,6 @@ import {
   recentMenu,
   shell,
   Start,
-  tilde,
-  TypedPath,
-  Unsaved,
   useOpening,
   when,
   WorkspaceWell,
@@ -80,19 +70,15 @@ import {
   type RecentEntry,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
-import { TrashDialog, fileStepMenu, trashMenuItem, type FileEntry } from "@paperboatlab/ui/files";
+import { fileStepMenu, trashMenuItem, type FileEntry } from "@paperboatlab/ui/files";
 import { editorFromToml, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./notch/index.tsx";
 import { checkedBalance } from "./notch/notch.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
-import { MslOffer } from "./library/MslOffer.tsx";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
-import { MAKE_LEAD, MAKE_WHY, madeLibraries, makeLicenceHint, omcMake } from "./library/make.ts";
-import { MakePackage } from "@paperboatlab/ui/packages";
+import { MAKE_WHY, omcMake } from "./library/make.ts";
 import { ExtendDialog, LibraryClass } from "./library/LibraryClass.tsx";
-import { PackageWindow } from "@paperboatlab/ui/packages";
-import { Packages } from "./library/Packages.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
 import { OmcClient, type OmcStatus } from "./omc/omc.ts";
 import { messageCounts, type Message, type NotchHandle } from "@paperboatlab/ui";
@@ -102,10 +88,9 @@ import { atom, parseValue } from "./omc/parse.ts";
 import { InterfaceSheet, SHEET_GAP, SHEET_OVER, SHEET_W, SLIM } from "./variables/index.tsx";
 import { focusPanels, fromFocusPanels } from "./shell/focusPanels.ts";
 import { IconView } from "./icon/IconView.tsx";
-import { LibraryModal } from "./shell/Dialogs.tsx";
 import { commandItems, MENUS } from "./shell/menus.ts";
 import { articulaCommands, type Focus, type Side, type Stage } from "./shell/commands.ts";
-import { HELP, docsAt, f1Key, failed, news, toast } from "./shell/docs.ts";
+import { HELP, docsAt, f1Key, toast } from "./shell/docs.ts";
 import { useTheme } from "@paperboatlab/ui";
 import { Opening, openingWords } from "./shell/Opening.tsx";
 import { Simulate, stopWhere, stopWords } from "./simulate/Simulate.tsx";
@@ -122,15 +107,14 @@ import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./
 import type { Dialog } from "./state/dialogs.ts";
 import type { ConsoleTab } from "./state/console.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
+import { OpenDialogs } from "./shell/OpenDialogs.tsx";
+import { WindowDialogs } from "./shell/WindowDialogs.tsx";
 import { type AppHub, type AskFor, opened, type PlaceExample, type UnsavedAsk, usePlace } from "./shell/place.tsx";
 import { useFiles } from "./shell/files.ts";
 import { useServerEvents } from "./shell/serverEvents.ts";
 import { useCheck } from "./check/useCheck.ts";
-import { ConsoleDialog } from "./shell/ConsoleDialog.tsx";
 import { BarKeys } from "./shell/BarKeys.tsx";
 import { useGit } from "./shell/git.ts";
-import { AboutDialog } from "./shell/AboutDialog.tsx";
-import { SettingsDialog } from "./shell/SettingsDialog.tsx";
 
 function serverUrl(): string {
   const given = new URLSearchParams(location.search).get("server");
@@ -1503,321 +1487,115 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               )}
             </main>
           )}
-
-          {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}
-          {dialogs.trash && workspace && (
-            <HelpScope id={HELP.trash}>
-              <TrashDialog
-                where={tilde(workspace.root, home)}
-                keep={trash?.keep}
-                list={trash?.list ?? null}
-                onClose={() => closeDialog("trash")}
-                onRestore={(t) =>
-                  actions.trashRestore(t.id).then(
-                    (r) => restoredHere(r.path),
-                    (e: Error) => fail(e),
-                  )
-                }
-                onDelete={(t) => actions.trashDelete(t.id).then(trashChanged, (e: Error) => fail(e))}
-                onEmpty={() => actions.trashEmpty().then(trashChanged, (e: Error) => fail(e))}
-              />
-            </HelpScope>
-          )}
-
-          {ask === "open" && (
-            <HelpScope id={HELP["open-local"]}>
-              <AskOpen
-                what="a model"
-                types={["mo"]}
-                hubs={hubs?.length ?? 0}
-                onLocal={() => (setAsk(null), pickLocal())}
-                onConnect={openConnect}
-                onClose={() => setAsk(null)}
-              />
-            </HelpScope>
-          )}
-          {ask === "connect" && hubs && (
-            <HelpScope id={HELP["connect-hub"]}>
-              <ConnectHub
-                app="Articula"
-                hubs={hubs}
-                opening={opener.opening}
-                onConnect={(id) => (setAsk(null), connect(id))}
-                onNew={() => (setAsk(null), newHub())}
-                onClose={() => setAsk(null)}
-              />
-            </HelpScope>
-          )}
-          {ask === "pickOpen" && place && hub && (
-            <HelpScope id={HELP["open-from-hub"]}>
-              <OpenFile
-                what="a model"
-                types={["mo"]}
-                kinds="Models"
-                hub={hub}
-                list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })}
-                describe={describeFile}
-                onClose={() => setAsk(null)}
-                onOpen={(path) => (setAsk(null), void openDocument(`${place.root}/${path}`))}
-              />
-            </HelpScope>
-          )}
-          {ask === "pickSave" && place && hub && (
-            <HelpScope id={HELP["save-to-hub"]}>
-              <SaveFile
-                what="the model"
-                types={["mo"]}
-                hub={hub}
-                list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })}
-                name={modelFile ? baseName(modelFile) : `${model?.name}.mo`}
-                onClose={() => setAsk(null)}
-                onSave={(path) => (setAsk(null), void saveAsTo(`${place.root}/${path}`))}
-              />
-            </HelpScope>
-          )}
-          {making && place && (
-            <HelpScope id={HELP["make-package"]}>
-              <MakePackage
-                paths={making}
-                root={place.root}
-                hub={place.kind === "hub" ? place.name : undefined}
-                lead={MAKE_LEAD}
-                licenceHint={makeLicenceHint}
-                calls={makeCalls}
-                show={show}
-                pickFolder={pickMakeFolder}
-                folderKey="articula.make.folder"
-                onMade={(m) => {
-                  if (m.installed)
-                    void Promise.allSettled(madeLibraries(m.addons).map((lib) => loadLibrary.current(lib))).then(() =>
-                      setLibraries((n) => n + 1),
-                    );
-                }}
-                onClose={() => setMaking(null)}
-              />
-            </HelpScope>
-          )}
-          {askMakeFolder && (
-            <HelpScope id={HELP["choose-folder"]}>
-              <TypedPath
-                title={askMakeFolder.title}
-                onClose={() => {
-                  askMakeFolder.done(null);
-                  setAskMakeFolder(null);
-                }}
-                onOpen={(p) => {
-                  askMakeFolder.done(p);
-                  setAskMakeFolder(null);
-                }}
-              />
-            </HelpScope>
-          )}
-          {ask === "copyTo" && (
-            <HelpScope id={HELP["copy-example"]}>
-              <TypedPath
-                title="Copy the example to"
-                onClose={() => setAsk(null)}
-                onOpen={(p) => (setAsk(null), copyExample(p))}
-              />
-            </HelpScope>
-          )}
-          {(ask === "folder" || ask === "file") && (
-            <HelpScope id={HELP["typed-path"]}>
-              <TypedPath
-                title={ask === "folder" ? "Open folder" : "Open a local file"}
-                what={ask}
-                initial={place && ask === "folder" ? "" : place ? `${place.root}/` : ""}
-                onClose={() => setAsk(null)}
-                onOpen={(p) => (setAsk(null), ask === "folder" ? openFolder(p) : void openDocument(p))}
-              />
-            </HelpScope>
-          )}
-          {unsaved && model && (
-            <HelpScope id={HELP.unsaved}>
-              <Unsaved
-                name={modelFile ? baseName(modelFile) : model.name}
-                closing={unsaved.closing}
-                onSave={() => {
-                  const go = unsaved.then;
-                  setUnsaved(null);
-                  void saveCurrent().then(
-                    () => go(true),
-                    (e) => fail(e, "articula.msg.not-saved"),
-                  );
-                }}
-                onDiscard={() => {
-                  const go = unsaved.then;
-                  setUnsaved(null);
-                  void go(false);
-                }}
-                onClose={() => setUnsaved(null)}
-              />
-            </HelpScope>
-          )}
-          {transfer && place && (
-            <ArticulaTransfer
-              mode={transfer.mode}
-              kind={transfer.kind}
-              omc={omc}
-              api={api}
-              model={model}
-              root={place.root}
-              run={lastRun}
-              exportsTo={example?.exports}
-              hub={place.kind === "hub"}
-              pickOut={place.kind === "hub" ? (hub ? pickExport : undefined) : shell() ? pickExport : undefined}
-              stationWhy={exportWhy || undefined}
-              onKind={(m, k) => {
-                lastKind.current = { ...lastKind.current, [m]: k };
-                writeStored("articula.transfer", lastKind.current);
-              }}
-              onDone={(done, mode) => {
-                say(`${done.title}: ${done.detail}`);
-                show(news(done));
-                if (mode === "export") refreshWorkspace();
-              }}
-              onFail={(e, mode) =>
-                fail(e, mode === "export" ? "articula.msg.export-failed" : "articula.msg.import-failed")
-              }
-              onClose={() => setTransfer(null)}
-            />
-          )}
-          {exportPick && place && hub && (
-            <HelpScope id={HELP["export-to-hub"]}>
-              <SaveFile
-                what="the export"
-                types={exportPick.types}
-                hub={hub}
-                list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })}
-                name={exportPick.name}
-                onClose={() => (exportPick.done(null), setExportPick(null))}
-                onSave={(path) => (exportPick.done(path), setExportPick(null))}
-              />
-            </HelpScope>
-          )}
-
-          {dialogs.library && (
-            <LibraryModal
-              onLoad={(lib) => {
-                const id = show({ ...toast("articula.msg.library-loading", { library: lib }), state: "working" });
-                return actions.loadLibrary(lib).then(
-                  () => (
-                    setLibraries((n) => n + 1),
-                    void show({ id, ...toast("articula.msg.library-loaded", { library: lib }) })
-                  ),
-                  (e: Error) => (
-                    say(e.message, "error"),
-                    void show({ id, ...failed("articula.msg.library-not-loaded", e, { library: lib }) })
-                  ),
-                );
-              }}
-              onClose={() => closeDialog("library")}
-            />
-          )}
-
-          {dialogs.packages && (
-            <HelpScope id={HELP.libraries}>
-              <PackageWindow
-                title="Modelica libraries"
-                tags={[status.version || "omc", "yours, in every workspace"]}
-                onClose={() => closeDialog("packages")}
-              >
-                <Packages omc={omc} />
-              </PackageWindow>
-            </HelpScope>
-          )}
-
-          <AboutDialog omc={omc} status={status} />
-          <SettingsDialog
-            settings={shared}
-            set={set}
-            status={status}
-            editor={editor}
-            setEditor={setEditor}
-            commands={commands}
-            place={place}
-            hub={hub}
-            modelOpen={!!model}
-            exportReady={exportReady}
-            exportWhy={exportWhy}
-            onSolver={() => commands.find((c) => c.id === "solver")?.run()}
-            onExport={() => openTransfer("export", "station")}
-            onConnect={openConnect}
-            onClosePlace={closePlace}
-            onMalachite={() => void openInMalachite()}
+          <OpenDialogs
+            {...{
+              actions,
+              api,
+              ask,
+              askMakeFolder,
+              closeDialog,
+              connect,
+              copyExample,
+              describeFile,
+              dialogs,
+              example,
+              exportPick,
+              exportWhy,
+              fail,
+              home,
+              hub,
+              hubs,
+              lastKind,
+              lastRun,
+              loadLibrary,
+              makeCalls,
+              making,
+              model,
+              modelFile,
+              newHub,
+              omc,
+              openConnect,
+              openDocument,
+              openFolder,
+              opener,
+              pickExport,
+              pickLocal,
+              pickMakeFolder,
+              place,
+              question,
+              refreshWorkspace,
+              restoredHere,
+              saveAsTo,
+              saveCurrent,
+              say,
+              setAsk,
+              setAskMakeFolder,
+              setExportPick,
+              setLibraries,
+              setMaking,
+              setQuestion,
+              setTransfer,
+              setUnsaved,
+              show,
+              transfer,
+              trash,
+              trashChanged,
+              unsaved,
+              workspace,
+            }}
           />
-          <ConsoleDialog
-            triggerRef={conKey}
-            messages={messages}
-            selected={selectedMessage}
-            onSelect={setSelectedMessage}
-            onOpen={(m) => (stopped && m === messages[0] ? openStop(stopped) : openMessage(m))}
-            checking={checking}
-            canCheck={!!model}
-            onCheck={() => void runCheck()}
-          />
-          {dialogs.help !== null && (
-            <HelpScope id={HELP.help}>
-              <HelpWindow
-                app="Articula"
-                provider={helpProvider}
-                commands={commands}
-                query={dialogs.help}
-                onClose={() => closeDialog("help")}
-              />
-            </HelpScope>
-          )}
 
-          {shot.element}
-          <Toasts toasts={notes.toasts} onDismiss={notes.dismiss} />
-          {switcher && (
-            <HelpScope id={HELP["app-switcher"]}>
-              <AppSwitcher
-                items={switcher}
-                example={!!example}
-                labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))}
-                onClose={() => setSwitcher(null)}
-                onFile={(p) => {
-                  setSwitcher(null);
-                  switchFile(p);
-                }}
-                onApp={(it) => {
-                  setSwitcher(null);
-                  void openInApp(
-                    { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file },
-                    async () => ({ url: it.url }),
-                    { mode: shared.open, before: settle, path: "" },
-                  ).then(went, (e) => stay(e, "articula.msg.switch-failed"));
-                }}
-              />
-            </HelpScope>
-          )}
-          {dialogs.search && (
-            <HelpScope id={HELP.search}>
-              <Search
-                items={searchItems}
-                footer={exampleFooter}
-                scopes={["All", "Commands", "Files"]}
-                placeholder={`Search ${place ? place.name : "the commands"}, or run a command`}
-                onClose={() => closeDialog("search")}
-              />
-            </HelpScope>
-          )}
-          {offer && (
-            <HelpScope id={HELP["example-offer"]}>
-              <ExampleOffer
-                name={offer.name}
-                pkg={offer.pkg}
-                version={offer.version}
-                index={offer.index}
-                adds={offer.adds}
-                onInstall={() => installAndOpen(offer)}
-                onClose={closeOffer}
-              />
-            </HelpScope>
-          )}
-          {/* the first run's offer of the index's Modelica Standard Library (paperboat's QA of P8, B4), once omc is up */}
-          <MslOffer omc={omc} ready={status.state === "ready"} show={show} />
+          <WindowDialogs
+            {...{
+              actions,
+              apps,
+              checking,
+              closeDialog,
+              closeOffer,
+              closePlace,
+              commands,
+              conKey,
+              dialogs,
+              editor,
+              example,
+              exampleFooter,
+              exportReady,
+              exportWhy,
+              helpProvider,
+              hub,
+              installAndOpen,
+              messages,
+              model,
+              notes,
+              offer,
+              omc,
+              openConnect,
+              openInMalachite,
+              openMessage,
+              openStop,
+              openTransfer,
+              place,
+              runCheck,
+              say,
+              searchItems,
+              selectedMessage,
+              set,
+              setEditor,
+              setLibraries,
+              setSelectedMessage,
+              setSwitcher,
+              settle,
+              shared,
+              shot,
+              show,
+              status,
+              stay,
+              stopped,
+              switchFile,
+              switcher,
+              went,
+            }}
+          />
         </div>
       </DocsScope>
     </StudioContext.Provider>

@@ -4,43 +4,14 @@
 // omc (paperboat's omc runtime) and a Chrome or Chromium: set CHROME, or have one where Linux keeps it. Skipped
 // without any of them.
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { freePort } from "./port.ts";
 import type { Browser, Page } from "playwright-core";
+import { launch, skipServer, startServer, tempDir } from "./browser.ts";
 
-const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
-// from the checkout's node_modules at run time: scripts/test.ts bundles this file, and playwright-core won't bundle
-const { chromium } = requireFrom(path.join(root, "package.json"))(
-  "playwright-core",
-) as typeof import("playwright-core");
-// the browser itself, not a wrapper script that outlives close() (Fedora's /usr/bin/chromium-browser)
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
-const serverBin = path.join(root, "server/build/articula-server");
-// paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- npm test)
-if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-  throw new Error("keys.test.ts: not in a sandbox: npm test runs in one");
-const omc = spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
-const skip =
-  process.platform !== "linux"
-    ? "Linux only"
-    : !fs.existsSync(path.join(root, "dist/main.js"))
-      ? "no dist/ (npm run build)"
-      : !fs.existsSync(serverBin)
-        ? "no server (npm run build:server)"
-        : !omc
-          ? "no omc (paperboat's omc runtime)"
-          : !chrome && "no Chrome (set CHROME)";
+const skip = skipServer("keys.test.ts", { omc: true });
 
 const MODEL = "model Tank\n  Real h(start = 1);\nequation\n  der(h) = -h;\nend Tank;\n";
 
@@ -48,7 +19,7 @@ test("Vim and Helix in the Text view: i inserts, :w saves the .mo, Articula's ke
   skip,
   timeout: 180_000,
 }, async () => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-keys-")));
+  const tmp = tempDir("articula-keys-");
   const work = path.join(tmp, "work"),
     conf = path.join(tmp, "config");
   fs.mkdirSync(work);
@@ -89,21 +60,13 @@ exec ${JSON.stringify(real)} "$@"
 
   const servers: ChildProcess[] = [];
   const start = async (target: string, more: Record<string, string> = {}) => {
-    const port = await freePort();
-    const server = spawn(serverBin, [target, "--port", String(port), "--app", path.join(root, "dist")], {
-      env: { ...env, ...more },
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    servers.push(server);
-    await new Promise<void>((ok, no) => {
-      server.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
-      server.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
-    });
-    return `http://127.0.0.1:${port}/`;
+    const server = await startServer(target, { ...env, ...more });
+    servers.push(server.process);
+    return server.url;
   };
   let browser: Browser | undefined;
   try {
-    browser = await chromium.launch({ executablePath: chrome });
+    browser = await launch();
     const open = async (url: string): Promise<Page> => {
       // the model's Text view
       const page = await (await browser!.newContext()).newPage();

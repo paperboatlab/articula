@@ -4,39 +4,19 @@
 // id}, the kit's ServerHello) and on every answer (X-Paperboat-Server): the window hears another id on its port and
 // says Articula stopped (the kit's ServerGone), and a request naming the server it came from is refused there (409).
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { createRequire as requireFrom } from "node:module";
+import { launch, skipServer, startServer, tempDir } from "./browser.ts";
 
-const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
-const { chromium } = requireFrom(path.join(root, "package.json"))(
-  "playwright-core",
-) as typeof import("playwright-core");
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
-const serverBin = path.join(root, "server/build/articula-server");
-const skip =
-  process.platform !== "linux"
-    ? "Linux only"
-    : !fs.existsSync(path.join(root, "dist/main.js"))
-      ? "no dist/ (npm run build)"
-      : !fs.existsSync(serverBin)
-        ? "no server (npm run build:server)"
-        : !chrome && "no Chrome (set CHROME)";
+const skip = skipServer("serverGone.test.ts");
 
 test("a window whose server stopped says so once another holds its port, and asks it nothing", {
   skip,
   timeout: 90_000,
 }, async () => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-gone-")));
+  const tmp = tempDir("articula-gone-");
   const port = 30780 + Math.floor(Math.random() * 9);
   // a home: its settings.json, and a stand-in CLI that keeps every write it is asked for
   const home = (name: string) => {
@@ -58,34 +38,18 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     );
     return { dir, file, cli };
   };
-  const start = (h: ReturnType<typeof home>) => {
-    const server: ChildProcess = spawn(
-      serverBin,
-      [path.join(h.dir, "work"), "--port", String(port), "--app", path.join(root, "dist")],
-      {
-        env: {
-          ...process.env,
-          PAPERBOAT_HOME: h.dir,
-          PAPERBOAT_BIN: h.cli,
-          XDG_CONFIG_HOME: path.join(h.dir, "config"),
-        },
-        stdio: ["ignore", "pipe", "ignore"],
-      },
+  const start = (h: ReturnType<typeof home>) =>
+    startServer(
+      path.join(h.dir, "work"),
+      { ...process.env, PAPERBOAT_HOME: h.dir, PAPERBOAT_BIN: h.cli, XDG_CONFIG_HOME: path.join(h.dir, "config") },
+      { port, quiet: true },
     );
-    return {
-      server,
-      up: new Promise<void>((ok) =>
-        server.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok()),
-      ),
-    };
-  };
   const u = home("u"),
     f = home("f");
   const kids: ChildProcess[] = [];
-  const first = start(u);
-  kids.push(first.server);
-  await first.up;
-  const browser = await chromium.launch({ executablePath: chrome });
+  const first = await start(u);
+  kids.push(first.process);
+  const browser = await launch();
   try {
     const page = await (await browser.newContext()).newPage();
     await page.goto(`http://localhost:${port}/`);
@@ -98,11 +62,9 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     assert.ok(said, "the server says who it is");
 
     // u's session stops: its server ends, the window stays; another home's Articula takes the port
-    first.server.kill();
-    await new Promise((r) => first.server.once("exit", r));
-    const second = start(f);
-    kids.push(second.server);
-    await second.up;
+    first.process.kill();
+    await new Promise((r) => first.process.once("exit", r));
+    kids.push((await start(f)).process);
     await page.getByRole("heading", { name: "Articula stopped" }).waitFor({ timeout: 20_000 });
     assert.ok(await page.getByRole("button", { name: "Reload" }).isVisible());
     // what the page would send its server, f's refuses: the server it came from is named

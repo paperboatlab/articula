@@ -4,42 +4,13 @@
 // the errors in them. Needs the built page (npm run build), the built server (npm run build:server), omc (paperboat's omc
 // runtime) with the MSL and a Chrome or Chromium: set CHROME, or have one where Linux keeps it. Skipped without any of them.
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { freePort } from "./port.ts";
 import { openNotch } from "./notch-open.ts";
-import type { Browser, Page } from "playwright-core";
+import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
-const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
-const { chromium } = requireFrom(path.join(root, "package.json"))(
-  "playwright-core",
-) as typeof import("playwright-core");
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
-const serverBin = path.join(root, "server/build/articula-server");
-// paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- npm test)
-if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-  throw new Error("resimulate.test.ts: not in a sandbox: npm test runs in one");
-const omc = spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
-const skip =
-  process.platform !== "linux"
-    ? "Linux only"
-    : !fs.existsSync(path.join(root, "dist/main.js"))
-      ? "no dist/ (npm run build)"
-      : !fs.existsSync(serverBin)
-        ? "no server (npm run build:server)"
-        : !omc
-          ? "no omc (paperboat's omc runtime)"
-          : !chrome && "no Chrome (set CHROME)";
+const skip = skipServer("resimulate.test.ts", { omc: true });
 
 const MODEL = `model Decay
   parameter Real k = 2 "the rate";
@@ -53,31 +24,12 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
   skip,
   timeout: 600_000,
 }, async () => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-resim-")));
+  const tmp = tempDir("articula-resim-");
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
   fs.writeFileSync(path.join(work, "Decay.mo"), MODEL);
-  const env = {
-    ...process.env,
-    XDG_CONFIG_HOME: path.join(tmp, "config"),
-    ARTICULA_WORKSPACE: path.join(tmp, "articula"),
-  };
-  let server: ChildProcess | undefined, browser: Browser | undefined;
-  const shot = async (page: Page, name: string) =>
-    process.env.PB_SHOTS && page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
+  const { page, close } = await startApp(path.join(work, "Decay.mo"), tmp);
   try {
-    const port = await freePort();
-    server = spawn(serverBin, [path.join(work, "Decay.mo"), "--port", String(port), "--app", path.join(root, "dist")], {
-      env,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    await new Promise<void>((ok, no) => {
-      server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
-      server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
-    });
-    browser = await chromium.launch({ executablePath: chrome });
-    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-    await page.goto(`http://127.0.0.1:${port}/`);
     const peek = page.locator(".notch-peek"),
       full = page.locator(".notch-full");
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
@@ -205,8 +157,6 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     const x = Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());
     assert.ok(Math.abs(x - Math.exp(-0.7)) < 0.01, `x(1) = ${x}: the new equation with k = 7, not the old one`);
   } finally {
-    await browser?.close();
-    server?.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await close();
   }
 });

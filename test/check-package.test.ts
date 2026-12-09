@@ -1,38 +1,10 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import { createRequire as requireFrom } from "node:module";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { Browser, Page } from "playwright-core";
+import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
-const root = process.cwd(); // scripts/test.ts runs the bundle from the checkout
-const { chromium } = requireFrom(path.join(root, "package.json"))(
-  "playwright-core",
-) as typeof import("playwright-core");
-const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
-const serverBin = path.join(root, "server/build/articula-server");
-// paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- npm test)
-if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-  throw new Error("check-package.test.ts: not in a sandbox: npm test runs in one");
-const omc = spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
-const skip =
-  process.platform !== "linux"
-    ? "Linux only"
-    : !fs.existsSync(path.join(root, "dist/main.js"))
-      ? "no dist/ (npm run build)"
-      : !fs.existsSync(serverBin)
-        ? "no server (npm run build:server)"
-        : !omc
-          ? "no omc (paperboat's omc runtime)"
-          : !chrome && "no Chrome (set CHROME)";
+const skip = skipServer("check-package.test.ts", { omc: true });
 
 const FURUTA = `package Furuta "Two pendulum models"
   model Pendulum "A pendulum"
@@ -64,32 +36,12 @@ test("a one-file package unfolds into its classes, and Check all checks each of 
   skip,
   timeout: 600_000,
 }, async () => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-checkall-")));
+  const tmp = tempDir("articula-checkall-");
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
   fs.writeFileSync(path.join(work, "Furuta.mo"), FURUTA);
-  const env = {
-    ...process.env,
-    XDG_CONFIG_HOME: path.join(tmp, "config"),
-    ARTICULA_WORKSPACE: path.join(tmp, "articula"),
-  };
-  let server: ChildProcess | undefined, browser: Browser | undefined;
-  const shot = async (page: Page, name: string) =>
-    process.env.PB_SHOTS && page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-${name}.png`) });
+  const { page, close } = await startApp(path.join(work, "Furuta.mo"), tmp);
   try {
-    const port = 30700 + Math.floor(Math.random() * 90);
-    server = spawn(
-      serverBin,
-      [path.join(work, "Furuta.mo"), "--port", String(port), "--app", path.join(root, "dist")],
-      { env, stdio: ["ignore", "pipe", "inherit"] },
-    );
-    await new Promise<void>((ok, no) => {
-      server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
-      server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
-    });
-    browser = await chromium.launch({ executablePath: chrome });
-    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-    await page.goto(`http://127.0.0.1:${port}/`);
     const tree = page.getByRole("tree", { name: "Workspace" });
     // Furuta.mo unfolds into its classes, Parts.Broken one more in
     await tree.getByText("Broken", { exact: true }).waitFor({ timeout: 180_000 });
@@ -125,9 +77,7 @@ test("a one-file package unfolds into its classes, and Check all checks each of 
     await page.keyboard.press("Control+Shift+c");
     await win.getByText(/Check all in Furuta: 2 of 3 pass/).waitFor({ timeout: 120_000 });
   } finally {
-    await browser?.close();
-    server?.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await close();
   }
 });
 
@@ -135,7 +85,7 @@ test("Check all on a package folder: its classes by their names, the partial one
   skip,
   timeout: 600_000,
 }, async () => {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-checklib-")));
+  const tmp = tempDir("articula-checklib-");
   const lib = path.join(tmp, "work", "Lib");
   fs.mkdirSync(lib, { recursive: true });
   fs.writeFileSync(path.join(lib, "package.mo"), "package Lib\nend Lib;\n");
@@ -153,25 +103,8 @@ test("Check all on a package folder: its classes by their names, the partial one
     path.join(away, "X.mo"),
     "within Away;\nmodel X\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend X;\n",
   );
-  const env = {
-    ...process.env,
-    XDG_CONFIG_HOME: path.join(tmp, "config"),
-    ARTICULA_WORKSPACE: path.join(tmp, "articula"),
-  };
-  let server: ChildProcess | undefined, browser: Browser | undefined;
+  const { page, close } = await startApp(path.join(lib, "A.mo"), tmp);
   try {
-    const port = 30700 + Math.floor(Math.random() * 90);
-    server = spawn(serverBin, [path.join(lib, "A.mo"), "--port", String(port), "--app", path.join(root, "dist")], {
-      env,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    await new Promise<void>((ok, no) => {
-      server!.stdout!.on("data", (d: Buffer) => d.toString().includes("articula/0") && ok());
-      server!.once("exit", (code) => no(new Error(`the server stopped (${code})`)));
-    });
-    browser = await chromium.launch({ executablePath: chrome });
-    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-    await page.goto(`http://127.0.0.1:${port}/`);
     const tree = page.getByRole("tree", { name: "Workspace" });
     await tree.getByText("B", { exact: true }).waitFor({ timeout: 180_000 });
     await page.waitForTimeout(2000); // the count comes when omc has the package
@@ -196,8 +129,6 @@ test("Check all on a package folder: its classes by their names, the partial one
     await awayMenu.getByRole("menuitem", { name: /Check all/ }).click();
     await win.getByText(/Check all in Away: 1 of 1 pass/).waitFor({ timeout: 120_000 });
   } finally {
-    await browser?.close();
-    server?.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await close();
   }
 });

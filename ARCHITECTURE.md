@@ -107,7 +107,7 @@ and CI fails when either is stale. The format is the kit's: paperboat-ui's `docs
 | Path | What | Needs |
 | --- | --- | --- |
 | `test/*.test.ts` | Page tests, run by `npm test` (`scripts/test.ts`, node's test runner over esbuild bundles). Pure modules are tested directly; `test/fake.ts` stands in for the server. | Nothing |
-| `test/*.test.ts` that start the server or a browser | Browser tests with Playwright: start `articula-server`, open Chrome, drive the page. `test/tank.ts` is a stand-in server for some; `port.ts` and `notch-open.ts` are helpers. | The built server and page, Chrome (`CHROME`), and for most, omc through paperboatd. Skipped without them. |
+| `test/*.test.ts` that start the server or a browser | Browser tests with Playwright: start `articula-server`, open Chrome, drive the page. Their setup is `test/browser.ts`: why a test skips (`skipPage`, `skipBuilt`, `skipServer`), `startApp` (the server on a model and a window on it), `startServer`, `buildPage` (a page from `test/pages/`) and `omcFrom`. `test/tank.ts` is a stand-in server for some; `port.ts` and `notch-open.ts` are helpers. | The built server and page, Chrome (`CHROME`), and for most, omc through paperboatd. Skipped without them. |
 | `test/pages/` | Small pages the browser tests mount, one per test that needs one. | |
 | `test/e2e/` | End-to-end scripts run by hand (an example's read-only workspace). | paperboat, paperboatd, a built server |
 | `server/tests/modelica_test.cpp` | All server tests, tagged by area (`[omc]`, `[modelica]`, `[station]`, `[server]`, `[trash]`, …). | `[omc]`: paperboatd. `[station]`: Simplicial's SDK (`Paperboat_DIR`) and CMake with Ninja. Skipped without them. |
@@ -134,7 +134,7 @@ home, containers or hubs.
   `seticon.cpp`; drawn: `src/icon/art.tsx`.
 - **The generated station.** `server/src/generate.cpp`; its tests are the `[station]` and `[modelica]` cases.
 - **A page test.** A `test/<name>.test.ts`; for pure logic, import the module; for a view, mount a page from
-  `test/pages/`.
+  `test/pages/` (`buildPage`); for the whole window, `startApp` from `test/browser.ts`.
 - **A server test.** A `TEST_CASE` in `server/tests/modelica_test.cpp` with its area's tag; data in
   `server/tests/data/`.
 - **User-facing behaviour.** Change the matching page in `docs/` in the same pull request.

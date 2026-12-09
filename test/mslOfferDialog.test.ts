@@ -73,7 +73,7 @@ test("the first run's Modelica Standard Library offer: Install, Replace, Not now
     await dialog.waitFor();
     assert.equal(await dialog.getAttribute("aria-label"), "Install the Modelica Standard Library?");
     assert.match((await dialog.textContent()) ?? "", /you don't have it yet\. Install it once, for every workspace\?/);
-    assert.deepEqual(await page.locator(".msl-offer-adds li").allTextContents(), [
+    assert.deepEqual(await page.locator(".offer-adds li").allTextContents(), [
       "Packagemodelica-standard-library 4.0.0",
       "Modelica libraryModelica 4.0.0+maint.om",
     ]);
@@ -104,7 +104,7 @@ test("the first run's Modelica Standard Library offer: Install, Replace, Not now
       /You have Modelica 4\.1\.0, added for you by an earlier Articula\. The index's package pins 4\.0\.0, and it can't go in beside yours\. Put it in place of yours\?/,
     );
     assert.deepEqual(await dialog.locator("p b").allTextContents(), ["4.1.0", "4.0.0"]);
-    assert.deepEqual(await page.locator(".msl-offer-adds li").allTextContents(), [
+    assert.deepEqual(await page.locator(".offer-adds li").allTextContents(), [
       "Yours, removedModelica 4.1.0+maint.om",
       "Packagemodelica-standard-library 4.0.0",
       "Modelica libraryModelica 4.0.0+maint.om",

@@ -1,11 +1,11 @@
 // The first run's offer of the index's Modelica Standard Library (paperboat's QA of P8, B4; the owner's mockup
-// articula-msl-offer-p8-b4e1): asked once omc's session is up, once a window. The kit's Dialog, as its ExampleOffer:
-// the question, what the package removes and adds, from where. Install and Replace are the install every install is
+// articula-msl-offer-p8-b4e1): asked once omc's session is up, once a window. The kit's PackageOffer, as its
+// ExampleOffer, in its boxed look (paperboat-ui#278): the question, what the package removes and adds, from where. Install and Replace are the install every install is
 // (package_install, its toast; Replace with --replace, paperboat#453: if it fails, yours is put back). Not now, Keep
 // mine and Esc are answered to the server, which never asks again. The Libraries panel and a model's needs line still
 // offer the library after a no.
 import { useEffect, useRef, useState } from "react";
-import { Dialog, HelpScope, Key, type Toast } from "@paperboatlab/ui";
+import { HelpScope, PackageOffer, type Toast } from "@paperboatlab/ui";
 import { HELP, failed, toast } from "../shell/docs.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { waitJob } from "./make.ts";
@@ -78,32 +78,18 @@ export function MslOffer({
   };
   return (
     <HelpScope id={HELP["msl-offer"]}>
-      <Dialog
+      <PackageOffer
+        boxed
         title={d.title}
-        className="msl-offer"
-        onClose={decline}
+        question={d.say.map((s, i) => (i % 2 ? <b key={i}>{s}</b> : s))}
+        rows={d.rows}
+        rowsLabel="What it removes and adds"
         foot={d.foot}
-        actions={
-          <>
-            <Key kind="primary" onClick={install}>
-              {d.ok}
-            </Key>
-            <Key shortcut="Esc" onClick={decline}>
-              {d.no}
-            </Key>
-          </>
-        }
-      >
-        <p>{d.say.map((s, i) => (i % 2 ? <b key={i}>{s}</b> : s))}</p>
-        <ul className="msl-offer-adds" aria-label="What it removes and adds">
-          {d.rows.map(([what, which]) => (
-            <li key={what}>
-              <span>{what}</span>
-              <code>{which}</code>
-            </li>
-          ))}
-        </ul>
-      </Dialog>
+        ok={d.ok}
+        no={d.no}
+        onOk={install}
+        onNo={decline}
+      />
     </HelpScope>
   );
 }

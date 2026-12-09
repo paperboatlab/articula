@@ -14,7 +14,7 @@ import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
 import { GRID, snap, toPx } from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
-import type { ArtLayer } from "../icon/art.tsx";
+import type { ArtLayer } from "../model/types.ts";
 
 const CAUSAL = /^(Real|Integer|Boolean)(Input|Output)$/;
 const PRIMITIVE = new Set(["Real", "Integer", "Boolean", "String"]);

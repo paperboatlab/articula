@@ -9,37 +9,7 @@
 
 import { useId, useSyncExternalStore, type ReactNode } from "react";
 import { plateSize, type IconDef } from "@paperboatlab/ui/canvas";
-import type { Placement } from "../model/types.ts";
-
-type Rgb = [number, number, number] | null;
-type Xy = [number, number];
-export type ArtGraphic = {
-  t: "Line" | "Polygon" | "Rectangle" | "Ellipse" | "Text";
-  visible?: string;
-  origin?: Xy;
-  rotation?: number;
-  points?: Xy[];
-  color?: Rgb;
-  lineColor?: Rgb;
-  fillColor?: Rgb;
-  pattern?: string;
-  fillPattern?: string;
-  thickness?: number;
-  arrow?: [string, string];
-  arrowSize?: number;
-  smooth?: string;
-  extent?: [number, number, number, number];
-  radius?: number;
-  startAngle?: number;
-  endAngle?: number;
-  closure?: string;
-  text?: string;
-  fontSize?: number;
-  textColor?: Rgb;
-  align?: string;
-};
-/** One annotation of the class or a base class, in its own coordinate system. */
-export type ArtLayer = { extent: [number, number, number, number]; g: ArtGraphic[] };
+import type { ArtGraphic, ArtLayer, Placement, Rgb, Xy } from "../model/types.ts";
 
 // ---------------------------------------------------------------- colour (OKLCH)
 

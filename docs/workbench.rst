@@ -161,6 +161,27 @@ Model › New class… (:kbd:`Ctrl Shift N`) opens the New Class sheet: name, ki
 base class and a live skeleton. It writes the ``.mo`` and appends ``package.order`` when the class
 lands in a package.
 
+Screenshots
+-----------
+
+From the release after 0.4.0. **View › Screenshot and annotate…** (:kbd:`Alt S`, :kbd:`Option S` on a Mac, or
+:kbd:`Ctrl K`) takes a screenshot of the window, a panel or a region, light, dark or both, to mark up in the annotate
+window, then **Copy** (:kbd:`Ctrl C`) or **Save…** (:kbd:`Ctrl S`). **View** also has **Screenshot the window to the
+clipboard** and **Retake the last screenshot**. In a browser, it asks to share the tab at each capture; in a Paperboat
+window opened from the Launcher it doesn't. In Articula:
+
+- **Save…** writes into ``screenshots/`` in the open folder or hub: ``<name>-light.webp``, ``<name>-dark.webp`` (or
+  ``.png``) and ``<name>.scene.toml``, the scene Shots reads (``shots run``) to take it again. A name that is there
+  already is replaced.
+- **Save…** is greyed with no folder or hub open (the Start page), and in an example, which is read-only; **Copy**
+  still works.
+- **With the Helix keys** (Settings › Editor › Keys), :kbd:`Alt S` in the Text view is Helix's own: use
+  :kbd:`Ctrl K` there.
+
+The capture dialog, the tools and their keys, Retake and the scene file are the same in every Paperboat app:
+`Take and annotate a screenshot <https://paperboatlab.org/paperboat/dev/user/screenshots.html>`_ in Paperboat's user
+manual.
+
 The stage
 ---------
 

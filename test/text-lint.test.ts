@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Text } from "@codemirror/state";
-import { diagnosticsOf, notLoaded } from "../src/shell/textLint.ts";
+import { diagnosticsOf, notLoaded } from "../src/text/textLint.ts";
 
 test("the Text view's marks: a missing ; where it belongs, omc's other words where omc points (gap 09)", () => {
   const doc = Text.of(["model Tank", "  Real h;", "equation", "  der(h) = 1   ", "", "end Tank;"]);

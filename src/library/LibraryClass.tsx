@@ -12,7 +12,7 @@ import type { Workspace } from "../shell/workspace.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import { KINDS, fileFor, packageOptions, skeleton, type ClassKind, type NewClassSpec } from "../shell/newClass.ts";
-import { CodeView } from "../split/CodeView.tsx";
+import { CodeView } from "../source/CodeView.tsx";
 import { duplicateText } from "./duplicate.ts";
 import { HELP } from "../shell/docs.ts";
 

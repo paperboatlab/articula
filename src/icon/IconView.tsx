@@ -26,7 +26,7 @@ import { CompactBlock } from "@paperboatlab/ui/canvas";
 import { Key, NumberField } from "@paperboatlab/ui";
 import { Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
-import { SideSelect } from "../sheet/SideSelect.tsx";
+import { SideSelect } from "../variables/SideSelect.tsx";
 import {
   applyPlateSize,
   buildLinkedBlockDef,
@@ -49,8 +49,8 @@ import {
   WEIGHT_OPTIONS,
   type PlateSizeKey,
   type PrimStyle,
-} from "../sheet/look.ts";
-import "../sheet/sheet.css";
+} from "./look.ts";
+import "../variables/sheet.css";
 
 type Tool = "select" | "line" | "poly" | "rect" | "ellipse" | "arc" | "text" | "pin";
 const TOOLS: { tool: Tool; label: string; hint: string }[] = [

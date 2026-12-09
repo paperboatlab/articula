@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Panel, RemoveKey, Segmented, SLIM_WIDTH } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
-import { defaultExportFolder } from "../dock/dock.ts";
+import { defaultExportFolder } from "../notch/notch.ts";
 import { PaperboatBlock } from "./PaperboatBlock.tsx";
 import { VariablesTree } from "./VariablesTree.tsx";
 import "./sheet.css";

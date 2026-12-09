@@ -86,7 +86,7 @@ test("no inline words left where the messages come from: toasts, failures, the s
   for (const { file, text } of page) {
     // a toast is a catalogue message (toast(id, …), failed(id, e)), or one said with its id (news(said))
     assert.doesNotMatch(text, /(show|onToast\??\.?)\(\{[^)]*\btitle:\s*[`"']/, `${file}: a toast with its own words`);
-    // App's fail(e, id): a failure's toast is a catalogue message too (popover/dialog.ts's fail is its parser's)
+    // App's fail(e, id): a failure's toast is a catalogue message too (component/dialog.ts's fail is its parser's)
     if (file === "src/App.tsx")
       assert.doesNotMatch(
         text,

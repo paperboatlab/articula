@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkTargets, passes, resultMessages, summary } from "../src/shell/checkAll.ts";
+import { checkTargets, passes, resultMessages, summary } from "../src/check/checkAll.ts";
 
 // omc 1.27.1's answers for Furuta.mo: a model, a partial one, a model, a package holding one more
 const ANSWERS: Record<string, string> = {

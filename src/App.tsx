@@ -122,8 +122,8 @@ import {
 } from "@paperboatlab/ui/files";
 import { editorFromToml, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
-import { RunNotch } from "./dock/index.tsx";
-import { checkedBalance, overdetermined } from "./dock/dock.ts";
+import { RunNotch } from "./notch/index.tsx";
+import { checkedBalance, overdetermined } from "./notch/notch.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
 import { libraryNews } from "./library/news.ts";
 import { MslOffer } from "./library/MslOffer.tsx";
@@ -146,12 +146,12 @@ import {
   type Message,
   type NotchHandle,
 } from "@paperboatlab/ui";
-import { ComponentPopover } from "./popover/index.tsx";
-import { ComponentDialog } from "./popover/ComponentDialog.tsx";
-import { checkTargets, classesIn, passes, resultMessages, summary, type CheckResult } from "./shell/checkAll.ts";
+import { ComponentPopover } from "./component/index.tsx";
+import { ComponentDialog } from "./component/ComponentDialog.tsx";
+import { checkTargets, classesIn, passes, resultMessages, summary, type CheckResult } from "./check/checkAll.ts";
 import { atom, parseValue } from "./omc/parse.ts";
 import type { Nested } from "./shell/Rail.tsx";
-import { InterfaceSheet, SHEET_GAP, SHEET_OVER, SHEET_W, SLIM } from "./sheet/index.tsx";
+import { InterfaceSheet, SHEET_GAP, SHEET_OVER, SHEET_W, SLIM } from "./variables/index.tsx";
 import { focusPanels, fromFocusPanels } from "./shell/focusPanels.ts";
 import { IconView } from "./icon/IconView.tsx";
 import { LibraryModal } from "./shell/Dialogs.tsx";
@@ -164,9 +164,9 @@ import { useTheme } from "@paperboatlab/ui";
 import { Opening, openingWords } from "./shell/Opening.tsx";
 import { Simulate, stopWhere, stopWords } from "./simulate/Simulate.tsx";
 import { Viewport3D, type ShapeRun } from "./viewport3d/Viewport3D.tsx";
-import { Split, type View } from "./split/Split.tsx";
+import { Split, type View } from "./source/Split.tsx";
 import { Rail, type RailTab } from "./shell/Rail.tsx";
-import { TextStage, type TextEditorHandle } from "./shell/TextStage.tsx";
+import { TextStage, type TextEditorHandle } from "./text/TextStage.tsx";
 import { NewClassSheet } from "./shell/NewClassSheet.tsx";
 import type { NewClassSpec } from "./shell/newClass.ts";
 import {

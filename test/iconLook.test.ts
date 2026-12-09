@@ -16,7 +16,7 @@ import {
   snapTo5,
   syncPortsWithEntries,
   updatePrimTokens,
-} from "../src/sheet/look.ts";
+} from "../src/icon/look.ts";
 import { createFakeStudio } from "./fake.ts";
 
 test("look: snapTo5 snaps coordinates to 0..100 multiples of 5", () => {

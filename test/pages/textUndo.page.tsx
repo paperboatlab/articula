@@ -7,7 +7,7 @@ import "../../src/styles.css";
 import { DEFAULT_EDITOR_SETTINGS, DocStates } from "@paperboatlab/ui/editor";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { TextStage } from "../../src/shell/TextStage.tsx";
+import { TextStage } from "../../src/text/TextStage.tsx";
 import type { Actions } from "../../src/store/index.tsx";
 import type { StudioModel } from "../../src/model/types.ts";
 

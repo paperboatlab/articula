@@ -1,7 +1,7 @@
 // A compact side picker for a pin: four words in the kit's dropdown, not a wide switch row.
 import { Select } from "@paperboatlab/ui";
 import { type IconPort } from "@paperboatlab/ui/canvas";
-import { SIDE_OPTIONS } from "./look.ts";
+import { SIDE_OPTIONS } from "../icon/look.ts";
 
 /** `readOnly` (an example): why it can't change; the side shows, out of its well, and doesn't open. */
 export function SideSelect({

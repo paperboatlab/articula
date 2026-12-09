@@ -31,8 +31,8 @@ import {
   type BalanceResult,
   type DanglingPort,
   type ExportOutcome,
-} from "./dock.ts";
-import "./dock.css";
+} from "./notch.ts";
+import "./notch.css";
 import { HELP } from "../shell/docs.ts";
 
 /** What the open notch drops, in turn, when its room is short (the kit's `drops`): the word in an error, the solver, the

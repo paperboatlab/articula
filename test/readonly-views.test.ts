@@ -6,9 +6,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReactFlowProvider } from "@xyflow/react";
 import { StudioContext, type StudioApi } from "../src/model/types.ts";
-import { ComponentPopover } from "../src/popover/index.tsx";
+import { ComponentPopover } from "../src/component/index.tsx";
 import { IconView } from "../src/icon/IconView.tsx";
-import { PaperboatBlock } from "../src/sheet/PaperboatBlock.tsx";
+import { PaperboatBlock } from "../src/variables/PaperboatBlock.tsx";
 
 const WORDS = "03 Tank loop is an example: it opens read-only. Copy it to a folder to change it";
 const ICON = {

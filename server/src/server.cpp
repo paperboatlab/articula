@@ -3781,6 +3781,111 @@ json op_read_data(const json& in) {
 
 }  // namespace
 
+namespace {
+
+// One articula/0 op: what answers it, and whether it only reads or writes files. A disk-only op never starts omc for
+// the Console's messages (the Start page needs none), nor does `open` with nothing to open.
+struct Op {
+  using Run = std::function<json(Omc&, const json&, const Session&)>;
+  Run run;
+  bool disk_only = false;
+};
+
+json op_workspace() { return place_json(current_place()); }
+json op_close_workspace(Omc& omc) { return work_in(omc, {}); }
+json op_about() {
+  const std::string version = paperboat_version();
+  return json{{"paperboat", version.empty() ? json(nullptr) : json(version)}};
+}
+json op_apps() { return cli_list("app list"); }
+json op_sessions() { return cli_list("session list"); }
+
+// An op's function as the table calls it, whatever of (omc, in, session) it takes.
+Op::Run route(json (*f)(Omc&, const json&, const Session&)) { return f; }
+Op::Run route(json (*f)(Omc&, const json&)) {
+  return [f](Omc& omc, const json& in, const Session&) { return f(omc, in); };
+}
+Op::Run route(json (*f)(Omc&)) {
+  return [f](Omc& omc, const json&, const Session&) { return f(omc); };
+}
+Op::Run route(json (*f)(const json&)) {
+  return [f](Omc&, const json& in, const Session&) { return f(in); };
+}
+Op::Run route(json (*f)()) {
+  return [f](Omc&, const json&, const Session&) { return f(); };
+}
+
+// Every articula/0 op by its name, but `omc` and `cancel`, which handle() answers itself.
+const std::map<std::string, Op>& ops() {
+  static const std::map<std::string, Op> table = {
+      {"open", {.run = route(op_open), .disk_only = false}},
+      {"packages", {.run = route(op_packages), .disk_only = false}},
+      {"workspace", {.run = route(op_workspace), .disk_only = true}},
+      {"open_folder", {.run = route(op_open_folder), .disk_only = true}},
+      {"connect", {.run = route(op_connect), .disk_only = true}},
+      {"close_workspace", {.run = route(op_close_workspace), .disk_only = true}},
+      {"tree", {.run = route(op_tree), .disk_only = true}},
+      {"recent", {.run = route(op_recent), .disk_only = true}},
+      {"recent_forget", {.run = route(op_recent_forget), .disk_only = true}},
+      {"settings", {.run = route(op_settings), .disk_only = true}},
+      {"settings_write", {.run = route(op_settings_write), .disk_only = true}},
+      {"git", {.run = route(op_git), .disk_only = true}},
+      {"config", {.run = route(op_config), .disk_only = true}},
+      {"about", {.run = route(op_about), .disk_only = true}},
+      {"hubs", {.run = route(op_hubs), .disk_only = true}},
+      {"hub_files", {.run = route(op_hub_files), .disk_only = true}},
+      {"hub_new", {.run = route(op_hub_new), .disk_only = true}},
+      {"open_simplicial", {.run = route(op_open_simplicial), .disk_only = true}},
+      {"hub_open_malachite", {.run = route(op_hub_open_malachite), .disk_only = true}},
+      {"apps", {.run = route(op_apps), .disk_only = false}},
+      {"sessions", {.run = route(op_sessions), .disk_only = false}},
+      {"app_open", {.run = route(op_app_open), .disk_only = false}},
+      {"uses", {.run = route(op_uses), .disk_only = false}},
+      {"package_check", {.run = route(op_package_check), .disk_only = true}},
+      {"package_install", {.run = route(op_package_install), .disk_only = true}},
+      {"package_install_state", {.run = route(op_package_install_state), .disk_only = true}},
+      {"package_make", {.run = route(op_package_make), .disk_only = true}},
+      {"package_install_made", {.run = route(op_package_install_made), .disk_only = true}},
+      {"package_pack", {.run = route(op_package_pack), .disk_only = true}},
+      {"open_packages", {.run = route(op_open_packages), .disk_only = true}},
+      {"manage_runtimes", {.run = route(op_manage_runtimes), .disk_only = true}},
+      {"examples", {.run = route(op_examples), .disk_only = true}},
+      {"example_open", {.run = route(op_example_open), .disk_only = true}},
+      {"package_plan", {.run = route(op_package_plan), .disk_only = true}},
+      {"example_copy", {.run = route(op_example_copy), .disk_only = true}},
+      {"create_class", {.run = route(op_create_class), .disk_only = false}},
+      {"new_package", {.run = route(op_new_package), .disk_only = false}},
+      {"duplicate_class", {.run = route(op_duplicate_class), .disk_only = false}},
+      {"rename_class", {.run = route(op_rename_class), .disk_only = false}},
+      {"delete_class", {.run = route(op_delete_class), .disk_only = false}},
+      {"move_class", {.run = route(op_move_class), .disk_only = false}},
+      {"delete_package", {.run = route(op_delete_package), .disk_only = false}},
+      {"trash_list", {.run = route(op_trash_list), .disk_only = false}},
+      {"trash_restore", {.run = route(op_trash_restore), .disk_only = false}},
+      {"trash_delete", {.run = route(op_trash_delete), .disk_only = false}},
+      {"trash_empty", {.run = route(op_trash_empty), .disk_only = false}},
+      {"read_file", {.run = route(op_read_file), .disk_only = false}},
+      {"save", {.run = route(op_save), .disk_only = false}},
+      {"check_model", {.run = route(op_check_model), .disk_only = false}},
+      {"instantiate_model", {.run = route(op_instantiate_model), .disk_only = false}},
+      {"get_messages", {.run = route(op_get_messages), .disk_only = false}},
+      {"parse_text", {.run = route(op_parse_text), .disk_only = false}},
+      {"icon", {.run = route(op_icon), .disk_only = false}},
+      {"diagram", {.run = route(op_diagram), .disk_only = false}},
+      {"add_graphic", {.run = route(op_add_graphic), .disk_only = false}},
+      {"set_icon", {.run = route(op_set_icon), .disk_only = false}},
+      {"generate", {.run = route(op_generate), .disk_only = false}},
+      {"export", {.run = route(op_export), .disk_only = false}},
+      {"transfer", {.run = route(op_transfer), .disk_only = false}},
+      {"read_data", {.run = route(op_read_data), .disk_only = true}},
+      {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
+      {"simulate", {.run = route(op_simulate), .disk_only = false}},
+  };
+  return table;
+}
+
+}  // namespace
+
 std::string handle(Omc& omc, const std::string& message, const Session& session) {
   json in;
   try {
@@ -3826,132 +3931,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
       out["result"] = omc.call(expr);
-    } else if (op == "open") {
-      out["result"] = op_open(omc, in, session);
-    } else if (op == "packages") {
-      out["result"] = op_packages(omc, in);
-    } else if (op == "workspace") {
-      out["result"] = place_json(current_place());
-    } else if (op == "open_folder") {
-      out["result"] = op_open_folder(omc, in);
-    } else if (op == "connect") {
-      out["result"] = op_connect(omc, in);
-    } else if (op == "close_workspace") {
-      out["result"] = work_in(omc, {});
-    } else if (op == "tree") {
-      out["result"] = op_tree();
-    } else if (op == "recent") {
-      out["result"] = op_recent();
-    } else if (op == "recent_forget") {
-      out["result"] = op_recent_forget(in);
-    } else if (op == "settings") {
-      out["result"] = op_settings();
-    } else if (op == "settings_write") {
-      out["result"] = op_settings_write(in);
-    } else if (op == "git") {
-      out["result"] = op_git(in);
-    } else if (op == "config") {
-      out["result"] = op_config();
-
-    } else if (op == "about") {
-      const std::string version = paperboat_version();
-      out["result"] = json{{"paperboat", version.empty() ? json(nullptr) : json(version)}};
-    } else if (op == "hubs") {
-      out["result"] = op_hubs();
-    } else if (op == "hub_files") {
-      out["result"] = op_hub_files(in);
-    } else if (op == "hub_new") {
-      out["result"] = op_hub_new(in);
-    } else if (op == "open_simplicial") {
-      out["result"] = op_open_simplicial(in);
-    } else if (op == "hub_open_malachite") {
-      out["result"] = op_hub_open_malachite(in);
-    } else if (op == "apps") {
-      out["result"] = cli_list("app list");
-    } else if (op == "sessions") {
-      out["result"] = cli_list("session list");
-    } else if (op == "app_open") {
-      out["result"] = op_app_open(in);
-    } else if (op == "uses") {
-      out["result"] = op_uses(omc, in);
-    } else if (op == "package_check") {
-      out["result"] = op_package_check(in);
-    } else if (op == "package_install") {
-      out["result"] = op_package_install(in);
-    } else if (op == "package_install_state") {
-      out["result"] = op_package_install_state(in);
-    } else if (op == "package_make") {
-      out["result"] = op_package_make(in);
-    } else if (op == "package_install_made") {
-      out["result"] = op_package_install_made(in);
-    } else if (op == "package_pack") {
-      out["result"] = op_package_pack(in);
-    } else if (op == "open_packages") {
-      out["result"] = op_open_packages();
-    } else if (op == "manage_runtimes") {
-      out["result"] = op_manage_runtimes();
-    } else if (op == "examples") {
-      out["result"] = op_examples();
-    } else if (op == "example_open") {
-      out["result"] = op_example_open(in);
-    } else if (op == "package_plan") {
-      out["result"] = op_package_plan(in);
-    } else if (op == "example_copy") {
-      out["result"] = op_example_copy(in);
-    } else if (op == "create_class") {
-      out["result"] = op_create_class(in);
-    } else if (op == "new_package") {
-      out["result"] = op_new_package(in);
-    } else if (op == "duplicate_class") {
-      out["result"] = op_duplicate_class(in);
-    } else if (op == "rename_class") {
-      out["result"] = op_rename_class(in);
-    } else if (op == "delete_class") {
-      out["result"] = op_delete_class(in);
-    } else if (op == "move_class") {
-      out["result"] = op_move_class(in);
-    } else if (op == "delete_package") {
-      out["result"] = op_delete_package(in);
-    } else if (op == "trash_list") {
-      out["result"] = op_trash_list();
-    } else if (op == "trash_restore") {
-      out["result"] = op_trash_restore(in);
-    } else if (op == "trash_delete") {
-      out["result"] = op_trash_delete(in);
-    } else if (op == "trash_empty") {
-      out["result"] = op_trash_empty();
-    } else if (op == "read_file") {
-      out["result"] = op_read_file(omc, in);
-    } else if (op == "save") {
-      out["result"] = op_save(omc, in);
-    } else if (op == "check_model") {
-      out["result"] = op_check_model(omc, in);
-    } else if (op == "instantiate_model") {
-      out["result"] = op_instantiate_model(omc, in);
-    } else if (op == "get_messages") {
-      out["result"] = op_get_messages(omc);
-    } else if (op == "parse_text") {
-      out["result"] = op_parse_text(omc, in);
-    } else if (op == "icon") {
-      out["result"] = op_icon(omc, in);
-    } else if (op == "diagram") {
-      out["result"] = op_diagram(omc, in);
-    } else if (op == "add_graphic") {
-      out["result"] = op_add_graphic(omc, in);
-    } else if (op == "set_icon") {
-      out["result"] = op_set_icon(omc, in);
-    } else if (op == "generate") {
-      out["result"] = op_generate(omc, in, session);
-    } else if (op == "export") {
-      out["result"] = op_export(omc, in, session);
-    } else if (op == "transfer") {
-      out["result"] = op_transfer(omc, in, session);
-    } else if (op == "read_data") {
-      out["result"] = op_read_data(in);
-    } else if (op == "build_fresh") {
-      out["result"] = op_build_fresh(omc, in);
-    } else if (op == "simulate") {
-      out["result"] = op_simulate(omc, in, session);
+    } else if (const auto it = ops().find(op); it != ops().end()) {
+      out["result"] = it->second.run(omc, in, session);
     } else {
       out["ok"] = false;
       out["error"] = words(
@@ -3994,40 +3975,12 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     out["msg"] = "articula.msg.server-failed";
   }
   // Drain once per operation so the Console hears omc, and a later getErrorString can read it.
-  // If an op already read the messages (errors() or its own drain), keep that read. The ops that only
-  // read or write files never start omc for it (the Start page needs none), nor does `open` with nothing to open.
-  static const std::set<std::string> disk_only = {"workspace",
-                                                  "open_folder",
-                                                  "connect",
-                                                  "close_workspace",
-                                                  "tree",
-                                                  "recent",
-                                                  "recent_forget",
-                                                  "settings",
-                                                  "settings_write",
-                                                  "config",
-                                                  "about",
-                                                  "git",
-                                                  "hubs",
-                                                  "hub_files",
-                                                  "hub_new",
-                                                  "hub_open_malachite",
-                                                  "open_simplicial",
-                                                  "read_data",
-                                                  "manage_runtimes",
-                                                  "examples",
-                                                  "example_open",
-                                                  "example_copy",
-                                                  "package_check",
-                                                  "package_install",
-                                                  "package_install_state",
-                                                  "open_packages",
-                                                  "package_make",
-                                                  "package_install_made",
-                                                  "package_pack",
-                                                  "package_plan"};
+  // If an op already read the messages (errors() or its own drain), keep that read. The disk-only ops never start omc
+  // for it.
+  const auto known = ops().find(op);
+  const bool disk_only = known != ops().end() && known->second.disk_only;
   // a never-started omc has said nothing, nor has one just ended (the next call starts it)
-  if (!errors_read && !restarted && !disk_only.contains(op) && !omc.version().empty()) {
+  if (!errors_read && !restarted && !disk_only && !omc.version().empty()) {
     try {
       if (omc.last_messages().empty()) omc.messages();
     } catch (const OmcAnswerError&) {

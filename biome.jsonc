@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    // Generated or compared byte for byte: docs/export (npm run docs:export), test and server fixtures, golden output.
+    "includes": ["**", "!docs/export", "!test/fixtures", "!server/tests/data", "!examples/dc-drive-cpp/expected.json"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": { "quoteStyle": "double", "semicolons": "always" }
+  },
+  "markdown": {
+    // Off: aligned tables would realign whole tables on a one-row change.
+    "formatter": { "enabled": false }
+  },
+  "yaml": {
+    // Off: the workflows align their comments; scripts/lint-workflows.sh checks they parse.
+    "formatter": { "enabled": false }
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      // Warn, not error: the code broke each of these three times or more when Biome came in (the counts are in
+      // the pull request that added it). Each goes back to error once its warnings are fixed.
+      "correctness": {
+        "useExhaustiveDependencies": "warn",
+        "noComponentHookFactories": "warn"
+      },
+      "suspicious": {
+        "noAssignInExpressions": "warn",
+        "noArrayIndexKey": "warn"
+      },
+      "a11y": {
+        "noLabelWithoutControl": "warn",
+        "useSemanticElements": "warn",
+        "noSvgWithoutTitle": "warn",
+        "useAriaPropsSupportedByRole": "warn",
+        "noNoninteractiveTabindex": "warn",
+        "noStaticElementInteractions": "warn",
+        "useFocusableInteractive": "warn",
+        // Only DOM elements: About's `role` prop is its tagline, not an ARIA role.
+        "useValidAriaRole": { "level": "error", "options": { "ignoreNonDom": true } }
+      }
+    }
+  },
+  // Off: sorting imports would reorder every file's imports, for no check that matters.
+  "assist": { "enabled": false }
+}

@@ -2,7 +2,6 @@
 // with F1's help, the screenshot's, the Text view's keys and Ctrl K's files.
 import type { KeyBinding } from "@codemirror/view";
 import {
-  type Ask,
   chordMatches,
   type Command,
   type Example,
@@ -30,7 +29,7 @@ import type { OmcClient } from "../omc/omc.ts";
 import type { View } from "../source/Split.tsx";
 import type { ConsoleTab } from "../state/console.ts";
 import type { Dialog } from "../state/dialogs.ts";
-import type { PageState } from "../state/page.tsx";
+import { type PageState, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
@@ -91,8 +90,6 @@ export type StudioCommandsOf = {
   saveCurrent: () => Promise<void>;
   setEditor: (next: EditorSettings) => void;
   setFocus: Dispatch<SetStateAction<Focus>>;
-  setMaking: Dispatch<SetStateAction<string[] | null>>;
-  setQuestion: Dispatch<SetStateAction<Ask | null>>;
   setSide: (f: (shown: boolean) => boolean) => void;
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTheme: (t: Theme) => void;
@@ -161,8 +158,6 @@ export function useStudioCommands(o: StudioCommandsOf) {
     saveCurrent,
     setEditor,
     setFocus,
-    setMaking,
-    setQuestion,
     setSide,
     setStageView,
     setTheme,
@@ -178,6 +173,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     view,
     workspace,
   } = o;
+  const { setQuestion, setMaking } = useWorkflow();
   // F1: the selected text, else the class of the selected part, read when the key is pressed.
   const latestApi = useRef(api);
   latestApi.current = api;

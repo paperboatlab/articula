@@ -14,7 +14,6 @@ import {
   readStored,
   useScale,
   writeStored,
-  type Ask,
   type Theme,
 } from "@paperboatlab/ui";
 import { DocStates, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
@@ -64,7 +63,7 @@ import { isLib, lastModel, type LibTab } from "./shell/strip.ts";
 import { exampleWords, useStudioStore } from "./store/index.tsx";
 import type { Dialog } from "./state/dialogs.ts";
 import type { ConsoleTab } from "./state/console.ts";
-import { PageProvider, usePage } from "./state/page.tsx";
+import { PageProvider, usePage, useWorkflow } from "./state/page.tsx";
 import { useHubs } from "./shell/hubs.ts";
 import { useStrip } from "./shell/tabs.ts";
 import { STAGE_MIN, useLayout } from "./shell/layout.ts";
@@ -77,7 +76,7 @@ import { StageView } from "./shell/StageView.tsx";
 import { SimulatePanel } from "./simulate/SimulatePanel.tsx";
 import { OpenDialogs } from "./shell/OpenDialogs.tsx";
 import { WindowDialogs } from "./shell/WindowDialogs.tsx";
-import { type AskFor, opened, type PlaceExample, type UnsavedAsk, usePlace } from "./shell/place.tsx";
+import { opened, type PlaceExample, usePlace } from "./shell/place.tsx";
 import { useFiles } from "./shell/files.ts";
 import { useServerEvents } from "./shell/serverEvents.ts";
 import { useCheck } from "./check/useCheck.ts";
@@ -193,8 +192,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const shownRoot = workspace?.root;
   useEffect(() => () => docStates.clear(), [shownRoot, docStates]);
   const [shapeRun, setShapeRun] = useState<ShapeRun | null>(null);
+  // the workflow's dialogs (state/workflow.ts)
+  const { setTransfer, setExportPick, setAskMakeFolder } = useWorkflow();
   // Export as ▸ / Import ▸ (the kit's TransferDialog): open on a kind, else the one used last (Ctrl E)
-  const [transfer, setTransfer] = useState<{ mode: TransferMode; kind?: string } | null>(null);
   const [lastRun, setLastRun] = useState<TransferRun | null>(null);
   const lastKind = useRef(
     readStored("articula.transfer", (v): v is Record<string, string> => typeof v === "object" && v !== null) ?? {},
@@ -202,11 +202,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const openTransfer = (mode: TransferMode, kind?: string) =>
     setTransfer({ mode, kind: kind ?? lastKind.current[mode] });
   // Change… in the export dialog: our picker over a hub (which keeps its exports), else the system's dialog
-  const [exportPick, setExportPick] = useState<{
-    name: string;
-    types: string[];
-    done: (path: string | null) => void;
-  } | null>(null);
   const pickExport = (name: string, types: string[]): Promise<string | null> => {
     if (place?.kind === "hub") return new Promise((done) => setExportPick({ name, types, done }));
     const sh = shell();
@@ -216,7 +211,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       .then((p) => (p && p.startsWith(`${place.root}/`) ? p.slice(place.root.length + 1) : p));
   };
   const shown = useTheme(theme);
-  const [question, setQuestion] = useState<Ask | null>(null); // a name to type, or a yes (the kit's AskDialog)
   const { state, dispatch } = usePage();
   const { dialogs } = state;
   const openDialog = (dialog: Dialog) => dispatch({ type: "dialogs/open", dialog });
@@ -291,8 +285,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   recheckNeeds.current = needs.recheck;
   // Make a package from these… (paperboat#259, articula#204): the models chosen in Files (Shift or Ctrl click), in the kit's flow
   const [chosenFiles, setChosenFiles] = useState<string[]>([]);
-  const [making, setMaking] = useState<string[] | null>(null);
-  const [askMakeFolder, setAskMakeFolder] = useState<{ title: string; done: (p: string | null) => void } | null>(null);
   const pickMakeFolder = (title: string): Promise<string | null> => {
     const sh = shell();
     return sh ? sh.pickFolder(title) : new Promise((done) => setAskMakeFolder({ title, done }));
@@ -338,8 +330,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   );
   const hub = place?.kind === "hub" ? hubs?.find((h) => h.id === place.hub) : undefined;
   // the dialogs of the workflow: Open asks, Connect, our picker over the hub, a typed path in a browser
-  const [ask, setAsk] = useState<AskFor | null>(null);
-  const [unsaved, setUnsaved] = useState<UnsavedAsk | null>(null);
   const { canExport, exportReady, exportWhy, stageOptions } = useClassViews({
     model,
     omc,
@@ -466,7 +456,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     readHubs,
     readRecent,
     say,
-    setAsk,
     setDocs,
     setExample,
     setFileOpen,
@@ -474,43 +463,30 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setLibs,
     setPinned,
     setPlace,
-    setQuestion,
     setShownLib,
-    setUnsaved,
     setWorkspaceTick,
     shared,
     show,
     strip,
   });
-  const {
-    apps,
-    describeFile,
-    onDrop,
-    openInMalachite,
-    openRecent,
-    openSwitcher,
-    recentItems,
-    setSwitcher,
-    showFiles,
-    switchFile,
-    switcher,
-  } = useSwitcher({
-    fail,
-    malachite,
-    omc,
-    openDocument,
-    place,
-    recent,
-    setRail,
-    setRecent,
-    settle,
-    shared,
-    show,
-    stay,
-    switchPlace,
-    toggle,
-    went,
-  });
+  const { apps, describeFile, onDrop, openInMalachite, openRecent, openSwitcher, recentItems, showFiles, switchFile } =
+    useSwitcher({
+      fail,
+      malachite,
+      omc,
+      openDocument,
+      place,
+      recent,
+      setRail,
+      setRecent,
+      settle,
+      shared,
+      show,
+      stay,
+      switchPlace,
+      toggle,
+      went,
+    });
   const shownDocs = orderTabs(
     docs.map((d) => d.file),
     pinned,
@@ -583,7 +559,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     refreshWorkspace,
     say,
     setDocs,
-    setQuestion,
     show,
     workspace,
   });
@@ -659,8 +634,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     saveCurrent,
     setEditor,
     setFocus,
-    setMaking,
-    setQuestion,
     setSide,
     setStageView,
     setTheme,
@@ -787,7 +760,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   say,
                   setChosenFiles,
                   setExtending,
-                  setMaking,
                   setRail,
                   show,
                   spinning,
@@ -969,15 +941,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             {...{
               actions,
               api,
-              ask,
-              askMakeFolder,
               closeDialog,
               connect,
               copyExample,
               describeFile,
               dialogs,
               example,
-              exportPick,
               exportWhy,
               fail,
               home,
@@ -987,7 +956,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               lastRun,
               loadLibrary,
               makeCalls,
-              making,
               model,
               modelFile,
               newHub,
@@ -1000,25 +968,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               pickLocal,
               pickMakeFolder,
               place,
-              question,
               refreshWorkspace,
               restoredHere,
               saveAsTo,
               saveCurrent,
               say,
-              setAsk,
-              setAskMakeFolder,
-              setExportPick,
               setLibraries,
-              setMaking,
-              setQuestion,
-              setTransfer,
-              setUnsaved,
               show,
-              transfer,
               trash,
               trashChanged,
-              unsaved,
               workspace,
             }}
           />
@@ -1060,7 +1018,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               set,
               setEditor,
               setLibraries,
-              setSwitcher,
               settle,
               shared,
               shot,
@@ -1069,7 +1026,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               stay,
               stopped,
               switchFile,
-              switcher,
               went,
             }}
           />

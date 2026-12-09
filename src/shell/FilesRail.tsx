@@ -6,6 +6,7 @@ import { Library } from "../library/Library.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
 import type { Dialog } from "../state/dialogs.ts";
+import { useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { freeSpot } from "../store/plans.ts";
 import { toast } from "./docs.ts";
@@ -47,7 +48,6 @@ export type FilesRailProps = {
   say: (text: string, level?: Log["level"]) => void;
   setChosenFiles: Dispatch<SetStateAction<string[]>>;
   setExtending: Dispatch<SetStateAction<{ cls: string; as: "copy" | "extend" } | null>>;
-  setMaking: Dispatch<SetStateAction<string[] | null>>;
   setRail: Dispatch<SetStateAction<RailTab>>;
   show: ReturnType<typeof useToasts>["show"];
   spinning: string | undefined;
@@ -90,7 +90,6 @@ export function FilesRail(o: FilesRailProps) {
     say,
     setChosenFiles,
     setExtending,
-    setMaking,
     setRail,
     show,
     spinning,
@@ -98,6 +97,7 @@ export function FilesRail(o: FilesRailProps) {
     trash,
     workspace,
   } = o;
+  const { setMaking } = useWorkflow();
   return (
     <Rail
       tab={rail}

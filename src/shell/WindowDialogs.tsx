@@ -21,7 +21,6 @@ import {
   AppSwitcher,
   openInApp,
   type SharedSettings,
-  type SwitchItem,
   type useSettings,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
@@ -33,6 +32,7 @@ import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
 import type { OmcClient, OmcStatus } from "../omc/omc.ts";
 import type { Dialog, DialogsView } from "../state/dialogs.ts";
+import { usePage, useWorkflow } from "../state/page.tsx";
 import type { Actions, RunFailure } from "../store/index.tsx";
 import { AboutDialog } from "./AboutDialog.tsx";
 import { ConsoleDialog } from "./ConsoleDialog.tsx";
@@ -41,7 +41,6 @@ import { failed, HELP, toast } from "./docs.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
 import { SettingsDialog } from "./SettingsDialog.tsx";
 
-import { usePage } from "../state/page.tsx";
 export type WindowDialogsProps = {
   actions: Actions;
   apps: AppEntry[];
@@ -78,7 +77,6 @@ export type WindowDialogsProps = {
   set: ReturnType<typeof useSettings>[1];
   setEditor: (next: EditorSettings) => void;
   setLibraries: Dispatch<SetStateAction<number>>;
-  setSwitcher: Dispatch<SetStateAction<SwitchItem[] | null>>;
   settle: () => Promise<boolean>;
   shared: SharedSettings;
   shot: { commands: Command[]; element: ReactNode };
@@ -87,7 +85,6 @@ export type WindowDialogsProps = {
   stay: (err: unknown, id: MessageId, params?: Values) => void;
   stopped: RunFailure | null;
   switchFile: (p: string) => null | undefined;
-  switcher: SwitchItem[] | null;
   went: () => void;
 };
 
@@ -129,7 +126,6 @@ export function WindowDialogs(o: WindowDialogsProps) {
     set,
     setEditor,
     setLibraries,
-    setSwitcher,
     settle,
     shared,
     shot,
@@ -138,9 +134,9 @@ export function WindowDialogs(o: WindowDialogsProps) {
     stay,
     stopped,
     switchFile,
-    switcher,
     went,
   } = o;
+  const { switcher, setSwitcher } = useWorkflow();
   return (
     <>
       {dialogs.library && (

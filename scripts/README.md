@@ -1,8 +1,11 @@
 # scripts
 
+**Checks.** Run `npm run check` before every commit: format, lint and types, in seconds, the same check CI runs. `npm run format` rewrites the files to the format (Biome for TypeScript, JSON and CSS, clang-format for the C++); `npm run lint:fix` applies Biome's safe fixes.
+
 | script | what | when |
 | --- | --- | --- |
 | `lint-workflows.sh [<workflow>...]` | lint `.github/workflows/*.yml`: actionlint when installed, else a YAML parse | CI, on every pull request; before you push a workflow change |
+| `format-cpp.sh [--check]` | clang-format (`node_modules`, pinned) over the tracked C++, `.clang-format`; `--check` only reports | `npm run format`, `npm run format:check`, `npm run check` |
 | `build.ts` | the page into `dist/` (`--watch` rebuilds on change) | `npm run build`, `npm run dev` |
 | `test.ts` | `test/*.test.ts` with node --test, each bundled by esbuild first | `npm test` |
 | `sandbox.sh -- <command>...` | a command against a private podman store, paperboatd (`PAPERBOAT_RUNTIME_DIR`), `PAPERBOAT_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`, `TMPDIR` and `HOME` (new hubs' `~/Documents/paperboat`, `XDG_DOCUMENTS_DIR`): the sandbox you are in, else this checkout's own in `~/.cache/pbs/<id>`, with its `XDG_RUNTIME_DIR` in `/run/user/<uid>/pb-sandbox` (paperboat's `scripts/sandbox.sh`, kept the same) | `npm test` runs in it; a test that starts paperboatd refuses to run outside one (`sandbox.sh --check`) |

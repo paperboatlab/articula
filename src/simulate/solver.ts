@@ -203,6 +203,7 @@ export const OPTIONS: SolverOptionInfo[] = [
 
 export const DEFAULTS: Record<string, number> = { tolerance: 1e-6, intervals: 500, start: 0 };
 
+// "squero" is Articula's name from before, kept so the settings a browser saved still load
 const key = (model: string) => `squero-solver:${model}`;
 
 export function loadSolver(model: string): SolverChoice {

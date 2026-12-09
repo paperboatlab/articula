@@ -1,4 +1,4 @@
-// The StudioApi (contracts §8.2): every edit is an omc mutation followed by a re-read, so the
+// The StudioApi: every edit is an omc mutation followed by a re-read, so the
 // model on screen is what omc says and the .mo stays OMEdit-compatible. Undo and redo are the
 // shared undo.ts over the model's parts and wires; going back replays the difference through omc.
 
@@ -45,7 +45,7 @@ export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number;
 type PartNode = Node<{ part: PartSnap }>;
 type WireEdge = Edge<{ a: string; b: string; points?: [number, number][] }>;
 
-/** What the canvas, library and quick-add do beyond the StudioApi Lane B sees. */
+/** What the canvas, library and quick-add do beyond the StudioApi the other views see. */
 export type Notice = { text: string; failed?: boolean };
 const QUIET: Notice = { text: "" };
 

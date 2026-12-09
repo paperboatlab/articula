@@ -1,4 +1,4 @@
-// Splicing a part into a selected wire (contracts §8.2): `/`, pick a class, and
+// Splicing a part into a selected wire: `/`, pick a class, and
 //   Insert R2: R1.n -> p, n -> L1.p
 // means: delete the wire R1.n-L1.p, add R2, connect R1.n to R2.p and R2.n to L1.p. The line
 // shown before you confirm is built here, from the same plan the expressions come from.

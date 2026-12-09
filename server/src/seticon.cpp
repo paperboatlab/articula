@@ -1,6 +1,6 @@
 // IconDef → Modelica Icon(graphics) (articula/0 `set_icon`), the inverse of quantise_icon in icon.cpp.
 // Every token becomes one fixed Modelica value, chosen so the importer reads it back as the same
-// token (the Wave 2 goldens round-trip). The one lossy corner: text holding {param} comes back
+// token (the icon goldens round-trip). The one lossy corner: text holding {param} comes back
 // mono, as the importer always draws parameter text.
 
 #include <cmath>

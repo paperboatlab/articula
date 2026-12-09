@@ -20,7 +20,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run check   # Biome (format, lint), clang-format, tsc: what `npm run check` gives on your machine
-      - run: npm run docs:export -- --check   # docs/export/ and the server's messages.hpp are what the code makes now (paperboat-ui docs/export.md)
+      - run: npm run docs:export -- --check   # docs/export/ and the server's said.hpp are what the code makes now (paperboat-ui docs/export.md)
       - run: npm run build   # before the tests: keys.test.ts drives the built page (it skips without omc here)
       - run: npm test
 

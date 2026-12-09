@@ -80,7 +80,7 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
     await page.getByRole("tab", { name: "Library" }).click();
     await page.getByLabel("Search components").fill("Joints.Revolute");
     const card = page
-      .locator(".squero-card")
+      .locator(".library-card")
       .filter({ has: page.locator('b.card-name:text-is("Revolute")') })
       .first();
     await card.waitFor({ timeout: 60_000 });

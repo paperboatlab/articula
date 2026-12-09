@@ -14,7 +14,7 @@ export type IconCache = Map<
 
 const short = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
 
-/** The built-in table of contracts §4, for a connector class the importer didn't describe. */
+/** The built-in table of connector domains, for a connector class the importer didn't describe. */
 export const BUILTIN: Connectors = {
   Pin: { kind: "acausal", handle: "square", size: 8, weight: 1.2 },
   PositivePin: { kind: "acausal", handle: "square", alt: "filled", size: 8, weight: 1.2 },

@@ -1,4 +1,4 @@
-// Lane A's store: which omc expression each action sends, what the model looks like read back,
+// The store: which omc expression each action sends, what the model looks like read back,
 // the splice, undo's replay, and the validity words. No omc, no DOM: canned answers in, text out.
 
 import assert from "node:assert/strict";

@@ -6,15 +6,9 @@
 
 import { ReactFlowProvider } from "@xyflow/react";
 import {
-  AppMark,
   DocsScope,
   useBarFit,
   HelpScope,
-  Icon,
-  Key,
-  MenuBar,
-  Panel,
-  Segmented,
   Spinner,
   Split as Gutter,
   readStored,
@@ -23,19 +17,10 @@ import {
   useScale,
   writeStored,
   type Ask,
-  type PaneRect,
   type SearchItem,
   type Theme,
 } from "@paperboatlab/ui";
-import {
-  DocStates,
-  EditorTabs,
-  openTab,
-  orderTabs,
-  tabMenu,
-  tabsToClose,
-  type TabClose,
-} from "@paperboatlab/ui/editor";
+import { DocStates, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
 import { chordMatches, isEnabled, useShortcuts, type Command, type TransferMode } from "@paperboatlab/ui";
 import { exportKinds, importKinds, type Run as TransferRun } from "./transfer/Transfer.tsx";
 import { omHelp } from "./shell/help.ts";
@@ -65,55 +50,53 @@ import {
   Start,
   useOpening,
   when,
-  WorkspaceWell,
   type Opening as OpeningState,
   type RecentEntry,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
-import { fileStepMenu, trashMenuItem, type FileEntry } from "@paperboatlab/ui/files";
+import { type FileEntry } from "@paperboatlab/ui/files";
 import { editorFromToml, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
-import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./notch/index.tsx";
-import { checkedBalance } from "./notch/notch.ts";
-import { Library, useClassIndex } from "./library/Library.tsx";
+import { useClassIndex } from "./library/Library.tsx";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { MAKE_WHY, omcMake } from "./library/make.ts";
-import { ExtendDialog, LibraryClass } from "./library/LibraryClass.tsx";
+import { ExtendDialog } from "./library/LibraryClass.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
 import { OmcClient, type OmcStatus } from "./omc/omc.ts";
-import { messageCounts, type Message, type NotchHandle } from "@paperboatlab/ui";
+import { type Message, type NotchHandle } from "@paperboatlab/ui";
 import { ComponentPopover } from "./component/index.tsx";
 import { ComponentDialog } from "./component/ComponentDialog.tsx";
 import { atom, parseValue } from "./omc/parse.ts";
 import { InterfaceSheet, SHEET_GAP, SHEET_OVER, SHEET_W, SLIM } from "./variables/index.tsx";
 import { focusPanels, fromFocusPanels } from "./shell/focusPanels.ts";
-import { IconView } from "./icon/IconView.tsx";
-import { commandItems, MENUS } from "./shell/menus.ts";
+import { commandItems } from "./shell/menus.ts";
 import { articulaCommands, type Focus, type Side, type Stage } from "./shell/commands.ts";
 import { HELP, docsAt, f1Key, toast } from "./shell/docs.ts";
 import { useTheme } from "@paperboatlab/ui";
 import { Opening, openingWords } from "./shell/Opening.tsx";
-import { Simulate, stopWhere, stopWords } from "./simulate/Simulate.tsx";
-import { Viewport3D, type ShapeRun } from "./viewport3d/Viewport3D.tsx";
-import { Split, type View } from "./source/Split.tsx";
-import { Rail, type RailTab } from "./shell/Rail.tsx";
-import { TextStage, type TextEditorHandle } from "./text/TextStage.tsx";
+import { stopWhere, stopWords } from "./simulate/Simulate.tsx";
+import { type ShapeRun } from "./viewport3d/Viewport3D.tsx";
+import { type View } from "./source/Split.tsx";
+import { type RailTab } from "./shell/Rail.tsx";
+import { type TextEditorHandle } from "./text/TextStage.tsx";
 import { NewClassSheet } from "./shell/NewClassSheet.tsx";
 import type { NewClassSpec } from "./shell/newClass.ts";
 import { openClassKind, openDoc, type Doc, type Workspace } from "./shell/workspace.ts";
-import { classOf, isLib, lastModel, libId, reconcile } from "./shell/strip.ts";
-import { freeSpot } from "./store/plans.ts";
+import { isLib, lastModel, libId, reconcile } from "./shell/strip.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
 import type { Dialog } from "./state/dialogs.ts";
 import type { ConsoleTab } from "./state/console.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
+import { PANELS, TopBar } from "./shell/TopBar.tsx";
+import { FilesRail } from "./shell/FilesRail.tsx";
+import { StageView } from "./shell/StageView.tsx";
+import { SimulatePanel } from "./simulate/SimulatePanel.tsx";
 import { OpenDialogs } from "./shell/OpenDialogs.tsx";
 import { WindowDialogs } from "./shell/WindowDialogs.tsx";
 import { type AppHub, type AskFor, opened, type PlaceExample, type UnsavedAsk, usePlace } from "./shell/place.tsx";
 import { useFiles } from "./shell/files.ts";
 import { useServerEvents } from "./shell/serverEvents.ts";
 import { useCheck } from "./check/useCheck.ts";
-import { BarKeys } from "./shell/BarKeys.tsx";
 import { useGit } from "./shell/git.ts";
 
 function serverUrl(): string {
@@ -127,12 +110,6 @@ function serverUrl(): string {
 const SERVER = serverUrl();
 const PAGE_SERVER = SERVER === `ws://${location.host}` ? SERVER : "/";
 
-const PANELS: { side: Side; name: string; keys: string }[] = [
-  { side: "l", name: "Files and library", keys: "Ctrl B" },
-  { side: "r", name: "Source and Simulate", keys: "Ctrl Alt B" },
-];
-/** The window as the Panels key sketches it: files, the model, source and simulate. */
-const LAYOUT: Record<string, PaneRect> = { l: [4, 4, 12, 36], m: [18, 4, 26, 36], r: [46, 4, 14, 36] };
 const isHidden = (v: unknown): v is Record<Side, boolean> =>
   !!v && typeof v === "object" && PANELS.every((p) => typeof (v as Record<string, unknown>)[p.side] === "boolean");
 
@@ -1081,43 +1058,36 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           <HelpScope id={HELP["server-gone"]}>
             <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
           </HelpScope>
-          <header ref={bar} className="bar">
-            <span className="lk">
-              <AppMark app="articula" size={26} idle={!live} label="Articula" />
-              <span className="wm">Articula</span>
-            </span>
-            <MenuBar commands={commands} menus={MENUS} />
-            {place && (
-              <WorkspaceWell
-                workspace={place}
-                home={home}
-                recent={recentItems}
-                hubs={hubs ?? []}
-                opening={opener.opening ?? fileOpening}
-                onOpenFolder={pickFolder}
-                onConnect={openConnect}
-                onClose={closePlace}
-                onSwitchHub={connect}
-                onNewHub={newHub}
-                onOpenInMalachite={openInMalachite}
-                onUseFolder={pickFolder}
-                onFiles={showFiles}
-              />
-            )}
-            <BarKeys
-              modelOpen={!!model}
-              checking={checking}
-              onCheck={() => void runCheck()}
-              consoleKey={conKey}
-              messageErrors={messageCounts(messages).error}
-              status={status}
-              running={running}
-              notes={notes}
-              panels={PANELS.map((p) => ({ id: p.side, label: p.name, keys: p.keys, shown: fit.shown(p.side) }))}
-              layout={LAYOUT}
-              onToggle={toggle}
-            />
-          </header>
+          <TopBar
+            {...{
+              bar,
+              checking,
+              closePlace,
+              commands,
+              conKey,
+              connect,
+              fileOpening,
+              fit,
+              home,
+              hubs,
+              live,
+              messages,
+              model,
+              newHub,
+              notes,
+              openConnect,
+              openInMalachite,
+              opener,
+              pickFolder,
+              place,
+              recentItems,
+              runCheck,
+              running,
+              showFiles,
+              status,
+              toggle,
+            }}
+          />
           {!booted ? (
             <Opening
               status={status}
@@ -1152,87 +1122,49 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             </main>
           ) : (
             <main className="ws">
-              <Rail
-                tab={rail}
-                onTab={setRail}
-                collapsed={railHidden}
-                overlay={fit.overlay === "l"}
-                onFold={() => fit.fold("l")}
-                onToggle={(h) => toggle("l", h)}
-                workspace={workspace}
-                readOnly={!!readOnly}
-                git={git}
-                active={model?.file}
-                opening={spinning}
-                onOpen={(file, kept) => void openDocument(file, undefined, true, !kept)}
-                onNewClass={openNewClass}
-                onNewPackage={newPackage}
-                onDuplicate={duplicate}
-                onRename={rename}
-                onDelete={(entry) => (entry.kind === "package" ? removePackage(entry) : removeClass(entry))}
-                onMove={(source, target) => void moveEntry(source, target)}
-                onUndo={() => void fileSteps.undo()}
-                onRedo={() => void fileSteps.redo()}
-                onChoose={setChosenFiles}
-                onMake={setMaking}
-                filesMenu={
-                  readOnly
-                    ? undefined
-                    : [
-                        ...fileStepMenu(fileSteps),
-                        "-",
-                        trashMenuItem(trash?.list.length ?? 0, () => openDialog("trash")),
-                      ]
-                }
-                nested={nested}
-                marks={checkMarks}
-                checkCount={(entry) =>
-                  entry.kind === "class"
-                    ? nested[entry.path]?.filter((c) => c.kind !== "package" && !c.partial).length
-                    : checkable[entry.path]
-                }
-                onCheckAll={(entry) =>
-                  void checkAll(qualified(entry), entry.kind === "package" ? `${entry.path}/package.mo` : undefined)
-                }
-                onCopyPath={(entry) => {
-                  void navigator.clipboard?.writeText(entry.path);
-                  say(`Copied ${entry.path}`);
+              <FilesRail
+                {...{
+                  actions,
+                  added,
+                  api,
+                  checkAll,
+                  checkMarks,
+                  checkable,
+                  duplicate,
+                  fileSteps,
+                  fit,
+                  git,
+                  libraries,
+                  model,
+                  moveEntry,
+                  nested,
+                  newPackage,
+                  notes,
+                  omc,
+                  openDialog,
+                  openDocument,
+                  openHelp,
+                  openLib,
+                  openNewClass,
+                  qualified,
+                  rail,
+                  railHidden,
+                  readOnly,
+                  removeClass,
+                  removePackage,
+                  rename,
+                  say,
+                  setChosenFiles,
+                  setExtending,
+                  setMaking,
+                  setRail,
+                  show,
+                  spinning,
+                  toggle,
+                  trash,
+                  workspace,
                 }}
-              >
-                <Library
-                  omc={omc}
-                  model={model?.name ?? ""}
-                  loaded={libraries}
-                  onPlace={(cls) =>
-                    model &&
-                    api &&
-                    void actions.place(cls, freeSpot(model)).then((name) => {
-                      // a double-click adds: it says so, and Remove takes that part back (not whatever was done last: Undo would),
-                      // in the model it was added to: the toast goes when that model does, and after a while
-                      api.select([name]);
-                      const where = { model: model.name, file: model.file };
-                      const id = show({
-                        ...toast("articula.msg.part-added", { name, model: model.name, class: cls }),
-                        actions: [
-                          {
-                            label: "Remove",
-                            run: () => {
-                              notes.dismiss(id);
-                              if (added.current?.id === id && api.model.name === where.model)
-                                void actions.remove([name], []);
-                            },
-                          },
-                        ],
-                      });
-                      added.current = { id, ...where };
-                      setTimeout(() => notes.dismiss(id), 10_000);
-                    })
-                  }
-                  onOpenClass={(cls) => openLib({ cls })}
-                  onExtend={(cls, as = "extend") => setExtending({ cls, as })}
-                  onHelp={(cls) => openHelp(cls)}
-                />
-              </Rail>
+              />
               {!api || !model ? (
                 <div className="mid bay empty-bay">
                   {banner}
@@ -1268,112 +1200,49 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                           {needs.notice}
                         </div>
                       )}
-                      <main className="panel stage" aria-label={model.name} data-focus data-help={HELP.stage}>
-                        <EditorTabs
-                          label="Open models"
-                          current={current}
-                          menu={docMenu}
-                          onKeep={keep}
-                          tabs={strip.map((id) => {
-                            const d = docs.find((x) => x.file === id),
-                              cls = classOf(id);
-                            return d
-                              ? {
-                                  id,
-                                  label: d.name,
-                                  icon: <span className="ck ck-model">M</span>,
-                                  dirty: id === model.file && (actions.dirty || textDirty),
-                                  pinned: pinned.has(id),
-                                  closable: shownDocs.length > 1,
-                                  preview: id === preview,
-                                }
-                              : {
-                                  id,
-                                  label: cls.slice(cls.lastIndexOf(".") + 1),
-                                  icon: <Icon name="lock" />,
-                                  pinned: pinned.has(id),
-                                  closable: true,
-                                  preview: id === preview,
-                                };
-                          })}
-                          onShow={(f) =>
-                            isLib(f) ? setShownLib(classOf(f)) : void openDocument(f, undefined, true, true)
-                          }
-                          onClose={(f) => void closeDocuments([f])}
-                        >
-                          <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
-                          {/* a lock tab has its own Diagram/Text (articula#154) */}
-                          {!libClass && (
-                            <Segmented<Stage>
-                              label="View"
-                              size="sm"
-                              value={stageView}
-                              onChange={setStageView}
-                              options={stageOptions}
-                            />
-                          )}
-                        </EditorTabs>
-                        {libClass && (
-                          <LibraryClass
-                            key={libClass.cls}
-                            omc={omc}
-                            cls={libClass.cls}
-                            file={libClass.file}
-                            line={libClass.line}
-                            settings={editor}
-                            appTheme={shown}
-                            onDuplicate={() => setExtending({ cls: libClass.cls, as: "copy" })}
-                            onExtend={() => setExtending({ cls: libClass.cls, as: "extend" })}
-                            onClose={() => void closeDocuments([libId(libClass.cls)])}
-                          />
-                        )}
-                        <div className="stage-view" hidden={!!libClass}>
-                          <div className="stage-pane" hidden={stageView !== "diagram"}>
-                            <Canvas
-                              api={api}
-                              actions={actions}
-                              classes={classes}
-                              onOpen={setPopover}
-                              onEdit={(n) => (setPopover(null), setEditing(n))}
-                            />
-                          </div>
-                          {stageView === "3d" &&
-                            (shapeRun?.shapes?.length ? (
-                              <Viewport3D run={shapeRun} theme={shown} />
-                            ) : (
-                              <p className="stage-empty">
-                                <span>
-                                  Simulate a <span className="mono">Modelica.Mechanics.MultiBody</span> model to see it
-                                  here.
-                                </span>
-                              </p>
-                            ))}
-                          <div className="stage-pane" hidden={stageView !== "text"}>
-                            <TextStage
-                              model={model}
-                              states={docStates}
-                              readOnly={readOnly}
-                              keys={textKeys}
-                              onRefused={(why) => show(toast("articula.msg.example-not-saved", { why }))}
-                              actions={actions}
-                              line={sourceLine}
-                              theme={shown}
-                              settings={editor}
-                              base={model.file ? (git?.head[model.file] ?? null) : null}
-                              onMessages={(m) =>
-                                setParsed((was) => (JSON.stringify(was) === JSON.stringify(m) ? was : m))
-                              }
-                              checked={lastCheck?.messages}
-                              onSaved={() => void runCheck(true)}
-                              onEditor={(handle) => {
-                                editorHandle.current = handle;
-                                setTextDirty(handle?.dirty ?? false);
-                              }}
-                            />
-                          </div>
-                          {stageView === "icon" && <IconView />}
-                        </div>
-                      </main>
+                      <StageView
+                        {...{
+                          actions,
+                          api,
+                          classes,
+                          closeDocuments,
+                          current,
+                          docMenu,
+                          docStates,
+                          docs,
+                          editor,
+                          editorHandle,
+                          git,
+                          keep,
+                          lastCheck,
+                          libClass,
+                          model,
+                          omc,
+                          openDocument,
+                          openFile,
+                          pinned,
+                          preview,
+                          readOnly,
+                          runCheck,
+                          setEditing,
+                          setExtending,
+                          setParsed,
+                          setPopover,
+                          setShownLib,
+                          setStageView,
+                          setTextDirty,
+                          shapeRun,
+                          show,
+                          shown,
+                          shownDocs,
+                          sourceLine,
+                          stageOptions,
+                          stageView,
+                          strip,
+                          textDirty,
+                          textKeys,
+                        }}
+                      />
                       <RunNotch
                         openMode={shared.open}
                         canExport={exportReady}
@@ -1393,54 +1262,35 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                         unchecked={textDirty}
                       />
                     </div>
-                    <Panel
-                      help={HELP.simulate}
-                      name="Simulate"
-                      side="right"
-                      icon="play"
-                      width={simWidth}
-                      {...fit.panel("r")}
-                      className={`simside focus-${focus}`}
-                      head={
-                        <Segmented<Focus>
-                          label="Focus"
-                          value={focus}
-                          onChange={setFocus}
-                          options={[
-                            { value: "code", label: "Source", hint: "The source fills the card" },
-                            { value: "split", label: "Both", hint: "Source above, plots below" },
-                            { value: "scopes", label: "Plots", hint: "The plots fill the card" },
-                          ]}
-                        />
-                      }
-                    >
-                      <Split
-                        model={model}
-                        actions={actions}
-                        view={view}
-                        onView={setView}
-                        settings={editor}
-                        appTheme={shown}
-                      />
-                      <Simulate
-                        slot={simSlot}
-                        actions={actions}
-                        model={model}
-                        models={shownDocs.map((d) => d.name)}
-                        onToast={show}
-                        onRunningChange={onRunning}
-                        onChanged={setChanged}
-                        readOnly={readOnly}
-                        waits={textWaits}
-                        onStop={setStopped}
-                        balanced={!!lastCheck && !textDirty && checkedBalance(lastCheck).kind === "balanced"}
-                        onOpenLine={openStop}
-                        onKeep={(name, value) => api!.setParam(name, String(value))}
-                        onRun={(r) => (
-                          setShapeRun(r?.shapes?.length ? r : null), setLastRun(r), setRanSaid(r?.messages ?? [])
-                        )}
-                      />
-                    </Panel>
+                    <SimulatePanel
+                      {...{
+                        actions,
+                        api,
+                        editor,
+                        fit,
+                        focus,
+                        lastCheck,
+                        model,
+                        onRunning,
+                        openStop,
+                        readOnly,
+                        setChanged,
+                        setFocus,
+                        setLastRun,
+                        setRanSaid,
+                        setShapeRun,
+                        setStopped,
+                        setView,
+                        show,
+                        shown,
+                        shownDocs,
+                        simSlot,
+                        simWidth,
+                        textDirty,
+                        textWaits,
+                        view,
+                      }}
+                    />
                   </Gutter>
                   {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}
                   {editing && (

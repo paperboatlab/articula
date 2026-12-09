@@ -156,6 +156,13 @@ std::pair<int, std::string> paperboat_package(const std::vector<std::string>& ar
   return {code, out};
 }
 
+std::pair<int, std::string> install_msl() {
+  auto r = paperboat_package({"install", "modelica-standard-library"});
+  const bool none = r.first == 2 && (r.second.find("no package modelica-standard-library") != std::string::npos ||
+                                     r.second.find("no command") != std::string::npos);
+  return none ? paperboat_package({"add", "omc", "Modelica@4.1.0+maint.om"}) : r;
+}
+
 std::vector<std::pair<std::string, std::string>> user_libraries() {
   const auto [code, out] = paperboat_package({"list", "omc", "--json"});
   // its JSON is the last line (what the CLI said before it, on stderr, comes first)
@@ -167,6 +174,90 @@ std::vector<std::pair<std::string, std::string>> user_libraries() {
   std::vector<std::pair<std::string, std::string>> libs;
   for (const auto& p : j["packages"]) libs.emplace_back(p.value("name", ""), p.value("version", ""));
   return libs;
+}
+
+namespace {
+
+// Articula's folder in Paperboat's home, as the server keeps recent.json ($PAPERBOAT_HOME, else
+// XDG_DATA_HOME/paperboat or ~/.local/share/paperboat)
+fs::path articula_home() {
+  const fs::path home = !env("PAPERBOAT_HOME").empty()  ? fs::path(env("PAPERBOAT_HOME"))
+                        : !env("XDG_DATA_HOME").empty() ? fs::path(env("XDG_DATA_HOME")) / "paperboat"
+                                                        : fs::path(env("HOME")) / ".local" / "share" / "paperboat";
+  return home / "articula";
+}
+
+fs::path msl_answered() { return articula_home() / "msl-offer.txt"; }
+
+// paperboat's JSON after what it said on stderr (2>&1): from the last line that opens an object or a list
+json last_json(const std::string& out) {
+  for (const char* open : {"\n{", "\n["}) {
+    const auto at = out.rfind(open);
+    if (const json j = json::parse(at == std::string::npos ? out : out.substr(at + 1), nullptr, false);
+        !j.is_discarded())
+      return j;
+  }
+  return json::parse(out, nullptr, false);
+}
+
+}  // namespace
+
+bool msl_declined() {
+  std::error_code ec;
+  return fs::exists(msl_answered(), ec);
+}
+
+MslOffer msl_offer() {
+  constexpr const char* kPackage = "modelica-standard-library";
+  if (msl_declined()) return {};
+  // installed already: nothing to ask
+  if (const json have = last_json(paperboat_package({"list", "--json"}).second); have.is_array())
+    for (const auto& p : have)
+      if (p.is_object() && p.value("name", "") == kPackage) return {};
+  // what its install would do: --replace, so a Modelica of yours in its way is planned as replaced, not refused
+  const auto [code, out] = paperboat_package({"install", kPackage, "--replace", "--dry-run", "--json"});
+  const json plan = last_json(out);
+  if (code != 0 || !plan.is_object() || !plan.value("ok", false) || !plan.contains("addons") ||
+      !plan.contains("package"))
+    return {};
+  const json& addons = plan["addons"];
+  const json& manifest = plan["package"];
+  MslOffer o{.offer = "install",
+             .package = manifest.value("name", kPackage),
+             .version = manifest.value("version", ""),
+             .adds = {},
+             .yours = {}};
+  for (std::size_t i = 0; i < addons.size(); ++i) {
+    const json& a = addons[i];
+    const std::string kind = a.value("kind", ""), name = a.value("name", ""), state = a.value("state", "");
+    if (kind == "example" ||
+        (state != "install" && state != "adopt" && state != "share" && state != "pending" && state != "replace"))
+      continue;
+    std::string version;
+    if (const auto m = manifest.find("addons");
+        m != manifest.end() && m->is_array() && i < m->size() && (*m)[i].contains("source"))
+      version = (*m)[i]["source"].value("version", "");
+    const std::string label =
+        a.contains("handler") && a["handler"].is_object() ? a["handler"].value("label", kind) : kind;
+    o.adds.emplace_back(label.empty() ? kind : label, version.empty() ? name : name + " " + version);
+    if (state == "replace") {
+      o.offer = "replace";
+      try {
+        for (const auto& [lib, v] : user_libraries())
+          if (lib == name) o.yours = v;
+      } catch (const OmcError&) {}
+    }
+  }
+  return o;
+}
+
+void msl_decline(const std::string& answer) {
+  if (answer != "not-now" && answer != "keep-mine")
+    throw OmcError("not an answer to the Modelica Standard Library's offer: " + answer);
+  std::error_code ec;
+  fs::create_directories(articula_home(), ec);
+  std::ofstream(msl_answered()) << answer << "\n";
+  if (!msl_declined()) throw OmcError("cannot write " + msl_answered().string());
 }
 
 // Where Articula notes a workspace's library from before that couldn't be installed for you: in Paperboat's home, as
@@ -596,12 +687,16 @@ std::string Omc::call(std::string_view expr) { return call(expr, impl_->options.
 std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) {
   std::string out = impl_->call(expr, timeout);
   // A first model, and no Modelica Standard Library yet: installed once for you, in every workspace (paperboat's user
-  // scope, as `paperboat package add omc Modelica@4.1.0+maint.om`; the network for that step only), then loaded.
-  if (expr == "loadModel(Modelica)" && out != "true" && !impl_->msl_tried) {
+  // scope: the index's package modelica-standard-library, install_msl; the network for that step only), then loaded.
+  // Not now, answered to the first run's offer: not installed behind your back (the Libraries panel still offers it)
+  if (expr == "loadModel(Modelica)" && out != "true" && !impl_->msl_tried && !msl_declined()) {
     impl_->msl_tried = true;
     if (impl_->log_fn)
-      impl_->log_fn({"info", "installing the Modelica Standard Library 4.1.0 for you, in every workspace…", "", 0, 0});
-    const auto [code, log] = paperboat_package({"add", "omc", "Modelica@4.1.0+maint.om"});
+      impl_->log_fn({"info",
+                     "installing the Modelica Standard Library for you (the package modelica-standard-library), in "
+                     "every workspace…",
+                     "", 0, 0});
+    const auto [code, log] = install_msl();
     if (code != 0 && impl_->log_fn)
       impl_->log_fn({"error", "the Modelica Standard Library could not be installed: " + log, "", 0, 0});
     out = impl_->call(expr, timeout);

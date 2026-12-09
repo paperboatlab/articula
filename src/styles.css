@@ -1763,3 +1763,34 @@ body.dragging-card .library {
 .stage-view[hidden] {
   display: none;
 }
+
+/* The first run's offer of the Modelica Standard Library (paperboat's QA of P8, B4; mockup articula-msl-offer-p8-b4e1):
+   the question, then what the package removes and adds, each its name muted and its version in mono */
+.dialog.msl-offer {
+  width: min(460px, 92vw);
+} /* Replace, Keep mine and its Esc beside the foot, on one line */
+.msl-offer p {
+  margin: 0 0 var(--space-2);
+  max-width: 34em;
+}
+.msl-offer-adds {
+  list-style: none;
+  margin: 0 0 var(--space-2);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  display: grid;
+  gap: 4px;
+  font-size: var(--size-2xs);
+}
+.msl-offer-adds li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--text-muted);
+}
+.msl-offer-adds code {
+  font: var(--size-3xs) var(--font-mono);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}

@@ -373,6 +373,17 @@ json op_packages(Omc& omc, const json& in) {
     add(version.empty() ? name : name + "@" + version);
     return op_packages(omc, {{"action", "status"}});
   }
+  // The first run's offer of the index's Modelica Standard Library (paperboat's QA of P8, B4): what to ask, and the answer
+  if (action == "msl-offer") {
+    const MslOffer o = msl_offer();
+    json adds = json::array();
+    for (const auto& [what, lib] : o.adds) adds.push_back({{"what", what}, {"name", lib}});
+    return {{"offer", o.offer}, {"package", o.package}, {"version", o.version}, {"adds", adds}, {"yours", o.yours}};
+  }
+  if (action == "msl-answer") {  // Not now or Keep mine; Install and Replace are package_install's
+    msl_decline(in.value("answer", ""));
+    return {{"declined", true}};
+  }
   if (action == "upgrade") {
     const json yours = op_packages(omc, {{"action", "status"}})["libraries"];
     json index;
@@ -2682,6 +2693,10 @@ json op_package_install(const json& in) {
   };
   if (!word(package, "-_") || !word(version, ".-+"))
     throw say("articula.msg.bad-request", {{"why", "package_install: which package, at which version?"}});
+  // replace: a library of yours in the package's way goes and the package's takes its place (paperboat#453; the first
+  // run's offer of the Modelica Standard Library, paperboat's QA of P8, B4)
+  if (in.value("replace", false))
+    return start_install({"package", "install", package + "@" + version, "--replace"}, package, version);
   return start_install({"package", "install", package + "@" + version}, package, version);
 }
 

@@ -138,6 +138,38 @@ export const MESSAGES = msg([
     meaning: "Installing the example's package failed, so the example doesn't open.",
     fix: "Read the reason, fix it, then try again from Ctrl K.",
   },
+  {
+    id: "articula.msg.msl-installing",
+    level: "info",
+    from: "page",
+    title: "Installing {package}",
+    detail: "{line}",
+    params: { package: "the package and its version", line: "what it is doing" },
+    meaning:
+      "You answered the first run's offer: the index's Modelica Standard Library is being installed, for every workspace.",
+    fix: "Nothing to do; the Library has it when the install is done.",
+  },
+  {
+    id: "articula.msg.msl-installed",
+    level: "done",
+    from: "page",
+    title: "{package} installed",
+    detail: "{where}",
+    params: { package: "the package and its version", where: "for every workspace, or in place of your Modelica" },
+    meaning: "The index's Modelica Standard Library is installed, and your models can use it.",
+    fix: "Nothing to do.",
+  },
+  {
+    id: "articula.msg.msl-not-installed",
+    level: "error",
+    from: "page",
+    title: "{package} wasn't installed",
+    detail: "{error}",
+    params: { package: "the package", error: "why, and that yours is kept when it was to replace it" },
+    meaning:
+      "Installing the index's Modelica Standard Library failed; nothing changed, and a Modelica of yours is put back as it was.",
+    fix: "Read the reason, fix it (offline?), then install it from the Library panel.",
+  },
 
   // ── files and models ──
   {

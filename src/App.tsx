@@ -125,6 +125,7 @@ import { RunNotch } from "./dock/index.tsx";
 import { checkedBalance, overdetermined } from "./dock/dock.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
 import { libraryNews } from "./library/news.ts";
+import { MslOffer } from "./library/MslOffer.tsx";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { MAKE_LEAD, MAKE_WHY, madeLibraries, makeLicenceHint, omcMake, waitJob } from "./library/make.ts";
 import { MakePackage } from "@paperboatlab/ui/packages";
@@ -2812,6 +2813,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               />
             </HelpScope>
           )}
+          {/* the first run's offer of the index's Modelica Standard Library (paperboat's QA of P8, B4), once omc is up */}
+          <MslOffer omc={omc} ready={status.state === "ready"} show={show} />
         </div>
       </DocsScope>
     </StudioContext.Provider>

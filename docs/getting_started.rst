@@ -10,17 +10,31 @@ runtime too.
    paperboat app open articula [<folder>]      # http://127.0.0.1:30472
    paperboat app stop articula
 
-The Modelica Standard Library is one of your packages, installed once for every folder:
+The Modelica Standard Library is one of your packages, installed once for every folder, from Paperboat's index:
 
 .. code-block:: sh
 
-   paperboat package add omc Modelica
+   paperboat package install modelica-standard-library
 
 (or Model › Libraries… in Articula, or the Launcher's Runtimes › omc › Packages).
 
 Articula's **Libraries** panel lists and installs yours, the same packages: what it installs is there in every
-workspace, and ``paperboat addon list`` shows it. A first model with no Modelica Standard Library installs it
-for you the same way. A workspace that had libraries of its own from before keeps them (they still load
+workspace, and ``paperboat addon list`` shows it.
+
+On its first run Articula offers the index's package ``modelica-standard-library``, at the version the index pins:
+
+* With no Modelica Standard Library, **Install the Modelica Standard Library?** shows what the package adds;
+  **Install** installs it as every install does (its toast, the Launcher's Packages page).
+* With a Modelica of your own in its way (Articula 0.3.0 added 4.1.0 for you), **Use the index's Modelica Standard
+  Library?** names yours and the version the package pins. **Replace** runs ``paperboat package install
+  modelica-standard-library --replace``, which puts the package's version in place of yours; if that install fails,
+  yours is put back.
+
+**Not now** and **Keep mine** (or Esc) are kept (``articula/msl-offer.txt`` in Paperboat's home): you aren't asked
+again, and a first model doesn't install the library behind your back. The Libraries panel and a model's needs line
+still offer it. Otherwise a first model with no Modelica Standard Library installs the index's package for you (with
+a Paperboat whose indexes have no such package, the library itself, ``paperboat package add omc
+Modelica@4.1.0+maint.om``). A workspace that had libraries of its own from before keeps them (they still load
 first there); Articula installs the newest version of each for you once, in the background, and removes
 nothing. One that can't be installed is noted (``articula/libraries-not-moved.txt`` in Paperboat's home) and
 not tried again.

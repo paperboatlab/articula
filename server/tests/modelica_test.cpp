@@ -22,6 +22,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 #ifndef _WIN32
 #include <cstdio>
@@ -3268,6 +3269,167 @@ static std::string real_paperboat() {
     return out;
   }();
   return bin;
+}
+
+// Paperboat's QA of P8 (B4): a first model with no Modelica Standard Library made Articula 0.3.0 add Modelica 4.1.0 as a
+// loose add-on, and the index's modelica-standard-library (4.0.0) was then refused. It installs the index's package
+// now, so it is the one the index pins; a Paperboat whose indexes have none adds the library itself, as before.
+TEST_CASE("a first model with no MSL installs the index's modelica-standard-library, not a loose Modelica (QA P8 B4)") {
+  const fs::path dir = fs::temp_directory_path() / ("articula-msl-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path bin = dir / "paperboat", calls = dir / "calls", mode = dir / "mode";
+  std::ofstream(bin) << "#!/bin/sh\necho \"$*\" >> '" << calls.string() << "'\n"
+                     << "m=$(cat '" << mode.string() << "')\n"
+                     << "if [ \"$1 $2 $3\" = \"package install modelica-standard-library\" ]; then\n"
+                     << "  [ \"$m\" = ok ] && echo 'installed modelica-standard-library 4.0.0' && exit 0\n"
+                     << "  [ \"$m\" = none ] && echo 'paperboat: no package modelica-standard-library in the indexes · "
+                        "paperboat package search, paperboat index list' >&2 && exit 2\n"
+                     << "  echo 'paperboat: could not fetch: Could not resolve host: github.com' >&2; exit 1\n"
+                     << "fi\nexit 0\n";
+  fs::permissions(bin, fs::perms::owner_all);
+  const SetEnv paperboat("PAPERBOAT_BIN", bin.string());
+  const auto run = [&](const std::string& m) {
+    std::ofstream(mode) << m;
+    fs::remove(calls);
+    const auto r = mo::install_msl();
+    std::vector<std::string> said;
+    std::ifstream in(calls);
+    for (std::string l; std::getline(in, l);) said.push_back(l);
+    return std::pair{r.first, said};
+  };
+
+  // the index's package: one install, nothing loose
+  auto [code, said] = run("ok");
+  CHECK(code == 0);
+  CHECK(said == std::vector<std::string>{"package install modelica-standard-library"});
+
+  // indexes that don't have it (a Paperboat before 0.5.0's index): the library itself, as before
+  std::tie(code, said) = run("none");
+  CHECK(code == 0);
+  CHECK(said == std::vector<std::string>{"package install modelica-standard-library",
+                                         "package add omc Modelica@4.1.0+maint.om"});
+
+  // any other failure (offline) is said, and nothing loose goes in to be in the package's way later
+  std::tie(code, said) = run("offline");
+  CHECK(code == 1);
+  CHECK(said == std::vector<std::string>{"package install modelica-standard-library"});
+  fs::remove_all(dir);
+}
+
+// Paperboat's QA of P8 (B4), the owner's mockup (articula-msl-offer-p8-b4e1): Articula's first run offers the index's
+// Modelica Standard Library. With none: Install (paperboat package install modelica-standard-library). With a Modelica of
+// yours in its way (Articula 0.3.0 added 4.1.0 loose): Replace (… --replace, paperboat#453). What it adds is the install's
+// dry run. Not now and Keep mine are kept and never asked again; with the package installed, nothing is asked.
+TEST_CASE("the first run offers the index's Modelica Standard Library: install, or replace yours (QA P8 B4)",
+          "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / ("articula-msl-offer-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "home");
+  const fs::path bin = dir / "paperboat", calls = dir / "calls", mode = dir / "mode";
+  const auto plan = [](const std::string& state) {
+    return nlohmann::json{{"dry_run", true},
+                          {"ok", true},
+                          {"package",
+                           {{"name", "modelica-standard-library"},
+                            {"version", "4.0.0"},
+                            {"addons",
+                             {{{"kind", "modelica-library"},
+                               {"name", "Modelica"},
+                               {"source", {{"type", "registry"}, {"version", "4.0.0+maint.om"}}}},
+                              {{"kind", "example"}, {"name", "msl/01"}, {"source", {{"type", "path"}}}}}}}},
+                          {"addons",
+                           {{{"kind", "modelica-library"},
+                             {"name", "Modelica"},
+                             {"state", state},
+                             {"handler", {{"by", "runtime omc"}, {"label", "Modelica library"}}}},
+                            {{"kind", "example"}, {"name", "msl/01"}, {"state", "install"}, {"handler", nullptr}}}},
+                          {"dependencies", nlohmann::json::array()},
+                          {"problems", nlohmann::json::array()}}
+        .dump(2);
+  };
+  std::ofstream(dir / "install.json") << plan("install");
+  std::ofstream(dir / "replace.json") << plan("replace");
+  std::ofstream(bin) << "#!/bin/sh\necho \"$*\" >> '" << calls.string() << "'\n"
+                     << "m=$(cat '" << mode.string() << "')\n"
+                     << "case \"$*\" in\n"
+                     << "  'package list --json') [ \"$m\" = installed ] && echo '[{\"name\": "
+                        "\"modelica-standard-library\", \"version\": \"4.0.0\"}]' || echo '[]';;\n"
+                     << "  'package list omc --json') [ \"$m\" = replace ] && echo '{\"packages\": [{\"name\": "
+                        "\"Modelica\", \"version\": \"4.1.0+maint.om\"}]}' || echo '{\"packages\": []}';;\n"
+                     << "  'package install modelica-standard-library --replace --dry-run --json')\n"
+                     << "    [ \"$m\" = none ] && echo 'paperboat: no package modelica-standard-library in the "
+                        "indexes' >&2 && exit 2\n"
+                     << "    echo 'paperboat: fetching the index' >&2; cat '" << dir.string() << "/'\"$m\".json;;\n"
+                     << "esac\nexit 0\n";
+  fs::permissions(bin, fs::perms::owner_all);
+  const SetEnv paperboat("PAPERBOAT_BIN", bin.string());
+  const SetEnv home("PAPERBOAT_HOME", (dir / "home").string());
+  const auto said = [&] {
+    std::vector<std::string> out;
+    std::ifstream in(calls);
+    for (std::string l; std::getline(in, l);) out.push_back(l);
+    fs::remove(calls);
+    return out;
+  };
+  mo::Omc omc;  // never started: none of these asks omc
+  const auto offer = [&](const std::string& m) {
+    std::ofstream(mode) << m;
+    const json r = op(omc, {{"op", "packages"}, {"action", "msl-offer"}});
+    INFO(r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const json adds = json::parse(R"([{"what": "Modelica library", "name": "Modelica 4.0.0+maint.om"}])");
+
+  // none: Install, with what the package adds (its examples not listed)
+  json o = offer("install");
+  CHECK(o["offer"] == "install");
+  CHECK(o["package"] == "modelica-standard-library");
+  CHECK(o["version"] == "4.0.0");
+  CHECK(o["adds"] == adds);
+  CHECK(o["yours"] == "");
+  CHECK(said() == std::vector<std::string>{"package list --json",
+                                           "package install modelica-standard-library --replace --dry-run --json"});
+
+  // a Modelica of yours in its way: Replace, naming yours
+  o = offer("replace");
+  CHECK(o["offer"] == "replace");
+  CHECK(o["yours"] == "4.1.0+maint.om");
+  CHECK(o["adds"] == adds);
+  said();
+
+  // the package installed, or indexes without it (an older paperboat): nothing to offer
+  CHECK(offer("installed")["offer"] == "");
+  CHECK(said() == std::vector<std::string>{"package list --json"});
+  CHECK(offer("none")["offer"] == "");
+  said();
+
+  // Replace is the install every install is (package_install, in the background), with --replace
+  const json started = op(
+      omc,
+      {{"op", "package_install"}, {"package", "modelica-standard-library"}, {"version", "4.0.0"}, {"replace", true}});
+  REQUIRE(started["ok"] == true);
+  for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
+    if (op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"].value("state", "") !=
+        "working")
+      break;
+  CHECK(said() == std::vector<std::string>{"package install modelica-standard-library@4.0.0 --replace"});
+
+  // Not now and Keep mine are kept in Paperboat's home: never asked again, paperboat not even run; and a first model
+  // doesn't install the library behind your back
+  CHECK_FALSE(mo::msl_declined());
+  CHECK(op(omc, {{"op", "packages"}, {"action", "msl-answer"}, {"answer", "not-now"}})["ok"] == true);
+  CHECK(mo::msl_declined());
+  CHECK(fs::exists(dir / "home" / "articula" / "msl-offer.txt"));
+  CHECK(offer("install")["offer"] == "");
+  CHECK(said().empty());
+  fs::remove(dir / "home" / "articula" / "msl-offer.txt");
+  CHECK(op(omc, {{"op", "packages"}, {"action", "msl-answer"}, {"answer", "keep-mine"}})["ok"] == true);
+  CHECK(offer("replace")["offer"] == "");
+  CHECK(op(omc, {{"op", "packages"}, {"action", "msl-answer"}, {"answer", "install"}})["ok"] ==
+        false);  // only a no is an answer
+  fs::remove_all(dir);
 }
 
 // A Paperboat home of the test's own ($PAPERBOAT_HOME), and a paperboat ($PAPERBOAT_BIN) that knows one

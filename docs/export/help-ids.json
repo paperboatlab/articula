@@ -199,6 +199,11 @@
       "title": "Open an example of a package you don't have"
     },
     {
+      "id": "articula.dialog.msl-offer",
+      "kind": "dialog",
+      "title": "Install the Modelica Standard Library"
+    },
+    {
       "id": "articula.dialog.app-switcher",
       "kind": "dialog",
       "title": "Switch app"
@@ -265,6 +270,21 @@
     },
     {
       "id": "articula.msg.library-not-installed",
+      "kind": "message",
+      "title": "{package} wasn't installed"
+    },
+    {
+      "id": "articula.msg.msl-installing",
+      "kind": "message",
+      "title": "Installing {package}"
+    },
+    {
+      "id": "articula.msg.msl-installed",
+      "kind": "message",
+      "title": "{package} installed"
+    },
+    {
+      "id": "articula.msg.msl-not-installed",
       "kind": "message",
       "title": "{package} wasn't installed"
     },

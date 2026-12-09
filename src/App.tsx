@@ -44,18 +44,12 @@ import {
 import {
   ExampleBanner,
   ExampleOffer,
-  EXAMPLES_TO_INSTALL_LABEL,
-  exampleLine,
   examplePackage,
-  installOffer,
-  offeredAddons,
-  type OfferedAddon,
   chordMatches,
   exampleFromUrl,
   isEnabled,
   useShortcuts,
   type Command,
-  type Example,
   type TransferMode,
 } from "@paperboatlab/ui";
 import { ArticulaTransfer, exportKinds, importKinds, type Run as TransferRun } from "./transfer/Transfer.tsx";
@@ -115,8 +109,9 @@ import { checkedBalance, overdetermined } from "./notch/notch.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
 import { libraryNews } from "./library/news.ts";
 import { MslOffer } from "./library/MslOffer.tsx";
+import { useExamples } from "./library/examples.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
-import { MAKE_LEAD, MAKE_WHY, madeLibraries, makeLicenceHint, omcMake, waitJob } from "./library/make.ts";
+import { MAKE_LEAD, MAKE_WHY, madeLibraries, makeLicenceHint, omcMake } from "./library/make.ts";
 import { MakePackage } from "@paperboatlab/ui/packages";
 import { ExtendDialog, LibraryClass, classOfLibraryFile } from "./library/LibraryClass.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
@@ -527,26 +522,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     [omc],
   );
   useEffect(() => void readHubs(), [readHubs]);
-  // Ctrl K's Open example: <name> (paperboat#72): paperboat-examples' Modelica ones, read once; [] without Paperboat
-  const [examples, setExamples] = useState<Example[]>([]);
-  const readExamples = useCallback(
-    () =>
-      omc.op<Example[]>("examples").then(
-        (l) => setExamples(Array.isArray(l) ? l : []),
-        () => {},
-      ),
-    [omc],
-  );
-  useEffect(() => void readExamples(), [readExamples]);
-  // the offer to install the package of an example you don't have (paperboat#296): which, and what the package adds
-  const [offer, setOffer] = useState<{
-    id: string;
-    name: string;
-    pkg: string;
-    version?: string;
-    index?: string;
-    adds?: OfferedAddon[];
-  } | null>(null);
   const classes = useClassIndex(omc);
 
   const model = api?.model;
@@ -920,6 +895,18 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   };
   // its Copy goes to the folder it was opened from (the URL's `to`), else one the user picks
   const exampleTo = opened?.id === example?.id ? opened?.to : undefined;
+  // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
+  const copyTo = example ? exampleTo : place?.root;
+  // the examples for Ctrl K, Open example, and the offer to install the package of one you don't have
+  const {
+    examples,
+    offer,
+    offerExample,
+    closeOffer,
+    openExample,
+    installAndOpen,
+    footer: exampleFooter,
+  } = useExamples(omc, copyTo, show, fail);
   const banner = example && (
     <div data-help={HELP["example-banner"]} style={{ display: "contents" }}>
       <ExampleBanner
@@ -1565,67 +1552,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // every render: the File menu's handlers close over the workspace and the open model
-  // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
-  const copyTo = example ? exampleTo : place?.root;
-  // Open example: where it is, in a new window (paperboat example open). One of a package you don't have, from the
-  // indexes or a link, is offered first (paperboat#296, the kit's ExampleOffer: what the package adds, from its
-  // install's dry run); Install and open installs it as every install does (package_install), then opens it.
-  type Offer = NonNullable<typeof offer>;
-  const offerExample = (o: Offer) => {
-    setOffer(o);
-    const said = (adds: OfferedAddon[]) => setOffer((x) => (x && x.id === o.id ? { ...x, adds } : x));
-    omc.op("package_plan", { package: o.pkg }).then(
-      (plan) => said(offeredAddons(plan)),
-      () => said([]),
-    );
-  };
-  const openExample = (id: string) =>
-    omc.op("example_open", copyTo ? { example: id, to: copyTo } : { example: id }).then(
-      (r) => {
-        const i = installOffer(r);
-        if (i)
-          offerExample({
-            id,
-            name: examples.find((x) => x.id === id)?.name ?? id.split("/").pop()!,
-            pkg: i.package,
-            version: i.version || undefined,
-          });
-      },
-      (e) => fail(e, "articula.msg.example-not-opened"),
-    );
-  const installAndOpen = (o: Offer) => {
-    const version = o.version ?? examples.find((x) => x.id === o.id)?.version ?? "";
-    const t = show({
-      ...toast("articula.msg.library-installing", { package: o.pkg, line: `for the example ${o.name}` }),
-      state: "working",
-    });
-    omc
-      .op<{ job: number }>("package_install", { package: o.pkg, version })
-      .then(({ job }) =>
-        waitJob(
-          omc,
-          job,
-          (line) =>
-            show({ id: t, ...toast("articula.msg.library-installing", { package: o.pkg, line }), state: "working" }),
-          o.pkg,
-        ),
-      )
-      .then(
-        async () => {
-          await readExamples();
-          show({
-            id: t,
-            ...toast("articula.msg.library-installed", {
-              package: o.pkg,
-              version: version ? ` ${version}` : "",
-              example: o.name,
-            }),
-          });
-          await openExample(o.id);
-        },
-        (e) => show({ id: t, ...failed("articula.msg.library-not-installed", e, { package: o.pkg }) }),
-      );
-  };
   // Screenshot and annotate (Alt S, the kit's): Save writes into the folder's or hub's screenshots/ (the server's
   // POST /api/screenshot); none in an example
   const shot = useScreenshot({
@@ -1793,14 +1719,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     ],
     [commands, workspace],
   );
-  // Ctrl K's line over the keys for an example of a package you don't have: what Enter does
-  const exampleFooter = (sel: SearchItem | undefined) => {
-    const e =
-      sel?.group === EXAMPLES_TO_INSTALL_LABEL
-        ? examples.find((x) => `example:${x.id}` === sel.id && x.source === "index")
-        : undefined;
-    return e ? exampleLine(e) : undefined;
-  };
   const live = running || status.state === "checking";
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
   const bar = useBarFit();
@@ -2529,7 +2447,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 index={offer.index}
                 adds={offer.adds}
                 onInstall={() => installAndOpen(offer)}
-                onClose={() => setOffer(null)}
+                onClose={closeOffer}
               />
             </HelpScope>
           )}

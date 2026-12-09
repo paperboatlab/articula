@@ -96,7 +96,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `messages.ts` | The message catalogue: every toast the page shows and every refusal the server sends. |
 | `canvas/` | The diagram (on @xyflow/react and the kit's canvas), quick-add (`/`), domain colours. |
 | `icon/` | The Icon view (the icon editor), `look.ts` (its rules: shapes, ports, the Paperboat block's look) and `art.tsx`, a library class's own icon drawn and restyled. |
-| `library/` | The Library panel (`classes.ts`, `Library.tsx`), a library class opened or duplicated, the Libraries panel (`Packages.tsx`), what a model needs (`needs.ts`, `Needs.tsx`), Make a package (`make.ts`), library news (`news.ts`). |
+| `library/` | The Library panel (`classes.ts`, `Library.tsx`), a library class opened or duplicated, the Libraries panel (`Packages.tsx`), what a model needs (`needs.ts`, `Needs.tsx`), Make a package (`make.ts`), library news (`news.ts`), the examples and the offer to install one's package (`useExamples`, `examples.ts`). |
 | `component/` | A component's popover and dialog: a part's parameters (`dialog.ts` reads them, `ComponentDialog.tsx` shows them). |
 | `variables/` | The Variables sheet (`VariablesTree.tsx`) and the Paperboat block. |
 | `notch/` | The run notch: Simulate, the check and the station at the foot of the stage. |

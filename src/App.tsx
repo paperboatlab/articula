@@ -17,49 +17,34 @@ import {
   useScale,
   writeStored,
   type Ask,
-  type SearchItem,
   type Theme,
 } from "@paperboatlab/ui";
 import { DocStates, openTab, orderTabs, tabMenu, tabsToClose, type TabClose } from "@paperboatlab/ui/editor";
-import { chordMatches, isEnabled, useShortcuts, type Command, type TransferMode } from "@paperboatlab/ui";
-import { exportKinds, importKinds, type Run as TransferRun } from "./transfer/Transfer.tsx";
-import { omHelp } from "./shell/help.ts";
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import type { KeyBinding } from "@codemirror/view";
-import { useScreenshot } from "@paperboatlab/ui/annotate";
+import { type TransferMode } from "@paperboatlab/ui";
+import { type Run as TransferRun } from "./transfer/Transfer.tsx";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Morph,
   ServerGone,
   serverFetch,
   baseName,
-  focusFiles,
-  openAnywhere,
-  openInApp,
-  switchItems,
-  type AppEntry,
-  type AppSession,
-  type SwitchItem,
   loadSettings,
   parseRecent,
   useSettings,
   type LoadedSettings,
   type SettingsIO,
-  recentFor,
-  recentMenu,
   shell,
   Start,
   useOpening,
-  when,
   type Opening as OpeningState,
   type RecentEntry,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
-import { type FileEntry } from "@paperboatlab/ui/files";
 import { editorFromToml, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { RunNotch } from "./notch/index.tsx";
 import { useClassIndex } from "./library/Library.tsx";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
-import { MAKE_WHY, omcMake } from "./library/make.ts";
+import { omcMake } from "./library/make.ts";
 import { ExtendDialog } from "./library/LibraryClass.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
 import { OmcClient, type OmcStatus } from "./omc/omc.ts";
@@ -69,9 +54,8 @@ import { ComponentDialog } from "./component/ComponentDialog.tsx";
 import { atom, parseValue } from "./omc/parse.ts";
 import { InterfaceSheet, SHEET_GAP, SHEET_OVER, SHEET_W, SLIM } from "./variables/index.tsx";
 import { focusPanels, fromFocusPanels } from "./shell/focusPanels.ts";
-import { commandItems } from "./shell/menus.ts";
-import { articulaCommands, type Focus, type Side, type Stage } from "./shell/commands.ts";
-import { HELP, docsAt, f1Key, toast } from "./shell/docs.ts";
+import { type Focus, type Side, type Stage } from "./shell/commands.ts";
+import { HELP, docsAt } from "./shell/docs.ts";
 import { useTheme } from "@paperboatlab/ui";
 import { Opening, openingWords } from "./shell/Opening.tsx";
 import { stopWhere, stopWords } from "./simulate/Simulate.tsx";
@@ -87,6 +71,8 @@ import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./
 import type { Dialog } from "./state/dialogs.ts";
 import type { ConsoleTab } from "./state/console.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
+import { useSwitcher } from "./shell/switcher.tsx";
+import { useStudioCommands } from "./shell/studioCommands.ts";
 import { PANELS, TopBar } from "./shell/TopBar.tsx";
 import { FilesRail } from "./shell/FilesRail.tsx";
 import { StageView } from "./shell/StageView.tsx";
@@ -587,7 +573,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   useEffect(() => {
     document.title = workingFile ? `${fileDirty ? "● " : ""}${workingFile} · Articula` : "Articula";
   }, [workingFile, fileDirty]);
-  /** A create/delete/duplicate changed the folder: read its tree again. */
   const {
     banner,
     closeDocuments,
@@ -657,106 +642,35 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     show,
     strip,
   });
-  // a deep link opens a file (another app's Open in Articula, a morph): ?open=<path in the workspace>, or a whole path
-  const deepOpen = useRef(new URLSearchParams(location.search).get("open"));
-  useEffect(() => {
-    const p = deepOpen.current;
-    if (!p || place === undefined) return;
-    deepOpen.current = null;
-    void openDocument(/^(\/|~|[A-Za-z]:[\\/])/.test(p) || !place ? p : `${place.root}/${p}`);
-  }, [place]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the workspace is known
-  // Open in Malachite (the well, Settings › Hub): this window morphs into Malachite on the workspace, or a new one opens,
-  // as the setting says; never a second window of the CLI's (articula#175)
-  const openInMalachite = () =>
-    place &&
-    void openInApp(
-      { app: "malachite", label: "Malachite" },
-      () => omc.op<{ url: string }>("hub_open_malachite", { root: place.root }),
-      { mode: shared.open, before: settle, path: "" },
-    ).then(went, (e) => stay(e, "articula.msg.malachite-not-opened"));
-  // the well's Files key (Show files): the rail on Files, shown, its tree focused; Switch app… (Alt A): this
-  // workspace's running apps and recent files, a file opening here or in its app (paperboat-ui#129)
-  const showFiles = () => {
-    setRail("files");
-    toggle("l", false);
-    focusFiles();
-  };
-  const [switcher, setSwitcher] = useState<SwitchItem[] | null>(null);
-  const [apps, setApps] = useState<AppEntry[]>([]);
-  const openSwitcher = () => {
-    if (!place) return;
-    void Promise.all([
-      omc.op<AppSession[]>("sessions").catch(() => []),
-      omc.op<(AppEntry & { installed?: unknown })[]>("apps").catch(() => []),
-    ]).then(([s, a]) => {
-      setApps(a.filter((x) => x.installed));
-      setSwitcher(switchItems(s, recent, place.root, "articula"));
-    });
-  };
-  const switchFile = (p: string) =>
-    place &&
-    void openAnywhere(p, {
-      apps,
-      self: "articula",
-      mode: shared.open,
-      here: (x) => void openDocument(`${place.root}/${x}`),
-      before: settle,
-      openIn: (app, path) => omc.op<{ url: string }>("app_open", { app, root: place.root, path }),
-    }).then(went, (e) => stay(e, "articula.msg.open-elsewhere-failed", { name: baseName(p) }));
-  /** A recent entry: a folder opens, a hub connects, a file opens (in its folder or hub). A folder that is
-   *  gone leaves the list. */
-  const openRecent = (e: RecentEntry) => {
-    if (e.kind === "file") return void openDocument(e.path);
-    const go =
-      e.kind === "hub" && e.hub
-        ? () => omc.op<Place>("connect", { hub: e.hub })
-        : () => omc.op<Place>("open_folder", { path: e.path });
-    switchPlace(
-      e.kind === "hub" && e.hub ? { name: baseName(e.path), hub: e.hub } : { name: baseName(e.path), path: e.path },
-      () =>
-        go().catch(async (err: Error) => {
-          if (!/^no hub/.test(err.message))
-            await omc.op("recent_forget", { kind: e.kind, path: e.path }).catch(() => undefined);
-          throw err;
-        }),
-    );
-  };
-  const clearRecent = () =>
-    void omc.op("recent_forget").then(
-      () => setRecent([]),
-      (e: Error) => fail(e),
-    );
-  const recentItems = recentMenu(
-    recentFor({ version: 1, recent }, "articula", { hubs: malachite }),
+  const {
+    apps,
+    describeFile,
+    onDrop,
+    openInMalachite,
     openRecent,
-    clearRecent,
-  );
-  /** Our picker's preview of a hub file: when it changed, its size (the server's `at`, `size`). */
-  const describeFile = (e: FileEntry) => {
-    const { at, size } = e as FileEntry & { at?: number; size?: number };
-    return (
-      <dl className="facts">
-        {at !== undefined && (
-          <>
-            <dt>changed</dt>
-            <dd>{when(at, Date.now() / 1000)}</dd>
-          </>
-        )}
-        {size !== undefined && (
-          <>
-            <dt>size</dt>
-            <dd>{size < 1024 ? `${size} B` : `${(size / 1024).toFixed(1)} KB`}</dd>
-          </>
-        )}
-      </dl>
-    );
-  };
-  /** A .mo dropped on the Start page: its text lands in Articula's own folder (a page gets no real path). */
-  const onDrop = (e: DragEvent) => {
-    const f = [...e.dataTransfer.files].find((one) => one.name.endsWith(".mo"));
-    if (!f) return void show(toast("articula.msg.drop-mo"));
-    void f.text().then((text) => openDocument(f.name, text));
-  };
+    openSwitcher,
+    recentItems,
+    setSwitcher,
+    showFiles,
+    switchFile,
+    switcher,
+  } = useSwitcher({
+    fail,
+    malachite,
+    omc,
+    openDocument,
+    place,
+    recent,
+    setRail,
+    setRecent,
+    settle,
+    shared,
+    show,
+    stay,
+    switchPlace,
+    toggle,
+    went,
+  });
   const shownDocs = orderTabs(
     docs.map((d) => d.file),
     pinned,
@@ -801,7 +715,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     say(`Created ${made.model}`);
   };
 
-  /** The qualified package of an entry (a package itself, or a class's parent), or "". */
   const {
     duplicate,
     fileSteps,
@@ -858,193 +771,74 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     workspace,
   });
 
-  // F1: the selected text, else the class of the selected part, read when the key is pressed.
-  const latestApi = useRef(api);
-  latestApi.current = api;
-  const helpContext = () => {
-    const text = window.getSelection()?.toString().trim();
-    if (text) return text.split("\n")[0].slice(0, 120);
-    const now = latestApi.current;
-    const part = now?.model?.components.find((c) => now.selection.includes(c.name));
-    return part?.class ?? "";
-  };
-  // F1 (the window's, so Help… in a menu or Ctrl K always opens Help): the docs' page of the panel or dialog with the
-  // focus (its help id, the kit's helpAtFocus); on the model itself, its diagram or text, or with nothing focused,
-  // Help with the class's documentation, as before
-  useEffect(() => {
-    const on = f1Key(() => openHelp(helpContext()));
-    addEventListener("keydown", on);
-    return () => removeEventListener("keydown", on);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // every render: the File menu's handlers close over the workspace and the open model
-  // Screenshot and annotate (Alt S, the kit's): Save writes into the folder's or hub's screenshots/ (the server's
-  // POST /api/screenshot); none in an example
-  const shot = useScreenshot({
-    app: "articula",
-    folder: place?.name,
-    save:
-      place && !readOnly
-        ? async (files) => {
-            for (const f of files) {
-              const r = await fetch(`/api/screenshot?name=${f.path.replace(/^screenshots\//, "")}`, {
-                method: "POST",
-                body: f.data,
-              });
-              if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.statusText);
-            }
-          }
-        : null,
-    notify: notes.show,
-  });
-  const commands: Command[] = articulaCommands({
-    place: place ?? null,
-    model: !!model,
-    hubs: malachite,
-    recent: recentItems,
-    readOnly,
-    chosen: chosenFiles.length,
-    makeWhy: MAKE_WHY,
-    stationWhy: exportWhy,
-    exportKinds: exportKinds({ model, stationWhy: exportWhy || undefined, run: lastRun }),
-    importKinds: importKinds(model),
-    undo: {
-      files: !!undoWords.files,
-      undo: undoWords.undo,
-      redo: undoWords.redo,
-      canUndo: undoWords.files ? fileSteps.canUndo : actions.canUndo,
-      canRedo: undoWords.files ? fileSteps.canRedo : actions.canRedo,
-    },
+  const { commands, helpProvider, searchItems, shot, textKeys } = useStudioCommands({
+    actions,
+    api,
+    chosenFiles,
+    closeDocuments,
+    closePlace,
+    current,
     editor,
-    setEditor,
-    messages: messages.length,
-    consoleShown: state.console.shown,
-    messagesShown: state.console.shown && state.console.tab === "messages",
-    running,
-    stages: stageOptions,
-    stage: stageView,
-    view,
-    focus,
-    shown: (s) => (s === "l" ? fit.shown("l") : side),
-    focusMode: { on: focusMode.on, onToggle: focusMode.toggle },
-    theme,
+    editorHandle,
     examples,
-    tabs: { current, preview },
-    on: {
-      newModel: () =>
-        setQuestion({
-          help: HELP["new-model"],
-          title: "New model",
-          label: "Model name",
-          value: "NewModel",
-          ok: "Create",
-          run: async (name) => {
-            if (editorHandle.current?.dirty) await editorHandle.current.save();
-            else if (actions.dirty) await actions.save();
-            await actions
-              .newModel(name.endsWith(".mo") ? name : `${name}.mo`)
-              .catch((e) => fail(e, "articula.msg.model-not-made"));
-            await readPlace();
-            refreshWorkspace();
-          },
-        }),
-      openFile,
-      openFolder: pickFolder,
-      connect: openConnect,
-      save: () => void saveCurrent().catch((e) => fail(e, "articula.msg.not-saved")),
-      saveAs,
-      closeFile: () => model?.file && guard(undefined, (autosave) => closeDocuments([model.file!], autosave)),
-      closePlace,
-      settings: openSettings,
-      newClass: () => openNewClass(),
-      newPackage: () => newPackage(),
-      loadLibrary: () => openDialog("library"),
-      transfer: (mode, kind) => openTransfer(mode, kind),
-      undoFiles: () => {
-        void fileSteps.undo();
-      },
-      redoFiles: () => {
-        void fileSteps.redo();
-      },
-      undo: actions.undo,
-      redo: actions.redo,
-      check: () => void runCheck(),
-      flat: () => (setView("flat"), setSide(() => true)),
-      messages: () => openConsole("messages"),
-      simulate: () => (
-        setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))
-      ),
-      cancel: () => window.dispatchEvent(new Event("articula:cancel")),
-      solver: () => window.dispatchEvent(new Event("articula:solver")),
-      libraries: () => openDialog("packages"),
-      runtimes: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "articula.msg.launcher-not-opened")),
-      search: () => openDialog("search"),
-      toggle: (s) => fit.toggle(s),
-      console: toggleConsole,
-      notch: () => notch.current?.toggle(),
-      stage: setStageView,
-      view: (v) => (setView(v), setSide(() => true)),
-      focus: (f) => (setFocus(f), setSide(() => true)),
-      setTheme,
-      help: () => openHelp(helpContext()),
-      shortcuts: () => openSettings("shortcuts"),
-      about: () => openDialog("about"),
-      keep,
-      openExample: (id) => void openExample(id),
-      offerExample: (e) =>
-        offerExample({
-          id: e.id,
-          name: e.name,
-          pkg: e.package!,
-          version: e.version ?? undefined,
-          index: e.index ?? undefined,
-        }),
-      files: showFiles,
-      switchApp: openSwitcher,
-      make: () => setMaking(chosenFiles),
-    },
+    exportWhy,
+    fail,
+    fileSteps,
+    fit,
+    focus,
+    focusMode,
+    guard,
+    keep,
+    lastRun,
+    malachite,
+    messages,
+    model,
+    newPackage,
+    notch,
+    notes,
+    offerExample,
+    omc,
+    openConnect,
+    openConsole,
+    openDialog,
+    openDocument,
+    openExample,
+    openFile,
+    openHelp,
+    openNewClass,
+    openSettings,
+    openSwitcher,
+    openTransfer,
+    pickFolder,
+    place,
+    preview,
+    readOnly,
+    readPlace,
+    recentItems,
+    refreshWorkspace,
+    runCheck,
+    running,
+    saveAs,
+    saveCurrent,
+    setEditor,
+    setFocus,
+    setMaking,
+    setQuestion,
+    setSide,
+    setStageView,
+    setTheme,
+    setView,
+    showFiles,
+    side,
+    stageOptions,
+    stageView,
+    state,
+    theme,
+    toggleConsole,
+    undoWords,
+    view,
+    workspace,
   });
-  commands.push(...shot.commands);
-  useShortcuts(commands);
-  // Articula's shortcuts in the Text view's editor go ahead of Vim's or Helix's mode (Ctrl B is Vim's page up, Ctrl R
-  // its redo): the editor claims the key, so the mode leaves it, and the window's useShortcuts runs the command as
-  // it does everywhere else. Only keys that aren't text (with Ctrl or Alt, or F1…), and only while the command runs.
-  const commandsRef = useRef(commands);
-  commandsRef.current = commands;
-  const textKeys = useMemo<KeyBinding[]>(
-    () => [
-      {
-        any: (_view, e) =>
-          commandsRef.current.some(
-            (c) =>
-              c.chord &&
-              (c.chord.ctrl || c.chord.alt || /^f\d+$/.test(c.chord.key)) &&
-              chordMatches(c.chord, e) &&
-              isEnabled(c),
-          ),
-      },
-    ],
-    [],
-  );
-  const helpProvider = useMemo(() => omHelp(omc), [omc]);
-
-  const searchItems = useMemo<SearchItem[]>(
-    () => [
-      ...commandItems(commands),
-      ...(workspace?.entries ?? [])
-        .filter((e) => e.kind === "class")
-        .map(
-          (e): SearchItem => ({
-            id: `file:${e.path}`,
-            label: e.name,
-            group: "Files",
-            detail: e.path.slice((workspace?.root.length ?? 0) + 1),
-            run: () => void openDocument(e.path, undefined, true, true),
-          }),
-        ),
-    ],
-    [commands, workspace],
-  );
   const live = running || status.state === "checking";
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
   const bar = useBarFit();

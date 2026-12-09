@@ -1,0 +1,372 @@
+// Every command of the window, for its menus, Ctrl K and its shortcuts (shell/commands.ts lists them),
+// with F1's help, the screenshot's, the Text view's keys and Ctrl K's files.
+import type { KeyBinding } from "@codemirror/view";
+import {
+  type Ask,
+  chordMatches,
+  type Command,
+  type Example,
+  isEnabled,
+  type MenuEntry,
+  type Message,
+  type NotchHandle,
+  type SearchItem,
+  type Theme,
+  type TransferMode,
+  type usePanelFit,
+  useShortcuts,
+  type useToasts,
+} from "@paperboatlab/ui";
+import { useScreenshot } from "@paperboatlab/ui/annotate";
+import type { EditorSettings } from "@paperboatlab/ui/editor";
+import type { FileHistory } from "@paperboatlab/ui/files";
+import type { Workspace as Place } from "@paperboatlab/ui/workspace";
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
+import type { Offer } from "../library/examples.ts";
+import { MAKE_WHY } from "../library/make.ts";
+import type { MessageId, Values } from "../messages.ts";
+import type { StudioApi, StudioModel } from "../model/types.ts";
+import type { OmcClient } from "../omc/omc.ts";
+import type { View } from "../source/Split.tsx";
+import type { ConsoleTab } from "../state/console.ts";
+import type { Dialog } from "../state/dialogs.ts";
+import type { PageState } from "../state/page.tsx";
+import type { Actions } from "../store/index.tsx";
+import type { TextEditorHandle } from "../text/TextStage.tsx";
+import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
+import { articulaCommands, type Focus, type Stage } from "./commands.ts";
+import { f1Key, HELP } from "./docs.ts";
+import { omHelp } from "./help.ts";
+import { commandItems } from "./menus.ts";
+import type { Workspace, WorkspaceEntry } from "./workspace.ts";
+
+export type StudioCommandsOf = {
+  actions: Actions;
+  api: StudioApi | null;
+  chosenFiles: string[];
+  closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
+  closePlace: () => void;
+  current: string | null;
+  editor: EditorSettings;
+  editorHandle: RefObject<TextEditorHandle | null>;
+  examples: Example[];
+  exportWhy:
+    | ""
+    | "only a model or a block can be exported to Paperboat"
+    | "add a public parameter or an input/output first";
+  fail: (e: Error, id?: MessageId, params?: Values) => void;
+  fileSteps: FileHistory;
+  fit: ReturnType<typeof usePanelFit>;
+  focus: Focus;
+  focusMode: { on: boolean; toggle: () => void; leave: () => void };
+  guard: (closing: string | undefined, then: (autosave: boolean) => Promise<void> | void) => void;
+  keep: (id: string | null) => void;
+  lastRun: TransferRun | null;
+  malachite: boolean;
+  messages: Message[];
+  model: StudioModel | undefined;
+  newPackage: (entry?: WorkspaceEntry) => void;
+  notch: RefObject<NotchHandle | null>;
+  notes: ReturnType<typeof useToasts>;
+  offerExample: (o: Offer) => void;
+  omc: OmcClient;
+  openConnect: () => undefined;
+  openConsole: (tab: ConsoleTab) => void;
+  openDialog: (dialog: Dialog) => void;
+  openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
+  openExample: (id: string) => Promise<void>;
+  openFile: () => void;
+  openHelp: (query: string) => void;
+  openNewClass: (entry?: WorkspaceEntry) => void;
+  openSettings: (page: string) => void;
+  openSwitcher: () => void;
+  openTransfer: (mode: TransferMode, kind?: string) => void;
+  pickFolder: () => void;
+  place: Place | null | undefined;
+  preview: string | null;
+  readOnly: string | undefined;
+  readPlace: () => Promise<void>;
+  recentItems: MenuEntry[];
+  refreshWorkspace: () => void;
+  runCheck: (quiet?: boolean) => Promise<unknown>;
+  running: boolean;
+  saveAs: () => void;
+  saveCurrent: () => Promise<void>;
+  setEditor: (next: EditorSettings) => void;
+  setFocus: Dispatch<SetStateAction<Focus>>;
+  setMaking: Dispatch<SetStateAction<string[] | null>>;
+  setQuestion: Dispatch<SetStateAction<Ask | null>>;
+  setSide: (f: (shown: boolean) => boolean) => void;
+  setStageView: Dispatch<SetStateAction<Stage>>;
+  setTheme: (t: Theme) => void;
+  setView: Dispatch<SetStateAction<View>>;
+  showFiles: () => void;
+  side: boolean;
+  stageOptions: { value: Stage; label: string; hint: string }[];
+  stageView: Stage;
+  state: PageState;
+  theme: Theme;
+  toggleConsole: () => void;
+  undoWords: { files: boolean; undo: string; redo: string };
+  view: View;
+  workspace: Workspace | null;
+};
+
+export function useStudioCommands(o: StudioCommandsOf) {
+  const {
+    actions,
+    api,
+    chosenFiles,
+    closeDocuments,
+    closePlace,
+    current,
+    editor,
+    editorHandle,
+    examples,
+    exportWhy,
+    fail,
+    fileSteps,
+    fit,
+    focus,
+    focusMode,
+    guard,
+    keep,
+    lastRun,
+    malachite,
+    messages,
+    model,
+    newPackage,
+    notch,
+    notes,
+    offerExample,
+    omc,
+    openConnect,
+    openConsole,
+    openDialog,
+    openDocument,
+    openExample,
+    openFile,
+    openHelp,
+    openNewClass,
+    openSettings,
+    openSwitcher,
+    openTransfer,
+    pickFolder,
+    place,
+    preview,
+    readOnly,
+    readPlace,
+    recentItems,
+    refreshWorkspace,
+    runCheck,
+    running,
+    saveAs,
+    saveCurrent,
+    setEditor,
+    setFocus,
+    setMaking,
+    setQuestion,
+    setSide,
+    setStageView,
+    setTheme,
+    setView,
+    showFiles,
+    side,
+    stageOptions,
+    stageView,
+    state,
+    theme,
+    toggleConsole,
+    undoWords,
+    view,
+    workspace,
+  } = o;
+  // F1: the selected text, else the class of the selected part, read when the key is pressed.
+  const latestApi = useRef(api);
+  latestApi.current = api;
+  const helpContext = () => {
+    const text = window.getSelection()?.toString().trim();
+    if (text) return text.split("\n")[0].slice(0, 120);
+    const now = latestApi.current;
+    const part = now?.model?.components.find((c) => now.selection.includes(c.name));
+    return part?.class ?? "";
+  };
+  // F1 (the window's, so Help… in a menu or Ctrl K always opens Help): the docs' page of the panel or dialog with the
+  // focus (its help id, the kit's helpAtFocus); on the model itself, its diagram or text, or with nothing focused,
+  // Help with the class's documentation, as before
+  useEffect(() => {
+    const on = f1Key(() => openHelp(helpContext()));
+    addEventListener("keydown", on);
+    return () => removeEventListener("keydown", on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // every render: the File menu's handlers close over the workspace and the open model
+  // Screenshot and annotate (Alt S, the kit's): Save writes into the folder's or hub's screenshots/ (the server's
+  // POST /api/screenshot); none in an example
+  const shot = useScreenshot({
+    app: "articula",
+    folder: place?.name,
+    save:
+      place && !readOnly
+        ? async (files) => {
+            for (const f of files) {
+              const r = await fetch(`/api/screenshot?name=${f.path.replace(/^screenshots\//, "")}`, {
+                method: "POST",
+                body: f.data,
+              });
+              if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.statusText);
+            }
+          }
+        : null,
+    notify: notes.show,
+  });
+  const commands: Command[] = articulaCommands({
+    place: place ?? null,
+    model: !!model,
+    hubs: malachite,
+    recent: recentItems,
+    readOnly,
+    chosen: chosenFiles.length,
+    makeWhy: MAKE_WHY,
+    stationWhy: exportWhy,
+    exportKinds: exportKinds({ model, stationWhy: exportWhy || undefined, run: lastRun }),
+    importKinds: importKinds(model),
+    undo: {
+      files: !!undoWords.files,
+      undo: undoWords.undo,
+      redo: undoWords.redo,
+      canUndo: undoWords.files ? fileSteps.canUndo : actions.canUndo,
+      canRedo: undoWords.files ? fileSteps.canRedo : actions.canRedo,
+    },
+    editor,
+    setEditor,
+    messages: messages.length,
+    consoleShown: state.console.shown,
+    messagesShown: state.console.shown && state.console.tab === "messages",
+    running,
+    stages: stageOptions,
+    stage: stageView,
+    view,
+    focus,
+    shown: (s) => (s === "l" ? fit.shown("l") : side),
+    focusMode: { on: focusMode.on, onToggle: focusMode.toggle },
+    theme,
+    examples,
+    tabs: { current, preview },
+    on: {
+      newModel: () =>
+        setQuestion({
+          help: HELP["new-model"],
+          title: "New model",
+          label: "Model name",
+          value: "NewModel",
+          ok: "Create",
+          run: async (name) => {
+            if (editorHandle.current?.dirty) await editorHandle.current.save();
+            else if (actions.dirty) await actions.save();
+            await actions
+              .newModel(name.endsWith(".mo") ? name : `${name}.mo`)
+              .catch((e) => fail(e, "articula.msg.model-not-made"));
+            await readPlace();
+            refreshWorkspace();
+          },
+        }),
+      openFile,
+      openFolder: pickFolder,
+      connect: openConnect,
+      save: () => void saveCurrent().catch((e) => fail(e, "articula.msg.not-saved")),
+      saveAs,
+      closeFile: () => model?.file && guard(undefined, (autosave) => closeDocuments([model.file!], autosave)),
+      closePlace,
+      settings: openSettings,
+      newClass: () => openNewClass(),
+      newPackage: () => newPackage(),
+      loadLibrary: () => openDialog("library"),
+      transfer: (mode, kind) => openTransfer(mode, kind),
+      undoFiles: () => {
+        void fileSteps.undo();
+      },
+      redoFiles: () => {
+        void fileSteps.redo();
+      },
+      undo: actions.undo,
+      redo: actions.redo,
+      check: () => void runCheck(),
+      flat: () => (setView("flat"), setSide(() => true)),
+      messages: () => openConsole("messages"),
+      simulate: () => (
+        setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))
+      ),
+      cancel: () => window.dispatchEvent(new Event("articula:cancel")),
+      solver: () => window.dispatchEvent(new Event("articula:solver")),
+      libraries: () => openDialog("packages"),
+      runtimes: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "articula.msg.launcher-not-opened")),
+      search: () => openDialog("search"),
+      toggle: (s) => fit.toggle(s),
+      console: toggleConsole,
+      notch: () => notch.current?.toggle(),
+      stage: setStageView,
+      view: (v) => (setView(v), setSide(() => true)),
+      focus: (f) => (setFocus(f), setSide(() => true)),
+      setTheme,
+      help: () => openHelp(helpContext()),
+      shortcuts: () => openSettings("shortcuts"),
+      about: () => openDialog("about"),
+      keep,
+      openExample: (id) => void openExample(id),
+      offerExample: (e) =>
+        offerExample({
+          id: e.id,
+          name: e.name,
+          pkg: e.package!,
+          version: e.version ?? undefined,
+          index: e.index ?? undefined,
+        }),
+      files: showFiles,
+      switchApp: openSwitcher,
+      make: () => setMaking(chosenFiles),
+    },
+  });
+  commands.push(...shot.commands);
+  useShortcuts(commands);
+  // Articula's shortcuts in the Text view's editor go ahead of Vim's or Helix's mode (Ctrl B is Vim's page up, Ctrl R
+  // its redo): the editor claims the key, so the mode leaves it, and the window's useShortcuts runs the command as
+  // it does everywhere else. Only keys that aren't text (with Ctrl or Alt, or F1…), and only while the command runs.
+  const commandsRef = useRef(commands);
+  commandsRef.current = commands;
+  const textKeys = useMemo<KeyBinding[]>(
+    () => [
+      {
+        any: (_view, e) =>
+          commandsRef.current.some(
+            (c) =>
+              c.chord &&
+              (c.chord.ctrl || c.chord.alt || /^f\d+$/.test(c.chord.key)) &&
+              chordMatches(c.chord, e) &&
+              isEnabled(c),
+          ),
+      },
+    ],
+    [],
+  );
+  const helpProvider = useMemo(() => omHelp(omc), [omc]);
+
+  const searchItems = useMemo<SearchItem[]>(
+    () => [
+      ...commandItems(commands),
+      ...(workspace?.entries ?? [])
+        .filter((e) => e.kind === "class")
+        .map(
+          (e): SearchItem => ({
+            id: `file:${e.path}`,
+            label: e.name,
+            group: "Files",
+            detail: e.path.slice((workspace?.root.length ?? 0) + 1),
+            run: () => void openDocument(e.path, undefined, true, true),
+          }),
+        ),
+    ],
+    [commands, workspace],
+  );
+  return { commands, helpProvider, searchItems, shot, textKeys };
+}

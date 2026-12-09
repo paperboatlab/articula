@@ -85,12 +85,12 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | Path | What it owns |
 | --- | --- |
 | `main.tsx`, `App.tsx` | Entry point, and the window: the bar, menus, tabs, panels, settings, dialogs and the workspace flow. Most state lives in `Studio` in `App.tsx`. |
-| `state/` | The page's shared state: one reducer over its parts, given by one context (`PageProvider` around `Studio`, `usePage()` inside, `page.tsx`). Each part is a pure module with its own test: `dialogs.ts` (which dialog is open). |
+| `state/` | The page's shared state: one reducer over its parts, given by one context (`PageProvider` around `Studio`, `usePage()` inside, `page.tsx`). Each part is a pure module with its own test: `dialogs.ts` (which dialog is open), `console.ts` (the Console window, its tab, the log). |
 | `omc/omc.ts` | `OmcClient`, the `articula/0` client: `op(name, args)` for an op, `call(expr)` for one omc expression. |
 | `omc/parse.ts` | omc's answers (`{a, "b", {c}}`) as nested arrays. |
 | `model/types.ts` | The shared types: `StudioApi`, `StudioModel`, components, connections, export modes. |
 | `store/` | `useStudioStore` (`index.tsx`), the `StudioApi` the views share. The pure parts: `exprs.ts` (the omc expressions), `plans.ts` (what each action sends), `read.ts` (reading the model back), `diff.ts` (undo and redo through omc), `splice.ts`, `wires.ts`, `looks.ts` (icons per class). |
-| `shell/` | The window's parts: `commands.ts` (the command registry for menus, Ctrl K and shortcuts), `menus.ts`, `docs.ts` (help ids and F1), `Rail.tsx` (Files and Library), `NewClassSheet.tsx` and `newClass.ts`, `Opening.tsx`, `workspace.ts`, `strip.ts` (the tab strip), `focusPanels.ts`, `help.ts`, `Dialogs.tsx`, `SettingsDialog.tsx` and `AboutDialog.tsx` (Settings and About, open as the page's state says). |
+| `shell/` | The window's parts: `commands.ts` (the command registry for menus, Ctrl K and shortcuts), `menus.ts`, `docs.ts` (help ids and F1), `Rail.tsx` (Files and Library), `NewClassSheet.tsx` and `newClass.ts`, `Opening.tsx`, `workspace.ts`, `strip.ts` (the tab strip), `focusPanels.ts`, `help.ts`, `Dialogs.tsx`; dialogs that read the page's state: `SettingsDialog.tsx`, `AboutDialog.tsx`, `ConsoleDialog.tsx`. |
 | `text/` | The Text view (`TextStage.tsx`) and its lint (`textLint.ts`). |
 | `check/` | Check all (`checkAll.ts`): every class of a package checked, one after another, and the results. |
 | `messages.ts` | The message catalogue: every toast the page shows and every refusal the server sends. |

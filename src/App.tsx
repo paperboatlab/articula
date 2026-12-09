@@ -111,7 +111,6 @@ import {
   type FileEntry,
   type FileOps,
   type FileStep,
-  type TrashItem,
 } from "@paperboatlab/ui/files";
 import { editorFromToml, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
@@ -157,7 +156,6 @@ import {
   openClassKind,
   openDoc,
   type Doc,
-  type GitState,
   type Workspace,
   type WorkspaceEntry,
 } from "./shell/workspace.ts";
@@ -169,6 +167,8 @@ import type { Dialog } from "./state/dialogs.ts";
 import { logErrors, type ConsoleTab } from "./state/console.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
 import { ConsoleDialog } from "./shell/ConsoleDialog.tsx";
+import { useGit } from "./shell/git.ts";
+import { useTrash } from "./shell/trash.ts";
 import { AboutDialog } from "./shell/AboutDialog.tsx";
 import { SettingsDialog } from "./shell/SettingsDialog.tsx";
 
@@ -743,17 +743,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     };
   }, [omc, place?.root, workspaceTick]);
 
-  // Git, for the Text view's gutter and the rail's M/U: read again when the folder or what is saved
-  // changes, and when the window regains focus (a commit in a terminal, say).
-  const [git, setGit] = useState<GitState | null>(null);
-  const [gitTick, setGitTick] = useState(0);
-  useEffect(() => {
-    const bump = () => setGitTick((n) => n + 1);
-    window.addEventListener("focus", bump);
-    return () => window.removeEventListener("focus", bump);
-  }, []);
-  const gitRoot = place?.kind === "folder" ? place.root : undefined; // inside a hub no app shows Git
-  const savedState = `${actions.dirty}|${textDirty}`;
+  // Git, for the Text view's gutter and the rail's M/U (inside a hub no app shows Git)
+  const git = useGit(
+    omc,
+    place?.kind === "folder" ? place.root : undefined,
+    `${workspaceTick}|${actions.dirty}|${textDirty}`,
+  );
   const workingFile = model?.file ? model.file.slice(model.file.lastIndexOf("/") + 1) : model?.name;
   const fileDirty = actions.dirty || textDirty;
   // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
@@ -768,21 +763,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   useEffect(() => {
     document.title = workingFile ? `${fileDirty ? "● " : ""}${workingFile} · Articula` : "Articula";
   }, [workingFile, fileDirty]);
-  useEffect(() => {
-    if (!gitRoot) {
-      setGit(null);
-      return;
-    }
-    let live = true;
-    omc.op<GitState | null>("git", { root: gitRoot }).then(
-      (next) => live && setGit(next || null),
-      () => live && setGit(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [omc, gitRoot, workspaceTick, gitTick, savedState]);
-
   /** A create/delete/duplicate changed the folder: read its tree again. */
   const refreshWorkspace = () => setWorkspaceTick((t) => t + 1);
 
@@ -1263,7 +1243,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const abs = (p: string) => `${workspace?.root ?? ""}/${p}`;
   const within_ = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
   const wasOpen = useRef(new Set<string>());
-  const [trashVersion, setTrashVersion] = useState(0);
+  // the trash, for Files › ⋯ › Trash (n)… and its dialog
+  const { trash, changed: trashChanged } = useTrash(() => actions.trashList(), workspace, !!readOnly);
   /** Before a step: the shown model's unsaved text or edits are saved, so a trash, rename or move never leaves them
    *  behind for a later save to write back at the old path. A save that fails stops the step: nothing changes. */
   const saveFirst = async () => {
@@ -1285,11 +1266,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     const next =
       survivors[0]?.file ?? workspace?.entries.find((one) => one.kind === "class" && !within_(one.path, p))?.path;
     if (shownFile.current && within_(shownFile.current, p) && next) await openDocument(next);
-    setTrashVersion((n) => n + 1);
+    trashChanged();
     refreshWorkspace();
   };
   const restoredHere = (rel: string) => {
-    setTrashVersion((n) => n + 1);
+    trashChanged();
     refreshWorkspace();
     const p = abs(rel);
     for (const f of [...wasOpen.current])
@@ -1358,11 +1339,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     return () => removeEventListener("focusin", f);
   }, []);
   const undoWords = editUndoLabels(fileSteps);
-  // the trash, for Files › ⋯ › Trash (n)…: read as the folder opens and after every step
-  const [trashList, setTrashList] = useState<{ list: TrashItem[]; keep: number | null } | null>(null);
-  useEffect(() => {
-    if (workspace && !readOnly) actions.trashList().then(setTrashList, () => setTrashList(null));
-  }, [workspace, readOnly, trashVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rename = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") {
@@ -2000,7 +1976,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     : [
                         ...fileStepMenu(fileSteps),
                         "-",
-                        trashMenuItem(trashList?.list.length ?? 0, () => openDialog("trash")),
+                        trashMenuItem(trash?.list.length ?? 0, () => openDialog("trash")),
                       ]
                 }
                 nested={nested}
@@ -2312,8 +2288,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             <HelpScope id={HELP.trash}>
               <TrashDialog
                 where={tilde(workspace.root, home)}
-                keep={trashList?.keep}
-                list={trashList?.list ?? null}
+                keep={trash?.keep}
+                list={trash?.list ?? null}
                 onClose={() => closeDialog("trash")}
                 onRestore={(t) =>
                   actions.trashRestore(t.id).then(
@@ -2321,18 +2297,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     (e: Error) => fail(e),
                   )
                 }
-                onDelete={(t) =>
-                  actions.trashDelete(t.id).then(
-                    () => setTrashVersion((n) => n + 1),
-                    (e: Error) => fail(e),
-                  )
-                }
-                onEmpty={() =>
-                  actions.trashEmpty().then(
-                    () => setTrashVersion((n) => n + 1),
-                    (e: Error) => fail(e),
-                  )
-                }
+                onDelete={(t) => actions.trashDelete(t.id).then(trashChanged, (e: Error) => fail(e))}
+                onEmpty={() => actions.trashEmpty().then(trashChanged, (e: Error) => fail(e))}
               />
             </HelpScope>
           )}

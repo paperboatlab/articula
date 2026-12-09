@@ -1,0 +1,86 @@
+// The server's events: omc's log lines into the Console, libraries installed or removed anywhere
+// (paperboat#258), omc's session lost and back; and the toasts and the Console's say and fail they speak through.
+import { type Log, useToasts } from "@paperboatlab/ui";
+import { type Dispatch, useEffect, useRef, useState } from "react";
+import { libraryNews } from "../library/news.ts";
+import type { MessageId, Values } from "../messages.ts";
+import type { OmcClient, OmcStatus } from "../omc/omc.ts";
+import type { PageAction } from "../state/page.tsx";
+import type { Actions } from "../store/index.tsx";
+import { failed, toast } from "./docs.ts";
+
+export type ServerEventsOf = {
+  actions: Actions;
+  dispatch: Dispatch<PageAction>;
+  omc: OmcClient;
+  status: OmcStatus;
+};
+
+export function useServerEvents(o: ServerEventsOf) {
+  const { actions, dispatch, omc, status } = o;
+  const say = (text: string, level: Log["level"] = "info") => dispatch({ type: "console/log", line: { level, text } });
+  // omc's own messages stream into the Console while it works; the server pushes them.
+  useEffect(() => {
+    omc.onLog((message) => {
+      const at = message.file ? ` (${message.file}${message.line ? `:${message.line}` : ""})` : "";
+      dispatch({
+        type: "console/log",
+        line: { level: message.level === "warning" ? "warn" : message.level, text: `${message.text}${at}` },
+      });
+    });
+  }, [omc]);
+  // Toasts (kit §10): background work and its end; the Console keeps the log lines. A failure also
+  // toasts, as the Console is often hidden.
+  const notes = useToasts();
+  const { show } = notes;
+  // a failure: the Console has its words; the toast is a catalogue message (`{error}` its words), else the kit's
+  const fail = (e: Error, id?: MessageId, params?: Values) => {
+    say(e.message, "error");
+    if (id) show(failed(id, e, params));
+    else notes.fail(e);
+  };
+  // a Modelica library installed or removed anywhere (paperboat#258): an added one is loaded at once and the Library
+  // reads it again, with no restart; the toast says what and from where
+  const [libraries, setLibraries] = useState(0); // bumped by each library loaded: the Library reads omc again
+  const recheckNeeds = useRef(() => {});
+  const loadLibrary = useRef(actions.loadLibrary);
+  loadLibrary.current = actions.loadLibrary;
+  useEffect(
+    () =>
+      omc.onPackages((change) => {
+        const news = libraryNews(change);
+        const id = show({
+          ...toast(news.said.id),
+          title: news.said.title,
+          detail: news.said.detail,
+          state: news.load.length ? "working" : "done",
+        });
+        void Promise.allSettled(news.load.map((lib) => loadLibrary.current(lib))).then((done) => {
+          setLibraries((n) => n + 1);
+          if (!news.load.length) return;
+          const failed = done.flatMap((d, i) => (d.status === "rejected" ? [news.load[i]] : []));
+          show({
+            id,
+            ...(failed.length
+              ? toast("articula.msg.libraries-not-loaded", { title: news.said.title, names: failed.join(", ") })
+              : { ...toast(news.said.id), title: news.said.title, detail: news.said.detail }),
+          });
+          recheckNeeds.current(); // a model's needs notice: a library it lacked may be here now
+        });
+      }),
+    [omc, show],
+  );
+  // omc's session: a loss after it was up stays until dismissed; its return turns the same toast done.
+  const session = useRef<{ up: boolean; id?: number }>({ up: false });
+  useEffect(() => {
+    const s = session.current;
+    if (status.state === "ready" && s.id !== undefined) {
+      show({ id: s.id, ...toast("articula.msg.omc-back") });
+      s.id = undefined;
+    } else if (status.state === "failed" && s.up && s.id === undefined) {
+      s.id = show(toast("articula.msg.omc-stopped"));
+    }
+    if (status.state === "ready") s.up = true;
+  }, [status.state, show]);
+  return { fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show };
+}

@@ -128,16 +128,7 @@ import { PackageWindow } from "@paperboatlab/ui/packages";
 import { Packages } from "./library/Packages.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
 import { OmcClient, type OmcStatus } from "./omc/omc.ts";
-import {
-  Console,
-  ConsoleWindow,
-  MessageList,
-  logText,
-  messageCounts,
-  type Log,
-  type Message,
-  type NotchHandle,
-} from "@paperboatlab/ui";
+import { messageCounts, type Log, type Message, type NotchHandle } from "@paperboatlab/ui";
 import { ComponentPopover } from "./component/index.tsx";
 import { ComponentDialog } from "./component/ComponentDialog.tsx";
 import { checkTargets, classesIn, passes, resultMessages, summary, type CheckResult } from "./check/checkAll.ts";
@@ -175,7 +166,9 @@ import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
 import type { Dialog } from "./state/dialogs.ts";
+import { logErrors, type ConsoleTab } from "./state/console.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
+import { ConsoleDialog } from "./shell/ConsoleDialog.tsx";
 import { AboutDialog } from "./shell/AboutDialog.tsx";
 import { SettingsDialog } from "./shell/SettingsDialog.tsx";
 
@@ -198,8 +191,6 @@ const opened = exampleFromUrl(location.search);
  *  navigation that never comes (4 s), for a Back whose page is down (the kit says nothing back). */
 const LEAVE_MS = 6000;
 
-/** The Console window's tabs (articula#100): the log and the last check's messages. */
-type ConsoleTab = "log" | "messages";
 const PANELS: { side: Side; name: string; keys: string }[] = [
   { side: "l", name: "Files and library", keys: "Ctrl B" },
   { side: "r", name: "Source and Simulate", keys: "Ctrl Alt B" },
@@ -391,11 +382,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     dispatch({ type: "dialogs/close", dialog });
   const openSettings = (page: string) => dispatch({ type: "dialogs/settings", page });
   const openHelp = (query: string) => dispatch({ type: "dialogs/help", query });
-  const [logs, setLogs] = useState<Log[]>([]);
   // the Console: a window from the bar's key (Ctrl `), as Simplicial's, never a docked panel
-  const [consoleShown, setConsoleShown] = useState(false);
   const conKey = useRef<HTMLButtonElement>(null);
-  const [consoleTab, setConsoleTab] = useState<ConsoleTab>("log");
   const notch = useRef<NotchHandle>(null);
   const [simSlot, setSimSlot] = useState<HTMLElement | null>(null);
   // parameters changed since the last run (articula#109): the notch's key says Re-simulate
@@ -444,15 +432,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
   const leaving = useRef(false);
   const leftAt = useRef(0);
-  const say = (text: string, level: Log["level"] = "info") => setLogs((l) => [...l, { level, text }]);
+  const say = (text: string, level: Log["level"] = "info") => dispatch({ type: "console/log", line: { level, text } });
   // omc's own messages stream into the Console while it works; the server pushes them.
   useEffect(() => {
     omc.onLog((message) => {
       const at = message.file ? ` (${message.file}${message.line ? `:${message.line}` : ""})` : "";
-      setLogs((l) => [
-        ...l,
-        { level: message.level === "warning" ? "warn" : message.level, text: `${message.text}${at}` },
-      ]);
+      dispatch({
+        type: "console/log",
+        line: { level: message.level === "warning" ? "warn" : message.level, text: `${message.text}${at}` },
+      });
     });
   }, [omc]);
   // Toasts (kit §10): background work and its end; the Console keeps the log lines. A failure also
@@ -1456,14 +1444,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     })();
   };
 
-  const logErrors = logs.filter((l) => l.level === "error").length;
+  const logErrorCount = logErrors(state.console);
   const msgCounts = messageCounts(messages);
-  const openConsole = (tab: ConsoleTab) => {
-    setConsoleTab(tab);
-    setConsoleShown(true);
-  };
-
-  const toggleConsole = () => setConsoleShown((o) => !o);
+  const openConsole = (tab: ConsoleTab) => dispatch({ type: "console/open", tab });
+  const toggleConsole = () => dispatch({ type: "console/toggle" });
 
   // a one-file package's classes (gap 10), by its file, once omc has it loaded; Check all's marks, by class
   const [nested, setNested] = useState<Record<string, Nested>>({});
@@ -1711,8 +1695,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     editor,
     setEditor,
     messages: messages.length,
-    consoleShown,
-    messagesShown: consoleShown && consoleTab === "messages",
+    consoleShown: state.console.shown,
+    messagesShown: state.console.shown && state.console.tab === "messages",
     running,
     stages: stageOptions,
     stage: stageView,
@@ -1902,11 +1886,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 className="key round"
                 aria-label="Console (Ctrl `)"
                 title="Console (Ctrl `)"
-                aria-pressed={consoleShown}
+                aria-pressed={state.console.shown}
                 onClick={toggleConsole}
               >
                 <Icon name="a-console" />
-                {logErrors + msgCounts.error > 0 && <b className="badge bad">{logErrors + msgCounts.error}</b>}
+                {logErrorCount + msgCounts.error > 0 && <b className="badge bad">{logErrorCount + msgCounts.error}</b>}
               </button>
               <RuntimesKey
                 scope="this workspace"
@@ -2575,52 +2559,16 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             onClosePlace={closePlace}
             onMalachite={() => void openInMalachite()}
           />
-          {consoleShown && (
-            <HelpScope id={HELP.console}>
-              <ConsoleWindow
-                onClose={() => setConsoleShown(false)}
-                triggerRef={conKey}
-                tab={consoleTab}
-                onTab={(t) => setConsoleTab(t as ConsoleTab)}
-                tabs={[
-                  {
-                    value: "log",
-                    label: "Log",
-                    count: logErrors,
-                    content: <Console logs={logs} />,
-                    meta: `${logs.length} ${logs.length === 1 ? "line" : "lines"}`,
-                    text: logs.length ? () => logs.map(logText).join("\n") : undefined,
-                  },
-                  {
-                    value: "messages",
-                    label: "Messages",
-                    count: messages.length,
-                    meta: `${msgCounts.error} ${msgCounts.error === 1 ? "error" : "errors"} · ${msgCounts.warning} ${msgCounts.warning === 1 ? "warning" : "warnings"}`,
-                    content: (
-                      <MessageList
-                        messages={messages}
-                        selected={selectedMessage}
-                        onSelect={setSelectedMessage}
-                        onOpen={(m) => (stopped && m === messages[0] ? openStop(stopped) : openMessage(m))}
-                        empty="No messages. Model › Check (Ctrl Shift C)."
-                      />
-                    ),
-                    tools: (
-                      <Key
-                        size="sm"
-                        kind="quiet"
-                        icon="check"
-                        disabled={checking || !model}
-                        onClick={() => void runCheck()}
-                      >
-                        {checking ? "Checking…" : "Check model"}
-                      </Key>
-                    ),
-                  },
-                ]}
-              />
-            </HelpScope>
-          )}
+          <ConsoleDialog
+            triggerRef={conKey}
+            messages={messages}
+            selected={selectedMessage}
+            onSelect={setSelectedMessage}
+            onOpen={(m) => (stopped && m === messages[0] ? openStop(stopped) : openMessage(m))}
+            checking={checking}
+            canCheck={!!model}
+            onCheck={() => void runCheck()}
+          />
           {dialogs.help !== null && (
             <HelpScope id={HELP.help}>
               <HelpWindow

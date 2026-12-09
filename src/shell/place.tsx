@@ -122,6 +122,7 @@ export function usePlace(o: PlaceOf) {
     show,
     strip,
   } = o;
+  /** A create/delete/duplicate changed the folder: read its tree again. */
   const refreshWorkspace = () => setWorkspaceTick((t) => t + 1);
 
   useEffect(() => {

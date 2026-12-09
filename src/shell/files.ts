@@ -53,6 +53,7 @@ export function useFiles(o: FilesOf) {
     show,
     workspace,
   } = o;
+  /** The qualified package of an entry (a package itself, or a class's parent), or "". */
   const withinOf = (entry?: WorkspaceEntry): string => {
     if (!workspace || !entry) return "";
     const dir = entry.kind === "package" ? entry.path : entry.path.slice(0, entry.path.lastIndexOf("/"));

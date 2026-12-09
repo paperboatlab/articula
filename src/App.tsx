@@ -183,6 +183,8 @@ import { afterTabsClose, classOf, isLib, lastModel, libId, reconcile } from "./s
 import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
+import type { Dialog } from "./state/dialogs.ts";
+import { PageProvider, usePage } from "./state/page.tsx";
 
 function serverUrl(): string {
   const given = new URLSearchParams(location.search).get("server");
@@ -259,7 +261,9 @@ export function App() {
   }, []);
   return omc ? (
     <ReactFlowProvider>
-      <Studio omc={omc.client} status={status} loaded={omc.settings} />
+      <PageProvider>
+        <Studio omc={omc.client} status={status} loaded={omc.settings} />
+      </PageProvider>
     </ReactFlowProvider>
   ) : null;
 }
@@ -366,8 +370,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // The rail opens on the files of the Studio's folder, as MX does; the library is a click away.
   const [rail, setRail] = useState<RailTab>("files");
   const railHidden = laid.l;
-  const [newClassOpen, setNewClassOpen] = useState(false);
-  const [newClassWithin, setNewClassWithin] = useState<string | undefined>(undefined);
   const [workspaceTick, setWorkspaceTick] = useState(0);
   // Documents and their folder listings read once: switching back is a state restore, not omc again.
   const modelCache = useRef(new Map<string, StudioModel>());
@@ -401,14 +403,17 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   };
   const shown = useTheme(theme);
   const [question, setQuestion] = useState<Ask | null>(null); // a name to type, or a yes (the kit's AskDialog)
-  const [libraryModalOpen, setLibraryModalOpen] = useState(false);
-  const [packagesOpen, setPackagesOpen] = useState(false);
-  const [aboutOpen, setAboutOpen] = useState(false);
-  const [settingsPage, setSettingsPage] = useState<string | null>(null); // the page Settings is open on
+  const { state, dispatch } = usePage();
+  const { dialogs } = state;
+  const openDialog = (dialog: Dialog) => dispatch({ type: "dialogs/open", dialog });
+  const closeDialog = (dialog: Dialog | "settings" | "help" | "newClass") =>
+    dispatch({ type: "dialogs/close", dialog });
+  const openSettings = (page: string) => dispatch({ type: "dialogs/settings", page });
+  const openHelp = (query: string) => dispatch({ type: "dialogs/help", query });
   // About's Paperboat: undefined while the server is asked, null when it isn't installed.
   const [paperboat, setPaperboat] = useState<string | null | undefined>(undefined);
   useEffect(() => {
-    if (!aboutOpen) return;
+    if (!dialogs.about) return;
     let live = true;
     omc.op<{ paperboat?: string | null }>("about").then(
       (r) => live && setPaperboat(r.paperboat ?? null),
@@ -417,9 +422,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     return () => {
       live = false;
     };
-  }, [omc, aboutOpen]);
-  const [helpQuery, setHelpQuery] = useState<string | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false); // the command search (Ctrl K)
+  }, [omc, dialogs.about]);
   const [logs, setLogs] = useState<Log[]>([]);
   // the Console: a window from the bar's key (Ctrl `), as Simplicial's, never a docked panel
   const [consoleShown, setConsoleShown] = useState(false);
@@ -1199,7 +1202,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     else if (actions.dirty) await actions.save();
     const made = await actions.createClass(spec);
     await actions.openFile(made.file);
-    setNewClassOpen(false);
+    closeDialog("newClass");
     refreshWorkspace();
     say(`Created ${made.model}`);
   };
@@ -1217,8 +1220,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   };
 
   const openNewClass = (entry?: WorkspaceEntry) => {
-    setNewClassWithin(entry ? withinOf(entry) : undefined);
-    setNewClassOpen(true);
+    dispatch({ type: "dialogs/newClass", within: entry ? withinOf(entry) : undefined });
   };
 
   const newPackage = (entry?: WorkspaceEntry) => {
@@ -1402,7 +1404,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const undoWords = editUndoLabels(fileSteps);
   // the trash, for Files › ⋯ › Trash (n)…: read as the folder opens and after every step
   const [trashList, setTrashList] = useState<{ list: TrashItem[]; keep: number | null } | null>(null);
-  const [trashOpen, setTrashOpen] = useState(false);
   useEffect(() => {
     if (workspace && !readOnly) actions.trashList().then(setTrashList, () => setTrashList(null));
   }, [workspace, readOnly, trashVersion]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1635,7 +1636,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // focus (its help id, the kit's helpAtFocus); on the model itself, its diagram or text, or with nothing focused,
   // Help with the class's documentation, as before
   useEffect(() => {
-    const on = f1Key(() => setHelpQuery(helpContext()));
+    const on = f1Key(() => openHelp(helpContext()));
     addEventListener("keydown", on);
     return () => removeEventListener("keydown", on);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1779,10 +1780,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       saveAs,
       closeFile: () => model?.file && guard(undefined, (autosave) => closeDocuments([model.file!], autosave)),
       closePlace,
-      settings: setSettingsPage,
+      settings: openSettings,
       newClass: () => openNewClass(),
       newPackage: () => newPackage(),
-      loadLibrary: () => setLibraryModalOpen(true),
+      loadLibrary: () => openDialog("library"),
       transfer: (mode, kind) => openTransfer(mode, kind),
       undoFiles: () => {
         void fileSteps.undo();
@@ -1800,9 +1801,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       ),
       cancel: () => window.dispatchEvent(new Event("articula:cancel")),
       solver: () => window.dispatchEvent(new Event("articula:solver")),
-      libraries: () => setPackagesOpen(true),
+      libraries: () => openDialog("packages"),
       runtimes: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "articula.msg.launcher-not-opened")),
-      search: () => setSearchOpen(true),
+      search: () => openDialog("search"),
       toggle: (s) => fit.toggle(s),
       console: toggleConsole,
       notch: () => notch.current?.toggle(),
@@ -1810,9 +1811,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       view: (v) => (setView(v), setSide(() => true)),
       focus: (f) => (setFocus(f), setSide(() => true)),
       setTheme,
-      help: () => setHelpQuery(helpContext()),
-      shortcuts: () => setSettingsPage("shortcuts"),
-      about: () => setAboutOpen(true),
+      help: () => openHelp(helpContext()),
+      shortcuts: () => openSettings("shortcuts"),
+      about: () => openDialog("about"),
       keep,
       openExample: (id) => void openExample(id),
       offerExample: (e) =>
@@ -1967,7 +1968,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                       icon="package"
                       onClick={() => {
                         close();
-                        setPackagesOpen(true);
+                        openDialog("packages");
                       }}
                     >
                       Libraries…
@@ -2047,7 +2048,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     : [
                         ...fileStepMenu(fileSteps),
                         "-",
-                        trashMenuItem(trashList?.list.length ?? 0, () => setTrashOpen(true)),
+                        trashMenuItem(trashList?.list.length ?? 0, () => openDialog("trash")),
                       ]
                 }
                 nested={nested}
@@ -2096,7 +2097,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   }
                   onOpenClass={(cls) => openLib({ cls })}
                   onExtend={(cls, as = "extend") => setExtending({ cls, as })}
-                  onHelp={(cls) => setHelpQuery(cls)}
+                  onHelp={(cls) => openHelp(cls)}
                 />
               </Rail>
               {!api || !model ? (
@@ -2342,12 +2343,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   }}
                 />
               )}
-              {newClassOpen && (
+              {dialogs.newClass && (
                 <NewClassSheet
                   workspace={workspace}
                   model={model}
-                  defaultWithin={newClassWithin}
-                  onClose={() => setNewClassOpen(false)}
+                  defaultWithin={dialogs.newClass.within}
+                  onClose={() => closeDialog("newClass")}
                   onCreate={createNewClass}
                 />
               )}
@@ -2355,13 +2356,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           )}
 
           {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}
-          {trashOpen && workspace && (
+          {dialogs.trash && workspace && (
             <HelpScope id={HELP.trash}>
               <TrashDialog
                 where={tilde(workspace.root, home)}
                 keep={trashList?.keep}
                 list={trashList?.list ?? null}
-                onClose={() => setTrashOpen(false)}
+                onClose={() => closeDialog("trash")}
                 onRestore={(t) =>
                   actions.trashRestore(t.id).then(
                     (r) => restoredHere(r.path),
@@ -2556,7 +2557,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             </HelpScope>
           )}
 
-          {libraryModalOpen && (
+          {dialogs.library && (
             <LibraryModal
               onLoad={(lib) => {
                 const id = show({ ...toast("articula.msg.library-loading", { library: lib }), state: "working" });
@@ -2571,23 +2572,23 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   ),
                 );
               }}
-              onClose={() => setLibraryModalOpen(false)}
+              onClose={() => closeDialog("library")}
             />
           )}
 
-          {packagesOpen && (
+          {dialogs.packages && (
             <HelpScope id={HELP.libraries}>
               <PackageWindow
                 title="Modelica libraries"
                 tags={[status.version || "omc", "yours, in every workspace"]}
-                onClose={() => setPackagesOpen(false)}
+                onClose={() => closeDialog("packages")}
               >
                 <Packages omc={omc} />
               </PackageWindow>
             </HelpScope>
           )}
 
-          {aboutOpen && (
+          {dialogs.about && (
             <HelpScope id={HELP.about}>
               <About
                 app="articula"
@@ -2597,16 +2598,16 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 info={`omc ${/\d+\.\d+\.\d+/.exec(status.version)?.[0] ?? "…"} · protocol articula/0`}
                 repo="paperboatlab/articula"
                 credits={CREDITS}
-                onClose={() => setAboutOpen(false)}
+                onClose={() => closeDialog("about")}
               />
             </HelpScope>
           )}
-          {settingsPage && (
+          {dialogs.settings && (
             <HelpScope id={HELP.settings}>
               <Settings
                 app="Articula"
-                page={settingsPage}
-                onClose={() => setSettingsPage(null)}
+                page={dialogs.settings}
+                onClose={() => closeDialog("settings")}
                 pages={[
                   {
                     id: "general",
@@ -2631,7 +2632,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                             <Key
                               size="sm"
                               icon="package"
-                              onClick={() => (setSettingsPage(null), setPackagesOpen(true))}
+                              onClick={() => (closeDialog("settings"), openDialog("packages"))}
                             >
                               Libraries…
                             </Key>
@@ -2643,7 +2644,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                               size="sm"
                               disabled={!model}
                               title={model ? undefined : "open a model first"}
-                              onClick={() => (setSettingsPage(null), commands.find((c) => c.id === "solver")?.run())}
+                              onClick={() => (closeDialog("settings"), commands.find((c) => c.id === "solver")?.run())}
                             >
                               Simulation setup…
                             </Key>
@@ -2658,7 +2659,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                               size="sm"
                               disabled={!exportReady}
                               title={exportWhy || undefined}
-                              onClick={() => (setSettingsPage(null), openTransfer("export", "station"))}
+                              onClick={() => (closeDialog("settings"), openTransfer("export", "station"))}
                             >
                               Export station…
                             </Key>
@@ -2692,12 +2693,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                                   </span>
                                 </SettingRow>
                                 <SettingRow label="Switch hub" hint="The open models close; unsaved changes ask first">
-                                  <Key size="sm" onClick={() => (setSettingsPage(null), openConnect())}>
+                                  <Key size="sm" onClick={() => (closeDialog("settings"), openConnect())}>
                                     Switch hub…
                                   </Key>
                                 </SettingRow>
                                 <SettingRow label="Close hub" hint="Back to the Start page">
-                                  <Key size="sm" onClick={() => (setSettingsPage(null), closePlace())}>
+                                  <Key size="sm" onClick={() => (closeDialog("settings"), closePlace())}>
                                     Close hub
                                   </Key>
                                 </SettingRow>
@@ -2708,7 +2709,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                                   <Key
                                     size="sm"
                                     icon="mark-malachite"
-                                    onClick={() => (setSettingsPage(null), openInMalachite())}
+                                    onClick={() => (closeDialog("settings"), openInMalachite())}
                                   >
                                     Open in Malachite
                                   </Key>
@@ -2775,14 +2776,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               />
             </HelpScope>
           )}
-          {helpQuery !== null && (
+          {dialogs.help !== null && (
             <HelpScope id={HELP.help}>
               <HelpWindow
                 app="Articula"
                 provider={helpProvider}
                 commands={commands}
-                query={helpQuery}
-                onClose={() => setHelpQuery(null)}
+                query={dialogs.help}
+                onClose={() => closeDialog("help")}
               />
             </HelpScope>
           )}
@@ -2811,14 +2812,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               />
             </HelpScope>
           )}
-          {searchOpen && (
+          {dialogs.search && (
             <HelpScope id={HELP.search}>
               <Search
                 items={searchItems}
                 footer={exampleFooter}
                 scopes={["All", "Commands", "Files"]}
                 placeholder={`Search ${place ? place.name : "the commands"}, or run a command`}
-                onClose={() => setSearchOpen(false)}
+                onClose={() => closeDialog("search")}
               />
             </HelpScope>
           )}

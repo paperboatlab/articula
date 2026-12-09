@@ -2874,6 +2874,91 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   ::waitpid(pid, &status, 0);
   fs::remove_all(tmp);
 }
+
+TEST_CASE("Screenshot and annotate's Save writes into the open folder's screenshots/, and only there", "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_shot_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  const fs::path work = tmp / "work", outside = tmp / "outside", shots = work / "screenshots";
+  for (const fs::path& d : {tmp / "dist", tmp / "run", work, outside}) fs::create_directories(d);
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  std::ofstream(work / "Tank.mo") << "model Tank end Tank;\n";
+  const fs::path cli = tmp / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const int port = 32000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOATD", "/bin/false", 1);
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), work.c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const std::string here = "127.0.0.1:" + std::to_string(port), origin = "http://" + here;
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const auto save = [&](const std::string& name, const std::string& body) {
+    return status_of(port, "POST", "/api/screenshot?name=" + name, here, origin, body);
+  };
+  const auto read = [](const fs::path& f) {
+    std::ifstream in(f, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  };
+  const std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0d", 12), webp("RIFF\x04\0\0\0WEBPVP8 ", 16);
+
+  // screenshots/ a link out of the folder: refused, nothing written there
+  fs::create_directory_symlink(outside, shots);
+  CHECK(save("a-light.png", png).starts_with("HTTP/1.1 400"));
+  CHECK(fs::is_empty(outside));
+  fs::remove(shots);
+
+  // the images and the scene file, into the folder's screenshots/; a second Save of a name replaces it
+  CHECK(save("a-light.png", png) == "HTTP/1.1 200 OK");
+  CHECK(save("a-dark.webp", webp) == "HTTP/1.1 200 OK");
+  CHECK(save("a.scene.toml", "version = 1\n") == "HTTP/1.1 200 OK");
+  CHECK(read(shots / "a-light.png") == png);
+  CHECK(read(shots / "a-dark.webp") == webp);
+  CHECK(read(shots / "a.scene.toml") == "version = 1\n");
+  CHECK(save("a.scene.toml", "version = 1\napp = \"articula\"\n") == "HTTP/1.1 200 OK");
+  CHECK(read(shots / "a.scene.toml") == "version = 1\napp = \"articula\"\n");
+
+  // not a screenshot, a name out of screenshots/, a link in a file's place, too big: refused, nothing changed
+  for (const auto& [name, body] :
+       std::vector<std::pair<std::string, std::string>>{{"b.png", "<svg/>"},
+                                                        {"b.webp", png},
+                                                        {"b.svg", "<svg/>"},
+                                                        {"b.scene.toml", std::string("a\0b", 3)},
+                                                        {"../b.png", png},
+                                                        {"..%2Fb.png", png},
+                                                        {"%2Ftmp%2Fb.png", png},
+                                                        {".b.png", png},
+                                                        {"sub/b.png", png}}) {
+    INFO(name);
+    CHECK(save(name, body).starts_with("HTTP/1.1 400"));
+  }
+  fs::create_symlink(work / "Tank.mo", shots / "link.png");
+  CHECK(save("link.png", png).starts_with("HTTP/1.1 400"));
+  CHECK(read(work / "Tank.mo") == "model Tank end Tank;\n");
+  std::string big((std::size_t{32} << 20) + 1, '\0');
+  big.replace(0, png.size(), png);
+  CHECK(save("big.png", big).starts_with("HTTP/1.1 400"));
+  CHECK_FALSE(fs::exists(shots / "big.png"));
+  std::vector<std::string> names;
+  for (const auto& e : fs::directory_iterator(shots)) names.push_back(e.path().filename().string());
+  std::sort(names.begin(), names.end());
+  CHECK(names == std::vector<std::string>{"a-dark.webp", "a-light.png", "a.scene.toml", "link.png"});
+  CHECK_FALSE(fs::exists(work / "b.png"));
+  CHECK_FALSE(fs::exists(tmp / "b.png"));
+  ::kill(pid, SIGTERM);
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  fs::remove_all(tmp);
+}
 #endif
 
 namespace {

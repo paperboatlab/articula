@@ -3721,11 +3721,13 @@ json op_transfer(Omc& omc, const json& in, const Session& session) {
 }
 
 // Screenshot and annotate's Save: <name>.webp, .png or .scene.toml (the kit's names: letters, digits, _ . -), bytes
-// of that kind, into screenshots/ in the open folder or hub; never into an example. Written whole: to a temporary
-// name, then renamed.
+// of that kind and at most kShotMax, into screenshots/ in the open folder or hub; never into an example, never through
+// a link that leads out of it or stands in the file's place. Written whole: to a temporary name, then renamed.
+constexpr std::size_t kShotMax = std::size_t{32} << 20;  // a 4K window as PNG is well under it
 json op_save_screenshot(const std::string& name, const std::string& bytes) {
   const Place p = current_place();
   if (p.kind.empty()) throw say("articula.msg.no-folder-open");
+  if (bytes.size() > kShotMax) throw say("articula.msg.bad-request", {{"why", "a screenshot is at most 32 MiB"}});
   const bool named = !name.empty() && name[0] != '.' && std::all_of(name.begin(), name.end(), [](unsigned char c) {
     return std::isalnum(c) || c == '_' || c == '.' || c == '-';
   });
@@ -3739,13 +3741,19 @@ json op_save_screenshot(const std::string& name, const std::string& bytes) {
               {{"name", p.example->name.empty() ? p.root.filename().string() : p.example->name}});
   const fs::path dir = p.root / "screenshots", file = dir / name;
   refuse_in_example(file);
+  std::error_code ec;
+  const auto through_link = [&] {
+    return !at_or_inside(real_path(dir), real_path(p.root)) || fs::is_symlink(fs::symlink_status(file, ec));
+  };
+  if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
   fs::create_directories(dir);
+  if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
   const fs::path tmp = file.string() + ".saving";
+  fs::remove(tmp, ec);  // a link left at the temporary name goes, never written through
   {
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
     if (!(out << bytes)) throw say("articula.msg.cannot-write", {{"path", file.string()}});
   }
-  std::error_code ec;
   fs::rename(tmp, file, ec);
   if (ec) {
     fs::remove(tmp, ec);

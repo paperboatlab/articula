@@ -85,6 +85,7 @@ test("an example's Files rail: no drag to move (nor New, Rename, Duplicate, Dele
         onCopyPath: noop,
         onMove: noop,
         readOnly,
+        // biome-ignore lint/correctness/noChildrenProp: createElement's props, and Rail's props require children
         children: null,
       }),
     );

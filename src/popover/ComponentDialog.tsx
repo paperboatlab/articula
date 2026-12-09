@@ -1,6 +1,6 @@
 // The component dialog: a double-click on a part opens its parameters as the class lays them out (OMEdit's), the kit's
 // Dialog with Tabs and settings sections. Nothing is written until OK: then every change is one edit, one undo step.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, Key, Select, Tabs } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import {
@@ -169,7 +169,7 @@ export function ComponentDialog({
       isSet = v !== "",
       off = !enabled(r, rows!, own);
     const common = { "aria-label": r.name, disabled: off, readOnly: !!ro, title: ro };
-    let ctl;
+    let ctl: ReactNode;
     if (r.kind === "bool") {
       const on = (v || r.dflt) === "true";
       ctl = (

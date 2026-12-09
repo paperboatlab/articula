@@ -138,6 +138,7 @@ export function SolverSettings({
                   .filter((s) => s.family === f)
                   .map((s) => (
                     <button
+                      type="button"
                       key={s.id}
                       role="radio"
                       aria-checked={s.id === chosen?.id}

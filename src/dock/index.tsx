@@ -218,7 +218,7 @@ export function RunNotch({
         const chunk = res.result?.log ?? "";
         if (chunk) {
           logPending.current += chunk;
-          for (let at; (at = logPending.current.indexOf("\n")) >= 0; ) {
+          for (let at: number; (at = logPending.current.indexOf("\n")) >= 0; ) {
             const line = logPending.current.slice(0, at).trimEnd();
             logPending.current = logPending.current.slice(at + 1);
             if (line) onLog?.(line, "info");

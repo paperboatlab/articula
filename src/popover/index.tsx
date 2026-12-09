@@ -312,6 +312,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                       >
                         <input
                           className="studio-bind-input"
+                          // biome-ignore lint/a11y/noAutofocus: the field opens when the user asks to bind a new variable, to type its name
                           autoFocus
                           spellCheck={false}
                           value={bindName}

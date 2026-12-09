@@ -106,7 +106,7 @@ export function applyPlateSize(icon: IconDef, size: PlateSizeKey): IconDef {
   const xs: number[] = [],
     ys: number[] = [];
   for (const p of icon.g) {
-    if (p.t === "line" || p.t === "poly") p.p.forEach(([x, y]) => (xs.push(x), ys.push(y)));
+    if (p.t === "line" || p.t === "poly") for (const [x, y] of p.p) xs.push(x), ys.push(y);
     else if (p.t === "text") xs.push(p.x), ys.push(p.y);
     else xs.push(p.x, p.x + p.w), ys.push(p.y, p.y + p.h);
   }

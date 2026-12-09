@@ -74,6 +74,7 @@ export function NewClassSheet({
 
   return (
     <div className="new-class-overlay" role="presentation" onClick={() => !busy && onClose()}>
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the click only stops a click inside the sheet from closing it */}
       <section
         className="new-class-sheet"
         data-help={HELP["new-class"]}

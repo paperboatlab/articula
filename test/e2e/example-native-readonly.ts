@@ -37,7 +37,7 @@ const id = "modelica/99-writes";
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "articula-ro-")));
 const checkout = path.join(tmp, "examples"),
   ex = path.join(checkout, id);
-const escape = path.join(ex, "escaped.txt");
+const escapePath = path.join(ex, "escaped.txt");
 fs.mkdirSync(ex, { recursive: true });
 // a paperboat-examples checkout as the CLI finds one (golden.py at its top), with two models whose code writes
 fs.writeFileSync(path.join(checkout, "golden.py"), "");
@@ -70,7 +70,7 @@ equation
   end when;
 end ${name};
 `;
-fs.writeFileSync(path.join(ex, "Escape.mo"), writer("Escape", escape)); // into the example, by absolute path
+fs.writeFileSync(path.join(ex, "Escape.mo"), writer("Escape", escapePath)); // into the example, by absolute path
 fs.writeFileSync(path.join(ex, "Scratch.mo"), writer("Scratch", "scratch.txt")); // relative: the lease's work folder
 const git = (...a: string[]) => spawnSync("git", ["-C", checkout, ...a], { encoding: "utf8" });
 for (const a of [
@@ -110,7 +110,7 @@ const control = (op: string, args: Record<string, unknown> = {}) =>
     s.on("connect", () => s.write(JSON.stringify({ id: 1, op, args }) + "\n"));
     s.on("data", (d) => {
       buf += d;
-      for (let at; (at = buf.indexOf("\n")) >= 0; buf = buf.slice(at + 1)) {
+      for (let at: number; (at = buf.indexOf("\n")) >= 0; buf = buf.slice(at + 1)) {
         const m = JSON.parse(buf.slice(0, at));
         if (m.id === 1) return void (s.end(), m.ok ? ok(m.result) : no(new Error(m.error)));
       }
@@ -153,7 +153,7 @@ try {
   assert.equal(escaped.ok, false, "a write into the example was let through");
   assert.match(escaped.error ?? "", /Permission denied/, escaped.error);
   assert.match(escaped.error ?? "", /is read-only: it is an example; copy it/, escaped.error);
-  assert.ok(!fs.existsSync(escape), "nothing landed in the example");
+  assert.ok(!fs.existsSync(escapePath), "nothing landed in the example");
   console.log(`refused: ${escaped.error}`);
 
   // the lease: read-only, held by Landlock natively

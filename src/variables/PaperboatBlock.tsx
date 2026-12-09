@@ -8,7 +8,7 @@ import { CompactBlock } from "@paperboatlab/ui/canvas";
 import { Key, NumberField } from "@paperboatlab/ui";
 import { type IconPort } from "@paperboatlab/ui/canvas";
 import { useStudio } from "../model/types.ts";
-import { buildPaperboatBlockDef, snapTo5, syncPortsWithEntries } from "./look.ts";
+import { buildPaperboatBlockDef, snapTo5, syncPortsWithEntries } from "../icon/look.ts";
 import { SideSelect } from "./SideSelect.tsx";
 
 function portsOf(model: ReturnType<typeof useStudio>["model"]): IconPort[] {

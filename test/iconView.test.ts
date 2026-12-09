@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { primBounds, primFromDrag, resizePrim } from "../src/sheet/look.ts";
+import { primBounds, primFromDrag, resizePrim } from "../src/icon/look.ts";
 
 test("a drag draws the shape's box, snapped by the caller", () => {
   assert.deepEqual(primFromDrag("rect", [10, 10], [50, 40]), { t: "rect", x: 10, y: 10, w: 40, h: 30, corner: "0" });

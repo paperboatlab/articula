@@ -20,7 +20,7 @@ function tokenize<S>(code: string, parser: StreamParser<S>): { type: string; tex
   }
   return out;
 }
-import { defaultExportFolder } from "../src/dock/dock.ts";
+import { defaultExportFolder } from "../src/notch/notch.ts";
 
 test("split: the generated C++ view highlights C++", () => {
   const cppCode = `

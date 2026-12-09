@@ -11,7 +11,7 @@ import {
   resolveParamNumber,
   siNumber,
   unbindParam,
-} from "../src/popover/popover.ts";
+} from "../src/component/popover.ts";
 import { createFakeStudio } from "./fake.ts";
 
 test("popover: commit numeric param calls setParam('R1.R', v)", async () => {

@@ -12,7 +12,7 @@ import {
   parseModifiers,
   scalarNames,
   type Inst,
-} from "../src/popover/dialog.ts";
+} from "../src/component/dialog.ts";
 import { modifierExprs } from "../src/store/plans.ts";
 
 // The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads

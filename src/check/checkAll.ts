@@ -4,7 +4,7 @@
 import type { Message } from "@paperboatlab/ui";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
-import { parseBalance } from "../dock/dock.ts";
+import { parseBalance } from "../notch/notch.ts";
 
 /** A package's classes as omc lists them, qualified, the package itself left out. */
 export async function classesIn(omc: OmcCalls, pkg: string): Promise<string[]> {

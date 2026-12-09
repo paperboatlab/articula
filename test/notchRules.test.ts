@@ -14,7 +14,7 @@ import {
   peekOf,
   runStationExport,
   undrawnNote,
-} from "../src/dock/dock.ts";
+} from "../src/notch/notch.ts";
 import type { ExportProgress } from "../src/model/types.ts";
 import { createDefaultModel, createFakeStudio, DEFAULT_CONNECTORS } from "./fake.ts";
 
@@ -420,7 +420,7 @@ test("export folder follows the generator's station_name", () => {
 });
 
 test("omc's type-incompatible connect is explained in plain words", async () => {
-  const { explainOmcError } = await import("../src/dock/dock.ts");
+  const { explainOmcError } = await import("../src/notch/notch.ts");
   assert.match(
     explainOmcError("The connectors in connect(R1.n, n) are not type compatible."),
     /^R1\.n and n can't be wired: .*sensor/,

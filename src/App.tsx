@@ -74,6 +74,7 @@ import { omHelp } from "./shell/help.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { KeyBinding } from "@codemirror/view";
 import { ConnectHub, OpenFile, SaveFile, type Hub } from "@paperboatlab/ui/hub";
+import { useScreenshot } from "@paperboatlab/ui/annotate";
 import {
   AppSwitcher,
   AskOpen,
@@ -1701,6 +1702,25 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         (e) => show({ id: t, ...failed("articula.msg.library-not-installed", e, { package: o.pkg }) }),
       );
   };
+  // Screenshot and annotate (Alt S, the kit's): Save writes into the folder's or hub's screenshots/ (the server's
+  // POST /api/screenshot); none in an example
+  const shot = useScreenshot({
+    app: "articula",
+    folder: place?.name,
+    save:
+      place && !readOnly
+        ? async (files) => {
+            for (const f of files) {
+              const r = await fetch(`/api/screenshot?name=${f.path.replace(/^screenshots\//, "")}`, {
+                method: "POST",
+                body: f.data,
+              });
+              if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.statusText);
+            }
+          }
+        : null,
+    notify: notes.show,
+  });
   const commands: Command[] = articulaCommands({
     place: place ?? null,
     model: !!model,
@@ -1808,6 +1828,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       make: () => setMaking(chosenFiles),
     },
   });
+  commands.push(...shot.commands);
   useShortcuts(commands);
   // Articula's shortcuts in the Text view's editor go ahead of Vim's or Helix's mode (Ctrl B is Vim's page up, Ctrl R
   // its redo): the editor claims the key, so the mode leaves it, and the window's useShortcuts runs the command as
@@ -2766,6 +2787,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             </HelpScope>
           )}
 
+          {shot.element}
           <Toasts toasts={notes.toasts} onDismiss={notes.dismiss} />
           {switcher && (
             <HelpScope id={HELP["app-switcher"]}>

@@ -54,6 +54,14 @@ add_library(articula_lib
   src/generate.cpp
   src/pst.cpp
   src/server.cpp
+  src/paperboat_cli.cpp
+  src/workspace.cpp
+  src/examples.cpp
+  src/packages.cpp
+  src/files.cpp
+  src/model.cpp
+  src/simulate.cpp
+  src/export.cpp
   src/trash.cpp
 )
 target_include_directories(articula_lib PUBLIC include)

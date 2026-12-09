@@ -1,0 +1,385 @@
+// Ops on the open model: load it, check it, its messages, its icon and diagram, a graphic added, generate a station;
+// the MSL icon cache.
+
+#include "ops.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <future>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <random>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+
+#ifdef _WIN32
+#define NOMINMAX  // windows.h's min/max macros would break std::max
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>  // before anything pulls in windows.h
+#include <ws2tcpip.h>
+
+#include <array>
+#include <cstdio>
+
+#include "articula/win32.hpp"
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+#include "articula/generate.hpp"
+#include "articula/import.hpp"
+#include "articula/pst.hpp"
+#include "text.hpp"
+
+namespace articula {
+
+// --- Studio's own ops ---
+
+std::string text_of(const std::string& omc_answer) { return parse_value(omc_answer).atom; }
+
+namespace {
+
+bool is_msl(const std::string& model) { return model == "Modelica" || model.starts_with("Modelica."); }
+
+}  // namespace
+
+// A user model, never the library: Studio edits only the user's file.
+std::string user_model(const json& in) {
+  std::string model = in.value("model", "");
+  if (model.empty() || is_msl(model) || model.find_first_of(" ;(){}\"") != std::string::npos)
+    throw say("articula.msg.bad-request", {{"why", "not a model Studio may edit: " + model}});
+  return model;
+}
+
+namespace {
+
+void ensure_library(Omc& omc, const std::string& cls, const Stage& stage = {}) {
+  const std::string top = cls.substr(0, cls.find('.'));
+  for (const auto& v : parse_value(omc.call("getClassNames()")).items)
+    if (v.atom == top) return;
+  if (stage) stage("library");
+  if (top == "Modelica") omc.call("loadModel(Modelica)");
+}
+
+}  // namespace
+
+// The class `file` defines, once loaded.
+std::string load_file(Omc& omc, const fs::path& file, const Stage& stage) {
+  if (stage) stage("omc");  // the first call starts omc's session
+  ensure_library(omc, "Modelica", stage);
+  if (stage) stage("file");
+  load_class_file(omc, fs::absolute(file));
+  if (std::string found = class_in_file(omc, file); !found.empty()) return found;
+  throw say("articula.msg.no-class", {{"file", file.string()}});
+}
+
+json messages_json(const std::vector<OmcMessage>& messages) {
+  json out = json::array();
+  for (const auto& message : messages) {
+    json one{{"level", message.level}, {"text", message.text}};
+    if (!message.file.empty()) one["file"] = message.file;
+    if (message.line > 0) one["line"] = message.line;
+    if (message.column > 0) one["column"] = message.column;
+    out.push_back(std::move(one));
+  }
+  return out;
+}
+
+namespace {
+
+// The balance from checkModel's prose: "Class M has 2 equation(s) and 2 variable(s)."
+std::pair<int, int> balance_of(const std::string& text) {
+  static const std::regex re(R"((\d+)\s+equation(?:s|\(s\))?\s+and\s+(\d+)\s+(?:variable|unknown)(?:s|\(s\))?)",
+                             std::regex::icase);
+  std::smatch match;
+  if (std::regex_search(text, match, re)) return {std::stoi(match[1]), std::stoi(match[2])};
+  return {0, 0};
+}
+
+}  // namespace
+
+json op_check_model(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  const std::string reply = text_of(omc.call("checkModel(" + model + ")"));
+  const auto [equations, unknowns] = balance_of(reply);
+  return {
+      {"reply", reply}, {"equations", equations}, {"unknowns", unknowns}, {"messages", messages_json(omc.messages())}};
+}
+
+json op_instantiate_model(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  const std::string text = text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2)));
+  return {{"model", model}, {"text", text}, {"messages", messages_json(omc.messages())}};
+}
+
+// The Text view's check on a pause (gap 09): the text parsed, never loaded (parseString), and what omc said about it,
+// by line. `file` names it in omc's words (the model's .mo), so a message points at the right place.
+json op_parse_text(Omc& omc, const json& in) {
+  if (!in.contains("text") || !in["text"].is_string())
+    throw say("articula.msg.bad-request", {{"why", "parse_text needs the text"}});
+  omc.call("parseString(" + quote(in["text"].get<std::string>()) + ", " + quote(in.value("file", "<text>")) + ")");
+  return {{"messages", messages_json(omc.messages())}};
+}
+
+json op_get_messages(Omc& omc) {
+  std::vector<OmcMessage> messages = omc.last_messages();
+  if (messages.empty()) messages = omc.messages();
+  return {{"messages", messages_json(messages)}};
+}
+
+json op_icon(Omc& omc, const json& in) {
+  const std::string cls = in.value("class", "");
+  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos)
+    throw say("articula.msg.bad-request", {{"why", "icon needs a class name"}});
+  static std::mutex cache_mutex;
+  static std::map<std::string, json> cache;  // this MSL's classes: they never change under Studio
+  static fs::path disk;                      // the file `cache` was read from, and is kept in (#97)
+  static unsigned seen = ~0u;                // the places_opened `cache` was chosen at
+  if (is_msl(cls)) {
+    std::lock_guard lock(cache_mutex);
+    if (seen == places_opened)
+      if (const auto it = cache.find(cls); it != cache.end()) return it->second;
+  }
+  ensure_library(omc, cls);
+  if (const fs::path dir = paperboat_home() / "cache" / "articula"; is_msl(cls)) {
+    std::lock_guard lock(cache_mutex);
+    if (seen != places_opened ||
+        disk.parent_path() != dir) {  // omc never waits on this lock, so asking it here is safe
+      seen = places_opened;
+      // shortcut: the build's date and time stand for the importer's version; a dev build of icon.cpp alone keeps the old file
+      const std::string key = parse_value(omc.call("getVersion(Modelica)")).atom + " · " + __DATE__ + " " + __TIME__;
+      std::string name = "icons-" + key + ".jsonl";  // a file per MSL and build: two of either never write one file
+      for (char& c : name)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-') c = '_';
+      if (dir / name != disk) cache = read_icon_cache(dir / name, key), disk = dir / name;
+      if (const auto it = cache.find(cls); it != cache.end()) return it->second;
+    }
+  }
+  const ImportedModel imp = import_class(omc, cls);
+  json out = imp.to_json();
+  out["art"] = imp.art;
+  if (is_msl(cls)) {
+    std::lock_guard lock(cache_mutex);
+    cache[cls] = out;
+    add_icon_cache(disk, cls, out);
+  }
+  return out;
+}
+
+// The model's own Diagram(graphics), as `icon` gives a class's Icon: layers the page draws under the parts (gap 05)
+json op_diagram(Omc& omc, const json& in) {
+  const std::string cls = in.value("class", "");
+  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos)
+    throw say("articula.msg.bad-request", {{"why", "diagram needs a class name"}});
+  return json{{"art", icon_art({parse_value(omc.call("getDiagramAnnotation(" + cls + ")"))})}};
+}
+
+namespace {
+
+// A string or a comment at i: the index after it, else i.
+std::size_t skip_text(std::string_view s, std::size_t i) {
+  if (s[i] == '"') {
+    for (++i; i < s.size() && s[i] != '"'; ++i)
+      if (s[i] == '\\') ++i;
+    return std::min(i + 1, s.size());
+  }
+  if (s.compare(i, 2, "//") == 0) return std::min(s.find('\n', i), s.size());
+  if (s.compare(i, 2, "/*") == 0) return std::min(s.find("*/", i + 2), s.size() - 2) + 2;
+  return i;
+}
+
+// The bracket closing the one at `open`, or npos.
+std::size_t closing(std::string_view s, std::size_t open) {
+  int depth = 0;
+  for (std::size_t i = open; i < s.size();) {
+    if (const std::size_t j = skip_text(s, i); j != i) {
+      i = j;
+      continue;
+    }
+    if (s[i] == '(' || s[i] == '{' || s[i] == '[') ++depth;
+    else if ((s[i] == ')' || s[i] == '}' || s[i] == ']') && --depth == 0) return i;
+    ++i;
+  }
+  return std::string_view::npos;
+}
+
+// Where `word` stands outside brackets in s[from, to), followed by `then` (past spaces and a `=`): {word, its bracket}.
+// `last`: the last such, else the first.
+std::pair<std::size_t, std::size_t> named(std::string_view s, std::size_t from, std::size_t to, std::string_view word,
+                                          char then, bool last = false) {
+  std::pair<std::size_t, std::size_t> found{std::string_view::npos, std::string_view::npos};
+  int depth = 0;
+  for (std::size_t i = from; i < to;) {
+    if (const std::size_t j = skip_text(s, i); j != i) {
+      i = j;
+      continue;
+    }
+    const char c = s[i];
+    if (c == '(' || c == '{' || c == '[') ++depth;
+    else if (c == ')' || c == '}' || c == ']') --depth;
+    else if (depth == 0 && s.compare(i, word.size(), word) == 0 &&
+             (i == 0 || !(std::isalnum(static_cast<unsigned char>(s[i - 1])) || s[i - 1] == '_'))) {
+      std::size_t k = i + word.size();
+      while (k < to && (std::isspace(static_cast<unsigned char>(s[k])) || (then == '{' && s[k] == '='))) ++k;
+      if (k < to && s[k] == then) {
+        found = {i, k};
+        if (!last) return found;
+      }
+    }
+    ++i;
+  }
+  return found;
+}
+
+}  // namespace
+
+// T, ▭, ╱ on the canvas (gap 05): a graphic on the model's Diagram. addClassAnnotation replaces the Diagram and keeps the
+// class's other annotations, so the Diagram goes back as its source has it (the class's text from omc) with the graphic
+// added: what it had keeps its words. The page sends a tool and a place; the Modelica is the server's.
+json op_add_graphic(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  if (!in.contains("x") || !in["x"].is_number() || !in.contains("y") || !in["y"].is_number())
+    throw say("articula.msg.bad-request", {{"why", "add_graphic needs x and y"}});
+  const std::string graphic = new_graphic(in.value("tool", ""), in["x"].get<double>(), in["y"].get<double>());
+  refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));
+  const std::string diagram = diagram_with(text_of(omc.call("list(" + model + ")")), graphic);
+  if (omc.call("addClassAnnotation(" + model + ", annotate=" + diagram + ")") != "true")
+    throw say("articula.msg.draw-failed", {{"omc", omc.errors()}});
+  return json::object();
+}
+
+json op_set_icon(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  if (!in.contains("icon") || !in["icon"].is_object())
+    throw say("articula.msg.bad-request", {{"why", "set_icon needs an icon"}});
+  const std::string icon = icon_annotation(in["icon"]);
+  refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));  // set_icon is saved next
+  if (omc.call("addClassAnnotation(" + model + ", annotate=" + icon + ")") != "true")
+    throw say("articula.msg.icon-failed", {{"omc", omc.errors()}});
+  return json::object();
+}
+
+json op_generate(Omc& omc, const json& in, const Session& session) {
+  GenerateOptions o{.source = in.value("source", ""),
+                    .model = in.value("model", ""),
+                    .out = in.value("out", ""),
+                    .path = in.value("path", "auto"),
+                    .dry = in.value("dry", false),
+                    .live = true};
+  if (const json l = in.value("linear", json()); l.is_object()) {  // a linear station: Model::linear()'s matrices
+    using M = std::vector<std::vector<double>>;
+    using N = std::vector<std::string>;
+    o.linear = LinearSpec{.states = l.value("states", N{}),
+                          .inputs = l.value("inputs", N{}),
+                          .outputs = l.value("outputs", N{}),
+                          .A = l.value("A", M{}),
+                          .B = l.value("B", M{}),
+                          .C = l.value("C", M{}),
+                          .D = l.value("D", M{})};
+  }
+  if (o.source.empty()) throw say("articula.msg.bad-request", {{"why", "generate needs a source .mo"}});
+  if (!o.dry && o.out.empty()) throw say("articula.msg.bad-request", {{"why", "generate needs an out folder"}});
+  if (!o.dry) refuse_in_example(o.out);
+  const json id = in.value("id", json());
+  if (session.push)
+    o.progress = [&](std::string_view stage, double fraction) {
+      session.push(wire(json{{"op", "progress"}, {"id", id}, {"stage", stage}, {"fraction", fraction}}));
+    };
+  const GenerateResult r = generate(omc, o);
+  json out{{"model", r.model}, {"path", r.path}, {"reason", r.reason}, {"out", r.out.string()}, {"notices", r.notices}};
+  if (o.dry) out["files"] = r.files;
+  return out;
+}
+
+std::string new_graphic(const std::string& tool, double x, double y) {
+  // a place on the diagram, held to a hundred times the default coordinate system ({-100, 100}): 1e300 would round
+  // to LONG_MIN; nobody draws that far out
+  constexpr double far = 10000;
+  const long a = std::lround(std::clamp(x, -far, far)), b = std::lround(std::clamp(y, -far, far));
+  const auto n = [](long v) { return std::to_string(v); };
+  if (tool == "text")
+    return "Text(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 10) +
+           "}}, textString = \"A note\")";
+  if (tool == "rect")
+    return "Rectangle(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 35) + "}})";
+  if (tool == "line") return "Line(points = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 70) + ", " + n(b) + "}})";
+  throw say("articula.msg.bad-request", {{"why", "add_graphic draws a text, a rect or a line"}});
+}
+
+std::string diagram_with(std::string_view cls, const std::string& graphic) {
+  constexpr auto none = std::string_view::npos;
+  const auto [ann, a_open] =
+      named(cls, 0, cls.size(), "annotation", '(', true);  // the class's own: the last outside brackets
+  const std::size_t a_close = ann == none ? none : closing(cls, a_open);
+  const auto [d, d_open] = a_close == none ? std::pair{none, none} : named(cls, a_open + 1, a_close, "Diagram", '(');
+  if (d == none) return "Diagram(graphics = {" + graphic + "})";
+  const std::size_t d_close = closing(cls, d_open);
+  if (d_close == none) throw say("articula.msg.diagram-annotation");
+  const auto [g, g_open] = named(cls, d_open + 1, d_close, "graphics", '{');
+  const auto blank = [&](std::size_t from, std::size_t to) {
+    return cls.substr(from, to - from).find_first_not_of(" \t\r\n") == none;
+  };
+  if (g == none)
+    return std::string(cls.substr(d, d_close - d)) + (blank(d_open + 1, d_close) ? "" : ", ") + "graphics = {" +
+           graphic + "})";
+  const std::size_t g_close = closing(cls, g_open);
+  if (g_close == none || g_close > d_close) throw say("articula.msg.diagram-graphics");
+  return std::string(cls.substr(d, g_close - d)) + (blank(g_open + 1, g_close) ? "" : ", ") + graphic +
+         std::string(cls.substr(g_close, d_close + 1 - g_close));
+}
+
+std::map<std::string, json> read_icon_cache(const fs::path& file, const std::string& key) {
+  std::map<std::string, json> out;
+  std::error_code ec;
+  std::ifstream in(file);
+  std::string line;
+  if (in && std::getline(in, line)) {
+    if (const json head = json::parse(line, nullptr, false); head.is_object() && head.value("key", json()) == key) {
+      while (std::getline(in, line))
+        if (const json e = json::parse(line, nullptr, false);
+            e.is_object() && e.contains("class") && e["class"].is_string() && e.contains("icon"))
+          out[e["class"].get<std::string>()] = e["icon"];
+      fs::last_write_time(file, fs::file_time_type::clock::now(), ec);  // used: what the pruning below goes by
+      return out;
+    }
+  }
+  in.close();
+  fs::create_directories(file.parent_path(), ec);
+  std::ofstream(file, std::ios::binary | std::ios::trunc) << json{{"key", key}}.dump() << '\n';
+  // a new file: the ones beside it unused for 30 days (an old MSL's, an old build's) go
+  for (const auto& e : fs::directory_iterator(file.parent_path(), ec)) {
+    const std::string n = e.path().filename().string();
+    if (e.path() != file && n.starts_with("icons-") && n.ends_with(".jsonl") &&
+        fs::last_write_time(e.path(), ec) < fs::file_time_type::clock::now() - std::chrono::hours(24 * 30))
+      fs::remove(e.path(), ec);
+  }
+  return out;
+}
+
+void add_icon_cache(const fs::path& file, const std::string& cls, const json& icon) {
+  if (file.empty()) return;
+  const std::string line = json{{"class", cls}, {"icon", icon}}.dump() + "\n";
+  std::ofstream(file, std::ios::binary | std::ios::app).write(line.data(), static_cast<std::streamsize>(line.size()));
+}
+
+}  // namespace articula

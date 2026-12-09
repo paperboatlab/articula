@@ -1,0 +1,577 @@
+// Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results),
+// export --from-pst.
+
+#include "ops.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <future>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <random>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+
+#ifdef _WIN32
+#define NOMINMAX  // windows.h's min/max macros would break std::max
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>  // before anything pulls in windows.h
+#include <ws2tcpip.h>
+
+#include <array>
+#include <cstdio>
+
+#include "articula/win32.hpp"
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+#include "articula/generate.hpp"
+#include "articula/import.hpp"
+#include "articula/pst.hpp"
+#include "text.hpp"
+
+namespace articula {
+
+namespace {
+
+// Stations started by "serve": port -> (`paperboat start` pid, its log).
+std::mutex served_mutex;
+
+std::map<int, std::pair<pid_t, fs::path>> served;
+
+// "status": building (not listening yet), running, or exited (with the log's tail). `offset`
+// asks for the log from that byte on: the console streams a long build instead of re-reading it.
+json serve_status(int port, std::size_t offset) {
+  std::lock_guard lock(served_mutex);
+  const auto it = served.find(port);
+  if (it == served.end()) throw say("articula.msg.no-station", {{"port", std::to_string(port)}});
+  const auto [pid, log] = it->second;
+  std::string state = listening(port) ? "running" : "building";
+#ifdef _WIN32
+  if (!win32::running(pid)) {
+    win32::wait(pid);
+#else
+  int st = 0;
+  if (waitpid(pid, &st, WNOHANG) == pid) {
+#endif
+    state = "exited";
+    served.erase(it);
+  }
+  std::error_code ec;
+  const auto size = fs::file_size(log, ec);
+  std::string chunk;
+  std::size_t at = offset;
+  if (!ec) {
+    // the first call (offset 0) shows the last 64 KiB, not a whole old log
+    if (at == 0 && size > 64 * 1024) at = size - 64 * 1024;
+    if (at > size) at = 0;
+    if (at < size) {
+      std::ifstream f(log, std::ios::binary);
+      f.seekg(static_cast<std::streamoff>(at));
+      chunk.resize(static_cast<std::size_t>(size - at));
+      f.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+      chunk.resize(static_cast<std::size_t>(f.gcount()));
+      at += chunk.size();
+    }
+  }
+  json out{{"port", port}, {"name", log.stem().string()}, {"state", state}, {"log", chunk},
+           {"offset", at}, {"tail", log_tail(log)}};
+  // While it builds, paperboat says how far (pb#332): stage (prepare, configure, compile, waiting),
+  // elapsed seconds, and a failure's one-line error. Absent with a paperboat older than `status`.
+  if (state == "building") {
+    try {
+      for (const auto& b :
+           json::parse(paperboat_output("status " + std::to_string(port) + " --json")).value("stations", json::array()))
+        if (b.value("port", 0) == port && b.value("state", "") != "running") {
+          for (const char* key : {"stage", "elapsed", "error"})
+            if (b.contains(key)) out[key] = b[key];
+          if (b.value("state", "") == "failed") out["failed"] = true;
+        }
+    } catch (...) {}
+  }
+  return out;
+}
+
+// "stop": end the session it was started in (Simplicial's `run` and the station under it).
+json serve_stop(int port) {
+  std::lock_guard lock(served_mutex);
+  if (const auto it = served.find(port); it != served.end()) {
+#ifdef _WIN32
+    win32::kill_tree(it->second.first);  // its job: the build or station it started too
+    win32::wait(it->second.first);
+#else
+    kill(-it->second.first, SIGTERM);
+    waitpid(it->second.first, nullptr, 0);
+#endif
+    served.erase(it);
+  }
+  return json{{"port", port}, {"state", "stopped"}};
+}
+
+}  // namespace
+
+// Export without a folder of the user's, into <tmp>/articula_<model>: mode "pst" packs it there and returns its
+// path (`pst_path`, which transfer copies into the workspace); "serve" starts it on the given port if free, else a free one and returns at once (poll "status": the
+// first start builds the engine, minutes); "stop" ends one.
+json op_export(Omc& omc, const json& in, const Session& session) {
+  const std::string mode = in.value("mode", "pst");
+  if (mode == "status") return serve_status(in.value("port", 0), in.value("offset", 0));
+  if (mode == "stop") return serve_stop(in.value("port", 0));
+  if (mode != "pst" && mode != "serve")
+    throw say("articula.msg.bad-request", {{"why", "export mode is pst, serve, status or stop"}});
+  const std::string model = user_model(in);
+  const std::string restriction = text_of(omc.call("getClassRestriction(" + model + ")"));
+  if (restriction != "model" && restriction != "block") throw say("articula.msg.station-model-only");
+  std::string stem = model;
+  stem = stem.substr(stem.rfind('.') == std::string::npos ? 0 : stem.rfind('.') + 1);
+  for (auto& c : stem)
+    if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
+  const fs::path dir = fs::temp_directory_path() / ("articula_" + stem);
+  json g = in;
+  g["out"] = dir.string();
+  g["dry"] = false;
+  json out = op_generate(omc, g, session);
+  if (session.push)
+    session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", "build"}, {"fraction", 0.8}}));
+  const fs::path log = dir.string() + ".log";
+  if (mode == "pst") {
+    const fs::path pst = dir.string() + ".pst";
+    // the station module for Julix (simplicial#256), built in Paperboat's build image (paperboat#300); pack packs it
+    if (session.push)
+      session.push(
+          wire(json{{"op", "log"}, {"level", "info"}, {"text", "building the station module (station.wasm)…"}}));
+    const ModuleBuild module = build_station_module(dir, dir.string() + ".module.log", [&](const std::string& line) {
+      if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
+    });
+    // a station runs from its module everywhere (paperboat#301): without one there is no .pst, and the export says why
+    if (!module.built) throw say("articula.msg.station-not-packed", {{"why", module.note}});
+    out["module"] = true;
+    // pack verifies first, and the catalog check builds a C++ station: minutes on a cold build/
+    const auto tell = [&](const std::string& line) {
+      if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
+    };
+    const int code = run_paperboat_streaming(
+        {"pack", dir.string(), "--out", pst.string(), "--json-stream"}, log, [&](const std::string& line) {
+          // its JSON-stream lines are progress, not prose: show the readable milestones only
+          try {
+            const json e = json::parse(line);
+            if (e.value("event", "") == "progress") {
+              const int files = e.value("files", 0), total = e.value("total", 0);
+              if (total > 0 && (files == total || files % std::max(1, total / 10) == 0))
+                tell("packing " + std::to_string(files) + "/" + std::to_string(total) + " files…");
+            } else if (e.value("event", "") == "result") {
+              if (e.value("ok", false))
+                tell("packed " + e.value("name", std::string("station")) + " · " + std::to_string(e.value("files", 0)) +
+                     " files");
+            } else {
+              tell(line);
+            }
+          } catch (const std::exception&) {
+            tell(line);
+          }
+        });
+    if (code != 0) throw paperboat_failed("pack", code, log);
+    out["pst_path"] = pst.string();  // transfer's Station and Linear station copy it into the workspace
+  } else {
+    // a restart asks for the port it just left, so a paperboat tab on it reconnects
+    const int want = in.value("port", 0);
+    const int port = want > 0 && !listening(want) ? want : free_port();
+    const pid_t pid =
+        spawn_paperboat({"run", dir.string(), "--port", std::to_string(port), "--verbose", "--time"}, log);
+    {
+      std::lock_guard lock(served_mutex);
+      served[port] = {pid, log};
+    }
+    out["name"] = stem;
+    out["state"] = "building";
+    out["port"] = port;
+    out["log"] = log.string();
+  }
+  return out;
+}
+
+// ── Export as ▸ (the kit's TransferDialog; plans/2026-11-27_10-55_articula_export_import.md): writes into the workspace.
+
+// `alpha0=0,u=1` → omc's -override list; names and numbers only, so nothing else reaches the simulator's flags.
+std::string overrides(const json& set) {
+  static const std::regex name(R"([A-Za-z_][A-Za-z0-9_.\[\]]*)"), number(R"([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)");
+  std::string out;
+  if (!set.is_object()) return out;
+  for (const auto& [k, v] : set.items()) {
+    const std::string value = v.is_number() ? v.dump() : v.get<std::string>();
+    if (!std::regex_match(k, name) || !std::regex_match(value, number))
+      throw say("articula.msg.set-syntax", {{"name", k}, {"value", value}});
+    out += (out.empty() ? "" : ",") + k + "=" + value;
+  }
+  return out;
+}
+
+namespace {
+
+std::string slurp(const fs::path& p) {
+  std::ifstream f(p, std::ios::binary);
+  if (!f) throw say("articula.msg.no-file", {{"path", p.string()}});
+  return {std::istreambuf_iterator<char>(f), {}};
+}
+
+// omc's linearize at the operating point, its model written in `lang` (julia, python, matlab, modelica): the file.
+fs::path linearize(Omc& omc, const std::string& model, const json& in, const std::string& lang) {
+  static const std::map<std::string, std::string> ext{
+      {"julia", "jl"}, {"python", "py"}, {"matlab", "m"}, {"modelica", "mo"}};
+  if (!ext.contains(lang))
+    throw say("articula.msg.bad-request", {{"why", "the language is julia, python, matlab or modelica, not " + lang}});
+  const double at = in.value("at", 0.0);
+  const std::string flags = overrides(in.value("set", json::object()));
+  omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=" + lang + "\")");
+  const fs::path file = fs::path(omc.workdir()) / ("linearized_model." + ext.at(lang));
+  std::error_code ec;
+  fs::remove(file, ec);
+  const std::string said = omc.call("linearize(" + model + ", startTime=0, stopTime=" + std::to_string(at) +
+                                        (flags.empty() ? "" : ", simflags=\"-override=" + flags + "\"") + ")",
+                                    std::chrono::minutes(10));
+  omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=modelica\")");
+  if (!fs::is_regular_file(file)) throw say("articula.msg.linearize-failed", {{"omc", omc.errors()}, {"said", said}});
+  return file;
+}
+
+// The julia dump's matrices and names (`local A = [0 1; …]`, `inputVars = ["u"]`).
+struct Linear {
+  std::vector<std::vector<double>> A, B, C, D;
+  std::vector<std::string> states, inputs, outputs;
+};
+
+Linear read_linear(const std::string& text) {
+  const auto block = [&](const std::string& key) -> std::string {
+    const std::size_t at = text.find("local " + key + " = [");
+    if (at == std::string::npos) return "";
+    const std::size_t open = text.find('[', at), close = text.find(']', open);
+    return text.substr(open + 1, close - open - 1);
+  };
+  const auto matrix = [&](const std::string& key) {
+    std::vector<std::vector<double>> rows;
+    std::stringstream all(block(key));
+    for (std::string row; std::getline(all, row, ';');) {
+      std::stringstream cells(row);
+      std::vector<double> r;
+      for (std::string c; cells >> c;) r.push_back(std::stod(c));
+      if (!r.empty()) rows.push_back(r);
+    }
+    return rows;
+  };
+  const auto names = [&](const std::string& key) {
+    std::vector<std::string> out;
+    const std::size_t at = text.find(key);  // `inputVars  = ["u"]`: the spaces vary
+    if (at == std::string::npos) return out;
+    const std::size_t open = text.find('[', at);
+    const std::string list = text.substr(open, text.find(']', open) - open);
+    static const std::regex quoted("\"([^\"]*)\"");
+    for (std::sregex_iterator i(list.begin(), list.end(), quoted), e; i != e; ++i) out.push_back((*i)[1]);
+    return out;
+  };
+  return {matrix("A"),        matrix("B"),        matrix("C"),        matrix("D"),
+          names("stateVars"), names("inputVars"), names("outputVars")};
+}
+
+std::string ident(std::string s) {
+  for (auto& c : s)
+    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') c = '_';
+  return s.empty() || std::isdigit(static_cast<unsigned char>(s[0])) ? "v" + s : s;
+}
+
+// The linear model as a Modelica class the generator turns into a station: x the states' deviation from the
+// operating point, one RealInput per input, one RealOutput per output (deviations too).
+std::string linear_class(const Linear& l, const std::string& name, const std::string& comment) {
+  const std::size_t n = l.A.size(), m = l.inputs.size(), p = l.outputs.size();
+  if (!n || !m || !p)
+    throw say("articula.msg.linear-sizes",
+              {{"states", std::to_string(n)}, {"inputs", std::to_string(m)}, {"outputs", std::to_string(p)}});
+  const auto mat = [](const std::vector<std::vector<double>>& M, std::size_t r, std::size_t c) {
+    std::ostringstream o;
+    o.precision(17);
+    o << "[";
+    for (std::size_t i = 0; i < r; ++i) {
+      for (std::size_t j = 0; j < c; ++j) o << (j ? ", " : "") << (i < M.size() && j < M[i].size() ? M[i][j] : 0.0);
+      if (i + 1 < r) o << "; ";
+    }
+    return o.str() + "]";
+  };
+  std::ostringstream o;
+  std::vector<std::string> ins, outs;
+  for (const auto& u : l.inputs) ins.push_back(ident(u));
+  for (const auto& y : l.outputs) outs.push_back(ident(y));
+  const auto list = [](const std::vector<std::string>& v) {
+    std::string s;
+    for (const auto& x : v) s += (s.empty() ? "" : ", ") + x;
+    return "{" + s + "}";
+  };
+  std::string states;
+  for (const auto& x : l.states) states += (states.empty() ? "" : ", ") + x;
+  o << "model " << name << " " << quote(comment) << "\n"
+    << "  parameter Real A[" << n << ", " << n << "] = " << mat(l.A, n, n) << ";\n"
+    << "  parameter Real B[" << n << ", " << m << "] = " << mat(l.B, n, m) << ";\n"
+    << "  parameter Real C[" << p << ", " << n << "] = " << mat(l.C, p, n) << ";\n"
+    << "  parameter Real D[" << p << ", " << m << "] = " << mat(l.D, p, m) << ";\n"
+    << "  Real x[" << n << "](each start = 0, each fixed = true) " << quote("from the operating point: " + states)
+    << ";\n";
+  for (const auto& u : ins)
+    o << "  Modelica.Blocks.Interfaces.RealInput " << u << " \"from its value at the operating point\";\n";
+  for (const auto& y : outs)
+    o << "  Modelica.Blocks.Interfaces.RealOutput " << y << " \"from its value at the operating point\";\n";
+  o << "equation\n  der(x) = A * x + B * " << list(ins) << ";\n  " << list(outs) << " = C * x + D * " << list(ins)
+    << ";\nend " << name << ";\n";
+  return o.str();
+}
+
+}  // namespace
+
+// Export as ▸ one kind, into `root` (the workspace; the CLI: the current folder). See server.hpp.
+nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::path& root, bool confined,
+                               const Session& session) {
+  const std::string kind = in.value("kind", "");
+  const std::string model = user_model(in);
+  const std::string rel = in.value("out", "");
+  if (rel.empty()) throw say("articula.msg.bad-request", {{"why", "an export needs out: where it goes"}});
+  // relative to the workspace, or (outside a hub) anywhere: an absolute path or ~/…
+  const fs::path given = rel == "~" || rel.starts_with("~/") ? fs::path(home_dir() + rel.substr(1)) : fs::path(rel);
+  const fs::path out = (given.is_absolute() ? given : root / given).lexically_normal();
+  if (confined && !inside(out, root)) throw say("articula.msg.export-in-hub", {{"path", rel}});
+  refuse_in_example(out);
+  static const std::set<std::string> kinds{"station", "linear",    "linear-station", "fmu",
+                                           "flat",    "equations", "results"};
+  if (!kinds.contains(kind))
+    throw say("articula.msg.bad-request",
+              {{"why", "export as " + kind + ": unknown kind"}});  // before making any folder
+  // a file there already: say so and write nothing, unless the caller asked (and so the user agreed) to replace it
+  const auto shown = [&] { return inside(out, root) ? out.lexically_relative(root).generic_string() : out.string(); };
+  if (fs::exists(out) && !in.value("replace", false)) return {{"exists", shown()}};
+  fs::create_directories(out.parent_path());
+  const auto stage = [&](const char* s) {
+    if (session.push)
+      session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", s}, {"fraction", 0}}));
+  };
+  const auto copy = [&](const fs::path& from) { fs::copy_file(from, out, fs::copy_options::overwrite_existing); };
+  json notes = json::array();
+  if (kind == "station") {
+    json g = in;
+    g["mode"] = "pst";
+    const json r = op_export(omc, g, session);
+    copy(r.at("pst_path").get<std::string>());
+    notes.push_back(r.value("reason", ""));
+    notes.push_back("with its station module (station.wasm)");
+  } else if (kind == "linear") {
+    stage("linearizing");
+    copy(linearize(omc, model, in, in.value("lang", "julia")));
+  } else if (kind == "linear-station") {
+    stage("linearizing");
+    const Linear l = read_linear(slurp(linearize(omc, model, in, "julia")));
+    std::string stem = model.substr(model.rfind('.') == std::string::npos ? 0 : model.rfind('.') + 1) + "Linear";
+    std::string at = overrides(in.value("set", json::object()));
+    const std::string comment = model + " linearised at " + (at.empty() ? "its start" : at) + " (Articula)";
+    const fs::path file = fs::path(omc.workdir()) / (stem + ".mo");
+    std::ofstream(file) << linear_class(l, stem, comment);
+    if (omc.call("loadFile(" + quote(omc.omc_path(file.string())) + ")") != "true")
+      throw say("articula.msg.linear-load", {{"omc", omc.errors()}});
+    json g = in;
+    g["mode"] = "pst";
+    g["model"] = stem;
+    g["source"] = file.string();
+    g["path"] = "ode";
+    // the exact matrices, so the station gives them (Model::linear()) over the ports and states it names
+    json ins = json::array(), outs = json::array(), states = json::array();
+    for (const auto& u : l.inputs) ins.push_back(ident(u));
+    for (const auto& y : l.outputs) outs.push_back(ident(y));
+    for (std::size_t k = 0; k < l.A.size(); ++k)
+      states.push_back(k < l.states.size() ? l.states[k] : "x[" + std::to_string(k + 1) + "]");
+    g["linear"] = {{"states", states}, {"inputs", ins}, {"outputs", outs}, {"A", l.A},
+                   {"B", l.B},         {"C", l.C},      {"D", l.D}};
+    try {
+      const json r = op_export(omc, g, session);
+      copy(r.at("pst_path").get<std::string>());
+      notes.push_back("with its station module (station.wasm)");
+    } catch (...) {
+      omc.call("deleteClass(" + stem + ")");
+      throw;
+    }
+    omc.call("deleteClass(" + stem + ")");
+    notes.push_back(std::to_string(l.A.size()) + " states, inputs and outputs from the operating point");
+  } else if (kind == "fmu") {
+    stage("building the FMU");
+    const std::string version = in.value("fmi", "2.0"), type = in.value("fmuType", "cs"),
+                      solver = in.value("fmu_solver", "cvode");
+    if (version != "2.0" && version != "3.0") throw say("articula.msg.bad-request", {{"why", "FMI is 2.0 or 3.0"}});
+    if (type != "cs" && type != "me") throw say("articula.msg.bad-request", {{"why", "the FMU is cs or me"}});
+    if (solver != "cvode" && solver != "euler")
+      throw say("articula.msg.bad-request", {{"why", "the FMU solver is cvode or euler"}});
+    if (type == "cs") omc.call("setCommandLineOptions(\"--fmiFlags=s:" + solver + "\")");
+    const OmValue built =
+        parse_value(omc.call("buildModelFMU(" + model + ", version=" + quote(version) + ", fmuType=" + quote(type) +
+                                 ", fileNamePrefix=" + quote(out.stem().string()) + ", platforms={\"static\"})",
+                             std::chrono::minutes(10)));
+    omc.call("setCommandLineOptions(\"--fmiFlags=\")");
+    if (!fs::is_regular_file(built.atom))
+      throw say("articula.msg.omc-failed", {{"call", "buildModelFMU"}, {"omc", omc.errors()}});
+    copy(built.atom);
+  } else if (kind == "flat") {
+    stage("flattening");
+    const std::string text = text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2)));
+    if (text.empty()) throw say("articula.msg.omc-failed", {{"call", "instantiateModel"}, {"omc", omc.errors()}});
+    std::ofstream(out, std::ios::binary) << text;
+  } else if (kind == "equations") {
+    stage("flattening");
+    const std::string level = in.value("stage", "backEnd");
+    if (level != "flat" && level != "optimiser" && level != "backEnd")
+      throw say("articula.msg.bad-request", {{"why", "the stage is flat, optimiser or backEnd"}});
+    const OmValue dump = parse_value(omc.call("dumpXMLDAE(" + model + ", translationLevel=" + quote(level) +
+                                                  ", addMathMLCode=" + (in.value("mathml", false) ? "true" : "false") +
+                                                  ", addSolvingInfo=" + (in.value("solving", true) ? "true" : "false") +
+                                                  ", fileNamePrefix=" + quote(out.stem().string()) + ")",
+                                              std::chrono::minutes(5)));
+    if (!dump.is_list || dump.size() < 2 || dump[0].atom != "true")
+      throw say("articula.msg.omc-failed", {{"call", "dumpXMLDAE"}, {"omc", omc.errors()}});
+    copy(dump[1].atom);
+  } else if (kind == "results") {
+    const std::string text = in.value("text", "");
+    if (text.empty()) throw say("articula.msg.no-results");
+    std::ofstream(out, std::ios::binary) << text;
+  } else {
+    throw say("articula.msg.bad-request", {{"why", "export as " + kind + ": unknown kind"}});
+  }
+  return {{"path", shown()}, {"bytes", fs::file_size(out)}, {"notes", notes}};
+}
+
+fs::path keep_old(const fs::path& pst) {
+  // never over one kept before (QA 0.4.0 B2): the first, <name>.old.pst, is the original; the later ones are numbered
+  const std::string stem = pst.stem().string();
+  fs::path old = pst.parent_path() / (stem + ".old.pst");
+  for (int n = 2; fs::exists(old); ++n) old = pst.parent_path() / (stem + ".old-" + std::to_string(n) + ".pst");
+  fs::rename(pst, old);
+  return old;
+}
+
+namespace {
+
+// Whether a file can be made in `dir`: asked before the export and the module build, not after (QA 0.4.0 N3).
+void writable_or_throw(const fs::path& dir) {
+  if (!fs::is_directory(dir)) return;  // made later, with the package
+  const fs::path probe =
+      dir / (".articula-write-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::ofstream f(probe, std::ios::binary);
+  if (!f) throw say("articula.msg.pst-unwritable", {{"dir", dir.string()}, {"why", std::strerror(errno)}});
+  f.close();
+  std::error_code ec;
+  fs::remove(probe, ec);
+}
+
+}  // namespace
+
+json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bool replace, const Session& session) {
+  const fs::path from = fs::absolute(pst).lexically_normal();
+  const fs::path out = out_path.empty() ? from : fs::absolute(out_path).lexically_normal();
+  const bool in_place = out == from;
+  if (!fs::is_regular_file(from)) throw say("articula.msg.pst-not-found", {{"path", from.string()}});
+  if (!in_place && fs::exists(out) && !replace) return {{"exists", out.string()}};
+  // in place, the old package goes to <name>.old.pst. One already there (an earlier run's: the original) is never
+  // written over: without --replace it stops here; with it, this one goes beside it, numbered (keep_old)
+  const fs::path old_path = from.parent_path() / (from.stem().string() + ".old.pst");
+  if (in_place && fs::exists(old_path) && !replace) return {{"exists", old_path.string()}, {"kept", true}};
+  writable_or_throw(in_place ? from.parent_path() : out.parent_path().empty() ? fs::path(".") : out.parent_path());
+  // what generate keeps of a station it writes again: its manifest, descriptor and README (yours to edit), so its name,
+  // props, inputs and outputs stay, and with them the flows saved against it; and the Modelica source it was made from
+  const auto files = read_pst(from, [](const std::string& name) {
+    return name == "station.toml" || name == "descriptor.toml" || name == "README.md" ||
+           (name.starts_with("modelica/") && name.ends_with(".mo") && name.find('/', 9) == std::string::npos);
+  });
+  std::vector<std::string> sources;
+  for (const auto& [name, bytes] : files)
+    if (name.starts_with("modelica/")) sources.push_back(name);
+  if (sources.size() != 1)
+    throw say(sources.empty() ? "articula.msg.pst-no-source" : "articula.msg.pst-many-sources",
+              {{"path", from.string()}});
+  const std::string label =
+      fs::path(sources[0]).stem().string();  // generate's modelica/<label>.mo: the model's short name
+  std::string stem = label;
+  for (auto& c : stem)
+    if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
+  const fs::path dir = fs::temp_directory_path() / ("articula_" + stem);  // where op_export generates it
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  for (const auto& [name, bytes] : files) {
+    fs::create_directories((dir / name).parent_path());
+    std::ofstream(dir / name, std::ios::binary) << bytes;
+  }
+  // the model: the class named <label> that its source defines (a model, or one inside the package the file is), loaded
+  // from omc's own folder (omc may run in a container that sees no other)
+  const fs::path source = fs::path(omc.workdir()) / "from-pst" / fs::path(sources[0]).filename();
+  fs::create_directories(source.parent_path());
+  std::ofstream(source, std::ios::binary) << files.at(sources[0]);
+  const auto names = [&](const std::string& call) {
+    std::set<std::string> out_names;
+    const OmValue v = parse_value(omc.call(call));
+    for (std::size_t i = 0; i < v.size(); ++i) out_names.insert(v[i].atom);
+    return out_names;
+  };
+  omc.call("loadModel(Modelica)");
+  const std::set<std::string> before = names("getClassNames()");
+  if (omc.call("loadFile(" + quote(omc.omc_path(source.string())) + ")") != "true")
+    throw say("articula.msg.pst-source-unloaded",
+              {{"source", sources[0]}, {"path", from.string()}, {"omc", omc.errors()}});
+  std::vector<std::string> found;
+  for (const auto& top : names("getClassNames()")) {
+    if (before.contains(top)) continue;
+    if (top == label) found.push_back(top);
+    for (const auto& n : names("getClassNames(" + top + ", recursive=true, qualified=true)"))
+      if (n != top && n.ends_with("." + label)) found.push_back(n);
+  }
+  if (found.size() != 1)
+    throw say(found.empty() ? "articula.msg.pst-no-class" : "articula.msg.pst-many-classes",
+              {{"source", sources[0]}, {"path", from.string()}, {"label", label}});
+  const json g{{"source", source.string()},
+               {"model", found[0]},
+               {"mode", "pst"},
+               {"path", "auto"}};  // auto: the equations path, its reason said, not "asked for --path ode" (QA N1)
+  const json r = op_export(omc, g, session);
+  // the new package lands only now, the old one (in place) kept beside it as <name>.old.pst
+  json notes = json::array({r.value("reason", ""), "with its station module (station.wasm)"});
+  fs::path old;
+  if (in_place) old = keep_old(from);
+  fs::create_directories(out.parent_path());
+  fs::copy_file(r.at("pst_path").get<std::string>(), out, fs::copy_options::overwrite_existing);
+  for (const auto& n : r.value("notices", json::array())) notes.push_back(n);
+  json res{{"path", out.string()}, {"bytes", fs::file_size(out)}, {"model", found[0]}, {"notes", notes}};
+  if (!old.empty()) res["old"] = old.string();  // where the old package went, in place
+  return res;
+}
+
+json op_transfer(Omc& omc, const json& in, const Session& session) {
+  const Place p = current_place();
+  if (p.kind.empty()) throw say("articula.msg.export-needs-place");
+  if (in.value("mode", "export") != "export")
+    throw say("articula.msg.bad-request", {{"why", "transfer exports; an import runs in the app"}});
+  // an example's exports go to Articula's own folder (exports/<its name>), relative paths too: nothing lands in it
+  if (p.example) return transfer_export(omc, in, example_exports(p), false, session);
+  return transfer_export(omc, in, p.root, p.kind == "hub",
+                         session);  // a hub keeps its exports; a folder lets them go anywhere
+}
+
+}  // namespace articula

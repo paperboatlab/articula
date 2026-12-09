@@ -1,0 +1,786 @@
+// The workspace's files: the tree of classes, a class file made, renamed, moved or deleted with its package.order, the
+// trash, read and save, Git, the config file, a screenshot, data for an import.
+
+#include "ops.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <future>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <random>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+
+#ifdef _WIN32
+#define NOMINMAX  // windows.h's min/max macros would break std::max
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>  // before anything pulls in windows.h
+#include <ws2tcpip.h>
+
+#include <array>
+#include <cstdio>
+
+#include "articula/win32.hpp"
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+#include "articula/generate.hpp"
+#include "articula/import.hpp"
+#include "articula/pst.hpp"
+#include "text.hpp"
+
+namespace articula {
+
+namespace {
+
+// The kind a .mo declares, for the rail's glyph: skip comments, `within` and a leading
+// partial/expandable/operator/pure, then take the class keyword.
+std::string class_kind(const fs::path& file) {
+  std::ifstream in(file);
+  std::string line;
+  while (std::getline(in, line)) {
+    const std::size_t first = line.find_first_not_of(" \t\r");
+    if (first == std::string::npos) continue;
+    line.erase(0, first);
+    if (line.starts_with("within") || line.starts_with("//") || line.starts_with("/*") || line.starts_with("*"))
+      continue;
+    std::istringstream words(line);
+    std::string word;
+    words >> word;
+    while (word == "partial" || word == "expandable" || word == "operator" || word == "pure" || word == "impure")
+      words >> word;
+    if (word == "model" || word == "block" || word == "connector" || word == "record" || word == "function" ||
+        word == "package")
+      return word;
+    return "class";
+  }
+  return "class";
+}
+
+}  // namespace
+
+// The workspace's tree, for the Files rail: every package (a folder with a package.mo) down to its
+// classes, and the .mo files beside them.
+json tree_of(const fs::path& root) {
+  const std::set<std::string> skip = {".git", "build", "dist", "node_modules", ".cache", "__pycache__"};
+  json entries = json::array();
+  std::function<void(const fs::path&, int)> walk = [&](const fs::path& dir, int depth) {
+    if (depth > 6 || entries.size() >= 500) return;
+    std::vector<fs::path> children;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec))
+      children.push_back(entry.path());
+    std::sort(children.begin(), children.end());
+    for (const fs::path& path : children) {
+      const std::string name = path.filename().string();
+      if (skip.contains(name) || name.starts_with(".")) continue;
+      if (fs::is_directory(path, ec)) {
+        if (!fs::exists(path / "package.mo", ec)) continue;  // only packages make the tree
+        entries.push_back({{"name", name}, {"path", path.string()}, {"kind", "package"}, {"depth", depth}});
+        walk(path, depth + 1);
+      } else if (path.extension() == ".mo" && name != "package.mo") {
+        entries.push_back({{"name", path.stem().string()},
+                           {"path", path.string()},
+                           {"kind", "class"},
+                           {"classKind", class_kind(path)},
+                           {"depth", depth}});
+      }
+    }
+  };
+  walk(root, 0);
+  // the .mo files in plain folders (no package.mo, so not in the tree): a hub keeps its models so (pedal/ToneFilter.mo),
+  // and the page points to them when the tree is empty
+  json loose = json::array();
+  std::error_code ec;
+  for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+       it != fs::recursive_directory_iterator() && loose.size() < 20; it.increment(ec)) {
+    const fs::path& path = it->path();
+    const std::string name = path.filename().string();
+    if (it->is_directory(ec)) {
+      if (skip.contains(name) || name.starts_with(".") || fs::exists(path / "package.mo", ec) || it.depth() > 3)
+        it.disable_recursion_pending();
+    } else if (it.depth() > 0 && path.extension() == ".mo" && name != "package.mo") {
+      loose.push_back(path.lexically_relative(root).generic_string());
+    }
+  }
+  std::sort(loose.begin(), loose.end());
+  return {{"root", root.string()}, {"entries", entries}, {"loose", loose}};
+}
+
+namespace {
+
+// `git -C <root> <args>`, run without a shell: its stdout, or nullopt when git is missing, the
+// folder is no repository, or the call fails.
+std::optional<std::string> run_git(const fs::path& root, const std::vector<std::string>& args) {
+  std::vector<std::string> argv = {"git", "-C", root.string()};
+  argv.insert(argv.end(), args.begin(), args.end());
+  std::string out;
+#ifdef _WIN32
+  void* pipe = nullptr;
+  const int pid = win32::spawn_piped(argv, &pipe);
+  if (pid < 0) return std::nullopt;
+  std::string chunk;
+  while (win32::read_pipe(pipe, chunk)) out += chunk;
+  win32::close_pipe(pipe);
+  if (win32::wait(pid) != 0) return std::nullopt;
+#else
+  int fds[2];
+  if (::pipe(fds) != 0) return std::nullopt;
+  const pid_t pid = fork();
+  if (pid < 0) {
+    close(fds[0]);
+    close(fds[1]);
+    return std::nullopt;
+  }
+  if (pid == 0) {
+    dup2(fds[1], STDOUT_FILENO);
+    const int nul = open("/dev/null", O_WRONLY);
+    if (nul >= 0) dup2(nul, STDERR_FILENO);
+    close(fds[0]);
+    close(fds[1]);
+    setenv("GIT_OPTIONAL_LOCKS", "0", 1);  // a status read takes no lock
+    std::vector<char*> cargv;
+    for (std::string& a : argv) cargv.push_back(a.data());
+    cargv.push_back(nullptr);
+    execvp("git", cargv.data());
+    _exit(127);
+  }
+  close(fds[1]);
+  char buf[8192];
+  for (ssize_t n; (n = read(fds[0], buf, sizeof buf)) > 0 || (n < 0 && errno == EINTR);)
+    if (n > 0) out.append(buf, static_cast<size_t>(n));
+  close(fds[0]);
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return std::nullopt;
+#endif
+  return out;
+}
+
+std::vector<std::string> nul_split(const std::string& z) {
+  std::vector<std::string> out;
+  std::string::size_type at = 0;
+  for (auto end = z.find('\0'); end != std::string::npos; at = end + 1, end = z.find('\0', at))
+    if (end > at) out.push_back(z.substr(at, end - at));
+  if (at < z.size()) out.push_back(z.substr(at));
+  return out;
+}
+
+}  // namespace
+
+// The git gutter (the same shape as MX's /__mx/workspace/git): HEAD's copy of each tracked .mo
+// under the workspace root (`head`), the .mo files HEAD lacks (`untracked`: untracked, or staged
+// but not committed), and the ones that differ from HEAD on disk (`modified`). Paths are absolute,
+// as the workspace entries are. null outside a git repository.
+json op_git(const json& in) {
+  const std::string root_name = in.value("root", "");
+  std::error_code ec;
+  const fs::path root = fs::weakly_canonical(fs::absolute(root_name), ec);
+  if (root_name.empty() || ec || !fs::is_directory(root, ec))
+    throw say("articula.msg.bad-request", {{"why", "git needs the workspace root"}});
+  const auto tracked = run_git(root, {"ls-files", "-z", "--", "*.mo"});
+  if (!tracked) return nullptr;
+  json head = json::object();
+  json untracked = json::array();
+  const auto others = run_git(root, {"ls-files", "-z", "--others", "--exclude-standard", "--", "*.mo"});
+  for (const std::string& rel : nul_split(others.value_or("")))
+    untracked.push_back((root / fs::path(rel)).lexically_normal().string());
+  // ponytail: one `git show` per tracked file; batch through `git cat-file --batch` if packages grow to hundreds of classes.
+  for (const std::string& rel : nul_split(*tracked)) {
+    const std::string path = (root / fs::path(rel)).lexically_normal().string();
+    if (const auto text = run_git(root, {"show", "HEAD:./" + rel})) head[path] = *text;
+    else untracked.push_back(path);
+  }
+  json modified = json::array();
+  const auto changed = run_git(root, {"diff", "--relative", "--name-only", "-z", "HEAD", "--", "*.mo"});
+  for (const std::string& rel : nul_split(changed.value_or("")))
+    modified.push_back((root / fs::path(rel)).lexically_normal().string());
+  return {{"head", head}, {"untracked", untracked}, {"modified", modified}};
+}
+
+namespace {
+
+// A Modelica identifier, or a dotted qualified name (Pkg.Sub).
+bool identifier(std::string_view text) {
+  if (text.empty() || !(std::isalpha(static_cast<unsigned char>(text.front())) || text.front() == '_')) return false;
+  return std::all_of(text.begin() + 1, text.end(),
+                     [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+}
+
+bool qualified_name(std::string_view text) {
+  if (text.empty()) return true;
+  std::size_t at = 0;
+  while (at <= text.size()) {
+    const std::size_t dot = text.find('.', at);
+    if (!identifier(text.substr(at, dot == std::string_view::npos ? text.size() - at : dot - at))) return false;
+    if (dot == std::string_view::npos) break;
+    at = dot + 1;
+  }
+  return true;
+}
+
+// Write a new class beside its package and keep package.order in step. Nothing is loaded here;
+// the client opens the file next, so the same path as File > Open reads it back.
+
+// The one check every op that writes, moves or deletes a file goes through: the path, its symlinks resolved, is in the
+// workspace (not out of it by `..`, an absolute path or a symlinked folder), it isn't a symlink itself (a write would go
+// through it), and it holds no NUL. Returns the resolved path, the one to use. `root_ok`: the workspace root itself
+// (a parent folder) passes; a file or a package never is the root.
+fs::path refuse_outside_workspace(const fs::path& path, bool root_ok = false) {
+  const fs::path root = workspace_root();
+  if (root.empty()) throw say("articula.msg.into-workspace");
+  if (path.empty() || path.native().find('\0') != fs::path::string_type::npos) throw say("articula.msg.bad-path");
+  std::error_code ec;
+  const fs::path real = real_path(path), base = real_path(root);
+  if (fs::is_symlink(path, ec) || !at_or_inside(real, base) || (!root_ok && real == base))
+    throw say("articula.msg.outside-workspace", {{"path", fs::absolute(path).string()}, {"root", root.string()}});
+  return real;
+}
+
+// ── The trash (paperboat-ui#205): Delete… moves a class or a package there, and it comes back (Restore, Ctrl Z in
+// Files). In a hub the hub's `.malachite/trash/`, shared with Malachite and Julix; in a folder `.articula/trash/`.
+/** How long the trash keeps things, in ms (null: until emptied): 30 days in a folder, a hub's `keep` in a hub. */
+/** A path in the workspace as the trash names it: relative to the root, with `/`. */
+std::string in_root(const fs::path& abs) {
+  return abs.lexically_relative(real_path(workspace_root())).generic_string();
+}
+
+/** A package's package.order, checked as any file is. */
+fs::path order_of(const fs::path& dir) { return refuse_outside_workspace(dir / "package.order"); }
+
+}  // namespace
+
+json op_create_class(const json& in) {
+  const std::string name = in.value("name", "");
+  const std::string kind = in.value("kind", "model");
+  const std::string within = in.value("within", "");
+  const std::string base = in.value("base", "");
+  const std::string target = in.value("file", "");
+  if (!identifier(name)) throw say("articula.msg.class-name");
+  if (kind != "model" && kind != "block" && kind != "connector" && kind != "record" && kind != "function")
+    throw say("articula.msg.bad-request", {{"why", "kind is model, block, connector, record or function"}});
+  if (!qualified_name(within)) throw say("articula.msg.not-package-name", {{"name", within}});
+  if (!base.empty() && !qualified_name(base)) throw say("articula.msg.not-base-class", {{"name", base}});
+  if (target.empty()) throw say("articula.msg.bad-request", {{"why", "create_class needs a file"}});
+  // Extend… on a library class (gap 08): its own comment, and the extends alone (no placeholder equations)
+  std::string comment = in.value("comment", "A new " + kind + ".");
+  std::erase_if(comment, [](char c) { return c == '"' || c == '\\' || c == '\n' || c == '\r'; });
+  const bool bare = in.value("bare", false) && !base.empty();
+  const fs::path file = refuse_outside_workspace(fs::absolute(target));
+  refuse_in_example(file);
+  if (fs::exists(file)) throw say("articula.msg.already-exists", {{"path", file.string()}});
+  if (!fs::is_directory(file.parent_path()))
+    throw say("articula.msg.no-folder", {{"path", file.parent_path().string()}});
+  if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
+
+  std::string text;
+  if (!within.empty()) text += "within " + within + ";\n\n";
+  if (in.contains("content") && in["content"].is_string()) {
+    // Duplicate… on a library class (gap 08): its own text, renamed, its names made full by the page
+    const std::string content = in["content"];
+    if (content.find("end " + name + ";") == std::string::npos)
+      throw say("articula.msg.class-text-end", {{"name", name}});
+    text += content + (content.ends_with("\n") ? "" : "\n");
+  } else {
+    text += kind + " " + name + "\n  \"" + comment + "\"\n";
+    if (!base.empty()) text += "  extends " + base + ";\n";
+    if (bare) {
+      // the extends alone
+    } else if (kind == "model") text += "  Real x;\nequation\n  der(x) = -x;\n";
+    else if (kind == "block")
+      text +=
+          "  Modelica.Blocks.Interfaces.RealInput u;\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n  y = u;\n";
+    else if (kind == "connector") text += "  Real v;\n  flow Real i;\n";
+    else if (kind == "record") text += "  Real x;\n";
+    else text += "  input Real u;\n  output Real y;\nalgorithm\n  y := u;\n";
+    text += "end " + name + ";\n";
+  }
+  std::ofstream(file) << text;
+
+  // package.order, when the file landed in a package: keep what is there and add the name.
+  const fs::path dir = file.parent_path();
+  if (fs::exists(dir / "package.mo")) {
+    const fs::path order_file = order_of(dir);
+    std::vector<std::string> order;
+    if (fs::exists(order_file)) {
+      std::ifstream order_in(order_file);
+      std::string line;
+      while (std::getline(order_in, line)) {
+        const std::size_t first = line.find_first_not_of(" \t\r");
+        const std::size_t last = line.find_last_not_of(" \t\r");
+        if (first != std::string::npos) order.push_back(line.substr(first, last - first + 1));
+      }
+    } else {
+      for (const auto& entry : fs::directory_iterator(dir)) {
+        if (entry.path().extension() == ".mo" && entry.path().stem() != "package")
+          order.push_back(entry.path().stem().string());
+      }
+      std::sort(order.begin(), order.end());
+    }
+    if (std::find(order.begin(), order.end(), name) == order.end()) order.push_back(name);
+    std::ofstream order_out(order_file);
+    for (const auto& one : order) order_out << one << '\n';
+  }
+
+  return {{"file", file.string()}, {"model", within.empty() ? name : within + "." + name}};
+}
+
+namespace {
+
+// The name in a package's package.order, added or removed without touching the rest.
+void order_add(const fs::path& dir, const std::string& name) {
+  const fs::path order_file = order_of(dir);
+  std::vector<std::string> lines;
+  if (fs::exists(order_file)) {
+    std::ifstream in(order_file);
+    for (std::string line; std::getline(in, line);) {
+      const std::size_t first = line.find_first_not_of(" \t\r");
+      if (first != std::string::npos) lines.push_back(line.substr(first, line.find_last_not_of(" \t\r") - first + 1));
+    }
+  }
+  if (std::find(lines.begin(), lines.end(), name) == lines.end()) lines.push_back(name);
+  std::ofstream out(order_file);
+  for (const auto& line : lines) out << line << '\n';
+}
+
+void order_remove(const fs::path& dir, const std::string& name) {
+  const fs::path order_file = order_of(dir);
+  if (!fs::exists(order_file)) return;
+  std::ifstream in(order_file);
+  std::vector<std::string> lines;
+  for (std::string line; std::getline(in, line);) {
+    const std::size_t first = line.find_first_not_of(" \t\r");
+    if (first == std::string::npos) continue;
+    const std::string one = line.substr(first, line.find_last_not_of(" \t\r") - first + 1);
+    if (one != name) lines.push_back(one);
+  }
+  std::ofstream out(order_file);
+  for (const auto& line : lines) out << line << '\n';
+}
+
+// Put `to` where `from` stood in a package.order (append it when `from` is not listed).
+void order_rename(const fs::path& dir, const std::string& from, const std::string& to) {
+  const fs::path order_file = order_of(dir);
+  std::vector<std::string> lines;
+  bool found = false;
+  if (fs::exists(order_file)) {
+    std::ifstream in(order_file);
+    for (std::string line; std::getline(in, line);) {
+      const std::size_t first = line.find_first_not_of(" \t\r");
+      if (first == std::string::npos) continue;
+      std::string one = line.substr(first, line.find_last_not_of(" \t\r") - first + 1);
+      if (one == from) {
+        one = to;
+        found = true;
+      }
+      lines.push_back(one);
+    }
+  }
+  if (!found) lines.push_back(to);
+  std::ofstream out(order_file);
+  for (const auto& line : lines) out << line << '\n';
+}
+
+}  // namespace
+
+json op_new_package(const json& in) {
+  const std::string name = in.value("name", "");
+  const std::string parent = in.value("parent", "");
+  const std::string within = in.value("within", "");
+  if (!identifier(name)) throw say("articula.msg.package-name");
+  if (!qualified_name(within)) throw say("articula.msg.not-package-name", {{"name", within}});
+  if (parent.empty()) throw say("articula.msg.bad-request", {{"why", "new_package needs a parent folder"}});
+  const fs::path dir = refuse_outside_workspace(refuse_outside_workspace(fs::absolute(parent), true) / name);
+  refuse_in_example(dir);
+  if (fs::exists(dir)) throw say("articula.msg.already-exists", {{"path", dir.string()}});
+  fs::create_directories(dir);
+  std::ofstream(dir / "package.mo") << (within.empty() ? "" : "within " + within + ";\n\n") << "package " << name
+                                    << "\n  \"A new package.\"\nend " << name << ";\n";
+  std::ofstream(dir / "package.order");
+  return {{"path", dir.string()}, {"name", name}};
+}
+
+json op_duplicate_class(const json& in) {
+  const std::string file_name = in.value("file", "");
+  const std::string name = in.value("name", "");
+  const std::string new_name = in.value("newName", "");
+  const std::string within = in.value("within", "");
+  if (!identifier(name) || !identifier(new_name)) throw say("articula.msg.names-identifiers");
+  if (name == new_name) throw say("articula.msg.duplicate-same-name");
+  if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "duplicate_class needs a file"}});
+  const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
+  if (!fs::is_regular_file(file)) throw say("articula.msg.no-file", {{"path", file.string()}});
+  const fs::path target = refuse_outside_workspace(file.parent_path() / (new_name + ".mo"));
+  refuse_in_example(target);
+  if (fs::exists(target)) throw say("articula.msg.already-exists", {{"path", target.string()}});
+  if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
+  std::ifstream source(file);
+  const std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
+  const std::regex word("\\b" + name + "\\b");
+  std::ofstream(target) << std::regex_replace(text, word, new_name);
+  if (fs::exists(file.parent_path() / "package.mo")) order_add(file.parent_path(), new_name);
+  return {{"file", target.string()}, {"model", within.empty() ? new_name : within + "." + new_name}};
+}
+
+// Rename a class: the file (Name.mo), the class name inside it (as duplicate does: every whole
+// word), and its line in package.order, keeping its place. Other classes that use it are not edited.
+json op_rename_class(const json& in) {
+  const std::string file_name = in.value("file", "");
+  const std::string name = in.value("name", "");
+  const std::string new_name = in.value("newName", "");
+  const std::string within = in.value("within", "");
+  if (!identifier(name) || !identifier(new_name)) throw say("articula.msg.names-identifiers");
+  if (name == new_name) throw say("articula.msg.rename-same-name");
+  if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "rename_class needs a file"}});
+  const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
+  if (!fs::is_regular_file(file) || file.extension() != ".mo")
+    throw trash::Refused(file.filename().string() + " isn't there now", "missing");
+  refuse_in_example(file);
+  const fs::path target = refuse_outside_workspace(file.parent_path() / (new_name + ".mo"));
+  if (fs::exists(target)) throw trash::Refused(target.filename().string() + " is there now", "taken");
+  if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
+  std::ifstream source(file);
+  const std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
+  source.close();
+  { std::ofstream(target) << std::regex_replace(text, std::regex("\\b" + name + "\\b"), new_name); }
+  fs::remove(file);
+  if (fs::exists(file.parent_path() / "package.mo")) order_rename(file.parent_path(), name, new_name);
+  return {{"file", target.string()}, {"model", within.empty() ? new_name : within + "." + new_name}};
+}
+
+json op_delete_class(const json& in) {
+  const std::string file_name = in.value("file", "");
+  const std::string name = in.value("name", "");
+  if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "delete_class needs a file"}});
+  const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
+  if (file.extension() != ".mo") throw say("articula.msg.delete-mo-only");
+  refuse_in_example(file);
+  if (!fs::exists(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
+  if (!name.empty() && fs::exists(file.parent_path() / "package.mo"))
+    order_of(file.parent_path());              // before anything goes
+  json out = trash_here().put(in_root(file));  // to the trash: it can come back
+  if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) order_remove(file.parent_path(), name);
+  out["file"] = file.string();
+  return out;
+}
+
+// Delete a package folder and everything under it. `root` is the workspace the UI shows, so a
+// stray path (or the root itself) cannot take the whole workspace with it.
+json op_delete_package(const json& in) {
+  const std::string dir_name = in.value("dir", "");
+  if (dir_name.empty()) throw say("articula.msg.bad-request", {{"why", "delete_package needs a folder"}});
+  // the workspace the server has open, not one the page names (`root` is no longer read)
+  const fs::path root = real_path(workspace_root());
+  if (real_path(fs::absolute(dir_name)) == root) throw say("articula.msg.delete-root");
+  const fs::path dir = refuse_outside_workspace(fs::absolute(dir_name));
+  refuse_in_example(dir);
+  if (!fs::is_directory(dir) || !fs::is_regular_file(dir / "package.mo"))
+    throw say("articula.msg.not-modelica-package", {{"path", dir.string()}});
+  auto a = dir.begin(), b = root.begin();
+  for (; b != root.end(); ++a, ++b)
+    if (a == dir.end() || *a != *b)
+      throw say("articula.msg.outside-folder", {{"path", dir.string()}, {"root", root.string()}});
+  json out = trash_here().put(in_root(dir));  // to the trash, with everything in it: it can come back
+  out["dir"] = dir.string();
+  return out;
+}
+
+// What is in the trash, newest first, and how long it keeps things (ms; null: until emptied).
+json op_trash_list() { return {{"list", trash_here().list()}, {"keep", trash_keep()}}; }
+
+// Back where it was (beside a newcomer as "name (restored)"), and into its package's package.order again.
+// `entry`: the trash entry's id (never `id`, the message's own: articula#236).
+json op_trash_restore(const json& in) {
+  const std::string id = in.value("entry", "");
+  refuse_in_example(workspace_root());
+  trash::Folder bin = trash_here();
+  json out = bin.restore(id);
+  const fs::path abs = real_path(bin.root() / fs::path(out["path"].get<std::string>()));
+  const fs::path dir = abs.parent_path();
+  const bool mo_file = abs.extension() == ".mo" && abs.stem() != "package";
+  const bool package = fs::is_regular_file(abs / "package.mo");
+  // a name beside a newcomer ("Tank (restored).mo") isn't a class name: it stays out of package.order till renamed
+  const std::string name = mo_file ? abs.stem().string() : abs.filename().string();
+  if ((mo_file || package) && identifier(name) && fs::exists(dir / "package.mo")) order_add(dir, name);
+  out["file"] = abs.string();
+  return out;
+}
+
+json op_trash_delete(const json& in) {
+  refuse_in_example(workspace_root());
+  trash_here().purge(in.value("entry", ""));
+  return json::object();
+}
+
+json op_trash_empty() {
+  refuse_in_example(workspace_root());
+  trash_here().purge();
+  return json::object();
+}
+
+namespace {
+
+// The user's config file, articula.toml: $XDG_CONFIG_HOME/paperboat (else ~/.config/paperboat) on
+// Linux and macOS, %APPDATA%\paperboat on Windows. The server only reads and writes the text;
+// @paperboatlab/ui/editor parses it and patches single keys.
+fs::path config_file() {
+  const auto env = [](const char* name) {
+    const char* v = std::getenv(name);
+    return std::string(v ? v : "");
+  };
+#ifdef _WIN32
+  fs::path dir =
+      env("APPDATA").empty() ? fs::path(env("USERPROFILE")) / "AppData" / "Roaming" : fs::path(env("APPDATA"));
+#else
+  fs::path dir = env("XDG_CONFIG_HOME").empty() ? fs::path(env("HOME")) / ".config" : fs::path(env("XDG_CONFIG_HOME"));
+#endif
+  return dir / "paperboat" / "articula.toml";
+}
+
+// Shown to the user, so ~ for the home folder as MX shows it.
+std::string config_path() {
+  const std::string file = config_file().string();
+  const char* home = std::getenv("HOME");
+  return home && *home && file.rfind(home, 0) == 0 ? "~" + file.substr(std::strlen(home)) : file;
+}
+
+}  // namespace
+
+json op_config() {
+  const fs::path file = config_file();
+  std::ifstream source(file);
+  if (!source) return {{"path", config_path()}, {"text", nullptr}};
+  return {{"path", config_path()},
+          {"text", std::string((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>())}};
+}
+
+fs::path served_install;  // the app's folder this server serves (Paperboat's install of Articula), set at start
+
+namespace {
+
+// read_file reads the workspace (refuse_outside_workspace) or an installed library's file (the MSL's), never anything
+// else on the host: not `..`, an absolute path elsewhere, or a symlink out.
+fs::path readable(Omc& omc, const fs::path& file) {
+  const fs::path root = workspace_root(), real = real_path(file);
+  if (!root.empty() && at_or_inside(real, real_path(root))) return refuse_outside_workspace(file);  // omc not asked
+  std::error_code ec;
+  for (const auto& dir : libraries_dirs(omc))
+    if (const fs::path libraries = real_path(dir);
+        !fs::is_symlink(file, ec) && at_or_inside(real, libraries) && real != libraries)
+      return real;
+  return refuse_outside_workspace(file);
+}
+
+// Save as out of the workspace (the system's Save dialog picked it; the workspace then moves there, as on open): a
+// .mo file, not a symlink, not in an installed library or Paperboat's own folders. In the workspace: its usual check.
+fs::path save_as_target(Omc& omc, const fs::path& file) {
+  const fs::path root = workspace_root();
+  if (!root.empty() && at_or_inside(real_path(file), real_path(root))) return refuse_outside_workspace(file);
+  if (file.native().find('\0') != fs::path::string_type::npos) throw say("articula.msg.bad-path");
+  if (file.extension() != ".mo") throw say("articula.msg.save-as-mo-only", {{"path", file.string()}});
+  std::error_code ec;
+  if (fs::is_symlink(file, ec)) throw say("articula.msg.is-symlink", {{"path", file.string()}});
+  const fs::path real = real_path(file);
+  std::vector<fs::path> nos = {paperboat_home(), served_install};
+  for (const auto& dir : libraries_dirs(omc)) nos.emplace_back(dir);
+  for (const fs::path& no : nos)
+    if (!no.empty() && at_or_inside(real, real_path(no)))
+      throw say("articula.msg.not-users", {{"path", real.string()}, {"place", no.string()}});
+  return real;
+}
+
+}  // namespace
+
+json op_read_file(Omc& omc, const json& in) {
+  const std::string file_name = in.value("file", "");
+  if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "read_file needs a file"}});
+  if (fs::path(file_name).extension() != ".mo") throw say("articula.msg.read-mo-only");
+  const fs::path file = readable(omc, fs::absolute(file_name));
+  std::ifstream source(file);
+  if (!source) throw say("articula.msg.no-file", {{"path", file.string()}});
+  return {{"text", as_utf8(std::string((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>()))}};
+}
+
+// Move a class file into another package, rewriting its `within` and both package.order files.
+json op_move_class(const json& in) {
+  const std::string file_name = in.value("file", "");
+  const std::string target_dir_name = in.value("targetDir", "");
+  const std::string within = in.value("within", "");
+  if (file_name.empty() || target_dir_name.empty())
+    throw say("articula.msg.bad-request", {{"why", "move_class needs a file and a target folder"}});
+  const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
+  const fs::path target_dir = refuse_outside_workspace(fs::absolute(target_dir_name), true);
+  if (file.extension() != ".mo" || !fs::is_regular_file(file))
+    throw trash::Refused(file.filename().string() + " isn't there now", "missing");
+  if (!fs::is_directory(target_dir))
+    throw trash::Refused(target_dir.filename().string() + " isn't there now", "missing");
+  const fs::path target = refuse_outside_workspace(target_dir / file.filename());
+  refuse_in_example(file);
+  refuse_in_example(target);
+  if (target == file)
+    return {{"file", file.string()},
+            {"model", within.empty() ? file.stem().string() : within + "." + file.stem().string()}};
+  if (fs::exists(target)) throw trash::Refused(in_root(target) + " is there now", "taken");
+  for (const fs::path& d : {file.parent_path(), target_dir})  // both package.order files, before anything is written
+    if (fs::exists(d / "package.mo")) order_of(d);
+  std::ifstream source(file);
+  std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
+  source.close();  // Windows will not remove a file that is still open (below)
+  static const std::regex within_line(R"(^\s*within\s+[^;]+;\s*\n?)");
+  text = std::regex_replace(text, within_line, "", std::regex_constants::format_first_only);
+  // Drop a blank line left at the very top by the within line.
+  while (!text.empty() && text.front() == '\n') text.erase(0, 1);
+  if (!within.empty()) text = "within " + within + ";\n\n" + text;
+  std::ofstream(target) << text;
+  fs::remove(file);
+  const std::string name = file.stem().string();
+  if (fs::exists(file.parent_path() / "package.mo")) order_remove(file.parent_path(), name);
+  if (fs::exists(target_dir / "package.mo")) order_add(target_dir, name);
+  return {{"file", target.string()}, {"model", within.empty() ? name : within + "." + name}};
+}
+
+json op_save(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  std::string file = in.value("file", "");
+  if (!file.empty()) refuse_in_example(file);  // before omc: the target alone decides
+  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+  if (file.empty()) file = source;
+  if (file.empty()) throw say("articula.msg.no-file-to-save", {{"model", model}});
+  refuse_in_example(file);
+  const bool content = in.contains("content") && in["content"].is_string();
+  // A content save and a save in place stay in the workspace; only Save as may leave it (save_as_target).
+  if (content || fs::absolute(file) == fs::absolute(source)) refuse_outside_workspace(fs::absolute(file));
+  else save_as_target(omc, fs::absolute(file));
+  if (content) {
+    std::ofstream(file) << in["content"].get<std::string>();
+  } else if (fs::absolute(file) != fs::absolute(source)) {
+    // Save as: omc's save() only writes the class's own file, so the server writes the new one
+    // (it may be outside the workspace omc sees: a hub's folder).
+    const std::string listed = text_of(omc.call("list(" + model + ")"));
+    if (listed.empty()) throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
+    fs::create_directories(fs::absolute(file).parent_path());
+    std::ofstream out(file);
+    if (!(out << listed << "\n")) throw say("articula.msg.cannot-write", {{"path", file}});
+  } else {
+    if (omc.call("save(" + model + ")") != "true") {
+      const std::string listed = text_of(omc.call("list(" + model + ")"));
+      if (!listed.empty()) {
+        std::ofstream(file) << listed << "\n";
+      } else {
+        throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
+      }
+    }
+  }
+  return {{"file", file}};
+}
+
+trash::Folder trash_here() {
+  const Place p = current_place();
+  if (p.root.empty()) throw say("articula.msg.no-folder-open");
+  const fs::path root = real_path(p.root);
+  return trash::Folder(root, p.kind == "hub" ? root / ".malachite" / "trash" : root / ".articula" / "trash",
+                       "Articula");
+}
+
+json trash_keep() {
+  const Place p = current_place();
+  if (p.kind != "hub") return 30LL * 86400000LL;
+  std::ifstream in(p.root / ".malachite" / "hub.toml");
+  static const std::regex keep_line(R"re(^\s*keep\s*=\s*"([^"]*)".*)re");
+  std::string k = "always";
+  std::smatch m;
+  for (std::string line; std::getline(in, line);)
+    if (std::regex_match(line, m, keep_line)) {
+      k = m.str(1);
+      break;
+    }
+  return k == "90d" ? json(90LL * 86400000LL) : k == "1y" ? json(365LL * 86400000LL) : json(nullptr);
+}
+
+namespace {
+
+// Screenshot and annotate's Save: <name>.webp, .png or .scene.toml (the kit's names: letters, digits, _ . -), bytes
+// of that kind and at most kShotMax, into screenshots/ in the open folder or hub; never into an example, never through
+// a link that leads out of it or stands in the file's place. Written whole: to a temporary name, then renamed.
+constexpr std::size_t kShotMax = std::size_t{32} << 20;  // a 4K window as PNG is well under it
+
+}  // namespace
+
+json op_save_screenshot(const std::string& name, const std::string& bytes) {
+  const Place p = current_place();
+  if (p.kind.empty()) throw say("articula.msg.no-folder-open");
+  if (bytes.size() > kShotMax) throw say("articula.msg.bad-request", {{"why", "a screenshot is at most 32 MiB"}});
+  const bool named = !name.empty() && name[0] != '.' && std::all_of(name.begin(), name.end(), [](unsigned char c) {
+    return std::isalnum(c) || c == '_' || c == '.' || c == '-';
+  });
+  const bool kind = name.ends_with(".png") ? bytes.starts_with(std::string_view("\x89PNG\r\n\x1a\n", 8))
+                    : name.ends_with(".webp")
+                        ? bytes.size() >= 12 && bytes.starts_with("RIFF") && bytes.compare(8, 4, "WEBP") == 0
+                        : name.ends_with(".scene.toml") && bytes.find('\0') == std::string::npos;
+  if (!named || !kind) throw say("articula.msg.bad-request", {{"why", "not a screenshot: " + name}});
+  if (p.example)
+    throw say("articula.msg.example-read-only",
+              {{"name", p.example->name.empty() ? p.root.filename().string() : p.example->name}});
+  const fs::path dir = p.root / "screenshots", file = dir / name;
+  refuse_in_example(file);
+  std::error_code ec;
+  const auto through_link = [&] {
+    return !at_or_inside(real_path(dir), real_path(p.root)) || fs::is_symlink(fs::symlink_status(file, ec));
+  };
+  if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
+  fs::create_directories(dir);
+  if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
+  const fs::path tmp = file.string() + ".saving";
+  fs::remove(tmp, ec);  // a link left at the temporary name goes, never written through
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (!(out << bytes)) throw say("articula.msg.cannot-write", {{"path", file.string()}});
+  }
+  fs::rename(tmp, file, ec);
+  if (ec) {
+    fs::remove(tmp, ec);
+    throw say("articula.msg.cannot-write", {{"path", file.string()}});
+  }
+  return {{"path", "screenshots/" + name}};
+}
+
+// A data file in the workspace, for an import to read (a CSV's columns, a TOML's values): its first `limit` bytes.
+json op_read_data(const json& in) {
+  const Place p = current_place();
+  const fs::path file = (p.root / in.value("file", "")).lexically_normal();
+  if (p.kind.empty() || !inside(file, p.root)) throw say("articula.msg.read-in-workspace");
+  static const std::set<std::string> ok{".csv", ".txt", ".toml", ".json", ".jl"};
+  if (!ok.contains(file.extension().string()))
+    throw say("articula.msg.bad-request", {{"why", "read_data reads .csv, .txt, .toml, .json or .jl"}});
+  const std::size_t limit = std::min<std::size_t>(in.value("limit", 1u << 20), 16u << 20);
+  std::ifstream f(file, std::ios::binary);
+  if (!f) throw say("articula.msg.no-file", {{"path", file.string()}});
+  std::string text(limit, '\0');
+  f.read(text.data(), static_cast<std::streamsize>(limit));
+  text.resize(static_cast<std::size_t>(f.gcount()));
+  return {{"text", text}, {"bytes", fs::file_size(file)}, {"truncated", fs::file_size(file) > text.size()}};
+}
+
+}  // namespace articula

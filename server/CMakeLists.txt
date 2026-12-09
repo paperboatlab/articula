@@ -79,7 +79,20 @@ if(ARTICULA_BUILD_TESTS)
     FIND_PACKAGE_ARGS 3)
   FetchContent_MakeAvailable(Catch2)
 
-  add_executable(articula_tests tests/modelica_test.cpp)
+  add_executable(articula_tests
+    tests/cli_test.cpp
+    tests/examples_test.cpp
+    tests/files_test.cpp
+    tests/generate_test.cpp
+    tests/http_test.cpp
+    tests/icon_test.cpp
+    tests/model_ops_test.cpp
+    tests/omc_test.cpp
+    tests/packages_test.cpp
+    tests/station_test.cpp
+    tests/trash_test.cpp
+    tests/workspace_test.cpp
+  )
   target_compile_definitions(articula_tests PRIVATE
     ARTICULA_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
     PAPERBOAT_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"

@@ -1,0 +1,216 @@
+// The workspace: open a folder or hub, recent.json, settings, the hub's other apps, Simplicial and the Launcher.
+#include "support.hpp"
+
+TEST_CASE("an export stays in a hub, sets only name = number", "[transfer]") {
+  mo::Omc omc;  // never started: each refusal comes before omc is asked
+  const auto root = std::filesystem::temp_directory_path() / "articula_transfer_test";
+  using Catch::Matchers::ContainsSubstring;
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "../../etc/x.mo"}}, root, true),
+      ContainsSubstring("inside the hub"));
+  REQUIRE_THROWS_WITH(mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "/etc/x.mo"}}, root, true),
+                      ContainsSubstring("inside the hub"));
+  // a folder lets it go anywhere: the refusal is then the kind's own, past the path check
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "nope"}, {"model", "M"}, {"out", "../elsewhere/x.mo"}}, root, false),
+      ContainsSubstring("unknown kind"));
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.jl"}, {"set", {{"a", "1\" -s=x"}}}},
+                          root),
+      ContainsSubstring("name = number"));
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.jl"}, {"set", {{"a,b", "1"}}}}, root),
+      ContainsSubstring("name = number"));
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "flat"}, {"model", "Modelica.Blocks.Math.Gain"}, {"out", "g.mo"}}, root),
+      ContainsSubstring("not a model"));
+  REQUIRE_THROWS_WITH(
+      mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.x"}, {"lang", "fortran"}}, root),
+      ContainsSubstring("julia, python, matlab or modelica"));
+  // a file there already: say so, write nothing (omc isn't asked), unless replace
+  std::filesystem::create_directories(root / "out");
+  std::ofstream(root / "out" / "m.mo") << "mine";
+  CHECK(mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "out/m.mo"}}, root) ==
+        nlohmann::json{{"exists", "out/m.mo"}});
+  std::string kept;
+  std::ifstream(root / "out" / "m.mo") >> kept;
+  CHECK(kept == "mine");
+  REQUIRE_THROWS(mo::transfer_export(omc, {{"kind", "flat"}, {"model", "M"}, {"out", "out/m.mo"}, {"replace", true}},
+                                     root));  // went on to omc
+  // the transfer op needs a workspace to export into
+  mo::handle(omc, R"({"id": 1, "op": "close_workspace"})");  // an earlier test may have left one open
+  CHECK(mo::handle(omc, R"({"id": 1, "op": "transfer", "kind": "flat", "model": "M", "out": "m.mo"})")
+            .find("open a folder or a hub first") != std::string::npos);
+  std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Articula's own folder is where a model goes without a workspace", "[articula]") {
+  CHECK(articula::default_workspace().filename() ==
+        (std::getenv("ARTICULA_WORKSPACE") ? articula::default_workspace().filename() : "articula"));
+}
+#ifndef _WIN32
+// The one file workflow: the workspace switched at runtime, and the shared store under $PAPERBOAT_HOME.
+TEST_CASE("open_folder, connect and close switch the workspace and record it", "[articula]") {
+  const Store store;
+  const fs::path dir = store.home.parent_path() / "projects" / "tank-level";
+  fs::create_directories(dir);
+  std::ofstream(dir / "Tank.mo") << "model Tank\nend Tank;\n";
+  mo::Omc omc;  // never started: switching only moves its project
+
+  CHECK(op(omc, {{"op", "workspace"}})["result"]["kind"] == nullptr);
+  const json opened = op(omc, {{"op", "open_folder"}, {"path", dir.string() + "/"}});
+  INFO(opened.dump());
+  CHECK(opened["result"] == json{{"kind", "folder"}, {"root", dir.string()}, {"name", "tank-level"}});
+  CHECK(op(omc, {{"op", "workspace"}})["result"]["root"] == dir.string());
+  CHECK(op(omc, {{"op", "open_folder"}, {"path", (dir / "nope").string()}})["ok"] == false);
+
+  // a hub Malachite knows (the fake paperboat lists it): connect by id; its folder opened is the hub too
+  const json hub = op(omc, {{"op", "connect"}, {"hub", "h1"}});
+  INFO(hub.dump());
+  CHECK(hub["result"] == json{{"kind", "hub"}, {"root", store.hub.string()}, {"name", "tank-lab"}, {"hub", "h1"}});
+  CHECK(op(omc, {{"op", "connect"}, {"hub", "nope"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "open_folder"}, {"path", store.hub.string()}})["result"]["kind"] == "hub");
+
+  CHECK(op(omc, {{"op", "close_workspace"}})["result"] == json{{"kind", nullptr}});
+  CHECK(op(omc, {{"op", "workspace"}})["result"]["kind"] == nullptr);
+
+  // recent.json: newest first, one entry per kind and path, written whole
+  const json recent = json::parse(read_text(store.home / "recent.json"));
+  REQUIRE(recent["version"] == 1);
+  std::vector<std::string> seen;
+  for (const auto& e : recent["recent"])
+    seen.push_back(e["kind"].get<std::string>() + ":" + e["path"].get<std::string>());
+  CHECK(seen == std::vector<std::string>{"hub:" + store.hub.string(), "folder:" + dir.string()});
+  CHECK(recent["recent"][0]["hub"] == "h1");
+  CHECK(recent["recent"][0]["app"] == "articula");
+  CHECK(op(omc, {{"op", "recent"}})["result"]["recent"].size() == 2);
+  CHECK(op(omc, {{"op", "recent_forget"}, {"kind", "hub"}, {"path", store.hub.string()}})["result"]["recent"].size() ==
+        1);
+  CHECK(op(omc, {{"op", "recent_forget"}})["result"]["recent"].empty());
+}
+
+TEST_CASE("recent.json keeps 40 entries and drops what isn't one", "[articula]") {
+  const Store store;
+  json list = json::array({json{{"kind", "folder"}}, json("junk")});
+  for (int i = 0; i < 45; ++i)
+    list.push_back({{"kind", "file"}, {"path", "/m/" + std::to_string(i) + ".mo"}, {"app", "julix"}, {"at", 1000 - i}});
+  fs::create_directories(store.home);
+  std::ofstream(store.home / "recent.json") << json{{"version", 1}, {"recent", list}}.dump();
+  mo::Omc omc;
+  const fs::path dir = store.home.parent_path() / "p";
+  fs::create_directories(dir);
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const json recent = op(omc, {{"op", "recent"}})["result"]["recent"];
+  CHECK(recent.size() == 40);
+  CHECK(recent[0]["path"] == dir.string());
+  CHECK(recent[1]["path"] == "/m/0.mo");  // another app's files stay, in order
+}
+
+TEST_CASE("no Malachite, no hubs: the list is null, not empty", "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  CHECK(op(omc, {{"op", "hubs"}})["result"].size() == 1);
+  setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
+  CHECK(op(omc, {{"op", "hubs"}})["result"] == nullptr);
+  CHECK(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == false);
+}
+
+TEST_CASE("open_simplicial: Simplicial's page on a started station, or why not", "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  CHECK(op(omc, {{"op", "open_simplicial"}, {"port", 52431}})["result"]["url"] ==
+        "http://127.0.0.1:30471/?station=ws://localhost:52431");
+  CHECK(op(omc, {{"op", "open_simplicial"}})["ok"] == false);  // no port
+  setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
+  CHECK_THAT(op(omc, {{"op", "open_simplicial"}, {"port", 52431}})["error"].get<std::string>(),
+             Catch::Matchers::ContainsSubstring("paperboat app install simplicial"));
+}
+
+TEST_CASE("the hub's other apps: the CLI's apps and sessions, another app's page at a file, [] without paperboat",
+          "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  CHECK(op(omc, {{"op", "apps"}})["result"][0]["name"] == "malachite");
+  CHECK(op(omc, {{"op", "sessions"}})["result"][0]["project"] == "/w");
+  fs::create_directories(store.hub / "notes");
+  std::ofstream(store.hub / "notes" / "step 1.md") << "# Step\n";
+  const std::string root = store.hub.string();
+  CHECK(op(omc,
+           {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "notes/step 1.md"}})["result"]["url"] ==
+        "http://127.0.0.1:30474/?open=notes/step%201.md");
+  std::string asked;
+  std::getline(std::ifstream(store.home.parent_path() / "app-open-root"), asked);
+  CHECK(asked == root);
+  // Open in Malachite: its page on the workspace, for the page to go to; never a window the CLI opens (articula#175)
+  fs::remove(store.home.parent_path() / "app-open-root");
+  CHECK(op(omc, {{"op", "hub_open_malachite"}, {"root", root}})["result"]["url"] == "http://127.0.0.1:30474/");
+  std::getline(std::ifstream(store.home.parent_path() / "app-open-root"), asked);
+  CHECK(asked == root);
+  // a name that isn't an app's, a file outside the workspace or not there: refused
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "x; rm"}, {"root", root}, {"path", "notes/step 1.md"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "../x.md"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "gone.md"}})["ok"] == false);
+  setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
+  CHECK(op(omc, {{"op", "apps"}})["result"] == json::array());
+  CHECK(op(omc, {{"op", "sessions"}})["result"] == json::array());
+}
+
+TEST_CASE("manage_runtimes: the Launcher on Runtimes › omc, or why not", "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  REQUIRE(op(omc, {{"op", "manage_runtimes"}})["ok"] == true);
+  std::string args;
+  std::getline(std::ifstream(store.home.parent_path() / "launcher-args"), args);
+  CHECK(args == "launcher --page runtimes --runtime omc");
+  setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
+  CHECK(op(omc, {{"op", "manage_runtimes"}})["ok"] == false);
+}
+
+TEST_CASE("settings: the file as it is; a patch written by paperboat settings set, on its stdin", "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  CHECK(op(omc, {{"op", "settings"}})["result"] == json::object());
+  fs::create_directories(store.home);
+  std::ofstream(store.home / "settings.json") << R"({"version": 1, "theme": "light", "editor.keymap": "vim"})";
+  CHECK(op(omc, {{"op", "settings"}})["result"]["editor.keymap"] == "vim");  // as it is: the kit's schema reads it
+  std::ofstream(store.home.parent_path() / "settings-next")
+      << R"({"version": 1, "rev": 2, "theme": "dark", "editor.keymap": "vim"})";
+  const json r = op(omc, {{"op", "settings_write"}, {"patch", {{"theme", "dark"}}}});
+  CHECK(r["ok"] == true);
+  CHECK(r["result"]["theme"] == "dark");  // the file as the CLI left it
+  CHECK(read_text(store.home.parent_path() / "settings-args") == "settings set --json\n");
+  CHECK(json::parse(read_text(store.home.parent_path() / "settings-patch")) == json{{"theme", "dark"}});
+  CHECK(read_text(store.home.parent_path() / "settings-mode") == "600\n");  // the patch: the user's alone
+  for (const auto& e : fs::directory_iterator(store.socket.parent_path()))  // in the runtime dir, and gone after
+    CHECK_FALSE(e.path().filename().string().starts_with("articula-"));
+  // the CLI refuses: said, the file as it was
+  const json no = op(omc, {{"op", "settings_write"}, {"patch", {{"refuse", true}}}});
+  CHECK(no["ok"] == false);
+  CHECK_THAT(no.value("error", ""), Catch::Matchers::ContainsSubstring("refused"));
+  CHECK(op(omc, {{"op", "settings_write"}, {"theme", "dark"}})["ok"] == false);  // no patch
+  // a CLI that never answers (a lock held for ever): the write fails in 10 s, and says why; the page isn't held
+  const auto t0 = std::chrono::steady_clock::now();
+  const json hung = op(omc, {{"op", "settings_write"}, {"patch", {{"hang", true}}}});
+  CHECK(hung["ok"] == false);
+  CHECK_THAT(hung.value("error", ""), Catch::Matchers::ContainsSubstring("no answer in 10 s"));
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(15));
+  CHECK(op(omc, {{"op", "config_write"}, {"text", "x"}})["ok"] == false);  // gone: the editor's are settings.json's
+}
+
+TEST_CASE("a model from outside the workspace switches to its folder or its hub", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path dir = store.home.parent_path() / "outside";
+  fs::create_directories(dir);
+  std::ofstream(dir / "Quick.mo") << "model Quick\nend Quick;\n";
+  std::ofstream(store.hub / "InHub.mo") << "model InHub\nend InHub;\n";
+  mo::Omc omc(in_tmp());
+  const json a = op(omc, {{"op", "open"}, {"file", (dir / "Quick.mo").string()}});
+  INFO(a.dump());
+  CHECK(a["result"]["workspace"]["root"] == dir.string());
+  const json b = op(omc, {{"op", "open"}, {"file", (store.hub / "InHub.mo").string()}});
+  INFO(b.dump());
+  CHECK(b["result"]["workspace"]["kind"] == "hub");
+  CHECK(json::parse(read_text(store.home / "recent.json"))["recent"][0]["hub"] == "h1");
+}
+#endif

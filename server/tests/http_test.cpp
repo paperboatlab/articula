@@ -1,0 +1,299 @@
+// The server over HTTP: who it answers, and Screenshot's Save.
+#include "support.hpp"
+
+#if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
+// Only this computer (as Julix, Malachite and Simplicial): the server answers a Host of its own name at its port,
+// and a page of its own (Origin), never another site's page nor a site whose DNS rebinds its name to 127.0.0.1.
+namespace {
+
+// The status line the server answers `method path` with, asked as `host` (and from `origin`, when given).
+std::string status_of(int port, const std::string& method, const std::string& path, const std::string& host,
+                      const std::string& origin = "", const std::string& body = "") {
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(static_cast<uint16_t>(port));
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  std::string out;
+  if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) {
+    const std::string req = method + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\n" +
+                            (origin.empty() ? "" : "Origin: " + origin + "\r\n") +
+                            "Content-Length: " + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+    (void)::send(fd, req.data(), req.size(), 0);
+    char buf[512];
+    for (ssize_t n; (n = ::recv(fd, buf, sizeof buf, 0)) > 0;) out.append(buf, static_cast<std::size_t>(n));
+  }
+  ::close(fd);
+  return out.substr(0, out.find("\r\n"));
+}
+
+// The write the sockets below send: what a refused one sends must never run (the fake CLI records any settings set).
+const std::string kWrite = R"({"id": 7, "op": "settings_write", "patch": {"theme": "dark"}})";
+
+// The handshake and a write in one TCP send, from `origin` asking by `host`, as a page would pipeline them; then
+// whatever the server says until it closes.
+void pipelined(int port, const std::string& origin, const std::string& host) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(static_cast<uint16_t>(port));
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  REQUIRE(::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+  std::string req = "GET / HTTP/1.1\r\nHost: " + host +
+                    "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: " +
+                    origin + "\r\n\r\n";
+  // a text frame, masked as a client's must be (with a zero key: the payload as it is)
+  req += static_cast<char>(0x81);
+  req += static_cast<char>(0x80 | 126);
+  req += static_cast<char>(kWrite.size() >> 8);
+  req += static_cast<char>(kWrite.size() & 0xff);
+  req += std::string(4, '\0') + kWrite;
+  (void)::send(fd, req.data(), req.size(), 0);
+  timeval two{2, 0};
+  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &two, sizeof two);
+  char buf[512];
+  while (::recv(fd, buf, sizeof buf, 0) > 0) {}
+  ::close(fd);
+}
+
+// A WebSocket to the server from `origin` ("": a program, IXWebSocket's own ws://127.0.0.1:<port>), asking by `host` ("": the url's), that sends a write:
+// whether the server answered it (who it is first, its status on open, the op's reply) and the code it closed with (0: still open).
+struct Opened {
+  bool hello = false, status = false, replied = false;
+  int closed = 0;
+};
+Opened open_from(int port, const std::string& origin, const std::string& host = "") {
+  ix::WebSocket ws;
+  ws.setUrl("ws://127.0.0.1:" + std::to_string(port));
+  ws.disableAutomaticReconnection();
+  ix::WebSocketHttpHeaders headers;
+  if (!origin.empty()) headers["Origin"] = origin;
+  if (!host.empty()) headers["Host"] = host;
+  ws.setExtraHeaders(headers);
+  std::mutex mutex;
+  Opened got;
+  ws.setOnMessageCallback([&](const ix::WebSocketMessagePtr& m) {
+    std::lock_guard lock(mutex);
+    if (m->type == ix::WebSocketMessageType::Open) ws.sendText(kWrite);
+    if (m->type == ix::WebSocketMessageType::Message) {
+      const json j = json::parse(m->str, nullptr, false);
+      // who the server is, first (the kit's ServerHello): an id of text, not an op's reply
+      if (j.is_object() && j.value("type", "") == "server") return void(got.hello = !got.status && j["id"].is_string());
+      if (j.value("op", "") == "status") got.status = true;
+      if (j.value("id", 0) == 7) got.replied = true;
+    }
+    if (m->type == ix::WebSocketMessageType::Close) got.closed = m->closeInfo.code;
+  });
+  ws.start();
+  for (int i = 0; i < 1000; ++i) {
+    {
+      std::lock_guard lock(mutex);
+      if (got.replied || got.closed) break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  Opened seen;
+  {
+    std::lock_guard lock(mutex);
+    seen = got;
+  }
+  ws.stop();  // its own close comes in too: not the server's
+  return seen;
+}
+}  // namespace
+
+TEST_CASE("the server answers only this computer: its own name and its own page", "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_local_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  fs::create_directories(tmp / "dist");
+  fs::create_directories(tmp / "run");
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  // paperboat's CLI: settings set records that it ran
+  const fs::path written = tmp / "settings-set", cli = tmp / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\n[ \"$1 $2\" = \"settings set\" ] && cat > '" << written.string()
+                     << "'\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const int port = 31000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    // no paperboatd to reach: this test is the server's door, not omc
+    setenv("PAPERBOATD", "/bin/false", 1);
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const std::string p = std::to_string(port), here = "127.0.0.1:" + p;
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  // its own page loads, by any of this computer's names, and its socket works from it
+  for (const std::string& name : {here, "localhost:" + p, "[::1]:" + p}) {
+    INFO(name);
+    CHECK(status_of(port, "GET", "/", name) == "HTTP/1.1 200 OK");
+    CHECK(status_of(port, "GET", "/index.html", name, "http://" + name) == "HTTP/1.1 200 OK");
+  }
+  for (const std::string& ok : {std::string(), "http://127.0.0.1:" + p, "http://localhost:" + p, "http://[::1]:" + p}) {
+    INFO("origin " << ok);
+    fs::remove(written);
+    const auto got = open_from(port, ok);
+    CHECK(got.hello);
+    CHECK(got.status);
+    CHECK(got.replied);
+    CHECK(got.closed == 0);
+    CHECK(fs::exists(written));  // its write ran
+  }
+  // what a refused socket sends never runs: sent as it opens, or in the same packet as its handshake
+  const auto refused_write = [&](const auto& send) {
+    fs::remove(written);
+    send();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    return fs::exists(written);
+  };
+  // another site's page: its socket closes before it says or does anything
+  for (const std::string& refused :
+       {std::string("http://evil.example"), std::string("https://evil.example"), "http://localhost.evil.example:" + p,
+        "http://localhost:" + std::to_string(port + 1), "ws://evil.example:" + p, std::string("null")}) {
+    INFO("origin " << refused);
+    fs::remove(written);
+    const auto got = open_from(port, refused);
+    CHECK_FALSE(fs::exists(written));
+    CHECK_FALSE(got.hello);
+    CHECK_FALSE(got.status);
+    CHECK_FALSE(got.replied);
+    CHECK(got.closed == 4403);
+  }
+  // a site whose DNS rebinds its name to 127.0.0.1: the browser sends its name as the Host, its page as the Origin
+  const std::string evil = "evil.example:" + p;
+  const auto rebound = open_from(port, "http://" + evil, evil);
+  CHECK_FALSE(rebound.replied);
+  CHECK(rebound.closed == 4403);
+  CHECK(open_from(port, "", evil).closed == 4403);
+  CHECK_FALSE(refused_write([&] { open_from(port, "http://" + evil, evil); }));
+  CHECK_FALSE(refused_write([&] { pipelined(port, "http://evil.example", here); }));
+  CHECK_FALSE(refused_write([&] { pipelined(port, "http://" + evil, evil); }));
+  for (const std::string method : {"GET", "POST"})
+    for (const std::string path : {"/", "/index.html", "/api/settings", "/api/screenshot?name=a.png"}) {
+      INFO(method << " " << path);
+      CHECK(status_of(port, method, path, evil, "http://" + evil).starts_with("HTTP/1.1 403"));
+      CHECK(status_of(port, method, path, evil).starts_with("HTTP/1.1 403"));
+      CHECK(status_of(port, method, path, "").starts_with("HTTP/1.1 403"));
+      CHECK(status_of(port, method, path, here, "http://evil.example").starts_with("HTTP/1.1 403"));
+    }
+  // a page's flush (POST /api/settings, a patch) is written from this server's own page, and from a rebound name
+  // never: settings.json is written only by the CLI's settings set, which never runs
+  const std::string patch = R"({"theme": "dark"})";
+  CHECK(refused_write(
+      [&] { CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch) == "HTTP/1.1 200 OK"); }));
+  for (const auto& [host, origin] : std::vector<std::pair<std::string, std::string>>{
+           {evil, "http://" + evil}, {evil, ""}, {here, "http://" + evil}, {here, "http://evil.example"}}) {
+    INFO("POST /api/settings, Host " << host << ", Origin " << origin);
+    CHECK_FALSE(refused_write(
+        [&] { CHECK(status_of(port, "POST", "/api/settings", host, origin, patch).starts_with("HTTP/1.1 403")); }));
+  }
+
+  // Screenshot and annotate's Save (POST /api/screenshot): from this server's own page, refused with no folder open,
+  // and nothing written anywhere
+  const std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0d", 12);
+  CHECK(status_of(port, "POST", "/api/screenshot?name=a.png", here, "http://" + here, png).starts_with("HTTP/1.1 403"));
+  CHECK(
+      status_of(port, "POST", "/api/screenshot?name=../a.png", here, "http://" + here, png).starts_with("HTTP/1.1 4"));
+  CHECK_FALSE(fs::exists(tmp / "screenshots"));
+  ::kill(pid, SIGTERM);
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  fs::remove_all(tmp);
+}
+
+TEST_CASE("Screenshot and annotate's Save writes into the open folder's screenshots/, and only there", "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_shot_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  const fs::path work = tmp / "work", outside = tmp / "outside", shots = work / "screenshots";
+  for (const fs::path& d : {tmp / "dist", tmp / "run", work, outside}) fs::create_directories(d);
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  std::ofstream(work / "Tank.mo") << "model Tank end Tank;\n";
+  const fs::path cli = tmp / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const int port = 32000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOATD", "/bin/false", 1);
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), work.c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const std::string here = "127.0.0.1:" + std::to_string(port), origin = "http://" + here;
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const auto save = [&](const std::string& name, const std::string& body) {
+    return status_of(port, "POST", "/api/screenshot?name=" + name, here, origin, body);
+  };
+  const auto read = [](const fs::path& f) {
+    std::ifstream in(f, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  };
+  const std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0d", 12), webp("RIFF\x04\0\0\0WEBPVP8 ", 16);
+
+  // screenshots/ a link out of the folder: refused, nothing written there
+  fs::create_directory_symlink(outside, shots);
+  CHECK(save("a-light.png", png).starts_with("HTTP/1.1 400"));
+  CHECK(fs::is_empty(outside));
+  fs::remove(shots);
+
+  // the images and the scene file, into the folder's screenshots/; a second Save of a name replaces it
+  CHECK(save("a-light.png", png) == "HTTP/1.1 200 OK");
+  CHECK(save("a-dark.webp", webp) == "HTTP/1.1 200 OK");
+  CHECK(save("a.scene.toml", "version = 1\n") == "HTTP/1.1 200 OK");
+  CHECK(read(shots / "a-light.png") == png);
+  CHECK(read(shots / "a-dark.webp") == webp);
+  CHECK(read(shots / "a.scene.toml") == "version = 1\n");
+  CHECK(save("a.scene.toml", "version = 1\napp = \"articula\"\n") == "HTTP/1.1 200 OK");
+  CHECK(read(shots / "a.scene.toml") == "version = 1\napp = \"articula\"\n");
+
+  // not a screenshot, a name out of screenshots/, a link in a file's place, too big: refused, nothing changed
+  for (const auto& [name, body] :
+       std::vector<std::pair<std::string, std::string>>{{"b.png", "<svg/>"},
+                                                        {"b.webp", png},
+                                                        {"b.svg", "<svg/>"},
+                                                        {"b.scene.toml", std::string("a\0b", 3)},
+                                                        {"../b.png", png},
+                                                        {"..%2Fb.png", png},
+                                                        {"%2Ftmp%2Fb.png", png},
+                                                        {".b.png", png},
+                                                        {"sub/b.png", png}}) {
+    INFO(name);
+    CHECK(save(name, body).starts_with("HTTP/1.1 400"));
+  }
+  fs::create_symlink(work / "Tank.mo", shots / "link.png");
+  CHECK(save("link.png", png).starts_with("HTTP/1.1 400"));
+  CHECK(read(work / "Tank.mo") == "model Tank end Tank;\n");
+  std::string big((std::size_t{32} << 20) + 1, '\0');
+  big.replace(0, png.size(), png);
+  CHECK(save("big.png", big).starts_with("HTTP/1.1 400"));
+  CHECK_FALSE(fs::exists(shots / "big.png"));
+  std::vector<std::string> names;
+  for (const auto& e : fs::directory_iterator(shots)) names.push_back(e.path().filename().string());
+  std::sort(names.begin(), names.end());
+  CHECK(names == std::vector<std::string>{"a-dark.webp", "a-light.png", "a.scene.toml", "link.png"});
+  CHECK_FALSE(fs::exists(work / "b.png"));
+  CHECK_FALSE(fs::exists(tmp / "b.png"));
+  ::kill(pid, SIGTERM);
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  fs::remove_all(tmp);
+}
+#endif

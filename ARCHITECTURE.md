@@ -59,7 +59,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | File | What it owns |
 | --- | --- |
 | `main.cpp` | The `articula-server` binary: argument parsing, the CLI commands, then `serve_articula`. |
-| `server.cpp`, `server.hpp` | HTTP and WebSocket (ixwebsocket), and every `articula/0` op. `handle()` is the dispatcher: one `if (op == "…")` branch per op. Also the workspace, `recent.json` and `settings.json`, hubs, examples, packages, simulate, export and serve, `--from-pst`. |
+| `server.cpp`, `server.hpp` | HTTP and WebSocket (ixwebsocket), and every `articula/0` op. `handle()` answers a message; `ops()` is the table of ops by name, each with its function and whether it is disk-only. Also the workspace, `recent.json` and `settings.json`, hubs, examples, packages, simulate, export and serve, `--from-pst`. |
 | `omc.cpp`, `omc.hpp` | `Omc`: the session lease, `eval` with a timeout, restart and replay after a lost session, the path map, `allowed()` (the allow-list for expressions from the page), omc's value parser, and `PackageWatch` (library installs seen through paperboatd). |
 | `icon.cpp`, `connectors.cpp`, `import.hpp` | The importer: a class's `Icon(graphics)` into the kit's `IconDef` and its whole `art`, connectors and their domains. Icons of the Modelica Standard Library are cached under `$PAPERBOAT_HOME/cache/articula/`. |
 | `seticon.cpp` | The importer's inverse: an `IconDef` written back as a Modelica `Icon` annotation (the `set_icon` op). |
@@ -117,9 +117,8 @@ home, containers or hubs.
 
 ## Where to change what
 
-- **A new op.** Add its branch to `handle()` in `server/src/server.cpp`; if it never needs omc, add it to
-  `disk_only` there; if it writes a file, call `refuse_in_example` on the path. Call it from the page with
-  `omc.op("name", args)`. No op takes an argument named `id` (that is the request's).
+- **A new op.** Add its row to `ops()` in `server/src/server.cpp`, with `.disk_only = true` if it never needs omc;
+  if it writes a file, call `refuse_in_example` on the path. Call it from the page with `omc.op("name", args)`. No op takes an argument named `id` (that is the request's).
 - **A new omc call from the page.** Build the expression in `src/store/exprs.ts` (an edit's plan in `plans.ts`);
   the function must be on the allow-list, `allowed()` in `server/src/omc.cpp`.
 - **A new menu command or shortcut.** Add it to `articulaCommands` in `src/shell/commands.ts`, with its `run`

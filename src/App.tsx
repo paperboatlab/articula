@@ -24,7 +24,6 @@ import {
   useFocusMode,
   usePanelFit,
   useScale,
-  useToasts,
   writeStored,
   type Ask,
   type PaneRect,
@@ -91,39 +90,26 @@ import {
   type RecentEntry,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
-import {
-  TrashDialog,
-  editUndoLabels,
-  fileStepMenu,
-  trashMenuItem,
-  undoFocus,
-  useFileHistory,
-  type FileEntry,
-  type FileOps,
-  type FileStep,
-} from "@paperboatlab/ui/files";
+import { TrashDialog, fileStepMenu, trashMenuItem, type FileEntry } from "@paperboatlab/ui/files";
 import { editorFromToml, editorOf, editorPatch, type EditorSettings } from "@paperboatlab/ui/editor";
 import { Canvas } from "./canvas/Canvas.tsx";
 import { RunNotch } from "./notch/index.tsx";
-import { checkedBalance, overdetermined } from "./notch/notch.ts";
+import { checkedBalance } from "./notch/notch.ts";
 import { Library, useClassIndex } from "./library/Library.tsx";
-import { libraryNews } from "./library/news.ts";
 import { MslOffer } from "./library/MslOffer.tsx";
 import { useExamples } from "./library/examples.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { MAKE_LEAD, MAKE_WHY, madeLibraries, makeLicenceHint, omcMake } from "./library/make.ts";
 import { MakePackage } from "@paperboatlab/ui/packages";
-import { ExtendDialog, LibraryClass, classOfLibraryFile } from "./library/LibraryClass.tsx";
+import { ExtendDialog, LibraryClass } from "./library/LibraryClass.tsx";
 import { PackageWindow } from "@paperboatlab/ui/packages";
 import { Packages } from "./library/Packages.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
 import { OmcClient, type OmcStatus } from "./omc/omc.ts";
-import { messageCounts, type Log, type Message, type NotchHandle } from "@paperboatlab/ui";
+import { messageCounts, type Message, type NotchHandle } from "@paperboatlab/ui";
 import { ComponentPopover } from "./component/index.tsx";
 import { ComponentDialog } from "./component/ComponentDialog.tsx";
-import { checkTargets, classesIn, passes, resultMessages, summary, type CheckResult } from "./check/checkAll.ts";
 import { atom, parseValue } from "./omc/parse.ts";
-import type { Nested } from "./shell/Rail.tsx";
 import { InterfaceSheet, SHEET_GAP, SHEET_OVER, SHEET_W, SLIM } from "./variables/index.tsx";
 import { focusPanels, fromFocusPanels } from "./shell/focusPanels.ts";
 import { IconView } from "./icon/IconView.tsx";
@@ -141,26 +127,19 @@ import { Rail, type RailTab } from "./shell/Rail.tsx";
 import { TextStage, type TextEditorHandle } from "./text/TextStage.tsx";
 import { NewClassSheet } from "./shell/NewClassSheet.tsx";
 import type { NewClassSpec } from "./shell/newClass.ts";
-import {
-  inside,
-  neighbour,
-  openClassKind,
-  openDoc,
-  type Doc,
-  type Workspace,
-  type WorkspaceEntry,
-} from "./shell/workspace.ts";
+import { inside, openClassKind, openDoc, type Doc, type Workspace } from "./shell/workspace.ts";
 import { afterTabsClose, classOf, isLib, lastModel, libId, reconcile } from "./shell/strip.ts";
-import { packageName } from "./shell/newClass.ts";
 import { freeSpot } from "./store/plans.ts";
 import { exampleWords, useStudioStore, type OpenStep, type RunFailure } from "./store/index.tsx";
 import type { Dialog } from "./state/dialogs.ts";
 import type { ConsoleTab } from "./state/console.ts";
 import { PageProvider, usePage } from "./state/page.tsx";
+import { useFiles } from "./shell/files.ts";
+import { useServerEvents } from "./shell/serverEvents.ts";
+import { useCheck } from "./check/useCheck.ts";
 import { ConsoleDialog } from "./shell/ConsoleDialog.tsx";
 import { BarKeys } from "./shell/BarKeys.tsx";
 import { useGit } from "./shell/git.ts";
-import { useTrash } from "./shell/trash.ts";
 import { AboutDialog } from "./shell/AboutDialog.tsx";
 import { SettingsDialog } from "./shell/SettingsDialog.tsx";
 
@@ -424,72 +403,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
   const leaving = useRef(false);
   const leftAt = useRef(0);
-  const say = (text: string, level: Log["level"] = "info") => dispatch({ type: "console/log", line: { level, text } });
-  // omc's own messages stream into the Console while it works; the server pushes them.
-  useEffect(() => {
-    omc.onLog((message) => {
-      const at = message.file ? ` (${message.file}${message.line ? `:${message.line}` : ""})` : "";
-      dispatch({
-        type: "console/log",
-        line: { level: message.level === "warning" ? "warn" : message.level, text: `${message.text}${at}` },
-      });
-    });
-  }, [omc]);
-  // Toasts (kit §10): background work and its end; the Console keeps the log lines. A failure also
-  // toasts, as the Console is often hidden.
-  const notes = useToasts();
-  const { show } = notes;
+  const { fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
+    actions,
+    dispatch,
+    omc,
+    status,
+  });
   // a double-click's "added" toast (gap 08): its Remove is for the model it was made in, and it goes with that model
   const added = useRef<{ id: number; model: string; file?: string } | null>(null);
-  // a failure: the Console has its words; the toast is a catalogue message (`{error}` its words), else the kit's
-  const fail = (e: Error, id?: MessageId, params?: Values) => {
-    say(e.message, "error");
-    if (id) show(failed(id, e, params));
-    else notes.fail(e);
-  };
-  // a Modelica library installed or removed anywhere (paperboat#258): an added one is loaded at once and the Library
-  // reads it again, with no restart; the toast says what and from where
-  const [libraries, setLibraries] = useState(0); // bumped by each library loaded: the Library reads omc again
-  const recheckNeeds = useRef(() => {});
-  const loadLibrary = useRef(actions.loadLibrary);
-  loadLibrary.current = actions.loadLibrary;
-  useEffect(
-    () =>
-      omc.onPackages((change) => {
-        const news = libraryNews(change);
-        const id = show({
-          ...toast(news.said.id),
-          title: news.said.title,
-          detail: news.said.detail,
-          state: news.load.length ? "working" : "done",
-        });
-        void Promise.allSettled(news.load.map((lib) => loadLibrary.current(lib))).then((done) => {
-          setLibraries((n) => n + 1);
-          if (!news.load.length) return;
-          const failed = done.flatMap((d, i) => (d.status === "rejected" ? [news.load[i]] : []));
-          show({
-            id,
-            ...(failed.length
-              ? toast("articula.msg.libraries-not-loaded", { title: news.said.title, names: failed.join(", ") })
-              : { ...toast(news.said.id), title: news.said.title, detail: news.said.detail }),
-          });
-          recheckNeeds.current(); // a model's needs notice: a library it lacked may be here now
-        });
-      }),
-    [omc, show],
-  );
-  // omc's session: a loss after it was up stays until dismissed; its return turns the same toast done.
-  const session = useRef<{ up: boolean; id?: number }>({ up: false });
-  useEffect(() => {
-    const s = session.current;
-    if (status.state === "ready" && s.id !== undefined) {
-      show({ id: s.id, ...toast("articula.msg.omc-back") });
-      s.id = undefined;
-    } else if (status.state === "failed" && s.up && s.id === undefined) {
-      s.id = show(toast("articula.msg.omc-stopped"));
-    }
-    if (status.state === "ready") s.up = true;
-  }, [status.state, show]);
   // The hubs (paperboat#16), read on start and whenever they are offered; null without Malachite (no
   // Malachite, no hub words).
   const [hubs, setHubs] = useState<AppHub[] | null>(null);
@@ -1128,409 +1049,61 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   };
 
   /** The qualified package of an entry (a package itself, or a class's parent), or "". */
-  const withinOf = (entry?: WorkspaceEntry): string => {
-    if (!workspace || !entry) return "";
-    const dir = entry.kind === "package" ? entry.path : entry.path.slice(0, entry.path.lastIndexOf("/"));
-    return packageName(workspace.root, dir);
-  };
-  const parentOf = (entry?: WorkspaceEntry): string | undefined => {
-    if (!workspace) return undefined;
-    if (!entry) return workspace.root;
-    return entry.kind === "package" ? entry.path : entry.path.slice(0, entry.path.lastIndexOf("/"));
-  };
-
-  const openNewClass = (entry?: WorkspaceEntry) => {
-    dispatch({ type: "dialogs/newClass", within: entry ? withinOf(entry) : undefined });
-  };
-
-  const newPackage = (entry?: WorkspaceEntry) => {
-    const parent = parentOf(entry);
-    if (!parent) return;
-    setQuestion({
-      help: HELP["new-package"],
-      title: "New Package",
-      label: "Package name",
-      value: "NewPackage",
-      ok: "Create",
-      run: async (name) => {
-        try {
-          await actions.newPackage(parent, name, withinOf(entry));
-          refreshWorkspace();
-          say(`Created package ${name}`);
-        } catch (err) {
-          fail(err as Error);
-        }
-      },
-    });
-  };
-
-  const moveEntry = async (source: WorkspaceEntry, target?: WorkspaceEntry) => {
-    if (source.kind !== "class") return;
-    const targetDir = parentOf(target);
-    if (!targetDir) return;
-    const within = target ? withinOf(target) : "";
-    const fromDir = source.path.slice(0, source.path.lastIndexOf("/")),
-      fromWithin = withinOf(source);
-    try {
-      const made = await moveTo(source.path, targetDir, within);
-      say(`Moved ${source.name} to ${within || "the workspace root"}`);
-      let at = made.file;
-      step({
-        kind: "custom",
-        label: `move of ${source.name}`,
-        undo: async () => {
-          at = (await moveTo(at, fromDir, fromWithin)).file;
-        },
-        redo: async () => {
-          at = (await moveTo(at, targetDir, within)).file;
-        },
-      });
-    } catch (err) {
-      fail(err as Error);
-    }
-  };
-
-  const duplicate = (entry: WorkspaceEntry) => {
-    if (entry.kind !== "class") return;
-    setQuestion({
-      help: HELP.duplicate,
-      title: `Duplicate ${entry.name}`,
-      label: "New class name",
-      value: `${entry.name}Copy`,
-      ok: "Duplicate",
-      run: async (name) => {
-        try {
-          const made = await actions.duplicateClass({
-            file: entry.path,
-            name: entry.name,
-            newName: name,
-            within: withinOf(entry),
-          });
-          modelCache.current.delete(made.file);
-          await openDocument(made.file);
-          refreshWorkspace();
-          say(`Duplicated ${entry.name} as ${made.model}`);
-        } catch (err) {
-          fail(err as Error);
-        }
-      },
-    });
-  };
-
-  // undo in Files (articula#213, paperboat-ui#205): Move to trash, a class rename and a move are the window's steps;
-  // Ctrl Z in the tree, the toast's Undo and Edit › Undo (while Files has the focus) take them back. The trash is the
-  // server's (the format every app writes), so a step names its path in the folder or hub.
-  const docsRef = useRef(docs);
-  docsRef.current = docs;
-  const shownFile = useRef(model?.file);
-  shownFile.current = model?.file;
-  const abs = (p: string) => `${workspace?.root ?? ""}/${p}`;
-  const within_ = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
-  const wasOpen = useRef(new Set<string>());
-  // the trash, for Files › ⋯ › Trash (n)… and its dialog
-  const { trash, changed: trashChanged } = useTrash(() => actions.trashList(), workspace, !!readOnly);
-  /** Before a step: the shown model's unsaved text or edits are saved, so a trash, rename or move never leaves them
-   *  behind for a later save to write back at the old path. A save that fails stops the step: nothing changes. */
-  const saveFirst = async () => {
-    if (editorHandle.current?.dirty) await editorHandle.current.save();
-    else if (actions.dirty) await actions.save();
-  };
-  /** What follows the trash: its documents close (remembered, to open again if it comes back), their kept states go. */
-  const trashedHere = async (rel: string) => {
-    const p = abs(rel);
-    const gone = docsRef.current.filter((d) => within_(d.file, p));
-    for (const d of gone) {
-      wasOpen.current.add(d.file);
-      modelCache.current.delete(d.file);
-    }
-    docStates.drop(p);
-    const survivors = docsRef.current.filter((d) => !within_(d.file, p));
-    setDocs(survivors);
-    // the shown model went: the next open one shows, else another class of the folder
-    const next =
-      survivors[0]?.file ?? workspace?.entries.find((one) => one.kind === "class" && !within_(one.path, p))?.path;
-    if (shownFile.current && within_(shownFile.current, p) && next) await openDocument(next);
-    trashChanged();
-    refreshWorkspace();
-  };
-  const restoredHere = (rel: string) => {
-    trashChanged();
-    refreshWorkspace();
-    const p = abs(rel);
-    for (const f of [...wasOpen.current])
-      if (within_(f, p)) {
-        wasOpen.current.delete(f);
-        void openDocument(f);
-      }
-  };
-  /** A class renamed: its documents, cache and kept text states follow. */
-  const renameTo = async (file: string, name: string, newName: string, within: string) => {
-    await saveFirst();
-    const made = await actions.renameClass({ file, name, newName, within });
-    modelCache.current.delete(file);
-    modelCache.current.delete(made.file);
-    docStates.rename(file, made.file); // its text keeps its undo under the new name
-    setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
-    if (file === shownFile.current) await openDocument(made.file);
-    refreshWorkspace();
-    return made;
-  };
-  /** A class moved into another package: the same. */
-  const moveTo = async (file: string, targetDir: string, within: string) => {
-    await saveFirst();
-    const made = await actions.moveClass({ file, targetDir, within });
-    modelCache.current.delete(file);
-    modelCache.current.delete(made.file);
-    docStates.rename(file, made.file);
-    setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
-    await openDocument(made.file);
-    refreshWorkspace();
-    return made;
-  };
-  const fileOps: FileOps = {
-    move: () => Promise.reject(new Error("Articula moves a class as a step of its own")),
-    // a redo of Move to trash: a class file or a package folder, by its path in the folder or hub
-    trash: async (rel) => {
-      const p = abs(rel);
-      const r = p.endsWith(".mo")
-        ? await actions.deleteClass({ file: p, name: baseName(p).replace(/\.mo$/, "") })
-        : await actions.deletePackage({ dir: p, root: workspace?.root ?? "" });
-      return { id: r.id, path: r.path };
-    },
-    restore: async (id) => {
-      const r = await actions.trashRestore(id);
-      return { path: r.path };
-    },
-  };
-  const fileSteps = useFileHistory(fileOps, {
+  const {
+    duplicate,
+    fileSteps,
+    moveEntry,
+    newPackage,
+    openNewClass,
+    removeClass,
+    removePackage,
+    rename,
+    restoredHere,
+    trash,
+    trashChanged,
+    undoWords,
+    withinOf,
+  } = useFiles({
+    actions,
+    dispatch,
+    docStates,
+    docs,
+    editorHandle,
+    fail,
+    model,
+    modelCache,
+    openDocument,
+    readOnly,
+    refreshWorkspace,
+    say,
+    setDocs,
+    setQuestion,
     show,
-    before: saveFirst,
-    follow: { trashed: (rel) => void trashedHere(rel), restored: restoredHere, done: refreshWorkspace },
+    workspace,
   });
-  const step = (st: FileStep) => {
-    fileSteps.record(st);
-    show(fileSteps.toast(st));
-  };
-  useEffect(() => {
-    fileSteps.clear();
-    wasOpen.current.clear();
-  }, [workspace?.root]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Edit › Undo follows the focus: Files' step while the tree had it last, else the model's
-  const [, setFocusIn] = useState(undoFocus());
-  useEffect(() => {
-    const f = () => queueMicrotask(() => setFocusIn(undoFocus()));
-    addEventListener("focusin", f);
-    return () => removeEventListener("focusin", f);
-  }, []);
-  const undoWords = editUndoLabels(fileSteps);
-
-  const rename = (entry: WorkspaceEntry) => {
-    if (entry.kind !== "class") {
-      say("Studio renames classes; rename a package folder outside it for now", "error");
-      return;
-    }
-    setQuestion({
-      help: HELP.rename,
-      title: `Rename ${entry.name}`,
-      label: "New class name",
-      value: entry.name,
-      ok: "Rename",
-      run: async (name) => {
-        if (name === entry.name) return;
-        const within = withinOf(entry);
-        try {
-          const made = await renameTo(entry.path, entry.name, name, within);
-          say(`Renamed ${entry.name} to ${made.model}; classes that use it are not changed`);
-          // a step of Files': undone by renaming it back (a class rename, not a file move)
-          let at = made.file;
-          step({
-            kind: "custom",
-            label: `rename of ${entry.name}`,
-            undo: async () => {
-              at = (await renameTo(at, name, entry.name, within)).file;
-            },
-            redo: async () => {
-              at = (await renameTo(at, entry.name, name, within)).file;
-            },
-          });
-        } catch (err) {
-          fail(err as Error);
-        }
-      },
-    });
-  };
-
-  const removeClass = (entry: WorkspaceEntry) => {
-    if (entry.kind !== "class") return;
-    const next =
-      neighbour(docs, entry.path)?.file ??
-      workspace?.entries.find((one) => one.kind === "class" && one.path !== entry.path)?.path;
-    if (entry.path === model?.file && !next) {
-      say("create another class first; the last document stays open", "error");
-      return;
-    }
-    // Move to trash: no question, it comes back (Ctrl Z in Files, the toast's Undo, Files › ⋯ › Trash)
-    void (async () => {
-      try {
-        await saveFirst();
-        const r = await actions.deleteClass({ file: entry.path, name: entry.name });
-        await trashedHere(r.path);
-        step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
-      } catch (err) {
-        fail(err as Error);
-      }
-    })();
-  };
-
-  const removePackage = (entry: WorkspaceEntry) => {
-    if (entry.kind !== "package" || !workspace) return;
-    const inside = (file: string) => file === entry.path || file.startsWith(`${entry.path}/`);
-    const survivors = docs.filter((doc) => !inside(doc.file));
-    const outside =
-      survivors[0]?.file ?? workspace.entries.find((one) => one.kind === "class" && !inside(one.path))?.path;
-    if (docs.length > 0 && !outside) {
-      say("create a class outside this package first; the last document stays open", "error");
-      return;
-    }
-    void (async () => {
-      try {
-        await saveFirst();
-        const r = await actions.deletePackage({ dir: entry.path, root: workspace.root });
-        await trashedHere(r.path);
-        step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
-      } catch (err) {
-        fail(err as Error);
-      }
-    })();
-  };
 
   const openConsole = (tab: ConsoleTab) => dispatch({ type: "console/open", tab });
   const toggleConsole = () => dispatch({ type: "console/toggle" });
 
-  // a one-file package's classes (gap 10), by its file, once omc has it loaded; Check all's marks, by class
-  const [nested, setNested] = useState<Record<string, Nested>>({});
-  const [checkMarks, setCheckMarks] = useState<Record<string, boolean>>({});
-  // a package folder's within is its own name; a class file's is its package's
-  const qualified = (entry: WorkspaceEntry) =>
-    entry.kind === "package" ? withinOf(entry) : [withinOf(entry), entry.name].filter(Boolean).join(".");
-  // how many classes Check all would check in each package omc has loaded, by its path
-  const [checkable, setCheckable] = useState<Record<string, number>>({});
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      const out: Record<string, Nested> = {},
-        counts: Record<string, number> = {};
-      for (const e of workspace?.entries ?? []) {
-        // a package omc hasn't loaded has no count: Check all loads it (getClassNames would say 0)
-        const loaded = async () =>
-          !!atom(parseValue(await omc.call(`getClassRestriction(${qualified(e)})`).catch(() => '""')));
-        if (e.kind === "package" && (await loaded())) {
-          const t = await checkTargets(omc, qualified(e)).catch(() => null);
-          if (t) counts[e.path] = t.check.length;
-        }
-        if (e.kind !== "class" || e.classKind !== "package") continue;
-        const names = await classesIn(omc, qualified(e)).catch(() => [] as string[]);
-        const word = (expr: string) =>
-          omc.call(expr).then(
-            (a) => atom(parseValue(a)),
-            () => "",
-          );
-        const kinds = await Promise.all(names.map((n) => word(`getClassRestriction(${n})`)));
-        const partial = await Promise.all(names.map((n) => word(`isPartial(${n})`)));
-        if (names.length)
-          out[e.path] = names.map((name, i) => ({
-            name,
-            kind: kinds[i] || "class",
-            ...(partial[i] === "true" ? { partial: true } : {}),
-          }));
-      }
-      if (live) setNested(out), setCheckable(counts);
-    })();
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [omc, workspace, model?.name]);
-
-  /** Check all in a package: each of its classes, but packages and partial ones, one after another into Messages. */
-  const checkAll = async (pkg: string, load?: string) => {
-    setChecking(true);
-    openConsole("messages");
-    const t0 = Date.now(),
-      results: CheckResult[] = [];
-    try {
-      // a package omc hasn't loaded (none of its classes opened): its package.mo first
-      if (load && !atom(parseValue(await omc.call(`getClassRestriction(${pkg})`).catch(() => '""'))))
-        await omc.call(`loadFile("${load}")`);
-      const { check: names, skipped } = await checkTargets(omc, pkg);
-      const show = (head: string) =>
-        setMessages([{ level: "info", text: `Check all in ${pkg}: ${head}` }, ...results.flatMap(resultMessages)]);
-      for (const [i, name] of names.entries()) {
-        show(`checking ${i + 1} of ${names.length}…`);
-        const r = await actions.checkClass(name).catch((e: Error) => ({
-          reply: "",
-          equations: 0,
-          unknowns: 0,
-          messages: [{ level: "error" as const, text: e.message }],
-        }));
-        const ok = passes(r, r.equations < r.unknowns && (await overdetermined(omc, name)));
-        results.push({ name, ok, ...r });
-        setCheckMarks((m) => ({ ...m, [name]: ok }));
-      }
-      show(summary(results, Date.now() - t0, skipped.length));
-      say(`Check all in ${pkg}: ${summary(results, Date.now() - t0, skipped.length)}`);
-    } catch (err) {
-      say((err as Error).message, "error");
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  /** Model › Check; `quiet` after a save of the text: the notch and the marks follow, the Console stays as it is. */
-  const runCheck = async (quiet = false) => {
-    if (!api) return;
-    // a package is no model: Check checks its classes
-    if (atom(parseValue(await omc.call(`getClassRestriction(${api.model.name})`).catch(() => '""'))) === "package")
-      return quiet || checkAll(api.model.name);
-    setChecking(true);
-    try {
-      const result = await actions.checkModel();
-      setMessages(result.messages);
-      setLastCheck(result);
-      setSelectedMessage(null);
-      if (!quiet) openConsole("messages");
-      say(
-        result.messages.length
-          ? `check: ${result.messages.length} ${result.messages.length === 1 ? "message" : "messages"}`
-          : `check: ${result.equations} / ${result.unknowns} equations / unknowns`,
-      );
-    } catch (err) {
-      say((err as Error).message, "error");
-      openConsole("log");
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  /** A stopped run's line (articula#124): in the model, or in another file of the workspace (opened first, at its line);
-   *  a library's file opens read-only, in the lock tab, at its line. */
-  const openStop = (f: RunFailure) => {
-    if (!f.line) return;
-    if (f.readonly && f.file) return openLib({ cls: classOfLibraryFile(f.file), file: f.file, line: f.line });
-    if (f.file && model?.file && f.file !== model.file) {
-      pendingLine.current = f.line;
-      setStageView("text");
-      return void openDocument(f.file, undefined, true, true);
-    }
-    openMessage({ level: "error", text: f.text, line: f.line, column: f.column });
-  };
-  const openMessage = (message: Message) => {
-    setSelectedMessage(message);
-    setSourceLine(message.line ?? 0);
-    setStageView("text");
-    const part = model?.components.find((component) => message.text.includes(component.name))?.name;
-    if (part) api?.select([part]);
-  };
+  const { checkAll, checkMarks, checkable, nested, openMessage, openStop, qualified, runCheck } = useCheck({
+    actions,
+    api,
+    model,
+    omc,
+    openConsole,
+    openDocument,
+    openLib,
+    pendingLine,
+    say,
+    setChecking,
+    setLastCheck,
+    setMessages,
+    setSelectedMessage,
+    setSourceLine,
+    setStageView,
+    withinOf,
+    workspace,
+  });
 
   // F1: the selected text, else the class of the selected part, read when the key is pressed.
   const latestApi = useRef(api);

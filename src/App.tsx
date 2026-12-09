@@ -130,6 +130,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // The rail opens on the files of the Studio's folder, as MX does; the library is a click away.
   const [rail, setRail] = useState<RailTab>("files");
   const railHidden = laid.l;
+  const [revealed, setRevealed] = useState<{ path: string }>(); // Reveal in Files: a new request each time
   const [workspaceTick, setWorkspaceTick] = useState(0);
   // Documents and their folder listings read once: switching back is a state restore, not omc again.
   const modelCache = useRef(new Map<string, StudioModel>());
@@ -439,7 +440,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           else next.delete(f);
           return next;
         }),
-      reveal: isLib(file) ? undefined : () => (setRail("files"), toggle("l", false)),
+      // Files shown through the panel fit (a folded panel opens too), and the kit's tree goes to the file
+      reveal: isLib(file)
+        ? undefined
+        : () => {
+            setRail("files");
+            toggle("l", false);
+            setRevealed({ path: file });
+          },
     }).map((item) =>
       typeof item === "object" &&
       "run" in item &&
@@ -718,6 +726,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 qualified,
                 rail,
                 railHidden,
+                revealed,
                 readOnly,
                 removeClass,
                 removePackage,

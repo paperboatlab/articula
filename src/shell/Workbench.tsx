@@ -104,6 +104,8 @@ export type WorkbenchProps = {
   qualified: (entry: WorkspaceEntry) => string;
   rail: RailTab;
   railHidden: boolean;
+  /** Reveal in Files (a tab's menu): a new request each time; the kit's tree goes to the file. */
+  revealed: { path: string } | undefined;
   readOnly: string | undefined;
   removeClass: (entry: WorkspaceEntry) => void;
   removePackage: (entry: WorkspaceEntry) => void;
@@ -212,6 +214,7 @@ export function Workbench(o: WorkbenchProps) {
     qualified,
     rail,
     railHidden,
+    revealed,
     readOnly,
     removeClass,
     removePackage,
@@ -286,6 +289,7 @@ export function Workbench(o: WorkbenchProps) {
           qualified,
           rail,
           railHidden,
+          revealed,
           readOnly,
           removeClass,
           removePackage,

@@ -57,6 +57,7 @@ export function Rail({
   workspace,
   git,
   active,
+  reveal,
   opening,
   onOpen,
   onNewClass,
@@ -88,6 +89,8 @@ export function Rail({
   /** M/U marks on class rows. */
   git?: GitState | null;
   active?: string;
+  /** Reveal in Files: the tree opens down to it, chooses it and scrolls to it (the kit's FileTree `reveal`). */
+  reveal?: { path: string };
   /** The file on its way (past a moment): its row shows the kit's spinner. */
   opening?: string;
   /** `keep`: a double click (a kept tab); else a look, in the preview tab (the kit's openTab). */
@@ -256,6 +259,7 @@ export function Rail({
           ref={tree}
           entries={entries}
           active={active}
+          reveal={reveal}
           ariaLabel="Workspace"
           labels={{
             newFile: "New class…",

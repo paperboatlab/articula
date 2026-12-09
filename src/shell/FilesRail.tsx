@@ -41,6 +41,8 @@ export type FilesRailProps = {
   qualified: (entry: WorkspaceEntry) => string;
   rail: RailTab;
   railHidden: boolean;
+  /** Reveal in Files (a tab's menu): a new request each time; the kit's tree goes to the file. */
+  revealed: { path: string } | undefined;
   readOnly: string | undefined;
   removeClass: (entry: WorkspaceEntry) => void;
   removePackage: (entry: WorkspaceEntry) => void;
@@ -83,6 +85,7 @@ export function FilesRail(o: FilesRailProps) {
     qualified,
     rail,
     railHidden,
+    revealed,
     readOnly,
     removeClass,
     removePackage,
@@ -110,6 +113,7 @@ export function FilesRail(o: FilesRailProps) {
       readOnly={!!readOnly}
       git={git}
       active={model?.file}
+      reveal={revealed}
       opening={spinning}
       onOpen={(file, kept) => void openDocument(file, undefined, true, !kept)}
       onNewClass={openNewClass}

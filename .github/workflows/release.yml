@@ -53,8 +53,8 @@ jobs:
   journeys:
     needs: tarball
     permissions: { contents: read }
-    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@6c9763922455927f46e7b7affde857010129f07b
-    with: { app: articula, artifacts: release, ref: 6c9763922455927f46e7b7affde857010129f07b }  # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@8731df91870ab24010d673399818f48a9fa878d4
+    with: { app: articula, artifacts: release, ref: 8731df91870ab24010d673399818f48a9fa878d4 }  # the same pin: the specs that go with the workflow
 
   publish:
     needs: journeys

@@ -21,7 +21,7 @@ The Modelica Standard Library is one of your packages, installed once for every 
 Articula's **Libraries** panel lists and installs yours, the same packages: what it installs is there in every
 workspace, and ``paperboat addon list`` shows it.
 
-On its first run Articula offers the index's package ``modelica-standard-library``, at the version the index pins:
+From 0.5.1, on its first run Articula offers the index's package ``modelica-standard-library``, at the version the index pins:
 
 * With no Modelica Standard Library, **Install the Modelica Standard Library?** shows what the package adds;
   **Install** installs it as every install does (its toast, the Launcher's Packages page).
@@ -54,7 +54,9 @@ Your first model
 - :kbd:`Ctrl Z` undoes in the diagram or the text. In **Files** it undoes the last Move to trash, class
   rename or move; a class moved to the trash comes back from there too (see The workbench).
 
-Select a part and press :kbd:`F1` to read its class's documentation. :kbd:`Ctrl K` searches the
+Select a part and press :kbd:`F1` to read its class's documentation. On a panel or a dialog (the Files card, the
+run notch, Settings, an Ask dialog…), from 0.5.1, :kbd:`F1` opens that one's page in these docs, and a toast's
+**Learn more** opens its message's page. :kbd:`Ctrl K` searches the
 commands and the workspace's classes. **Focus mode** (:kbd:`Ctrl Shift F`, View › Focus mode) collapses Files, the source
 and Simulate and the Variables sheet so the model has the window; the same key brings them back as they were. In a
 narrow window (from 0.3.0) they fold to their slim bars by themselves so the model keeps 420 px (see The workbench).

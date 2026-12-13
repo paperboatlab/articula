@@ -70,6 +70,26 @@ TEST_CASE("tree lists the workspace's classes and packages", "[articula]") {
   fs::remove_all(dir);
 }
 
+TEST_CASE("tree follows a package's package.order, unlisted classes after it by name", "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "paperboat-squero-tree-order";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "Pkg" / "Sub");
+  std::ofstream(dir / "Pkg" / "package.mo") << "package Pkg\nend Pkg;\n";
+  std::ofstream(dir / "Pkg" / "package.order") << "Tank\n Sub \r\nRoute\n";
+  for (const char* name : {"Route", "Tank", "Alpha", "Zeta"})
+    std::ofstream(dir / "Pkg" / (std::string(name) + ".mo")) << "model " << name << "\nend " << name << ";\n";
+  std::ofstream(dir / "Pkg" / "Sub" / "package.mo") << "package Sub\nend Sub;\n";
+
+  mo::Omc omc;  // never started: the tree reads the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const json tree = op(omc, {{"op", "tree"}});
+  REQUIRE(tree["ok"] == true);
+  std::vector<std::string> names;
+  for (const auto& entry : tree["result"]["entries"]) names.push_back(entry["name"].get<std::string>());
+  CHECK(names == std::vector<std::string>{"Pkg", "Tank", "Sub", "Route", "Alpha", "Zeta"});
+  fs::remove_all(dir);
+}
+
 TEST_CASE("create_class writes a class and keeps package.order in step", "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-new-class";
   fs::remove_all(dir);
@@ -278,7 +298,11 @@ TEST_CASE(
   const std::string msl = nonlinear.substr(1, nonlinear.size() - 2);  // omc's string, quoted
   INFO(msl);
   // installed for you, in every workspace (the owner, 2026-12-06): the runtime's user volume, as the host has it
-  CHECK_THAT(msl, Catch::Matchers::ContainsSubstring("/user/.openmodelica/libraries/Modelica 4.1.0"));
+  // whichever version omc has: the index's package since #294 (4.0.0+maint.om), not a fixed one
+  const std::string version = op(omc, {{"op", "omc"}, {"expr", "getVersion(Modelica)"}})["result"].get<std::string>();
+  REQUIRE(version.size() > 2);
+  CHECK_THAT(msl, Catch::Matchers::ContainsSubstring("/user/.openmodelica/libraries/Modelica " +
+                                                     version.substr(1, version.size() - 2)));
   CHECK(fs::is_regular_file(msl));
   const json lib = op(omc, {{"op", "read_file"}, {"file", msl}});
   CHECK_THAT(lib["result"]["text"].get<std::string>(), Catch::Matchers::ContainsSubstring("Limiter"));

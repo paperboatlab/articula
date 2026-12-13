@@ -164,7 +164,7 @@ lands in a package.
 Screenshots
 -----------
 
-From the release after 0.4.0. **View › Screenshot and annotate…** (:kbd:`Alt S`, :kbd:`Option S` on a Mac, or
+From 0.5.0. **View › Screenshot and annotate…** (:kbd:`Alt S`, :kbd:`Option S` on a Mac, or
 :kbd:`Ctrl K`) takes a screenshot of the window, a panel or a region, light, dark or both, to mark up in the annotate
 window, then **Copy** (:kbd:`Ctrl C`) or **Save…** (:kbd:`Ctrl S`). **View** also has **Screenshot the window to the
 clipboard** and **Retake the last screenshot**. In a browser, it asks to share the tab at each capture; in a Paperboat

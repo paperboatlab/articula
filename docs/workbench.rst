@@ -41,6 +41,9 @@ read-only. New class, Open file… and Save as open kept. **Keep open** in :kbd:
 Articula sets no limit on kept tabs: they stay until you close them. **Settings › Editor › Preview tabs** turns
 previews off: every model then opens kept.
 
+**Reveal in Files** (a tab's menu; from 0.5.1) shows the model in the tree: the Files card opens if it was folded,
+the packages down to the model open, its row is chosen, scrolled into view and focused.
+
 A Modelica library installed anywhere (the Launcher's Packages page, ``paperboat package install`` in a
 terminal, another app) is loaded into the session at once and shows in the Library with no restart; a
 notification says which and where it came from ("Modelica library Buildings 10.0.0 added · from the
@@ -136,7 +139,7 @@ turns Save into **Replace**, the system's dialog asks in its own words).
 
 The workspace menu (the folder or hub in the bar) opens another folder, connects to a hub, shows the
 folder in your file manager, and closes it (back to Start). In a hub it switches hubs, makes a **New
-hub…**, opens the hub in Malachite, or leaves it: **Use a local folder instead…** or **Close hub**.
+hub…**, opens the hub in Malachite (from 0.5.1 this window morphs into Malachite, or opens a new window, as Settings › General › Other apps › Open other apps' files says (Morph in this window, or New window), as Switch app… does), or leaves it: **Use a local folder instead…** or **Close hub**.
 Closing a model, a folder or a hub with unsaved changes asks first: Save, Don't save, or Cancel.
 Inside a hub no Git shows; Malachite keeps the history.
 
@@ -164,7 +167,7 @@ lands in a package.
 Screenshots
 -----------
 
-From 0.5.0. **View › Screenshot and annotate…** (:kbd:`Alt S`, :kbd:`Option S` on a Mac, or
+From 0.5.1. **View › Screenshot and annotate…** (:kbd:`Alt S`, :kbd:`Option S` on a Mac, or
 :kbd:`Ctrl K`) takes a screenshot of the window, a panel or a region, light, dark or both, to mark up in the annotate
 window, then **Copy** (:kbd:`Ctrl C`) or **Save…** (:kbd:`Ctrl S`). **View** also has **Screenshot the window to the
 clipboard** and **Retake the last screenshot**. In a browser, it asks to share the tab at each capture; in a Paperboat
@@ -193,6 +196,15 @@ On the canvas, :kbd:`/` opens quick add, the same floating search as :kbd:`Ctrl 
 library: type a part's name (a long package path ends in "…"), then :kbd:`Enter` places it in the middle of the diagram. With a wire
 selected, it splices the part into that wire, and the line under the list shows the connections it will
 make, or, in red, why that part can't go there.
+
+**Turning and flipping parts** (wires from 0.5.1). Select a part and press :kbd:`R` to turn it a quarter
+clockwise, :kbd:`Shift R` a quarter the other way, :kbd:`F` to flip it left to right and :kbd:`Shift F` top to
+bottom. A turned or flipped part's wires follow its ports, so they leave the side the port is on, and its
+labels stay upright. Wires are routed together, round the parts in their way and off each other: they square
+up between the ports, and a wire you have bent keeps its bends. The router doesn't minimise crossings, so two
+wires may still cross. The ``.mo`` stores a turn as ``rotation`` and a flip as a right-to-left extent; a part
+stored with a top-to-bottom extent is read as the same drawing, and written in the other form once you move it.
+Reading never changes the file.
 
 **Undo in the text.** Each file's text keeps its own undo (:kbd:`Ctrl Z`, :kbd:`Ctrl Shift Z`), its cursor
 and where it was scrolled while another model shows, for as long as the window is open. A class renamed or

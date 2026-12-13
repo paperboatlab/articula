@@ -80,6 +80,17 @@ std::string class_kind(const fs::path& file) {
   return "class";
 }
 
+// A package's package.order: the class names in the order it lists them (none when there is no file).
+std::vector<std::string> package_order(const fs::path& dir) {
+  std::vector<std::string> names;
+  std::ifstream in(dir / "package.order");
+  for (std::string line; std::getline(in, line);) {
+    const std::size_t first = line.find_first_not_of(" \t\r");
+    if (first != std::string::npos) names.push_back(line.substr(first, line.find_last_not_of(" \t\r") - first + 1));
+  }
+  return names;
+}
+
 }  // namespace
 
 // The workspace's tree, for the Files rail: every package (a folder with a package.mo) down to its
@@ -94,6 +105,15 @@ json tree_of(const fs::path& root) {
     for (const auto& entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec))
       children.push_back(entry.path());
     std::sort(children.begin(), children.end());
+    // a package's classes follow its package.order; what it doesn't list comes after, by name
+    if (const auto order = package_order(dir); !order.empty()) {
+      const auto rank = [&](const fs::path& p) {
+        const std::string name = p.extension() == ".mo" ? p.stem().string() : p.filename().string();
+        return std::find(order.begin(), order.end(), name) - order.begin();
+      };
+      std::stable_sort(children.begin(), children.end(),
+                       [&](const fs::path& a, const fs::path& b) { return rank(a) < rank(b); });
+    }
     for (const fs::path& path : children) {
       const std::string name = path.filename().string();
       if (skip.contains(name) || name.starts_with(".")) continue;

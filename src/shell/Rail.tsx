@@ -3,7 +3,7 @@
 // FileTree; a class row shows its kind as a letter.
 import { Icon, Panel, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
 import { useRef, type ReactNode } from "react";
-import { FilesMoreKey, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
+import { CollapseAllKey, FilesMoreKey, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { makeItem } from "@paperboatlab/ui/packages";
 import { MAKE_WHY, makeFiles } from "../library/make.ts";
 import {
@@ -252,13 +252,22 @@ export function Rail({
           ]}
         />
       }
-      tools={tab === "files" && filesMenu ? <FilesMoreKey items={filesMenu} /> : undefined}
+      tools={
+        tab === "files" ? (
+          <>
+            <CollapseAllKey onClick={() => tree.current?.collapseAll()} />
+            {filesMenu && <FilesMoreKey items={filesMenu} />}
+          </>
+        ) : undefined
+      }
     >
       <div className="rail-body" hidden={tab !== "files"} title={workspace?.root}>
         <FileTree
           ref={tree}
           entries={entries}
           active={active}
+          keep={workspace?.root}
+          rootName={workspaceName(workspace)}
           reveal={reveal}
           ariaLabel="Workspace"
           labels={{

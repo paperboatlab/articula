@@ -106,6 +106,11 @@ library is loaded into the session at once (``loadModel(MyTools)``), and one not
 but not installed says so, with the reason. A refusal is ``make``'s own words ("my-tools can't be made · … ·
 nothing was written"), and nothing is written. The dialog is the kit's, the same in every Paperboat app.
 
+**Deep packages in Files.** Packages start closed but the ones holding the open model; the ones you open are kept
+for this workspace on this machine, and **Collapse all** at the top of Files closes them. :kbd:`Left` and
+:kbd:`Backspace` go up to the package above (only :kbd:`Del` deletes). Deep down, a band over the tree names the
+packages above; click one to go up to it. Long names are cut in the middle, and a row's tooltip has the whole path.
+
 **Move to trash, and undo in Files.** A class or a package you delete (**Move to trash**, or :kbd:`Del`)
 goes to the trash, with no question: it can come back. A note at the bottom right says so, with **Undo**.
 :kbd:`Ctrl Z` in the Files tree undoes the last step there and :kbd:`Ctrl Shift Z` does it again. Three

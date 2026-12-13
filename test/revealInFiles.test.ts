@@ -65,7 +65,7 @@ test("Reveal in Files from a tab opens the folded panel and the shut package, an
     assert.equal(await tank.getAttribute("aria-selected"), "true");
     const box = (await tank.boundingBox())!;
     assert.ok(box.y >= 0 && box.y + box.height <= 800 && box.x >= 0 && box.x + box.width <= 600, "in view");
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("title")), "/w/Rig/Tank.mo");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-path")), "/w/Rig/Tank.mo");
   } finally {
     await browser.close();
   }

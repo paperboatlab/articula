@@ -40,6 +40,9 @@ test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree
       });
     };
 
+    // folders start closed (paperboat-ui#360): open the package first
+    await page.locator('[role=treeitem][data-path="/w/P"]').focus();
+    await page.keyboard.press("ArrowRight");
     // the row's menu says Move to trash; Del moves it with no question
     await row("Tank").click({ button: "right" });
     await page.getByRole("menuitem", { name: /Move to trash/ }).waitFor();

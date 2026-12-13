@@ -42,6 +42,9 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
       await page.waitForTimeout(400);
     };
 
+    // folders start closed (paperboat-ui#360): open the package first
+    await page.locator('[role=treeitem][data-path="/w/models"]').focus();
+    await page.keyboard.press("ArrowRight");
     // Ctrl click two: chosen, nothing opened; the palette hears them
     await row("PumpStation").click({ modifiers: ["Control"] });
     await row("Valve").click({ modifiers: ["Control"] });

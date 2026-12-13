@@ -66,14 +66,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      # the nightly's version, so that the build and the tarball's name carry it
-      - run: npm version --no-git-tag-version --allow-same-version "${{ needs.version.outputs.version }}"
-      - run: npm run build
+      # the server first, at package.json's own version: CMake's project(VERSION) takes numbers only
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
       - run: |
           cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DARTICULA_BUILD_TESTS=OFF \
             -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
           cmake --build server/build --target articula-server
+      # then the nightly's version, so that the page and the tarball's name carry it
+      - run: npm version --no-git-tag-version --allow-same-version "${{ needs.version.outputs.version }}"
+      - run: npm run build
       - name: Pack  # as release.yml packs a release
         run: |
           top=articula-${{ needs.version.outputs.version }}

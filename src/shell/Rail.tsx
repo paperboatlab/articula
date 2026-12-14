@@ -243,6 +243,7 @@ export function Rail({
       onFold={onFold}
       onHidden={(h) => onToggle?.(h)}
       className="side-files"
+      fill
       count={tab === "files" ? `${classes} ${classes === 1 ? "class" : "classes"}` : undefined}
       head={
         <Tabs

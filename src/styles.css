@@ -68,10 +68,6 @@ body {
 }
 
 /* the left card: Files | Library; a class row shows its kind as a letter */
-.side-files .panel-body {
-  display: flex;
-  flex-direction: column;
-} /* the kit's body is a block: a rail body fills it, so the library's tree and cards share its height */
 .side-files .rail-body {
   flex: 1;
   min-height: 0;

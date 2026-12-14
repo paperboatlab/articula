@@ -27,6 +27,27 @@ jobs:
       - run: npm run build   # before the tests: keys.test.ts drives the built page (it skips without omc here)
       - run: npm test
 
+  # the docs hub (docs/, a Malachite hub) as the site and the release export it, with the Malachite release pinned here:
+  # --check is the docs' warnings-as-errors (a link or picture to nothing, a help id of docs/export/ no page documents),
+  # and the export must read offline, as Articula ships it for F1 (scripts/docs-offline.ts)
+  docs:
+    name: Docs (hub check, offline)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - id: hub
+        uses: paperboatlab/malachite/.github/actions/hub-site@v0.7.0
+        with:
+          malachite: v0.7.0 # with the action's tag above: a bump changes both
+          hub: docs
+          check: true
+          artifact: docs
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node scripts/docs-offline.ts "${{ steps.hub.outputs.folder }}"
+
   server:
     # omc comes from paperboatd (the omc runtime); without it the [omc] tests skip and the rest run.
     name: Server (build, tests)

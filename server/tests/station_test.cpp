@@ -171,13 +171,20 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
   CHECK(code.find("  double k = 0.0;\n") != std::string::npos);
   CHECK(code.find("std::array<std::array<double, 24>, 2> shape_values(double t, const State& x, const Values& in, "
                   "const Params& p_)") != std::string::npos);
-  CHECK(code.find("const auto values = shape_values(0.0, x(), {}, p_);") != std::string::npos);
+  // drawn at the latest time derivatives() or outputs() was given, with that call's inputs (#240)
+  CHECK(code.find("const auto values = shape_values(t_, x(), in_, p_);") != std::string::npos);
+  CHECK(code.find("    keep(t, in);  // for the shapes\n    const Vars v = eval(t, x, in, p_);\n") !=
+        std::string::npos);
+  CHECK(code.find("    if (t > t_) keep(t, in);") != std::string::npos);
+  CHECK(code.find("    if (t < t_) return;\n    t_ = t;\n    in_ = in;\n") != std::string::npos);
+  CHECK(code.find("  mutable double t_ = 0.0;\n  mutable Values in_;\n") != std::string::npos);
   CHECK(code.find("paperboat::Entity shape_entity(") != std::string::npos);
   CHECK(code.find("entities(const std::string&, double) const override { return {}; }") == std::string::npos);
   // no shapes: no scene
   const std::string none = mo::ode_from_dae_with_shapes(xml, "Init", "[]");
   CHECK(none == mo::ode_from_dae(xml, "Init"));
   CHECK(none.find("entities(const std::string&, double) const override { return {}; }") != std::string::npos);
+  CHECK(none.find("mutable") == std::string::npos);
 }
 
 // The SDK's Model as simplicial#284 has it (W2's outputs, feedthrough, states and linear, then the discrete state:
@@ -1350,6 +1357,71 @@ TEST_CASE("QA's MultiBody variant draws its scene on the ODE path (#185)", "[mod
   // and the run moved them: the block slid toward the wall
   const json& last = a.frames.rbegin()->second.at("motor-msd-viz-1/slider.vis");
   CHECK(last["pos"][0].get<double>() == Catch::Approx(0.15).margin(5e-3));
+  fs::remove_all(dir);
+}
+
+// A shape that reads the time, and one placed by an input with feedthrough, are drawn at the run's time and inputs
+// (#240), not at t = 0 with no inputs: `timed` moves along x as sin(time), `placed` along y as u, a step of 0.5 at
+// 0.1 s. On RK4 each frame, at its step's end, draws at that time exactly: its last stage is there. (The FMU path that
+// drew these right went with F6, #186: the motion is checked against its formula.)
+TEST_CASE("a shape that reads the time or an input is drawn at the run's time and inputs (#240)",
+          "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-shapes-time-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Moving.mo") << R"(model Moving "A shape driven by the time, and one placed by an input"
+  inner Modelica.Mechanics.MultiBody.World world(enableAnimation = true, animateWorld = false, animateGravity = false);
+  Modelica.Blocks.Interfaces.RealInput u;
+  Modelica.Blocks.Interfaces.RealOutput y;
+  Modelica.Mechanics.MultiBody.Visualizers.FixedShape timed(shapeType = "box", r_shape = {sin(time), 0, 0},
+    length = 0.1, width = 0.1, height = 0.1);
+  Modelica.Mechanics.MultiBody.Visualizers.FixedShape placed(shapeType = "sphere", r_shape = {0, u, 0},
+    length = 0.1, width = 0.1, height = 0.1);
+  Real x(start = 0, fixed = true);
+equation
+  connect(world.frame_b, timed.frame_a);
+  connect(world.frame_b, placed.frame_a);
+  der(x) = u - x;
+  y = x + u;
+end Moving;
+)";
+  std::ofstream(dir / "moving.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "moving-1", "type": "moving", "pos": [260, 0], "params": {}},
+    {"id": "u", "type": "step", "pos": [0, 0], "params": {"at": 0.1, "value": 0.5}},
+    {"id": "graph-y", "type": "graph", "pos": [520, 0], "params": {}}],
+  "edges": [{"from": ["u", "y"], "to": ["moving-1", "u"]}, {"from": ["moving-1", "y"], "to": ["graph-y", "in"]}]},
+  "run": {"duration": 1.0, "dt": 0.01, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Moving.mo", .model = "Moving", .out = dir / "ode"});
+  INFO(r.reason);
+  REQUIRE(r.path == "ode");
+  const Scene a = run_scene(dir / "ode", "moving", dir / "moving.psf");
+  REQUIRE(a.frames.size() > 20);
+  const auto find = [](const std::map<std::string, json>& f, const std::string& part) -> const json& {
+    for (const auto& [id, e] : f)
+      if (id.find(part) != std::string::npos) return e;
+    FAIL("no shape " << part);
+    throw std::logic_error("unreachable");
+  };
+  // timed: x − sin(t) the same in every frame; placed: y − u the same
+  const auto& [t0, f0] = *a.frames.begin();
+  const double timed0 = find(f0, "timed")["pos"][0].get<double>() - std::sin(t0);
+  const double placed0 = find(f0, "placed")["pos"][1].get<double>() - (t0 >= 0.1 ? 0.5 : 0.0);
+  double worst_t = 0, worst_p = 0, moved = 0;
+  for (const auto& [t, f] : a.frames) {
+    const double xt = find(f, "timed")["pos"][0].get<double>(), yp = find(f, "placed")["pos"][1].get<double>();
+    worst_t = std::max(worst_t, std::abs(xt - std::sin(t) - timed0));
+    if (std::abs(t - 0.1) > 0.015) worst_p = std::max(worst_p, std::abs(yp - (t >= 0.1 ? 0.5 : 0.0) - placed0));
+    moved = std::max(moved, std::abs(yp - find(f0, "placed")["pos"][1].get<double>()));
+  }
+  INFO("the largest differences: timed " << worst_t << ", placed " << worst_p);
+  CHECK(worst_t < 1e-9);
+  CHECK(worst_p < 1e-12);
+  CHECK(moved == Catch::Approx(0.5).margin(1e-12));
   fs::remove_all(dir);
 }
 #endif

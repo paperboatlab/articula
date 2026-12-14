@@ -3070,8 +3070,11 @@ std::string ode_cpp(const Spec& s) {
   }
   const bool solver = s.torn || !s.init_states.empty();
   const std::string d_param = hybrid ? ",\n          [[maybe_unused]] const State& d" : "";
-  // The MultiBody shapes (F5, articula#185): their values from one pass over the equations, from the state now, as
-  // read() reads the outputs (t = 0, no inputs: entities() is given neither)
+  // The MultiBody shapes (F5, articula#185): their values from one pass over the equations, at the state now and at
+  // the latest time the run gave derivatives() or outputs(), with that call's inputs (articula#240): entities() is
+  // given neither. A run draws after its step, whose state is at the step's end; RK4's and RK45's last stage is there,
+  // while Euler's derivatives and the pass's outputs are at its start, so on Euler a shape that reads the time is
+  // drawn a clock step late (exact needs the SDK to give entities() the time).
   std::string shapes,
       entities =
           "  std::vector<paperboat::Entity> entities(const std::string&, double) const override { return {}; }\n\n";
@@ -3096,9 +3099,9 @@ std::string ode_cpp(const Spec& s) {
              "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" +
              with_d + ");\n  return {{\n" + rows + "  }};\n}\n\n";
     entities =
-        "  // Its shapes at the state now, as read() reads the outputs: g at t = 0 with no inputs.\n"
+        "  // Its shapes at the state now, at the latest time it was given and that call's inputs (articula#240).\n"
         "  std::vector<paperboat::Entity> entities(const std::string& id, double) const override {\n"
-        "    const auto values = shape_values(0.0, x(), {}, p_" +
+        "    const auto values = shape_values(t_, x(), in_, p_" +
         own_d +
         ");\n"
         "    std::vector<paperboat::Entity> out;\n"
@@ -3167,13 +3170,19 @@ std::string ode_cpp(const Spec& s) {
          "  explicit " +
          s.cls + "(const Values& props) : " + s.cls +
          "(props, params_of(props)) {}\n\n"
-         "  State derivatives(double t, const State& x, const Values& in) const override {\n"
-         "    const Vars v = eval(t, x, in, p_" +
+         "  State derivatives(double t, const State& x, const Values& in) const override {\n" +
+         (s.shapes.empty() ? "" : "    keep(t, in);  // for the shapes\n") + "    const Vars v = eval(t, x, in, p_" +
          own_d + ");\n    return {" + ders + "};\n  }\n\n" + members +
-         "  // g, at the run's time and state, and its inputs when it has feedthrough (else none).\n"
-         "  Values outputs(double t, const State& x, const Values& in) const override { return outputs_of(t, x, in, "
-         "p_" +
-         own_d + "); }\n\n" +
+         "  // g, at the run's time and state, and its inputs when it has feedthrough (else none).\n" +
+         (s.shapes.empty()
+              ? "  Values outputs(double t, const State& x, const Values& in) const override { return outputs_of(t, "
+                "x, in, p_" +
+                    own_d + "); }\n\n"
+              : "  Values outputs(double t, const State& x, const Values& in) const override {\n"
+                "    if (t > t_) keep(t, in);  // for the shapes; at a time derivatives() had, its inputs (all of "
+                "them) stay\n"
+                "    return outputs_of(t, x, in, p_" +
+                    own_d + ");\n  }\n\n") +
          (!s.linear.empty()
               ? "  // A linear station: an output reads an input when D has a nonzero entry (its props).\n"
                 "  bool feedthrough() const override { return " +
@@ -3199,8 +3208,16 @@ std::string ode_cpp(const Spec& s) {
          "  " +
          s.cls + "(const Values& props, Params p) : Model(start(props, p)), p_(p) {" + construct +
          "}  // the run's solver (Run menu)\n\n"
-         "  Params p_;\n};\n\n}  // namespace\n\n" +
-         register_cpp(s) + "\n}  // namespace " + s.id + "\n";
+         "  Params p_;\n" +
+         (s.shapes.empty() ? ""
+                           : "  // The latest time the run gave derivatives() or outputs(), and that call's inputs: "
+                             "where the\n"
+                             "  // shapes are drawn (articula#240). A run's step evaluates its state's derivatives up "
+                             "to the step's end.\n"
+                             "  void keep(double t, const Values& in) const {\n"
+                             "    if (t < t_) return;\n    t_ = t;\n    in_ = in;\n  }\n\n"
+                             "  mutable double t_ = 0.0;\n  mutable Values in_;\n") +
+         "};\n\n}  // namespace\n\n" + register_cpp(s) + "\n}  // namespace " + s.id + "\n";
 }
 
 // domain/externals/<id>_externals.c: the wrappers of the external functions the station calls, each after its

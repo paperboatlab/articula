@@ -57,7 +57,7 @@ export function skipServer(file: string, { omc = false } = {}): string | false {
           : !chrome && "no Chrome (set CHROME)";
 }
 
-const hasOmc = () => spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
+export const hasOmc = () => spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
 
 /** A new empty folder under the system's temporary folder, by its real path (the server compares real paths). */
 export const tempDir = (prefix: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));

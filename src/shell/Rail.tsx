@@ -140,6 +140,8 @@ export function Rail({
       kind: entry.kind === "package" || inner?.length ? "folder" : "file",
       glyph: entry.path === opening ? <Spinner size={14} label={`Opening ${entry.name}`} /> : <Glyph entry={entry} />,
       badge: entry.kind === "package" ? undefined : gitMark(git, entry.path) || undefined,
+      // the server stopped in it (64 levels, 20000 rows): its open row says not all is listed
+      warn: entry.cut ? "not all listed" : undefined,
     };
     // a one-file package unfolds into its classes (their depth from their name: Furuta.Parts.Broken is two in)
     const top = inner?.[0]?.name.split(".").length ?? 0;
@@ -219,10 +221,11 @@ export function Rail({
         : []),
       // Make a package from these… (paperboat#259): before Move to trash, as the mockup has it
       ...(entry && onMake && !readOnly ? ["-" as const, makeItem(files, () => onMake(files), MAKE_WHY)] : []),
+      ...(entry && one ? ["-" as const, item("copy", "Copy path", () => onCopyPath(one))] : []),
+      // Move to trash last, as in the kit's tree and the other apps
       ...(entry && one && own && !readOnly
         ? ["-" as const, item("delete", "Move to trash", () => onDelete(one), { icon: "trash", shortcut: "Del" })]
         : []),
-      ...(entry && one ? ["-" as const, item("copy", "Copy path", () => onCopyPath(one))] : []),
     ];
   };
   const classes = workspace?.entries.filter((entry) => entry.kind === "class").length ?? 0;
@@ -261,7 +264,7 @@ export function Rail({
         ) : undefined
       }
     >
-      <div className="rail-body" hidden={tab !== "files"} title={workspace?.root}>
+      <div className="rail-body" hidden={tab !== "files"}>
         <FileTree
           ref={tree}
           entries={entries}

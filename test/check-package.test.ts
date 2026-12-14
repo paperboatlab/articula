@@ -43,9 +43,15 @@ test("a one-file package unfolds into its classes, and Check all checks each of 
   const { page, close } = await startApp(path.join(work, "Furuta.mo"), tmp);
   try {
     const tree = page.getByRole("tree", { name: "Workspace" });
-    // Furuta.mo unfolds into its classes, Parts.Broken one more in
-    await tree.getByText("Broken", { exact: true }).waitFor({ timeout: 180_000 });
+    // Furuta.mo unfolds into its classes, Parts.Broken one more in; a package starts closed (only the holders of
+    // the open file open), so a click opens Furuta and one more Parts
+    const furuta = tree.locator('[role="treeitem"][aria-expanded]', { has: page.getByText("Furuta", { exact: true }) });
+    await furuta.waitFor({ timeout: 180_000 }); // a folder once omc has listed its classes
+    await page.locator(".dialog-scrim").waitFor({ state: "detached", timeout: 60_000 });
+    await tree.getByText("Furuta", { exact: true }).click();
     for (const n of ["Pendulum", "Base", "Rig", "Parts"]) await tree.getByText(n, { exact: true }).waitFor();
+    await tree.getByText("Parts", { exact: true }).click();
+    await tree.getByText("Broken", { exact: true }).waitFor();
 
     // its menu: Check all, three classes (not the partial Base, not the package Parts)
     await tree.getByText("Furuta", { exact: true }).click({ button: "right" });

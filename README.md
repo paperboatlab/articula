@@ -39,7 +39,7 @@ Tests that need omc, Chrome or Simplicial's SDK skip without them; see [CONTRIBU
 
 ## Next
 
-- [User docs](https://paperboatlab.org/apps/articula/) (sources in [`docs/`](docs/))
+- [User docs](https://paperboatlab.org/apps/articula/) (sources in [`docs/`](docs/), a Malachite hub read in Malachite reader)
 - [ARCHITECTURE.md](ARCHITECTURE.md): the map of the code
 - [CONTRIBUTING.md](CONTRIBUTING.md): checks, releases, docs fixes
 - [@paperboatlab/ui](https://github.com/paperboatlab/paperboat-ui): the UI kit the page is built on

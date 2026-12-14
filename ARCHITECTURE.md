@@ -49,8 +49,8 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `src/` | The page. |
 | `test/` | The page's tests and the browser tests (see [Tests](#tests)). |
 | `server/tests/` | The server's tests (Catch2) and their data. |
-| `scripts/` | The page build, the test runner, the docs export, the test sandbox ([scripts/README.md](scripts/README.md)). |
-| `docs/` | The user docs (reStructuredText). `docs/export/` is generated from the code (see below). |
+| `scripts/` | The page build, the test runner, the docs export and its offline check, the test sandbox ([scripts/README.md](scripts/README.md)). |
+| `docs/` | The user docs: a Malachite hub (Markdown notes, a `toctree` block for the contents), exported by `malachite hub site` for the [site](https://github.com/paperboatlab/paperboatlab.github.io) and read in Malachite reader. `docs/export/` is generated from the code (see below). |
 | `examples/` | A model with deliberate errors (for the Console's messages) and a C++ station. |
 | `bin/articula` | The command: starts `articula-server` with the page from `dist/`. |
 
@@ -113,7 +113,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 `src/shell/docs.ts` gives every panel, page and dialog a help id; F1 opens that id's page in the user docs.
 
 `npm run docs:export` (`scripts/docs-export.ts`) writes, from the code, the keys, commands, settings, messages and
-help ids to `docs/export/` (read by the docs build) and the server's messages to `said.hpp`. Both are committed,
+help ids to `docs/export/` (read by the docs hub's `reference` blocks and its check) and the server's messages to `said.hpp`. Both are committed,
 and CI fails when either is stale. The format is the kit's: paperboat-ui's `docs/export.md`.
 
 ## Tests
@@ -139,8 +139,8 @@ home, containers or hubs.
   handler passed in from `App.tsx`; then `npm run docs:export`.
 - **A new message, toast or server refusal.** Add it to `src/messages.ts`, then `npm run docs:export`.
 - **A new panel or dialog.** Give it a help id in `src/shell/docs.ts` (`INTERFACE`) and pass `HELP.<name>` to the
-  kit's `Panel`, `Notch` or `Dialog` (or wrap it in `HelpScope`); then `npm run docs:export`, and add its page to
-  the user docs.
+  kit's `Panel`, `Notch` or `Dialog` (or wrap it in `HelpScope`); then `npm run docs:export`, and add the id to the `help:` front matter of the
+  docs page that documents it (`id#heading`); the docs check fails without it.
 - **A new setting.** Articula's settings pane is in the `Settings` pages near the end of `App.tsx`; the shared
   settings' schema is the kit's.
 - **How a library icon or connector is read.** `server/src/icon.cpp`, `connectors.cpp`; written back:
@@ -165,7 +165,7 @@ home, containers or hubs.
 - One workspace per server, and omc's lease follows it. A file from outside switches the workspace to its folder or
   hub, in the same window.
 - An example opened in place is read-only: every op that writes a file refuses a path in it, and omc's lease is
-  read-only there. See [Getting started](docs/getting_started.rst).
+  read-only there. See [Getting started](docs/getting_started.md).
 - The server has a new id each time it starts and sends it first on every WebSocket and in `X-Paperboat-Server`
   on every HTTP reply; a request naming another id is refused (409), so a page never talks to a later server on
   the same port.

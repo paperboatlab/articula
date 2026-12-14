@@ -12,6 +12,7 @@ npm run typecheck
 npm run docs:export -- --check   # docs/export/ and said.hpp match the code
 npm run build && npm test
 npm run build:server && npm run test:server
+malachite hub site docs <out> --check && node scripts/docs-offline.ts <out>   # the docs hub (Malachite 0.7.0)
 ```
 
 Tests that need what your machine lacks skip and say why: the browser tests need the built server and page and

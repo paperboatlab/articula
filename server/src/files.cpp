@@ -98,8 +98,18 @@ std::vector<std::string> package_order(const fs::path& dir) {
 json tree_of(const fs::path& root) {
   const std::set<std::string> skip = {".git", "build", "dist", "node_modules", ".cache", "__pycache__"};
   json entries = json::array();
-  std::function<void(const fs::path&, int)> walk = [&](const fs::path& dir, int depth) {
-    if (depth > 6 || entries.size() >= 500) return;
+  // Deep libraries list whole; the caps only stop a link loop or a runaway folder. A package the walk
+  // stops in is marked "cut", so its open row says it is not all here (the root: the tree's "cut").
+  constexpr int max_depth = 64;
+  constexpr std::size_t max_entries = 20000;
+  bool root_cut = false;
+  std::function<void(const fs::path&, int, std::ptrdiff_t)> walk = [&](const fs::path& dir, int depth,
+                                                                       std::ptrdiff_t self) {
+    const auto cut = [&] {
+      if (self < 0) root_cut = true;
+      else entries[static_cast<std::size_t>(self)]["cut"] = true;
+    };
+    if (depth > max_depth) return cut();
     std::vector<fs::path> children;
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec))
@@ -117,10 +127,11 @@ json tree_of(const fs::path& root) {
     for (const fs::path& path : children) {
       const std::string name = path.filename().string();
       if (skip.contains(name) || name.starts_with(".")) continue;
+      if (entries.size() >= max_entries) return cut();
       if (fs::is_directory(path, ec)) {
         if (!fs::exists(path / "package.mo", ec)) continue;  // only packages make the tree
         entries.push_back({{"name", name}, {"path", path.string()}, {"kind", "package"}, {"depth", depth}});
-        walk(path, depth + 1);
+        walk(path, depth + 1, static_cast<std::ptrdiff_t>(entries.size()) - 1);
       } else if (path.extension() == ".mo" && name != "package.mo") {
         entries.push_back({{"name", path.stem().string()},
                            {"path", path.string()},
@@ -130,7 +141,7 @@ json tree_of(const fs::path& root) {
       }
     }
   };
-  walk(root, 0);
+  walk(root, 0, -1);
   // the .mo files in plain folders (no package.mo, so not in the tree): a hub keeps its models so (pedal/ToneFilter.mo),
   // and the page points to them when the tree is empty
   json loose = json::array();
@@ -147,7 +158,9 @@ json tree_of(const fs::path& root) {
     }
   }
   std::sort(loose.begin(), loose.end());
-  return {{"root", root.string()}, {"entries", entries}, {"loose", loose}};
+  json tree = {{"root", root.string()}, {"entries", entries}, {"loose", loose}};
+  if (root_cut) tree["cut"] = true;
+  return tree;
 }
 
 namespace {

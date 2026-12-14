@@ -70,6 +70,31 @@ TEST_CASE("tree lists the workspace's classes and packages", "[articula]") {
   fs::remove_all(dir);
 }
 
+TEST_CASE("tree lists a deep library whole, and marks a package the walk stops in", "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "paperboat-squero-tree-deep";
+  fs::remove_all(dir);
+  fs::path at = dir;
+  for (int i = 0; i < 70; ++i) {  // once cut at 7 levels; now 64 (a guard against link loops)
+    at /= "P" + std::to_string(i);
+    fs::create_directories(at);
+    std::ofstream(at / "package.mo") << "package P" << i << "\nend P" << i << ";\n";
+  }
+  std::ofstream(at / "Leaf.mo") << "model Leaf\nend Leaf;\n";
+
+  mo::Omc omc;  // never started: the tree reads the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const json tree = op(omc, {{"op", "tree"}});
+  REQUIRE(tree["ok"] == true);
+  const json& entries = tree["result"]["entries"];
+  REQUIRE(entries.size() == 65);  // P0 at depth 0 down to P64 at depth 64
+  CHECK(entries[12]["name"] == "P12");
+  CHECK(!entries[12].contains("cut"));
+  CHECK(entries[64]["name"] == "P64");
+  CHECK(entries[64]["cut"] == true);  // its packages are not listed: the open row says so
+  CHECK(!tree["result"].contains("cut"));
+  fs::remove_all(dir);
+}
+
 TEST_CASE("tree follows a package's package.order, unlisted classes after it by name", "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-tree-order";
   fs::remove_all(dir);

@@ -12,6 +12,8 @@ export type WorkspaceEntry = {
   classKind?: ClassKind;
   /** 0 for the top package or a loose class, +1 per package level. */
   depth: number;
+  /** A package the server's walk stopped in (64 levels or 20000 rows): not all of it is listed. */
+  cut?: boolean;
 };
 
 /** The server's `tree`: the workspace's classes and packages (the folder or hub itself is the kit's Workspace). */
@@ -20,6 +22,8 @@ export type Workspace = {
   entries: WorkspaceEntry[];
   /** .mo files in plain folders (no package.mo), relative to the root: not in the tree, pointed to when it is empty. */
   loose?: string[];
+  /** The walk stopped before the end of the top folder (20000 rows): not all of it is listed. */
+  cut?: boolean;
 };
 
 const KINDS: readonly string[] = ["model", "block", "connector", "record", "function", "package", "class"];

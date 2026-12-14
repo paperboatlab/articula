@@ -216,6 +216,41 @@ export function rowsOf(v: TomlValue): number[][] {
   return v.length && Array.isArray(v[0]) ? (v as unknown[][]).map((r) => r.map(Number)) : [v.map(Number)];
 }
 
+/** A number as a CSV cell may write it: 3, -0.5, .5, 1e-3, +2. */
+const csvNumber = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+/**
+ * Import ▸ Data table's modifiers on a CombiTimeTable (articula#257): the CSV's rows under its header written into
+ * the model (`table = [...]`, `tableOnFile = false`), so it exports on the ODE path, whose station has no file access.
+ * Each number keeps the file's own digits (only a bare `.5` becomes `0.5`, as Modelica writes it), so it is the same
+ * double; `columns` counts the file's columns, time first.
+ */
+export function tableMods(
+  text: string,
+  columns: number[],
+  smooth: "hold" | "linear" | "smooth",
+): Record<string, string> | { why: string } {
+  const lines = text.split(/\r?\n/);
+  const width = lines[0].split(",").length;
+  const rows: string[][] = [];
+  for (const [i, line] of lines.entries()) {
+    if (i === 0 || line.trim() === "") continue;
+    const cells = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+    const bad = cells.find((c) => !csvNumber.test(c));
+    if (bad !== undefined) return { why: `line ${i + 1} has ${bad ? `"${bad}"` : "an empty cell"}, not a number` };
+    if (cells.length !== width) return { why: `line ${i + 1} has ${cells.length} columns, not the header's ${width}` };
+    rows.push(cells.map((c) => c.replace(/^([+-]?)\./, "$10.")));
+  }
+  if (!rows.length) return { why: "it has no rows under its header" };
+  const smoothness = { hold: "ConstantSegments", linear: "LinearSegments", smooth: "ContinuousDerivative" }[smooth];
+  return {
+    tableOnFile: "false",
+    table: `[${rows.map((r) => r.join(", ")).join("; ")}]`,
+    columns: `{${columns.join(", ")}}`,
+    smoothness: `Modelica.Blocks.Types.Smoothness.${smoothness}`,
+  };
+}
+
 /** The block a linear import makes from the file's matrices: K alone a gain (u = −K x), A, B, C, D a StateSpace. */
 export function linearBlock(
   t: Record<string, TomlValue>,
@@ -410,24 +445,11 @@ export function ArticulaTransfer({
     } else if (k === "table") {
       const head = header(),
         cols = (o.columns.length ? o.columns : head.slice(1, 2)).map((c) => head.indexOf(c) + 1);
+      const mods = tableMods(data.text, cols, o.smooth);
+      if ("why" in mods) throw new Error(`${file}: ${mods.why}`);
       const n = fresh(o.name || "table");
       await api.addComponent("Modelica.Blocks.Sources.CombiTimeTable", n, at);
-      const smooth = { hold: "ConstantSegments", linear: "LinearSegments", smooth: "ContinuousDerivative" }[o.smooth];
-      // a modelica:// URI from the model's top class, through loadResource (the table reads only a path): omc finds
-      // it in a container or not, and the .mo stays portable
-      const top = name.split(".")[0];
-      const home = (await omc.call(`uriToFilename("modelica://${top}/")`)).replace(/^"|"$/g, "").replace(/\/+$/, "");
-      const uri = `modelica://${top}/${relPath(home, `${root}/${file}`)}`;
-      for (const [p, v] of Object.entries({
-        tableOnFile: "true",
-        tableName: '"NoName"',
-        fileName: `Modelica.Utilities.Files.loadResource(${JSON.stringify(uri)})`,
-        delimiter: '","',
-        nHeaderLines: "1",
-        columns: `{${cols.join(", ")}}`,
-        smoothness: `Modelica.Blocks.Types.Smoothness.${smooth}`,
-      }))
-        await api.setParam(`${n}.${p}`, v);
+      for (const [p, v] of Object.entries(mods)) await api.setParam(`${n}.${p}`, v);
       onDone(say("articula.msg.table-added", { name: n, file }), "import");
     } else if (k === "linear") {
       const b = linearBlock(parseToml(data.text) as Record<string, TomlValue>);

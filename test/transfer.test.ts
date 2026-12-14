@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
+import { hasOmc, root, serverBin, tempDir } from "./browser.ts";
 import {
   relPath,
   defaultOut,
@@ -9,6 +13,7 @@ import {
   moMatrix,
   parseSet,
   runCsv,
+  tableMods,
 } from "../src/transfer/Transfer.tsx";
 
 test("the operating point: name = number, comma-separated; anything else is named", () => {
@@ -76,4 +81,65 @@ test("a path from a folder: up to the common part, then down", () => {
   assert.equal(relPath("/h/lab/model", "/h/lab/runs/e2/id.csv"), "../runs/e2/id.csv");
   assert.equal(relPath("/h/lab/model", "/h/lab/model/data/id.csv"), "data/id.csv");
   assert.equal(relPath("/h/lab/model/", "/h/lab/model/x.csv"), "x.csv");
+});
+
+test("a data table goes into the model: its rows inline, each number as the file writes it (#257)", () => {
+  const csv = '"time","a","b"\n0,0,1\n.5,-.25,2e-3\r\n1,1.,+3\n\n';
+  assert.deepEqual(tableMods(csv, [2, 3], "linear"), {
+    tableOnFile: "false",
+    table: "[0, 0, 1; 0.5, -0.25, 2e-3; 1, 1., +3]",
+    columns: "{2, 3}",
+    smoothness: "Modelica.Blocks.Types.Smoothness.LinearSegments",
+  });
+  assert.equal(
+    (tableMods(csv, [2], "hold") as Record<string, string>).smoothness,
+    "Modelica.Blocks.Types.Smoothness.ConstantSegments",
+  );
+  assert.deepEqual(tableMods("t,a\n0,1\n1,x\n", [2], "hold"), { why: 'line 3 has "x", not a number' });
+  assert.deepEqual(tableMods("t,a\n0,1,2\n", [2], "hold"), { why: "line 2 has 3 columns, not the header's 2" });
+  assert.deepEqual(tableMods("t,a\n0,\n", [2], "hold"), { why: "line 2 has an empty cell, not a number" });
+  assert.deepEqual(tableMods("t,a\n", [2], "hold"), { why: "it has no rows under its header" });
+});
+
+// A model made by Import ▸ Data table exports on the ODE path under Auto (#257): the table the import writes, generated
+// as a station by omc (Paperboat's omc runtime, in the sandbox npm test runs in).
+const skipOmc =
+  process.platform !== "linux"
+    ? "Linux only"
+    : !fs.existsSync(serverBin)
+      ? "no server (npm run build:server)"
+      : !hasOmc() && "no omc (paperboat's omc runtime)";
+test("an imported data table exports on the ODE path (#257)", { skip: skipOmc, timeout: 600_000 }, () => {
+  if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
+    throw new Error("transfer.test.ts: not in a sandbox: npm test runs in one");
+  const mods = tableMods("time,u\n0,0\n0.5,1\n0.5,3\n1.25,0\n", [2], "linear");
+  assert.ok(!("why" in mods));
+  const dir = tempDir("articula-import-table-");
+  try {
+    const set = Object.entries(mods)
+      .map(([p, v]) => `${p} = ${v}`)
+      .join(", ");
+    fs.writeFileSync(
+      path.join(dir, "Played.mo"),
+      `model Played "A run played back"\n  Modelica.Blocks.Sources.CombiTimeTable table(${set});\n` +
+        "  Real x(start = 0, fixed = true);\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n" +
+        "  der(x) = table.y[1];\n  y = table.y[1];\nend Played;\n",
+    );
+    const r = spawnSync(
+      serverBin,
+      ["generate", path.join(dir, "Played.mo"), "--model", "Played", "--out", path.join(dir, "out")],
+      {
+        encoding: "utf8",
+      },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(
+      r.stdout,
+      /\(ODE: its events on the Model's discrete state; its external functions compiled from their C sources\)/,
+    );
+    assert.ok(fs.existsSync(path.join(dir, "out", "domain", "played.cpp")));
+    assert.ok(!fs.existsSync(path.join(dir, "out", "fmu")));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

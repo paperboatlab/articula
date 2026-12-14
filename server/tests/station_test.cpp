@@ -239,6 +239,7 @@ class Model : public StationObject {
   virtual void on_event(std::size_t, double, solve::State&, const Values&) {}
   void set_x(const solve::State& x) { x_.assign(x.begin(), x.end()); }
   const solve::State& d() const { return d_; }
+  void restore_d(solve::State d) { d_ = std::move(d); }
   void set_d(const solve::State& d) {
     if (d.size() != d_.size()) throw std::invalid_argument("set_d: the wrong size");
     d_ = d;
@@ -609,6 +610,18 @@ TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in
   // the value between events: nextTimeEvent and its pre() both from d, as they are between events
   CHECK(code.find("v.cse1 = ::tt_external_3((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), "
                   "v.tab_timeScaled, v.tab_nextTimeEventScaled, d[0]);") != std::string::npos);
+  // its event state, which the C keeps, saved before an event and put back if the event fails (#258)
+  CHECK(code.find("using TableStates = std::array<std::array<double, 6>, 1>;\n") != std::string::npos);
+  CHECK(code.find("  ::Articula_CombiTimeTable_saveState((p_.tab_tableID).get(), s[0].data());\n") !=
+        std::string::npos);
+  CHECK(code.find("void Articula_CombiTimeTable_restoreState(void*, const double*);\n") != std::string::npos);
+  CHECK(code.find("    const TableStates tables = save_tables(p_);\n    try {\n      State& d = discrete();\n") !=
+        std::string::npos);
+  CHECK(code.find("      settle(t, x, in, p_, d, which);\n    } catch (...) {\n      restore_tables(p_, tables);\n"
+                  "      throw;\n    }\n  }\n") != std::string::npos);
+  // a station with no time table has none of it
+  CHECK(mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml"), "Relay").find("TableStates") ==
+        std::string::npos);
   const auto files = mo::ode_externals_from_dae(xml, "Tab.TT", flat);
   INFO(files.at("externals/tt_externals.c"));
   CHECK(files.at("externals/tt_externals.c")
@@ -1664,6 +1677,186 @@ end Profile;
   CHECK(wy < 1e-9);
   CHECK(wx < 1e-9);
   CHECK(area.rbegin()->second == Catch::Approx(1.3775).margin(1e-9));
+  fs::remove_all(dir);
+}
+
+// A failed event leaves a CombiTimeTable as it found it (#258). The table's C keeps the interval its time events
+// reached, which nextTimeEvent moves and its values read; the run puts back d when an event fails, and on_event puts
+// back the table. Here the table's event at 0.505 s fails once, after its nextTimeEvent has moved the table, and the
+// run takes the step again from its start, as Simplicial's run does with d (Model::restore_d): every x and d, bit for
+// bit, is the run's that never failed. Without the table put back, the step taken again reads the ramp before 0.505 s
+// in the interval after it. The station's C++ and the MSL's C compiled with the host's compilers, against the SDK's
+// Model as simplicial#284 has it (kDiscreteSdk).
+TEST_CASE("a CombiTimeTable's failed event, taken again, gives the bits of one that never failed (#258)",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (std::system("command -v c++ >/dev/null 2>&1 && command -v cc >/dev/null 2>&1") != 0)
+    SKIP("no c++ and cc on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-table-retry-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "sdk" / "paperboat");
+  std::ofstream(dir / "Profile.mo") << R"(model Profile "A time table, integrated"
+  Modelica.Blocks.Sources.CombiTimeTable tab(table = [0, 0; 0.505, 1; 0.505, 3; 1.255, 0],
+    extrapolation = Modelica.Blocks.Types.Extrapolation.HoldLastPoint);
+  Real x(start = 0, fixed = true);
+  Modelica.Blocks.Interfaces.RealOutput y;
+equation
+  der(x) = tab.y[1];
+  y = tab.y[1];
+end Profile;
+)";
+  mo::Omc omc(in_tmp());
+  const auto r =
+      mo::generate(omc, {.source = dir / "Profile.mo", .model = "Profile", .out = dir / "ode", .path = "ode"});
+  REQUIRE(r.path == "ode");
+  const fs::path domain = dir / "ode" / "domain";
+  const std::string code = read_text(domain / "profile.cpp");
+  INFO(code);
+  const fs::path lib = domain / "externals" / "Modelica" / "lib";
+  CHECK(read_text(lib / "ModelicaStandardTables.c").find("void Articula_CombiTimeTable_restoreState(") !=
+        std::string::npos);
+  // the wrapper of the table's nextTimeEvent, which the driver below makes fail once
+  const std::string tail = "(void*, double);  // Modelica.Blocks.Tables.Internal.getNextTimeEvent\n";
+  const std::size_t at = code.find(tail);
+  REQUIRE(at != std::string::npos);
+  const std::size_t from = code.rfind("double ", at) + 7;
+  const std::string next = code.substr(from, at - from);
+  // its registration as the stub SDK takes it: the Model alone (no connectors, no view)
+  std::string model = code;
+  const std::size_t reg = model.find("void register_profile(paperboat::Registry& registry) {");
+  REQUIRE(reg != std::string::npos);
+  model = model.substr(0, reg) +
+          "void register_profile(paperboat::Registry& registry) {\n"
+          "  registry.add([](const paperboat::Values& p) { return std::make_unique<Profile>(p); });\n}\n\n"
+          "}  // namespace profile\n";
+  std::ofstream(dir / "profile.cpp") << model;
+  std::ofstream(dir / "sdk" / "paperboat" / "sdk.hpp") << kDiscreteSdk;
+  std::ofstream(dir / "run.cpp") << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n"
+                                    "#include \"profile.hpp\"\nusing State = paperboat::solve::State;\n"
+                                    "extern \"C\" double " +
+                                        next +
+                                        "_real(void*, double);\nstatic bool armed = false;\nextern \"C\" double " +
+                                        next + "(void* table, double t) {\n  const double next = " + next +
+                                        "_real(table, t);\n" + R"(  if (armed && t > 0) {  // after the table has moved
+    armed = false;
+    throw std::runtime_error("an event that fails");
+  }
+  return next;
+}
+// Run::advance's events, as run_events() has them, with an event that fails taken again: the step from its start,
+// with d put back (restore_d). x and d at each target as exact bits.
+static void run(bool fail) {
+  paperboat::Registry registry;
+  profile::register_profile(registry);
+  auto m = registry.make({});
+  armed = fail;
+  const double targets[] = {0.25, 0.5, 0.75, 1.0, 1.5, 2.0};
+  const double dt = 0.01;
+  int failed = 0;
+  const auto rk4 = [&](double t, State x, double h) {
+    const auto add = [](State a, const State& b, double k) { for (std::size_t i = 0; i < a.size(); ++i) a[i] += k * b[i]; return a; };
+    const State k1 = m->derivatives(t, x, {}), k2 = m->derivatives(t + h / 2, add(x, k1, h / 2), {}),
+                k3 = m->derivatives(t + h / 2, add(x, k2, h / 2), {}), k4 = m->derivatives(t + h, add(x, k3, h), {});
+    for (std::size_t i = 0; i < x.size(); ++i) x[i] += h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
+    return x;
+  };
+  const auto show = [&](double t) {
+    std::printf("x %.15g", t);
+    for (const double v : m->x()) std::printf(" %a", v);
+    std::printf("\nd %.15g", t);
+    for (const double v : m->d()) std::printf(" %a", v);
+    std::printf("\n");
+  };
+  const auto across = [](double a, double b) { return (a < 0 && b >= 0) || (a > 0 && b <= 0); };
+  State rest_side;
+  show(0.0);
+  double t = 0;
+  for (const double target : targets) {
+    while (t < target - 1e-12) {
+      const double h = std::min((std::floor(t / dt + 1e-9) + 1) * dt, target) - t;
+      const State x0 = m->x(), d0 = m->d(), rest0 = rest_side;
+      State g0 = m->events(t, x0, {});
+      if (rest_side.size() != g0.size()) rest_side.assign(g0.size(), 0.0);
+      for (std::size_t i = 0; i < g0.size(); ++i)
+        if (rest_side[i] != 0 && g0[i] == 0) g0[i] = rest_side[i] * 1e-300;
+      const auto crossed = [&](const State& g) { for (std::size_t i = 0; i < g.size(); ++i) if (across(g0[i], g[i])) return true; return false; };
+      State x1 = rk4(t, x0, h);
+      double step = h;
+      rest_side.assign(g0.size(), 0.0);
+      if (crossed(m->events(t + h, x1, {}))) {
+        double lo = 0, hi = h;
+        for (int i = 0; i < 100 && hi - lo > 1e-12 * std::max(1.0, t + h); ++i) { const double mid = (lo + hi) / 2; (crossed(m->events(t + mid, rk4(t, x0, mid), {})) ? hi : lo) = mid; }
+        step = hi;
+        x1 = rk4(t, x0, hi);
+        const State g = m->events(t + hi, x1, {});
+        m->set_x(x1);
+        try {
+          for (std::size_t i = 0; i < g.size(); ++i)
+            if (across(g0[i], g[i])) {
+              rest_side[i] = g0[i] > 0 ? 1.0 : -1.0;
+              State x = m->x();
+              m->on_event(i, t + hi, x, {});
+              m->set_x(x);
+              std::printf("event %zu %.15g\n", i, t + hi);
+            }
+        } catch (const std::exception& e) {
+          std::printf("failed at %.15g: %s\n", t + hi, e.what());
+          ++failed;
+          m->restore_d(d0);
+          m->set_x(x0);
+          rest_side = rest0;
+          continue;
+        }
+      } else {
+        m->set_x(x1);
+      }
+      t += step;
+    }
+    show(target);
+  }
+  std::printf("failed %d\n", failed);
+}
+int main() {
+  run(false);
+  std::printf("--\n");
+  run(true);
+}
+)";
+  const std::string q = "'" + dir.string() + "'";
+  // the C: the wrappers with nextTimeEvent's renamed, so the driver's stands in for it; the MSL's as the station has it
+  std::string objects;
+  int n = 0;
+  for (const auto& e : fs::recursive_directory_iterator(domain / "externals")) {
+    if (e.path().extension() != ".c") continue;
+    const std::string o = (dir / ("c" + std::to_string(n++) + ".o")).string();
+    const std::string rename = e.path().filename() == "profile_externals.c" ? " -D" + next + "=" + next + "_real" : "";
+    REQUIRE(std::system(
+                ("cc -std=c11 -O1 -c" + rename + " -o '" + o + "' '" + e.path().string() + "' >> " + q + "/cc.log 2>&1")
+                    .c_str()) == 0);
+    objects += " '" + o + "'";
+  }
+  REQUIRE(std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -I" + q + "/sdk -I'" +
+                       domain.string() + "' -o " + q + "/run " + q + "/run.cpp " + q + "/profile.cpp" + objects +
+                       " -lm >> " + q + "/cc.log 2>&1")
+                          .c_str()) == 0);
+  REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
+  const std::string out = read_text(dir / "out.txt");
+  INFO(out);
+  const std::size_t split = out.find("--\n");
+  REQUIRE(split != std::string::npos);
+  const auto states = [](const std::string& run) {  // its x and d lines, in order
+    std::string kept;
+    std::istringstream lines(run);
+    for (std::string line; std::getline(lines, line);)
+      if (line.starts_with("x ") || line.starts_with("d ")) kept += line + "\n";
+    return kept;
+  };
+  const std::string clean = out.substr(0, split), retried = out.substr(split + 3);
+  CHECK(clean.find("failed 0\n") != std::string::npos);
+  CHECK(retried.find("failed at 0.505000000000582: an event that fails\n") != std::string::npos);
+  CHECK(retried.find("failed 1\n") != std::string::npos);
+  CHECK(clean.find("event 0 0.505000000000582\n") != std::string::npos);
+  CHECK(states(retried) == states(clean));
   fs::remove_all(dir);
 }
 #endif

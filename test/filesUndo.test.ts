@@ -59,7 +59,27 @@ test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree
     await page.keyboard.press("Control+z");
     await page.keyboard.press("Control+Shift+z");
     assert.deepEqual(await calls(), ["undo", "redo"]);
-    // ⋯: the step's Undo, and Trash (n)…
+    // the whole head fits the rail, hide key and all: nothing to scroll (a scroll would close the ⋯ menu)
+    assert.equal(
+      await page.evaluate(() => {
+        const h = document.querySelector(".panel-head")!;
+        return h.scrollWidth <= h.clientWidth;
+      }),
+      true,
+      "the head does not overflow",
+    );
+    // the head: New class… and New package… have keys, and Collapse all is in ⋯ (paperboat-ui#381)
+    assert.deepEqual(
+      await page.locator(".panel-head .tools button").evaluateAll((b) => b.map((e) => e.getAttribute("aria-label"))),
+      ["New class… (Ctrl Shift N)", "New package…", "More in Files"],
+    );
+    await page.getByRole("button", { name: "New class… (Ctrl Shift N)" }).click();
+    await page.getByRole("button", { name: "New package…" }).click();
+    assert.deepEqual(
+      (await calls()).filter((c) => c !== "open"),
+      ["new", "package"],
+    );
+    // ⋯: Collapse all, the step's Undo, and Trash (n)…
     await page.getByRole("button", { name: "More in Files" }).click();
     await page.getByRole("menuitem", { name: /Undo move to trash of Valve\.mo/ }).waitFor();
     await shot("files-more");

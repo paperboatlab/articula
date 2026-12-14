@@ -37,6 +37,7 @@ createRoot(document.getElementById("root")!).render(
     <Rail
       tab="files"
       onTab={() => {}}
+      onToggle={() => {}}
       workspace={workspace}
       onOpen={call("open")}
       onNewClass={call("new")}

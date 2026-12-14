@@ -1,9 +1,9 @@
 // The left card (REBRAND card panels): Files (the workspace's classes and packages) and Library (the
 // component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
 // FileTree; a class row shows its kind as a letter.
-import { Icon, Panel, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
+import { Icon, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
 import { useRef, type ReactNode } from "react";
-import { CollapseAllKey, FilesMoreKey, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
+import { FilesPanel, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { makeItem } from "@paperboatlab/ui/packages";
 import { MAKE_WHY, makeFiles } from "../library/make.ts";
 import {
@@ -120,7 +120,7 @@ export function Rail({
   /** Undo in Files (paperboat-ui#205): Ctrl Z and Ctrl Shift Z in the tree. */
   onUndo?: () => void;
   onRedo?: () => void;
-  /** Files › ⋯: the steps' Undo and Redo, and Trash (n)…. */
+  /** Files › ⋯, after Collapse all: the steps' Undo and Redo, and Trash (n)…. */
   filesMenu?: MenuEntry[];
   /** The models chosen in the tree (Shift and Ctrl or Cmd click; paperboat-ui#216), as files: the command palette's
    *  Make a package from these…. */
@@ -231,20 +231,23 @@ export function Rail({
   const classes = workspace?.entries.filter((entry) => entry.kind === "class").length ?? 0;
 
   return (
-    <Panel
+    <FilesPanel
       help={tab === "files" ? HELP.files : HELP.library}
       name={workspaceName(workspace)}
       showName={false}
       side="left"
       icon={tab === "files" ? "folder" : "a-library"}
-      width={272}
+      width={288}
       hidden={collapsed}
       overlay={overlay}
       onFold={onFold}
       onHidden={(h) => onToggle?.(h)}
       className="side-files"
       fill
-      count={tab === "files" ? `${classes} ${classes === 1 ? "class" : "classes"}` : undefined}
+      // the number alone: the head also holds New class, New package, ⋯ and the hide key (paperboat-ui#381)
+      count={
+        tab === "files" ? <span title={`${classes} ${classes === 1 ? "class" : "classes"}`}>{classes}</span> : undefined
+      }
       head={
         <Tabs
           label="Files and library"
@@ -256,13 +259,32 @@ export function Rail({
           ]}
         />
       }
-      tools={
-        tab === "files" ? (
-          <>
-            <CollapseAllKey onClick={() => tree.current?.collapseAll()} />
-            {filesMenu && <FilesMoreKey items={filesMenu} />}
-          </>
-        ) : undefined
+      collapseAll={tab === "files" ? () => tree.current?.collapseAll() : undefined}
+      actions={
+        tab !== "files"
+          ? undefined
+          : [
+              ...(readOnly
+                ? []
+                : [
+                    {
+                      id: "new-file",
+                      label: "New class…",
+                      shortcut: "Ctrl Shift N",
+                      disabled: !workspace,
+                      why: "open a folder first",
+                      run: () => onNewClass(),
+                    },
+                    {
+                      id: "new-folder",
+                      label: "New package…",
+                      disabled: !workspace,
+                      why: "open a folder first",
+                      run: () => onNewPackage(),
+                    },
+                  ]),
+              ...(filesMenu ?? []),
+            ]
       }
     >
       <div className="rail-body" hidden={tab !== "files"}>
@@ -336,6 +358,6 @@ export function Rail({
       <div className="rail-body library-slot" hidden={tab !== "library"}>
         {children}
       </div>
-    </Panel>
+    </FilesPanel>
   );
 }

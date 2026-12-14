@@ -12,7 +12,7 @@ import { PANELS } from "./TopBar.tsx";
 // gutter before Simulate (14). The sheet lies over Simulate while Simulate is docked, taking no room of its own
 // (`floats`) but Simulate's width at least (SHEET_OVER); once Simulate folds or is hidden it takes its own (QA A1).
 export const STAGE_MIN = 420;
-const FILES_W = 272,
+const FILES_W = 288,
   ROW_FIXED = 2 + 2 * 14 + 14;
 
 const isHidden = (v: unknown): v is Record<Side, boolean> =>

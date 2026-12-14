@@ -1391,6 +1391,8 @@ struct Spec {
   Externals externals;
   std::set<std::string> calls;
   std::set<std::string> object_fields;  // the Params holding an external object (articula#231): std::shared_ptr<void>
+  // Those among them that are a CombiTimeTable's, whose C keeps the interval its time events reached (articula#258)
+  std::vector<std::string> time_tables;
   nlohmann::json icon = nlohmann::json::object();
   std::map<std::string, ConnectorDef> connectors;
 };
@@ -2593,6 +2595,8 @@ class SpecBuilder {
           if (!value.starts_with("std::shared_ptr<void>("))
             throw GenerateError("the external object " + n + " is bound to `" + expr + "`, not to its constructor");
           s.object_fields.insert(cname(n));
+          if (expr.starts_with("Modelica.Blocks.Types.ExternalCombiTimeTable.constructor("))
+            s.time_tables.push_back(cname(n));
         }
         for (const auto& m : mine) emit(m);
       }
@@ -2848,6 +2852,9 @@ void linearize(Spec& s, const LinearSpec& l) {
              ", .D = " + flat(l.D, ys, us, 'D');
 }
 
+// The doubles of a CombiTimeTable's event state (kMslTablesSuffix, articula#258).
+constexpr int kTableState = 6;
+
 std::string ode_cpp(const Spec& s) {
   std::string outputs = "  return {";
   for (std::size_t i = 0; i < s.outputs.size(); ++i)
@@ -2954,6 +2961,46 @@ std::string ode_cpp(const Spec& s) {
         d0 +
         "};\n"
         "  settle(0.0, x, {}, p_, d, kStart);\n  return d;\n}\n\n";
+    if (!s.time_tables.empty()) {
+      std::string saves, restores;
+      for (std::size_t k = 0; k < s.time_tables.size(); ++k) {
+        const std::string f = "((p_." + s.time_tables[k] + ").get(), s[" + std::to_string(k) + "].data());\n";
+        saves += "  ::Articula_CombiTimeTable_saveState" + f;
+        restores += "  ::Articula_CombiTimeTable_restoreState" + f;
+      }
+      events +=
+          "// Each CombiTimeTable's event state, which its C keeps and its time events move (articula#258): saved "
+          "before an\n"
+          "// event and put back if the event fails, so a retried event reads the tables as one that never failed.\n"
+          "using TableStates = std::array<std::array<double, " +
+          std::to_string(kTableState) + ">, " + std::to_string(s.time_tables.size()) +
+          ">;\n\n"
+          "TableStates save_tables(const Params& p_) {\n  TableStates s{};\n" +
+          saves +
+          "  return s;\n}\n\n"
+          "void restore_tables(const Params& p_, const TableStates& s) {\n" +
+          restores + "}\n\n";
+    }
+    std::string on_event_body =
+        "    State& d = discrete();\n"
+        "    const double g = crossings(t, x, in, p_, d)[which];\n"
+        "    d[kDiscrete + which] = g != 0.0 ? ((g > 0.0) == kAbove[which] ? 1.0 : 0.0) : d[kDiscrete + "
+        "which] != 0.0 ? 0.0 : 1.0;\n"
+        "    settle(t, x, in, p_, d, which);\n";
+    if (!s.time_tables.empty()) {  // articula#258: the tables' C state goes back with d when the event fails
+      std::string inner;
+      std::istringstream lines(on_event_body);
+      for (std::string line; std::getline(lines, line);) inner += "  " + line + "\n";
+      on_event_body =
+          "    // The tables' event state, put back if the event fails, as the run puts back d (articula#258).\n"
+          "    const TableStates tables = save_tables(p_);\n"
+          "    try {\n" +
+          inner +
+          "    } catch (...) {\n"
+          "      restore_tables(p_, tables);\n"
+          "      throw;\n"
+          "    }\n";
+    }
     members = (nr ? "  // The relations' functions; one at exactly 0 is put on the side its held value has (±1e-300), "
                     "as Simplicial\n"
                     "  // puts a function an event left at 0 on the side it came from: a run fires on a sign change "
@@ -2970,12 +3017,8 @@ std::string ode_cpp(const Spec& s) {
                     "  // it held: it came from there), then the event iteration. Another relation's event at the same "
                     "time may\n"
                     "  // have settled it already, so it is not simply flipped.\n"
-                    "  void on_event(std::size_t which, double t, State& x, const Values& in) override {\n"
-                    "    State& d = discrete();\n"
-                    "    const double g = crossings(t, x, in, p_, d)[which];\n"
-                    "    d[kDiscrete + which] = g != 0.0 ? ((g > 0.0) == kAbove[which] ? 1.0 : 0.0) : d[kDiscrete + "
-                    "which] != 0.0 ? 0.0 : 1.0;\n"
-                    "    settle(t, x, in, p_, d, which);\n  }\n\n"
+                    "  void on_event(std::size_t which, double t, State& x, const Values& in) override {\n" +
+                        on_event_body + "  }\n\n"
                   : std::string()) +
               "  std::vector<paperboat::toolkit::StateDef> discrete_states() const override { return {" + names +
               "}; }\n\n";
@@ -3077,13 +3120,19 @@ std::string ode_cpp(const Spec& s) {
         types += (types.empty() ? "" : ", ") + (type == "size_t" ? "std::size_t" : type);
       externs += wrapper_return(f) + " " + wrapper.at(n) + "(" + types + ");  // " + n + "\n";
     }
+    if (!s.time_tables.empty())
+      externs +=
+          "// A CombiTimeTable's event state, in ModelicaStandardTables.c's copy (articula#258)\n"
+          "void Articula_CombiTimeTable_saveState(void*, double*);\n"
+          "void Articula_CombiTimeTable_restoreState(void*, const double*);\n";
     externs += "}\n" + std::string(kModelicaUtilities);
   }
   std::string states;
   for (const auto& [id, unit] : s.states)
     states += (states.empty() ? "{.id = " : ", {.id = ") + cpp_string(id) + ", .unit = " + cpp_string(unit) + "}";
   return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n" +
-         (shapes.empty() ? "" : "#include <array>\n") + "#include <cmath>\n#include <optional>\n" +
+         (shapes.empty() && s.time_tables.empty() ? "" : "#include <array>\n") +
+         "#include <cmath>\n#include <optional>\n" +
          (shapes.empty() || solver || hybrid || !externs.empty() ? "" : "#include <string>\n") + "#include <vector>\n" +
          (solver || hybrid || !externs.empty()
               ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n"
@@ -3523,6 +3572,48 @@ constexpr const char* kMslPrefix =
     "   without them, as its own switches allow. */\n"
     "#define NO_FILE_SYSTEM\n#define NO_TIME\n#define NO_PID\n#define DUMMY_FUNCTION_USERTAB\n\n";
 
+// After ModelicaStandardTables.c (articula#258): a CombiTimeTable's event state, which its nextTimeEvent moves and its
+// values read, saved and put back by the station's on_event, so a failed event leaves the table as it found it, as
+// the run leaves the discrete state. Six doubles each (kTableState); the counters are small integers, exact as doubles.
+constexpr const char* kMslTablesSuffix = R"c(
+/* Articula (articula#258): a CombiTimeTable's event state (the interval its time events reached, its event counter,
+   the time of its last call, its periodic offset and its last row), saved before an event and put back when the event
+   fails, so the retried event reads the table as one that never failed. A state saved before the first time event
+   frees the intervals that event found, which the next one finds again. */
+void Articula_CombiTimeTable_saveState(void* _tableID, double* state);
+void Articula_CombiTimeTable_restoreState(void* _tableID, const double* state);
+
+void Articula_CombiTimeTable_saveState(void* _tableID, double* state) {
+    const CombiTimeTable* tableID = (const CombiTimeTable*)_tableID;
+    if (NULL == tableID) {
+        return;
+    }
+    state[0] = (double)tableID->nEvent;
+    state[1] = tableID->preNextTimeEvent;
+    state[2] = tableID->preNextTimeEventCalled;
+    state[3] = (double)tableID->eventInterval;
+    state[4] = tableID->tOffset;
+    state[5] = (double)tableID->last;
+}
+
+void Articula_CombiTimeTable_restoreState(void* _tableID, const double* state) {
+    CombiTimeTable* tableID = (CombiTimeTable*)_tableID;
+    if (NULL == tableID) {
+        return;
+    }
+    tableID->nEvent = (size_t)state[0];
+    tableID->preNextTimeEvent = state[1];
+    tableID->preNextTimeEventCalled = state[2];
+    tableID->eventInterval = (size_t)state[3];
+    tableID->tOffset = state[4];
+    tableID->last = (size_t)state[5];
+    if (0 == tableID->nEvent && NULL != tableID->intervals) {
+        free(tableID->intervals);
+        tableID->intervals = NULL;
+    }
+}
+)c";
+
 // Finds each external "C" function's C through omc (F4, articula#184), which reads every library wherever it lies:
 // its Include and each file that includes by a quoted #include, found beside the including file or in its
 // IncludeDirectory (default modelica://<top>/Resources/Include); and each Library's <name>.c, in its SourceDirectory
@@ -3673,9 +3764,12 @@ void find_c(Omc& omc, Externals& ex) {
             std::vector<Root> its = roots;
             std::rotate(its.begin(), its.begin() + static_cast<std::ptrdiff_t>(1 + k),
                         its.begin() + static_cast<std::ptrdiff_t>(2 + k));
-            ex.files[found] = (msl != kMslLibraries.end() ? std::string(kMslPrefix) : std::string()) +
-                              rewrite(text, fs::path(p).parent_path().generic_string(),
-                                      fs::path(found).parent_path().generic_string(), its, mine);
+            ex.files[found] =
+                (msl != kMslLibraries.end() ? std::string(kMslPrefix) : std::string()) +
+                rewrite(text, fs::path(p).parent_path().generic_string(),
+                        fs::path(found).parent_path().generic_string(), its, mine) +
+                (msl != kMslLibraries.end() && file == "ModelicaStandardTables.c" ? std::string(kMslTablesSuffix)
+                                                                                  : std::string());
             needs[found] = std::move(mine);
             strays[found] = std::exchange(stray, std::move(theirs));
           }

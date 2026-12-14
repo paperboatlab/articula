@@ -37,7 +37,16 @@ import {
   type Point as WirePoint,
   type WireRoute,
 } from "@paperboatlab/ui/canvas";
-import { CanvasTools, CompactBlock, SNAP, useWireBends, WireDragContext, type WireDrag } from "@paperboatlab/ui/canvas";
+import {
+  CanvasTools,
+  CompactBlock,
+  nodeGeometry,
+  routeFromNodeLookup,
+  SNAP,
+  useWireBends,
+  WireDragContext,
+  type WireDrag,
+} from "@paperboatlab/ui/canvas";
 import {
   createContext,
   useCallback,
@@ -59,7 +68,6 @@ import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts"
 import { domainColor, domainOf } from "./domain.ts";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
-import { partGeometry, routeAll } from "./routes.ts";
 import { DiagramArt, IconArt } from "../icon/art.tsx";
 
 type PartData = { part: ComponentInst; icon: IconDef; connectors: Connectors; wires: Record<string, number> };
@@ -296,10 +304,10 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
 
   // every wire routed round the parts, again whenever a part or a port moves (dragged, turned, flipped)
   const store = useStoreApi<PartNode, WireEdge>();
-  const geometry = useStore((st) => partGeometry(st.nodeLookup));
+  const geometry = useStore((st) => nodeGeometry(st.nodeLookup));
   const routes = useMemo(
     () =>
-      routeAll(
+      routeFromNodeLookup(
         store.getState().nodeLookup,
         edges.map((e) => ({
           id: e.id,
@@ -308,6 +316,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
           target: e.target,
           targetHandle: e.targetHandle ?? "",
         })),
+        { acausal: true },
       ),
     // biome-ignore lint/correctness/useExhaustiveDependencies: geometry is what changes in the lookup (the same Map)
     [edges, geometry, store],

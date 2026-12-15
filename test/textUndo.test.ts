@@ -34,7 +34,7 @@ test("the Text view keeps each file's undo across files and a rename; trashed an
     };
     const typeAtEnd = async (s: string) => {
       await code.click();
-      await page.keyboard.press("Control+End");
+      await page.keyboard.press("ControlOrMeta+End");
       await page.keyboard.type(s);
     };
 
@@ -48,9 +48,9 @@ test("the Text view keeps each file's undo across files and a rename; trashed an
     await page.evaluate(() => window.show("/w/A.mo"));
     await until(async () => (await text()).includes("model A"), "step 3");
     await code.click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await until(async () => !(await text()).includes("// one"), "step 4");
-    await page.keyboard.press("Control+Shift+z");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     await until(async () => (await text()).includes("// one"), "step 5");
 
     // renamed (A → C): its steps go with it
@@ -60,7 +60,7 @@ test("the Text view keeps each file's undo across files and a rename; trashed an
       "step 6",
     );
     await code.click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await until(async () => !(await text()).includes("// one"), "step 7");
 
     // trashed, then restored with the same text: no steps of before
@@ -71,7 +71,7 @@ test("the Text view keeps each file's undo across files and a rename; trashed an
     await until(async () => (await text()).includes("model A"), "step 9");
     const fresh = await text();
     await code.click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await page.waitForTimeout(300);
     assert.equal(await text(), fresh, "nothing to undo: it starts afresh");
     assert.deepEqual(errors, [], "no error in the page");

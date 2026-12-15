@@ -1,6 +1,6 @@
 // What the browser tests share: the Chrome to drive, why a test is skipped here, a page from test/pages/ built to
 // open from a file, and Articula's own server started on a model with a browser open on it.
-// A browser test needs a Chrome or Chromium (set CHROME, or have one where Linux keeps it); one on the server also
+// A browser test needs a Chrome or Chromium (set CHROME, or have one where Linux or macOS keeps it); one on the server also
 // needs the built page (npm run build) and server (npm run build:server), and most need omc (paperboat's omc runtime).
 // Skipped without them.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
@@ -19,14 +19,26 @@ export const need = requireFrom(path.join(root, "package.json"));
 export const dist = path.join(root, "dist");
 export const serverBin = path.join(root, "server/build/articula-server");
 
-// the browser itself, not a wrapper script that outlives close() (Fedora's /usr/bin/chromium-browser)
-export const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
+// The browser itself, not a wrapper script that outlives close() (Fedora's /usr/bin/chromium-browser): CHROME, else
+// where Linux keeps one, else a macOS app in /Applications or the user's own ~/Applications (by the user database:
+// in a sandbox HOME is the sandbox's).
+export function findChrome(
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (p: string) => boolean = fs.existsSync,
+  home = os.userInfo().homedir,
+) {
+  const apps = ["Google Chrome", "Chromium", "Google Chrome for Testing"].map((n) => `${n}.app/Contents/MacOS/${n}`);
+  return [
+    env.CHROME,
+    "/usr/bin/google-chrome",
+    "/usr/lib64/chromium-browser/chromium-browser",
+    "/usr/lib/chromium/chromium",
+    "/usr/bin/chromium",
+    ...apps.map((a) => path.join("/Applications", a)),
+    ...apps.map((a) => path.join(home, "Applications", a)),
+  ].find((p) => p && exists(p));
+}
+export const chrome = findChrome();
 
 /** The Chrome to drive (`chrome`), with Playwright's options. */
 export const launch = (o: LaunchOptions = {}) =>
@@ -46,15 +58,13 @@ export function skipServer(file: string, { omc = false } = {}): string | false {
     if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
       throw new Error(`${file}: not in a sandbox: npm test runs in one`);
   }
-  return process.platform !== "linux"
-    ? "Linux only"
-    : !fs.existsSync(path.join(dist, "main.js"))
-      ? "no dist/ (npm run build)"
-      : !fs.existsSync(serverBin)
-        ? "no server (npm run build:server)"
-        : omc && !hasOmc()
-          ? "no omc (paperboat's omc runtime)"
-          : !chrome && "no Chrome (set CHROME)";
+  return !fs.existsSync(path.join(dist, "main.js"))
+    ? "no dist/ (npm run build)"
+    : !fs.existsSync(serverBin)
+      ? "no server (npm run build:server)"
+      : omc && !hasOmc()
+        ? "no omc (paperboat's omc runtime)"
+        : !chrome && "no Chrome (set CHROME)";
 }
 
 export const hasOmc = () => spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");

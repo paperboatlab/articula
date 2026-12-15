@@ -183,3 +183,6 @@ export const omcFrom = (page: Page, port: number) => (expr: string) =>
       }),
     { port, expr },
   );
+
+/** Ctrl as the page shows it: ⌘ on a Mac (paperboat-ui's describe, articula#265). */
+export const CTRL = process.platform === "darwin" ? "⌘" : "Ctrl";

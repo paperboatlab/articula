@@ -162,9 +162,9 @@ test(
       };
       await page.waitForTimeout(1000);
       await page.locator(".canvas").focus();
-      await page.keyboard.press("Control+z");
+      await page.keyboard.press("ControlOrMeta+z");
       await until("");
-      await page.keyboard.press("Control+Shift+z");
+      await page.keyboard.press("ControlOrMeta+Shift+z");
       await until("r_0(start = {0, 0.1, 0}, each fixed = true)");
       assert.match(await omc("checkModel(Pendulum)"), /completed successfully/);
 

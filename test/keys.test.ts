@@ -84,7 +84,7 @@ exec ${JSON.stringify(real)} "$@"
     };
     const choose = async (page: Page, keys: string) => {
       // Settings › Editor › Keys
-      await page.keyboard.press("Control+Comma");
+      await page.keyboard.press("ControlOrMeta+Comma");
       await page.getByRole("dialog").getByText("Editor", { exact: true }).click();
       // the kit's dropdown: a well with the choice and a chevron, opening a menu (a bare <select> read as a text field)
       const well = page.getByRole("dialog").getByRole("button", { name: "Keys", exact: true });
@@ -131,12 +131,12 @@ exec ${JSON.stringify(real)} "$@"
     const collapsed = () => page.locator(".side-files").evaluate((e) => e.classList.contains("hidden"));
     assert.equal(await collapsed(), false);
     await first(page).click();
-    await page.keyboard.press("Control+b");
+    await page.keyboard.press("ControlOrMeta+b");
     await page.waitForFunction(() => document.querySelector(".side-files")?.classList.contains("hidden"), null, {
       timeout: 5000,
     });
     await first(page).click();
-    await page.keyboard.press("Control+b");
+    await page.keyboard.press("ControlOrMeta+b");
     await page.waitForFunction(() => !document.querySelector(".side-files")?.classList.contains("hidden"), null, {
       timeout: 5000,
     });

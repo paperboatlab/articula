@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { buildPage, launch, skipPage } from "./browser.ts";
+import { buildPage, CTRL, launch, skipPage } from "./browser.ts";
 
 test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree, ⋯ › Trash (n)…", {
   skip: skipPage,
@@ -56,8 +56,8 @@ test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree
     assert.equal(await page.getByRole("dialog").count(), 0, "no question");
     // Ctrl Z and Ctrl Shift Z in the tree are Files' undo and redo
     await row("Pump").focus();
-    await page.keyboard.press("Control+z");
-    await page.keyboard.press("Control+Shift+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     assert.deepEqual(await calls(), ["undo", "redo"]);
     // the whole head fits the rail, hide key and all: nothing to scroll (a scroll would close the ⋯ menu)
     assert.equal(
@@ -71,9 +71,9 @@ test("Files: Move to trash with no question, Ctrl Z and Ctrl Shift Z in the tree
     // the head: New class… and New package… have keys, and Collapse all is in ⋯ (paperboat-ui#381)
     assert.deepEqual(
       await page.locator(".panel-head .tools button").evaluateAll((b) => b.map((e) => e.getAttribute("aria-label"))),
-      ["New class… (Ctrl Shift N)", "New package…", "More in Files"],
+      [`New class… (${CTRL} Shift N)`, "New package…", "More in Files"],
     );
-    await page.getByRole("button", { name: "New class… (Ctrl Shift N)" }).click();
+    await page.getByRole("button", { name: `New class… (${CTRL} Shift N)` }).click();
     await page.getByRole("button", { name: "New package…" }).click();
     assert.deepEqual(
       (await calls()).filter((c) => c !== "open"),

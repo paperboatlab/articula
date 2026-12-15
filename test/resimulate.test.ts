@@ -141,7 +141,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     );
     await page.getByRole("radio", { name: "Text" }).click();
     await page.locator(".stage-text .cm-content").click();
-    await page.keyboard.press("Control+a");
+    await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.insertText(MODEL.replace("k = 2", "k = 1").replace("-k * x", "-k * x / 10"));
     await page.locator(".stage-text").getByRole("button", { name: "Save" }).click();
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {

@@ -2,7 +2,7 @@
 // the runtimes key (omc: its state, where it runs; the libraries), the notifications, the Panels key and the window's
 // keys. The Console key reads and toggles the page's state (src/state/console.ts).
 import type { ComponentProps, RefObject } from "react";
-import { Icon, Key, Notifications, PanelsKey, RuntimesKey, WindowKeys } from "@paperboatlab/ui";
+import { describe, Icon, Key, Notifications, PanelsKey, RuntimesKey, WindowKeys } from "@paperboatlab/ui";
 import type { OmcStatus } from "../omc/omc.ts";
 import { logErrors } from "../state/console.ts";
 import { usePage } from "../state/page.tsx";
@@ -48,7 +48,7 @@ export function BarKeys({
           icon="check"
           disabled={checking}
           onClick={onCheck}
-          title="Check the model (Ctrl Shift C)"
+          title={`Check the model (${describe("Ctrl Shift C")})`}
         >
           <span className="bar-label">{checking ? "Checking…" : "Check"}</span>
         </Key>
@@ -57,8 +57,8 @@ export function BarKeys({
         ref={consoleKey}
         type="button"
         className="key round"
-        aria-label="Console (Ctrl `)"
-        title="Console (Ctrl `)"
+        aria-label={`Console (${describe("Ctrl `")})`}
+        title={`Console (${describe("Ctrl `")})`}
         aria-pressed={state.console.shown}
         onClick={() => dispatch({ type: "console/toggle" })}
       >

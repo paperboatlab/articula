@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
 import type { Page } from "playwright-core";
-import { shot, skipServer, startApp, tempDir } from "./browser.ts";
+import { CTRL, shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("failure.test.ts", { omc: true });
 
@@ -73,7 +73,7 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     await card.getByRole("button", { name: /^Show the log/ }).click();
     assert.match(await card.locator(".stop-log").innerText(), /LOG_ASSERT/);
     // it's in Messages too, and its line opens the Text view
-    await page.getByRole("button", { name: "Console (Ctrl `)" }).click();
+    await page.getByRole("button", { name: `Console (${CTRL} \`)` }).click();
     const win = page.getByRole("dialog", { name: "Console" });
     await win.getByRole("tab", { name: /Messages/ }).click();
     assert.match(await win.locator(".msg-text").first().innerText(), /Simulation stopped at t = 0\.6 s/);
@@ -214,7 +214,7 @@ test("A run that stops in a library's file (Open line): the file opens read-only
       await page.screenshot({ path: path.join(process.env.PB_SHOTS, "articula-stop-library-line.png") });
     // Ctrl S there: nothing of the user's to save, and the clean model isn't written again (it lost its final newline)
     const before = fs.readFileSync(file, "utf8");
-    await page.keyboard.press("Control+s");
+    await page.keyboard.press("ControlOrMeta+s");
     await page.waitForTimeout(2000);
     assert.equal(fs.readFileSync(file, "utf8"), before, "the user's model is untouched, byte for byte");
   } finally {

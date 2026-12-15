@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { shot, skipServer, startApp, tempDir } from "./browser.ts";
+import { CTRL, shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("notch.test.ts", { omc: true });
 
@@ -85,9 +85,9 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
 
     // Ctrl . opens it and closes it again
     await page.mouse.move(2, 400);
-    await page.keyboard.press("Control+.");
+    await page.keyboard.press("ControlOrMeta+.");
     await page.waitForFunction(() => !!document.querySelector(".notch[data-open]"));
-    await page.keyboard.press("Control+.");
+    await page.keyboard.press("ControlOrMeta+.");
     await page.waitForFunction(() => !document.querySelector(".notch[data-open]"));
 
     // two errors: behind their key, each with its Fix; one: inline, with its Fix
@@ -124,7 +124,7 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     await whole(SIMULATE, ".run-solver", ".run-balance", MORE);
     await size(960, 600);
     await whole(SIMULATE, MORE);
-    await page.keyboard.press("Control+.");
+    await page.keyboard.press("ControlOrMeta+.");
     await page.locator(MORE).click();
     await page.getByRole("menuitem", { name: /^Export station/ }).waitFor();
     await page.getByRole("menuitem", { name: /^Start in Simplicial/ }).waitFor();
@@ -134,7 +134,7 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     await size(1440, 900);
 
     // Simulate from the notch: it opens on the run, Stop takes Simulate's place, the ring turns and the time counts
-    await page.keyboard.press("Control+.");
+    await page.keyboard.press("ControlOrMeta+.");
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
     await page.locator(".notch-full").getByRole("button", { name: "Stop", exact: true }).waitFor();
     await page.waitForFunction(() => /^\d+\.\d s$/.test(document.querySelector(".notch-peek")?.textContent ?? ""));
@@ -156,7 +156,7 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     await away();
 
     // the Console: the bar's key (its badge the errors in it) opens the kit's window with Log and Messages; Esc closes it
-    const key = page.getByRole("button", { name: "Console (Ctrl `)" });
+    const key = page.getByRole("button", { name: `Console (${CTRL} \`)` });
     await key.click();
     const win = page.getByRole("dialog", { name: "Console" });
     await win.waitFor();
@@ -179,7 +179,7 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     await shot(page, "console");
     await page.keyboard.press("Escape");
     await win.waitFor({ state: "detached" });
-    await page.keyboard.press("Control+Backquote");
+    await page.keyboard.press("ControlOrMeta+Backquote");
     await win.waitFor();
     await key.click();
     await win.waitFor({ state: "detached" });

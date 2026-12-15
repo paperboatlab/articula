@@ -80,7 +80,7 @@ test("a one-file package unfolds into its classes, and Check all checks each of 
     assert.equal(await badge("Broken").first().innerText(), "✗");
 
     // the bar's Check on the open package checks its classes too (checkModel on a package says nothing: 0 equations)
-    await page.keyboard.press("Control+Shift+c");
+    await page.keyboard.press("ControlOrMeta+Shift+c");
     await win.getByText(/Check all in Furuta: 2 of 3 pass/).waitFor({ timeout: 120_000 });
   } finally {
     await close();

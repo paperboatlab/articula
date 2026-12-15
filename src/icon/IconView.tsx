@@ -23,7 +23,7 @@ import {
   type Weight,
 } from "@paperboatlab/ui/canvas";
 import { CompactBlock } from "@paperboatlab/ui/canvas";
-import { Key, NumberField } from "@paperboatlab/ui";
+import { describe, Key, NumberField } from "@paperboatlab/ui";
 import { Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { SideSelect } from "../variables/SideSelect.tsx";
@@ -562,7 +562,12 @@ export function IconView() {
           Snap
         </Key>
         <span className="sep" />
-        <Key size="sm" disabled={!selectedPrim || !!ro} onClick={duplicate} title={ro ?? "Duplicate (Ctrl D)"}>
+        <Key
+          size="sm"
+          disabled={!selectedPrim || !!ro}
+          onClick={duplicate}
+          title={ro ?? `Duplicate (${describe("Ctrl D")})`}
+        >
           Duplicate
         </Key>
         <Key size="sm" disabled={!selectedPrim || !!ro} title={ro} onClick={() => bring("front")}>

@@ -4,7 +4,7 @@ import type { Page } from "playwright-core";
 
 export async function openNotch(page: Page) {
   for (let i = 0; i < 5 && !(await page.locator(".notch[data-open]").count()); i++) {
-    await page.keyboard.press("Control+.");
+    await page.keyboard.press("ControlOrMeta+.");
     await page.waitForTimeout(300);
   }
   await page.locator(".notch[data-open]").waitFor();

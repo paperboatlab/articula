@@ -3,6 +3,7 @@
 import type { RefObject } from "react";
 import {
   Console,
+  describe,
   ConsoleWindow,
   HelpScope,
   Key,
@@ -68,7 +69,7 @@ export function ConsoleDialog({
                 selected={selected}
                 onSelect={onSelect}
                 onOpen={onOpen}
-                empty="No messages. Model › Check (Ctrl Shift C)."
+                empty={`No messages. Model › Check (${describe("Ctrl Shift C")}).`}
               />
             ),
             tools: (

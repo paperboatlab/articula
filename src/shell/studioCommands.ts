@@ -34,7 +34,7 @@ import type { Actions } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { articulaCommands, type Focus, type Stage } from "./commands.ts";
-import { f1Key, HELP } from "./docs.ts";
+import { f1Key, HELP, keyWords } from "./docs.ts";
 import { omHelp } from "./help.ts";
 import { commandItems } from "./menus.ts";
 import type { Workspace, WorkspaceEntry } from "./workspace.ts";
@@ -220,7 +220,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     recent: recentItems,
     readOnly,
     chosen: chosenFiles.length,
-    makeWhy: MAKE_WHY,
+    makeWhy: keyWords(MAKE_WHY),
     stationWhy: exportWhy,
     exportKinds: exportKinds({ model, stationWhy: exportWhy || undefined, run: lastRun }),
     importKinds: importKinds(model),

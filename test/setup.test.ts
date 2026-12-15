@@ -63,7 +63,7 @@ test("Simulation setup (#111): Output and Simulation flags beside the solver, ke
     await dlg.waitFor({ state: "detached" });
 
     // written into the model (an edit, so the model is unsaved), and Save writes the file
-    await page.keyboard.press("Control+s"); // the app's Save: the hidden Text view's buffer has no changes (it took the key)
+    await page.keyboard.press("ControlOrMeta+s"); // the app's Save: the hidden Text view's buffer has no changes (it took the key)
     await (async () => {
       for (let i = 0; i < 100 && !/experiment\(/.test(fs.readFileSync(file, "utf8")); i++)
         await new Promise((r) => setTimeout(r, 100));

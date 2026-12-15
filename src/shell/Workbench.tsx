@@ -2,6 +2,7 @@
 // card (the source and Simulate) on its gutter, the Variables sheet, and the dialogs of a part, Extend… and New class.
 import type { KeyBinding } from "@codemirror/view";
 import {
+  describe,
   type Log,
   type MenuEntry,
   type NotchHandle,
@@ -317,7 +318,7 @@ export function Workbench(o: WorkbenchProps) {
                   <span className="mono">{fileWords.detail}</span>
                 </span>
               ) : (
-                <span>No model open: pick one in Files, or New model (Ctrl N).</span>
+                <span>No model open: pick one in Files, or New model ({describe("Ctrl N")}).</span>
               )}
             </p>
           </main>

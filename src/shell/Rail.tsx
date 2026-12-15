@@ -15,7 +15,7 @@ import {
   type Workspace,
   type WorkspaceEntry,
 } from "./workspace.ts";
-import { HELP } from "./docs.ts";
+import { HELP, keyWords } from "./docs.ts";
 
 const KIND: Record<string, string> = {
   model: "M",
@@ -220,7 +220,7 @@ export function Rail({
           ]
         : []),
       // Make a package from these… (paperboat#259): before Move to trash, as the mockup has it
-      ...(entry && onMake && !readOnly ? ["-" as const, makeItem(files, () => onMake(files), MAKE_WHY)] : []),
+      ...(entry && onMake && !readOnly ? ["-" as const, makeItem(files, () => onMake(files), keyWords(MAKE_WHY))] : []),
       ...(entry && one ? ["-" as const, item("copy", "Copy path", () => onCopyPath(one))] : []),
       // Move to trash last, as in the kit's tree and the other apps
       ...(entry && one && own && !readOnly
@@ -303,7 +303,7 @@ export function Rail({
             duplicate: "Duplicate…",
             delete: "Move to trash",
             copyPath: "Copy path",
-            empty: emptyFiles(workspace?.loose),
+            empty: keyWords(emptyFiles(workspace?.loose)),
           }}
           menu={menu}
           onSelect={

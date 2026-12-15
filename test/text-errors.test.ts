@@ -38,7 +38,7 @@ test("the Text view marks a parse error where it is and in Messages; the diagram
     const editor = page.getByRole("textbox", { name: "Modelica source editor" });
     await editor.waitFor();
     await editor.click();
-    await page.keyboard.press("Control+Home");
+    await page.keyboard.press("ControlOrMeta+Home");
     for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");
     await page.keyboard.press("End");
     await page.keyboard.press("Backspace");
@@ -51,17 +51,17 @@ test("the Text view marks a parse error where it is and in Messages; the diagram
       null,
       { timeout: 30_000 },
     );
-    await page.keyboard.press("Control+.");
+    await page.keyboard.press("ControlOrMeta+.");
     const sim = page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true });
     assert.equal(await sim.isDisabled(), true);
     assert.match((await sim.getAttribute("title"))!, /The text doesn't parse: Simulate waits for it/);
-    await page.keyboard.press("Control+.");
+    await page.keyboard.press("ControlOrMeta+.");
     await editor.click();
     await shot(page, "text-error");
 
     // Save: the error in Messages, its source the line; the diagram keeps the model that parsed
-    await page.keyboard.press("Control+s");
-    await page.keyboard.press("Control+Backquote");
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.keyboard.press("ControlOrMeta+Backquote");
     const win = page.getByRole("dialog", { name: "Console" });
     await win.waitFor();
     await win.getByRole("tab", { name: /Messages/ }).click();
@@ -89,7 +89,7 @@ test("the Text view marks a parse error where it is and in Messages; the diagram
       null,
       { timeout: 30_000 },
     );
-    await page.keyboard.press("Control+Backquote");
+    await page.keyboard.press("ControlOrMeta+Backquote");
     await win.getByRole("tab", { name: /Messages/ }).click();
     await page.waitForFunction(
       () => !/SEMICOLON/.test(document.querySelector('[role="dialog"][aria-label="Console"]')?.textContent ?? ""),

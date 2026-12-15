@@ -44,7 +44,7 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     const page = await (await browser.newContext()).newPage();
     await page.goto(`http://localhost:${port}/`);
     await page.locator(".bar").waitFor();
-    await page.keyboard.press("Control+Comma");
+    await page.keyboard.press("ControlOrMeta+Comma");
     await page.getByRole("dialog").getByRole("radio", { name: /Dark/ }).click();
     await new Promise((r) => setTimeout(r, 300)); // its write is out, and hangs
     await page.goto("about:blank"); // the page goes: the flush

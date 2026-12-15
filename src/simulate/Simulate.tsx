@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
+  describe,
   formatNumber,
   Icon,
   Key,
@@ -469,7 +470,7 @@ function Variables({
 }) {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
-  if (!run) return <p className="vars-none">Simulate (Ctrl R) to see the variables.</p>;
+  if (!run) return <p className="vars-none">Simulate ({describe("Ctrl R")}) to see the variables.</p>;
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = run.names.filter((n) => n !== "time" && words.every((w) => n.toLowerCase().includes(w)));
   const groups = new Map<string, string[]>();
@@ -898,7 +899,12 @@ export function Simulate({
             icon="play"
             aria-label="Simulate"
             disabled={!!waits}
-            title={waits ?? (pending.length ? "Rebuild and run, with the changes (Ctrl R)" : "Simulate (Ctrl R)")}
+            title={
+              waits ??
+              (pending.length
+                ? `Rebuild and run, with the changes (${describe("Ctrl R")})`
+                : `Simulate (${describe("Ctrl R")})`)
+            }
             onClick={() => void go()}
           >
             <span className="run-word">Simulate</span>

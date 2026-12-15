@@ -70,11 +70,11 @@ test("the diagram draws an array as a stack and a conditional with its condition
     assert.match((await node("ground").getAttribute("class"))!, /part-cond/);
     assert.equal(await node("ground").locator(".part-if").innerText(), "if useGround");
     // ⋯ says so: all drawn as declared
-    await page.keyboard.press("Control+.");
+    await page.keyboard.press("ControlOrMeta+.");
     await page.locator('.notch-full button[aria-label^="More: Export"]').click();
     await page.getByText("all drawn as declared · R[3] an array of 3 · ground if useGround").waitFor();
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Control+.");
+    await page.keyboard.press("ControlOrMeta+.");
     await shot(page, "diagram-arrays");
 
     const omc = omcFrom(page, port);
@@ -202,11 +202,11 @@ test("the diagram draws an array as a stack and a conditional with its condition
     assert.equal(await decl(), "each R = 1000");
     await page.keyboard.press("Escape");
     await page.locator(".canvas").focus();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await until("each R = 5");
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await until("R = {10, 2*R0, 33}");
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await until("R = {10, 2*R0, 22}");
   } finally {
     await close();

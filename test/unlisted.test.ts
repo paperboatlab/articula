@@ -34,7 +34,7 @@ test("a model in a hub's plain folder, opened by ?open=: Export station and Star
     await page.goto(`http://127.0.0.1:${port}/?open=pedal/ToneFilter.mo`);
     await page.locator(".notch-peek").getByText("balanced").waitFor({ timeout: 180_000 });
     // ⋯: the station's items on, not "only a model or a block can be exported"
-    await page.keyboard.press("Control+.");
+    await page.keyboard.press("ControlOrMeta+.");
     await page.locator('.notch-full button[aria-label^="More: Export"]').click();
     for (const name of [/^Export station/, /^Start in Simplicial/]) {
       const item = page.getByRole("menuitem", { name });

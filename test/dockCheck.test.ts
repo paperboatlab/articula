@@ -50,7 +50,7 @@ async function walk(name: string, text: string, at: number) {
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.type("q");
     await peek.getByText("not checked").waitFor();
-    await page.keyboard.press("Control+s");
+    await page.keyboard.press("ControlOrMeta+s");
     await peek.getByText("1 error").waitFor({ timeout: 60_000 });
     await page.locator(".stage-text .cm-lintRange-error").first().waitFor({ timeout: 10_000 });
     // fixed and saved: balanced again
@@ -58,7 +58,7 @@ async function walk(name: string, text: string, at: number) {
     await page.keyboard.press("End");
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Backspace");
-    await page.keyboard.press("Control+s");
+    await page.keyboard.press("ControlOrMeta+s");
     await peek.getByText("balanced").waitFor({ timeout: 60_000 });
   } finally {
     await close();

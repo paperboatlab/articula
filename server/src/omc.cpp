@@ -409,10 +409,10 @@ std::string_view name(OmcState state) {
 
 struct Omc::Impl {
   Options options;
-  std::mutex mutex;  // the queue: one request in flight
-  int control = -1;  // the paperboatd connection: the lease lives as long as it stays open
-  int runtime = -1;  // <ipc>/runtime.sock, paperboat-runtime/0
-  int next_id = 1;
+  std::mutex mutex;              // the queue: one request in flight
+  int control = -1;              // the paperboatd connection: the lease lives as long as it stays open
+  int runtime = -1;              // <ipc>/runtime.sock, paperboat-runtime/0
+  std::atomic<int> next_id = 1;  // the queue's requests, and Cancel's runtime.cancel from another thread
   json lease;
   // host folder → the path omc sees (the lease's mounts); empty natively, where they are the same
   std::vector<std::pair<std::string, std::string>> paths;
@@ -424,6 +424,11 @@ struct Omc::Impl {
   bool started_once = false;
   bool shutting_down = false;  // a stop was asked for; never start again
   std::atomic<bool> cancelled{false};
+  // runtime.cancel (paperboat#1): the lease a running session in a container holds ("" natively or while none runs).
+  // Cancel asks it on the lease's connection, from its own thread: set once the session runs, cleared before the
+  // connection closes.
+  std::mutex cancel_mutex;
+  std::string cancel_lease;
   bool msl_tried =
       false;  // installed the MSL once, if you lacked it  // Cancel ended the call in flight: fail it, don't retry it
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
@@ -548,6 +553,8 @@ struct Omc::Impl {
     started_once = true;
     exchange("cd(" + quote(workdir.string()) + ")",
              options.timeout);  // builds and results land in the lease's work folder
+    std::lock_guard lock(cancel_mutex);
+    cancel_lease = backend != "native" ? lease.value("id", "") : "";
   }
 
   // Why the lease's runtime ended before it served its socket (paperboatd's error and the runtime's last
@@ -579,6 +586,8 @@ struct Omc::Impl {
 
   // The lease goes with its connection: closing it releases omc, wherever it runs.
   void stop() {
+    std::lock_guard lock(cancel_mutex);
+    cancel_lease.clear();
     if (runtime >= 0) ::close(runtime);
     if (control >= 0) ::close(control);
     runtime = control = -1;
@@ -724,6 +733,16 @@ void Omc::cancel() {
   // ends; the next call starts a new one and loads again what this one had.
   impl_->cancelled = true;
   if (const int fd = impl_->runtime; fd >= 0) ::shutdown(fd, SHUT_RDWR);
+}
+
+int Omc::cancel_run() {
+  std::lock_guard lock(impl_->cancel_mutex);
+  if (impl_->cancel_lease.empty() || impl_->control < 0) return -1;
+  try {
+    return impl_->control_call("runtime.cancel", {{"lease", impl_->cancel_lease}}).value("stopped", 0);
+  } catch (const std::exception&) {  // a paperboatd before runtime.cancel, or gone: Cancel ends the session instead
+    return -1;
+  }
 }
 
 void Omc::restart() {

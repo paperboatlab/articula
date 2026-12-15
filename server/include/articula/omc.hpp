@@ -114,6 +114,10 @@ class Omc {
   /** End the call in flight (a long simulate): it fails with "cancelled", and the next call
       starts a new session. Safe from any thread. */
   void cancel();
+  /** A run's processes in a container (a Mac's are in podman's VM, where Articula can't see them): paperboatd's
+      runtime.cancel sends them SIGTERM, and the session, with what it loaded, stays. How many; -1 when it can't (no
+      session in a container, or a paperboatd without runtime.cancel). Safe from any thread. */
+  int cancel_run();
   /** End the session: the next call starts a new one and loads again the libraries and files the old one had (as after
       a timeout). For an answer that couldn't be read (OmcAnswerError, articula#237). */
   void restart();

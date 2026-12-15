@@ -145,15 +145,20 @@ std::vector<RunProc> run_processes(const Omc& omc) {
 }  // namespace
 
 /** Cancel: stop whatever the run has going in omc's work folder, for a second (make starts the next
-    step); when none shows (Windows, a podman machine, or omc itself is busy), end omc's session instead. */
+    step). In a container paperboatd does it (runtime.cancel), as a podman machine's processes are in its VM. When none
+    shows (Windows, a paperboatd without it, or omc itself is busy), end omc's session instead. */
 json op_cancel(Omc& omc) {
   server_state().simulate.cancelled = true;
   int stopped = 0;
+  const bool contained = omc.mode() != "native";
 #ifndef _WIN32
   for (int i = 0; i < 10; ++i) {
     for (const auto& p : run_processes(omc)) stopped += ::kill(p.pid, SIGTERM) == 0;
+    if (contained) stopped += std::max(0, omc.cancel_run());
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
+#else
+  if (contained) stopped += std::max(0, omc.cancel_run());
 #endif
   if (stopped == 0) omc.cancel();
   return json{{"stopped", stopped}};

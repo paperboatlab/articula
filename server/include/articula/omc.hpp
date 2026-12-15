@@ -206,12 +206,19 @@ std::vector<std::string> used_kinds();
 // removed: [...], package: {name, version, was} or null, from}. A refusal (packages.failed) changed nothing.
 std::optional<nlohmann::json> package_change(const nlohmann::json& event, const std::vector<std::string>& kinds);
 
+// An event of the engine the page says in words (Podman starting, failed, its machine missing or made, a failed pull, a
+// runtime run emulated, packages native only, a lease that runs natively: paperboat#663), else nothing. As paperboatd
+// sent it: the page's kit (`useEngineNotices`) reads it. A `runtime.started` passes only with a `why_native` or
+// `emulated`, as every other is no news.
+std::optional<nlohmann::json> engine_event(const nlohmann::json& event);
+
 // While it lives, follows a running paperboatd's events (never starts one: the CLI tells only a running one) and passes
-// each change of the kinds Articula uses to `on_change`, on its own thread. No paperboatd yet: it looks again every few
-// seconds.
+// each change of the kinds Articula uses to `on_change`, and each engine event to `on_engine`, on its own thread. No
+// paperboatd yet: it looks again every few seconds.
 class PackageWatch {
  public:
-  explicit PackageWatch(std::function<void(const nlohmann::json& change)> on_change);
+  explicit PackageWatch(std::function<void(const nlohmann::json& change)> on_change,
+                        std::function<void(const nlohmann::json& event)> on_engine = {});
   ~PackageWatch();
   PackageWatch(const PackageWatch&) = delete;
   PackageWatch& operator=(const PackageWatch&) = delete;

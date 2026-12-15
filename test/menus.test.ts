@@ -177,6 +177,37 @@ test("the opening splash says each step the first open waits on (#3)", async () 
   );
 });
 
+test("the splash says Podman is starting while its machine starts, and the engine's words when omc's own are none", async () => {
+  const { openingWords } = await import("../src/shell/Opening.tsx");
+  const { engineSaid } = await import("../src/shell/engine.ts");
+  const checking = { state: "checking" as const, version: "" };
+  const starting = engineSaid({ event: "engine.starting", engine: "podman" }, null);
+  assert.deepEqual(starting, { state: "starting", engine: "Podman", error: "" });
+  assert.deepEqual(openingWords(checking, { step: "omc" }, "", starting), {
+    say: "Starting Podman",
+    detail: "its virtual machine, then OpenModelica",
+  });
+  // started: nothing to say any more, and the splash is omc's again
+  const started = engineSaid({ event: "engine.started", engine: "podman" }, starting);
+  assert.equal(started, null);
+  assert.equal(openingWords(checking, { step: "omc" }, "", started).say, "Starting OpenModelica");
+  // failed: paperboatd's words first (they name the cause), else the engine's
+  const failed = engineSaid(
+    { event: "engine.start_failed", engine: "podman", error: "machine did not start" },
+    starting,
+  );
+  assert.deepEqual(openingWords({ state: "failed", version: "" }, { step: "omc" }, "", failed), {
+    say: "OpenModelica didn't start",
+    detail: "Podman: machine did not start",
+  });
+  assert.equal(
+    openingWords({ state: "failed", version: "", error: "podman is stopped" }, { step: "omc" }, "", failed).detail,
+    "podman is stopped",
+  );
+  // other events change nothing
+  assert.equal(engineSaid({ event: "runtime.emulated" }, starting), starting);
+});
+
 test("Ctrl K: Open example: <name> for each example, in no menu, Enter opens it (paperboat#72)", () => {
   const opened: string[] = [];
   const examples = [

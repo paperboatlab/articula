@@ -302,6 +302,7 @@ const std::map<std::string, Op>& ops() {
       {"package_pack", {.run = route(op_package_pack), .disk_only = true}},
       {"open_packages", {.run = route(op_open_packages), .disk_only = true}},
       {"manage_runtimes", {.run = route(op_manage_runtimes), .disk_only = true}},
+      {"make_machine", {.run = route(op_make_machine), .disk_only = true}},
       {"examples", {.run = route(op_examples), .disk_only = true}},
       {"example_open", {.run = route(op_example_open), .disk_only = true}},
       {"package_plan", {.run = route(op_package_plan), .disk_only = true}},
@@ -393,7 +394,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
           {{"why",
             "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, "
             "recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, "
-            "open_simplicial, manage_runtimes, examples, example_open, example_copy, create_class, new_package, "
+            "open_simplicial, manage_runtimes, make_machine, examples, example_open, example_copy, create_class, "
+            "new_package, "
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
             "move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, "
             "add_graphic, set_icon, generate, export, simulate, cancel"}});
@@ -564,13 +566,20 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   // a Modelica library installed or removed anywhere (paperboat#258): every page hears it, loads it and refreshes its
   // Library; gone before the server stops, so nothing is sent after
   std::optional<PackageWatch> packages;
-  packages.emplace([&](const json& change) {
-    json m = change;
-    m["op"] = "packages";
-    const std::string text = wire(m);
-    std::lock_guard lock(mutex);
-    for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
-  });
+  packages.emplace(
+      [&](const json& change) {
+        json m = change;
+        m["op"] = "packages";
+        const std::string text = wire(m);
+        std::lock_guard lock(mutex);
+        for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
+      },
+      // the engine's news (Podman starting, its machine missing…): every page says it, once, through the kit's toasts
+      [&](const json& event) {
+        const std::string text = wire(json{{"op", "runtime"}, {"event", event}});
+        std::lock_guard lock(mutex);
+        for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
+      });
   std::cout << "Articula server (articula/0) on ws://localhost:" << port
             << (app.empty() ? std::string() : "  app: http://localhost:" + std::to_string(port) + "/") << '\n'
             << "opens "

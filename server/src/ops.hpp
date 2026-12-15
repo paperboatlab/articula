@@ -78,6 +78,7 @@ json op_hub_new(const json& in);
 json op_open_simplicial(const json& in);
 json op_hub_open_malachite(const json& in);
 json op_manage_runtimes();
+json op_make_machine(Omc& omc, const json& in, const Session& session);
 json op_app_open(const json& in);
 struct Place {
   std::string kind;  // "folder", "hub", or "" (none)

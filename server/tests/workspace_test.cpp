@@ -166,6 +166,27 @@ TEST_CASE("manage_runtimes: the Launcher on Runtimes › omc, or why not", "[art
   CHECK(op(omc, {{"op", "manage_runtimes"}})["ok"] == false);
 }
 
+TEST_CASE("make_machine: Podman's machine, made on the key, each line it prints sent to the page as machine.progress",
+          "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  std::vector<json> pushed;
+  mo::Session session;
+  session.push = [&](const std::string& text) { pushed.push_back(json::parse(text)); };
+  REQUIRE(op(omc, {{"op", "make_machine"}}, session)["ok"] == true);
+  REQUIRE(pushed.size() == 2);
+  CHECK(pushed[0] ==
+        json{{"op", "runtime"},
+             {"event", {{"event", "machine.progress"}, {"line", "Downloading the machine image (936 MB)"}}}});
+  CHECK(pushed[1]["event"]["line"] == "The machine is ready");
+  // not made: the CLI's words, and the exit
+  setenv("FAKE_MACHINE_FAIL", "1", 1);
+  const json refused = op(omc, {{"op", "make_machine"}}, session);
+  unsetenv("FAKE_MACHINE_FAIL");
+  CHECK(refused["ok"] == false);
+  CHECK_THAT(refused["error"].get<std::string>(), Catch::Matchers::ContainsSubstring("no network"));
+}
+
 TEST_CASE("settings: the file as it is; a patch written by paperboat settings set, on its stdin", "[articula]") {
   const Store store;
   mo::Omc omc;

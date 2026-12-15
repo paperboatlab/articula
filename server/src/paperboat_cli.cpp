@@ -309,10 +309,12 @@ Said paperboat_failed(const std::string& what, int code, const fs::path& log) {
 }
 
 // The station module, built in Paperboat's build image by `paperboat module build` (paperboat#300): no compiler or
-// CMake on this host, only podman or docker, which omc needs here anyway.
+// CMake on this host, only podman or docker, which omc needs here anyway (on a Mac, podman with its virtual machine: paperboat
+// says when it has none, and the page's key makes it).
 ModuleBuild build_station_module(const fs::path& station, const fs::path& log,
                                  const std::function<void(const std::string&)>& on_line) {
-  // what paperboat said: its last "paperboat: …" line, the cause and its fix (no podman or docker: install podman). Not
+  // what paperboat said: its last "paperboat: …" line, the cause and its fix (no podman or docker: install one; podman
+  // with no machine yet, on a Mac: `paperboat runtime machine init`, the words are paperboat's). Not
   // the log's last line, which may be another's (the daemon's "(… no backend can run …)" after it)
   std::string said;
   const int code = run_paperboat_streaming({"module", "build", station.string()}, log, [&](const std::string& line) {

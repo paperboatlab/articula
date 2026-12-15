@@ -194,7 +194,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
   const leaving = useRef(false);
   const leftAt = useRef(0);
-  const { fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
+  const { engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
     actions,
     dispatch,
     omc,
@@ -655,6 +655,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               onReady={() => setBooted(true)}
               onRetry={() => location.reload()}
               log={() => omc.history()}
+              engine={engine}
             />
           ) : !place ? (
             <main className="ws">

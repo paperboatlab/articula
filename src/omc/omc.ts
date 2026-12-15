@@ -68,6 +68,7 @@ export class OmcClient {
   private logListener: ((message: OmcLog) => void) | undefined;
   private readonly settingsListeners = new Set<(raw: unknown) => void>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
+  private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private logBuffer: OmcLog[] = [];
   private logHistory: OmcLog[] = [];
   /** Who answers the server's port once this socket ended (the kit's watchServer): another server there, and the
@@ -102,6 +103,13 @@ export class OmcClient {
   onPackages(fn: (change: LibraryChange) => void): () => void {
     this.packageListeners.add(fn);
     return () => void this.packageListeners.delete(fn);
+  }
+
+  /** `fn` with each event of the engine the server passes on (paperboatd's: Podman starting or failed, its machine
+   *  missing, a lease run natively; paperboat#663), as paperboatd sent it; returns stop. */
+  onRuntime(fn: (event: unknown) => void): () => void {
+    this.runtimeListeners.add(fn);
+    return () => void this.runtimeListeners.delete(fn);
   }
 
   // omc's answer as text (`true`, `"…"`, `{…}`); rejects with omc's or the server's words.
@@ -204,6 +212,11 @@ export class OmcClient {
     if (msg.op === "packages" && msg.id === undefined) {
       // a library installed or removed anywhere (paperboat#258)
       for (const l of this.packageListeners) l(msg as unknown as LibraryChange);
+      return;
+    }
+    if (msg.op === "runtime" && msg.id === undefined) {
+      // the engine's news (paperboat#663), also each line of the machine being made
+      for (const l of this.runtimeListeners) l((msg as { event?: unknown }).event);
       return;
     }
     if (msg.op === "log" && msg.text !== undefined) {

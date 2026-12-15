@@ -281,6 +281,116 @@ TEST_CASE("Cancel asks paperboatd's runtime.cancel for omc in a container, and k
   omc_runtime.join();
   fs::remove_all(dir);
 }
+
+// A paperboatd that doesn't answer runtime.cancel holds Cancel 5 s at most (not control_call's 30 min, and not the
+// session's stop behind cancel_mutex): asked once, it counts as "can't", and Cancel ends the session instead. Its late
+// answer is never read as another's: the next Cancel, on the new session's connection, gets its own.
+TEST_CASE("Cancel gives up on a paperboatd that doesn't answer runtime.cancel, and never reads its late answer",
+          "[omc-start]") {
+  const fs::path dir = fs::temp_directory_path() / ("articula-pbd-hung-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "ipc");
+  const auto listen_on = [](const fs::path& path) {
+    const int s = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    std::snprintf(a.sun_path, sizeof a.sun_path, "%s", path.c_str());
+    REQUIRE(::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+    REQUIRE(::listen(s, 4) == 0);
+    return s;
+  };
+  const int control = listen_on(dir / "control.sock");
+  const int runtime = listen_on(dir / "ipc" / "runtime.sock");
+  std::atomic<int> acquires{0}, asks{0};
+  std::vector<std::thread> late;  // the first runtime.cancel's answer, 7 s on
+  std::mutex late_mutex;
+  std::vector<std::thread> conns;
+  std::thread daemon([&] {
+    for (int c; (c = ::accept(control, nullptr, nullptr)) >= 0;)
+      conns.emplace_back([&, c] {
+        std::string line;
+        for (char ch; ::read(c, &ch, 1) == 1;) {
+          if (ch != '\n') {
+            line += ch;
+            continue;
+          }
+          const json m = json::parse(line);
+          line.clear();
+          json result = json::object();
+          if (m["op"] == "acquire")
+            result = {{"id", "x-" + std::to_string(++acquires)},
+                      {"backend", "podman"},
+                      {"work", dir.string()},
+                      {"deps", (dir / "deps").string()},
+                      {"ipc", (dir / "ipc").string()}};
+          if (m["op"] == "ps") result = json::array();
+          if (m["op"] == "runtime.cancel" && ++asks == 1) {  // hung: answered only after the call gave up
+            const std::string reply = json{{"id", m["id"]}, {"ok", true}, {"result", {{"stopped", 99}}}}.dump() + "\n";
+            std::lock_guard lock(late_mutex);
+            late.emplace_back([c, reply] {
+              std::this_thread::sleep_for(std::chrono::seconds(7));
+              (void)!::write(c, reply.data(), reply.size());
+            });
+            continue;
+          }
+          if (m["op"] == "runtime.cancel") result = {{"stopped", 1}};
+          const std::string reply = json{{"id", m["id"]}, {"ok", true}, {"result", result}}.dump() + "\n";
+          if (::write(c, reply.data(), reply.size()) < 0) break;
+        }
+      });
+  });
+  std::thread omc_runtime([&] {
+    const auto frame = [](int c, const json& m) {
+      const std::string b = m.dump();
+      const std::uint32_t n = static_cast<std::uint32_t>(b.size());
+      const char len[4] = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16),
+                           static_cast<char>(n >> 24)};
+      return ::write(c, len, 4) == 4 && ::write(c, b.data(), b.size()) == static_cast<ssize_t>(b.size());
+    };
+    for (int c; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
+      frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
+      for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
+        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
+        const json m = json::parse(body);
+        const std::string text = m["args"].value("code", "") == "getErrorString()" ? "\"\"" : "true";
+        if (!frame(c, {{"id", m["id"]}, {"ok", true}, {"result", {{"data", {{"text/plain", text}}}}}})) break;
+      }
+      ::close(c);
+    }
+  });
+  std::optional<SetEnv> runtime_dir(std::in_place, "PAPERBOAT_RUNTIME_DIR", dir.string());
+  {
+    mo::Omc omc(mo::Omc::Options{.project = dir});
+    const auto op = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+    REQUIRE(op({{"id", 1}, {"op", "omc"}, {"expr", "loadModel(Modelica)"}})["ok"] == true);
+    const auto t0 = std::chrono::steady_clock::now();
+    const json first = op({{"id", 2}, {"op", "cancel"}});
+    const auto took = std::chrono::steady_clock::now() - t0;
+    CHECK(first["ok"] == true);
+    CHECK(first["result"]["stopped"] == 0);  // nothing it could stop: the session ends, as before runtime.cancel
+    CHECK(took < std::chrono::seconds(8));   // 5 s for paperboatd, once, and the rest of Cancel's second
+    CHECK(asks == 1);                        // not asked again in that Cancel
+    // the next op starts a new session (a new lease, a new connection), and its Cancel gets its own answer
+    REQUIRE(op({{"id", 3}, {"op", "omc"}, {"expr", "getClassNames()"}})["ok"] == true);
+    CHECK(acquires == 2);
+    std::this_thread::sleep_for(std::chrono::seconds(3));  // the late answer (99) is out by now
+    const json second = op({{"id", 4}, {"op", "cancel"}});
+    CHECK(second["result"]["stopped"].get<int>() >= 1);
+    CHECK(second["result"]["stopped"].get<int>() < 99);
+    omc.shutdown();
+  }
+  runtime_dir.reset();
+  ::shutdown(control, SHUT_RDWR);
+  ::shutdown(runtime, SHUT_RDWR);
+  ::close(control);
+  ::close(runtime);
+  daemon.join();
+  for (auto& t : conns) t.join();
+  for (auto& t : late) t.join();
+  omc_runtime.join();
+  fs::remove_all(dir);
+}
 #endif
 
 TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {

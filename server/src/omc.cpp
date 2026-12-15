@@ -429,6 +429,11 @@ struct Omc::Impl {
   // connection closes.
   std::mutex cancel_mutex;
   std::string cancel_lease;
+  // runtime.cancel's limit: a paperboatd that doesn't answer holds Cancel (and, through cancel_mutex, the session's
+  // stop) this long at most. After one that didn't answer, it isn't asked again on that connection: what it says
+  // late can't be read as the answer to anything else.
+  static constexpr std::chrono::milliseconds kCancelWithin{5000};
+  bool cancel_unsure = false;
   bool msl_tried =
       false;  // installed the MSL once, if you lacked it  // Cancel ended the call in flight: fail it, don't retry it
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
@@ -451,15 +456,19 @@ struct Omc::Impl {
   }
 
   // One paperboat-control/0 request on the lease's connection (or another).
+  // `within`: the whole answer's limit (runtime.cancel's); none: 30 min between two bytes (acquire may pull the image).
+  // A reply is taken by its id alone: one that comes after its call gave up is skipped by the next.
   json control_call(const std::string& op, const json& args) { return control_call(control, op, args); }
-  json control_call(int fd, const std::string& op, const json& args) {
+  json control_call(int fd, const std::string& op, const json& args,
+                    std::optional<std::chrono::milliseconds> within = std::nullopt) {
     const int id = next_id++;
+    const auto until = within ? Clock::now() + *within : Clock::time_point{};
     if (!write_all(fd, json{{"id", id}, {"op", op}, {"args", args}}.dump() + "\n"))
       throw OmcError("paperboatd went away");
     std::string line;
     for (char c;;) {
-      if (!read_all(fd, &c, 1, Clock::now() + 30min))
-        throw OmcError("paperboatd went away");  // acquire may pull the image
+      if (!read_all(fd, &c, 1, within ? until : Clock::now() + 30min))
+        throw OmcError(within ? "paperboatd didn't answer " + op + " in time" : "paperboatd went away");
       if (c != '\n') {
         line += c;
         continue;
@@ -555,6 +564,7 @@ struct Omc::Impl {
              options.timeout);  // builds and results land in the lease's work folder
     std::lock_guard lock(cancel_mutex);
     cancel_lease = backend != "native" ? lease.value("id", "") : "";
+    cancel_unsure = false;
   }
 
   // Why the lease's runtime ended before it served its socket (paperboatd's error and the runtime's last
@@ -737,10 +747,13 @@ void Omc::cancel() {
 
 int Omc::cancel_run() {
   std::lock_guard lock(impl_->cancel_mutex);
-  if (impl_->cancel_lease.empty() || impl_->control < 0) return -1;
+  if (impl_->cancel_lease.empty() || impl_->control < 0 || impl_->cancel_unsure) return -1;
   try {
-    return impl_->control_call("runtime.cancel", {{"lease", impl_->cancel_lease}}).value("stopped", 0);
-  } catch (const std::exception&) {  // a paperboatd before runtime.cancel, or gone: Cancel ends the session instead
+    return impl_->control_call(impl_->control, "runtime.cancel", {{"lease", impl_->cancel_lease}}, Impl::kCancelWithin)
+        .value("stopped", 0);
+  } catch (const std::exception& e) {
+    // a paperboatd before runtime.cancel, gone, or not answering in time: Cancel ends the session instead
+    if (std::string_view(e.what()).find("in time") != std::string_view::npos) impl_->cancel_unsure = true;
     return -1;
   }
 }

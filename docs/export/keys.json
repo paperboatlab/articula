@@ -140,7 +140,7 @@
     },
     {
       "keys": "Ctrl `",
-      "mac": "⌘ `",
+      "mac": "Control `",
       "command": "console",
       "label": "Console",
       "menu": "View",

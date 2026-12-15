@@ -329,7 +329,16 @@ TEST_CASE("Cancel gives up on a paperboatd that doesn't answer runtime.cancel, a
             std::lock_guard lock(late_mutex);
             late.emplace_back([c, reply] {
               std::this_thread::sleep_for(std::chrono::seconds(7));
-              (void)!::write(c, reply.data(), reply.size());
+            // the connection may be closed by now (the session made again): never a SIGPIPE for the test
+#ifdef SO_NOSIGPIPE
+              const int one = 1;
+              ::setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+#ifdef MSG_NOSIGNAL
+              (void)!::send(c, reply.data(), reply.size(), MSG_NOSIGNAL);
+#else
+              (void)!::send(c, reply.data(), reply.size(), 0);
+#endif
             });
             continue;
           }

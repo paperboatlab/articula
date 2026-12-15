@@ -213,4 +213,60 @@ TEST_CASE("a model from outside the workspace switches to its folder or its hub"
   CHECK(b["result"]["workspace"]["kind"] == "hub");
   CHECK(json::parse(read_text(store.home / "recent.json"))["recent"][0]["hub"] == "h1");
 }
+// #382: New model writes the file, then loads it in omc. When omc can't start (macOS QA: no podman, docker's daemon
+// stopped, no omc), the open fails with paperboatd's words and leaves nothing behind: no file, no folder made for it. A
+// file that was there already stays as it was.
+TEST_CASE("a new model whose omc can't start leaves no file behind (#382)", "[articula]") {
+  const Store store;
+  const fs::path dir = store.home.parent_path() / "lab";
+  fs::create_directories(dir);
+  std::ofstream(dir / "Kept.mo") << "model Kept\nend Kept;\n";
+  // a fake paperboatd that runs no omc: every request refused, as with no backend
+  const std::string why = "no backend can run omc@1.27.1: podman: podman is not installed; native: omc is not on PATH";
+  const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  std::snprintf(addr.sun_path, sizeof addr.sun_path, "%s", store.socket.c_str());
+  REQUIRE(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+  REQUIRE(::listen(listener, 4) == 0);
+  std::atomic<bool> done{false};
+  std::thread daemon([&] {
+    for (pollfd p{listener, POLLIN, 0}; !done.load(); p.revents = 0) {
+      if (::poll(&p, 1, 100) != 1) continue;
+      const int c = ::accept(listener, nullptr, nullptr);
+      if (c < 0) continue;
+      std::string line;
+      for (char ch; ::read(c, &ch, 1) == 1;) {
+        if (ch != '\n') {
+          line += ch;
+          continue;
+        }
+        const json m = json::parse(line);
+        line.clear();
+        const std::string reply = json{{"id", m["id"]}, {"ok", false}, {"error", why}}.dump() + "\n";
+        if (::write(c, reply.data(), reply.size()) < 0) break;
+      }
+      ::close(c);
+    }
+  });
+  {
+    mo::Omc omc;
+    REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+    for (const std::string file : {"Decay.mo", "models/Decay.mo", "models/deeper/Decay.mo"}) {
+      INFO(file);
+      const json made = op(omc, {{"op", "open"}, {"file", file}});
+      CHECK(made["ok"] == false);
+      CHECK_THAT(made.value("error", ""), Catch::Matchers::ContainsSubstring("no backend can run omc"));
+      CHECK_FALSE(fs::exists(dir / file));
+      CHECK_FALSE(fs::exists(dir / "models"));
+    }
+    // a file that was there: kept, as it was
+    CHECK(op(omc, {{"op", "open"}, {"file", "Kept.mo"}})["ok"] == false);
+    CHECK(read_text(dir / "Kept.mo") == "model Kept\nend Kept;\n");
+    op(omc, {{"op", "close_workspace"}});
+  }
+  done = true;
+  daemon.join();
+  ::close(listener);
+}
 #endif

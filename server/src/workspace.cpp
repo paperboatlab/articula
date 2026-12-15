@@ -517,6 +517,13 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   }
   if (file.extension() != ".mo") throw say("articula.msg.not-mo", {{"name", file.filename().string()}});
   if (in.contains("content") || !fs::exists(file)) refuse_in_example(file);  // a drop or a new model writes it
+  // a new model's file, and the first folder made for it, removed again if the open fails (#382): a new model whose
+  // omc can't start leaves nothing behind (a drop's file is the user's, and stays)
+  const bool new_model = !in.contains("content") && !fs::exists(file);
+  fs::path made_folder;
+  for (fs::path d = file.parent_path(); new_model && !d.empty() && !fs::exists(d) && d != d.parent_path();
+       d = d.parent_path())
+    made_folder = d;
   fs::create_directories(file.parent_path());
   if (in.contains("content") && in["content"].is_string()) {
     // a dropped file lands here: never over another one of that name
@@ -531,14 +538,24 @@ json op_open(Omc& omc, const json& in, const Session& session) {
     const std::string name = file.stem().string();
     std::ofstream(file) << "model " << name << "\nend " << name << ";\n";
   }
-  if (now.kind.empty() || !inside(file, now.root)) {
-    now = place_of_file(file);
-    work_in(omc, now);
+  std::string model;
+  try {
+    if (now.kind.empty() || !inside(file, now.root)) {
+      now = place_of_file(file);
+      work_in(omc, now);
+    }
+    model = load_file(omc, file, [&](const char* stage) {
+      if (session.push)
+        session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}}));
+    });
+  } catch (...) {
+    std::error_code ec;
+    if (new_model) fs::remove(file, ec);
+    // the folders made for it, deepest first, each only while empty
+    if (!made_folder.empty())
+      for (fs::path d = file.parent_path(); fs::remove(d, ec) && d != made_folder; d = d.parent_path()) {}
+    throw;
   }
-  const std::string model = load_file(omc, file, [&](const char* stage) {
-    if (session.push)
-      session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}}));
-  });
   if (!now.example && !example_at(file)) remember("file", file, now.hub);
   return {{"file", file.string()}, {"model", model}, {"workspace", place_json(now)}};
 }

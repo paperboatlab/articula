@@ -296,4 +296,104 @@ TEST_CASE("Screenshot and annotate's Save writes into the open folder's screensh
   ::waitpid(pid, &status, 0);
   fs::remove_all(tmp);
 }
+// #268: omc that can't start (macOS QA: no podman, docker's daemon stopped, no omc) fails with paperboatd's words, and
+// the status a page hears says them: its Opening shows why, not "the Articula server went away". A fake paperboatd
+// refuses every request, as one with no backend does.
+TEST_CASE("a failed omc's status says why in paperboatd's words (#268)", "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_why_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  fs::create_directories(tmp / "dist");
+  fs::create_directories(tmp / "run");
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  const fs::path cli = tmp / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const std::string why = "no backend can run omc@1.27.1: podman: podman is not installed; native: omc is not on PATH";
+  const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  std::snprintf(addr.sun_path, sizeof addr.sun_path, "%s", (tmp / "run" / "control.sock").c_str());
+  REQUIRE(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+  REQUIRE(::listen(listener, 4) == 0);
+  // each connection on its own thread: the server's package watch keeps one open while omc asks on another
+  std::atomic<bool> done{false};
+  std::vector<std::thread> connections;
+  std::thread daemon([&] {
+    for (pollfd p{listener, POLLIN, 0}; !done.load(); p.revents = 0) {
+      if (::poll(&p, 1, 100) != 1) continue;
+      const int c = ::accept(listener, nullptr, nullptr);
+      if (c < 0) continue;
+      connections.emplace_back([&why, c] {
+        std::string line;
+        for (char ch; ::read(c, &ch, 1) == 1;) {
+          if (ch != '\n') {
+            line += ch;
+            continue;
+          }
+          const json m = json::parse(line, nullptr, false);
+          line.clear();
+          const std::string reply = json{{"id", m.value("id", 0)}, {"ok", false}, {"error", why}}.dump() + "\n";
+          if (::write(c, reply.data(), reply.size()) < 0) break;
+        }
+        ::close(c);
+      });
+    }
+  });
+  const int port = 33000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    std::freopen("/dev/null", "w", stderr);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const std::string here = "127.0.0.1:" + std::to_string(port);
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  // a page's socket: the failed status, pushed as omc fails or sent as it opens, carries paperboatd's words
+  const auto failed_status = [&] {
+    ix::WebSocket ws;
+    ws.setUrl("ws://" + here);
+    ws.disableAutomaticReconnection();
+    std::mutex mutex;
+    json failed;
+    ws.setOnMessageCallback([&](const ix::WebSocketMessagePtr& m) {
+      if (m->type != ix::WebSocketMessageType::Message) return;
+      const json j = json::parse(m->str, nullptr, false);
+      std::lock_guard lock(mutex);
+      if (j.is_object() && j.value("op", "") == "status" && j.value("state", "") == "failed") failed = j;
+    });
+    ws.start();
+    for (int i = 0; i < 1000; ++i) {
+      {
+        std::lock_guard lock(mutex);
+        if (!failed.is_null()) break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ws.stop();
+    std::lock_guard lock(mutex);
+    return failed;
+  };
+  const json first = failed_status();
+  INFO(first.dump());
+  CHECK(first.value("error", "") == "paperboatd: " + why);
+  const json later = failed_status();  // a page opened after: told at once
+  INFO(later.dump());
+  CHECK(later.value("error", "") == "paperboatd: " + why);
+  ::kill(pid, SIGTERM);
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  done = true;
+  daemon.join();
+  for (auto& t : connections) t.join();  // each ended with the server
+  ::close(listener);
+  fs::remove_all(tmp);
+}
 #endif

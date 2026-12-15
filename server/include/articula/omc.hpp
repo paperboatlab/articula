@@ -140,6 +140,8 @@ class Omc {
 
   OmcState state() const;
   std::string version() const;  // "OpenModelica 1.27…" once started, else ""
+  // Why omc failed (OmcState::Failed), in paperboatd's words: "paperboatd: no backend can run omc@…"; else "".
+  std::string error() const;
   // Called (from the calling thread) on every state change.
   void on_status(StatusFn fn);
   // Called for each drained message, in order, so a server can stream omc's log.

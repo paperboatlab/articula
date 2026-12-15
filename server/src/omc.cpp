@@ -432,12 +432,15 @@ struct Omc::Impl {
   mutable std::mutex state_mutex;
   std::string last_raw;  // getErrorString() as the last drain saw it
   std::vector<OmcMessage> last_msgs;
+  std::string failure;  // why omc failed, in paperboatd's words (#268); "" unless failed
 
-  void set_state(OmcState s) {
+  void set_state(OmcState s, std::string why = "") {
     {
       std::lock_guard lock(state_mutex);
-      if (state == s) return;
+      if (s != OmcState::Failed) why.clear();
+      if (state == s && failure == why) return;
       state = s;
+      failure = std::move(why);
     }
     if (status_fn) status_fn(s, version);
   }
@@ -638,7 +641,7 @@ struct Omc::Impl {
       } catch (const OmcError& e) {
         // omc's own refusal (an `eval` error) leaves the session up; anything else ends it
         const bool session_ok = runtime >= 0 && std::string_view(e.what()).find("went away") == std::string_view::npos;
-        if (!session_ok) stop(), set_state(OmcState::Failed);
+        if (!session_ok) stop(), set_state(OmcState::Failed, e.what());
         else set_state(OmcState::Ready);
         throw;
       }
@@ -648,10 +651,11 @@ struct Omc::Impl {
         throw OmcError("cancelled");
       }
       if (++restarts > options.max_restarts) {
-        set_state(OmcState::Failed);
-        throw OmcError("omc did not answer `" + std::string(expr.substr(0, 60)) + "` within " +
-                       std::to_string(timeout.count() / 1000) + " s; gave up after " +
-                       std::to_string(options.max_restarts) + " restarts");
+        const std::string why = "omc did not answer `" + std::string(expr.substr(0, 60)) + "` within " +
+                                std::to_string(timeout.count() / 1000) + " s; gave up after " +
+                                std::to_string(options.max_restarts) + " restarts";
+        set_state(OmcState::Failed, why);
+        throw OmcError(why);
       }
     }
   }
@@ -757,6 +761,10 @@ OmcState Omc::state() const {
   return impl_->state;
 }
 std::string Omc::version() const { return impl_->version; }
+std::string Omc::error() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->failure;
+}
 void Omc::on_status(StatusFn fn) { impl_->status_fn = std::move(fn); }
 std::string Omc::workdir() const { return impl_->workdir.string(); }
 std::string Omc::mode() const { return impl_->backend; }

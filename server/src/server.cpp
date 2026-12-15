@@ -101,8 +101,11 @@ constexpr const char* kServerHeader = "X-Paperboat-Server";
 
 }  // namespace
 
-std::string status(OmcState state, const std::string& version, const std::string& mode) {
-  return wire(json{{"op", "status"}, {"state", name(state)}, {"version", version}, {"mode", mode}});
+// `error`: why omc failed, sent only then: the page says it instead of "the server went away" (#268).
+std::string status(OmcState state, const std::string& version, const std::string& mode, const std::string& error) {
+  json m{{"op", "status"}, {"state", name(state)}, {"version", version}, {"mode", mode}};
+  if (!error.empty()) m["error"] = error;
+  return wire(m);
 }
 
 namespace {
@@ -483,7 +486,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   std::set<ix::WebSocket*> clients;
 
   omc.on_status([&](OmcState state, const std::string& version) {
-    const std::string text = status(state, version, omc.mode());
+    const std::string text = status(state, version, omc.mode(), omc.error());
     std::lock_guard lock(mutex);
     for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
   });
@@ -518,7 +521,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             clients.insert(&ws);
           }
           ws.sendText(wire({{"type", "server"}, {"id", server_id()}}));  // who it is, first (ServerHello)
-          ws.sendText(status(omc.state(), omc.version(), omc.mode()));
+          ws.sendText(status(omc.state(), omc.version(), omc.mode(), omc.error()));
         } else if (msg->type == ix::WebSocketMessageType::Close) {
           std::lock_guard lock(mutex);
           clients.erase(&ws);

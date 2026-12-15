@@ -8,9 +8,45 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
+#if defined(_LIBCPP_VERSION) && !(defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L)
+#define ARTICULA_STRTOD_L 1  // libc++ before LLVM 20 has no std::from_chars for a double: strtod_l in the C locale
+#endif
+#ifdef ARTICULA_STRTOD_L
+#include <cerrno>
+#include <cstdlib>
+#include <xlocale.h>
+#endif
+
 namespace articula {
+
+// std::from_chars for a double (decimal or scientific, an optional leading minus), where libc++ has none.
+inline std::from_chars_result double_from_chars(const char* first, const char* last, double& v) {
+#ifdef ARTICULA_STRTOD_L
+  // strtod also takes what from_chars refuses: leading space, a plus, hex
+  const std::string_view s(first, static_cast<std::size_t>(last - first));
+  const std::size_t at = s.starts_with('-') ? 1 : 0;
+  if (s.size() == at ||
+      !(std::isdigit(static_cast<unsigned char>(s[at])) || s[at] == '.' || s[at] == 'i' || s[at] == 'I' ||
+        s[at] == 'n' || s[at] == 'N') ||
+      s.substr(at).starts_with("0x") || s.substr(at).starts_with("0X"))
+    return {first, std::errc::invalid_argument};
+  static const locale_t c_locale = newlocale(LC_ALL_MASK, "C", nullptr);
+  const std::string copy(s);
+  char* end = nullptr;
+  errno = 0;
+  const double d = strtod_l(copy.c_str(), &end, c_locale);
+  if (end == copy.c_str()) return {first, std::errc::invalid_argument};
+  const char* ptr = first + (end - copy.c_str());
+  if (errno == ERANGE) return {ptr, std::errc::result_out_of_range};
+  v = d;
+  return {ptr, std::errc()};
+#else
+  return std::from_chars(first, last, v);
+#endif
+}
 
 // `s` without the white space at either end.
 inline std::string trim(std::string_view s) {
@@ -50,7 +86,7 @@ inline std::optional<double> parse_num(std::string_view text) {
   if (t.empty() || t == "-") return std::nullopt;
   double v = 0.0;
   const char* end = t.data() + t.size();
-  auto [p, ec] = std::from_chars(t.data(), end, v);
+  auto [p, ec] = double_from_chars(t.data(), end, v);
   if (ec != std::errc() || p != end) return std::nullopt;
   return v;
 }

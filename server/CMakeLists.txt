@@ -65,6 +65,10 @@ add_library(articula_lib
   src/trash.cpp
 )
 target_include_directories(articula_lib PUBLIC include)
+if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) behind this flag, as paperboat's
+  target_compile_options(articula_lib PUBLIC -fexperimental-library)
+  target_link_options(articula_lib PUBLIC -fexperimental-library)
+endif()
 target_link_libraries(articula_lib
   PUBLIC nlohmann_json::nlohmann_json
   PRIVATE ixwebsocket tomlplusplus::tomlplusplus articula_miniz articula_warnings ${CMAKE_DL_LIBS}

@@ -60,7 +60,7 @@ std::optional<double> number(std::string_view s) {
   if (t == "false") return 0.0;
   double v = 0;
   const char* end = t.data() + t.size();
-  auto [p, ec] = std::from_chars(t.data(), end, v);
+  auto [p, ec] = double_from_chars(t.data(), end, v);
   if (ec != std::errc() || p != end) return std::nullopt;
   return v;
 }
@@ -824,7 +824,7 @@ SymP num_sym(const std::string& t) { return sym(Sym::Num, t); }
 bool is_num(const SymP& e, double v) {
   if (!e || e->kind != Sym::Num) return false;
   double d = 0;
-  return std::from_chars(e->s.data(), e->s.data() + e->s.size(), d).ec == std::errc{} && d == v;
+  return double_from_chars(e->s.data(), e->s.data() + e->s.size(), d).ec == std::errc{} && d == v;
 }
 // Constructors that drop zeros (nullptr) and ones, so a Jacobian stays readable.
 SymP add_sym(const SymP& a, const SymP& b) { return !a ? b : !b ? a : sym(Sym::Add, "", {a, b}); }

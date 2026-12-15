@@ -100,8 +100,8 @@ jobs:
     needs: tarball
     if: github.event_name != 'pull_request'
     permissions: { contents: read }
-    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@8731df91870ab24010d673399818f48a9fa878d4
-    with: { app: articula, artifacts: release, ref: 8731df91870ab24010d673399818f48a9fa878d4 }  # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@550172750f1cc620e364a1ebe8436d86efc7ddf8
+    with: { app: articula, artifacts: release, ref: 550172750f1cc620e364a1ebe8436d86efc7ddf8 }  # the same pin: the specs that go with the workflow
 
   publish:
     needs: [journeys, macos-arm]

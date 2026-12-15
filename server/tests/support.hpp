@@ -234,7 +234,8 @@ struct Store {
         << "[ \"$*\" = \"settings --json\" ] && { cat \"$PAPERBOAT_HOME/settings.json\" 2>/dev/null || echo '{}'; exit "
            "0; }\n"
         // settings set: the patch from stdin written down, the next file put in place (the real one merges it under a lock)
-        << "[ \"$1 $2\" = \"settings set\" ] && { stat -L -c %a /proc/self/fd/0 > "
+        // (its mode: GNU stat through /proc, else BSD stat, which with no file reads stdin)
+        << "[ \"$1 $2\" = \"settings set\" ] && { { stat -L -c %a /proc/self/fd/0 2>/dev/null || stat -f %Lp; } > "
         << (home.parent_path() / "settings-mode").string() << "; cat > "
         << (home.parent_path() / "settings-patch").string() << "; echo \"$*\" > "
         << (home.parent_path() / "settings-args").string() << "; grep -q refuse "

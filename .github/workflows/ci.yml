@@ -68,3 +68,25 @@ jobs:
       - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - run: cmake --build server/build
       - run: scripts/sandbox.sh -- server/build/articula_tests
+
+  # the server on a Mac, Apple clang and libc++ (#260): no paperboatd there, so the [omc] tests skip
+  server-macos:
+    name: Server (macOS, build, tests)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CCACHE_MAXSIZE: 300M
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja ccache
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-server-macos-${{ github.sha }}
+          restore-keys: ccache-server-macos-
+      - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+      - run: cmake --build server/build
+      # less the relay station: its generated code fails clang's -Wfloat-conversion (#371)
+      - run: >-
+          scripts/sandbox.sh -- server/build/articula_tests
+          "~a station holds its relations and discrete variables between events*"

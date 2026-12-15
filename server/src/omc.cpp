@@ -1,4 +1,5 @@
 #include "articula/omc.hpp"
+#include "articula/posix.hpp"
 #include "text.hpp"
 
 #include <fcntl.h>
@@ -75,7 +76,7 @@ int connect_unix(const fs::path& path) {
 #endif
   if (p.size() >= sizeof addr.sun_path) throw OmcError("socket path too long: " + path.string());
   std::memcpy(addr.sun_path, p.c_str(), p.size() + 1);
-  const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  const int fd = posix::unix_socket();
   const bool ok = fd >= 0 && ::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0;
   if (dir >= 0) ::close(dir);
   if (ok) return fd;
@@ -480,7 +481,7 @@ struct Omc::Impl {
       if (out >= 0) dup2(out, 1), dup2(out, 2);
       // nothing else of the server's: paperboatd (and the conmon it starts) outlive the server and
       // would hold its listening port
-      close_range(3, ~0U, 0);
+      posix::close_from(3);
       execl(d.c_str(), d.c_str(), "--socket", sock.c_str(), static_cast<char*>(nullptr));
       _exit(127);
     }

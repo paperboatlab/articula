@@ -552,19 +552,27 @@ class Translator {
   friend class Parser<Translator>;
   using P = Parser<Translator>;
 
+  // A Boolean is a double here (true is 1.0): as a condition it is compared with 0, unless it is a comparison or a
+  // logical expression already. A double read as a bool is an error under clang's -Wfloat-conversion (articula#371).
+  std::string boolean(std::string e) { return *bools_.insert(std::move(e)).first; }
+  std::string cond(const std::string& a) const { return bools_.contains(a) ? a : "(" + a + " != 0.0)"; }
   std::string if_(const std::vector<std::string>& parts) {
     std::string out;
     std::size_t k = 0;
-    for (; k + 1 < parts.size(); k += 2) out += "(" + parts[k] + " ? " + parts[k + 1] + " : ";
+    for (; k + 1 < parts.size(); k += 2) out += "(" + cond(parts[k]) + " ? " + parts[k + 1] + " : ";
     return out + parts[k] + std::string(k / 2, ')');
   }
-  static std::string or_(const std::string& a, const std::string& b) { return "(" + a + " || " + b + ")"; }
-  static std::string and_(const std::string& a, const std::string& b) { return "(" + a + " && " + b + ")"; }
-  static std::string not_(const std::string& a) { return "(!" + a + ")"; }
+  std::string or_(const std::string& a, const std::string& b) {
+    return boolean("(" + cond(a) + " || " + cond(b) + ")");
+  }
+  std::string and_(const std::string& a, const std::string& b) {
+    return boolean("(" + cond(a) + " && " + cond(b) + ")");
+  }
+  std::string not_(const std::string& a) { return boolean("(!" + cond(a) + ")"); }
   std::string relation(P& p, const std::string& a, std::string_view op, const std::string& b, std::size_t from) {
     if (t_hybrid && t_hybrid->relation && quiet_ == 0 && op != "==" && op != "<>")  // held (F3)
-      return t_hybrid->relation(a, op, b, p.text_from(from));
-    return "(" + a + " " + (op == "<>" ? "!=" : std::string(op)) + " " + b + ")";
+      return boolean(t_hybrid->relation(a, op, b, p.text_from(from)));
+    return boolean("(" + a + " " + (op == "<>" ? "!=" : std::string(op)) + " " + b + ")");
   }
   static std::string neg(const std::string& a) { return "(-" + a + ")"; }
   static std::string add(const std::string& a, const std::string& b) { return "(" + a + " + " + b + ")"; }
@@ -665,7 +673,8 @@ class Translator {
   }
 
   std::string_view src_;
-  int quiet_ = 0;  // inside noEvent() or smooth(): relations are evaluated as they are, never held
+  int quiet_ = 0;                // inside noEvent() or smooth(): relations are evaluated as they are, never held
+  std::set<std::string> bools_;  // what this translation wrote as a bool: comparisons and logical expressions
   const std::function<std::string(std::string_view, bool)>& name_;
 };
 
@@ -2921,12 +2930,12 @@ std::string ode_cpp(const Spec& s) {
         "template <class M>\nconstexpr bool kHasDiscrete = requires(const M& m) { m.d(); };\n"
         "static_assert(kHasDiscrete<paperboat::Model>, \"this station's events need Simplicial with a Model's discrete "
         "state (articula#183)\");\n"
-        "constexpr std::size_t kDiscrete = " +
+        "[[maybe_unused]] constexpr std::size_t kDiscrete = " +
         std::to_string(nd) + ", kRelations = " + std::to_string(nr) +
         ", kWhen = kDiscrete + kRelations, kConditions = " + std::to_string(nc) + ";\n" +
         (nc ? "constexpr bool kAtStart[] = {" + starts_at + "};  // a condition reading initial()\n" : "") +
-        "constexpr std::size_t kStart = static_cast<std::size_t>(-1);  // settle() at the start: no relation has "
-        "crossed\n"
+        "[[maybe_unused]] constexpr std::size_t kStart = static_cast<std::size_t>(-1);  // settle() at the start: no "
+        "relation has crossed\n"
         "constexpr int kEventRounds = 100;\n" +
         (nr ? "constexpr bool kAbove[] = {" + above + "};  // true when g > 0\nconstexpr bool kEqual[] = {" + equal +
                   "};  // true at g = 0\n\n"

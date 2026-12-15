@@ -215,7 +215,7 @@ TEST_CASE("a model from outside the workspace switches to its folder or its hub"
 }
 // #382: New model writes the file, then loads it in omc. When omc can't start (macOS QA: no podman, docker's daemon
 // stopped, no omc), the open fails with paperboatd's words and leaves nothing behind: no file, no folder made for it. A
-// file that was there already stays as it was.
+// file that was there already stays as it was, and so does one saved into while omc took its time to fail.
 TEST_CASE("a new model whose omc can't start leaves no file behind (#382)", "[articula]") {
   const Store store;
   const fs::path dir = store.home.parent_path() / "lab";
@@ -230,6 +230,19 @@ TEST_CASE("a new model whose omc can't start leaves no file behind (#382)", "[ar
   REQUIRE(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
   REQUIRE(::listen(listener, 4) == 0);
   std::atomic<bool> done{false};
+  const std::string saved = "model Saved\n  Real x;\nend Saved;\n";
+  struct Into {
+    std::mutex m;
+    fs::path p;
+    fs::path load() {
+      std::lock_guard l(m);
+      return p;
+    }
+    void store(fs::path v) {
+      std::lock_guard l(m);
+      p = std::move(v);
+    }
+  } save_into;
   std::thread daemon([&] {
     for (pollfd p{listener, POLLIN, 0}; !done.load(); p.revents = 0) {
       if (::poll(&p, 1, 100) != 1) continue;
@@ -243,6 +256,8 @@ TEST_CASE("a new model whose omc can't start leaves no file behind (#382)", "[ar
         }
         const json m = json::parse(line);
         line.clear();
+        // while omc takes its time to fail, another window saves into the new model
+        if (const fs::path f = save_into.load(); !f.empty()) std::ofstream(f) << saved;
         const std::string reply = json{{"id", m["id"]}, {"ok", false}, {"error", why}}.dump() + "\n";
         if (::write(c, reply.data(), reply.size()) < 0) break;
       }
@@ -260,6 +275,13 @@ TEST_CASE("a new model whose omc can't start leaves no file behind (#382)", "[ar
       CHECK_FALSE(fs::exists(dir / file));
       CHECK_FALSE(fs::exists(dir / "models"));
     }
+    // saved into while omc took its time to fail: the user's work now, kept with its folders, as it was saved
+    save_into.store(dir / "work" / "Decay.mo");
+    const json changed = op(omc, {{"op", "open"}, {"file", "work/Decay.mo"}});
+    save_into.store({});
+    CHECK(changed["ok"] == false);
+    REQUIRE(fs::exists(dir / "work" / "Decay.mo"));
+    CHECK(read_text(dir / "work" / "Decay.mo") == saved);
     // a file that was there: kept, as it was
     CHECK(op(omc, {{"op", "open"}, {"file", "Kept.mo"}})["ok"] == false);
     CHECK(read_text(dir / "Kept.mo") == "model Kept\nend Kept;\n");

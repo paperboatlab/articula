@@ -45,6 +45,8 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include "articula/posix.hpp"
 #endif
 
 #include "articula/generate.hpp"
@@ -126,29 +128,15 @@ struct RunProc {
 
 // `workdir` as the host and as omc see it (a container's processes show its own paths in /proc).
 std::vector<RunProc> run_processes(const Omc& omc) {
-  const std::string workdir = omc.workdir(), inside = omc.omc_path(workdir);
   std::vector<RunProc> out;
-#ifdef __linux__
+#ifndef _WIN32
   static const std::set<std::string> keep = {"omc",    "catatonit", "tini", "docker-init",
                                              "conmon", "podman",    "sh",   "bash"};
-  std::error_code ec;
-  for (const auto& e : fs::directory_iterator("/proc", ec)) {
-    const std::string name = e.path().filename().string();
-    if (name.empty() ||
-        !std::all_of(name.begin(), name.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
-      continue;
-    std::error_code ignore;
-    const std::string cwd = fs::read_symlink(e.path() / "cwd", ignore).string();
-    if (cwd != workdir && cwd != inside) continue;
-    std::ifstream comm_file(e.path() / "comm");
-    std::string comm;
-    std::getline(comm_file, comm);
-    if (keep.contains(comm)) continue;
-    const std::string exe = fs::read_symlink(e.path() / "exe", ignore).string();
-    out.push_back({std::stoi(name), exe.starts_with(cwd + "/")});
-  }
+  const std::string workdir = omc.workdir();
+  for (const auto& p : posix::processes_in({workdir, omc.omc_path(workdir)}))
+    if (!keep.contains(p.name)) out.push_back({p.pid, p.exe.starts_with(p.cwd + "/")});
 #else
-  (void)omc;  // ponytail: /proc only; the phase needs Linux for now
+  (void)omc;
 #endif
   return out;
 }

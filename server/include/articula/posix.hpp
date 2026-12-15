@@ -2,8 +2,14 @@
 // as system time, which libc++ has no clock_cast for.
 #pragma once
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <set>
+#include <string>
+#include <vector>
 
 #ifndef _WIN32
 #include <fcntl.h>
@@ -48,6 +54,44 @@ inline void close_from(int first) {
   if (::close_range(static_cast<unsigned>(first), ~0U, 0) == 0) return;
 #endif
   for (int fd = first, n = static_cast<int>(::sysconf(_SC_OPEN_MAX)); fd < n; ++fd) ::close(fd);
+}
+
+// A process as processes_in finds it: its id, working folder, executable and name (Linux's comm: 15 characters).
+struct Proc {
+  int pid;
+  std::string cwd, exe, name;
+};
+
+// The processes this user can see whose working folder is one of `cwds`, each as given or resolved (a folder under
+// macOS's /var is /private/var to the kernel): a run's compiler and simulator in omc's work folder (simulate.cpp).
+inline std::vector<Proc> processes_in(const std::set<std::string>& cwds) {
+  std::set<std::string> wanted;
+  for (const auto& d : cwds) {
+    if (d.empty()) continue;
+    wanted.insert(d);
+    std::error_code ec;
+    if (const auto c = std::filesystem::weakly_canonical(d, ec); !ec) wanted.insert(c.string());
+  }
+  std::vector<Proc> out;
+#ifdef __linux__
+  std::error_code ec;
+  for (const auto& e : std::filesystem::directory_iterator("/proc", ec)) {
+    const std::string name = e.path().filename().string();
+    if (name.empty() ||
+        !std::all_of(name.begin(), name.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
+      continue;
+    std::error_code ignore;
+    const std::string cwd = std::filesystem::read_symlink(e.path() / "cwd", ignore).string();
+    if (!wanted.contains(cwd)) continue;
+    std::ifstream comm_file(e.path() / "comm");
+    std::string comm;
+    std::getline(comm_file, comm);
+    out.push_back({std::stoi(name), cwd, std::filesystem::read_symlink(e.path() / "exe", ignore).string(), comm});
+  }
+#else
+  (void)wanted;
+#endif
+  return out;
 }
 
 }  // namespace articula::posix

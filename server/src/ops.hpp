@@ -179,7 +179,7 @@ json op_package_pack(const json& in);
 // ── server.cpp: HTTP and WebSocket, and the articula/0 ops by name (ops(), handle()).
 
 std::string wire(const json& message);
-std::string status(OmcState state, const std::string& version, const std::string& mode);
+std::string status(OmcState state, const std::string& version, const std::string& mode, const std::string& error = "");
 std::string as_utf8(std::string bytes);
 
 }  // namespace articula

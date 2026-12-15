@@ -5,8 +5,9 @@ import { heardServer, serverReplaced, watchServer, type ServerHello } from "@pap
 import { docsUrl } from "../shell/docs.ts";
 
 export type OmcState = "ready" | "checking" | "failed";
-/** `mode`: how omc runs, native | podman | docker (#2); "" before it starts. */
-export type OmcStatus = { state: OmcState; version: string; mode?: string };
+/** `mode`: how omc runs, native | podman | docker (#2); "" before it starts. `error`: why omc failed, in paperboatd's
+ *  words (the server's, #268); none when the server itself went away. */
+export type OmcStatus = { state: OmcState; version: string; mode?: string; error?: string };
 
 /** One message omc streamed to the Console: the same shape the server's message cards use. */
 export type OmcLog = {
@@ -187,7 +188,12 @@ export class OmcClient {
       return;
     }
     if (msg.op === "status" && msg.state) {
-      this.setStatus({ state: msg.state, version: msg.version ?? "", mode: msg.mode ?? "" });
+      this.setStatus({
+        state: msg.state,
+        version: msg.version ?? "",
+        mode: msg.mode ?? "",
+        ...(msg.state === "failed" && msg.error ? { error: msg.error } : {}),
+      });
       return;
     }
     if (msg.op === "settings" && msg.id === undefined) {
@@ -241,7 +247,7 @@ export class OmcClient {
     this.status = status;
     clearTimeout(this.pending);
     const say = () => {
-      const key = `${status.state}|${status.version}|${status.mode ?? ""}`;
+      const key = `${status.state}|${status.version}|${status.mode ?? ""}|${status.error ?? ""}`;
       if (key !== this.shown) (this.shown = key), this.onStatus(status);
     };
     if (status.state === "checking" && this.shown) this.pending = setTimeout(say, 400);

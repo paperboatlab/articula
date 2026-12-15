@@ -1,7 +1,8 @@
 // The wait while omc starts and the first model opens (REBRAND "Splash", agent-docs/rebrand/apps/splash):
 // the kit's Splash, one line per step the open waits on (omc's session, the MSL, the file, reading the
 // model) and its specifics in mono; it finishes the unfold before the window shows (`onReady`). Failed:
-// Retry and Show log (omc's messages so far, under the splash); slow: the kit's "Taking longer than usual".
+// Retry and Show log (omc's messages so far and why it failed, under the splash); slow: the kit's "Taking longer than
+// usual".
 import { useState } from "react";
 import { Splash } from "@paperboatlab/ui";
 import type { OmcLog, OmcStatus } from "../omc/omc.ts";
@@ -14,7 +15,9 @@ export function openingWords(status: OmcStatus, stage: OpenStep, error: string):
   // an error before omc's first answer is its session's: paperboatd's words for how it ended (#69)
   if (error)
     return { say: stage.step === "omc" ? "OpenModelica didn't start" : "The model didn't open", detail: error };
-  if (status.state === "failed") return { say: "OpenModelica didn't start", detail: "the Articula server went away" };
+  // failed: paperboatd's words for why (no podman or docker, no omc: #268); none, the server itself went away
+  if (status.state === "failed")
+    return { say: "OpenModelica didn't start", detail: status.error || "the Articula server went away" };
   if (stage.step === "library") return { say: "Loading the Modelica Standard Library", detail: omc };
   if (stage.step === "file") return { say: "Opening the model", detail: omc };
   if (stage.step === "read")
@@ -23,6 +26,13 @@ export function openingWords(status: OmcStatus, stage: OpenStep, error: string):
       detail: `${stage.file.split("/").pop()} · ${stage.part ? `part ${stage.part[0] + 1} of ${stage.part[1]}` : "parts, icons and wires"}`,
     };
   return { say: "Starting OpenModelica", detail: omc };
+}
+
+/** Show log's lines: omc's messages so far, then why it failed when none of them says so (#268: omc that never started
+ *  said nothing, and the cause is paperboatd's). */
+export function openingLog(log: OmcLog[], status: OmcStatus, error: string): OmcLog[] {
+  const why = error || (status.state === "failed" ? (status.error ?? "") : "");
+  return why && !log.some((m) => m.text === why) ? [...log, { level: "error", text: why }] : log;
 }
 
 export function Opening({
@@ -56,7 +66,7 @@ export function Opening({
         ready={ready && !failed}
         onReady={onReady}
         onRetry={onRetry}
-        onLog={() => setShown((s) => (s ? null : log()))}
+        onLog={() => setShown((s) => (s ? null : openingLog(log(), status, error)))}
       />
       {shown && (
         <pre className="opening-log" aria-label="omc's messages">

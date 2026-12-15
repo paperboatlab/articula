@@ -147,6 +147,17 @@ try {
   page.on("response", (r) => r.status() >= 400 && fail(`${r.status()} for ${r.url()}`));
   const at = (p: string) => page.waitForFunction((want) => location.href.endsWith(want), p, { timeout: 5000 });
   const doc = page.locator("article.pb-reader-doc"); // the page as the reader draws it
+  // the reader changes the address before it scrolls: wait until the heading is at the top of the view, then read where
+  // it is (after 5 s, wherever it is: the check fails with its position)
+  const landed = async (heading: string) => {
+    const inPlace = (sel: string) => {
+      const top = document.querySelector(sel)?.getBoundingClientRect().top ?? -1;
+      return top >= 0 && top < 300;
+    };
+    await page.waitForFunction(inPlace, heading, { timeout: 5000 }).catch(() => {});
+    const top = await page.locator(heading).evaluate((h) => h.getBoundingClientRect().top);
+    assert.ok(top >= 0 && top < 300, `the heading at the top of the view (${Math.round(top)} px)`);
+  };
 
   await step("the start page draws the reader and its contents", async () => {
     await page.goto(base);
@@ -191,14 +202,12 @@ try {
     await page.goto(`${base}export.html`);
     await doc.getByRole("link", { name: "Events", exact: true }).click();
     await at("export.html#events");
-    const top = await page.locator("#events").evaluate((h) => h.getBoundingClientRect().top);
-    assert.ok(top >= 0 && top < 300, `the heading at the top of the view (${Math.round(top)} px)`);
+    await landed("#events");
   });
   await step("a help id's page goes on to its page and lands on the heading", async () => {
     await page.goto(`${base}help/articula.panel.simulate.html`);
     await at("workbench.html#simulating");
-    const top = await page.locator("#simulating").evaluate((h) => h.getBoundingClientRect().top);
-    assert.ok(top >= 0 && top < 300, `the heading at the top of the view (${Math.round(top)} px)`);
+    await landed("#simulating");
   });
   await step("a message's help id lands on its section of Messages", async () => {
     const help: Record<string, string> = JSON.parse(fs.readFileSync(path.join(root, "reader/help.json"), "utf8")).help;

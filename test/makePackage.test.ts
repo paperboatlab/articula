@@ -104,7 +104,7 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
     await page.locator(".toast", { hasText: "my-tools 0.2.0 made" }).waitFor(); // the version make's answer says
     assert.match(
       (await page.locator(".toast", { hasText: "my-tools 0.2.0 made" }).textContent()) ?? "",
-      /in Pump study\/packages\/my-tools · installed for you · 2 add-ons/,
+      /in Pump study\/packages\/my-tools · installed for you · 2 app packages/,
     );
     assert.equal(await dialog.count(), 0, "the dialog closed");
     const asked = (await calls()).filter((c) => !c.includes("--dry-run"));

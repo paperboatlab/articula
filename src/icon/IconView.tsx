@@ -23,7 +23,7 @@ import {
   type Weight,
 } from "@paperboatlab/ui/canvas";
 import { CompactBlock } from "@paperboatlab/ui/canvas";
-import { describe, Key, NumberField } from "@paperboatlab/ui";
+import { commandKey, describe, Key, NumberField } from "@paperboatlab/ui";
 import { Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { SideSelect } from "../variables/SideSelect.tsx";
@@ -257,7 +257,7 @@ export function IconView() {
         setSelected(-1);
         previewRef.current = null;
         setPreview(null);
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selected >= 0) {
+      } else if (commandKey(e) && e.key.toLowerCase() === "d" && selected >= 0) {
         e.preventDefault();
         const prim = draft.g[selected];
         if (!prim) return;

@@ -1,6 +1,7 @@
 // Running the paperboat CLI: its binary, a command's output or JSON, a process streamed to a log, a free port, whether
 // a port listens.
 
+#include "articula/posix.hpp"
 #include "ops.hpp"
 
 #include <algorithm>
@@ -157,7 +158,7 @@ pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log,
     dup2(fd, 2);
     // nothing else of the server's: a station that kept its listening socket would hold the
     // server's port after the server is gone
-    close_range(3, ~0U, 0);
+    posix::close_from(3);
     execvp(bin.c_str(), argv.data());
     dprintf(2, "cannot run %s: %s\n", bin.c_str(), std::strerror(errno));
     _exit(127);
@@ -229,7 +230,7 @@ int run_process_streaming(const std::string& bin, const std::vector<std::string>
   for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
   argv.push_back(nullptr);
   int fds[2];
-  if (pipe2(fds, O_CLOEXEC) != 0) throw say("articula.msg.pipe-failed");
+  if (posix::pipe_cloexec(fds) != 0) throw say("articula.msg.pipe-failed");
   const pid_t pid = fork();
   if (pid == 0) {
     setsid();
@@ -237,7 +238,7 @@ int run_process_streaming(const std::string& bin, const std::vector<std::string>
     dup2(null, 0);
     dup2(fds[1], 1);
     dup2(fds[1], 2);
-    close_range(3, ~0U, 0);
+    posix::close_from(3);
     execvp(bin.c_str(), argv.data());
     dprintf(2, "cannot run %s: %s\n", bin.c_str(), std::strerror(errno));
     _exit(127);

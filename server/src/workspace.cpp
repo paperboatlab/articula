@@ -1,6 +1,7 @@
 // The workspace (a folder, a hub, or none: the Start page), switched at runtime, and what goes with it: hubs,
 // recent.json, settings.json, the hub's other apps.
 
+#include "articula/posix.hpp"
 #include "ops.hpp"
 #include "state.hpp"
 
@@ -97,7 +98,7 @@ json hub_tree(const fs::path& root, std::size_t* count = nullptr) {
     }
     for (const fs::path& f : files) {
       if (f.extension() == ".mo" && f.filename() != "package.mo") ++mo;
-      const auto at = std::chrono::clock_cast<std::chrono::system_clock>(fs::last_write_time(f, ec));
+      const auto at = file_time_to_system(fs::last_write_time(f, ec));
       entries.push_back({{"name", f.filename().string()},
                          {"path", fs::relative(f, root).generic_string()},
                          {"kind", "file"},

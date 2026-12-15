@@ -417,8 +417,8 @@ TEST_CASE("the MSL icon cache keeps its classes under its key, and starts afresh
   const auto long_ago = fs::file_time_type::clock::now() - std::chrono::hours(24 * 40);
   fs::last_write_time(file, long_ago);
   CHECK(mo::read_icon_cache(file, "4.0.0 · a").size() == 2);
-  CHECK(fs::last_write_time(file) >
-        long_ago + std::chrono::hours(24));               // read is used: pruning goes by that, not the last write
+  // read is used: pruning goes by that, not the last write (one bool for Catch: libc++'s file time has no <<)
+  CHECK((fs::last_write_time(file) > long_ago + std::chrono::hours(24)));
   CHECK(mo::read_icon_cache(file, "4.1.0 · a").empty());  // another MSL (or another build): afresh
   CHECK(mo::read_icon_cache(file, "4.0.0 · a").empty());
   std::ofstream(file, std::ios::trunc) << R"({"key":5})" << '\n'

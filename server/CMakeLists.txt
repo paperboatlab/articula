@@ -101,6 +101,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/model_ops_test.cpp
     tests/omc_test.cpp
     tests/packages_test.cpp
+    tests/posix_test.cpp
     tests/station_test.cpp
     tests/trash_test.cpp
     tests/workspace_test.cpp

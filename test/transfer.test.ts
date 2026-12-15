@@ -103,12 +103,9 @@ test("a data table goes into the model: its rows inline, each number as the file
 
 // A model made by Import ▸ Data table exports on the ODE path under Auto (#257): the table the import writes, generated
 // as a station by omc (Paperboat's omc runtime, in the sandbox npm test runs in).
-const skipOmc =
-  process.platform !== "linux"
-    ? "Linux only"
-    : !fs.existsSync(serverBin)
-      ? "no server (npm run build:server)"
-      : !hasOmc() && "no omc (paperboat's omc runtime)";
+const skipOmc = !fs.existsSync(serverBin)
+  ? "no server (npm run build:server)"
+  : !hasOmc() && "no omc (paperboat's omc runtime)";
 test("an imported data table exports on the ODE path (#257)", { skip: skipOmc, timeout: 600_000 }, () => {
   if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
     throw new Error("transfer.test.ts: not in a sandbox: npm test runs in one");

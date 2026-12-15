@@ -45,9 +45,9 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
     // folders start closed (paperboat-ui#360): open the package first
     await page.locator('[role=treeitem][data-path="/w/models"]').focus();
     await page.keyboard.press("ArrowRight");
-    // Ctrl click two: chosen, nothing opened; the palette hears them
-    await row("PumpStation").click({ modifiers: ["Control"] });
-    await row("Valve").click({ modifiers: ["Control"] });
+    // Ctrl click two (Cmd on a Mac, where Ctrl click is a right click): chosen, nothing opened; the palette hears them
+    await row("PumpStation").click({ modifiers: ["ControlOrMeta"] });
+    await row("Valve").click({ modifiers: ["ControlOrMeta"] });
     assert.deepEqual(await page.evaluate(() => window.chosen), ["/w/models/PumpStation.mo", "/w/models/Valve.mo"]);
     assert.deepEqual(
       (await calls()).filter((c) => c.startsWith("open")),
@@ -74,7 +74,7 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
       true,
       "a warning, never a refusal",
     );
-    await page.keyboard.press("Control+A");
+    await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type("my-tools");
     await dialog.getByText("MyTools").waitFor();
     assert.equal(await taken.count(), 0);

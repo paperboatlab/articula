@@ -643,7 +643,10 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
   const std::string code = mo::ode_from_dae(xml, "Relay");
   INFO(code);
   // on, then x < lo and x < hi, held; pre(on) is on's slot; noEvent(x > 0.6) as it is
-  CHECK(code.find("v.on = (((!d[0]) && (d[1] != 0.0)) || (d[0] && (d[2] != 0.0)));") != std::string::npos);
+  // a Boolean as a condition is compared with 0: clang's -Wfloat-conversion refuses a double read as a bool (#371)
+  CHECK(code.find("v.on = (((!(d[0] != 0.0)) && (d[1] != 0.0)) || ((d[0] != 0.0) && (d[2] != 0.0)));") !=
+        std::string::npos);
+  CHECK(code.find("v.der_x = ((v.on != 0.0) ? 1.0 : (-0.5));") != std::string::npos);
   CHECK(code.find("(x[0] > 0.6)") != std::string::npos);
   std::string smooth = xml;  // omc makes no events inside smooth(), so neither does the station
   smooth.replace(smooth.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40,

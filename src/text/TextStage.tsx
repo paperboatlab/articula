@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { Key } from "@paperboatlab/ui";
+import { commandKey, Key } from "@paperboatlab/ui";
 import { Editor as CodeEditor, type DocStates, type EditorSettings } from "@paperboatlab/ui/editor";
 import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
@@ -182,7 +182,7 @@ export function TextStage({
   dirtyRef.current = dirty;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && dirtyRef.current) {
+      if (commandKey(e) && e.key.toLowerCase() === "s" && dirtyRef.current) {
         e.preventDefault();
         e.stopPropagation();
         void saveRef.current();

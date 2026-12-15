@@ -117,9 +117,10 @@ std::map<std::string, bool> top_inputs(Omc& omc, const std::string& model) {
 
 // --- a run's processes -------------------------------------------------------------------------
 // omc compiles a model (make, gcc, ld) and runs its executable in its own work folder. Natively
-// and in podman (the folder is mounted at the same path, the processes are the user's) they show
-// in /proc with that folder as their cwd: how Simulate tells compiling from simulating, and how
-// Cancel stops it. omc itself and a container's init live there too and are left alone.
+// and in podman on Linux (the folder is mounted at the same path, the processes are the user's) they
+// show with that folder as their cwd (/proc on Linux, libproc on macOS: posix::processes_in): how
+// Simulate tells compiling from simulating, and how Cancel stops it. A podman machine's processes
+// are in its VM, not here. omc itself and a container's init live there too and are left alone.
 
 struct RunProc {
   int pid;
@@ -144,11 +145,11 @@ std::vector<RunProc> run_processes(const Omc& omc) {
 }  // namespace
 
 /** Cancel: stop whatever the run has going in omc's work folder, for a second (make starts the next
-    step); when none shows (not Linux, or omc itself is busy), end omc's session instead. */
+    step); when none shows (Windows, a podman machine, or omc itself is busy), end omc's session instead. */
 json op_cancel(Omc& omc) {
   server_state().simulate.cancelled = true;
   int stopped = 0;
-#ifdef __linux__
+#ifndef _WIN32
   for (int i = 0; i < 10; ++i) {
     for (const auto& p : run_processes(omc)) stopped += ::kill(p.pid, SIGTERM) == 0;
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

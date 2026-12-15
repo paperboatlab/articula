@@ -16,6 +16,10 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
+
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0  // an older macOS: unix_socket sets SO_NOSIGPIPE instead
 #endif
@@ -87,6 +91,22 @@ inline std::vector<Proc> processes_in(const std::set<std::string>& cwds) {
     std::string comm;
     std::getline(comm_file, comm);
     out.push_back({std::stoi(name), cwd, std::filesystem::read_symlink(e.path() / "exe", ignore).string(), comm});
+  }
+#elif defined(__APPLE__)
+  // no /proc: libproc. Another user's processes refuse PROC_PIDVNODEPATHINFO and are passed over.
+  std::vector<pid_t> pids(static_cast<std::size_t>(std::max(::proc_listallpids(nullptr, 0), 0)) + 64);
+  const int n = ::proc_listallpids(pids.data(), static_cast<int>(pids.size() * sizeof(pid_t)));
+  for (int i = 0; i < std::min(n, static_cast<int>(pids.size())); ++i) {
+    const pid_t pid = pids[static_cast<std::size_t>(i)];
+    proc_vnodepathinfo info{};
+    if (pid <= 0 || ::proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, sizeof info) != sizeof info) continue;
+    const std::string cwd = info.pvi_cdir.vip_path;
+    if (!wanted.contains(cwd)) continue;
+    char exe[PROC_PIDPATHINFO_MAXSIZE] = {};
+    char name[2 * MAXCOMLEN + 1] = {};
+    if (::proc_pidpath(pid, exe, sizeof exe) <= 0) exe[0] = 0;
+    if (::proc_name(pid, name, sizeof name) <= 0) name[0] = 0;
+    out.push_back({pid, cwd, exe, name});
   }
 #else
   (void)wanted;

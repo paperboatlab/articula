@@ -77,7 +77,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `pst.cpp`, `pst.hpp` | Reads a station package (`.pst`, a zip) for `articula export --from-pst`. |
 | `trash.cpp`, `trash.hpp` | The trash shared by every Paperboat app (same format and rules as the kit's). |
 | `win32.cpp`, `win32.hpp` | The Windows branches for processes, libraries and the environment. |
-| `posix.hpp` | The POSIX calls that differ between Linux and macOS (a close-on-exec socket and pipe, `close_from`), and a file time as system time. |
+| `posix.hpp` | The POSIX calls that differ between Linux and macOS (a close-on-exec socket and pipe, `close_from`, `processes_in`: the processes working in a folder, from `/proc` or libproc), and a file time as system time. |
 | `text.hpp` | Small text helpers the server's files share: `trim`, `unquote_all`, `short_name`, `parse_num`, `split_named`. |
 | `said.hpp` | Generated: the server's messages from `src/messages.ts`. Do not edit; run `npm run docs:export`. |
 

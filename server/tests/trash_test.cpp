@@ -147,3 +147,45 @@ TEST_CASE("the trash keeps a user's trashed.json whole, never follows a symlink 
   CHECK(bin.restore(odd["id"])["path"] == "odd.mo");
   fs::remove_all(root);
 }
+
+TEST_CASE(
+    "a case-insensitive disk: the trash in another case is still the trash, so nothing goes into it and emptying "
+    "it loses nothing",
+    "[trash]") {
+  // paperboat-ui#386's hole, kept shut here: the checks compare real paths, and fs::canonical gives each name in the
+  // disk's case (realpath), so `.ARTICULA/trash` is the trash on macOS's disk too
+  namespace trash = articula::trash;
+  const auto root = fs::temp_directory_path() / "articula_trash_case";
+  fs::remove_all(root);
+  fs::create_directories(root);
+  std::ofstream(root / "case.mo") << "";
+  if (!fs::exists(root / "CASE.mo")) {
+    fs::remove_all(root);
+    SKIP("the disk here tells A.mo from a.mo (it runs on macOS's)");
+  }
+  const auto read = [](const fs::path& f) {
+    std::ifstream in(f);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  };
+  trash::Folder bin(root, root / ".articula" / "trash", "Articula");
+  std::ofstream(root / "a.mo") << "a";
+  std::ofstream(root / "c.mo") << "c";
+  const std::string a = bin.put("a.mo")["id"], c = bin.put("c.mo")["id"];
+  // a restore into another entry, named in another case: it would sit in that entry and go when the trash is emptied
+  CHECK_THROWS_AS(bin.restore(c, ".ARTICULA/trash/" + a + "/c.mo"), trash::Refused);
+  CHECK_THROWS_AS(bin.restore(c, ".articula/TRASH/" + a + "/c.mo"), trash::Refused);
+  CHECK_THROWS_AS(bin.restore(c, ".Articula/Trash/c.mo"), trash::Refused);
+  CHECK_THROWS_AS(bin.put(".ARTICULA/trash"), trash::Refused);
+  CHECK_THROWS_AS(bin.put(".ARTICULA/trash/" + a + "/a.mo"), trash::Refused);
+  CHECK_THROWS_AS(bin.inside(".ARTICULA/trash/x.mo"), trash::Refused);
+  CHECK(bin.restore(c)["path"] == "c.mo");
+  bin.purge();
+  CHECK(read(root / "c.mo") == "c");
+  // a newcomer in another case is still a newcomer: the restored file goes beside it, neither is overwritten
+  const std::string again = bin.put("c.mo")["id"];
+  std::ofstream(root / "C.mo") << "new";
+  CHECK(bin.restore(again)["path"] == "c (restored).mo");
+  CHECK(read(root / "C.mo") == "new");
+  CHECK(read(root / "c (restored).mo") == "c");
+  fs::remove_all(root);
+}

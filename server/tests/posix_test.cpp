@@ -4,6 +4,10 @@
 #include "articula/posix.hpp"
 
 #include <fcntl.h>
+#include <signal.h>
+#include <sys/wait.h>
+
+#include <thread>
 
 #ifndef _WIN32
 TEST_CASE("a child keeps none of the server's descriptors; its pipe and socket close on exec (#260)", "[posix]") {
@@ -29,6 +33,32 @@ TEST_CASE("a child keeps none of the server's descriptors; its pipe and socket c
   REQUIRE(WIFEXITED(status));
   CHECK(WEXITSTATUS(status) == 0);
   for (const int fd : {fds[0], fds[1], sock, high}) ::close(fd);
+}
+
+TEST_CASE("a process working in a folder is found there, so Cancel can stop a run (#267)", "[posix]") {
+  // the folder as the server has it: under macOS's $TMPDIR, /var/folders/…, which the kernel calls /private/var/…
+  const fs::path dir = fs::temp_directory_path() / ("articula-posix-procs-" + std::to_string(getpid()));
+  fs::create_directories(dir);
+  const pid_t pid = fork();
+  if (pid == 0) {
+    if (::chdir(dir.c_str()) != 0) _exit(127);
+    ::execl("/bin/sleep", "sleep", "30", static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  REQUIRE(pid > 0);
+  std::vector<articula::posix::Proc> found;
+  for (int i = 0; i < 50 && found.empty(); ++i) {  // until it has exec'd
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    for (const auto& p : articula::posix::processes_in({dir.string()}))
+      if (p.pid == pid && p.name == "sleep") found.push_back(p);
+  }
+  ::kill(pid, SIGTERM);
+  ::waitpid(pid, nullptr, 0);
+  fs::remove_all(dir);
+  REQUIRE(found.size() == 1);
+  CHECK(found[0].cwd == fs::weakly_canonical(dir).string());
+  CHECK(fs::path(found[0].exe).filename() == "sleep");
+  CHECK(articula::posix::processes_in({(dir / "elsewhere").string()}).empty());
 }
 #endif
 

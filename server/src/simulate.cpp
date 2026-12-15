@@ -45,6 +45,8 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include "articula/posix.hpp"
 #endif
 
 #include "articula/generate.hpp"
@@ -115,9 +117,10 @@ std::map<std::string, bool> top_inputs(Omc& omc, const std::string& model) {
 
 // --- a run's processes -------------------------------------------------------------------------
 // omc compiles a model (make, gcc, ld) and runs its executable in its own work folder. Natively
-// and in podman (the folder is mounted at the same path, the processes are the user's) they show
-// in /proc with that folder as their cwd: how Simulate tells compiling from simulating, and how
-// Cancel stops it. omc itself and a container's init live there too and are left alone.
+// and in podman on Linux (the folder is mounted at the same path, the processes are the user's) they
+// show with that folder as their cwd (/proc on Linux, libproc on macOS: posix::processes_in): how
+// Simulate tells compiling from simulating, and how Cancel stops it. A podman machine's processes
+// are in its VM, not here. omc itself and a container's init live there too and are left alone.
 
 struct RunProc {
   int pid;
@@ -126,29 +129,15 @@ struct RunProc {
 
 // `workdir` as the host and as omc see it (a container's processes show its own paths in /proc).
 std::vector<RunProc> run_processes(const Omc& omc) {
-  const std::string workdir = omc.workdir(), inside = omc.omc_path(workdir);
   std::vector<RunProc> out;
-#ifdef __linux__
+#ifndef _WIN32
   static const std::set<std::string> keep = {"omc",    "catatonit", "tini", "docker-init",
                                              "conmon", "podman",    "sh",   "bash"};
-  std::error_code ec;
-  for (const auto& e : fs::directory_iterator("/proc", ec)) {
-    const std::string name = e.path().filename().string();
-    if (name.empty() ||
-        !std::all_of(name.begin(), name.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
-      continue;
-    std::error_code ignore;
-    const std::string cwd = fs::read_symlink(e.path() / "cwd", ignore).string();
-    if (cwd != workdir && cwd != inside) continue;
-    std::ifstream comm_file(e.path() / "comm");
-    std::string comm;
-    std::getline(comm_file, comm);
-    if (keep.contains(comm)) continue;
-    const std::string exe = fs::read_symlink(e.path() / "exe", ignore).string();
-    out.push_back({std::stoi(name), exe.starts_with(cwd + "/")});
-  }
+  const std::string workdir = omc.workdir();
+  for (const auto& p : posix::processes_in({workdir, omc.omc_path(workdir)}))
+    if (!keep.contains(p.name)) out.push_back({p.pid, p.exe.starts_with(p.cwd + "/")});
 #else
-  (void)omc;  // ponytail: /proc only; the phase needs Linux for now
+  (void)omc;
 #endif
   return out;
 }
@@ -156,11 +145,11 @@ std::vector<RunProc> run_processes(const Omc& omc) {
 }  // namespace
 
 /** Cancel: stop whatever the run has going in omc's work folder, for a second (make starts the next
-    step); when none shows (not Linux, or omc itself is busy), end omc's session instead. */
+    step); when none shows (Windows, a podman machine, or omc itself is busy), end omc's session instead. */
 json op_cancel(Omc& omc) {
   server_state().simulate.cancelled = true;
   int stopped = 0;
-#ifdef __linux__
+#ifndef _WIN32
   for (int i = 0; i < 10; ++i) {
     for (const auto& p : run_processes(omc)) stopped += ::kill(p.pid, SIGTERM) == 0;
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

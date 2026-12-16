@@ -160,10 +160,16 @@ std::optional<std::vector<Graphic>> icon_graphics(std::string_view text, std::st
   if (!lexed) return std::nullopt;
   const std::vector<Token>& code = lexed->code;
   const auto at = [&](std::size_t i) { return i < code.size() ? code[i].text : std::string_view(); };
-  // the class's own annotation is the one its `end name;` follows
+  // the class's own annotation stands alone (not after a declaration) and its `end name;` follows it
+  const auto alone = [&](std::size_t i) {
+    const std::string_view before = at(i - 1);
+    if (before == ";" || before == "equation" || before == "algorithm" || before == "public" || before == "protected")
+      return true;
+    return before == name || (before.starts_with('"') && at(i - 2) == name);  // a class with no elements
+  };
   std::size_t annotation = code.size();
-  for (std::size_t i = 0; i < code.size(); ++i) {
-    if (at(i) != "annotation" || at(i + 1) != "(") continue;
+  for (std::size_t i = 1; i < code.size(); ++i) {
+    if (at(i) != "annotation" || at(i + 1) != "(" || !alone(i)) continue;
     const std::size_t close = closing(code, i + 1);
     if (at(close + 1) == ";" && at(close + 2) == "end" && at(close + 3) == name && at(close + 4) == ";")
       annotation = i + 1;
@@ -212,9 +218,9 @@ std::optional<std::vector<Graphic>> icon_graphics(std::string_view text, std::st
   return out;
 }
 
-std::optional<std::string> reordered(std::string_view text, const std::vector<Graphic>& items,
-                                     const std::vector<std::size_t>& from) {
+std::string reordered(std::string_view text, const std::vector<Graphic>& items, const std::vector<std::size_t>& from) {
   const auto cut = [&](Graphic::Range r) { return text.substr(r.begin, r.end - r.begin); };
+  const std::string_view newline = text.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
   std::string out;
   std::size_t done = 0;
   const auto put = [&](Graphic::Range place, std::string_view what) {
@@ -223,14 +229,15 @@ std::optional<std::string> reordered(std::string_view text, const std::vector<Gr
   };
   for (std::size_t i = 0; i < items.size(); ++i) {
     const Graphic &place = items[i], &item = items[from[i]];
-    const std::string_view trail = cut(item.trail);
-    if (trail.find("//") != std::string_view::npos) {
-      const std::size_t next = text.find_first_not_of(" \t", place.trail.end);
-      if (next != std::string_view::npos && text[next] != '\n' && text[next] != '\r') return std::nullopt;
-    }
     put(place.lead, cut(item.lead));
     put(place.code, cut(item.code));
-    put(place.trail, trail);
+    put(place.trail, cut(item.trail));
+    if (cut(item.trail).find("//") == std::string_view::npos) continue;
+    const std::size_t next = text.find_first_not_of(" \t", done);
+    if (next == std::string_view::npos || text[next] == '\n' || text[next] == '\r') continue;
+    const std::size_t line = text.rfind('\n', place.code.begin) + 1;  // npos + 1: the first line
+    out.append(newline).append(text.substr(line, text.find_first_not_of(" \t", line) - line));
+    done = next;  // the space that stood before that code is the indent's now
   }
   out.append(text.substr(done));
   return out;

@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <string>
+#include <vector>
 
 #include "articula/said.hpp"
 #include "articula/splice.hpp"
@@ -86,4 +87,48 @@ TEST_CASE("a save that would lose something is refused (#414)", "[articula]") {
   CHECK(refusal(file, "model A\n  Real x;\nend A;\n/* mine */", "A") == "articula.msg.save-comment");
   // one the edit took away with what it was about is the edit's
   CHECK(refusal(file, "model A\nend A;\n", "A").empty());
+}
+
+namespace {
+
+// `text`, the class `name`, with its Icon's items in the order `from`, or what stands in the way.
+std::string turned(const std::string& text, const std::vector<std::size_t>& from, const std::string& name = "M") {
+  const auto items = mo::icon_graphics(text, name);
+  if (!items) return "no graphics";
+  REQUIRE(items->size() == from.size());
+  return mo::reordered(text, *items, from);
+}
+
+}  // namespace
+
+TEST_CASE("an icon's items change places with their comments, and every other byte stays (#424)", "[articula]") {
+  const auto cls = [](const std::string& graphics) {
+    return "model M \"a, {b}\"\n  Real x; // Rectangle()\n  annotation(\n    Icon(coordinateSystem(preserveAspectRatio "
+           "= "
+           "false), graphics = {" +
+           graphics + "}),\n    experiment(StopTime = 1));\nend M;";
+  };
+  CHECK(turned(cls("\n      // a frame\n      Rectangle(extent = {{-1, 1}, {1, -1}}), // round all\n"
+                   "      /* a, mark */ Line(points = {{0, 0}, {1, 1}}),\n      Text(textString = \"%name, }\")"),
+               {1, 0, 2}) ==
+        cls("\n      /* a, mark */ Line(points = {{0, 0}, {1, 1}}),\n      // a frame\n"
+            "      Rectangle(extent = {{-1, 1}, {1, -1}}), // round all\n      Text(textString = \"%name, }\")"));
+  // a line's comment goes with its item, to the last place too, on a line of its own there
+  CHECK(turned(cls("\n      A(), // a\n      B()"), {1, 0}) == cls("\n      B(),\n      A() // a\n      "));
+  CHECK(turned(cls("\n      A(),\n      B() // b\n    "), {1, 0}) == cls("\n      B(), // b\n      A()\n    "));
+  // the comment on the list's own line stays with the list
+  CHECK(turned(cls(" // the parts\n      A(),\n      B()"), {1, 0}) == cls(" // the parts\n      B(),\n      A()"));
+  CHECK(turned(cls("A(), B(), C()"), {2, 0, 1}) == cls("C(), A(), B()"));
+  // a `//` comment that would take the code after it along gets a line break
+  CHECK(turned(cls("\n      A(), // a\n      B(), C()"), {1, 0, 2}) == cls("\n      B(),\n      A(), // a\n      C()"));
+}
+
+TEST_CASE("an icon's items are those of the class's own annotation (#424)", "[articula]") {
+  const std::string inner = "  model M\n    annotation(Icon(graphics = {A()}));\n  end M;\n";
+  CHECK(turned("package M\n" + inner + "  annotation(Icon(graphics = {B(), C()}));\nend M;\n", {1, 0}) ==
+        "package M\n" + inner + "  annotation(Icon(graphics = {C(), B()}));\nend M;\n");
+  CHECK(turned("model M\n  Real x annotation(Icon(graphics = {A()}));\nend M;\n", {}) == "no graphics");
+  CHECK(turned("model M\n  annotation(Diagram(graphics = {A()}));\nend M;\n", {}) == "no graphics");
+  CHECK(turned("model M\r\n  annotation(Icon(graphics = {\r\n    A(), // a\r\n    B()}));\r\nend M;\r\n", {1, 0}) ==
+        "model M\r\n  annotation(Icon(graphics = {\r\n    B(),\r\n    A() // a\r\n    }));\r\nend M;\r\n");
 }

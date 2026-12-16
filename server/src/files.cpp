@@ -913,9 +913,7 @@ json op_order_icon(Omc& omc, const json& in) {
     if (n >= inherited) from[drawn[n - inherited]] = drawn[old - inherited];
   }
 
-  const auto next = reordered(cls, *items, from);
-  if (!next) return no;
-  write_file(source, text.substr(0, begin) + *next + text.substr(end));
+  write_file(source, text.substr(0, begin) + reordered(cls, *items, from) + text.substr(end));
   load_class_file(omc, source);
   return {{"done", true}};
 }

@@ -1,13 +1,14 @@
 // The server's events: omc's log lines into the Console, libraries installed or removed anywhere
 // (paperboat#258), omc's session lost and back; and the toasts and the Console's say and fail they speak through.
-import { type Log, useToasts } from "@paperboatlab/ui";
-import { type Dispatch, useEffect, useRef, useState } from "react";
+import { engineEventOf, type Log, useEngineNotices, useToasts } from "@paperboatlab/ui";
+import { type Dispatch, useCallback, useEffect, useRef, useState } from "react";
 import { libraryNews } from "../library/news.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { OmcClient, OmcStatus } from "../omc/omc.ts";
 import type { PageAction } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { failed, toast } from "./docs.ts";
+import { engineSaid, type EngineSaid } from "./engine.ts";
 
 export type ServerEventsOf = {
   actions: Actions;
@@ -70,6 +71,27 @@ export function useServerEvents(o: ServerEventsOf) {
       }),
     [omc, show],
   );
+  // The engine's news (paperboat#663): Podman starting or failed, its machine missing (made only by the key, through the
+  // server), a failed pull, a runtime run natively or emulated. The kit says each once; the splash says "Starting Podman".
+  const listen = useCallback(
+    (on: (msg: unknown) => void) => omc.onRuntime((event) => on({ type: "runtime", event })),
+    [omc],
+  );
+  useEngineNotices(listen, {
+    show,
+    dismiss: notes.dismiss,
+    app: "articula",
+    makeMachine: () => omc.op("make_machine"),
+  });
+  const [engine, setEngine] = useState<EngineSaid>(null);
+  useEffect(
+    () =>
+      omc.onRuntime((event) => {
+        const e = engineEventOf({ type: "runtime", event });
+        if (e) setEngine((was) => engineSaid(e, was));
+      }),
+    [omc],
+  );
   // omc's session: a loss after it was up stays until dismissed; its return turns the same toast done.
   const session = useRef<{ up: boolean; id?: number }>({ up: false });
   useEffect(() => {
@@ -82,5 +104,5 @@ export function useServerEvents(o: ServerEventsOf) {
     }
     if (status.state === "ready") s.up = true;
   }, [status.state, show]);
-  return { fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show };
+  return { engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show };
 }

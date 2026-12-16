@@ -69,7 +69,8 @@ jobs:
       - run: cmake --build server/build
       - run: scripts/sandbox.sh -- server/build/articula_tests
 
-  # the server on a Mac, Apple clang and libc++ (#260): no paperboatd there, so the [omc] tests skip
+  # the server on a Mac, Apple clang and libc++ (#260). A Mac runs omc in Podman since paperboat#663, but this runner has no
+  # paperboatd, Podman or machine, so the [omc] tests skip
   server-macos:
     name: Server (macOS, build, tests)
     runs-on: macos-15

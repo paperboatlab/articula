@@ -200,6 +200,13 @@ json op_manage_runtimes() {
   return json::object();
 }
 
+// Make Podman's virtual machine (`paperboat runtime machine init`): only on the user's key, never by itself.
+void make_machine(const std::function<void(const std::string& line)>& on_line, std::stop_token stop) {
+  const fs::path log = fs::temp_directory_path() / "articula-machine.log";
+  const int code = run_paperboat_streaming({"runtime", "machine", "init"}, log, on_line, std::move(stop));
+  if (code != 0) throw paperboat_failed("runtime machine init", code, log);
+}
+
 json op_app_open(const json& in) {
   const std::string app = in.value("app", ""), root = in.value("root", ""), path = in.value("path", "");
   if (app.empty() || !std::all_of(app.begin(), app.end(),

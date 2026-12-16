@@ -474,6 +474,24 @@ TEST_CASE("a package change: the libraries it changed, by whom; any other change
   CHECK(articula::used_kinds() == std::vector<std::string>{"modelica-library"});
 }
 
+TEST_CASE("an engine event: what the page says in words, and a lease's why_native; no other news", "[packages]") {
+  using nlohmann::json;
+  for (const char* name : {"engine.starting", "engine.started", "engine.start_failed", "engine.machine_missing",
+                           "engine.machine_made", "runtime.pull_failed", "packages.native_only", "runtime.emulated"}) {
+    const json e = {{"event", name}, {"engine", "podman"}};
+    CHECK(articula::engine_event(e) == e);
+  }
+  const json native = {
+      {"event", "runtime.started"}, {"runtime", "omc"}, {"owner", "articula"}, {"why_native", "no machine"}};
+  CHECK(articula::engine_event(native) == native);
+  const json plain = {{"event", "runtime.started"}, {"runtime", "omc"}, {"owner", "articula"}, {"why_native", ""}};
+  CHECK_FALSE(articula::engine_event(plain));  // every start: no news
+  CHECK_FALSE(articula::engine_event({{"event", "runtime.exited"}}));
+  CHECK_FALSE(articula::engine_event({{"event", "packages.changed"}}));
+  CHECK_FALSE(articula::engine_event(json::array()));
+  CHECK_FALSE(articula::engine_event({{"event", 3}}));
+}
+
 TEST_CASE("the server follows a running paperboatd: subscribes, and passes each library change on", "[packages]") {
   using nlohmann::json;
   namespace fs = std::filesystem;

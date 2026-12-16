@@ -7,17 +7,33 @@ import { useState } from "react";
 import { Splash } from "@paperboatlab/ui";
 import type { OmcLog, OmcStatus } from "../omc/omc.ts";
 import type { OpenStep } from "../store/index.tsx";
+import type { EngineSaid } from "./engine.ts";
 
 /** The splash's two lines for a step: what is happening, then the specifics. */
-export function openingWords(status: OmcStatus, stage: OpenStep, error: string): { say: string; detail: string } {
+export function openingWords(
+  status: OmcStatus,
+  stage: OpenStep,
+  error: string,
+  /** What the engine last said of itself (paperboat#663): Podman's machine starting is why omc waits. */
+  engine: EngineSaid = null,
+): { say: string; detail: string } {
   const version = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
   const omc = version ? `omc ${version}${status.mode ? ` · ${status.mode}` : ""}` : "paperboatd · the omc runtime";
   // an error before omc's first answer is its session's: paperboatd's words for how it ended (#69)
   if (error)
     return { say: stage.step === "omc" ? "OpenModelica didn't start" : "The model didn't open", detail: error };
-  // failed: paperboatd's words for why (no podman or docker, no omc: #268); none, the server itself went away
+  // failed: paperboatd's words for why (no podman or docker, no omc: #268; the engine's own when it says them and
+  // paperboatd's are none); none, the server itself went away
   if (status.state === "failed")
-    return { say: "OpenModelica didn't start", detail: status.error || "the Articula server went away" };
+    return {
+      say: "OpenModelica didn't start",
+      detail:
+        status.error ||
+        (engine?.state === "failed" && engine.error ? `${engine.engine}: ${engine.error}` : "") ||
+        "the Articula server went away",
+    };
+  if (engine?.state === "starting" && status.state !== "ready")
+    return { say: `Starting ${engine.engine}`, detail: "its virtual machine, then OpenModelica" };
   if (stage.step === "library") return { say: "Loading the Modelica Standard Library", detail: omc };
   if (stage.step === "file") return { say: "Opening the model", detail: omc };
   if (stage.step === "read")
@@ -43,7 +59,9 @@ export function Opening({
   onReady,
   onRetry,
   log,
+  engine = null,
 }: {
+  engine?: EngineSaid;
   status: OmcStatus;
   stage: OpenStep;
   error: string;
@@ -55,7 +73,7 @@ export function Opening({
 }) {
   const [shown, setShown] = useState<OmcLog[] | null>(null);
   const failed = !!error || status.state === "failed";
-  const { say, detail } = openingWords(status, stage, error);
+  const { say, detail } = openingWords(status, stage, error, engine);
   return (
     <div className="opening">
       <Splash

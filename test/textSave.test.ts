@@ -1,0 +1,78 @@
+// In a browser (articula#134): Ctrl S pressed while an earlier save is still writing is not dropped: it writes the
+// text as it is then, after the first, and a caller that awaits the save (the unsaved-changes guard's) hears of it
+// only when its text is on the disk. Needs a Chrome or Chromium (set CHROME); skipped without.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { buildPage, launch, skipPage } from "./browser.ts";
+
+test("a save asked for during another waits its turn and writes the text as it is then", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tsave-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("textSave", dir);
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(url);
+    const code = page.locator(".cm-content");
+    const until = async (f: () => Promise<boolean>, what: string) => {
+      for (let i = 0; i < 100 && !(await f()); i++) await page.waitForTimeout(50);
+      assert.ok(await f(), `${what}: timed out; errors: ${errors.join(" | ")}`);
+    };
+    const writes = () => page.evaluate(() => window.state.writes.length);
+    await until(async () => (await code.innerText()).includes("model A"), "the file reads");
+
+    // type, Ctrl S: the write starts and waits
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type("// one");
+    await page.keyboard.press("ControlOrMeta+s");
+    await until(async () => (await writes()) === 1, "the first write starts");
+
+    // type on, Ctrl S again, while the first is writing; and the unsaved guard's save of the handle
+    await page.keyboard.type(" two");
+    await page.keyboard.press("ControlOrMeta+s");
+    const guard = page.evaluate(() =>
+      window.editor!.save().then(
+        () => "saved",
+        (e: Error) => e.message,
+      ),
+    );
+    await page.waitForTimeout(200);
+    assert.equal(await writes(), 1, "the second waits for the first");
+
+    await page.evaluate(() => window.release());
+    await until(async () => (await writes()) === 2, "the second write starts after the first");
+    assert.equal(
+      await page.evaluate(
+        () => window.state.writes[1].endsWith("// one two\n") || window.state.writes[1].includes("// one two"),
+      ),
+      true,
+      "with the text as it is then",
+    );
+    assert.equal(await page.evaluate(() => window.state.disk.includes("// one two")), false, "not on the disk yet");
+    assert.equal(
+      await Promise.race([guard, page.waitForTimeout(100).then(() => "waiting")]),
+      "waiting",
+      "the guard waits for its text",
+    );
+    await page.evaluate(() => window.release());
+    assert.equal(await guard, "saved");
+    assert.equal(await page.evaluate(() => window.state.disk.includes("// one two")), true);
+    assert.equal(
+      await page.evaluate(() => window.state.writes.length),
+      2,
+      "no third write: the guard's text was written",
+    );
+    assert.deepEqual(errors, [], "no error in the page");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -89,6 +89,14 @@ export function TextStage({
   savedCb.current = onSaved;
   const marks = useRef({ checked, saved: "", file: model.file });
   marks.current = { checked, saved, file: model.file };
+  // the buffer and the file's text as they are now, for a save that waits its turn (the state is a render behind)
+  const nowText = useRef<string | null>(null);
+  nowText.current = text;
+  const nowSaved = useRef("");
+  nowSaved.current = saved;
+  const nowFile = useRef(model.file);
+  nowFile.current = model.file;
+  const turns = useRef<Promise<unknown>>(Promise.resolve());
   // checked on a pause, not only on Save: marks where omc says, the same as cards in Messages
   // the text's own lint's last messages, and the last check's for this file while the text is the one checked
   const parsedNow = useRef<Message[]>([]);
@@ -138,26 +146,36 @@ export function TextStage({
   }, [model.file]);
 
   const dirty = text !== null && text !== saved;
-  const save = useCallback(async () => {
-    if (readOnly) return void refused.current?.(readOnly);
-    if (text === null || text === saved || busy) return true;
-    setBusy(true);
-    setError("");
-    try {
-      await write.current(text);
-      setSaved(text);
-      savedCb.current?.();
-      return true;
-    } catch (e) {
-      // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed
-      const messages = await parse.current(text).catch(() => [] as Message[]);
-      said.current?.(messages);
-      setError(messages.length ? notLoaded(messages) : (e as Error).message);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, [text, saved, busy, readOnly]);
+  // A save asked for while another is writing waits for it, then writes the text as it is by then (#134): Ctrl S
+  // and `:w` are never dropped, and a caller that awaits one hears whether its text reached the file.
+  const save = useCallback((): Promise<boolean | void> => {
+    if (readOnly) return Promise.resolve(void refused.current?.(readOnly));
+    const file = nowFile.current;
+    const turn = turns.current.then(async () => {
+      const text = nowText.current;
+      if (nowFile.current !== file) return false; // another file shows now: this text is not its
+      if (text === null || text === nowSaved.current) return true;
+      setBusy(true);
+      setError("");
+      try {
+        await write.current(text);
+        nowSaved.current = text;
+        setSaved(text);
+        savedCb.current?.();
+        return true;
+      } catch (e) {
+        // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed
+        const messages = await parse.current(text).catch(() => [] as Message[]);
+        said.current?.(messages);
+        setError(messages.length ? notLoaded(messages) : (e as Error).message);
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    });
+    turns.current = turn;
+    return turn;
+  }, [readOnly]);
   const saveRef = useRef(save);
   saveRef.current = save;
 

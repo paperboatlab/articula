@@ -364,6 +364,8 @@ TEST_CASE("set_icon writes tokens as fixed Modelica values and refuses what it c
   CHECK_THROWS_AS(mo::icon_annotation({{"g", {{{"t", "line"}, {"p", {{0, 0}, {5, 5}}}, {"stroke", "pink"}}}}}),
                   mo::OmcError);
   CHECK_THROWS_AS(mo::icon_annotation({{"w", 2}, {"h", 2}, {"g", json::array()}}), mo::OmcError);
+  // nothing drawn: no `graphics` at all, as omc won't load a model that says graphics={} (#72)
+  CHECK(mo::icon_annotation({{"g", json::array()}}) == "Icon(coordinateSystem(extent={{-100, -100}, {100, 100}}))");
 
   mo::Omc omc;  // never started: both refuse before calling it
   CHECK(op(omc, {{"id", 1},
@@ -425,5 +427,39 @@ TEST_CASE("the MSL icon cache keeps its classes under its key, and starts afresh
                                        << R"({"class":"Modelica.A","icon":1})" << '\n';  // a header gone wrong
   CHECK(mo::read_icon_cache(file, "4.0.0 · a").empty());                                 // no cache, not a failure
   CHECK(read_text(file) == "{\"key\":\"4.0.0 · a\"}\n");                                 // and made afresh
+  fs::remove_all(dir);
+}
+
+// articula#72: an icon cleared of everything writes an Icon the model still loads and checks with (it wrote
+// graphics={}, which omc refuses to load).
+TEST_CASE("set_icon with nothing drawn leaves a model omc loads and checks", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-seticon-empty-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Plain.mo";
+  std::ofstream(file) << "model Plain\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Plain;\n";
+  {
+    mo::Omc omc(in_tmp());
+    REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}})["ok"] == true);
+    const json set = op(omc, {{"id", 2}, {"op", "set_icon"}, {"model", "Plain"}, {"icon", {{"g", json::array()}}}});
+    INFO(set.dump());
+    REQUIRE(set["ok"] == true);
+    REQUIRE(op(omc, {{"id", 3}, {"op", "save"}, {"model", "Plain"}})["ok"] == true);
+  }
+  const std::string text = read_text(file);
+  INFO(text);
+  CHECK_THAT(text, Catch::Matchers::ContainsSubstring("Icon(coordinateSystem"));
+  CHECK_THAT(text, !Catch::Matchers::ContainsSubstring("graphics = {}"));
+  CHECK_THAT(text, !Catch::Matchers::ContainsSubstring("graphics={}"));
+  // a new session loads the saved file and checks it
+  mo::Omc again(in_tmp());
+  const json reopened = op(again, {{"id", 1}, {"op", "open"}, {"file", file.string()}});
+  INFO(reopened.dump());
+  REQUIRE(reopened["ok"] == true);
+  CHECK(reopened["result"]["model"] == "Plain");
+  const json checked = op(again, {{"id", 2}, {"op", "check_model"}, {"model", "Plain"}});
+  CHECK(checked["ok"] == true);
+  CHECK(checked["result"]["equations"] == 1);
   fs::remove_all(dir);
 }

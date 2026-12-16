@@ -64,7 +64,9 @@ std::string icon_annotation(const json& icon) {
   const double ext_w = f.w;
 
   std::string out = "Icon(coordinateSystem(extent={{" + num(f.x1) + ", " + num(f.y1) + "}, {" + num(f.x1 + f.w) + ", " +
-                    num(f.y1 + f.h) + "}}), graphics={";
+                    num(f.y1 + f.h) + "}})";
+  std::string
+      graphics;  // an icon with nothing drawn has no `graphics`: omc won't load a model that says graphics={} (#72)
   bool first = true;
   for (const json& g : icon.at("g")) {
     const std::string t = g.value("t", "");
@@ -140,10 +142,10 @@ std::string icon_annotation(const json& icon) {
     } else {
       throw OmcError("icon: unknown primitive \"" + t + "\"");
     }
-    out += (first ? "" : ", ") + item;
+    graphics += (first ? "" : ", ") + item;
     first = false;
   }
-  return out + "})";
+  return out + (first ? "" : ", graphics={" + graphics + "}") + ")";
 }
 
 }  // namespace articula

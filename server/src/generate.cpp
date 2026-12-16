@@ -2,6 +2,7 @@
 
 #include "articula/import.hpp"
 #include "articula/server.hpp"
+#include "articula/write.hpp"
 #include "text.hpp"
 
 #include <algorithm>
@@ -2712,9 +2713,7 @@ void write(GenerateResult& r, const fs::path& rel, const std::string& text, bool
   const fs::path p = r.out / rel;
   if (once && fs::exists(p)) return;
   fs::create_directories(p.parent_path());
-  std::ofstream out(p, std::ios::binary);
-  out << text;
-  if (!out) throw GenerateError("cannot write " + p.string());
+  write_file(p, text);
   r.written.push_back(rel);
 }
 
@@ -4218,8 +4217,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   // a kept station.toml loses the native line an FMU-path export wrote (Articula 0.3), the user's own edits kept
   if (!o.dry && fs::exists(r.out / "station.toml")) {
     const std::string was = read_file(r.out / "station.toml");
-    if (const std::string text = without_native(was); text != was)
-      std::ofstream(r.out / "station.toml", std::ios::binary) << text;
+    if (const std::string text = without_native(was); text != was) write_file(r.out / "station.toml", text);
   }
   write(r, "descriptor.toml", descriptor(spec, scene), true);
   // A kept descriptor still follows the model gaining or losing shapes: swap the generated
@@ -4233,7 +4231,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     const std::string& from = scene ? graph : shown;
     if (const auto at = text.find(from); at != std::string::npos) {
       text.replace(at, from.size(), scene ? shown : graph);
-      std::ofstream(r.out / "descriptor.toml", std::ios::binary) << text;
+      write_file(r.out / "descriptor.toml", text);
       r.notices.push_back(std::string("descriptor.toml: the Station view is now ") +
                           (scene ? "the 3D scene" : "a graph"));
     }

@@ -203,7 +203,11 @@ export function RunNotch({
   const handleExport = async (mode: ExportMode) => {
     if (!isBalanced || busy || !canExport) return;
     setBusy(true);
-    await beforeExport?.();
+    try {
+      await beforeExport?.();
+    } catch {
+      return setBusy(false); // the save said why
+    }
     logOffset.current = 0;
     logPending.current = "";
     onLog?.("starting the station: building…", "info");

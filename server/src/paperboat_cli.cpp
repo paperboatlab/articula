@@ -149,7 +149,7 @@ pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log,
   for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
   argv.push_back(nullptr);
   const int fd = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
-  if (fd < 0) throw say("articula.msg.cannot-write", {{"path", log.string()}});
+  if (fd < 0) throw say("articula.msg.cannot-write", {{"path", log.string()}, {"why", std::strerror(errno)}});
   const pid_t pid = fork();
   if (pid == 0) {
     setsid();

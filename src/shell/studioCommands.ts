@@ -31,7 +31,6 @@ import type { ConsoleTab } from "../state/console.ts";
 import type { Dialog } from "../state/dialogs.ts";
 import { type PageState, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
-import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { articulaCommands, type Focus, type Stage, showSource } from "./commands.ts";
 import { f1Key, HELP, keyWords } from "./docs.ts";
@@ -47,7 +46,6 @@ export type StudioCommandsOf = {
   closePlace: () => void;
   current: string | null;
   editor: EditorSettings;
-  editorHandle: RefObject<TextEditorHandle | null>;
   examples: Example[];
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
@@ -115,7 +113,6 @@ export function useStudioCommands(o: StudioCommandsOf) {
     closePlace,
     current,
     editor,
-    editorHandle,
     examples,
     exportWhy,
     fail,
@@ -255,8 +252,11 @@ export function useStudioCommands(o: StudioCommandsOf) {
           value: "NewModel",
           ok: "Create",
           run: async (name) => {
-            if (editorHandle.current?.dirty) await editorHandle.current.save();
-            else if (actions.dirty) await actions.save();
+            try {
+              await saveCurrent();
+            } catch (e) {
+              return fail(e as Error, "articula.msg.not-saved");
+            }
             await actions
               .newModel(name.endsWith(".mo") ? name : `${name}.mo`)
               .catch((e) => fail(e, "articula.msg.model-not-made"));

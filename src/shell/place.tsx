@@ -126,6 +126,20 @@ export function usePlace(o: PlaceOf) {
     return actions.save();
   };
 
+  /** The autosave of the shown model before it is let go. False: it couldn't be written, its toast says why, and
+   *  whatever wanted it gone stops (#412). */
+  const autosaved = async () => {
+    try {
+      const editor = editorHandle.current;
+      if (editor?.dirty) await editor.save();
+      else if (actions.dirty) await actions.save();
+      return true;
+    } catch (err) {
+      fail(err as Error, "articula.msg.not-saved");
+      return false;
+    }
+  };
+
   /** What the workspace is now (the server's word): the tabs and models outside it go. */
   const applyPlace = (next: Place | null) => {
     const root = next?.root ?? null;
@@ -153,9 +167,7 @@ export function usePlace(o: PlaceOf) {
     const cached = content === undefined ? modelCache.current.get(file) : undefined;
     if (!cached) setFileOpen({ file }); // before the autosave: it waits on omc too
     try {
-      const editor = editorHandle.current;
-      if (autosave && editor?.dirty) await editor.save();
-      else if (autosave && actions.dirty) await actions.save();
+      if (autosave && !(await autosaved())) return;
       if (cached) actions.restore(cached);
       else {
         await actions.openFile(file, content, (step) => setFileOpen((o) => (o?.file === file ? { file, step } : o)));
@@ -171,10 +183,13 @@ export function usePlace(o: PlaceOf) {
 
   /** Close tabs (the kit's rules: the right neighbour shows, else the left; none left: no model). The
    *  shown one is saved by openDocument before it goes, unless `autosave` is off (Don't save). */
-  const closeDocuments = async (asked: string[], autosave = true) => {
+  const closeDocuments = async (asked: string[], autosave = true): Promise<void> => {
     const loaded = model?.file ?? null;
     // the last model stays open (one model at a time in OMC): with one model open, a close that would take it leaves it
     const paths = docs.length < 2 && lastModel(strip, asked) && loaded ? asked.filter((p) => p !== loaded) : asked;
+    // the shown model's tab goes only once its work is in the file; one that can't be written stays, and it asks
+    if (autosave && loaded && paths.includes(loaded) && fileDirty && !(await autosaved()))
+      return guard(undefined, (again) => closeDocuments(asked, again));
     const after = afterTabsClose(strip, current, loaded, paths);
     setDocs((list) => list.filter((d) => !paths.includes(d.file)));
     setLibs((list) => list.filter((l) => !paths.includes(libId(l.cls))));
@@ -191,21 +206,14 @@ export function usePlace(o: PlaceOf) {
   const settle = () =>
     new Promise<boolean>((ok) =>
       guard(undefined, async (autosave) => {
-        try {
-          const editor = editorHandle.current;
-          if (autosave && editor?.dirty) await editor.save();
-          else if (autosave && actions.dirty) await actions.save();
-          // until the page goes; a morph that doesn't (its page down, Back's too, or a New window) gives the warning back
-          leaving.current = true;
-          clearTimeout(leftAt.current);
-          leftAt.current = window.setTimeout(() => {
-            leaving.current = false;
-          }, LEAVE_MS);
-          ok(true);
-        } catch (err) {
-          fail(err as Error, "articula.msg.not-saved");
-          ok(false);
-        }
+        if (autosave && !(await autosaved())) return ok(false);
+        // until the page goes; a morph that doesn't (its page down, Back's too, or a New window) gives the warning back
+        leaving.current = true;
+        clearTimeout(leftAt.current);
+        leftAt.current = window.setTimeout(() => {
+          leaving.current = false;
+        }, LEAVE_MS);
+        ok(true);
       }),
     );
   /** The window stays here (a New window opened, or the other app's page didn't answer): the page asks again on leaving. */

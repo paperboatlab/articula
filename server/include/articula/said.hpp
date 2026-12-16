@@ -39,7 +39,7 @@ inline constexpr Message all[] = {
     {"articula.msg.delete-mo-only", "only .mo files can be deleted"},
     {"articula.msg.delete-root", "the workspace root cannot be deleted"},
     {"articula.msg.not-modelica-package", "{path} is not a Modelica package"},
-    {"articula.msg.cannot-write", "cannot write {path}"},
+    {"articula.msg.cannot-write", "cannot write {path}: {why}"},
     {"articula.msg.cannot-make-file", "can't make a file in {path}: {why}"},
     {"articula.msg.file-refused", "{error}"},
     {"articula.msg.file-gone", "{error}"},

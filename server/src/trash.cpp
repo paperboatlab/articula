@@ -1,5 +1,6 @@
 // The trash every Paperboat app writes: see articula/trash.hpp. Each rule here is one of the kit's trash-server.js.
 #include "articula/trash.hpp"
+#include "articula/write.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -141,7 +142,13 @@ json Folder::put(const std::string& rel, std::chrono::system_clock::time_point n
   fs::rename(abs, dest);
   json m{{"path", p}, {"kind", kind}, {"time", iso(now)}, {"actor", actor_}};
   if (collides) m["stored"] = stored;
-  std::ofstream(dir_ / id / "trashed.json") << m.dump() << "\n";
+  try {
+    write_file(dir_ / id / "trashed.json", m.dump() + "\n");
+  } catch (...) {
+    fs::rename(dest, abs);  // back where it was: an entry with no word of its place could not be restored
+    fs::remove_all(dir_ / id, ec);
+    throw;
+  }
   return {{"id", id}, {"path", p}, {"kind", kind}};
 }
 

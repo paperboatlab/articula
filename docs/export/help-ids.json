@@ -536,7 +536,7 @@
     {
       "id": "articula.msg.cannot-write",
       "kind": "message",
-      "title": "cannot write {path}"
+      "title": "cannot write {path}: {why}"
     },
     {
       "id": "articula.msg.cannot-make-file",

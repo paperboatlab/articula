@@ -122,7 +122,7 @@ TEST_CASE("export --from-pst in place never writes over an old package it kept",
   CHECK(read_text(dir / "M.old.pst") == "the original");
   CHECK(read_text(dir / "M.old-2.pst") == "the first conversion");
   CHECK(read_text(dir / "M.old-3.pst") == "the second");
-  CHECK_FALSE(fs::exists(dir / "M.pst"));
+  CHECK(read_text(dir / "M.pst") == "the second");  // a copy: the package is in place until the new one is
   fs::remove_all(dir);
 }
 

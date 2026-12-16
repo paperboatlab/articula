@@ -1,0 +1,280 @@
+#include "support.hpp"
+
+#ifndef _WIN32
+#include <sys/resource.h>
+
+namespace {
+
+// No file of this process grows past `bytes` while this lives: a write fills the disk half way through, with no root.
+struct FileLimit {
+  rlimit was{};
+  void (*handler)(int);
+  explicit FileLimit(rlim_t bytes) : handler(std::signal(SIGXFSZ, SIG_IGN)) {
+    getrlimit(RLIMIT_FSIZE, &was);
+    const rlimit now{bytes, was.rlim_max};
+    setrlimit(RLIMIT_FSIZE, &now);
+  }
+  FileLimit(const FileLimit&) = delete;
+  FileLimit& operator=(const FileLimit&) = delete;
+  ~FileLimit() {
+    setrlimit(RLIMIT_FSIZE, &was);
+    std::signal(SIGXFSZ, handler);
+  }
+};
+
+void put(const fs::path& file, const std::string& text) { std::ofstream(file, std::ios::binary) << text; }
+
+void read_only(const fs::path& file) {
+  fs::permissions(file, fs::perms::owner_read | fs::perms::group_read | fs::perms::others_read);
+}
+void writable(const fs::path& file) { fs::permissions(file, fs::perms::owner_write, fs::perm_options::add); }
+
+// What a save left behind of its own: nothing, whatever became of it.
+bool no_leftovers(const fs::path& dir) {
+  for (const auto& entry : fs::recursive_directory_iterator(dir))
+    if (entry.path().filename().string().starts_with(".saving")) return false;
+  return true;
+}
+
+bool refused(const json& reply, const std::string& why) {
+  INFO(reply.dump());
+  if (reply["ok"] != false) return false;
+  const std::string error = reply["error"].get<std::string>();
+  return error.starts_with("cannot write ") && error.find(why) != std::string::npos;
+}
+
+// A class long enough that a file limit of 4 KiB cuts it.
+std::string long_class(const std::string& name, const std::string& within = "") {
+  std::string text = within.empty() ? "" : "within " + within + ";\n\n";
+  text += "model " + name + "\n";
+  for (int i = 0; i < 400; ++i) text += "  // line " + std::to_string(i) + " of the user's own words\n";
+  return text + "  Real h(start = 1);\nequation\n  der(h) = -h;\nend " + name + ";\n";
+}
+
+}  // namespace
+
+TEST_CASE("a write over a read-only file is refused, and the file stays as it was (#412)", "[articula]") {
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws / "Pkg" / "Sub");
+  put(ws / "Tank.mo", "model Tank\nend Tank;\n");
+  put(ws / "Pkg" / "package.mo", "package Pkg\nend Pkg;\n");
+  put(ws / "Pkg" / "A.mo", "within Pkg;\nmodel A\nend A;\n");
+  put(ws / "Pkg" / "package.order", "A\n");
+  put(ws / "Pkg" / "Sub" / "package.mo", "within Pkg;\npackage Sub\nend Sub;\n");
+  fs::permissions(ws / "Pkg" / "A.mo", fs::perms::owner_read | fs::perms::group_read);
+  read_only(ws / "Tank.mo");
+  read_only(ws / "Pkg" / "package.order");
+
+  mo::Omc omc;  // never started: these ops only touch the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", ws.string()}})["ok"] == true);
+
+  CHECK(refused(
+      op(omc, {{"op", "rename_class"}, {"file", (ws / "Tank.mo").string()}, {"name", "Tank"}, {"newName", "Tub"}}),
+      "read-only"));
+  CHECK(read_text(ws / "Tank.mo") == "model Tank\nend Tank;\n");
+  CHECK_FALSE(fs::exists(ws / "Tub.mo"));
+
+  CHECK(refused(op(omc, {{"op", "move_class"},
+                         {"file", (ws / "Pkg" / "A.mo").string()},
+                         {"targetDir", (ws / "Pkg" / "Sub").string()},
+                         {"within", "Pkg.Sub"}}),
+                "read-only"));
+  CHECK(read_text(ws / "Pkg" / "A.mo") == "within Pkg;\nmodel A\nend A;\n");
+  CHECK_FALSE(fs::exists(ws / "Pkg" / "Sub" / "A.mo"));
+
+  // a package.order that can't be written: no class is made that it wouldn't list
+  CHECK(refused(op(omc, {{"op", "create_class"},
+                         {"file", (ws / "Pkg" / "N.mo").string()},
+                         {"name", "N"},
+                         {"kind", "model"},
+                         {"within", "Pkg"}}),
+                "read-only"));
+  CHECK_FALSE(fs::exists(ws / "Pkg" / "N.mo"));
+  CHECK(read_text(ws / "Pkg" / "package.order") == "A\n");
+  CHECK(no_leftovers(ws));
+
+  // a writable file keeps its mode through a rewrite
+  writable(ws / "Tank.mo");
+  fs::permissions(ws / "Tank.mo", fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_write);
+  const fs::perms mode = fs::status(ws / "Tank.mo").permissions();
+  REQUIRE(
+      op(omc,
+         {{"op", "rename_class"}, {"file", (ws / "Tank.mo").string()}, {"name", "Tank"}, {"newName", "Tub"}})["ok"] ==
+      true);
+  CHECK(fs::status(ws / "Tub.mo").permissions() == mode);
+  op(omc, {{"op", "close_workspace"}});
+}
+
+TEST_CASE("a write that fails half way leaves the old file whole and nothing beside it (#412)", "[articula]") {
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws / "Pkg" / "Sub");
+  const std::string tank = long_class("Tank"), part = long_class("Part", "Pkg");
+  put(ws / "Tank.mo", tank);
+  put(ws / "Pkg" / "package.mo", "package Pkg\nend Pkg;\n");
+  put(ws / "Pkg" / "Part.mo", part);
+  put(ws / "Pkg" / "package.order", "Part\n");
+  put(ws / "Pkg" / "Sub" / "package.mo", "within Pkg;\npackage Sub\nend Sub;\n");
+
+  mo::Omc omc;
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", ws.string()}})["ok"] == true);
+  json renamed, duplicated, moved;
+  {
+    const FileLimit full(4096);
+    renamed =
+        op(omc, {{"op", "rename_class"}, {"file", (ws / "Tank.mo").string()}, {"name", "Tank"}, {"newName", "Tub"}});
+    duplicated =
+        op(omc, {{"op", "duplicate_class"}, {"file", (ws / "Tank.mo").string()}, {"name", "Tank"}, {"newName", "Two"}});
+    moved = op(omc, {{"op", "move_class"},
+                     {"file", (ws / "Pkg" / "Part.mo").string()},
+                     {"targetDir", (ws / "Pkg" / "Sub").string()},
+                     {"within", "Pkg.Sub"}});
+  }
+  CHECK(refused(renamed, "File too large"));
+  CHECK(refused(duplicated, "File too large"));
+  CHECK(refused(moved, "File too large"));
+  CHECK(read_text(ws / "Tank.mo") == tank);
+  CHECK(read_text(ws / "Pkg" / "Part.mo") == part);
+  CHECK(read_text(ws / "Pkg" / "package.order") == "Part\n");
+  CHECK_FALSE(fs::exists(ws / "Tub.mo"));
+  CHECK_FALSE(fs::exists(ws / "Two.mo"));
+  CHECK_FALSE(fs::exists(ws / "Pkg" / "Sub" / "Part.mo"));
+  CHECK(no_leftovers(ws));
+  op(omc, {{"op", "close_workspace"}});
+}
+
+TEST_CASE("a link to one of the server's own files is written through, not replaced (#412)", "[articula]") {
+  const Store store;
+  const fs::path ws = store.base / "ws", kept = store.base / "kept";
+  fs::create_directories(ws);
+  fs::create_directories(kept);
+  fs::create_directories(store.home);
+  put(kept / "recent.json", "{}\n");
+  fs::create_symlink(kept / "recent.json", store.home / "recent.json");
+
+  mo::Omc omc;
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", ws.string()}})["ok"] == true);
+  CHECK(fs::is_symlink(store.home / "recent.json"));
+  CHECK_THAT(read_text(kept / "recent.json"), Catch::Matchers::ContainsSubstring(ws.string()));
+  op(omc, {{"op", "close_workspace"}});
+}
+
+TEST_CASE("a save that can't be written says why, and the file stays whole (#412)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string was =
+      "model Tank\n  // the user's own words\n  parameter Real k = 1;\n  Real h(start = 1);\nequation\n"
+      "  der(h) = -k*h;\nend Tank;\n";
+  put(ws / "Tank.mo", was);
+  mo::Omc omc(in_tmp());
+  const std::string file = (ws / "Tank.mo").string();
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "omc"}, {"expr", "setComponentModifierValue(Tank, k, $Code(=3))"}})["ok"] == true);
+  // the Text view saves what was typed, the Diagram view what omc holds
+  const json text{{"op", "save"}, {"model", "Tank"}, {"file", file}, {"content", was + "// typed\n"}};
+  const json diagram{{"op", "save"}, {"model", "Tank"}, {"file", file}};
+
+  read_only(ws / "Tank.mo");
+  CHECK(refused(op(omc, text), "read-only"));
+  CHECK(refused(op(omc, diagram), "read-only"));
+  CHECK(read_text(file) == was);
+  writable(ws / "Tank.mo");
+
+  json typed, drawn;
+  {
+    const FileLimit full(16);
+    typed = op(omc, text);
+    drawn = op(omc, diagram);
+  }
+  CHECK(refused(typed, "File too large"));
+  CHECK(refused(drawn, "File too large"));
+  CHECK(read_text(file) == was);
+  CHECK(no_leftovers(ws));
+
+  // omc's model still is the user's file's, and the save then lands
+  CHECK_THAT(op(omc, {{"op", "omc"}, {"expr", "getSourceFile(Tank)"}})["result"].get<std::string>(),
+             Catch::Matchers::ContainsSubstring("ws/Tank.mo"));
+  const json saved = op(omc, diagram);
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  CHECK_THAT(read_text(file),
+             Catch::Matchers::ContainsSubstring("k = 3") && Catch::Matchers::ContainsSubstring("the user's own words"));
+}
+
+TEST_CASE("a save through a link writes what it points to, and the link stays (#412)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws / "real");
+  const std::string was = "model Tank\n  parameter Real k = 1;\nend Tank;\n";
+  put(ws / "real" / "Tank.mo", was);
+  fs::create_symlink(fs::path("real") / "Tank.mo", ws / "Tank.mo");
+  mo::Omc omc(in_tmp());
+  const std::string link = (ws / "Tank.mo").string();
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", ws.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "open"}, {"file", link}})["ok"] == true);
+
+  json saved = op(omc, {{"op", "save"}, {"model", "Tank"}, {"file", link}, {"content", was + "// typed\n"}});
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  CHECK(fs::is_symlink(link));
+  CHECK(read_text(ws / "real" / "Tank.mo") == was + "// typed\n");
+
+  REQUIRE(op(omc, {{"op", "omc"}, {"expr", "setComponentModifierValue(Tank, k, $Code(=3))"}})["ok"] == true);
+  saved = op(omc, {{"op", "save"}, {"model", "Tank"}, {"file", link}});
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  CHECK(fs::is_symlink(link));
+  CHECK_THAT(read_text(ws / "real" / "Tank.mo"), Catch::Matchers::ContainsSubstring("k = 3"));
+}
+
+TEST_CASE("a save writes the class's whole file: a nested class, a package.mo, a package's member", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws / "Pkg");
+  put(ws / "Pkg" / "package.mo", "package Pkg\n  model Inner\n    parameter Real k = 1;\n  end Inner;\nend Pkg;\n");
+  const std::string member = "within Pkg;\nmodel A\n  parameter Real k = 1;\nend A;\n";
+  put(ws / "Pkg" / "A.mo", member);
+  put(ws / "One.mo",
+      "package One\n  model First\n  end First;\n  model Second\n    parameter Real k = 1;\n  end Second;\n  model 'a "
+      "name'\n  end 'a name';\nend One;\n");
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto change = [&](const std::string& cls) {
+    run({{"op", "omc"}, {"expr", "setComponentModifierValue(" + cls + ", k, $Code(=3))"}});
+  };
+  const auto source = [&](const std::string& cls) {
+    return run({{"op", "omc"}, {"expr", "getSourceFile(" + cls + ")"}}).get<std::string>();
+  };
+  using Catch::Matchers::ContainsSubstring;
+
+  run({{"op", "open"}, {"file", (ws / "One.mo").string()}});
+  change("One.Second");
+  run({{"op", "save"}, {"model", "One.Second"}});
+  CHECK_THAT(read_text(ws / "One.mo"), ContainsSubstring("package One") && ContainsSubstring("model First") &&
+                                           ContainsSubstring("k = 3") && ContainsSubstring("end 'a name';") &&
+                                           ContainsSubstring("end One;"));
+
+  run({{"op", "open"}, {"file", (ws / "Pkg" / "package.mo").string()}});
+  change("Pkg.Inner");
+  run({{"op", "save"}, {"model", "Pkg.Inner"}});
+  CHECK_THAT(read_text(ws / "Pkg" / "package.mo"), ContainsSubstring("package Pkg") && ContainsSubstring("k = 3") &&
+                                                       ContainsSubstring("end Pkg;") && !ContainsSubstring("model A"));
+  CHECK(read_text(ws / "Pkg" / "A.mo") == member);
+  CHECK_THAT(source("Pkg.Inner"), ContainsSubstring("Pkg/package.mo"));
+  CHECK_THAT(source("Pkg.A"), ContainsSubstring("Pkg/A.mo"));
+
+  change("Pkg.A");
+  run({{"op", "save"}, {"model", "Pkg.A"}});
+  CHECK_THAT(read_text(ws / "Pkg" / "A.mo"), ContainsSubstring("within Pkg;") && ContainsSubstring("k = 3"));
+}
+#endif

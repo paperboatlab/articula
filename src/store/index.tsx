@@ -211,6 +211,9 @@ export type OpenStep =
 export const exampleWords = (name: string) =>
   `${name} is an example: it opens read-only. Copy it to a folder to change it`;
 
+/** Whether a `saveText` failed because the text never reached the file, not because omc can't read what was written. */
+export const notWritten = (e: Error) => "notWritten" in e;
+
 /** `readOnly`: an example opened in place (paperboat#75), the words why nothing changes; every edit and every
  *  write is refused here before it reaches omc or the disk. Running it (check, simulate, export) is not. */
 export function useStudioStore(
@@ -452,7 +455,9 @@ export function useStudioStore(
         await enqueue(async () => {
           await omc.op("set_icon", { model: name, icon });
           for (const expr of iconPortExprs(model, icon)) await omc.call(expr);
+          setDirty(true); // omc's model has it, the file not yet: a save that fails leaves the dot
           await omc.op("save", { model: name });
+          setDirty(false);
           await refresh();
         });
       },
@@ -769,7 +774,9 @@ export function useStudioStore(
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
         return writable().then(() =>
           enqueue(async () => {
-            await omc.op("save", { model: m.name, file: m.file, content: text });
+            await omc.op("save", { model: m.name, file: m.file, content: text }).catch((e: Error) => {
+              throw Object.assign(e, { notWritten: true });
+            });
             const opened = await omc.op<{ file: string; model: string }>("open", { file: m.file });
             const next = await readModel(omc, opened.model, opened.file, looks.current);
             setModel(next);

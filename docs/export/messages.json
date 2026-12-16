@@ -754,12 +754,13 @@
       "id": "articula.msg.cannot-write",
       "level": "error",
       "from": "server",
-      "title": "cannot write {path}",
+      "title": "cannot write {path}: {why}",
       "params": {
-        "path": "the file"
+        "path": "the file",
+        "why": "the system's reason"
       },
-      "meaning": "The file couldn't be written: no room, no permission, or a read-only folder.",
-      "fix": "Check the folder's permissions and free space."
+      "meaning": "The file couldn't be written: no room, no permission, or a read-only file or folder. It is as it was.",
+      "fix": "Check the permissions of the file and its folder, and the free space."
     },
     {
       "id": "articula.msg.cannot-make-file",

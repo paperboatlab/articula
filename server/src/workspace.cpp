@@ -2,6 +2,7 @@
 // recent.json, settings.json, the hub's other apps.
 
 #include "articula/posix.hpp"
+#include "articula/write.hpp"
 #include "ops.hpp"
 #include "state.hpp"
 
@@ -322,18 +323,11 @@ json read_store(const std::string& name) {
   return v.is_object() ? v : json::object();
 }
 
-// Written whole to a temp file, then renamed over: a reader never sees half of it.
+// Whole or not at all (write_file): a reader never sees half of it.
 void write_store(const std::string& name, const json& value) {
   const fs::path file = paperboat_home() / name;
   fs::create_directories(file.parent_path());
-  const fs::path tmp =
-      file.string() + "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
-  {
-    std::ofstream out(tmp, std::ios::binary);
-    out << value.dump(2) << '\n';
-    if (!out) throw say("articula.msg.cannot-write", {{"path", tmp.string()}});
-  }
-  fs::rename(tmp, file);
+  write_file(file, value.dump(2) + '\n');
 }
 
 constexpr std::size_t recent_max = 40;
@@ -534,22 +528,23 @@ json op_open(Omc& omc, const json& in, const Session& session) {
     made_folder = d;
   fs::create_directories(file.parent_path());
   std::string written;  // the new model's text, as this open wrote it
-  if (in.contains("content") && in["content"].is_string()) {
-    // a dropped file lands here: never over another one of that name
-    const std::string content = in["content"].get<std::string>();
-    std::ifstream there(file, std::ios::binary);
-    if (there && std::string((std::istreambuf_iterator<char>(there)), {}) != content)
-      throw say("articula.msg.already-in",
-                {{"name", file.filename().string()}, {"folder", file.parent_path().string()}});
-    there.close();
-    std::ofstream(file, std::ios::binary) << content;
-  } else if (!fs::exists(file)) {
-    const std::string name = file.stem().string();
-    written = "model " + name + "\nend " + name + ";\n";
-    std::ofstream(file, std::ios::binary) << written;
-  }
   std::string model;
   try {
+    if (in.contains("content") && in["content"].is_string()) {
+      // a dropped file lands here: never over another one of that name
+      const std::string content = in["content"].get<std::string>();
+      std::ifstream there(file, std::ios::binary);
+      const bool same = there && std::string((std::istreambuf_iterator<char>(there)), {}) == content;
+      if (there && !same)
+        throw say("articula.msg.already-in",
+                  {{"name", file.filename().string()}, {"folder", file.parent_path().string()}});
+      there.close();
+      if (!same) write_file(file, content);
+    } else if (!fs::exists(file)) {
+      const std::string name = file.stem().string();
+      written = "model " + name + "\nend " + name + ";\n";
+      write_file(file, written);
+    }
     if (now.kind.empty() || !inside(file, now.root)) {
       now = place_of_file(file);
       work_in(omc, now);

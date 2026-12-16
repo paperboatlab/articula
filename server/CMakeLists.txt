@@ -63,6 +63,7 @@ add_library(articula_lib
   src/simulate.cpp
   src/export.cpp
   src/trash.cpp
+  src/write.cpp
 )
 target_include_directories(articula_lib PUBLIC include)
 if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) behind this flag, as paperboat's
@@ -110,6 +111,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/station_test.cpp
     tests/trash_test.cpp
     tests/workspace_test.cpp
+    tests/write_test.cpp
   )
   target_compile_definitions(articula_tests PRIVATE
     ARTICULA_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"

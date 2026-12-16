@@ -14,7 +14,7 @@ import type { Message } from "@paperboatlab/ui";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
-import type { Actions } from "../store/index.tsx";
+import { type Actions, notWritten } from "../store/index.tsx";
 
 /** `save` rejects when the text didn't reach the file (what leaves the page waits for it: a morph). */
 export type TextEditorHandle = { dirty: boolean; save: () => Promise<void> };
@@ -34,6 +34,7 @@ export function TextStage({
   readOnly,
   keys,
   onRefused,
+  onNotSaved,
   onEditor,
   onMessages,
   checked,
@@ -55,6 +56,9 @@ export function TextStage({
   keys?: readonly KeyBinding[];
   /** Save in an example (Ctrl S, `:w`): told why it doesn't save. */
   onRefused?: (why: string) => void;
+  /** A save from here (Save, Ctrl S, `:w`) whose text didn't reach the file (#412); a caller of the handle's
+   *  `save` hears it as the rejection. */
+  onNotSaved?: (e: Error) => void;
   onEditor?: (handle: TextEditorHandle | null) => void;
   /** What omc says of the text as it stands (a pause in typing, a Save that couldn't load): for Messages. */
   onMessages?: (messages: Message[]) => void;
@@ -81,6 +85,8 @@ export function TextStage({
   editorCb.current = onEditor;
   const refused = useRef(onRefused);
   refused.current = onRefused;
+  const notSaved = useRef(onNotSaved);
+  notSaved.current = onNotSaved;
   const parse = useRef(actions.parseText);
   parse.current = actions.parseText;
   const said = useRef(onMessages);
@@ -147,14 +153,18 @@ export function TextStage({
 
   const dirty = text !== null && text !== saved;
   // A save asked for while another is writing waits for it, then writes the text as it is by then (#134): Ctrl S
-  // and `:w` are never dropped, and a caller that awaits one hears whether its text reached the file.
-  const save = useCallback((): Promise<boolean | void> => {
-    if (readOnly) return Promise.resolve(void refused.current?.(readOnly));
+  // and `:w` are never dropped, and a caller that awaits one hears why its text didn't reach the file (null: it did).
+  const save = useCallback((): Promise<Error | null> => {
+    const kept = () => new Error("Not saved: what you typed is still here");
+    if (readOnly) {
+      refused.current?.(readOnly);
+      return Promise.resolve(kept());
+    }
     const file = nowFile.current;
     const turn = turns.current.then(async () => {
       const text = nowText.current;
-      if (nowFile.current !== file) return false; // another file shows now: this text is not its
-      if (text === null || text === nowSaved.current) return true;
+      if (nowFile.current !== file) return kept(); // another file shows now: this text is not its
+      if (text === null || text === nowSaved.current) return null;
       setBusy(true);
       setError("");
       try {
@@ -162,13 +172,19 @@ export function TextStage({
         nowSaved.current = text;
         setSaved(text);
         savedCb.current?.();
-        return true;
+        return null;
       } catch (e) {
         // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed
         const messages = await parse.current(text).catch(() => [] as Message[]);
         said.current?.(messages);
-        setError(messages.length ? notLoaded(messages) : (e as Error).message);
-        return false;
+        const why = e as Error;
+        // not written: the reason itself, whatever omc would say of the text
+        if (notWritten(why)) {
+          setError(why.message);
+          return why;
+        }
+        setError(messages.length ? notLoaded(messages) : why.message);
+        return kept();
       } finally {
         setBusy(false);
       }
@@ -178,12 +194,21 @@ export function TextStage({
   }, [readOnly]);
   const saveRef = useRef(save);
   saveRef.current = save;
+  /** A save asked for here: nobody awaits it, so a text that didn't reach the file is said here. */
+  const saveHere = useCallback(
+    () =>
+      void saveRef.current().then((why) => {
+        if (why && notWritten(why)) notSaved.current?.(why);
+      }),
+    [],
+  );
 
   useEffect(() => {
     editorCb.current?.({
       dirty,
       save: async () => {
-        if (!(await saveRef.current())) throw new Error("Not saved: what you typed is still here");
+        const why = await saveRef.current();
+        if (why) throw why;
       },
     });
   }, [dirty]);
@@ -203,7 +228,7 @@ export function TextStage({
       if (commandKey(e) && e.key.toLowerCase() === "s" && dirtyRef.current) {
         e.preventDefault();
         e.stopPropagation();
-        void saveRef.current();
+        saveHere();
       }
     };
     window.addEventListener("keydown", onKey, true);
@@ -212,7 +237,7 @@ export function TextStage({
 
   // Mod-s is what Vim's and Helix's `:w` runs (Ctrl S itself is the window's, above)
   const editorKeys = useMemo<KeyBinding[]>(
-    () => [{ key: "Mod-s", preventDefault: true, run: () => (void saveRef.current(), true) }, ...(keys ?? [])],
+    () => [{ key: "Mod-s", preventDefault: true, run: () => (saveHere(), true) }, ...(keys ?? [])],
     [keys],
   );
 
@@ -246,7 +271,7 @@ export function TextStage({
             read-only
           </span>
         ) : (
-          <Key size="sm" kind="primary" busy={busy} disabled={!dirty || busy} onClick={() => void save()}>
+          <Key size="sm" kind="primary" busy={busy} disabled={!dirty || busy} onClick={saveHere}>
             {busy ? "Saving…" : "Save"}
           </Key>
         )}

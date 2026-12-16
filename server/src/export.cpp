@@ -50,6 +50,7 @@
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
+#include "articula/write.hpp"
 #include "text.hpp"
 
 namespace articula {
@@ -368,7 +369,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     if (session.push)
       session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", s}, {"fraction", 0}}));
   };
-  const auto copy = [&](const fs::path& from) { fs::copy_file(from, out, fs::copy_options::overwrite_existing); };
+  const auto copy = [&](const fs::path& from) { write_file(out, read_whole(from)); };
   json notes = json::array();
   if (kind == "station") {
     json g = in;
@@ -434,7 +435,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     stage("flattening");
     const std::string text = text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2)));
     if (text.empty()) throw say("articula.msg.omc-failed", {{"call", "instantiateModel"}, {"omc", omc.errors()}});
-    std::ofstream(out, std::ios::binary) << text;
+    write_file(out, text);
   } else if (kind == "equations") {
     stage("flattening");
     const std::string level = in.value("stage", "backEnd");
@@ -451,7 +452,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   } else if (kind == "results") {
     const std::string text = in.value("text", "");
     if (text.empty()) throw say("articula.msg.no-results");
-    std::ofstream(out, std::ios::binary) << text;
+    write_file(out, text);
   } else {
     throw say("articula.msg.bad-request", {{"why", "export as " + kind + ": unknown kind"}});
   }
@@ -463,7 +464,7 @@ fs::path keep_old(const fs::path& pst) {
   const std::string stem = pst.stem().string();
   fs::path old = pst.parent_path() / (stem + ".old.pst");
   for (int n = 2; fs::exists(old); ++n) old = pst.parent_path() / (stem + ".old-" + std::to_string(n) + ".pst");
-  fs::rename(pst, old);
+  write_file(old, read_whole(pst));  // a copy: the new package is then written over it, or it stays as it was
   return old;
 }
 
@@ -553,8 +554,13 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   json notes = json::array({r.value("reason", ""), "with its station module (station.wasm)"});
   fs::path old;
   if (in_place) old = keep_old(from);
-  fs::create_directories(out.parent_path());
-  fs::copy_file(r.at("pst_path").get<std::string>(), out, fs::copy_options::overwrite_existing);
+  try {
+    fs::create_directories(out.parent_path());
+    write_file(out, read_whole(r.at("pst_path").get<std::string>()));
+  } catch (...) {
+    if (std::error_code none; !old.empty()) fs::remove(old, none);  // the old package is still in its place
+    throw;
+  }
   for (const auto& n : r.value("notices", json::array())) notes.push_back(n);
   json res{{"path", out.string()}, {"bytes", fs::file_size(out)}, {"model", found[0]}, {"notes", notes}};
   if (!old.empty()) res["old"] = old.string();  // where the old package went, in place

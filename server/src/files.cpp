@@ -50,6 +50,7 @@
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
+#include "articula/write.hpp"
 #include "text.hpp"
 
 namespace articula {
@@ -304,6 +305,32 @@ std::string in_root(const fs::path& abs) {
 /** A package's package.order, checked as any file is. */
 fs::path order_of(const fs::path& dir) { return refuse_outside_workspace(dir / "package.order"); }
 
+void write_order(const fs::path& order_file, const std::vector<std::string>& names) {
+  std::string text;
+  for (const auto& name : names) text += name + '\n';
+  write_file(order_file, text);
+}
+
+// An op that writes more than once takes back what it did when a later step fails.
+class Undo {
+ public:
+  Undo() = default;
+  Undo(const Undo&) = delete;
+  Undo& operator=(const Undo&) = delete;
+  ~Undo() {
+    for (auto step = steps_.rbegin(); step != steps_.rend(); ++step) try {
+        (*step)();
+      } catch (const std::exception& e) {
+        std::cerr << "articula: undo: " << e.what() << "\n";
+      }
+  }
+  void add(std::function<void()> step) { steps_.push_back(std::move(step)); }
+  void keep() { steps_.clear(); }
+
+ private:
+  std::vector<std::function<void()>> steps_;
+};
+
 }  // namespace
 
 json op_create_class(const json& in) {
@@ -351,7 +378,9 @@ json op_create_class(const json& in) {
     else text += "  input Real u;\n  output Real y;\nalgorithm\n  y := u;\n";
     text += "end " + name + ";\n";
   }
-  std::ofstream(file) << text;
+  Undo undo;
+  write_file(file, text);
+  undo.add([file] { fs::remove(file); });
 
   // package.order, when the file landed in a package: keep what is there and add the name.
   const fs::path dir = file.parent_path();
@@ -374,9 +403,9 @@ json op_create_class(const json& in) {
       std::sort(order.begin(), order.end());
     }
     if (std::find(order.begin(), order.end(), name) == order.end()) order.push_back(name);
-    std::ofstream order_out(order_file);
-    for (const auto& one : order) order_out << one << '\n';
+    write_order(order_file, order);
   }
+  undo.keep();
 
   return {{"file", file.string()}, {"model", within.empty() ? name : within + "." + name}};
 }
@@ -394,9 +423,9 @@ void order_add(const fs::path& dir, const std::string& name) {
       if (first != std::string::npos) lines.push_back(line.substr(first, line.find_last_not_of(" \t\r") - first + 1));
     }
   }
-  if (std::find(lines.begin(), lines.end(), name) == lines.end()) lines.push_back(name);
-  std::ofstream out(order_file);
-  for (const auto& line : lines) out << line << '\n';
+  if (std::find(lines.begin(), lines.end(), name) != lines.end()) return;
+  lines.push_back(name);
+  write_order(order_file, lines);
 }
 
 void order_remove(const fs::path& dir, const std::string& name) {
@@ -404,14 +433,16 @@ void order_remove(const fs::path& dir, const std::string& name) {
   if (!fs::exists(order_file)) return;
   std::ifstream in(order_file);
   std::vector<std::string> lines;
+  bool found = false;
   for (std::string line; std::getline(in, line);) {
     const std::size_t first = line.find_first_not_of(" \t\r");
     if (first == std::string::npos) continue;
     const std::string one = line.substr(first, line.find_last_not_of(" \t\r") - first + 1);
     if (one != name) lines.push_back(one);
+    else found = true;
   }
-  std::ofstream out(order_file);
-  for (const auto& line : lines) out << line << '\n';
+  in.close();  // Windows renames over no open file
+  if (found) write_order(order_file, lines);
 }
 
 // Put `to` where `from` stood in a package.order (append it when `from` is not listed).
@@ -433,8 +464,7 @@ void order_rename(const fs::path& dir, const std::string& from, const std::strin
     }
   }
   if (!found) lines.push_back(to);
-  std::ofstream out(order_file);
-  for (const auto& line : lines) out << line << '\n';
+  write_order(order_file, lines);
 }
 
 }  // namespace
@@ -450,9 +480,12 @@ json op_new_package(const json& in) {
   refuse_in_example(dir);
   if (fs::exists(dir)) throw say("articula.msg.already-exists", {{"path", dir.string()}});
   fs::create_directories(dir);
-  std::ofstream(dir / "package.mo") << (within.empty() ? "" : "within " + within + ";\n\n") << "package " << name
-                                    << "\n  \"A new package.\"\nend " << name << ";\n";
-  std::ofstream(dir / "package.order");
+  Undo undo;
+  undo.add([dir] { fs::remove_all(dir); });  // made here: it wasn't there
+  write_file(dir / "package.mo", (within.empty() ? "" : "within " + within + ";\n\n") + "package " + name +
+                                     "\n  \"A new package.\"\nend " + name + ";\n");
+  write_file(dir / "package.order", "");
+  undo.keep();
   return {{"path", dir.string()}, {"name", name}};
 }
 
@@ -470,11 +503,12 @@ json op_duplicate_class(const json& in) {
   refuse_in_example(target);
   if (fs::exists(target)) throw say("articula.msg.already-exists", {{"path", target.string()}});
   if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
-  std::ifstream source(file);
-  const std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
   const std::regex word("\\b" + name + "\\b");
-  std::ofstream(target) << std::regex_replace(text, word, new_name);
+  Undo undo;
+  write_file(target, std::regex_replace(read_whole(file), word, new_name));
+  undo.add([target] { fs::remove(target); });
   if (fs::exists(file.parent_path() / "package.mo")) order_add(file.parent_path(), new_name);
+  undo.keep();
   return {{"file", target.string()}, {"model", within.empty() ? new_name : within + "." + new_name}};
 }
 
@@ -495,12 +529,15 @@ json op_rename_class(const json& in) {
   const fs::path target = refuse_outside_workspace(file.parent_path() / (new_name + ".mo"));
   if (fs::exists(target)) throw trash::Refused(target.filename().string() + " is there now", "taken");
   if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
-  std::ifstream source(file);
-  const std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
-  source.close();
-  { std::ofstream(target) << std::regex_replace(text, std::regex("\\b" + name + "\\b"), new_name); }
-  fs::remove(file);
+  const std::string text = read_whole(file);
+  // the new text into the file itself (refused when read-only, its mode kept), then the file takes the new name
+  Undo undo;
+  write_file(file, std::regex_replace(text, std::regex("\\b" + name + "\\b"), new_name));
+  undo.add([file, text] { write_file(file, text); });
+  fs::rename(file, target);
+  undo.add([file, target] { fs::rename(target, file); });
   if (fs::exists(file.parent_path() / "package.mo")) order_rename(file.parent_path(), name, new_name);
+  undo.keep();
   return {{"file", target.string()}, {"model", within.empty() ? new_name : within + "." + new_name}};
 }
 
@@ -512,10 +549,18 @@ json op_delete_class(const json& in) {
   if (file.extension() != ".mo") throw say("articula.msg.delete-mo-only");
   refuse_in_example(file);
   if (!fs::exists(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
-  if (!name.empty() && fs::exists(file.parent_path() / "package.mo"))
-    order_of(file.parent_path());              // before anything goes
+  Undo undo;
+  if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) {
+    // out of the list first: a list that can't be written leaves the class where it is
+    const fs::path order_file = order_of(file.parent_path());
+    if (fs::exists(order_file)) {
+      const std::string listed = read_whole(order_file);
+      order_remove(file.parent_path(), name);
+      undo.add([order_file, listed] { write_file(order_file, listed); });
+    }
+  }
   json out = trash_here().put(in_root(file));  // to the trash: it can come back
-  if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) order_remove(file.parent_path(), name);
+  undo.keep();
   out["file"] = file.string();
   return out;
 }
@@ -557,7 +602,12 @@ json op_trash_restore(const json& in) {
   const bool package = fs::is_regular_file(abs / "package.mo");
   // a name beside a newcomer ("Tank (restored).mo") isn't a class name: it stays out of package.order till renamed
   const std::string name = mo_file ? abs.stem().string() : abs.filename().string();
-  if ((mo_file || package) && identifier(name) && fs::exists(dir / "package.mo")) order_add(dir, name);
+  if ((mo_file || package) && identifier(name) && fs::exists(dir / "package.mo")) {
+    Undo undo;
+    undo.add([&bin, abs] { bin.put(in_root(abs)); });  // back to the trash: a restore is whole
+    order_add(dir, name);
+    undo.keep();
+  }
   out["file"] = abs.string();
   return out;
 }
@@ -677,21 +727,74 @@ json op_move_class(const json& in) {
   if (fs::exists(target)) throw trash::Refused(in_root(target) + " is there now", "taken");
   for (const fs::path& d : {file.parent_path(), target_dir})  // both package.order files, before anything is written
     if (fs::exists(d / "package.mo")) order_of(d);
-  std::ifstream source(file);
-  std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
-  source.close();  // Windows will not remove a file that is still open (below)
+  const std::string was = read_whole(file);
+  std::string text = was;
   static const std::regex within_line(R"(^\s*within\s+[^;]+;\s*\n?)");
   text = std::regex_replace(text, within_line, "", std::regex_constants::format_first_only);
   // Drop a blank line left at the very top by the within line.
   while (!text.empty() && text.front() == '\n') text.erase(0, 1);
   if (!within.empty()) text = "within " + within + ";\n\n" + text;
-  std::ofstream(target) << text;
-  fs::remove(file);
+  // as a rename: into the file itself, then the file moves
+  Undo undo;
+  write_file(file, text);
+  undo.add([file, was] { write_file(file, was); });
+  fs::rename(file, target);
+  undo.add([file, target] { fs::rename(target, file); });
   const std::string name = file.stem().string();
-  if (fs::exists(file.parent_path() / "package.mo")) order_remove(file.parent_path(), name);
+  if (fs::exists(file.parent_path() / "package.mo")) {
+    const fs::path order_file = order_of(file.parent_path());
+    if (fs::exists(order_file))
+      undo.add([order_file, listed = read_whole(order_file)] { write_file(order_file, listed); });
+    order_remove(file.parent_path(), name);
+  }
   if (fs::exists(target_dir / "package.mo")) order_add(target_dir, name);
+  undo.keep();
   return {{"file", target.string()}, {"model", within.empty() ? name : within + "." + name}};
 }
+
+namespace {
+
+// What omc's save() would put in the model's file, without letting it write there (#412): it writes over a read-only
+// file, and empties one before it finds the disk full. Every class in the file points at a scratch file for the one
+// save, and back.
+std::string saved_text(Omc& omc, const std::string& model, const std::string& source) {
+  const auto failed = [&](const std::string& why) {
+    return say("articula.msg.save-failed", {{"model", model}, {"omc", why}});
+  };
+  const auto in_source = [&](const std::string& cls) {
+    return text_of(omc.call("getSourceFile(" + cls + ")")) == source;
+  };
+  // the outermost class written in that file: save() writes the file from it
+  std::string top = model;
+  for (std::size_t dot; (dot = top.rfind('.')) != std::string::npos && in_source(top.substr(0, dot));) top.resize(dot);
+  // and the classes inside it that the file holds (a package.mo's others have files of their own)
+  const bool package = fs::path(source).filename() == "package.mo";
+  std::vector<std::string> held = {top};
+  for (std::size_t i = 0; i < held.size(); ++i) {
+    const OmValue inside = parse_value(omc.call("getClassNames(" + held[i] + ", qualified=true)"));
+    for (std::size_t n = 0; n < inside.size(); ++n)
+      if (!package || in_source(inside[n].atom)) held.push_back(inside[n].atom);
+  }
+
+  static std::atomic<unsigned> serial{0};
+  const fs::path scratch = fs::path(omc.workdir()) / ("save-" + std::to_string(serial++) + ".mo");
+  const auto point = [&](const std::string& file) {
+    for (const std::string& cls : held)
+      if (omc.call("setSourceFile(" + cls + ", " + quote(file) + ")") != "true") throw failed(omc.errors());
+  };
+  std::error_code ec;
+  fs::remove(scratch, ec);
+  Undo back;
+  back.add([&] { fs::remove(scratch, ec); });
+  back.add([&] { point(source); });
+  point(scratch.string());
+  // parseFile: a disk full under the scratch file leaves half a class, whatever save() said
+  if (omc.call("save(" + top + ")") != "true" || omc.call("parseFile(" + quote(scratch.string()) + ")") == "{}")
+    throw failed(omc.errors());
+  return read_whole(scratch);
+}
+
+}  // namespace
 
 json op_save(Omc& omc, const json& in) {
   const std::string model = user_model(in);
@@ -702,28 +805,25 @@ json op_save(Omc& omc, const json& in) {
   if (file.empty()) throw say("articula.msg.no-file-to-save", {{"model", model}});
   refuse_in_example(file);
   const bool content = in.contains("content") && in["content"].is_string();
-  // A content save and a save in place stay in the workspace; only Save as may leave it (save_as_target).
-  if (content || fs::absolute(file) == fs::absolute(source)) refuse_outside_workspace(fs::absolute(file));
-  else save_as_target(omc, fs::absolute(file));
+  const bool in_place = !source.empty() && real_path(fs::absolute(file)) == real_path(fs::absolute(source));
+  // A content save and a save in place stay in the workspace; only Save as may leave it (save_as_target). A link is
+  // written through to what it points to (write_file), which is what has to be in the workspace.
+  if (content || in_place) {
+    std::error_code ec;
+    const fs::path path = fs::absolute(file);
+    refuse_outside_workspace(fs::is_symlink(path, ec) ? real_path(path) : path);
+  } else save_as_target(omc, fs::absolute(file));
   if (content) {
-    std::ofstream(file) << in["content"].get<std::string>();
-  } else if (fs::absolute(file) != fs::absolute(source)) {
+    write_file(file, in["content"].get<std::string>());
+  } else if (!in_place) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one
     // (it may be outside the workspace omc sees: a hub's folder).
     const std::string listed = text_of(omc.call("list(" + model + ")"));
     if (listed.empty()) throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
     fs::create_directories(fs::absolute(file).parent_path());
-    std::ofstream out(file);
-    if (!(out << listed << "\n")) throw say("articula.msg.cannot-write", {{"path", file}});
+    write_file(file, listed + "\n");
   } else {
-    if (omc.call("save(" + model + ")") != "true") {
-      const std::string listed = text_of(omc.call("list(" + model + ")"));
-      if (!listed.empty()) {
-        std::ofstream(file) << listed << "\n";
-      } else {
-        throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
-      }
-    }
+    write_file(file, saved_text(omc, model, source));
   }
   return {{"file", file}};
 }
@@ -755,7 +855,7 @@ namespace {
 
 // Screenshot and annotate's Save: <name>.webp, .png or .scene.toml (the kit's names: letters, digits, _ . -), bytes
 // of that kind and at most kShotMax, into screenshots/ in the open folder or hub; never into an example, never through
-// a link that leads out of it or stands in the file's place. Written whole: to a temporary name, then renamed.
+// a link that leads out of it or stands in the file's place. Written whole (write_file).
 constexpr std::size_t kShotMax = std::size_t{32} << 20;  // a 4K window as PNG is well under it
 
 }  // namespace
@@ -784,17 +884,7 @@ json op_save_screenshot(const std::string& name, const std::string& bytes) {
   if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
   fs::create_directories(dir);
   if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
-  const fs::path tmp = file.string() + ".saving";
-  fs::remove(tmp, ec);  // a link left at the temporary name goes, never written through
-  {
-    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-    if (!(out << bytes)) throw say("articula.msg.cannot-write", {{"path", file.string()}});
-  }
-  fs::rename(tmp, file, ec);
-  if (ec) {
-    fs::remove(tmp, ec);
-    throw say("articula.msg.cannot-write", {{"path", file.string()}});
-  }
+  write_file(file, bytes);
   return {{"path", "screenshots/" + name}};
 }
 

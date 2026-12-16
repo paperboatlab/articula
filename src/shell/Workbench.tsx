@@ -27,6 +27,7 @@ import { SimulatePanel } from "../simulate/SimulatePanel.tsx";
 import type { View } from "../source/Split.tsx";
 import type { Dialog, DialogsView } from "../state/dialogs.ts";
 import type { LastCheck } from "../state/messages.ts";
+import type { MessageId, Values } from "../messages.ts";
 import type { Actions, RunFailure } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import type { Run as TransferRun } from "../transfer/Transfer.tsx";
@@ -70,6 +71,7 @@ export type WorkbenchProps = {
   editorHandle: RefObject<TextEditorHandle | null>;
   exportReady: boolean;
   exportWhy: string;
+  fail: (e: Error, id?: MessageId, params?: Values) => void;
   extending: { cls: string; as: "copy" | "extend" } | null;
   fileSteps: FileHistory;
   fileWords: { say: string; detail: string } | null;
@@ -186,6 +188,7 @@ export function Workbench(o: WorkbenchProps) {
     editorHandle,
     exportReady,
     exportWhy,
+    fail,
     extending,
     fileSteps,
     fileWords,
@@ -356,6 +359,7 @@ export function Workbench(o: WorkbenchProps) {
               <StageView
                 {...{
                   actions,
+                  fail,
                   api,
                   classes,
                   closeDocuments,
@@ -399,7 +403,13 @@ export function Workbench(o: WorkbenchProps) {
                 openMode={shared.open}
                 canExport={exportReady}
                 why={exportWhy}
-                beforeExport={saveCurrent}
+                beforeExport={() =>
+                  // the station is built from the file: one that can't be saved stops here, and says so
+                  saveCurrent().catch((e: Error) => {
+                    fail(e, "articula.msg.not-saved");
+                    throw e;
+                  })
+                }
                 onExport={place ? () => openTransfer("export", "station") : undefined}
                 onLog={say}
                 running={running}

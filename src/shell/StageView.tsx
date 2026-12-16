@@ -12,6 +12,7 @@ import type { OmcClient } from "../omc/omc.ts";
 import { usePage } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { type TextEditorHandle, TextStage } from "../text/TextStage.tsx";
+import type { MessageId, Values } from "../messages.ts";
 import { type ShapeRun, Viewport3D } from "../viewport3d/Viewport3D.tsx";
 import type { Stage } from "./commands.ts";
 import { HELP, toast } from "./docs.ts";
@@ -29,6 +30,7 @@ export type StageViewProps = {
   docs: Doc[];
   editor: EditorSettings;
   editorHandle: RefObject<TextEditorHandle | null>;
+  fail: (e: Error, id?: MessageId, params?: Values) => void;
   git: GitState | null;
   keep: (id: string | null) => void;
   lastCheck: { reply: string; messages: Message[] } | null;
@@ -72,6 +74,7 @@ export function StageView(o: StageViewProps) {
     docs,
     editor,
     editorHandle,
+    fail,
     git,
     keep,
     lastCheck,
@@ -180,6 +183,7 @@ export function StageView(o: StageViewProps) {
             readOnly={readOnly}
             keys={textKeys}
             onRefused={(why) => show(toast("articula.msg.example-not-saved", { why }))}
+            onNotSaved={(e) => fail(e, "articula.msg.not-saved")}
             actions={actions}
             line={sourceLine}
             theme={shown}

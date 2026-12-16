@@ -529,4 +529,88 @@ TEST_CASE("a failed omc's status says why in paperboatd's words (#268)", "[serve
   ::close(listener);
   fs::remove_all(tmp);
 }
+// A message that is JSON but no request (a number, a list, an op that is not a word) is answered an error: it used to
+// throw on the connection's thread, outside any try, and end the server.
+TEST_CASE("a message whose op is not a word is answered an error, and the server goes on", "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_badop_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  fs::create_directories(tmp / "dist");
+  fs::create_directories(tmp / "run");
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  const fs::path cli = tmp / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const int port = 35000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOATD", "/bin/false", 1);
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    std::freopen("/dev/null", "w", stderr);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const std::string here = "127.0.0.1:" + std::to_string(port);
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  ix::WebSocket ws;
+  ws.setUrl("ws://" + here);
+  ws.disableAutomaticReconnection();
+  std::mutex mutex;
+  std::vector<json> heard;
+  ws.setOnMessageCallback([&](const ix::WebSocketMessagePtr& m) {
+    if (m->type != ix::WebSocketMessageType::Message) return;
+    const json j = json::parse(m->str, nullptr, false);
+    std::lock_guard lock(mutex);
+    if (j.is_object()) heard.push_back(j);
+  });
+  ws.start();
+  const auto reply_to = [&](int id) {
+    for (int i = 0; i < 300; ++i) {
+      {
+        std::lock_guard lock(mutex);
+        for (const json& j : heard)
+          if (j.contains("ok") && j.contains("id") && j["id"] == id) return j;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return json();
+  };
+  const auto alive = [&] { return ::waitpid(pid, nullptr, WNOHANG) == 0; };
+  for (int i = 0; i < 300; ++i) {  // connected: the server has said who it is
+    {
+      std::lock_guard lock(mutex);
+      if (!heard.empty()) break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  for (const char* bad : {R"({"id": 1, "op": 5})", R"({"id": 2, "op": ["settings"]})", R"({"id": 3, "op": null})",
+                          R"({"id": 4, "op": {"op": "make_machine"}})"}) {
+    INFO(bad);
+    ws.sendText(bad);
+    const int id = json::parse(bad)["id"];
+    const json said = reply_to(id);
+    CHECK(said.value("ok", true) == false);
+    CHECK(said.value("msg", "") == "articula.msg.bad-request");
+    CHECK(alive());
+  }
+  // JSON that is no object has no id to answer; it is not the end of the server either
+  for (const char* odd : {"5", "[1, 2]", "null", "\"settings\""}) {
+    ws.sendText(odd);
+    CHECK(alive());
+  }
+  ws.sendText(R"({"id": 9, "op": "settings"})");
+  CHECK(reply_to(9).value("ok", false));  // the same connection still works
+  CHECK(alive());
+  ws.stop();
+  ::kill(pid, SIGTERM);
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  fs::remove_all(tmp);
+}
 #endif

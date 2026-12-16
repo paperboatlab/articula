@@ -17,6 +17,9 @@ import {
 } from "./workspace.ts";
 import { HELP, keyWords } from "./docs.ts";
 
+/** Files' width, as it opens. */
+export const FILES_W = 288;
+
 const KIND: Record<string, string> = {
   model: "M",
   block: "B",
@@ -69,6 +72,8 @@ export function Rail({
   onMove,
   readOnly,
   collapsed,
+  width = FILES_W,
+  onWidth,
   overlay,
   onFold,
   onToggle,
@@ -112,6 +117,9 @@ export function Rail({
   onCheckAll?: (entry: WorkspaceEntry) => void;
   /** Hidden to its slim bar. */
   collapsed?: boolean;
+  /** Its open width, and the drag of its inner edge that changes it (the kit's Panel `onWidth`). */
+  width?: number;
+  onWidth?: (width: number) => void;
   /** Folded for want of room and opened again: over the stage (the kit's usePanelFit). */
   overlay?: boolean;
   /** The overlay put away (Esc, a click in the stage): usePanelFit's `fold`. */
@@ -237,7 +245,9 @@ export function Rail({
       showName={false}
       side="left"
       icon={tab === "files" ? "folder" : "a-library"}
-      width={288}
+      width={width}
+      onWidth={onWidth}
+      defaultWidth={FILES_W}
       hidden={collapsed}
       overlay={overlay}
       onFold={onFold}

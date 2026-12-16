@@ -1,19 +1,19 @@
 // The cards' layout: which are hidden (the Panels key, Ctrl B / Ctrl Alt B) and Simulate's width, kept between
 // visits; the row as the window has room for it (the kit's usePanelFit), and Focus mode.
-import { readStored, useFocusMode, usePanelFit, writeStored } from "@paperboatlab/ui";
+import { readStored, useFocusMode, usePanelFit, usePanelWidth, writeStored } from "@paperboatlab/ui";
 import { useEffect, useMemo, useState } from "react";
-import { SHEET_OVER, SHEET_W } from "../variables/index.tsx";
+import { SHEET_W, sheetOver } from "../variables/index.tsx";
 import type { Side } from "./commands.ts";
+import { FILES_W } from "./Rail.tsx";
 import { focusPanels, fromFocusPanels } from "./focusPanels.ts";
 import { PANELS } from "./TopBar.tsx";
 
 // The stage's minimum width: in a narrower window Files, Simulate and the Variables sheet fold to their slim bars (the
 // kit's usePanelFit), Simulate kept longest; what else the row takes: the bay's edges and padding (2 + 2 × 14) and the
 // gutter before Simulate (14). The sheet lies over Simulate while Simulate is docked, taking no room of its own
-// (`floats`) but Simulate's width at least (SHEET_OVER); once Simulate folds or is hidden it takes its own (QA A1).
+// (`floats`) but Simulate's width at least (`sheetOver`); once Simulate folds or is hidden it takes its own (QA A1).
 export const STAGE_MIN = 420;
-const FILES_W = 288,
-  ROW_FIXED = 2 + 2 * 14 + 14;
+const ROW_FIXED = 2 + 2 * 14 + 14;
 
 const isHidden = (v: unknown): v is Record<Side, boolean> =>
   !!v && typeof v === "object" && PANELS.every((p) => typeof (v as Record<string, unknown>)[p.side] === "boolean");
@@ -30,6 +30,10 @@ export function useLayout() {
     () => readStored("articula.simWidth", (v): v is number => typeof v === "number") ?? 420,
   );
   useEffect(() => writeStored("articula.simWidth", simWidth), [simWidth]);
+  // Files' and the sheet's widths, dragged on their inner edge (the kit's Panel `onWidth`): kept in the browser, held
+  // to the window, and what the fit counts
+  const [filesW, setFilesW] = usePanelWidth("articula.files", FILES_W, { mainMin: STAGE_MIN });
+  const [sheetW, setSheetW] = usePanelWidth("articula.sheet", SHEET_W, { mainMin: STAGE_MIN });
   // the cards as laid out: those the window has no room for folded, one opened again lying over the stage
   const cards = useMemo(() => ({ ...hidden, v: !sheet }), [hidden, sheet]);
   const fit = usePanelFit({
@@ -40,7 +44,7 @@ export function useLayout() {
     },
     main: STAGE_MIN,
     fixed: ROW_FIXED,
-    panels: { l: FILES_W, r: sheet ? Math.max(simWidth, SHEET_OVER) : simWidth, v: SHEET_W },
+    panels: { l: filesW, r: sheet ? Math.max(simWidth, sheetOver(sheetW)) : simWidth, v: sheetW },
     floats: { v: "r" },
   });
   const laid = fit.hidden as Record<Side | "v", boolean>;
@@ -58,5 +62,20 @@ export function useLayout() {
   });
   const side = fit.shown("r");
   const setSide = (f: (shown: boolean) => boolean) => toggle("r", !f(side));
-  return { fit, focusMode, laid, setHidden, setSide, setSimWidth, sheet, side, simWidth, toggle };
+  return {
+    fit,
+    filesW,
+    focusMode,
+    laid,
+    setFilesW,
+    setHidden,
+    setSheetW,
+    setSide,
+    setSimWidth,
+    sheet,
+    sheetW,
+    side,
+    simWidth,
+    toggle,
+  };
 }

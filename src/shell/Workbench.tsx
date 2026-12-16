@@ -30,7 +30,7 @@ import type { LastCheck } from "../state/messages.ts";
 import type { Actions, RunFailure } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import type { Run as TransferRun } from "../transfer/Transfer.tsx";
-import { InterfaceSheet, SHEET_GAP, SHEET_W, SLIM } from "../variables/index.tsx";
+import { InterfaceSheet, SHEET_GAP, SLIM } from "../variables/index.tsx";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
 import type { Focus, Side, Stage } from "./commands.ts";
 import { HELP } from "./docs.ts";
@@ -74,6 +74,8 @@ export type WorkbenchProps = {
   fileSteps: FileHistory;
   fileWords: { say: string; detail: string } | null;
   fit: ReturnType<typeof usePanelFit>;
+  /** Files' width and the sheet's, dragged on their inner edge (shell/layout.ts). */
+  filesW: number;
   focus: Focus;
   git: GitState | null;
   keep: (id: string | null) => void;
@@ -121,8 +123,10 @@ export type WorkbenchProps = {
   setExtending: Dispatch<SetStateAction<{ cls: string; as: "copy" | "extend" } | null>>;
   setFocus: Dispatch<SetStateAction<Focus>>;
   setLastRun: Dispatch<SetStateAction<TransferRun | null>>;
+  setFilesW: (width: number) => void;
   setPopover: Dispatch<SetStateAction<string | null>>;
   setRail: Dispatch<SetStateAction<RailTab>>;
+  setSheetW: (width: number) => void;
   setShapeRun: Dispatch<SetStateAction<ShapeRun | null>>;
   setShownLib: Dispatch<SetStateAction<string | null>>;
   setSimSlot: Dispatch<SetStateAction<HTMLElement | null>>;
@@ -133,6 +137,7 @@ export type WorkbenchProps = {
   shapeRun: ShapeRun | null;
   shared: SharedSettings;
   sheet: boolean;
+  sheetW: number;
   show: ReturnType<typeof useToasts>["show"];
   shown: "light" | "dark";
   shownDocs: Doc[];
@@ -183,6 +188,7 @@ export function Workbench(o: WorkbenchProps) {
     extending,
     fileSteps,
     fileWords,
+    filesW,
     fit,
     focus,
     git,
@@ -229,9 +235,11 @@ export function Workbench(o: WorkbenchProps) {
     setEditing,
     setExtending,
     setFocus,
+    setFilesW,
     setLastRun,
     setPopover,
     setRail,
+    setSheetW,
     setShapeRun,
     setShownLib,
     setSimSlot,
@@ -242,6 +250,7 @@ export function Workbench(o: WorkbenchProps) {
     shapeRun,
     shared,
     sheet,
+    sheetW,
     show,
     shown,
     shownDocs,
@@ -273,6 +282,7 @@ export function Workbench(o: WorkbenchProps) {
           checkable,
           duplicate,
           fileSteps,
+          filesW,
           fit,
           git,
           libraries,
@@ -298,6 +308,7 @@ export function Workbench(o: WorkbenchProps) {
           say,
           setChosenFiles,
           setExtending,
+          setFilesW,
           setRail,
           show,
           spinning,
@@ -446,7 +457,9 @@ export function Workbench(o: WorkbenchProps) {
             onOpen={() => fit.set("v", false)}
             onClose={() => fit.set("v", true)}
             canExport={canExport}
-            slot={laid.v ? SLIM : laid.r ? SHEET_W : Math.max(SLIM, SHEET_W - SHEET_GAP - simWidth)}
+            slot={laid.v ? SLIM : laid.r ? sheetW : Math.max(SLIM, sheetW - SHEET_GAP - simWidth)}
+            width={sheetW}
+            onWidth={setSheetW}
           />
         </>
       )}

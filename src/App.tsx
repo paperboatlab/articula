@@ -114,7 +114,22 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [shownLib, setShownLib] = useState<string | null>(null);
   const libClass = shownLib ? (libs.find((l) => l.cls === shownLib) ?? null) : null;
   const [extending, setExtending] = useState<{ cls: string; as: "copy" | "extend" } | null>(null);
-  const { fit, focusMode, laid, setHidden, setSide, setSimWidth, sheet, side, simWidth, toggle } = useLayout();
+  const {
+    fit,
+    filesW,
+    focusMode,
+    laid,
+    setFilesW,
+    setHidden,
+    setSheetW,
+    setSide,
+    setSimWidth,
+    sheet,
+    sheetW,
+    side,
+    simWidth,
+    toggle,
+  } = useLayout();
   const [running, setRunning] = useState(false);
   const [view, setView] = useState<View>("flat");
   const [focus, setFocus] = useState<Focus>("split");
@@ -739,10 +754,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 setChosenFiles,
                 setEditing,
                 setExtending,
+                setFilesW,
                 setFocus,
                 setLastRun,
                 setPopover,
                 setRail,
+                setSheetW,
                 setShapeRun,
                 setShownLib,
                 setSimSlot,
@@ -753,12 +770,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 shapeRun,
                 shared,
                 sheet,
+                sheetW,
                 show,
                 shown,
                 shownDocs,
                 simSlot,
                 simWidth,
                 sourceLine,
+                filesW,
                 spinning,
                 stageOptions,
                 stageView,

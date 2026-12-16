@@ -24,6 +24,8 @@ export type FilesRailProps = {
   checkable: Record<string, number>;
   duplicate: (entry: WorkspaceEntry) => void;
   fileSteps: FileHistory;
+  /** Its width, and the drag of its inner edge that changes it. */
+  filesW: number;
   fit: ReturnType<typeof usePanelFit>;
   git: GitState | null;
   libraries: number;
@@ -50,6 +52,7 @@ export type FilesRailProps = {
   say: (text: string, level?: Log["level"]) => void;
   setChosenFiles: Dispatch<SetStateAction<string[]>>;
   setExtending: Dispatch<SetStateAction<{ cls: string; as: "copy" | "extend" } | null>>;
+  setFilesW: (width: number) => void;
   setRail: Dispatch<SetStateAction<RailTab>>;
   show: ReturnType<typeof useToasts>["show"];
   spinning: string | undefined;
@@ -68,6 +71,7 @@ export function FilesRail(o: FilesRailProps) {
     checkable,
     duplicate,
     fileSteps,
+    filesW,
     fit,
     git,
     libraries,
@@ -93,6 +97,7 @@ export function FilesRail(o: FilesRailProps) {
     say,
     setChosenFiles,
     setExtending,
+    setFilesW,
     setRail,
     show,
     spinning,
@@ -106,6 +111,8 @@ export function FilesRail(o: FilesRailProps) {
       tab={rail}
       onTab={setRail}
       collapsed={railHidden}
+      width={filesW}
+      onWidth={setFilesW}
       overlay={fit.overlay === "l"}
       onFold={() => fit.fold("l")}
       onToggle={(h) => toggle("l", h)}

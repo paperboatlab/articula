@@ -322,6 +322,10 @@ export async function requiredParams(
   return out;
 }
 
+/** "R1.R needs a value", or how many do; "" with none. */
+export const needsWords = (needs: string[]): string =>
+  needs.length > 1 ? `${needs.length} parameters need a value` : needs.length ? `${needs[0]} needs a value` : "";
+
 /** The notch's error count. An unconnected flow port is legal (its flow is zero): while checkModel balances the
  *  model it is a hint, as in OMEdit, and counts in no error (#147). */
 export function notchErrors(dangling: number, balanced: boolean): number {
@@ -489,7 +493,7 @@ export function peekOf(s: {
     return {
       icon: "warning",
       tone: "danger",
-      text: s.needs.length === 1 ? `${s.needs[0]} needs a value` : `${s.needs.length} parameters need a value`,
+      text: needsWords(s.needs),
     };
   if (s.unchecked) return { icon: "edit", text: "not checked" };
   if (s.stopped && !s.changed) return { icon: "warning", tone: "danger", text: s.stopped };

@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { skipServer, startApp, tempDir } from "./browser.ts";
+import { openNotch } from "./notch-open.ts";
 
 const skip = skipServer("needsValue.test.ts", { omc: true });
 
@@ -26,6 +27,12 @@ test("the notch says a parameter needs a value while a part's R is unset, balanc
     const peek = page.locator(".notch-peek");
     await peek.getByText("R1.R needs a value").waitFor({ timeout: 120_000 });
     assert.equal(await peek.getByText("balanced").count(), 0, "not called balanced");
+    // open (Ctrl .), at a width where the notch drops its inline notes: the balance pill itself says it
+    await openNotch(page);
+    const pill = page.getByRole("status", { name: "Equation and unknown balance" });
+    await pill.getByText("R1.R needs a value").waitFor({ timeout: 10_000 });
+    assert.equal(await pill.isVisible(), true);
+    await page.keyboard.press("ControlOrMeta+.");
     await page.locator('.react-flow__node[data-id="R1"]').click();
     await page.getByRole("dialog", { name: "R1 parameters" }).locator("input").first().fill("100");
     await page.keyboard.press("Enter");

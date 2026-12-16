@@ -19,6 +19,7 @@ import { useStudio, type ExportMode, type ExportProgress } from "../model/types.
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
 import {
   checkModelBalance,
+  needsWords,
   requiredParams,
   balanceOf,
   checkedBalance,
@@ -390,14 +391,20 @@ export function RunNotch({
     ...(undrawn ? [{ note: `${undrawn.label} · ${undrawn.title}` }] : []),
   ];
 
+  // a balanced count with a parameter unset is not ready: the pill says that, not the count (#253)
+  const missing = isBalanced && !balancing ? needsWords(needs) : "";
   const pill = (
     <output
-      className={`run-balance${isBalanced ? "" : " unbalanced"}${balancing ? " wait" : ""}`}
+      className={`run-balance${isBalanced && !missing ? "" : " unbalanced"}${balancing ? " wait" : ""}`}
       aria-label="Equation and unknown balance"
-      title={balance.words}
+      title={missing ? `No value for ${needs.join(", ")}: omc assumes 0 · ${balance.words}` : balance.words}
     >
       <span className="dot" aria-hidden="true" />
-      <span>{balancing ? "checking…" : isBalanced ? `${balance.equations} / ${balance.unknowns}` : balance.words}</span>
+      <span>
+        {balancing
+          ? "checking…"
+          : missing || (isBalanced ? `${balance.equations} / ${balance.unknowns}` : balance.words)}
+      </span>
     </output>
   );
   const errorsKey = (
@@ -421,7 +428,7 @@ export function RunNotch({
           ? "simulating"
           : progress
             ? progress.stage
-            : `${balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}
+            : `${missing || balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}
       </span>
       <Notch
         help={HELP.notch}
@@ -443,14 +450,7 @@ export function RunNotch({
                 <span>{waits}</span>
               </span>
             )}
-            {(!dangling.length || !isBalanced) && pill}
-            {needs.length > 0 && (
-              <span className="run-err one" title={`No value for ${needs.join(", ")}: omc assumes 0`}>
-                <span>
-                  {needs.length === 1 ? `${needs[0]} needs a value` : `${needs.length} parameters need a value`}
-                </span>
-              </span>
-            )}
+            {(!dangling.length || !isBalanced || needs.length > 0) && pill}
             {dangling.length === 1 && (
               <span className={`run-err one${isBalanced ? " hint" : ""}`} title={dangling[0].label}>
                 <span>

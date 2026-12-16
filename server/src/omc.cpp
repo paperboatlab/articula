@@ -489,19 +489,7 @@ struct Omc::Impl {
     if (d.empty())
       throw OmcError("paperboatd not found: install Paperboat (the paperboat-cli package) or set PAPERBOATD");
     fs::create_directories(sock.parent_path());
-    if (const pid_t pid = fork(); pid == 0) {
-      setsid();
-      const std::string log = (sock.parent_path() / "paperboatd.log").string();
-      const int out = ::open(log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
-      const int in = ::open("/dev/null", O_RDONLY);
-      if (in >= 0) dup2(in, 0);
-      if (out >= 0) dup2(out, 1), dup2(out, 2);
-      // nothing else of the server's: paperboatd (and the conmon it starts) outlive the server and
-      // would hold its listening port
-      posix::close_from(3);
-      execl(d.c_str(), d.c_str(), "--socket", sock.c_str(), static_cast<char*>(nullptr));
-      _exit(127);
-    }
+    posix::spawn_daemon(d, {"--socket", sock.string()}, (sock.parent_path() / "paperboatd.log").string());
     for (int i = 0; i < 200; ++i) {  // up to 20 s: a first start probes podman and docker
       std::this_thread::sleep_for(100ms);
       if (const int fd = connect_unix(sock); fd >= 0) return fd;

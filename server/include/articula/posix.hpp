@@ -14,7 +14,11 @@
 #ifndef _WIN32
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+#include <cerrno>
+#include <thread>
 
 #ifdef __APPLE__
 #include <libproc.h>
@@ -58,6 +62,33 @@ inline void close_from(int first) {
   if (::close_range(static_cast<unsigned>(first), ~0U, 0) == 0) return;
 #endif
   for (int fd = first, n = static_cast<int>(::sysconf(_SC_OPEN_MAX)); fd < n; ++fd) ::close(fd);
+}
+
+// Starts `exe args…` as a daemon of its own: a session of its own, nothing on its input, its output and errors appended
+// to `log`, none of this process's descriptors. A thread waits for it, so one that ends is reaped and never stays a
+// zombie for as long as this process runs (#87). Its pid, or -1 when the fork failed.
+inline pid_t spawn_daemon(const std::string& exe, const std::vector<std::string>& args, const std::string& log) {
+  std::vector<char*> argv{const_cast<char*>(exe.c_str())};
+  for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
+  argv.push_back(nullptr);
+  const pid_t pid = ::fork();
+  if (pid == 0) {
+    ::setsid();
+    const int out = ::open(log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
+    const int in = ::open("/dev/null", O_RDONLY);
+    if (in >= 0) ::dup2(in, 0);
+    if (out >= 0) ::dup2(out, 1), ::dup2(out, 2);
+    // nothing else of the server's: a daemon (and the conmon it starts) outlives the server and would hold its
+    // listening port
+    close_from(3);
+    ::execv(exe.c_str(), argv.data());
+    ::_exit(127);
+  }
+  if (pid > 0)
+    std::thread([pid] {
+      while (::waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
+    }).detach();
+  return pid;
 }
 
 // A process as processes_in finds it: its id, working folder, executable and name (Linux's comm: 15 characters).

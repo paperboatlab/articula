@@ -74,7 +74,7 @@ test("a save that fails is never shown as saved, in the Text and the Diagram vie
       await tab("Pipe").click();
       await said(page, `${view}: another tab`);
       assert.equal(await main.count(), 1, `${view}: the model stays shown`);
-      await page.getByRole("button", { name: "Close Tank.mo" }).or(page.getByRole("button", { name: "Close Tank" })).click();
+      await page.getByRole("button", { name: "Close Tank" }).click();
       const ask = page.getByRole("dialog", { name: /Save changes to Tank/ });
       await ask.waitFor();
       await said(page, `${view}: closing its tab`);

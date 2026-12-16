@@ -19,6 +19,7 @@ import { useStudio, type ExportMode, type ExportProgress } from "../model/types.
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
 import {
   checkModelBalance,
+  requiredParams,
   balanceOf,
   checkedBalance,
   findDanglingFlowPorts,
@@ -113,6 +114,8 @@ export function RunNotch({
     ratio: "… / …",
     words: "checking balance…",
   });
+  // parameters with no value: omc balances the model, assuming 0, so the balance doesn't say (#253)
+  const [needs, setNeeds] = useState<string[]>([]);
   const [running, setRunning] = useState<{
     port: number;
     up: boolean;
@@ -157,6 +160,19 @@ export function RunNotch({
       clearTimeout(timer);
     };
   }, [omc, modelName, modelSignature]);
+
+  const parts = api.model.components;
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(
+      () => void requiredParams(omc, parts).then((n) => live && setNeeds((was) => (was.join() === n.join() ? was : n))),
+      300,
+    );
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [omc, parts]);
 
   useEffect(() => {
     if (!checked) return;
@@ -326,6 +342,7 @@ export function RunNotch({
       stopped={stopped}
       unchecked={unchecked}
       unparsed={!!waits}
+      needs={needs}
       building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null}
     />
   );
@@ -427,6 +444,13 @@ export function RunNotch({
               </span>
             )}
             {(!dangling.length || !isBalanced) && pill}
+            {needs.length > 0 && (
+              <span className="run-err one" title={`No value for ${needs.join(", ")}: omc assumes 0`}>
+                <span>
+                  {needs.length === 1 ? `${needs[0]} needs a value` : `${needs.length} parameters need a value`}
+                </span>
+              </span>
+            )}
             {dangling.length === 1 && (
               <span className={`run-err one${isBalanced ? " hint" : ""}`} title={dangling[0].label}>
                 <span>

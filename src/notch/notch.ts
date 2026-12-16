@@ -1,6 +1,8 @@
 import type { NotchPeek } from "@paperboatlab/ui";
+import type { OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
+import { classRows, enabled } from "../component/dialog.ts";
 import type {
   ComponentInst,
   ExportMode,
@@ -300,6 +302,26 @@ export function detectDomainAndFix(
   return { domain: "other", fix: null };
 }
 
+/** The parameters of the model's parts that have no value anywhere (the dialog's "required": no binding in the class, none
+ *  set on the part), as `part.parameter`. checkModel balances such a model, omc taking 0 with a warning, so the
+ *  balance alone calls it ready (#253). A part off by its `if`, or a row its `enable` turns off, is left out. */
+export async function requiredParams(
+  omc: OmcCalls,
+  components: Pick<ComponentInst, "name" | "class" | "params" | "condition">[],
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const c of components) {
+    if (c.condition?.on === false) continue;
+    const dialog = await classRows(omc, c.class).catch(() => null);
+    if (!dialog) continue;
+    const set = (name: string) => (c.params[name] ?? "").trim();
+    for (const r of dialog.rows)
+      if (r.kind !== "start" && !r.dflt && !set(r.name) && enabled(r, dialog.rows, set))
+        out.push(`${c.name}.${r.name}`);
+  }
+  return out;
+}
+
 /** The notch's error count. An unconnected flow port is legal (its flow is zero): while checkModel balances the
  *  model it is a hint, as in OMEdit, and counts in no error (#147). */
 export function notchErrors(dangling: number, balanced: boolean): number {
@@ -450,6 +472,8 @@ export function peekOf(s: {
   stopped?: string;
   /** The Text view's text doesn't parse (gap 09): Simulate waits for it. */
   unparsed?: boolean;
+  /** Parameters with no value (articula#253): the balance counts only equations and unknowns. */
+  needs?: string[];
 }): NotchPeek {
   if (s.simulating != null) return { spin: true, text: s.simulating.toFixed(1), unit: "s" };
   if (s.exporting != null)
@@ -461,6 +485,12 @@ export function peekOf(s: {
   if (s.checking) return { spin: true, text: "checking" };
   if (s.unparsed) return { icon: "warning", tone: "danger", text: "text doesn't parse" };
   if (s.errors) return { icon: "warning", tone: "danger", text: `${s.errors} ${s.errors === 1 ? "error" : "errors"}` };
+  if (s.needs?.length)
+    return {
+      icon: "warning",
+      tone: "danger",
+      text: s.needs.length === 1 ? `${s.needs[0]} needs a value` : `${s.needs.length} parameters need a value`,
+    };
   if (s.unchecked) return { icon: "edit", text: "not checked" };
   if (s.stopped && !s.changed) return { icon: "warning", tone: "danger", text: s.stopped };
   if (s.changed) return { icon: "debug-restart", text: `Re-simulate · ${s.changed} changed` };

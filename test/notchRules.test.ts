@@ -9,6 +9,7 @@ import {
   balanceOf,
   overdetermined,
   openAfterSave,
+  requiredParams,
   notchErrors,
   parseBalance,
   peekOf,
@@ -521,4 +522,57 @@ test("dock (#145): a Check's error turns the balance red, and an edited text say
   );
   assert.deepEqual(peekOf({ errors: 0, unchecked: true }), { icon: "edit", text: "not checked" });
   assert.equal(peekOf({ errors: 1, unchecked: true }).tone, "danger");
+});
+
+// articula#253: checkModel balances a model whose parameter has no value (omc assumes 0), so the notch also says
+// which parameters need one: the dialog's "required", no binding in the class and none set on the part.
+test("requiredParams: a part's parameter with no binding and no value set is named; set, bound or off is not", async () => {
+  const elem = (name: string, binding?: string, extra: Record<string, unknown> = {}) => ({
+    $kind: "component",
+    name,
+    type: "Real",
+    prefixes: { variability: "parameter", public: true },
+    ...(binding ? { modifiers: { $value: binding } } : {}),
+    ...extra,
+  });
+  const classes: Record<string, unknown[]> = {
+    "Lib.Resistor": [elem("R"), elem("T_ref", "300.15"), elem("useHeat", "false")],
+    "Lib.Capacitor": [elem("C"), elem("v0")],
+    "Lib.Heated": [
+      elem("useHeat", "false"),
+      elem("Q", undefined, { annotation: { Dialog: { enable: { $kind: "cref", parts: [{ name: "useHeat" }] } } } }),
+    ],
+  };
+  const omc = {
+    call: async (expr: string) => {
+      const cls = /getModelInstance\((.*)\)/.exec(expr)![1];
+      return JSON.stringify(JSON.stringify({ name: cls, elements: classes[cls] }));
+    },
+    op: async () => undefined as never,
+  };
+  const part = (name: string, cls: string, params: Record<string, string> = {}) => ({
+    name,
+    class: cls,
+    params,
+  });
+  assert.deepEqual(await requiredParams(omc, [part("R1", "Lib.Resistor")]), ["R1.R"], "R has no value");
+  assert.deepEqual(await requiredParams(omc, [part("R1", "Lib.Resistor", { R: "10" })]), [], "set on the part");
+  assert.deepEqual(
+    await requiredParams(omc, [part("C1", "Lib.Capacitor", { C: "1e-6" }), part("R2", "Lib.Resistor")]),
+    ["C1.v0", "R2.R"],
+    "each part, in order",
+  );
+  assert.deepEqual(await requiredParams(omc, [part("H1", "Lib.Heated")]), [], "Q is off while useHeat is false");
+  assert.deepEqual(
+    await requiredParams(omc, [{ ...part("R3", "Lib.Resistor"), condition: { text: "useR", on: false } }]),
+    [],
+    "a part off by its if",
+  );
+  assert.equal(
+    peekOf({ errors: 0, needs: ["R1.R"] }).text,
+    "R1.R needs a value",
+    "the key at rest says it, not balanced",
+  );
+  assert.equal(peekOf({ errors: 0, needs: ["a.x", "b.y"] }).text, "2 parameters need a value");
+  assert.equal(peekOf({ errors: 0, needs: [] }).text, "balanced");
 });

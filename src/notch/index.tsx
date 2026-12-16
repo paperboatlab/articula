@@ -71,9 +71,12 @@ export function RunNotch({
   waits,
   checked,
   unchecked,
+  onBalanced,
 }: {
   /** The last Check's result (Model › Check, or after a save of the text): the balance says what it said. */
   checked?: { reply: string; messages: { level: string; text: string }[] } | null;
+  /** Whether the model is balanced as the badge says it, and the badge is not waiting on a check: Simulate's (#275). */
+  onBalanced?: (balanced: boolean) => void;
   /** The text has edits no check has seen yet: the key at rest says "not checked". */
   unchecked?: boolean;
   /** The last run stopped (Simulate's, articula#124): the key at rest says when, in the danger tone. */
@@ -171,6 +174,8 @@ export function RunNotch({
   const dangling = findDanglingFlowPorts(api.model);
   const undrawn = undrawnNote(api.model);
   const isBalanced = balance.kind === "balanced";
+  const settledBalanced = isBalanced && !balancing;
+  useEffect(() => onBalanced?.(settledBalanced), [settledBalanced]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleFix = async (item: DanglingPort) => {
     const err = await fixDanglingPort(api, item);

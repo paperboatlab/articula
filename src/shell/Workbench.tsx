@@ -15,7 +15,7 @@ import {
 import type { DocStates, EditorSettings } from "@paperboatlab/ui/editor";
 import type { FileHistory } from "@paperboatlab/ui/files";
 import type { SharedSettings, Workspace as Place } from "@paperboatlab/ui/workspace";
-import type { Dispatch, JSX, ReactNode, RefObject, SetStateAction } from "react";
+import { type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction, useState } from "react";
 import { ComponentDialog } from "../component/ComponentDialog.tsx";
 import { ComponentPopover } from "../component/index.tsx";
 import { ExtendDialog } from "../library/LibraryClass.tsx";
@@ -159,6 +159,7 @@ export type WorkbenchProps = {
 };
 
 export function Workbench(o: WorkbenchProps) {
+  const [balanced, setBalanced] = useState(false); // the notch's badge, for Simulate's warnings (#275)
   const {
     actions,
     added,
@@ -411,6 +412,7 @@ export function Workbench(o: WorkbenchProps) {
                 waits={textWaits}
                 checked={lastCheck}
                 unchecked={textDirty}
+                onBalanced={setBalanced}
               />
             </div>
             <SimulatePanel
@@ -420,6 +422,7 @@ export function Workbench(o: WorkbenchProps) {
                 editor,
                 fit,
                 focus,
+                balanced,
                 lastCheck,
                 model,
                 onRunning,

@@ -39,6 +39,14 @@ test("choosing every class can't trash the last open document; some go as one st
     await page.keyboard.press("Delete");
     await page.locator(".toast", { hasText: "2 items" }).waitFor({ timeout: 60_000 });
     assert.deepEqual(there(), ["Tank"]);
+    // the class that was opening as Delete was pressed is gone: the one that stays shows
+    await page.getByRole("main", { name: "Tank" }).waitFor({ timeout: 60_000 });
+    if (process.env.PB_SHOTS)
+      for (const theme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: theme });
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-delete-many-${theme}.png`) });
+      }
     await page.waitForTimeout(500);
     assert.equal(await page.locator(".toast", { hasText: "trash" }).count(), 1, "one toast");
     await page.locator(".toast", { hasText: "2 items" }).getByRole("button", { name: "Undo" }).click();

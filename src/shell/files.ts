@@ -149,6 +149,9 @@ export function useFiles(o: FilesOf) {
   docsRef.current = docs;
   const shownFile = useRef(model?.file);
   shownFile.current = model?.file;
+  // a step's end opens with the models as they are then: a row clicked just before Delete is still opening as it starts
+  const openNow = useRef(openDocument);
+  openNow.current = openDocument;
   const abs = (p: string) => `${workspace?.root ?? ""}/${p}`;
   const within_ = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
   const wasOpen = useRef(new Set<string>());
@@ -173,7 +176,7 @@ export function useFiles(o: FilesOf) {
     setDocs((list) => list.filter((d) => !went(d.file))); // one path at a time too (a redo), before the next render
     // the shown model went: the next open one shows, else another class of the folder
     const next = survivors[0]?.file ?? workspace?.entries.find((one) => one.kind === "class" && !went(one.path))?.path;
-    if (shownFile.current && went(shownFile.current) && next) await openDocument(next);
+    if (shownFile.current && went(shownFile.current) && next) await openNow.current(next);
     trashChanged();
     refreshWorkspace();
   };

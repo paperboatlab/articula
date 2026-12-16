@@ -340,7 +340,11 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     }
   });
   try {
-    return simulate_run(omc, in);
+    json result = simulate_run(omc, in);
+    // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
+    // "failed", and that is not a failure the user should read (#394)
+    if (server_state().simulate.cancelled && result.contains("failure")) throw say("articula.msg.cancelled");
+    return result;
   } catch (const std::exception&) {
     if (server_state().simulate.cancelled) throw say("articula.msg.cancelled");
     throw;

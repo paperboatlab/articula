@@ -7,7 +7,7 @@
 namespace {
 
 // The status line the server answers `method path` with, asked as `host` (and from `origin`, when given).
-std::string status_of(int port, const std::string& method, const std::string& path, const std::string& host,
+std::string answer_of(int port, const std::string& method, const std::string& path, const std::string& host,
                       const std::string& origin = "", const std::string& body = "") {
   const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
   sockaddr_in addr{};
@@ -24,6 +24,12 @@ std::string status_of(int port, const std::string& method, const std::string& pa
     for (ssize_t n; (n = ::recv(fd, buf, sizeof buf, 0)) > 0;) out.append(buf, static_cast<std::size_t>(n));
   }
   ::close(fd);
+  return out;
+}
+
+std::string status_of(int port, const std::string& method, const std::string& path, const std::string& host,
+                      const std::string& origin = "", const std::string& body = "") {
+  const std::string out = answer_of(port, method, path, host, origin, body);
   return out.substr(0, out.find("\r\n"));
 }
 
@@ -248,8 +254,19 @@ TEST_CASE("Screenshot and annotate's Save writes into the open folder's screensh
   };
   const std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0d", 12), webp("RIFF\x04\0\0\0WEBPVP8 ", 16);
 
-  // screenshots/ a link out of the folder: refused, nothing written there
+  const auto listed = [&] {
+    const std::string answer = answer_of(port, "GET", "/api/screenshot", here);
+    auto files = json::parse(answer.substr(answer.find("\r\n\r\n") + 4))["files"].get<std::vector<std::string>>();
+    std::sort(files.begin(), files.end());
+    return files;
+  };
+  CHECK(listed().empty());  // no screenshots/ yet
+
+  // screenshots/ a link out of the folder: refused, nothing written there, nothing outside listed
   fs::create_directory_symlink(outside, shots);
+  std::ofstream(outside / "secret.png") << "x";
+  CHECK(listed().empty());
+  fs::remove(outside / "secret.png");
   CHECK(save("a-light.png", png).starts_with("HTTP/1.1 400"));
   CHECK(fs::is_empty(outside));
   fs::remove(shots);
@@ -259,6 +276,8 @@ TEST_CASE("Screenshot and annotate's Save writes into the open folder's screensh
   CHECK(save("a-dark.webp", webp) == "HTTP/1.1 200 OK");
   CHECK(save("a.scene.toml", "version = 1\n") == "HTTP/1.1 200 OK");
   CHECK(read(shots / "a-light.png") == png);
+  CHECK(listed() ==
+        std::vector<std::string>{"screenshots/a-dark.webp", "screenshots/a-light.png", "screenshots/a.scene.toml"});
   CHECK(read(shots / "a-dark.webp") == webp);
   CHECK(read(shots / "a.scene.toml") == "version = 1\n");
   CHECK(save("a.scene.toml", "version = 1\napp = \"articula\"\n") == "HTTP/1.1 200 OK");

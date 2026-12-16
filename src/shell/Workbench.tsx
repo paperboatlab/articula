@@ -114,6 +114,7 @@ export type WorkbenchProps = {
   readOnly: string | undefined;
   removeClass: (entry: WorkspaceEntry) => void;
   removePackage: (entry: WorkspaceEntry) => void;
+  removeMany: (entries: WorkspaceEntry[]) => void;
   rename: (entry: WorkspaceEntry) => void;
   runCheck: (quiet?: boolean) => Promise<unknown>;
   running: boolean;
@@ -229,6 +230,7 @@ export function Workbench(o: WorkbenchProps) {
     readOnly,
     removeClass,
     removePackage,
+    removeMany,
     rename,
     runCheck,
     running,
@@ -308,6 +310,7 @@ export function Workbench(o: WorkbenchProps) {
           readOnly,
           removeClass,
           removePackage,
+          removeMany,
           rename,
           say,
           setChosenFiles,

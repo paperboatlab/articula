@@ -23,7 +23,7 @@ import {
   type Weight,
 } from "@paperboatlab/ui/canvas";
 import { CompactBlock } from "@paperboatlab/ui/canvas";
-import { commandKey, describe, Key, NumberField } from "@paperboatlab/ui";
+import { commandKey, describe, dialogOpen, Key, NumberField } from "@paperboatlab/ui";
 import { Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { SideSelect } from "../variables/SideSelect.tsx";
@@ -247,7 +247,8 @@ export function IconView() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // behind a dialog the keys are the dialog's
+      if (dialogOpen() || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if ((e.key === "Delete" || e.key === "Backspace") && selected >= 0) {
         e.preventDefault();
         change((icon) => removePrimAt(icon, selected));

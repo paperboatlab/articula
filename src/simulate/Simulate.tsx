@@ -27,6 +27,7 @@ import {
   readStored,
   useTicker,
   writeStored,
+  dialogOpen,
   type Toast,
   type Message,
 } from "@paperboatlab/ui";
@@ -842,6 +843,7 @@ export function Simulate({
     // Ctrl+C stops a simulation, as in MX, while there is nothing selected to copy.
     const key = (e: KeyboardEvent) => {
       if (!latest.current.running || !e.ctrlKey || e.shiftKey || e.altKey || e.key.toLowerCase() !== "c") return;
+      if (dialogOpen()) return; // behind a dialog it copies, or does nothing
       if (window.getSelection()?.toString() || document.querySelector(".react-flow__node.selected")) return;
       e.preventDefault();
       latest.current.cancel();

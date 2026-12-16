@@ -135,6 +135,7 @@ json op_move_class(const json& in);
 json op_save(Omc& omc, const json& in);
 trash::Folder trash_here();
 json trash_keep();
+json op_screenshots();
 json op_save_screenshot(const std::string& name, const std::string& bytes);
 json op_read_data(const json& in);
 

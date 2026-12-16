@@ -14,6 +14,7 @@
 #include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -439,6 +440,7 @@ struct Omc::Impl {
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
   StatusFn status_fn;
   LogFn log_fn;
+  std::function<void()> daemon_fn;
   mutable std::mutex state_mutex;
   std::string last_raw;  // getErrorString() as the last drain saw it
   std::vector<OmcMessage> last_msgs;
@@ -481,8 +483,15 @@ struct Omc::Impl {
     }
   }
 
-  // paperboatd, started as the CLI starts it when it isn't running.
+  // A connection to paperboatd, what listens to its events subscribed first (Omc::on_daemon).
   int open_control() {
+    const int fd = connect_daemon();
+    if (daemon_fn) daemon_fn();
+    return fd;
+  }
+
+  // paperboatd, started as the CLI starts it when it isn't running.
+  int connect_daemon() {
     const fs::path sock = control_socket();
     if (const int fd = connect_unix(sock); fd >= 0) return fd;
     const std::string d = daemon_path();
@@ -775,6 +784,7 @@ void Omc::clear_messages() {
 }
 
 void Omc::on_log(LogFn fn) { impl_->log_fn = std::move(fn); }
+void Omc::on_daemon(std::function<void()> fn) { impl_->daemon_fn = std::move(fn); }
 
 OmcState Omc::state() const {
   std::lock_guard lock(impl_->state_mutex);
@@ -1146,12 +1156,29 @@ std::optional<json> engine_event(const json& event) {
   return std::nullopt;
 }
 
-PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::function<void(const json&)> on_engine)
-    : thread_([on_change = std::move(on_change), on_engine = std::move(on_engine)](std::stop_token stop) {
+// The watch's subscription, for those that wait for it (PackageWatch::subscriber): they may outlive the watch.
+struct PackageWatch::Link {
+  std::mutex mutex;
+  std::condition_variable changed;
+  bool subscribed = false, wanted = false, stopped = false;
+  void set(bool Link::* what, bool value) {
+    std::lock_guard lock(mutex);
+    this->*what = value;
+    changed.notify_all();
+  }
+};
+
+PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::function<void(const json&)> on_engine,
+                           std::function<void()> on_gone)
+    : link_(std::make_shared<Link>()),
+      thread_([link = link_, on_change = std::move(on_change), on_engine = std::move(on_engine),
+               on_gone = std::move(on_gone)](std::stop_token stop) {
+        const std::stop_callback ended(stop, [&] { link->set(&Link::stopped, true); });
         const auto kinds = used_kinds();
-        const auto rest = [&] {  // a few seconds, ended early by the stop
-          for (int i = 0; i < 30 && !stop.stop_requested(); ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const auto rest = [&] {  // a few seconds, ended early by the stop or by one that waits for the subscription
+          std::unique_lock lock(link->mutex);
+          link->changed.wait_for(lock, std::chrono::seconds(3), [&] { return link->stopped || link->wanted; });
+          link->wanted = false;
         };
         while (!stop.stop_requested()) {
           int fd = -1;
@@ -1177,6 +1204,7 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::func
               for (std::size_t at; (at = buf.find('\n')) != std::string::npos;) {
                 const json e = json::parse(buf.substr(0, at), nullptr, false);
                 buf.erase(0, at + 1);
+                if (e.is_object() && e.contains("id") && e["id"] == 1) link->set(&Link::subscribed, true);
                 if (auto change = package_change(e, kinds)) try {
                     on_change(*change);
                   } catch (const std::exception& ex) {
@@ -1191,10 +1219,22 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::func
               }
             }
           ::close(fd);
+          link->set(&Link::subscribed, false);
+          if (on_gone && !stop.stop_requested()) on_gone();
           rest();
         }
       }) {}
 
 PackageWatch::~PackageWatch() = default;  // the jthread asks its stop and joins
+
+std::function<void()> PackageWatch::subscriber(std::chrono::milliseconds within) const {
+  return [link = link_, within] {
+    std::unique_lock lock(link->mutex);
+    if (link->subscribed || link->stopped) return;
+    link->wanted = true;
+    link->changed.notify_all();
+    link->changed.wait_for(lock, within, [&] { return link->subscribed || link->stopped; });
+  };
+}
 
 }  // namespace articula

@@ -97,6 +97,7 @@ if(ARTICULA_BUILD_TESTS)
 
   add_executable(articula_tests
     tests/cli_test.cpp
+    tests/engine_test.cpp
     tests/examples_test.cpp
     tests/files_test.cpp
     tests/generate_test.cpp

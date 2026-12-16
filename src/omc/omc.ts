@@ -69,6 +69,9 @@ export class OmcClient {
   private readonly settingsListeners = new Set<(raw: unknown) => void>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
+  /** The engine's last events, for a listener that comes after them: the server says what holds of the engine as the
+   *  socket opens (julix#308), before the window that listens has mounted. */
+  private runtimeHeard: unknown[] = [];
   private logBuffer: OmcLog[] = [];
   private logHistory: OmcLog[] = [];
   /** Who answers the server's port once this socket ended (the kit's watchServer): another server there, and the
@@ -106,8 +109,10 @@ export class OmcClient {
   }
 
   /** `fn` with each event of the engine the server passes on (paperboatd's: Podman starting or failed, its machine
-   *  missing, a lease run natively; paperboat#663), as paperboatd sent it; returns stop. */
+   *  missing, a lease run natively; paperboat#663), as paperboatd sent it, those that came before first; returns
+   *  stop. */
   onRuntime(fn: (event: unknown) => void): () => void {
+    for (const event of this.runtimeHeard) fn(event);
     this.runtimeListeners.add(fn);
     return () => void this.runtimeListeners.delete(fn);
   }
@@ -216,7 +221,11 @@ export class OmcClient {
     }
     if (msg.op === "runtime" && msg.id === undefined) {
       // the engine's news (paperboat#663), also each line of the machine being made
-      for (const l of this.runtimeListeners) l((msg as { event?: unknown }).event);
+      const event = (msg as { event?: unknown }).event;
+      // not the lines: they go to the page that asked for the machine, which listens already
+      if ((event as { event?: unknown } | undefined)?.event !== "machine.progress")
+        this.runtimeHeard = [...this.runtimeHeard.slice(-19), event];
+      for (const l of this.runtimeListeners) l(event);
       return;
     }
     if (msg.op === "log" && msg.text !== undefined) {

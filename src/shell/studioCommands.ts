@@ -196,6 +196,12 @@ export function useStudioCommands(o: StudioCommandsOf) {
   const shot = useScreenshot({
     app: "articula",
     folder: place?.name,
+    // what screenshots/ holds already: Save offers a free name, and asks before it replaces one
+    existing: async () => {
+      const r = await fetch("/api/screenshot");
+      if (!r.ok) throw new Error(r.statusText);
+      return ((await r.json()) as { files: string[] }).files;
+    },
     save:
       place && !readOnly
         ? async (files) => {

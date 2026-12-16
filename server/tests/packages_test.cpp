@@ -476,8 +476,9 @@ TEST_CASE("a package change: the libraries it changed, by whom; any other change
 
 TEST_CASE("an engine event: what the page says in words, and a lease's why_native; no other news", "[packages]") {
   using nlohmann::json;
-  for (const char* name : {"engine.starting", "engine.started", "engine.start_failed", "engine.machine_missing",
-                           "engine.machine_made", "runtime.pull_failed", "packages.native_only", "runtime.emulated"}) {
+  for (const char* name :
+       {"engine.starting", "engine.started", "engine.start_failed", "engine.machine_missing", "engine.machine_made",
+        "runtime.pulling", "runtime.pull_failed", "packages.native_only", "runtime.emulated"}) {
     const json e = {{"event", name}, {"engine", "podman"}};
     CHECK(articula::engine_event(e) == e);
   }

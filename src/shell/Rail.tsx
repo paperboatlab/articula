@@ -68,6 +68,7 @@ export function Rail({
   onDuplicate,
   onRename,
   onDelete,
+  onDeleteMany,
   onCopyPath,
   onMove,
   readOnly,
@@ -105,6 +106,8 @@ export function Rail({
   onDuplicate: (entry: WorkspaceEntry) => void;
   onRename: (entry: WorkspaceEntry) => void;
   onDelete: (entry: WorkspaceEntry) => void;
+  /** Delete on several chosen rows (the kit's tree; one row goes to `onDelete`). */
+  onDeleteMany?: (entries: WorkspaceEntry[]) => void;
   onCopyPath: (entry: WorkspaceEntry) => void;
   onMove: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
   /** An example opened in place: no New, Rename, Duplicate, Delete or drag to move (paperboat#75). */
@@ -355,6 +358,11 @@ export function Rail({
                     const one = find(entry);
                     if (one) onDelete(one);
                   },
+                  // a class inside a one-file package is no file of its own: it goes only with its file's row
+                  onDeleteMany:
+                    onDeleteMany &&
+                    ((entries: FileEntry[]) =>
+                      onDeleteMany(entries.filter((e) => !e.path.includes("#")).flatMap((e) => find(e) ?? []))),
                   onMove: (source: FileEntry, target?: FileEntry) => {
                     const one = find(source);
                     if (one) onMove(one, find(target));

@@ -48,6 +48,7 @@ export type FilesRailProps = {
   readOnly: string | undefined;
   removeClass: (entry: WorkspaceEntry) => void;
   removePackage: (entry: WorkspaceEntry) => void;
+  removeMany: (entries: WorkspaceEntry[]) => void;
   rename: (entry: WorkspaceEntry) => void;
   say: (text: string, level?: Log["level"]) => void;
   setChosenFiles: Dispatch<SetStateAction<string[]>>;
@@ -93,6 +94,7 @@ export function FilesRail(o: FilesRailProps) {
     readOnly,
     removeClass,
     removePackage,
+    removeMany,
     rename,
     say,
     setChosenFiles,
@@ -128,6 +130,7 @@ export function FilesRail(o: FilesRailProps) {
       onDuplicate={duplicate}
       onRename={rename}
       onDelete={(entry) => (entry.kind === "package" ? removePackage(entry) : removeClass(entry))}
+      onDeleteMany={removeMany}
       onMove={(source, target) => void moveEntry(source, target)}
       onUndo={() => void fileSteps.undo()}
       onRedo={() => void fileSteps.redo()}

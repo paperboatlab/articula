@@ -860,6 +860,19 @@ constexpr std::size_t kShotMax = std::size_t{32} << 20;  // a 4K window as PNG i
 
 }  // namespace
 
+// What screenshots/ holds, for the name the next Save offers and its question before it replaces one (the page's own
+// list has only .mo files).
+json op_screenshots() {
+  const Place p = current_place();
+  json files = json::array();
+  const fs::path dir = p.root / "screenshots";
+  std::error_code ec;
+  if (!p.kind.empty() && at_or_inside(real_path(dir), real_path(p.root)))
+    for (const auto& entry : fs::directory_iterator(dir, ec))
+      if (!entry.is_directory(ec)) files.push_back("screenshots/" + entry.path().filename().string());
+  return {{"files", files}};
+}
+
 json op_save_screenshot(const std::string& name, const std::string& bytes) {
   const Place p = current_place();
   if (p.kind.empty()) throw say("articula.msg.no-folder-open");

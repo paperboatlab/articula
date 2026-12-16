@@ -199,7 +199,14 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
     }
   }
   // Screenshot and annotate's Save (the kit's, Alt S): POST /api/screenshot?name=<file>, the bytes as the body, into
-  // the open folder's or hub's screenshots/
+  // the open folder's or hub's screenshots/; GET /api/screenshot lists what is there
+  if (request->method == "GET" && path == "/api/screenshot") {
+    try {
+      return respond(200, "application/json", op_screenshots().dump());
+    } catch (const std::exception& e) {
+      return respond(500, "application/json", json{{"error", e.what()}}.dump());
+    }
+  }
   if (request->method == "POST" && path == "/api/screenshot") {
     const auto q = request->uri.find("?name=");
     try {

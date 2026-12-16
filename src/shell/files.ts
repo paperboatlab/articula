@@ -149,6 +149,9 @@ export function useFiles(o: FilesOf) {
   docsRef.current = docs;
   const shownFile = useRef(model?.file);
   shownFile.current = model?.file;
+  // a step's end opens with the models as they are then: a row clicked just before Delete is still opening as it starts
+  const openNow = useRef(openDocument);
+  openNow.current = openDocument;
   const abs = (p: string) => `${workspace?.root ?? ""}/${p}`;
   const within_ = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
   const wasOpen = useRef(new Set<string>());
@@ -161,20 +164,19 @@ export function useFiles(o: FilesOf) {
     else if (actions.dirty) await actions.save();
   };
   /** What follows the trash: its documents close (remembered, to open again if it comes back), their kept states go. */
-  const trashedHere = async (rel: string) => {
-    const p = abs(rel);
-    const gone = docsRef.current.filter((d) => within_(d.file, p));
-    for (const d of gone) {
+  const trashedHere = async (...rels: string[]) => {
+    const paths = rels.map(abs);
+    const went = (file: string) => paths.some((p) => within_(file, p));
+    for (const d of docsRef.current.filter((d) => went(d.file))) {
       wasOpen.current.add(d.file);
       modelCache.current.delete(d.file);
     }
-    docStates.drop(p);
-    const survivors = docsRef.current.filter((d) => !within_(d.file, p));
-    setDocs(survivors);
+    for (const p of paths) docStates.drop(p);
+    const survivors = docsRef.current.filter((d) => !went(d.file));
+    setDocs((list) => list.filter((d) => !went(d.file))); // one path at a time too (a redo), before the next render
     // the shown model went: the next open one shows, else another class of the folder
-    const next =
-      survivors[0]?.file ?? workspace?.entries.find((one) => one.kind === "class" && !within_(one.path, p))?.path;
-    if (shownFile.current && within_(shownFile.current, p) && next) await openDocument(next);
+    const next = survivors[0]?.file ?? workspace?.entries.find((one) => one.kind === "class" && !went(one.path))?.path;
+    if (shownFile.current && went(shownFile.current) && next) await openNow.current(next);
     trashChanged();
     refreshWorkspace();
   };
@@ -328,6 +330,37 @@ export function useFiles(o: FilesOf) {
       }
     })();
   };
+  /** Delete on several chosen rows: one step, one toast, one Undo. Nothing goes when what is chosen holds the shown
+   *  model and every class that could take its place. */
+  const removeMany = (chosen: WorkspaceEntry[]) => {
+    if (!workspace || !chosen.length) return;
+    const goes = (file: string) => chosen.some((e) => within_(file, e.path));
+    const stays =
+      docs.find((doc) => !goes(doc.file)) ?? workspace.entries.find((one) => one.kind === "class" && !goes(one.path));
+    if (model?.file && goes(model.file) && !stays) {
+      say("leave one class unchosen; the last document stays open", "error");
+      return;
+    }
+    void (async () => {
+      const gone: { path: string; id: string }[] = [];
+      try {
+        await saveFirst();
+        for (const e of chosen) {
+          const r =
+            e.kind === "package"
+              ? await actions.deletePackage({ dir: e.path, root: workspace.root })
+              : await actions.deleteClass({ file: e.path, name: e.name });
+          gone.push({ path: r.path, id: r.id });
+        }
+      } catch (err) {
+        fail(err as Error);
+      }
+      // what did go is one step, when another of them wouldn't
+      if (!gone.length) return;
+      await trashedHere(...gone.map((g) => g.path));
+      step({ kind: "trash", items: gone });
+    })();
+  };
   return {
     duplicate,
     fileSteps,
@@ -335,6 +368,7 @@ export function useFiles(o: FilesOf) {
     newPackage,
     openNewClass,
     removeClass,
+    removeMany,
     removePackage,
     rename,
     restoredHere,

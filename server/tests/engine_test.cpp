@@ -158,9 +158,9 @@ struct Server {
   fs::path sock() const { return tmp / "run" / "control.sock"; }
   void start() {
     // set here, not in the child: the stand-in's threads run, so a fork may only exec
-    const SetEnv runtime("PAPERBOAT_RUNTIME_DIR", (tmp / "run").string()), home("PAPERBOAT_HOME", (tmp / "home").string()),
-        cli("PAPERBOAT_BIN", (tmp / "paperboat").string()), daemon("PAPERBOATD", "/usr/bin/true"),
-        workspace("ARTICULA_WORKSPACE", (tmp / "articula").string());
+    const SetEnv runtime("PAPERBOAT_RUNTIME_DIR", (tmp / "run").string()),
+        home("PAPERBOAT_HOME", (tmp / "home").string()), cli("PAPERBOAT_BIN", (tmp / "paperboat").string()),
+        daemon("PAPERBOATD", "/usr/bin/true"), workspace("ARTICULA_WORKSPACE", (tmp / "articula").string());
     const std::string at = std::to_string(port);
     const int null = ::open("/dev/null", O_WRONLY);
     pid = fork();

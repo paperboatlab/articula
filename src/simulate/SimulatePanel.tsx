@@ -17,6 +17,8 @@ import { usePage } from "../state/page.tsx";
 export type SimulatePanelProps = {
   actions: Actions;
   api: StudioApi;
+  /** The notch's badge says balanced, settled (a Check or its own count): no output is called unwired. */
+  balanced: boolean;
   editor: EditorSettings;
   fit: ReturnType<typeof usePanelFit>;
   focus: Focus;
@@ -45,6 +47,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
   const {
     actions,
     api,
+    balanced,
     editor,
     fit,
     focus,
@@ -101,7 +104,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
         readOnly={readOnly}
         waits={textWaits}
         onStop={(stopped) => dispatch({ type: "messages/stopped", stopped })}
-        balanced={!!lastCheck && !textDirty && checkedBalance(lastCheck).kind === "balanced"}
+        balanced={!textDirty && (balanced || (!!lastCheck && checkedBalance(lastCheck).kind === "balanced"))}
         onOpenLine={openStop}
         onKeep={(name, value) => api!.setParam(name, String(value))}
         onRun={(r) => (

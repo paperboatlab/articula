@@ -69,6 +69,44 @@ jobs:
       - run: cmake --build server/build
       - run: scripts/sandbox.sh -- server/build/articula_tests
 
+  # the server's tests that need omc (the generator against omc, a model's ops, Simulate): OpenModelica runs in a container,
+  # leased from the paperboatd of paperboat-cli, in the sandbox's own podman store (#377). The image is pulled each run.
+  server-omc:
+    name: Server (omc in a container)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CXX: g++-14
+      CC: gcc-14
+      CCACHE_MAXSIZE: 300M
+      PAPERBOAT_VERSION: v0.9.1
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build ccache podman
+      - name: Install paperboat-cli (paperboatd and the paperboat command)
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download "$PAPERBOAT_VERSION" -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -p 'paperboat-devel_*_amd64.deb'
+          sudo apt-get install -y --no-install-recommends ./paperboat-devel_*_amd64.deb ./paperboat-cli_*_amd64.deb
+          paperboat --version
+          podman info --format '{{.Host.Security.Rootless}} {{.Store.GraphDriverName}}'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-server-${{ github.sha }}
+          restore-keys: ccache-server-
+      - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+      - run: cmake --build server/build
+      - name: Tests with omc
+        run: scripts/sandbox.sh -- server/build/articula_tests
+      - name: What omc left
+        if: failure()
+        run: |
+          for f in "$HOME"/.cache/pbs/*/paperboat/*.log "$HOME"/.cache/pbs/*/run/*.log "$HOME"/.cache/pbs/*/tmp/*/paperboatd.log; do
+            [ -f "$f" ] && { echo "::group::$f"; tail -n 60 "$f"; echo "::endgroup::"; }
+          done || true
+
   # the server on a Mac, Apple clang and libc++ (#260). A Mac runs omc in Podman since paperboat#663, but this runner has no
   # paperboatd, Podman or machine, so the [omc] tests skip
   server-macos:

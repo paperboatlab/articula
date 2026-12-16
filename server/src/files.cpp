@@ -838,6 +838,88 @@ json op_save(Omc& omc, const json& in) {
   return {{"file", file}};
 }
 
+// The icon's layers in another order, and nothing else changed (#424): omc's set_icon writes the Icon anew from the
+// drawing's few tokens and save() lays the class out again, which loses what the drawing doesn't say. So a save that
+// only reorders moves the items of the file's own text. `was` is the drawing as `icon` gave it, `order[i]` which of
+// those shapes now stands at i (back to front). {done: false} when the file's Icon can't be matched to `was`: the page
+// then saves as for any other change.
+json op_order_icon(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  if (!in.contains("was") || !in["was"].is_array() || !in.contains("order") || !in["order"].is_array() ||
+      in["was"].size() != in["order"].size())
+    throw say("articula.msg.bad-request", {{"why", "order_icon needs was and order, of one length"}});
+  const json no{{"done", false}};
+  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+  if (source.empty()) return no;
+  refuse_in_example(source);
+  std::error_code ec;
+  refuse_outside_workspace(fs::is_symlink(source, ec) ? real_path(source) : fs::path(source));
+  load_class_file(omc, source);  // omc's line numbers are of the file as it is now
+  const OmValue info = parse_value(omc.call("getClassInformation(" + model + ")"));
+  const std::string text = read_whole(source);
+  if (info.size() < 11) return no;
+  // where the class is: its first line to its last
+  const auto line = [&](int number) {
+    std::size_t at = 0;
+    for (int n = 1; n < number && at != std::string::npos; ++n) at = text.find('\n', at), at += at != std::string::npos;
+    return std::min(at, text.size());
+  };
+  const std::size_t begin = line(std::stoi(info[7].atom)), end = line(std::stoi(info[9].atom) + 1);
+  if (begin >= end) return no;
+  const std::string cls = text.substr(begin, end - begin);
+  const std::string name = model.substr(model.rfind('.') + 1);
+  const auto items = icon_graphics(cls, name);
+  if (!items) return no;
+
+  // the shape each item draws, as `icon` reads it; some draw none (a %name text) and keep their place
+  OmValue anno = parse_value(omc.call("getIconAnnotation(" + model + ")"));
+  if (!anno.is_list || anno.size() < 9) return no;
+  std::vector<std::size_t> drawn;
+  json shapes = json::array();
+  for (std::size_t i = 0; i < items->size(); ++i) {
+    const Graphic::Range code = (*items)[i].code;
+    OmValue one, list;
+    one.atom = cls.substr(code.begin, code.end - code.begin);
+    list.is_list = true;
+    list.items = {one};
+    anno.items[8] = list;
+    ImportNotice notice;
+    json shape;
+    try {
+      shape = quantise_icon({anno}, {}, notice).at("g");
+    } catch (const OmcAnswerError&) {
+      return no;  // an item written in a way the reader doesn't take
+    }
+    if (shape.size() != 1) continue;
+    drawn.push_back(i);
+    shapes.push_back(shape[0]);
+  }
+
+  // `was` ends with this class's shapes; the ones before are inherited, and stay where they are
+  const json& was = in["was"];
+  if (was.size() < shapes.size()) return no;
+  const std::size_t inherited = was.size() - shapes.size();
+  for (std::size_t j = 0; j < shapes.size(); ++j)
+    if (was[inherited + j] != shapes[j]) return no;
+  std::vector<std::size_t> from(items->size());
+  for (std::size_t i = 0; i < from.size(); ++i) from[i] = i;
+  std::set<std::size_t> taken;
+  for (std::size_t n = 0; n < was.size(); ++n) {
+    const json& index = in["order"][n];
+    if (!index.is_number_unsigned()) return no;
+    const std::size_t old = index.get<std::size_t>();
+    if (old >= was.size() || !taken.insert(old).second || (n < inherited) != (old < inherited)) return no;
+    if (n < inherited && old != n) return no;
+    if (n >= inherited) from[drawn[n - inherited]] = drawn[old - inherited];
+  }
+
+  const auto next = reordered(cls, *items, from);
+  if (!next) return no;
+  write_file(source, text.substr(0, begin) + *next + text.substr(end));
+  load_class_file(omc, source);
+  return {{"done", true}};
+}
+
 trash::Folder trash_here() {
   const Place p = current_place();
   if (p.root.empty()) throw say("articula.msg.no-folder-open");

@@ -502,6 +502,22 @@ export function sanitizeIconDef(icon: IconDef, entries?: EntryPoint[]): IconDef 
   return iconValid(candidate) ? candidate : { w: 1, h: 1, g: [] };
 }
 
+/** What `drawn` is to the icon the file has when only its shapes' order differs: which shape of `was` stands at each
+ *  place (the server's order_icon). Null when anything else differs. */
+export function layerOrder(was: IconDef, drawn: IconDef, entries?: EntryPoint[]): number[] | null {
+  const a = sanitizeIconDef(was, entries);
+  const b = sanitizeIconDef(drawn, entries);
+  const rest = (i: IconDef) => JSON.stringify([i.w, i.h, i.ports ?? []]);
+  if (rest(a) !== rest(b) || a.g.length !== b.g.length || a.g.length !== was.g.length) return null;
+  const free = a.g.map((p) => JSON.stringify(p));
+  const order = b.g.map((p) => {
+    const at = free.indexOf(JSON.stringify(p));
+    free[at] = "";
+    return at;
+  });
+  return order.includes(-1) ? null : order;
+}
+
 /** The Paperboat block: a plain plate, the short name, and its input/output pins. Not the Modelica
  *  icon; that lives in the Icon view. */
 export function paperboatIcon(model: StudioModel, overridePorts?: IconPort[]): IconDef {

@@ -18,7 +18,7 @@ import { useExamples } from "../library/examples.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
-import { useWorkflow } from "../state/page.tsx";
+import { usePage, useWorkflow } from "../state/page.tsx";
 import type { Actions, OpenStep } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { HELP, toast } from "./docs.ts";
@@ -112,6 +112,7 @@ export function usePlace(o: PlaceOf) {
     strip,
   } = o;
   const { setAsk, setUnsaved, setQuestion } = useWorkflow();
+  const { state } = usePage();
   /** A create/delete/duplicate changed the folder: read its tree again. */
   const refreshWorkspace = () => setWorkspaceTick((t) => t + 1);
 
@@ -283,7 +284,7 @@ export function usePlace(o: PlaceOf) {
     openExample,
     installAndOpen,
     footer: exampleFooter,
-  } = useExamples(omc, copyTo, show, fail);
+  } = useExamples(omc, copyTo, show, fail, state.dialogs.search);
   const banner = example && (
     <div data-help={HELP["example-banner"]} style={{ display: "contents" }}>
       <ExampleBanner

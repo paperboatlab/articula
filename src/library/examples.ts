@@ -1,5 +1,5 @@
-// The examples (paperboat#72): paperboat-examples' Modelica ones for Ctrl K's Open example, read once ([] without
-// Paperboat) and again after an install. Open example opens one where it is, in a new window (paperboat example
+// The examples (paperboat#72): paperboat-examples' Modelica ones for Ctrl K's Open example, read at the start ([] without
+// Paperboat), again after an install and whenever Ctrl K opens. Open example opens one where it is, in a new window (paperboat example
 // open); one of a package you don't have, from the indexes or a link, is offered first (paperboat#296, the kit's
 // ExampleOffer: what the package adds, from its install's dry run), and Install and open installs it as every
 // install does (package_install), then opens it.
@@ -35,6 +35,8 @@ export function useExamples(
   copyTo: string | undefined,
   show: ReturnType<typeof useToasts>["show"],
   fail: (e: Error, id?: MessageId) => void,
+  /** Ctrl K is open: the examples are read again, as the cache may have come since the page asked (#276) */
+  searching = false,
 ) {
   const [examples, setExamples] = useState<Example[]>([]);
   const readExamples = useCallback(
@@ -46,6 +48,7 @@ export function useExamples(
     [omc],
   );
   useEffect(() => void readExamples(), [readExamples]);
+  useEffect(() => void (searching && readExamples()), [searching, readExamples]);
   const [offer, setOffer] = useState<Offer | null>(null);
   const offerExample = (o: Offer) => {
     setOffer(o);

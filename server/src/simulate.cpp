@@ -145,10 +145,11 @@ std::vector<RunProc> run_processes(const Omc& omc) {
 }  // namespace
 
 /** Cancel: stop whatever the run has going in omc's work folder, for a second (make starts the next
-    step). In a container paperboatd does it (runtime.cancel), as a podman machine's processes are in its VM. When none
+    step), or until the next run starts, whose compiler is none of this Cancel's (articula#415). In a container paperboatd does it (runtime.cancel), as a podman machine's processes are in its VM. When none
     shows (Windows, a paperboatd without it, or omc itself is busy), end omc's session instead. */
 json op_cancel(Omc& omc) {
   server_state().simulate.cancelled = true;
+  const auto superseded = [run = server_state().simulate.run.load()] { return server_state().simulate.run != run; };
   int stopped = 0;
   // paperboatd is asked until it can't (it lacks runtime.cancel, or didn't answer in time: up to 5 s), then no more
   bool ask = omc.mode() != "native";
@@ -158,7 +159,7 @@ json op_cancel(Omc& omc) {
     return std::max(0, n);
   };
 #ifndef _WIN32
-  for (int i = 0; i < 10; ++i) {
+  for (int i = 0; i < 10 && !superseded(); ++i) {
     for (const auto& p : run_processes(omc)) stopped += ::kill(p.pid, SIGTERM) == 0;
     stopped += asked();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -166,7 +167,7 @@ json op_cancel(Omc& omc) {
 #else
   stopped += asked();
 #endif
-  if (stopped == 0) omc.cancel();
+  if (stopped == 0 && !superseded()) omc.cancel();
   return json{{"stopped", stopped}};
 }
 
@@ -321,6 +322,7 @@ json simulate_run(Omc& omc, const json& in);  // below
 }  // namespace
 
 json op_simulate(Omc& omc, const json& in, const Session& session) {
+  ++server_state().simulate.run;
   server_state().simulate.cancelled = false;
   // While omc works, say whether it compiles or simulates (progress pushes for this request).
   std::jthread watch([&](std::stop_token stop) {

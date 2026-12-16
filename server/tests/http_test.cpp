@@ -296,6 +296,139 @@ TEST_CASE("Screenshot and annotate's Save writes into the open folder's screensh
   ::waitpid(pid, &status, 0);
   fs::remove_all(tmp);
 }
+// paperboat#663: Podman's machine is made on the user's key, on a thread of its own: its 936 MB download doesn't hold the
+// page's other calls on the same socket, each line comes as a machine.progress, the end is the reply, and the server
+// ends while it is making it.
+TEST_CASE("make_machine runs beside the connection's other calls, says each line, ends with its reply", "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_machine_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  fs::create_directories(tmp / "dist");
+  fs::create_directories(tmp / "run");
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  const fs::path cli = tmp / "paperboat", go = tmp / "go", fail = tmp / "fail", started = tmp / "started";
+  std::ofstream(cli)
+      << "#!/bin/sh\nif [ \"$*\" = \"runtime machine init\" ]; then\n  echo started >> " << started.string()
+      << "\n  echo \"Downloading the machine image (936 MB)\"\n  while [ ! -e " << go.string()
+      << " ]; do sleep 0.1; done\n  [ -e " << fail.string()
+      << " ] && { echo \"paperboat: no network\" >&2; exit 1; }\n  echo \"The machine is ready\"\n  exit 0\nfi\n"
+         "echo '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  // a paperboatd that hangs up on everyone: omc fails at once, and the server is in its loop (not waiting for a daemon to start)
+  const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  std::snprintf(addr.sun_path, sizeof addr.sun_path, "%s", (tmp / "run" / "control.sock").c_str());
+  REQUIRE(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+  REQUIRE(::listen(listener, 4) == 0);
+  std::atomic<bool> hung_up{false};
+  std::thread daemon([&] {
+    for (pollfd p{listener, POLLIN, 0}; !hung_up.load(); p.revents = 0) {
+      if (::poll(&p, 1, 100) != 1) continue;
+      if (const int c = ::accept(listener, nullptr, nullptr); c >= 0) ::close(c);
+    }
+  });
+  const int port = 34000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOATD", "/bin/false", 1);
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    std::freopen("/dev/null", "w", stderr);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const std::string here = "127.0.0.1:" + std::to_string(port);
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  ix::WebSocket ws;
+  ws.setUrl("ws://" + here);
+  ws.disableAutomaticReconnection();
+  std::mutex mutex;
+  std::vector<json> heard;
+  ws.setOnMessageCallback([&](const ix::WebSocketMessagePtr& m) {
+    if (m->type != ix::WebSocketMessageType::Message) return;
+    const json j = json::parse(m->str, nullptr, false);
+    std::lock_guard lock(mutex);
+    if (j.is_object()) heard.push_back(j);
+  });
+  ws.start();
+  const auto wait_for = [&](const auto& found) {
+    for (int i = 0; i < 300; ++i) {
+      {
+        std::lock_guard lock(mutex);
+        for (const json& j : heard)
+          if (found(j)) return j;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return json();
+  };
+  const auto reply_to = [&](int id) {
+    return wait_for([&](const json& j) { return j.contains("ok") && j.contains("id") && j["id"] == id; });
+  };
+  const auto line = [&](const std::string& text) {
+    return wait_for([&](const json& j) {
+      return j.value("op", "") == "runtime" && j["event"].value("event", "") == "machine.progress" &&
+             j["event"].value("line", "") == text;
+    });
+  };
+  wait_for([](const json& j) { return j.value("op", "") == "status" && j.value("state", "") == "failed"; });  // started
+
+  // asked: its first line comes, and while it downloads another call on the same socket is answered
+  ws.sendText(R"({"id": 1, "op": "make_machine"})");
+  CHECK_FALSE(line("Downloading the machine image (936 MB)").is_null());
+  ws.sendText(R"({"id": 2, "op": "settings"})");
+  CHECK(reply_to(2).value("ok", false));  // not held behind the download
+  CHECK(reply_to(1).is_null());           // it is not over
+  std::ofstream(go) << "go\n";
+  CHECK_FALSE(line("The machine is ready").is_null());
+  const json made = reply_to(1);
+  CHECK(made.value("ok", false));
+
+  // not made: the CLI's words are the reply
+  {
+    std::lock_guard lock(mutex);
+    heard.clear();
+  }
+  std::ofstream(fail) << "x\n";
+  ws.sendText(R"({"id": 3, "op": "make_machine"})");
+  const json refused = reply_to(3);
+  CHECK_FALSE(refused.value("ok", true));
+  CHECK_THAT(refused.value("error", ""), Catch::Matchers::ContainsSubstring("no network"));
+
+  // the server ends while it is making it: the program is told to stop, nothing waits out the download
+  fs::remove(go);
+  fs::remove(fail);
+  ws.sendText(R"({"id": 4, "op": "make_machine"})");
+  for (int i = 0; i < 100; ++i) {
+    std::ifstream in(started);
+    std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (std::count(all.begin(), all.end(), '\n') >= 3) break;  // the third making has begun
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  ::kill(pid, SIGTERM);
+  int status = 0;
+  bool ended = false;
+  for (int i = 0; i < 100 && !ended; ++i) {
+    ended = ::waitpid(pid, &status, WNOHANG) == pid;
+    if (!ended) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  if (!ended) {
+    ::kill(pid, SIGKILL);
+    ::waitpid(pid, &status, 0);
+  }
+  CHECK(ended);
+  ws.stop();
+  hung_up = true;
+  daemon.join();
+  ::close(listener);
+  fs::remove_all(tmp);
+}
 // #268: omc that can't start (macOS QA: no podman, docker's daemon stopped, no omc) fails with paperboatd's words, and
 // the status a page hears says them: its Opening shows why, not "the Articula server went away". A fake paperboatd
 // refuses every request, as one with no backend does.

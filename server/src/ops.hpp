@@ -10,6 +10,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -38,8 +39,9 @@ std::string paperboat_version();
 pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {});
 int run_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {},
                   std::chrono::milliseconds timeout = std::chrono::milliseconds(0));
+// `stop` ends the program (SIGTERM to its group) when it is asked: a server that ends doesn't wait out a long download
 int run_paperboat_streaming(const std::vector<std::string>& args, const fs::path& log,
-                            const std::function<void(const std::string&)>& on_line);
+                            const std::function<void(const std::string&)>& on_line, std::stop_token stop = {});
 json json_at_end(const std::vector<std::string>& lines);
 std::string log_tail(const fs::path& log, std::size_t lines = 12);
 Said paperboat_failed(const std::string& what, int code, const fs::path& log);
@@ -78,7 +80,9 @@ json op_hub_new(const json& in);
 json op_open_simplicial(const json& in);
 json op_hub_open_malachite(const json& in);
 json op_manage_runtimes();
-json op_make_machine(Omc& omc, const json& in, const Session& session);
+// Make Podman's virtual machine (`paperboat runtime machine init`), each line it prints to `on_line`; throws paperboat's words
+// when it isn't made. The server runs it on a thread of its own (a download of 936 MB), the op "make_machine".
+void make_machine(const std::function<void(const std::string& line)>& on_line, std::stop_token stop);
 json op_app_open(const json& in);
 struct Place {
   std::string kind;  // "folder", "hub", or "" (none)

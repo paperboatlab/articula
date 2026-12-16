@@ -302,7 +302,6 @@ const std::map<std::string, Op>& ops() {
       {"package_pack", {.run = route(op_package_pack), .disk_only = true}},
       {"open_packages", {.run = route(op_open_packages), .disk_only = true}},
       {"manage_runtimes", {.run = route(op_manage_runtimes), .disk_only = true}},
-      {"make_machine", {.run = route(op_make_machine), .disk_only = true}},
       {"examples", {.run = route(op_examples), .disk_only = true}},
       {"example_open", {.run = route(op_example_open), .disk_only = true}},
       {"package_plan", {.run = route(op_package_plan), .disk_only = true}},
@@ -513,6 +512,56 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
         response->headers[kServerHeader] = server_id();
         return response;
       });
+  // Podman's machine is made on a thread of its own, one at a time: a download of 936 MB must not hold this connection's
+  // other calls (a save, an open) on its callback thread. Each page that asked hears every line as a `machine.progress`
+  // and the end as the reply to its own ask; a page that went meanwhile is sent nothing.
+  struct Making {
+    std::mutex mutex;
+    std::vector<std::pair<ix::WebSocket*, json>> asked;  // each connection and the id of its ask
+    bool running = false;
+    std::jthread thread;
+  } making;
+  // `text` to `ws` if it is still a client: `clients` is guarded by `mutex`, and a closing socket leaves it first
+  const auto send_to = [&](ix::WebSocket* ws, const std::string& text) {
+    std::lock_guard lock(mutex);
+    if (clients.contains(ws)) ws->sendText(text);
+  };
+  const auto make_machine_asked = [&](ix::WebSocket& ws, const json& id) {
+    std::lock_guard lock(making.mutex);
+    making.asked.emplace_back(&ws, id);
+    if (making.running) return;  // its lines and its end come to this ask too
+    making.running = true;
+    making.thread = std::jthread([&](std::stop_token stop) {
+      const auto asking = [&] {
+        std::lock_guard lock(making.mutex);
+        return making.asked;
+      };
+      json said = {{"ok", true}, {"result", json::object()}};
+      try {
+        make_machine(
+            [&](const std::string& line) {
+              if (line.empty()) return;
+              const std::string text =
+                  wire(json{{"op", "runtime"}, {"event", {{"event", "machine.progress"}, {"line", line}}}});
+              for (const auto& [ws, id] : asking()) send_to(ws, text);
+            },
+            stop);
+      } catch (const Said& e) {
+        said = {{"ok", false}, {"error", e.what()}, {"msg", e.id}};
+      } catch (const std::exception& e) {
+        said = {{"ok", false}, {"error", e.what()}};
+      }
+      // the end: each ask answered, and the next ask starts another
+      std::lock_guard lock(making.mutex);
+      for (const auto& [ws, id] : making.asked) {
+        json reply = said;
+        reply["id"] = id;
+        send_to(ws, wire(reply));
+      }
+      making.asked.clear();
+      making.running = false;
+    });
+  };
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open && !this_computer(msg->openInfo.headers, port)) {
@@ -532,6 +581,12 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             // a refused socket: IXWebSocket has already answered its upgrade, so what it sends still arrives here
             std::lock_guard lock(mutex);
             if (!clients.contains(&ws)) return;
+          }
+          // Podman's machine: on a thread of its own, answered when it ends (above)
+          if (const json in = json::parse(msg->str, nullptr, false);
+              in.is_object() && in.value("op", "") == "make_machine") {
+            make_machine_asked(ws, in.value("id", json()));
+            return;
           }
           // Each connection has its own callback thread; omc serialises the calls.
           const Session session{[&ws](const std::string& text) { ws.sendText(text); }, file};
@@ -596,6 +651,12 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   stop_watch = true;
   watch.join();
   packages.reset();
+  {
+    // the machine's making ends with the server (its program is told to stop), before the sockets it writes to go
+    std::lock_guard lock(making.mutex);
+    making.thread.request_stop();
+  }
+  making.thread = {};
   omc.shutdown();
   server.stop();
   return 0;

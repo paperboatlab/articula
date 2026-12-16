@@ -254,10 +254,6 @@ struct Store {
         << "[ \"$2 $3\" = \"list omc\" ] && { cat \"$FAKE_PACKAGES\"; exit 0; }; "
         << "case $4 in Bad*) echo \"$4 can't go in: Unsatisfiable\" >&2; exit 1;; esac; exit 0; fi\n"
         << (real_paperboat().empty() ? "" : "[ \"$1\" = package ] && exec '" + real_paperboat() + "' \"$@\"\n")
-        // Podman's machine, made on the user's key (paperboat#663): its lines, or why not ($FAKE_MACHINE_FAIL)
-        << "[ \"$*\" = \"runtime machine init\" ] && { echo \"Downloading the machine image (936 MB)\"; [ -n "
-           "\"$FAKE_MACHINE_FAIL\" ] && { echo \"paperboat: no network\" >&2; exit 1; }; echo \"The machine is "
-           "ready\"; exit 0; }\n"
         << "[ \"$1\" = launcher ] && echo \"$*\" > " << (home.parent_path() / "launcher-args").string() << "\n";
     fs::permissions(bin, fs::perms::owner_all);
     fs::create_directories(socket.parent_path());

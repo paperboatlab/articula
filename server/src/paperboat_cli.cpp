@@ -42,6 +42,7 @@
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -202,8 +203,9 @@ namespace {
 // Runs a program with its output going to `log` and to `on_line` as it arrives, so a slow build
 // shows why it is slow while it runs (a packed archive reports its progress too).
 int run_process_streaming(const std::string& bin, const std::vector<std::string>& args, const fs::path& log,
-                          const std::function<void(const std::string&)>& on_line) {
+                          const std::function<void(const std::string&)>& on_line, std::stop_token stop) {
 #ifdef _WIN32
+  (void)stop;  // a Windows program has no group to end: it runs to its end
   std::vector<std::string> command{bin};
   command.insert(command.end(), args.begin(), args.end());
   void* pipe = nullptr;
@@ -251,7 +253,16 @@ int run_process_streaming(const std::string& bin, const std::vector<std::string>
   std::ofstream out(log, std::ios::binary | std::ios::trunc);
   std::string pending;
   std::array<char, 8192> buf{};
-  for (ssize_t n; (n = read(fds[0], buf.data(), buf.size())) > 0;) {
+  bool ended = false;
+  for (ssize_t n;;) {
+    // asked to stop (the server is ending): the program and what it started end, and its last words are still read
+    if (!ended && stop.stop_requested()) {
+      ended = true;
+      kill(-pid, SIGTERM);
+    }
+    pollfd waiting{fds[0], POLLIN, 0};
+    if (const int ready = poll(&waiting, 1, 200); ready == 0 || (ready < 0 && errno == EINTR)) continue;
+    if ((n = read(fds[0], buf.data(), buf.size())) <= 0) break;
     out.write(buf.data(), n);
     out.flush();
     pending.append(buf.data(), static_cast<std::size_t>(n));
@@ -271,8 +282,8 @@ int run_process_streaming(const std::string& bin, const std::vector<std::string>
 }  // namespace
 
 int run_paperboat_streaming(const std::vector<std::string>& args, const fs::path& log,
-                            const std::function<void(const std::string&)>& on_line) {
-  return run_process_streaming(paperboat_bin(), args, log, on_line);
+                            const std::function<void(const std::string&)>& on_line, std::stop_token stop) {
+  return run_process_streaming(paperboat_bin(), args, log, on_line, std::move(stop));
 }
 
 // The CLI's --json answer at the end of what it said (stdout and stderr share the log): on one line, or pretty-printed over

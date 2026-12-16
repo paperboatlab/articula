@@ -75,6 +75,7 @@ export function Rail({
   collapsed,
   width = FILES_W,
   onWidth,
+  maxWidth,
   overlay,
   onFold,
   onToggle,
@@ -123,6 +124,8 @@ export function Rail({
   /** Its open width, and the drag of its inner edge that changes it (the kit's Panel `onWidth`). */
   width?: number;
   onWidth?: (width: number) => void;
+  /** As wide as the window leaves it (layout.ts widestFit); the kit's own limit when left out. */
+  maxWidth?: number;
   /** Folded for want of room and opened again: over the stage (the kit's usePanelFit). */
   overlay?: boolean;
   /** The overlay put away (Esc, a click in the stage): usePanelFit's `fold`. */
@@ -250,6 +253,7 @@ export function Rail({
       icon={tab === "files" ? "folder" : "a-library"}
       width={width}
       onWidth={onWidth}
+      maxWidth={maxWidth === undefined ? undefined : Math.min(640, maxWidth)}
       defaultWidth={FILES_W}
       hidden={collapsed}
       overlay={overlay}

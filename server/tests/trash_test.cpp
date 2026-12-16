@@ -1,6 +1,16 @@
 // The trash every Paperboat app shares: Delete, restore, and what it never does.
 #include "support.hpp"
 
+#include "articula/said.hpp"
+#include "articula/trash.hpp"
+
+#ifndef _WIN32
+#include <sys/resource.h>
+#include <unistd.h>
+
+#include <csignal>
+#endif
+
 TEST_CASE("Delete moves a class or a package to the trash, the format every app writes; restore puts it back (#213)",
           "[server][trash]") {
   mo::Omc omc;  // never started: the trash ops only touch the disk
@@ -189,3 +199,55 @@ TEST_CASE(
   CHECK(read(root / "c (restored).mo") == "c");
   fs::remove_all(root);
 }
+
+#ifndef _WIN32
+TEST_CASE("a Delete that fails leaves the file and no entry, and says why by the file's name (#415)",
+          "[server][trash]") {
+  const auto dir = fs::temp_directory_path() / "articula_trash_fails";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "P");
+  std::ofstream(dir / "a.csv") << "1,2\n";
+  std::ofstream(dir / "P" / "b.csv") << "3,4\n";
+  articula::trash::Folder bin(dir, dir / ".trash", "Articula");
+  const auto said = [&](const std::string& rel) -> std::string {
+    try {
+      bin.put(rel);
+    } catch (const articula::Said& e) {
+      CHECK(e.id == "articula.msg.not-trashed");
+      return e.what();
+    }
+    return "it went";
+  };
+  const auto entries = [&] {
+    return fs::exists(dir / ".trash") ? std::distance(fs::directory_iterator(dir / ".trash"), fs::directory_iterator())
+                                      : 0;
+  };
+
+  // the move itself fails: the entry's folder, made just before, goes with it. An administrator moves it regardless
+  if (::geteuid() != 0) {
+    fs::permissions(dir / "P", fs::perms::owner_write, fs::perm_options::remove);
+    CHECK(said("P/b.csv") == "P/b.csv couldn't go to the trash: permission is denied");
+    fs::permissions(dir / "P", fs::perms::owner_write, fs::perm_options::add);
+    CHECK(fs::exists(dir / "P" / "b.csv"));
+    CHECK(entries() == 0);
+  }
+
+  // trashed.json can't be written (no room left for a byte of it): the file is back, and the words name it, not that
+  struct sigaction ignore{}, was{};
+  ignore.sa_handler = SIG_IGN;
+  REQUIRE(::sigaction(SIGXFSZ, &ignore, &was) == 0);
+  rlimit full{}, before{};
+  REQUIRE(::getrlimit(RLIMIT_FSIZE, &before) == 0);
+  full = before;
+  full.rlim_cur = 0;
+  REQUIRE(::setrlimit(RLIMIT_FSIZE, &full) == 0);
+  const std::string words = said("a.csv");
+  ::setrlimit(RLIMIT_FSIZE, &before);
+  ::sigaction(SIGXFSZ, &was, nullptr);
+  CHECK(words == "a.csv couldn't go to the trash: " + std::generic_category().message(EFBIG));
+  CHECK(fs::file_size(dir / "a.csv") == 4);
+  CHECK(entries() == 0);
+  CHECK(bin.list().empty());
+  fs::remove_all(dir);
+}
+#endif

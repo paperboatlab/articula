@@ -4,7 +4,7 @@
 // for the server (tank.ts), as narrow.test.ts. Needs a Chrome or Chromium; skipped without it or dist/.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dist, launch, skipBuilt } from "./browser.ts";
+import { dist, launch, shot, skipBuilt } from "./browser.ts";
 import { openTank } from "./tank.ts";
 
 test("Files and the Variables sheet are sized by their inner edge, kept after a reload, and held to the window", {
@@ -70,6 +70,63 @@ test("Files and the Variables sheet are sized by their inner edge, kept after a 
     const stage = await width("main.panel.stage");
     assert.ok(stage >= 420 - 0.5 || (await width(FILES)) <= 40, `the stage keeps its width at 900 px (${stage})`);
     assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a card dragged wider stops at the widest that fits, and folds none (#415)", {
+  skip: skipBuilt,
+  timeout: 120_000,
+}, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await openTank(page, dist);
+    const settle = () => page.waitForTimeout(900); // the panels' slide
+    await settle();
+    const width = (sel: string) =>
+      page
+        .locator(sel)
+        .first()
+        .evaluate((e) => e.getBoundingClientRect().width);
+    const drag = async (sel: string, dx: number) => {
+      const b = await page.locator(sel).first().boundingBox();
+      assert.ok(b, `${sel} is there`);
+      const x = b.x + b.width / 2;
+      const y = b.y + b.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y, { steps: 8 });
+      await page.mouse.up();
+      await settle();
+    };
+    const FILES = ".panel.side-files";
+    const SIMULATE = ".panel.simside";
+    const SHEET = ".panel.studio-sheet";
+    /** The stage is at its minimum, and `open` are cards still, not slim bars. */
+    const fits = async (what: string, ...open: string[]) => {
+      for (const sel of open) assert.ok((await width(sel)) > 100, `${what}: ${sel} stays open`);
+      const stage = await width("main.panel.stage");
+      assert.ok(Math.abs(stage - 420) <= 2, `${what}: it stops at the stage's minimum (${stage})`);
+    };
+
+    await drag(`${FILES} > .panel-handle`, 300);
+    await fits("Files dragged wider", FILES, SIMULATE);
+    for (const theme of ["light", "dark"] as const) {
+      if (!process.env.PB_SHOTS) break;
+      await page.emulateMedia({ colorScheme: theme });
+      await shot(page, `widest-files-${theme}`);
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+    await drag(`${FILES} > .panel-handle`, -300); // back to its narrowest
+    await drag(".split-handle[aria-label='Simulate width']", -600);
+    await fits("Simulate dragged wider", FILES, SIMULATE);
+    await drag(".split-handle[aria-label='Simulate width']", 600 - (await width(SIMULATE)) + 320);
+    await page.getByRole("button", { name: "Show Variables" }).click();
+    await settle();
+    await drag(`${SHEET} > .panel-handle`, -500);
+    await fits("Variables dragged wider", FILES, SHEET);
   } finally {
     await browser.close();
   }

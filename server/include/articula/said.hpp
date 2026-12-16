@@ -41,6 +41,7 @@ inline constexpr Message all[] = {
     {"articula.msg.not-modelica-package", "{path} is not a Modelica package"},
     {"articula.msg.cannot-write", "cannot write {path}: {why}"},
     {"articula.msg.cannot-make-file", "can't make a file in {path}: {why}"},
+    {"articula.msg.not-trashed", "{path} couldn't go to the trash: {why}"},
     {"articula.msg.file-refused", "{error}"},
     {"articula.msg.file-gone", "{error}"},
     {"articula.msg.file-in-the-way", "{error}"},

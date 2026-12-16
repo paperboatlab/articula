@@ -33,6 +33,9 @@ export type CheckOf = {
   workspace: Workspace | null;
 };
 
+/** A Modelica class name, dotted, its parts plain or 'quoted'. */
+const CLASS_NAME = /^([A-Za-z_]\w*|'(\\.|[^'\\])*')(\.([A-Za-z_]\w*|'(\\.|[^'\\])*'))*$/;
+
 export function useCheck(o: CheckOf) {
   const { dispatch } = usePage();
   const {
@@ -65,6 +68,8 @@ export function useCheck(o: CheckOf) {
       const out: Record<string, Nested> = {},
         counts: Record<string, number> = {};
       for (const e of workspace?.entries ?? []) {
+        // a package restored beside a new one of its name, "Rig (restored)", is no class omc can be asked about (#415)
+        if (!CLASS_NAME.test(qualified(e))) continue;
         // a package omc hasn't loaded has no count: Check all loads it (getClassNames would say 0)
         const loaded = async () =>
           !!atom(parseValue(await omc.call(`getClassRestriction(${qualified(e)})`).catch(() => '""')));

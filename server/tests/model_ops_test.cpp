@@ -541,3 +541,41 @@ TEST_CASE("a run the user cancelled answers cancelled, not as one that failed", 
   CHECK(op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session)["ok"] == true);
   fs::remove_all(dir);
 }
+
+// The page takes the cancelled run's answer and may run again at once, while Cancel is still at work: what it stops
+// is the run it was asked about, never the next one's compiler.
+TEST_CASE("a run started right after a Cancel works (#415)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-run-after-cancel-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Slow.mo";
+  std::ofstream(file) << "model Slow\n  Real x(start = 1, fixed = true);\n  Real y(start = 0, fixed = true);\n"
+                         "equation\n  der(x) = y;\n  der(y) = -x;\nend Slow;\n";
+  mo::Omc omc(in_tmp());
+  std::atomic<bool> simulating = false;
+  const mo::Session session{[&](const std::string& text) {
+                              const json p = json::parse(text);
+                              if (p.value("op", "") == "progress" && p["stage"] == "simulating") simulating = true;
+                            },
+                            file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+
+  auto run = std::async(std::launch::async, [&] {
+    return op(
+        omc,
+        {{"id", 2}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1e9}, {"intervals", 1000000}, {"tolerance", 1e-10}},
+        session);
+  });
+  for (int i = 0; i < 1200 && !simulating; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(simulating);
+  auto cancel = std::async(std::launch::async, [&] { return op(omc, {{"id", 3}, {"op", "cancel"}}); });
+  REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+  CHECK(run.get()["msg"] == "articula.msg.cancelled");
+  const json next = op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session);
+  INFO(next.dump());
+  CHECK(next["ok"] == true);
+  CHECK_FALSE(next["result"].contains("failure"));
+  CHECK(cancel.get()["ok"] == true);
+  fs::remove_all(dir);
+}

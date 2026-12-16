@@ -60,6 +60,7 @@ struct ServerState {
 
   struct {
     std::atomic<bool> cancelled{false};  // Cancel: the run at work stops
+    std::atomic<unsigned> run{0};        // counted up as each run starts: a Cancel stops the one it found
     std::mutex built_mutex;
     std::map<std::string, Built> built;  // by model
   } simulate;

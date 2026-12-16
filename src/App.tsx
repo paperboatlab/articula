@@ -129,6 +129,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     side,
     simWidth,
     toggle,
+    widest,
   } = useLayout();
   const [running, setRunning] = useState(false);
   const [view, setView] = useState<View>("flat");
@@ -785,6 +786,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 simSlot,
                 simWidth,
                 sourceLine,
+                widest,
                 filesW,
                 spinning,
                 stageOptions,

@@ -544,6 +544,11 @@
       "title": "can't make a file in {path}: {why}"
     },
     {
+      "id": "articula.msg.not-trashed",
+      "kind": "message",
+      "title": "{path} couldn't go to the trash: {why}"
+    },
+    {
       "id": "articula.msg.file-refused",
       "kind": "message",
       "title": "{error}"

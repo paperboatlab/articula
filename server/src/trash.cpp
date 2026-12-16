@@ -3,6 +3,7 @@
 #include "articula/write.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -77,6 +78,22 @@ std::string iso(std::chrono::system_clock::time_point t) {
 
 std::string generic(const fs::path& p) { return p.generic_string(); }
 
+/** Why a step on disk failed, in plain words: the kit's (paperboat-ui#455), else the system's own. */
+std::string why_of(const std::exception& e) {
+  std::error_code code;
+  if (const auto* f = dynamic_cast<const fs::filesystem_error*>(&e)) code = f->code();
+  else if (const auto* u = dynamic_cast<const Unwritten*>(&e)) code = u->code;
+  if (!code) return e.what();
+  if (code == std::errc::no_space_on_device) return "the disk is full";
+#ifdef EDQUOT
+  if (code == std::error_code(EDQUOT, std::generic_category())) return "the disk quota is used up";
+#endif
+  if (code == std::errc::read_only_file_system) return "the disk is read-only";
+  if (code == std::errc::permission_denied || code == std::errc::operation_not_permitted) return "permission is denied";
+  if (code == std::errc::device_or_resource_busy) return "it is in use";
+  return code.message();
+}
+
 std::optional<json> meta_of(const fs::path& at) {
   std::ifstream in(at / "trashed.json");
   if (!in) return std::nullopt;
@@ -136,18 +153,22 @@ json Folder::put(const std::string& rel, std::chrono::system_clock::time_point n
     id = t + "-" + hex;
   } while (present(dir_ / id));
   const fs::path dest = dir_ / id / fs::path(stored);
-  fs::create_directories(dest.parent_path());
   std::error_code ec;
   const std::string kind = fs::is_directory(fs::symlink_status(abs, ec)) ? "folder" : "file";
-  fs::rename(abs, dest);
-  json m{{"path", p}, {"kind", kind}, {"time", iso(now)}, {"actor", actor_}};
-  if (collides) m["stored"] = stored;
+  bool moved = false;
   try {
+    fs::create_directories(dest.parent_path());
+    fs::rename(abs, dest);
+    moved = true;
+    json m{{"path", p}, {"kind", kind}, {"time", iso(now)}, {"actor", actor_}};
+    if (collides) m["stored"] = stored;
     write_file(dir_ / id / "trashed.json", m.dump() + "\n");
-  } catch (...) {
-    fs::rename(dest, abs);  // back where it was: an entry with no word of its place could not be restored
-    fs::remove_all(dir_ / id, ec);
-    throw;
+  } catch (const std::exception& e) {
+    // back where it was, and no entry: one with no word of its place could not be restored
+    std::error_code back;
+    if (moved) fs::rename(dest, abs, back);
+    if (!back) fs::remove_all(dir_ / id, ec);  // it can't go back: the entry keeps it, listed by the path it holds
+    throw say("articula.msg.not-trashed", {{"path", p}, {"why", why_of(e)}});
   }
   return {{"id", id}, {"path", p}, {"kind", kind}};
 }

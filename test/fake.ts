@@ -494,8 +494,15 @@ export function createFakeStudio(options: FakeStudioOptions = {}): FakeStudio {
       notify();
     },
 
+    iconDraft: null,
+    drawIcon(change) {
+      api.iconDraft = change(api.iconDraft);
+      notify();
+    },
+
     async setIcon(icon: IconDef): Promise<void> {
       calls.push({ method: "setIcon", args: [icon] });
+      api.iconDraft = null;
       model.icon = structuredClone(icon);
       notify();
     },

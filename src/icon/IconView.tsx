@@ -2,7 +2,7 @@
 // Select and drag to move; pick a tool and drag to draw; the corner handles resize; the inspector
 // holds the design tokens, the layers and the connector pins. Saving writes Icon(graphics = …).
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import {
   CELL,
@@ -205,17 +205,24 @@ function ColorRow({
   );
 }
 
-export function IconView() {
+/** `failed`: says why the Save key's save didn't go through. */
+export function IconView({ failed }: { failed?: (e: Error) => void } = {}) {
   const api = useStudio();
   const ro = api.readOnly; // an example: the icon shows and shapes can be picked, nothing changes
-  const [draft, setDraft] = useState<IconDef>(() => syncPortsWithEntries(api.model.icon, api.model.entries));
+  // the unsaved drawing is the store's (articula#419): it counts as unsaved and stays when the view changes
+  const kept = useMemo(
+    () => syncPortsWithEntries(api.iconDraft ?? api.model.icon, api.model.entries),
+    [api.iconDraft, api.model.icon, api.model.entries],
+  );
+  // a move, resize or pin drag shows here and goes to the store when let go: not a render of the app each move
+  const [moving, setMoving] = useState<IconDef | null>(null);
+  const draft = moving ?? kept;
   const [selected, setSelected] = useState(-1);
   const [selectedPort, setSelectedPort] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("select");
   const [grid, setGrid] = useState(true);
   const [snap, setSnap] = useState(true);
   const [preview, setPreview] = useState<Prim | null>(null);
-  const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [connName, setConnName] = useState("");
@@ -227,17 +234,17 @@ export function IconView() {
   const svgRef = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
-    const next = syncPortsWithEntries(api.model.icon, api.model.entries);
-    setDraft(next);
-    setSelected((prev) => (next.g.length ? Math.min(Math.max(prev, 0), next.g.length - 1) : -1));
-    setDirty(false);
+    setSelected((prev) => (draft.g.length ? Math.min(Math.max(prev, 0), draft.g.length - 1) : -1));
     setSaved(false);
-  }, [api.model.icon, api.model.entries]);
+  }, [api.model.icon, api.model.entries]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const drags = (fn: (icon: IconDef) => IconDef) => {
+    if (!ro) setMoving((now) => fn(now ?? kept));
+  };
 
   const change = (fn: (icon: IconDef) => IconDef) => {
     if (ro) return;
-    setDraft(fn);
-    setDirty(true);
+    api.drawIcon((was) => fn(was ? syncPortsWithEntries(was, api.model.entries) : draft));
   };
 
   const selectedPrim = draft.g[selected];
@@ -346,7 +353,7 @@ export function IconView() {
     if (dragPort.current) {
       const { side, along } = edgeOf(at);
       const id = dragPort.current;
-      change((icon) => setPortPlacement(icon, api.model.entries, id, side, along));
+      drags((icon) => setPortPlacement(icon, api.model.entries, id, side, along));
       return;
     }
     if (d.kind === "create") {
@@ -358,16 +365,21 @@ export function IconView() {
     if (d.kind === "move") {
       const dx = at[0] - d.start[0];
       const dy = at[1] - d.start[1];
-      change((icon) => ({ ...icon, g: icon.g.map((p, i) => (i === d.index ? movePrimBy(d.orig, dx, dy) : p)) }));
+      drags((icon) => ({ ...icon, g: icon.g.map((p, i) => (i === d.index ? movePrimBy(d.orig, dx, dy) : p)) }));
       return;
     }
-    change((icon) => ({ ...icon, g: icon.g.map((p, i) => (i === d.index ? resizePrim(d.orig, d.corner, at) : p)) }));
+    drags((icon) => ({ ...icon, g: icon.g.map((p, i) => (i === d.index ? resizePrim(d.orig, d.corner, at) : p)) }));
   };
 
   const onUp = () => {
     const d = drag.current;
     drag.current = null;
     dragPort.current = null;
+    if (moving) {
+      setMoving(null);
+      // dragged back to where it was: nothing drawn
+      if (JSON.stringify(moving) !== JSON.stringify(kept)) change(() => moving);
+    }
     if (d?.kind === "create") {
       const made = previewRef.current;
       previewRef.current = null;
@@ -433,12 +445,10 @@ export function IconView() {
     const clean = sanitizeIconDef(draft, api.model.entries);
     try {
       await api.setIcon(clean);
-      setDraft(clean);
-      setDirty(false);
       setSaved(true);
       setTimeout(() => setSaved(false), 1200);
     } catch (e) {
-      setError((e as Error).message);
+      failed?.(e as Error);
     }
   };
 
@@ -591,7 +601,7 @@ export function IconView() {
         <span className="icon-count">
           {draft.g.length} shapes · {plateSizeKey(draft)}
         </span>
-        <Key size="sm" kind="primary" disabled={!dirty || !!ro} title={ro} onClick={() => void save()}>
+        <Key size="sm" kind="primary" disabled={!api.iconDraft || !!ro} title={ro} onClick={() => void save()}>
           {saved ? "Saved" : "Save"}
         </Key>
       </header>

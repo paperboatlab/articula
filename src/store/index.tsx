@@ -37,6 +37,7 @@ import {
   renameVariableExprs,
   setParamExprs,
 } from "./plans.ts";
+import { sanitizeIconDef } from "../icon/look.ts";
 import { endOf, split } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
@@ -232,6 +233,14 @@ export function useStudioStore(
     if (!d) baseline.current = null;
     setDirtyState(d);
   }, []);
+  /** The icon as drawn and not in the file yet, with the class it is of (articula#419): kept here, so it stays
+   *  across views; it counts as unsaved, and every save writes it. */
+  const drawn = useRef<{ model: string; icon: IconDef } | null>(null);
+  const [icon, setDrawnState] = useState<typeof drawn.current>(null);
+  const setDrawn = useCallback((d: typeof drawn.current) => {
+    drawn.current = d;
+    setDrawnState(d);
+  }, []);
   const [selection, setSelection] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice>(QUIET);
   const [error, setError] = useState("");
@@ -314,6 +323,24 @@ export function useStudioStore(
             },
           ),
     [enqueue, run, refresh, writable],
+  );
+
+  /** Writes `m`'s file, the drawn icon with it. An icon that can't be written stays unsaved. Run it queued. */
+  const write = useCallback(
+    async (m: StudioModel, file?: string) => {
+      const d = drawn.current?.model === m.name ? drawn.current : null;
+      if (d) {
+        const clean = sanitizeIconDef(d.icon, m.entries);
+        await omc.op("set_icon", { model: m.name, icon: clean });
+        for (const expr of iconPortExprs(m, clean)) await omc.call(expr);
+        setDirty(true); // omc's model has it, the file not yet
+        await refresh();
+      }
+      await omc.op("save", { model: m.name, ...(file ? { file } : {}) });
+      setDirty(false);
+      if (d && drawn.current === d) setDrawn(null); // drawn on while this was written: still unsaved
+    },
+    [omc, refresh, setDirty, setDrawn],
   );
 
   // Open the server's model once the connection is up; none: the Start page or the folder alone.
@@ -451,16 +478,15 @@ export function useStudioStore(
       async removeEntry(entry) {
         await edit(removeEntryExprs(model, entry));
       },
-      async setIcon(icon: IconDef) {
+      iconDraft: icon?.model === name ? icon.icon : null,
+      drawIcon(change) {
+        if (locked.current) return;
+        setDrawn({ model: name, icon: change(drawn.current?.model === name ? drawn.current.icon : null) });
+      },
+      async setIcon(next: IconDef) {
         await writable();
-        await enqueue(async () => {
-          await omc.op("set_icon", { model: name, icon });
-          for (const expr of iconPortExprs(model, icon)) await omc.call(expr);
-          setDirty(true); // omc's model has it, the file not yet: a save that fails leaves the dot
-          await omc.op("save", { model: name });
-          setDirty(false);
-          await refresh();
-        });
+        setDrawn({ model: name, icon: next });
+        await enqueue(() => write(model));
       },
       async exportStation(
         mode: ExportMode,
@@ -478,7 +504,9 @@ export function useStudioStore(
         });
       },
     };
-  }, [model, selection, status, readOnly, omc, edit, enqueue, refresh, writable]);
+  }, [model, selection, status, readOnly, omc, edit, enqueue, writable, icon, setDrawn, write]);
+
+  const unsaved = dirty || (!!icon && icon.model === model?.name);
 
   const actions = useMemo<Actions>(
     () => ({
@@ -667,7 +695,7 @@ export function useStudioStore(
         if (!m) return "";
         return String(parseValue(await omc.call(`list(${m.name})`)));
       },
-      dirty,
+      dirty: unsaved,
       async save(file?: string) {
         const m = current.current;
         if (!m) return;
@@ -675,9 +703,8 @@ export function useStudioStore(
         await writable();
         await enqueue(async () => {
           // a clean model in place: omc would only write it again, its final newline dropped (Ctrl S in the lock tab)
-          if (!file && !dirtyNow.current) return;
-          await omc.op("save", { model: m.name, ...(target ? { file: target } : {}) });
-          setDirty(false);
+          if (!file && !dirtyNow.current && drawn.current?.model !== m.name) return;
+          await write(m, target || undefined);
           say(`Saved ${m.name}${target ? ` to ${target}` : ""}`);
         });
       },
@@ -688,8 +715,7 @@ export function useStudioStore(
         if (!target) return;
         // Save as goes anywhere but the example (the server refuses that): a copy of the model the user keeps
         await enqueue(async () => {
-          await omc.op("save", { model: m.name, file: target });
-          setDirty(false);
+          await write(m, target);
           await refresh();
           say(`Saved ${m.name} to ${target}`);
         });
@@ -697,12 +723,14 @@ export function useStudioStore(
       restore(shown) {
         setModel(shown);
         setDirty(false);
+        setDrawn(null);
         setSelection([]);
         say(`Opened ${shown.name}`);
       },
       close() {
         setModel(null);
         setDirty(false);
+        setDrawn(null);
         setSelection([]);
       },
       ready,
@@ -716,6 +744,7 @@ export function useStudioStore(
           const m = await readModel(omc, opened.model, opened.file, looks.current);
           setModel(m);
           setDirty(false);
+          setDrawn(null);
           setSelection([]);
           say(`Created model ${opened.model}`);
         });
@@ -777,11 +806,10 @@ export function useStudioStore(
           enqueue(async () => {
             // another view's edit that isn't in the file yet goes there first: the text is then made from an older
             // file and is asked about, where writing it now would drop the edit (#418)
-            if (dirtyNow.current) {
-              await omc.op("save", { model: m.name }).catch((e: Error) => {
+            if (dirtyNow.current || drawn.current?.model === m.name) {
+              await write(m).catch((e: Error) => {
                 throw Object.assign(e, { notWritten: true });
               });
-              setDirty(false);
             }
             await omc.op("save", { model: m.name, file: m.file, content: text, base }).catch((e: Error) => {
               throw Object.assign(e, { notWritten: true });
@@ -810,6 +838,7 @@ export function useStudioStore(
           const m = await readModel(omc, opened.model, opened.file, looks.current, (done, of) => read([done, of]));
           setModel(m);
           setDirty(false);
+          setDrawn(null);
           setSelection([]);
           say(`Opened ${opened.model}`);
         });
@@ -833,7 +862,7 @@ export function useStudioStore(
         });
       },
     }),
-    [notice, say, edit, omc, undo, redo, canUndo, canRedo, dirty, ready, enqueue, refresh, writable],
+    [notice, say, edit, omc, undo, redo, canUndo, canRedo, unsaved, ready, enqueue, refresh, writable, setDrawn, write],
   );
 
   return { api, actions, error, stage };

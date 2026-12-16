@@ -199,7 +199,7 @@ export function StageView(o: StageViewProps) {
             }}
           />
         </div>
-        {stageView === "icon" && <IconView />}
+        {stageView === "icon" && <IconView failed={(e) => fail(e, "articula.msg.not-saved")} />}
       </div>
     </main>
   );

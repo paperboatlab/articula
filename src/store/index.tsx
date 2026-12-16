@@ -221,8 +221,11 @@ export function useStudioStore(
   const [model, setModel] = useState<StudioModel | null>(null);
   const [dirty, setDirtyState] = useState(false);
   const dirtyNow = useRef(false); // as of the queue's last job: a save queued behind an edit sees it
+  /** The model's text as it was saved or opened, read at the first edit after: an undo back to it is clean (#252). */
+  const baseline = useRef<string | null>(null);
   const setDirty = useCallback((d: boolean) => {
     dirtyNow.current = d;
+    if (!d) baseline.current = null;
     setDirtyState(d);
   }, []);
   const [selection, setSelection] = useState<string[]>([]);
@@ -259,9 +262,21 @@ export function useStudioStore(
     setModel(await readModel(omc, m.name, m.file, looks.current));
   }, [omc]);
 
+  /** The class's text as omc has it, or null when omc can't say. */
+  const textOfModel = useCallback(
+    async (name: string) =>
+      omc.call(`list(${name})`).then(
+        (t) => String(parseValue(t)),
+        () => null,
+      ),
+    [omc],
+  );
+
   /** omc's words for a failed call: what it said since the last one. */
   const run = useCallback(
     async (exprs: string[]) => {
+      const name = current.current?.name;
+      if (name && !dirtyNow.current && baseline.current === null) baseline.current = await textOfModel(name);
       for (const expr of exprs) {
         const answer = await omc.call(expr);
         if (answer === "false" || answer === "") {
@@ -274,8 +289,12 @@ export function useStudioStore(
       }
       setDirty(true);
       await refresh();
+      // dirty while the model differs from what was saved: an undo back to it leaves the dot (#252)
+      const was = baseline.current;
+      const now = was !== null && name ? await textOfModel(name) : null;
+      setDirty(was === null || now === null || now !== was);
     },
-    [omc, refresh],
+    [omc, refresh, textOfModel, setDirty],
   );
 
   const edit = useCallback(

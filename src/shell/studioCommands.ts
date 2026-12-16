@@ -33,7 +33,7 @@ import { type PageState, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
-import { articulaCommands, type Focus, type Stage } from "./commands.ts";
+import { articulaCommands, type Focus, type Stage, showSource } from "./commands.ts";
 import { f1Key, HELP, keyWords } from "./docs.ts";
 import { omHelp } from "./help.ts";
 import { commandItems } from "./menus.ts";
@@ -285,7 +285,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       undo: actions.undo,
       redo: actions.redo,
       check: () => void runCheck(),
-      flat: () => (setView("flat"), setSide(() => true)),
+      flat: () => showSource({ view: setView, focus: setFocus, side: setSide }, "flat"),
       messages: () => openConsole("messages"),
       simulate: () => (
         setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))
@@ -299,7 +299,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       console: toggleConsole,
       notch: () => notch.current?.toggle(),
       stage: setStageView,
-      view: (v) => (setView(v), setSide(() => true)),
+      view: (v) => showSource({ view: setView, focus: setFocus, side: setSide }, v),
       focus: (f) => (setFocus(f), setSide(() => true)),
       setTheme,
       help: () => openHelp(helpContext()),

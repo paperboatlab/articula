@@ -25,6 +25,21 @@ export { MENUS } from "./menus.ts";
 export type Stage = "diagram" | "icon" | "3d" | "text";
 export type Focus = "code" | "split" | "scopes";
 export type Side = "l" | "r";
+/** Focus after a command that shows the card's source (the flat model, the C++): Plots alone hides it, so Both. */
+export const withSource = (f: Focus): Focus => (f === "scopes" ? "split" : f);
+/** Show the flat model or the C++ in the right card: the card open, on a Focus that has the source (#280). */
+export function showSource(
+  set: {
+    view: (v: "flat" | "cpp") => void;
+    focus: (f: (f: Focus) => Focus) => void;
+    side: (f: (shown: boolean) => boolean) => void;
+  },
+  v: "flat" | "cpp",
+) {
+  set.view(v);
+  set.focus(withSource);
+  set.side(() => true);
+}
 /** The views of the model a class offers (the stage's Segmented and View's items). */
 export type StageOption = { value: Stage; label: string; hint: string };
 

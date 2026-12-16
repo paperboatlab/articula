@@ -80,10 +80,9 @@ export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPack
       runtime={status && { title: "openmodelica", tag: status.version.replace(/^OpenModelica\s*/, "") }}
       environment={
         status && {
-          title: "libraries",
           path: status.path,
           packages: status.libraries.map((l) => ({ name: l.name, version: l.versions.join(", ") })),
-          empty: "No libraries installed. Add one from the index.",
+          empty: "No libraries installed.",
           actions: [
             {
               label: "Reload",
@@ -98,7 +97,7 @@ export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPack
         }
       }
       registry={{
-        title: "OpenModelica index",
+        from: "the OpenModelica index",
         items: index,
         itemsLabel: `${index.length} libraries`,
         loading: indexState.loading,

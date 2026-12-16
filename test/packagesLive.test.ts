@@ -30,3 +30,24 @@ test("the Libraries panel reads the libraries again when one changes elsewhere",
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the Libraries panel's words: its two tabs, no libraries yet, and where one in the index is from", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-pwords-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("packagesLive", dir);
+    const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+    await page.goto(`${url}#none`);
+    await page.getByText("No libraries installed.", { exact: true }).waitFor({ timeout: 10_000 });
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Installed", "Add libraries"]);
+    await page.getByRole("tab", { name: "Add libraries" }).click();
+    await page.locator(".pk-row .nm", { hasText: "Buildings" }).click();
+    await page.getByText("from the OpenModelica index", { exact: true }).waitFor({ timeout: 10_000 });
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

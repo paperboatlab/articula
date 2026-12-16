@@ -1,4 +1,4 @@
-// The icon's light and dark previews (IconView) take the kit's theme scopes (paperboat-ui#172), never a copy of the
+// The icon's light and dark previews (IconPanel) take the kit's theme scopes (paperboat-ui#172), never a copy of the
 // theme's tokens in articula's own stylesheet.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -15,9 +15,9 @@ test("the previews are a .theme-light and a .theme-dark tile from the kit", () =
   );
   assert.match(tokens, /\.theme-light \{/);
   assert.match(tokens, /\.theme-dark \{/);
-  const view = fs.readFileSync(path.join(ROOT, "src/icon/IconView.tsx"), "utf8");
-  assert.match(view, /className="studio-preview-tile theme-light"/);
-  assert.match(view, /className="studio-preview-tile theme-dark"/);
+  const view = fs.readFileSync(path.join(ROOT, "src/icon/IconPanel.tsx"), "utf8");
+  assert.match(view, /\["light", "dark"\] as const/);
+  assert.match(view, /className=\{`studio-preview-tile theme-\$\{theme\}`\}/);
   const sheet = fs.readFileSync(path.join(ROOT, "src/variables/sheet.css"), "utf8");
   assert.doesNotMatch(sheet, /studio-preview-tile\[data-theme/, "no theme of articula's own");
   assert.doesNotMatch(sheet, /^\s*--(surface|text|line)[\w-]*\s*:/m, "the roles come from the kit's scope");

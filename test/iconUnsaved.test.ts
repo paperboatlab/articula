@@ -55,8 +55,8 @@ test("an unsaved icon drawing is an unsaved change like any other (#419)", {
     const tab = (name: string) => page.getByRole("tablist", { name: "Open models" }).getByRole("tab", { name });
     const shown = (name: string) => page.getByRole("main", { name }).waitFor({ timeout: 60_000 });
     const view = (name: string) => page.getByRole("radio", { name, exact: true }).click();
-    const count = async () => Number.parseInt(await page.locator(".icon-count").innerText(), 10);
-    const save = page.locator(".icon-view-bar").getByRole("button", { name: /^Saved?$/ });
+    const count = () => page.locator('[aria-label="Layers"] > .item-row').count();
+    const save = page.locator(".panel.simside .panel-head").getByRole("button", { name: /^Saved?$/ });
     /** Drags out a shape with `tool`, `at` a fraction across the canvas. */
     const draw = async (tool: string, at: number) => {
       const before = await count();
@@ -144,7 +144,7 @@ test("an unsaved icon drawing is an unsaved change like any other (#419)", {
     const drawn = await count();
     await page.getByRole("textbox", { name: "New connector name" }).fill("u");
     await page.getByRole("button", { name: "Add the connector to the model, then place its pin" }).click();
-    await page.locator(".studio-look-port-row", { hasText: "u" }).waitFor({ timeout: 60_000 });
+    await page.locator('[aria-label="Connectors"] > .item-row', { hasText: "u" }).waitFor({ timeout: 60_000 });
     assert.equal(await count(), drawn, "the connector took the drawing");
 
     // Text shows the file, so the drawing goes into it first

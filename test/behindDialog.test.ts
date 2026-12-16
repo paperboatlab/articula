@@ -35,25 +35,23 @@ test("behind a dialog, Delete and Ctrl D leave the icon and Ctrl C leaves the ru
     };
 
     await page.getByRole("radio", { name: "Icon" }).click({ timeout: 120_000 });
-    const shapes = page.locator(".icon-count");
-    await page
-      .getByRole("button", { name: "rect" })
-      .or(page.getByRole("radio", { name: "rect" }))
-      .click();
+    const shapes = page.locator('[aria-label="Layers"] > .item-row');
+    await page.getByRole("button", { name: "rect", exact: true }).click();
     const stage = (await page.locator(".icon-stage").boundingBox())!;
     await page.mouse.move(stage.x + stage.width * 0.3, stage.y + stage.height * 0.3);
     await page.mouse.down();
     await page.mouse.move(stage.x + stage.width * 0.6, stage.y + stage.height * 0.6, { steps: 4 });
     await page.mouse.up();
-    const drawn = await shapes.innerText();
+    const drawn = await shapes.count();
+    assert.equal(drawn, 1);
 
     await behind(() => page.keyboard.press("Delete"));
-    assert.equal(await shapes.innerText(), drawn, "Delete behind a dialog took the shape");
+    assert.equal(await shapes.count(), drawn, "Delete behind a dialog took the shape");
     await behind(() => page.keyboard.press("Control+d"));
-    assert.equal(await shapes.innerText(), drawn, "Ctrl D behind a dialog copied the shape");
+    assert.equal(await shapes.count(), drawn, "Ctrl D behind a dialog copied the shape");
     // with none open they still do
     await page.keyboard.press("Control+d");
-    await page.waitForFunction((was) => document.querySelector(".icon-count")!.textContent !== was, drawn);
+    await shapes.nth(drawn).waitFor();
 
     await page.getByRole("radio", { name: "Diagram" }).click();
     await page.keyboard.press("Control+r");

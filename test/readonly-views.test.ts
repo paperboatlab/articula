@@ -7,6 +7,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReactFlowProvider } from "@xyflow/react";
 import { StudioContext, type StudioApi } from "../src/model/types.ts";
 import { ComponentPopover } from "../src/component/index.tsx";
+import { IconEditorProvider } from "../src/icon/editor.tsx";
+import { IconPanel } from "../src/icon/IconPanel.tsx";
 import { IconView } from "../src/icon/IconView.tsx";
 import { PaperboatBlock } from "../src/variables/PaperboatBlock.tsx";
 
@@ -49,6 +51,14 @@ const render = (view: () => unknown, readOnly?: string) =>
       createElement(ReactFlowProvider, null, createElement(view as never)),
     ),
   );
+/** The icon editor as the app has it: the canvas (its panel closed, so its tool bar too) and the panel. */
+const IconTab = () =>
+  createElement(
+    IconEditorProvider,
+    { failed: () => undefined },
+    createElement(IconView, { closed: true }),
+    createElement(IconPanel),
+  );
 /** Every opening tag in `html` that has all of `has`. */
 const tags = (html: string, ...has: string[]) =>
   (html.match(/<[a-z]+\b[^>]*>/g) ?? []).filter((t) => has.every((h) => t.includes(h)));
@@ -63,8 +73,8 @@ test("an example's popover: the values read-only, Bind greyed with the example's
 });
 
 test("an example's icon editor: only Select, every field read-only, nothing to add or save", () => {
-  const live = render(IconView),
-    example = render(IconView, WORDS);
+  const live = render(IconTab),
+    example = render(IconTab, WORDS);
   assert.deepEqual(tags(live, "icon-tool", "disabled"), []);
   assert.ok(tags(example, "icon-tool", "disabled").length >= 3, "every drawing tool but Select");
   assert.deepEqual(tags(example, 'aria-label="select"', "disabled"), []);

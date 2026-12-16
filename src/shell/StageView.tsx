@@ -32,6 +32,8 @@ export type StageViewProps = {
   editorHandle: RefObject<TextEditorHandle | null>;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   git: GitState | null;
+  /** The right panel is closed: the Icon tab's tools stand on its canvas. */
+  iconClosed: boolean;
   keep: (id: string | null) => void;
   lastCheck: { reply: string; messages: Message[] } | null;
   libClass: LibTab | null;
@@ -76,6 +78,7 @@ export function StageView(o: StageViewProps) {
     editorHandle,
     fail,
     git,
+    iconClosed,
     keep,
     lastCheck,
     libClass,
@@ -199,7 +202,7 @@ export function StageView(o: StageViewProps) {
             }}
           />
         </div>
-        {stageView === "icon" && <IconView failed={(e) => fail(e, "articula.msg.not-saved")} />}
+        {stageView === "icon" && <IconView closed={iconClosed} />}
       </div>
     </main>
   );

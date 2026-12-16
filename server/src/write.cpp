@@ -97,7 +97,13 @@ void write_file(const fs::path& file, std::string_view bytes) {
     if (::stat(target.c_str(), &old) != 0) refuse(file, errno);
   }
   const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
-  if (fd < 0) refuse(file, errno);
+  if (fd < 0) {
+    const int why = errno;
+    // the file may be writable, but a save makes a file beside it (#439)
+    const fs::path dir = target.parent_path().empty() ? fs::path(".") : target.parent_path();
+    if ((why == EACCES || why == EPERM) && ::access(dir.c_str(), W_OK) != 0) refuse(file, "its folder is read-only");
+    refuse(file, why);
+  }
   int error = 0;
   if (there) {
     // its group stays where it may (a shared folder's); then its mode, which the umask doesn't touch

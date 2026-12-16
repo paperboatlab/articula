@@ -1,5 +1,7 @@
 #include "support.hpp"
 
+#include "articula/write.hpp"
+
 #ifndef _WIN32
 #include <sys/resource.h>
 
@@ -104,6 +106,30 @@ TEST_CASE("a write over a read-only file is refused, and the file stays as it wa
       true);
   CHECK(fs::status(ws / "Tub.mo").permissions() == mode);
   op(omc, {{"op", "close_workspace"}});
+}
+
+TEST_CASE("a write in a read-only folder says the folder is read-only, and the file stays as it was (#439)",
+          "[articula]") {
+  // an administrator writes in any folder
+  if (::geteuid() == 0) SKIP("running as root");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  put(ws / "Tank.mo", "model Tank\nend Tank;\n");
+  const auto folder = fs::status(ws).permissions();
+  fs::permissions(ws, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
+                  fs::perm_options::remove);
+
+  std::string said;
+  try {
+    articula::write_file(ws / "Tank.mo", "model Tank\n  // typed\nend Tank;\n");
+  } catch (const articula::Unwritten& e) {
+    said = e.what();
+  }
+  fs::permissions(ws, folder);
+  CHECK(said == "cannot write " + (ws / "Tank.mo").string() + ": its folder is read-only");
+  CHECK(read_text(ws / "Tank.mo") == "model Tank\nend Tank;\n");
+  CHECK(no_leftovers(ws));
 }
 
 TEST_CASE("a write that fails half way leaves the old file whole and nothing beside it (#412)", "[articula]") {

@@ -184,8 +184,9 @@ export type Actions = {
   fileText(): Promise<string>;
   /** What omc says of a text, parsed and never loaded (the Text view's marks on a pause). */
   parseText(text: string): Promise<Message[]>;
-  /** Write the whole file, reload it through omc and re-read the canvas. */
-  saveText(text: string): Promise<void>;
+  /** Write the whole file, reload it through omc and re-read the canvas. `base`: the file's text this one was made
+   *  from; a file that says something else by now isn't written (`articula.msg.changed-on-disk`). */
+  saveText(text: string, base: string): Promise<void>;
   loadLibrary(lib: string): Promise<void>;
 };
 
@@ -769,12 +770,20 @@ export function useStudioStore(
           .op<{ messages: Message[] }>("parse_text", { text, file: m?.file ?? `${m?.name ?? "model"}.mo` })
           .then((r) => r.messages);
       },
-      saveText(text) {
+      saveText(text, base) {
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
         return writable().then(() =>
           enqueue(async () => {
-            await omc.op("save", { model: m.name, file: m.file, content: text }).catch((e: Error) => {
+            // another view's edit that isn't in the file yet goes there first: the text is then made from an older
+            // file and is asked about, where writing it now would drop the edit (#418)
+            if (dirtyNow.current) {
+              await omc.op("save", { model: m.name }).catch((e: Error) => {
+                throw Object.assign(e, { notWritten: true });
+              });
+              setDirty(false);
+            }
+            await omc.op("save", { model: m.name, file: m.file, content: text, base }).catch((e: Error) => {
               throw Object.assign(e, { notWritten: true });
             });
             const opened = await omc.op<{ file: string; model: string }>("open", { file: m.file });

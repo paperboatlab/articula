@@ -818,6 +818,12 @@ json op_save(Omc& omc, const json& in) {
     refuse_outside_workspace(fs::is_symlink(path, ec) ? real_path(path) : path);
   } else save_as_target(omc, fs::absolute(file));
   if (content) {
+    // `base`: the file's text the new one was made from. A file that says something else by now was written by
+    // another view or program, and writing over it would take that back (#418).
+    std::error_code ec;
+    if (in.contains("base") && in["base"].is_string() && fs::exists(file, ec) &&
+        as_utf8(read_whole(file)) != in["base"].get<std::string>())
+      throw say("articula.msg.changed-on-disk", {{"path", file}});
     write_file(file, in["content"].get<std::string>());
   } else if (!in_place) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one

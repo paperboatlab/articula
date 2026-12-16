@@ -799,6 +799,16 @@ export const MESSAGES = msg([
     fix: "Read what omc said; the Console has the rest.",
   },
   {
+    id: "articula.msg.changed-on-disk",
+    level: "error",
+    from: "server",
+    title: "{path} changed on disk: not saved",
+    params: { path: "the file" },
+    meaning:
+      "The file was written after Text read it: by a save from another view, or by another program. Saving the text as it stands would take that back, so nothing was written.",
+    fix: "Load from disk drops what you typed; Keep mine saves it over the file.",
+  },
+  {
     id: "articula.msg.save-unplaced",
     level: "error",
     from: "server",

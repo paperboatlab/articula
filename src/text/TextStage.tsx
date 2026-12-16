@@ -5,10 +5,11 @@
 // registered handle. Its keys: Save (Mod-s, which Vim's and Helix's `:w` runs) and the App's, ahead of the mode.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { commandKey, Key } from "@paperboatlab/ui";
-import { Editor as CodeEditor, type DocStates, type EditorSettings } from "@paperboatlab/ui/editor";
+import { commandKey, Dialog, Key } from "@paperboatlab/ui";
+import { Editor as CodeEditor, type DocStates, type EditorSettings, reloadText } from "@paperboatlab/ui/editor";
 import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
@@ -24,9 +25,15 @@ export type TextEditorHandle = { dirty: boolean; save: () => Promise<void> };
 // ahead of its read-only: the first editable value wins).
 const FOCUSABLE = EditorView.editable.of(true);
 
+/** The editor's lines end in "\n", whatever the file's do. */
+const lines = (s: string) => s.replace(/\r\n?/g, "\n");
+/** How often Text reads the file while it shows: another program's change has no other way to say itself. */
+const LOOK_MS = 1500;
+
 export function TextStage({
   model,
   actions,
+  active,
   line,
   theme,
   settings,
@@ -43,6 +50,8 @@ export function TextStage({
 }: {
   model: StudioModel;
   actions: Actions;
+  /** Text is the view shown: it then follows the file on disk (#418). */
+  active: boolean;
   line?: number;
   /** The app's shown theme, for the editor's "ui" setting. */
   theme: "light" | "dark";
@@ -103,6 +112,43 @@ export function TextStage({
   const nowFile = useRef(model.file);
   nowFile.current = model.file;
   const turns = useRef<Promise<unknown>>(Promise.resolve());
+  const viewNow = useRef<EditorView | null>(null);
+  viewNow.current = view;
+  // what the file holds now, when it isn't what the typed text was made from: the person says which stays
+  const [theirs, setTheirs] = useState<string | null>(null);
+  const declined = useRef<string | null>(null); // "Not now": not asked again until a save, or another change
+  const looks = useRef<Promise<unknown>>(Promise.resolve()); // one read at a time, in the order asked
+  // just shown, or another view's edit just saved: the text takes no typing until it has been read again
+  const [behind, setBehind] = useState(false);
+  /** The file's text becomes the editor's: only what differs is replaced, so the caret and scroll stay. */
+  const take = useCallback((disk: string) => {
+    nowText.current = disk;
+    nowSaved.current = disk;
+    declined.current = null;
+    setTheirs(null);
+    setText(disk);
+    setSaved(disk);
+    if (viewNow.current) reloadText(viewNow.current, lines(disk));
+  }, []);
+  /** Reads the file again: with nothing typed it is shown; with unsaved text, a change asks. */
+  const look = useCallback(() => {
+    const file = nowFile.current;
+    const next = looks.current.then(async () => {
+      if (nowText.current === null) return;
+      try {
+        await turns.current; // a save on its way: what it writes is no change from elsewhere
+        const disk = await read.current();
+        if (nowFile.current !== file || nowText.current === null || disk === nowSaved.current) return;
+        const typed = lines(nowText.current);
+        if (typed === lines(nowSaved.current) || typed === lines(disk)) take(disk);
+        else if (disk !== declined.current) setTheirs(disk);
+      } catch {
+        // gone or unreadable: a save says so
+      }
+    });
+    looks.current = next;
+    return next;
+  }, [take]);
   // checked on a pause, not only on Save: marks where omc says, the same as cards in Messages
   // the text's own lint's last messages, and the last check's for this file while the text is the one checked
   const parsedNow = useRef<Message[]>([]);
@@ -136,6 +182,9 @@ export function TextStage({
   useEffect(() => {
     let live = true;
     setText(null);
+    nowText.current = null;
+    setTheirs(null);
+    declined.current = null;
     setError("");
     read.current().then(
       (value) => {
@@ -151,7 +200,23 @@ export function TextStage({
     };
   }, [model.file]);
 
-  const dirty = text !== null && text !== saved;
+  // when Text comes to show, after a save of another view, on the window's return, and every so often
+  useEffect(() => {
+    if (!active) return;
+    const tick = () => void (document.visibilityState === "visible" && look());
+    setBehind(true);
+    // a turn later: the App has by then asked for the save of another view's edit, and the read comes after it
+    const first = setTimeout(() => void look().then(() => setBehind(false)));
+    const timer = setInterval(tick, LOOK_MS);
+    window.addEventListener("focus", tick);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+      window.removeEventListener("focus", tick);
+    };
+  }, [active, actions.dirty, model.file, look]);
+
+  const dirty = text !== null && lines(text) !== lines(saved);
   // A save asked for while another is writing waits for it, then writes the text as it is by then (#134): Ctrl S
   // and `:w` are never dropped, and a caller that awaits one hears why its text didn't reach the file (null: it did).
   const save = useCallback((): Promise<Error | null> => {
@@ -164,16 +229,23 @@ export function TextStage({
     const turn = turns.current.then(async () => {
       const text = nowText.current;
       if (nowFile.current !== file) return kept(); // another file shows now: this text is not its
-      if (text === null || text === nowSaved.current) return null;
+      if (text === null || lines(text) === lines(nowSaved.current)) return null;
       setBusy(true);
       setError("");
       try {
-        await write.current(text);
+        await write.current(text, nowSaved.current);
+        declined.current = null;
         nowSaved.current = text;
         setSaved(text);
         savedCb.current?.();
         return null;
       } catch (e) {
+        // the file changed under the text: ask which stays; the caller hears why nothing was written
+        if ((e as { id?: string }).id === "articula.msg.changed-on-disk") {
+          const disk = await read.current().catch(() => null);
+          if (disk !== null) setTheirs(disk);
+          return new Error((e as Error).message);
+        }
         // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed
         const messages = await parse.current(text).catch(() => [] as Message[]);
         said.current?.(messages);
@@ -276,7 +348,7 @@ export function TextStage({
           </Key>
         )}
       </header>
-      <div className="code-editor">
+      <div className="code-editor" inert={behind}>
         {text === null || textOf !== model.file ? (
           <p className="code-reading">{error || "reading…"}</p>
         ) : (
@@ -303,6 +375,59 @@ export function TextStage({
           {error}
         </p>
       )}
+      {theirs !== null &&
+        createPortal(
+          // on the body: a Save from another view asks too, while this one is hidden
+          <Dialog
+            title={`${name} changed on disk`}
+            wait
+            onClose={() => {
+              declined.current = theirs;
+              setTheirs(null);
+            }}
+            actions={
+              <>
+                <Key
+                  onClick={() => {
+                    take(theirs);
+                    // the other views show the file too
+                    if (model.file) void actions.openFile(model.file).catch((e: Error) => setError(e.message));
+                  }}
+                >
+                  Load from disk
+                </Key>
+                <Key
+                  onClick={() => {
+                    // theirs is what the text now replaces; changed again meanwhile, it asks again
+                    nowSaved.current = theirs;
+                    setSaved(theirs);
+                    setTheirs(null);
+                    saveHere();
+                  }}
+                >
+                  Keep mine
+                </Key>
+                {/* focused, not the first key: it opens as someone types, and Enter or Space must lose nothing */}
+                <Key
+                  shortcut="Esc"
+                  autoFocus
+                  onClick={() => {
+                    declined.current = theirs;
+                    setTheirs(null);
+                  }}
+                >
+                  Not now
+                </Key>
+              </>
+            }
+          >
+            <p>
+              It was changed since Text read it, and what you typed isn't saved. Load from disk drops yours; Keep mine
+              saves yours over it. Not now saves neither: Articula asks again when you save.
+            </p>
+          </Dialog>,
+          document.body,
+        )}
     </section>
   );
 }

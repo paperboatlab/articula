@@ -338,6 +338,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   );
   const workingFile = model?.file ? model.file.slice(model.file.lastIndexOf("/") + 1) : model?.name;
   const fileDirty = actions.dirty || textDirty;
+  // Text edits the file, so what another view changed goes into it first: saved from Text, the file alone would lose
+  // that change, and Text would show the model as it was (#418)
+  useEffect(() => {
+    if (stageView === "text" && actions.dirty) void actions.save().catch((e) => fail(e, "articula.msg.not-saved"));
+  }, [stageView, actions.dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
   useEffect(() => {
     if (!fileDirty) return;

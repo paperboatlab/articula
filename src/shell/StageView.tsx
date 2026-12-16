@@ -185,6 +185,7 @@ export function StageView(o: StageViewProps) {
             onRefused={(why) => show(toast("articula.msg.example-not-saved", { why }))}
             onNotSaved={(e) => fail(e, "articula.msg.not-saved")}
             actions={actions}
+            active={stageView === "text"}
             line={sourceLine}
             theme={shown}
             settings={editor}

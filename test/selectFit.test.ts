@@ -1,5 +1,5 @@
 // In a browser: the kit Selects Articula draws in tight rows show their whole value at 75, 100 and 125 %: a pin's
-// side ("bottom", the longest) in the Icon view, and the 3D view's Speed, which a narrow bar squeezed to a chevron.
+// side ("bottom", the longest) in the Icon tab's panel, and the 3D view's Speed, which a narrow bar squeezed to a chevron.
 // Needs a Chrome or Chromium (set CHROME, or have one where Linux keeps it); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -18,6 +18,7 @@ import type { SharedSettings, Workspace as Place } from "@paperboatlab/ui/worksp
 import { type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction, useState } from "react";
 import { ComponentDialog } from "../component/ComponentDialog.tsx";
 import { ComponentPopover } from "../component/index.tsx";
+import { IconEditorProvider } from "../icon/editor.tsx";
 import { ExtendDialog } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { RunNotch } from "../notch/index.tsx";
@@ -279,6 +280,8 @@ export function Workbench(o: WorkbenchProps) {
     view,
     workspace,
   } = o;
+  const iconShown = stageView === "icon" && !libClass;
+  const right = fit.panel("r");
   return (
     <main className="ws">
       <FilesRail
@@ -347,121 +350,126 @@ export function Workbench(o: WorkbenchProps) {
         </div>
       ) : (
         <>
-          <Gutter
-            label="Simulate width"
-            size={laid.r ? 38 : simWidth}
-            defaultSize={420}
-            min={320}
-            max={widest.r}
-            otherMin={STAGE_MIN}
-            onSize={(w) => (setSimWidth(w), laid.r && toggle("r", false))}
-            onHidden={() => toggle("r", true)}
-          >
-            <div className="mid bay">
-              {banner}
-              {needs.notice && (
-                <div data-help={HELP["model-needs"]} style={{ display: "contents" }}>
-                  {needs.notice}
-                </div>
-              )}
-              <StageView
+          {/* the Icon tab's editor is in two places: its canvas in the stage, its tools in the right panel */}
+          <IconEditorProvider active={iconShown} failed={(e) => fail(e, "articula.msg.not-saved")}>
+            <Gutter
+              label="Simulate width"
+              size={laid.r ? 38 : simWidth}
+              defaultSize={420}
+              min={320}
+              max={widest.r}
+              otherMin={STAGE_MIN}
+              onSize={(w) => (setSimWidth(w), laid.r && toggle("r", false))}
+              onHidden={() => toggle("r", true)}
+            >
+              <div className="mid bay">
+                {banner}
+                {needs.notice && (
+                  <div data-help={HELP["model-needs"]} style={{ display: "contents" }}>
+                    {needs.notice}
+                  </div>
+                )}
+                <StageView
+                  {...{
+                    actions,
+                    fail,
+                    api,
+                    classes,
+                    closeDocuments,
+                    current,
+                    docMenu,
+                    docStates,
+                    docs,
+                    editor,
+                    editorHandle,
+                    git,
+                    iconClosed: !!right.hidden && !right.overlay,
+                    keep,
+                    lastCheck,
+                    libClass,
+                    model,
+                    omc,
+                    openDocument,
+                    openFile,
+                    pinned,
+                    preview,
+                    readOnly,
+                    runCheck,
+                    setEditing,
+                    setExtending,
+                    setPopover,
+                    setShownLib,
+                    setStageView,
+                    setTextDirty,
+                    shapeRun,
+                    show,
+                    shown,
+                    shownDocs,
+                    sourceLine,
+                    stageOptions,
+                    stageView,
+                    strip,
+                    textDirty,
+                    textKeys,
+                  }}
+                />
+                <RunNotch
+                  openMode={shared.open}
+                  canExport={exportReady}
+                  why={exportWhy}
+                  beforeExport={() =>
+                    // the station is built from the file: one that can't be saved stops here, and says so
+                    saveCurrent().catch((e: Error) => {
+                      fail(e, "articula.msg.not-saved");
+                      throw e;
+                    })
+                  }
+                  onExport={place ? () => openTransfer("export", "station") : undefined}
+                  onLog={say}
+                  running={running}
+                  checking={checking}
+                  onCheck={() => void runCheck()}
+                  onSlot={setSimSlot}
+                  handle={notch}
+                  changed={changed}
+                  stopped={stopped ? stopWords(stopped).key : undefined}
+                  waits={textWaits}
+                  checked={lastCheck}
+                  unchecked={textDirty}
+                  onBalanced={setBalanced}
+                />
+              </div>
+              <SimulatePanel
                 {...{
                   actions,
-                  fail,
                   api,
-                  classes,
-                  closeDocuments,
-                  current,
-                  docMenu,
-                  docStates,
-                  docs,
                   editor,
-                  editorHandle,
-                  git,
-                  keep,
+                  fit,
+                  focus,
+                  icon: iconShown,
+                  balanced,
                   lastCheck,
-                  libClass,
                   model,
-                  omc,
-                  openDocument,
-                  openFile,
-                  pinned,
-                  preview,
+                  onRunning,
+                  openStop,
                   readOnly,
-                  runCheck,
-                  setEditing,
-                  setExtending,
-                  setPopover,
-                  setShownLib,
-                  setStageView,
-                  setTextDirty,
-                  shapeRun,
+                  setChanged,
+                  setFocus,
+                  setLastRun,
+                  setShapeRun,
+                  setView,
                   show,
                   shown,
                   shownDocs,
-                  sourceLine,
-                  stageOptions,
-                  stageView,
-                  strip,
+                  simSlot,
+                  simWidth,
                   textDirty,
-                  textKeys,
+                  textWaits,
+                  view,
                 }}
               />
-              <RunNotch
-                openMode={shared.open}
-                canExport={exportReady}
-                why={exportWhy}
-                beforeExport={() =>
-                  // the station is built from the file: one that can't be saved stops here, and says so
-                  saveCurrent().catch((e: Error) => {
-                    fail(e, "articula.msg.not-saved");
-                    throw e;
-                  })
-                }
-                onExport={place ? () => openTransfer("export", "station") : undefined}
-                onLog={say}
-                running={running}
-                checking={checking}
-                onCheck={() => void runCheck()}
-                onSlot={setSimSlot}
-                handle={notch}
-                changed={changed}
-                stopped={stopped ? stopWords(stopped).key : undefined}
-                waits={textWaits}
-                checked={lastCheck}
-                unchecked={textDirty}
-                onBalanced={setBalanced}
-              />
-            </div>
-            <SimulatePanel
-              {...{
-                actions,
-                api,
-                editor,
-                fit,
-                focus,
-                balanced,
-                lastCheck,
-                model,
-                onRunning,
-                openStop,
-                readOnly,
-                setChanged,
-                setFocus,
-                setLastRun,
-                setShapeRun,
-                setView,
-                show,
-                shown,
-                shownDocs,
-                simSlot,
-                simWidth,
-                textDirty,
-                textWaits,
-                view,
-              }}
-            />
-          </Gutter>
+            </Gutter>
+          </IconEditorProvider>
           {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}
           {editing && (
             <ComponentDialog

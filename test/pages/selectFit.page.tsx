@@ -1,5 +1,5 @@
-// selectFit.test.ts's page: the Icon view (a pin on the bottom side) and the 3D view's bar, each in a stage as wide
-// as a narrow one on screen (330 px), at interface scale ?scale= (CSS zoom on <html>, as useScale sets it).
+// selectFit.test.ts's page: the Icon tab's panel (a pin on the bottom side) and the 3D view's bar, each in a column
+// as wide as a narrow one on screen (330 px), at interface scale ?scale= (CSS zoom on <html>, as useScale sets it).
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "@xyflow/react/dist/style.css";
@@ -7,7 +7,8 @@ import "../../src/styles.css";
 import { createRoot } from "react-dom/client";
 import { ReactFlowProvider } from "@xyflow/react";
 import { StudioContext, type StudioApi } from "../../src/model/types.ts";
-import { IconView } from "../../src/icon/IconView.tsx";
+import { IconEditorProvider } from "../../src/icon/editor.tsx";
+import { IconPanel } from "../../src/icon/IconPanel.tsx";
 import { Viewport3D } from "../../src/viewport3d/Viewport3D.tsx";
 
 const scale = Number(new URLSearchParams(location.search).get("scale") ?? 1);
@@ -47,7 +48,9 @@ createRoot(document.getElementById("root")!).render(
     <div style={stage}>
       <StudioContext.Provider value={api}>
         <ReactFlowProvider>
-          <IconView />
+          <IconEditorProvider failed={() => undefined}>
+            <IconPanel />
+          </IconEditorProvider>
         </ReactFlowProvider>
       </StudioContext.Provider>
     </div>

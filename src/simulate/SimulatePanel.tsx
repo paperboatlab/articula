@@ -1,7 +1,10 @@
-// The right card: the source above and Simulate's plots below (Focus picks Source, Both or Plots), beside the stage.
+// The right card, beside the stage. On the Diagram, Text and 3D tabs it is Simulate: the source above and the plots
+// below (Focus picks Source, Both or Plots). On the Icon tab it holds the icon editor's tools (icon/IconPanel). The
+// kit's Panel keeps both mounted, so each comes back as it was: its scroll, what is typed, a run's plots.
 import { type Message, Panel, Segmented, type usePanelFit, type useToasts } from "@paperboatlab/ui";
 import type { EditorSettings } from "@paperboatlab/ui/editor";
-import type { Dispatch, SetStateAction } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
+import { IconHead, IconPanel } from "../icon/IconPanel.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { checkedBalance } from "../notch/notch.ts";
 import type { Focus } from "../shell/commands.ts";
@@ -22,6 +25,8 @@ export type SimulatePanelProps = {
   editor: EditorSettings;
   fit: ReturnType<typeof usePanelFit>;
   focus: Focus;
+  /** The Icon tab shows: the panel holds the icon editor's tools. */
+  icon: boolean;
   lastCheck: { reply: string; messages: Message[] } | null;
   model: StudioModel;
   onRunning: (r: boolean) => void;
@@ -51,6 +56,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     editor,
     fit,
     focus,
+    icon,
     lastCheck,
     model,
     onRunning,
@@ -70,49 +76,70 @@ export function SimulatePanel(o: SimulatePanelProps) {
     textWaits,
     view,
   } = o;
+  // the icon tools are drawn from their first visit on, and then stay as they were left
+  const [seen, setSeen] = useState(false);
+  if (icon && !seen) setSeen(true);
   return (
     <Panel
       help={HELP.simulate}
-      name="Simulate"
       side="right"
-      icon="play"
       width={simWidth}
       {...fit.panel("r")}
       className={`simside focus-${focus}`}
-      head={
-        <Segmented<Focus>
-          label="Focus"
-          value={focus}
-          onChange={setFocus}
-          options={[
-            { value: "code", label: "Source", hint: "The source fills the card" },
-            { value: "split", label: "Both", hint: "Source above, plots below" },
-            { value: "scopes", label: "Plots", hint: "The plots fill the card" },
-          ]}
-        />
-      }
-    >
-      <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
-      <Simulate
-        slot={simSlot}
-        actions={actions}
-        model={model}
-        models={shownDocs.map((d) => d.name)}
-        onToast={show}
-        onRunningChange={onRunning}
-        onChanged={setChanged}
-        readOnly={readOnly}
-        waits={textWaits}
-        onStop={(stopped) => dispatch({ type: "messages/stopped", stopped })}
-        balanced={!textDirty && (balanced || (!!lastCheck && checkedBalance(lastCheck).kind === "balanced"))}
-        onOpenLine={openStop}
-        onKeep={(name, value) => api!.setParam(name, String(value))}
-        onRun={(r) => (
-          setShapeRun(r?.shapes?.length ? r : null),
-          setLastRun(r),
-          dispatch({ type: "messages/ran", messages: r?.messages ?? [] })
-        )}
-      />
-    </Panel>
+      content={icon ? "icon" : "simulate"}
+      contents={[
+        {
+          id: "simulate",
+          name: "Simulate",
+          icon: "play",
+          head: (
+            <Segmented<Focus>
+              label="Focus"
+              value={focus}
+              onChange={setFocus}
+              options={[
+                { value: "code", label: "Source", hint: "The source fills the card" },
+                { value: "split", label: "Both", hint: "Source above, plots below" },
+                { value: "scopes", label: "Plots", hint: "The plots fill the card" },
+              ]}
+            />
+          ),
+          children: (
+            <>
+              <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
+              <Simulate
+                slot={simSlot}
+                actions={actions}
+                model={model}
+                models={shownDocs.map((d) => d.name)}
+                onToast={show}
+                onRunningChange={onRunning}
+                onChanged={setChanged}
+                readOnly={readOnly}
+                waits={textWaits}
+                onStop={(stopped) => dispatch({ type: "messages/stopped", stopped })}
+                balanced={!textDirty && (balanced || (!!lastCheck && checkedBalance(lastCheck).kind === "balanced"))}
+                onOpenLine={openStop}
+                onKeep={(name, value) => api!.setParam(name, String(value))}
+                onRun={(r) => (
+                  setShapeRun(r?.shapes?.length ? r : null),
+                  setLastRun(r),
+                  dispatch({ type: "messages/ran", messages: r?.messages ?? [] })
+                )}
+              />
+            </>
+          ),
+        },
+        {
+          id: "icon",
+          name: "Icon",
+          icon: "edit",
+          help: HELP.stage, // the icon editor is in the stage's docs
+          fill: true,
+          tools: seen && <IconHead />,
+          children: seen && <IconPanel />,
+        },
+      ]}
+    />
   );
 }

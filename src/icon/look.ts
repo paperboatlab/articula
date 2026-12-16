@@ -321,6 +321,23 @@ export function movePrimBy(prim: Prim, dx: number, dy: number): Prim {
   }
 }
 
+/** `g` with the shapes at `which` moved together: held on the plate as one, so they keep their places among themselves. */
+export function movePrims(g: readonly Prim[], which: readonly number[], dx: number, dy: number): Prim[] {
+  if (which.length < 2) return g.map((p, i) => (which.includes(i) ? movePrimBy(p, dx, dy) : p));
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const i of which) {
+    const p = g[i];
+    if (!p || p.t === "text") continue;
+    if (p.t === "line" || p.t === "poly") for (const [x, y] of p.p) xs.push(x), ys.push(y);
+    else xs.push(p.x, p.x + p.w), ys.push(p.y, p.y + p.h);
+  }
+  const held = (by: number, at: number[]) =>
+    at.length ? Math.max(-Math.min(...at), Math.min(100 - Math.max(...at), by)) : by;
+  const [x, y] = [held(dx, xs), held(dy, ys)];
+  return g.map((p, i) => (which.includes(i) ? movePrimBy(p, x, y) : p));
+}
+
 export function updatePrimTokens(
   prim: Prim,
   patch: Partial<

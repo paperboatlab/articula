@@ -227,21 +227,7 @@
   display: none;
 }
 
-/* the Icon view's inspector */
-.studio-look-choices {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.studio-look-port-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 24px;
-}
-
+/* the Icon tab's panel: a connector's place along its side, and the preview */
 .studio-look-at-input {
   width: 54px;
   height: 22px;

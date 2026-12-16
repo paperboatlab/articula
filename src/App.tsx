@@ -177,6 +177,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     (r: boolean) => {
       setRunning(r);
       if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
+      // a run started on the Icon tab is watched on the diagram, beside the plots; the drawing is kept
+      if (r) setStageView((s) => (s === "icon" ? "diagram" : s));
       if (r) dispatch({ type: "messages/ran", messages: [] }); // a run that throws leaves no last run's warnings behind
     },
     [dispatch],

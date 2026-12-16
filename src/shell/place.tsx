@@ -32,7 +32,7 @@ export const opened = exampleFromUrl(location.search);
 const LEAVE_MS = 6000;
 
 /** What the server says of a workspace that is an example: its id and name, where its exports go, GitHub's copy. */
-export type PlaceExample = { id: string; name: string; exports?: string; cache?: boolean };
+export type PlaceExample = { id: string; name: string; exports?: string };
 
 /** A hub as the server lists it (`paperboat hub list --json`): the kit's Hub and its folder on this computer. */
 export type AppHub = Hub & { root: string };
@@ -301,7 +301,6 @@ export function usePlace(o: PlaceOf) {
           examples.find((x) => x.id === example.id && x.source !== "index") ?? { package: null, version: null },
         )}
         folder={exampleTo && tilde(exampleTo, home)}
-        cache={example.cache}
         onCopy={() => copyExample(exampleTo)}
       />
     </div>

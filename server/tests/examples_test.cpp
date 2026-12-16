@@ -275,7 +275,7 @@ TEST_CASE(
   CHECK(example_of(dir).is_null());
   // an older paperboat (no root): where it keeps them, as before
   setenv("PAPERBOAT_BIN", (base / "paperboat").c_str(), 1);
-  CHECK(example_of(cached)["cache"] == true);
+  CHECK(!example_of(cached).is_null());
   CHECK(!example_of(dir).is_null());
   CHECK(example_of(unlisted).is_null());
   unsetenv("PAPERBOAT_EXAMPLES_DIR");

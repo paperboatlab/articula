@@ -20,7 +20,7 @@
 //                                                  the workspace to its hub or folder. No file: the model the server
 //                                                  was started on while its workspace is open, else {file: null}
 //   workspace {}                                → {kind: "folder"|"hub"|null, root, name, hub?, example?}  what it works in;
-//                                                  `example` {id, name, exports, cache} when it is one, read-only
+//                                                  `example` {id, name, exports} when it is one, read-only
 //                                                  (paperboat#75): every write under an example is refused. One is the
 //                                                  folder the server started on with PAPERBOAT_EXAMPLE, or any folder in
 //                                                  a `root` of `paperboat example list --json` (paperboat#91)

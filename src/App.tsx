@@ -101,9 +101,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const { shared, set, theme, setTheme, editor, setEditor } = useStudioSettings(omc, PAGE_SERVER, loaded);
   // An example opened in place (paperboat#75) is read-only: the server's word on the workspace (`example`), the
   // URL's until the workspace is read. The store refuses every edit with these words; the views lock.
-  const [example, setExample] = useState<PlaceExample | null>(
-    opened ? { id: opened.id, name: opened.name, cache: opened.cache } : null,
-  );
+  const [example, setExample] = useState<PlaceExample | null>(opened ? { id: opened.id, name: opened.name } : null);
   const readOnly = example ? exampleWords(example.name) : undefined;
   const { api, actions, error, stage } = useStudioStore(omc, status, readOnly);
   const [popover, setPopover] = useState<string | null>(null);

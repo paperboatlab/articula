@@ -3,6 +3,8 @@
 // `{ path, kind, time, actor }` beside it; when `<path>` starts with `trashed.json` it sits at `<trash>/<id>/_/<path>`
 // and `trashed.json` says `stored`. In a hub the trash is the hub's `.malachite/trash/` whichever app trashed the
 // file; in a plain folder Articula's own `.articula/trash/`.
+// The trash never goes through a link: with one as the trash folder or on the way to it, nothing is read, moved or
+// written there; an entry that is a link isn't listed. Nothing is restored into `.git` or the apps' own folders.
 #pragma once
 
 #include <chrono>

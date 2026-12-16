@@ -1,7 +1,10 @@
 #pragma once
 
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace articula {
 
@@ -11,5 +14,23 @@ namespace articula {
 // file can't be told apart into its classes or holds no such class, and `articula.msg.save-comment` when omc moved a
 // comment of the class out of it: writing then would lose something.
 std::string with_class(std::string_view file, std::string_view saved, std::string_view model, std::string_view path);
+
+// One item of a class's Icon(graphics = {...}) as its own text has it, by where it stands. What moves with it: the
+// comments on the lines before it (`lead`), the item itself (`code`) and a comment ending its line (`trail`). An empty
+// range is where such a comment would stand.
+struct Graphic {
+  struct Range {
+    std::size_t begin, end;
+  };
+  Range lead, code, trail;
+};
+
+// The items of the Icon graphics of the class named `name`, whose text (up to its `end name;`) is in `text`. Nullopt:
+// there are none, or the text can't be told apart.
+std::optional<std::vector<Graphic>> icon_graphics(std::string_view text, std::string_view name);
+
+// `text` with the item `from[i]` in the place of item `i`, for every item, and every other byte as it was. A `//`
+// comment that lands where code follows it gets the line break it needs.
+std::string reordered(std::string_view text, const std::vector<Graphic>& items, const std::vector<std::size_t>& from);
 
 }  // namespace articula

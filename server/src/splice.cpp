@@ -126,7 +126,122 @@ std::array<std::map<std::string, int>, 2> comments_of(const Lexed& text, const C
   return out;
 }
 
+// The token closing the bracket at `open`, or code.size().
+std::size_t closing(const std::vector<Token>& code, std::size_t open) {
+  int depth = 0;
+  for (std::size_t i = open; i < code.size(); ++i) {
+    const std::string_view t = code[i].text;
+    if (t == "(" || t == "{" || t == "[") ++depth;
+    else if ((t == ")" || t == "}" || t == "]") && --depth == 0) return i;
+  }
+  return code.size();
+}
+
+// The bracket after the word `word` among the arguments of the bracket at `open` (`then` past a `=`), or code.size().
+std::size_t argument(const std::vector<Token>& code, std::size_t open, std::string_view word, std::string_view then) {
+  const std::size_t close = closing(code, open);
+  for (std::size_t i = open + 1; i < close; ++i) {
+    const std::string_view t = code[i].text;
+    if (t == "(" || t == "{" || t == "[") {
+      i = closing(code, i);
+      continue;
+    }
+    std::size_t next = i + 1;
+    if (next < close && code[next].text == "=") ++next;
+    if (t == word && next < close && code[next].text == then) return next;
+  }
+  return code.size();
+}
+
 }  // namespace
+
+std::optional<std::vector<Graphic>> icon_graphics(std::string_view text, std::string_view name) {
+  const std::optional<Lexed> lexed = lex(text);
+  if (!lexed) return std::nullopt;
+  const std::vector<Token>& code = lexed->code;
+  const auto at = [&](std::size_t i) { return i < code.size() ? code[i].text : std::string_view(); };
+  // the class's own annotation stands alone (not after a declaration) and its `end name;` follows it
+  const auto alone = [&](std::size_t i) {
+    const std::string_view before = at(i - 1);
+    if (before == ";" || before == "equation" || before == "algorithm" || before == "public" || before == "protected")
+      return true;
+    return before == name || (before.starts_with('"') && at(i - 2) == name);  // a class with no elements
+  };
+  std::size_t annotation = code.size();
+  for (std::size_t i = 1; i < code.size(); ++i) {
+    if (at(i) != "annotation" || at(i + 1) != "(" || !alone(i)) continue;
+    const std::size_t close = closing(code, i + 1);
+    if (at(close + 1) == ";" && at(close + 2) == "end" && at(close + 3) == name && at(close + 4) == ";")
+      annotation = i + 1;
+  }
+  if (annotation == code.size()) return std::nullopt;
+  const std::size_t icon = argument(code, annotation, "Icon", "(");
+  if (icon == code.size()) return std::nullopt;
+  const std::size_t list = argument(code, icon, "graphics", "{");
+  if (list == code.size()) return std::nullopt;
+  const std::size_t list_end = closing(code, list);
+  if (list_end == code.size()) return std::nullopt;
+
+  const auto after = [&](std::size_t token) { return code[token].at + code[token].text.size(); };
+  // the comment ending the line that goes on at `from`: its end, else `from`
+  const auto ends_line = [&](std::size_t from) {
+    for (const Token& comment : lexed->comments) {
+      if (comment.at < from) continue;
+      if (text.substr(from, comment.at - from).find_first_not_of(" \t") != std::string_view::npos) break;
+      std::size_t end = comment.at + comment.text.size();
+      if (comment.text.ends_with('\r')) --end;
+      const std::size_t next = text.find_first_not_of(" \t", end);
+      if (next == std::string_view::npos || text[next] == '\n' || text[next] == '\r') return end;
+      break;
+    }
+    return from;
+  };
+
+  std::vector<Graphic> out;
+  std::size_t separator = list;  // the `{` or `,` before the item
+  for (std::size_t i = list + 1; i < list_end; ++i) {
+    const std::size_t first = i;
+    for (; i < list_end && at(i) != ","; ++i)
+      if (at(i) == "(" || at(i) == "{" || at(i) == "[") i = closing(code, i);
+    const std::size_t begin = code[first].at, end = after(i - 1);
+    const std::size_t skip = ends_line(after(separator));  // the line's comment before: not this item's
+    std::size_t lead = begin;
+    for (const Token& comment : lexed->comments)
+      if (comment.at >= skip && comment.at < begin) {
+        lead = comment.at;
+        break;
+      }
+    const std::size_t tail = i < list_end ? after(i) : end;
+    out.push_back({{lead, begin}, {begin, end}, {tail, ends_line(tail)}});
+    separator = i;
+  }
+  return out;
+}
+
+std::string reordered(std::string_view text, const std::vector<Graphic>& items, const std::vector<std::size_t>& from) {
+  const auto cut = [&](Graphic::Range r) { return text.substr(r.begin, r.end - r.begin); };
+  const std::string_view newline = text.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
+  std::string out;
+  std::size_t done = 0;
+  const auto put = [&](Graphic::Range place, std::string_view what) {
+    out.append(text.substr(done, place.begin - done)).append(what);
+    done = place.end;
+  };
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    const Graphic &place = items[i], &item = items[from[i]];
+    put(place.lead, cut(item.lead));
+    put(place.code, cut(item.code));
+    put(place.trail, cut(item.trail));
+    if (cut(item.trail).find("//") == std::string_view::npos) continue;
+    const std::size_t next = text.find_first_not_of(" \t", done);
+    if (next == std::string_view::npos || text[next] == '\n' || text[next] == '\r') continue;
+    const std::size_t line = text.rfind('\n', place.code.begin) + 1;  // npos + 1: the first line
+    out.append(newline).append(text.substr(line, text.find_first_not_of(" \t", line) - line));
+    done = next;  // the space that stood before that code is the indent's now
+  }
+  out.append(text.substr(done));
+  return out;
+}
 
 std::string with_class(std::string_view file, std::string_view saved, std::string_view model, std::string_view path) {
   const auto unplaced = [&] {

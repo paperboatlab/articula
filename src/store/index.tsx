@@ -37,7 +37,7 @@ import {
   renameVariableExprs,
   setParamExprs,
 } from "./plans.ts";
-import { sanitizeIconDef } from "../icon/look.ts";
+import { layerOrder, sanitizeIconDef } from "../icon/look.ts";
 import { endOf, split } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
@@ -329,6 +329,14 @@ export function useStudioStore(
   const write = useCallback(
     async (m: StudioModel, file?: string) => {
       const d = drawn.current?.model === m.name ? drawn.current : null;
+      // only the layers' order changed, and omc holds what the file does: they move in the file's own text, which
+      // set_icon and save() would write anew
+      const order = d && m.icon && !file && !dirtyNow.current ? layerOrder(m.icon, d.icon, m.entries) : null;
+      if (order && (await omc.op<{ done: boolean }>("order_icon", { model: m.name, was: m.icon!.g, order })).done) {
+        await refresh();
+        if (drawn.current === d) setDrawn(null);
+        return;
+      }
       if (d) {
         const clean = sanitizeIconDef(d.icon, m.entries);
         await omc.op("set_icon", { model: m.name, icon: clean });

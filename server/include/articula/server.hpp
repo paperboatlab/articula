@@ -53,6 +53,9 @@
 //                                                  the imported look of a class (`paperboat modelica icon`)
 //   set_icon  {model, icon}                     → {}                 IconDef → Icon(graphics) annotation;
 //                                                  the inverse of the importer, `g` and size only
+//   order_icon {model, was, order}             → {done}             the Icon's layers in another order, in the file's
+//                                                  own text and written: `was` the shapes `icon` gave, `order[i]`
+//                                                  the one that stands at i; nothing written when not `done`
 //   generate  {source, model, out, dry?, path?}
 //                                              → {model, path, reason, out, notices, files?}
 //                                                  pushes {op: "progress", id, stage, fraction} first, stage

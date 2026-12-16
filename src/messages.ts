@@ -658,6 +658,15 @@ export const MESSAGES = msg([
     fix: "Check the folder's permissions and free space.",
   },
   {
+    id: "articula.msg.not-trashed",
+    level: "error",
+    from: "server",
+    title: "{path} couldn't go to the trash: {why}",
+    params: { path: "the file or folder", why: "the reason, in plain words" },
+    meaning: "Delete failed: the file or folder is where it was, and the trash has no entry for it.",
+    fix: "Make room, or check the permissions of the folder and its trash, then Delete again.",
+  },
+  {
     id: "articula.msg.file-refused",
     level: "error",
     from: "server",

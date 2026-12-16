@@ -25,11 +25,15 @@ namespace fs = std::filesystem;
 
 namespace {
 
-[[noreturn]] void refuse(const fs::path& file, const std::string& why) {
-  throw say("articula.msg.cannot-write", {{"path", file.string()}, {"why", why}});
+[[noreturn]] void refuse(const fs::path& file, const std::string& why, std::error_code code = {}) {
+  throw Unwritten(say("articula.msg.cannot-write", {{"path", file.string()}, {"why", why}}), code);
 }
 
-std::string reason(int error) { return std::generic_category().message(error); }
+[[noreturn]] void refuse(const fs::path& file, std::error_code code) { refuse(file, code.message(), code); }
+
+[[noreturn]] void refuse(const fs::path& file, int error) {
+  refuse(file, std::error_code(error, std::generic_category()));
+}
 
 // Where a write to `file` lands: the end of its chain of links (a link to a file not there yet included).
 fs::path link_end(const fs::path& file) {
@@ -38,10 +42,10 @@ fs::path link_end(const fs::path& file) {
     std::error_code ec;
     if (!fs::is_symlink(fs::symlink_status(at, ec))) return at;
     const fs::path to = fs::read_symlink(at, ec);
-    if (ec) refuse(file, ec.message());
+    if (ec) refuse(file, ec);
     at = to.is_absolute() ? to : at.parent_path() / to;  // never normalised: the system walks `..` through links
   }
-  refuse(file, reason(ELOOP));
+  refuse(file, ELOOP);
 }
 
 // A name of its own beside the target, short whatever the target's is; a dot file, so the tree never lists it.
@@ -75,7 +79,7 @@ void write_file(const fs::path& file, std::string_view bytes) {
 
 #ifdef _WIN32
   std::FILE* out = _wfopen(tmp.c_str(), L"wb");
-  if (!out) refuse(file, reason(errno));
+  if (!out) refuse(file, errno);
   int error = 0;
   if (std::fwrite(bytes.data(), 1, bytes.size(), out) != bytes.size() || std::fflush(out) != 0 ||
       _commit(_fileno(out)) != 0)
@@ -83,17 +87,17 @@ void write_file(const fs::path& file, std::string_view bytes) {
   if (std::fclose(out) != 0 && !error) error = errno ? errno : EIO;
   if (error) {
     fs::remove(tmp, ec);
-    refuse(file, reason(error));
+    refuse(file, error);
   }
 #else
   struct stat old{};
   if (there) {
     // another user's file, or one a read-only disk holds: the folder alone would let the rename through
-    if (::access(target.c_str(), W_OK) != 0) refuse(file, reason(errno));
-    if (::stat(target.c_str(), &old) != 0) refuse(file, reason(errno));
+    if (::access(target.c_str(), W_OK) != 0) refuse(file, errno);
+    if (::stat(target.c_str(), &old) != 0) refuse(file, errno);
   }
   const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
-  if (fd < 0) refuse(file, reason(errno));
+  if (fd < 0) refuse(file, errno);
   int error = 0;
   if (there) {
     // its group stays where it may (a shared folder's); then its mode, which the umask doesn't touch
@@ -111,13 +115,13 @@ void write_file(const fs::path& file, std::string_view bytes) {
   if (::close(fd) != 0 && !error) error = errno;
   if (error) {
     ::unlink(tmp.c_str());
-    refuse(file, reason(error));
+    refuse(file, error);
   }
 #endif
 
   fs::rename(tmp, target, ec);
   if (ec) {
-    const std::string why = ec.message();
+    const std::error_code why = ec;
     fs::remove(tmp, ec);
     refuse(file, why);
   }

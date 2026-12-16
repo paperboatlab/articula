@@ -3,8 +3,17 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <system_error>
+
+#include "articula/said.hpp"
 
 namespace articula {
+
+/** `articula.msg.cannot-write`, with the system's error when it was one (none: a file Articula won't write). */
+struct Unwritten : Said {
+  std::error_code code;
+  Unwritten(Said said, std::error_code code_) : Said(std::move(said)), code(code_) {}
+};
 
 // The one way the server writes a user's file (#412). The new bytes go into a temporary file beside it, every step
 // checked (open, write, sync, close), and that file is renamed over it: a failure leaves the old file whole, removes

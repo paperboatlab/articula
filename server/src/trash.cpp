@@ -3,6 +3,7 @@
 #include "articula/write.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <ctime>
@@ -55,6 +56,65 @@ fs::path real(const fs::path& dir) {
   return ec ? landing(dir) : r;
 }
 
+/** A real folder is at `p`: not a link to one (nor a junction on Windows). */
+bool folder(const fs::path& p) {
+  std::error_code ec;
+  return fs::symlink_status(p, ec).type() == fs::file_type::directory;
+}
+
+/** Why `to` can't be gone to from `from` (itself the user's own way in, not looked at): the first name on the way, `to`'s
+ *  too, that is there and isn't a real folder. Empty when the way is plain, as far as it exists. */
+std::string blocked(const fs::path& from, const fs::path& to) {
+  const bool within = under(to, from);
+  fs::path at = within ? from : to.parent_path();
+  for (const auto& part : within ? to.lexically_relative(from) : to.filename()) {
+    at /= part;
+    std::error_code ec;
+    const fs::file_type type = fs::symlink_status(at, ec).type();
+    if (type == fs::file_type::not_found) break;
+    if (type == fs::file_type::directory) continue;
+    const std::string name = at.lexically_relative(within ? from : to.parent_path()).generic_string();
+    if (type == fs::file_type::none) return name + " can't be read: " + ec.message();
+    return name + (type == fs::file_type::regular ? " isn't a folder" : " is a link");
+  }
+  return "";
+}
+
+/** A name as a disk of Windows or macOS may read it: either case; Windows drops a `:stream` and trailing dots and
+ *  spaces; macOS's HFS+ passes over code points that print as nothing (U+200C–F, U+202A–E, U+206A–F, U+FEFF). */
+std::string as_read(const std::string& name) {
+  std::string out;
+  for (std::size_t i = 0; i < name.size();) {
+    const auto at = [&](std::size_t k) { return i + k < name.size() ? static_cast<unsigned char>(name[i + k]) : 0; };
+    const bool unseen =
+        (at(0) == 0xEF && at(1) == 0xBB && at(2) == 0xBF) ||
+        (at(0) == 0xE2 && at(1) == 0x80 && ((at(2) >= 0x8C && at(2) <= 0x8F) || (at(2) >= 0xAA && at(2) <= 0xAE))) ||
+        (at(0) == 0xE2 && at(1) == 0x81 && at(2) >= 0xAA && at(2) <= 0xAF);
+    if (unseen) {
+      i += 3;
+      continue;
+    }
+    out += static_cast<char>(std::tolower(at(0)));
+    i++;
+  }
+  if (const auto colon = out.find(':'); colon != std::string::npos) out.erase(colon);
+  while (!out.empty() && (out.back() == '.' || out.back() == ' ')) out.pop_back();
+  return out;
+}
+
+/** A part of `path` is Git's own folder, in any spelling `as_read` takes for `.git`, or its short name on Windows.
+ *  Either slash parts a path. */
+bool in_git(const std::string& path) {
+  std::size_t from = 0;
+  for (std::size_t i = 0; i <= path.size(); ++i) {
+    if (i < path.size() && path[i] != '/' && path[i] != '\\') continue;
+    const std::string part = as_read(path.substr(from, i - from));
+    from = i + 1;
+    if (part == ".git" || part == "git~1") return true;
+  }
+  return false;
+}
+
 bool id_ok(const std::string& id) {
   static const std::regex word(R"(^[\w-]+$)");
   return !id.empty() && std::regex_match(id, word);
@@ -78,6 +138,13 @@ std::string iso(std::chrono::system_clock::time_point t) {
 
 std::string generic(const fs::path& p) { return p.generic_string(); }
 
+/** Delete and Restore stay out of Git's own folder: at `abs` (`rel` as asked), in its plain form and where it lands
+ *  (a link on the way can lead into it). */
+void stay_out_of_git(const std::string& rel, const fs::path& root, const fs::path& abs) {
+  for (const fs::path& way : {abs.lexically_relative(root), landing(abs).lexically_relative(real(root))})
+    if (in_git(generic(way))) throw Refused(rel + " is in Git's own folder (.git)", "refused");
+}
+
 /** Why a step on disk failed, in plain words: the kit's (paperboat-ui#455), else the system's own. */
 std::string why_of(const std::exception& e) {
   std::error_code code;
@@ -95,6 +162,8 @@ std::string why_of(const std::exception& e) {
 }
 
 std::optional<json> meta_of(const fs::path& at) {
+  std::error_code ec;
+  if (fs::symlink_status(at / "trashed.json", ec).type() != fs::file_type::regular) return std::nullopt;
   std::ifstream in(at / "trashed.json");
   if (!in) return std::nullopt;
   try {
@@ -135,11 +204,15 @@ fs::path Folder::entry(const std::string& id) const { return id_ok(id) ? dir_ / 
 json Folder::put(const std::string& rel, std::chrono::system_clock::time_point now) {
   const fs::path abs = inside(rel);
   if (abs == root_) throw Refused("the folder itself can't go to the trash", "refused");
+  stay_out_of_git(rel, root_, abs);
   if (under(real(dir_), landing(abs))) throw Refused(rel + " holds the trash", "refused");
   if (!present(abs)) throw Refused(rel + " isn't there now", "missing");
   const std::string p = generic(abs.lexically_relative(root_));
-  // a path that starts with trashed.json would meet the entry's own: it sits one folder down, and trashed.json says so
-  const bool collides = generic(*fs::path(p).begin()) == "trashed.json";
+  if (const std::string why = blocked(root_, dir_); !why.empty())
+    throw say("articula.msg.not-trashed", {{"path", p}, {"why", why}});
+  // a path that starts with trashed.json, in any case, would meet the entry's own (a link there would be written
+  // through): it sits one folder down, and trashed.json says so
+  const bool collides = as_read(generic(*fs::path(p).begin())) == "trashed.json";
   const std::string stored = collides ? "_/" + p : p;
   // the time, and a random part: an id is never used twice, so an undo step's id can't reach a later entry
   static std::mt19937 rng{std::random_device{}()};
@@ -176,10 +249,10 @@ json Folder::put(const std::string& rel, std::chrono::system_clock::time_point n
 json Folder::list() const {
   json out = json::array();
   std::error_code ec;
-  if (!fs::is_directory(dir_, ec)) return out;
+  if (!blocked(root_, dir_).empty() || !folder(dir_)) return out;
   for (const auto& e : fs::directory_iterator(dir_, ec)) {
     const std::string id = e.path().filename().string();
-    if (!id_ok(id) || !e.is_directory()) continue;
+    if (!id_ok(id) || !folder(e.path())) continue;
     if (const auto m = meta_of(e.path()); m && (*m)["path"].is_string()) {
       // a field that isn't a string (a hand-edited entry, another app's bad one) reads as missing: the list still reads
       const auto text = [&](const char* k, const char* none) {
@@ -201,7 +274,7 @@ json Folder::list() const {
       return n;
     };
     auto here = names(rel);
-    while (here.size() == 1 && fs::is_directory(e.path() / rel / here[0])) {
+    while (here.size() == 1 && folder(e.path() / rel / here[0])) {
       rel /= here[0];
       here = names(rel);
     }
@@ -212,7 +285,7 @@ json Folder::list() const {
                                                fs::last_write_time(e.path(), ec) - fs::file_time_type::clock::now());
     out.push_back({{"id", id},
                    {"path", generic(one)},
-                   {"kind", fs::is_directory(e.path() / one) ? "folder" : "file"},
+                   {"kind", folder(e.path() / one) ? "folder" : "file"},
                    {"time", iso(when)},
                    {"actor", ""}});
   }
@@ -237,9 +310,11 @@ json Folder::restore(const std::string& id, const std::optional<std::string>& to
   if (fs::path(path).is_absolute() || fs::path(stored).is_absolute() || item == at.lexically_normal() ||
       !under(item, at) || (m && item == (at / "trashed.json").lexically_normal()) || !under(landing(item), real(at)))
     throw Refused(path + ": its trash entry names a path outside it", "refused");
+  if (!blocked(at, item.parent_path()).empty())
+    throw Refused(path + ": its trash entry goes through a link", "refused");
   if (!present(item)) throw Refused(path + " isn't in the trash any more", "trash-gone");
   std::string dest = to.value_or(path);
-  inside(dest);
+  stay_out_of_git(dest, root_, inside(dest));
   const auto [stem, ext] = split_ext(dest);
   for (int n = 1; present(inside(dest)); n++)
     dest = stem + " (restored" + (n > 1 ? " " + std::to_string(n) : "") + ")" + ext;

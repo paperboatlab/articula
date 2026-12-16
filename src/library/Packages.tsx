@@ -5,14 +5,14 @@
 // list|add omc`, its user scope).
 import { useEffect, useState } from "react";
 import { PackagePanel, type RegistryItem } from "@paperboatlab/ui/packages";
-import type { OmcCalls } from "../omc/omc.ts";
+import type { OmcClient } from "../omc/omc.ts";
 
 type Status = { version: string; path: string; libraries: { name: string; versions: string[] }[] };
 type Index = { libraries: { name: string; repo: string; versions: string[] }[] };
 
 const message = (failure: unknown) => String((failure as Error).message ?? failure);
 
-export function Packages({ omc }: { omc: OmcCalls }) {
+export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPackages"> }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -34,6 +34,16 @@ export function Packages({ omc }: { omc: OmcCalls }) {
   useEffect(() => {
     void run("reading the libraries", () => omc.op<Status>("packages", { action: "status" }));
   }, [omc]);
+
+  // A library installed, upgraded or removed anywhere (a terminal's `paperboat package add`, another window): the list
+  // reads it again, quietly, without a busy mark over the panel (#277)
+  useEffect(
+    () =>
+      omc.onPackages(() => {
+        void omc.op<Status>("packages", { action: "status" }).then(setStatus, () => {});
+      }),
+    [omc],
+  );
 
   // The index downloads once per open of the panel (updatePackageIndex); retry reads it again.
   useEffect(() => {

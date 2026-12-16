@@ -209,9 +209,19 @@ test("A run that stops in a library's file (Open line): the file opens read-only
       null,
       { timeout: 30_000 },
     );
-    assert.equal(await page.locator(".lib-class .cm-content").getAttribute("contenteditable"), "false", "read-only");
     if (process.env.PB_SHOTS)
       await page.screenshot({ path: path.join(process.env.PB_SHOTS, "articula-stop-library-line.png") });
+    // read-only: the editor takes the cursor (selecting, copying, Vim's and Helix's keys work there, julix#234), and
+    // what is typed changes nothing
+    const code = page.locator(".lib-class .cm-content");
+    const shown = await code.innerText();
+    await page.locator(".lib-class .cm-activeLine").click();
+    await page.keyboard.type("zzz");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Delete");
+    assert.equal(await code.innerText(), shown, "typing changed the library's text");
+    await page.locator(".lib-class .pb-readonly-hint.on").waitFor(); // the keys did reach the editor
+    assert.equal(await page.locator(".editor-tab-dirty").count(), 0, "no tab is unsaved");
     // Ctrl S there: nothing of the user's to save, and the clean model isn't written again (it lost its final newline)
     const before = fs.readFileSync(file, "utf8");
     await page.keyboard.press("ControlOrMeta+s");

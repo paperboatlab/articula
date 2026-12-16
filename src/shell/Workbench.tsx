@@ -36,7 +36,7 @@ import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
 import type { Focus, Side, Stage } from "./commands.ts";
 import { HELP } from "./docs.ts";
 import { FilesRail } from "./FilesRail.tsx";
-import { STAGE_MIN } from "./layout.ts";
+import { STAGE_MIN, type widestFit } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
 import type { Nested, RailTab } from "./Rail.tsx";
@@ -78,6 +78,8 @@ export type WorkbenchProps = {
   fit: ReturnType<typeof usePanelFit>;
   /** Files' width and the sheet's, dragged on their inner edge (shell/layout.ts). */
   filesW: number;
+  /** How wide each card may be dragged (layout.ts widestFit). */
+  widest: ReturnType<typeof widestFit>;
   focus: Focus;
   git: GitState | null;
   keep: (id: string | null) => void;
@@ -194,6 +196,7 @@ export function Workbench(o: WorkbenchProps) {
     fileSteps,
     fileWords,
     filesW,
+    widest,
     fit,
     focus,
     git,
@@ -289,6 +292,7 @@ export function Workbench(o: WorkbenchProps) {
           duplicate,
           fileSteps,
           filesW,
+          widest,
           fit,
           git,
           libraries,
@@ -348,6 +352,7 @@ export function Workbench(o: WorkbenchProps) {
             size={laid.r ? 38 : simWidth}
             defaultSize={420}
             min={320}
+            max={widest.r}
             otherMin={STAGE_MIN}
             onSize={(w) => (setSimWidth(w), laid.r && toggle("r", false))}
             onHidden={() => toggle("r", true)}
@@ -475,6 +480,7 @@ export function Workbench(o: WorkbenchProps) {
             canExport={canExport}
             slot={laid.v ? SLIM : laid.r ? sheetW : Math.max(SLIM, sheetW - SHEET_GAP - simWidth)}
             width={sheetW}
+            maxWidth={widest.v}
             onWidth={setSheetW}
           />
         </>

@@ -492,3 +492,52 @@ end Mixer;)mo";
   CHECK(mo::handle(never, R"j({"id": 1, "op": "add_graphic", "model": "M", "tool": "text", "x": "1)"})j")
             .find("needs x and y") != std::string::npos);
 }
+
+// Cancel stops the model's executable and keeps omc's session (#390): omc then answers that the run failed, and
+// that answer is not the user's (articula#394): a run the user cancelled says "cancelled", never a failed run or a
+// failure card.
+TEST_CASE("a run the user cancelled answers cancelled, not as one that failed", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-cancelled-run-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Slow.mo";
+  // a harmonic oscillator for far longer than a test waits
+  std::ofstream(file) << "model Slow\n  Real x(start = 1, fixed = true);\n  Real y(start = 0, fixed = true);\n"
+                         "equation\n  der(x) = y;\n  der(y) = -x;\nend Slow;\n";
+  mo::Omc omc(in_tmp());
+  std::mutex said;
+  std::vector<json> pushed;
+  const mo::Session session{[&](const std::string& text) {
+                              std::lock_guard lock(said);
+                              pushed.push_back(json::parse(text));
+                            },
+                            file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+
+  auto run = std::async(std::launch::async, [&] {
+    return op(
+        omc,
+        {{"id", 2}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1e9}, {"intervals", 1000000}, {"tolerance", 1e-10}},
+        session);
+  });
+  // the executable is running: the page was told it simulates
+  bool simulating = false;
+  for (int i = 0; i < 1200 && !simulating; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::lock_guard lock(said);
+    for (const json& p : pushed)
+      simulating = simulating || (p.value("op", "") == "progress" && p["stage"] == "simulating");
+  }
+  REQUIRE(simulating);
+  CHECK(op(omc, {{"id", 3}, {"op", "cancel"}})["ok"] == true);
+  REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+  const json sim = run.get();
+  INFO(sim.dump());
+  CHECK(sim["ok"] == false);
+  CHECK(sim["msg"] == "articula.msg.cancelled");
+  CHECK_FALSE(sim.contains("result"));
+  // the session is still there, with the model: the next run works
+  CHECK(op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session)["ok"] == true);
+  fs::remove_all(dir);
+}

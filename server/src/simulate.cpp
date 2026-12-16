@@ -117,25 +117,24 @@ std::map<std::string, bool> top_inputs(Omc& omc, const std::string& model) {
 
 // --- a run's processes -------------------------------------------------------------------------
 // omc compiles a model (make, gcc, ld) and runs its executable in its own work folder. Natively
-// and in podman on Linux (the folder is mounted at the same path, the processes are the user's) they
-// show with that folder as their cwd (/proc on Linux, libproc on macOS: posix::processes_in): how
-// Simulate tells compiling from simulating, and how Cancel stops it. A podman machine's processes
-// are in its VM, not here. omc itself and a container's init live there too and are left alone.
+// and in podman on Linux these show among the user's processes (/proc; libproc on macOS): how
+// Simulate tells compiling from simulating, and how Cancel stops them. A podman machine's processes
+// are in its VM, not here. A run's own are those omc started that work in this session's work folder
+// itself (posix::processes_in): every container calls its work folder the same, and a shell of the
+// user's may sit in this one (articula#425). omc and a container's init are left alone.
 
 struct RunProc {
   int pid;
   bool simulator;  // the model's executable (in the work folder), not the compiler
 };
 
-// `workdir` as the host and as omc see it (a container's processes show its own paths in /proc).
 std::vector<RunProc> run_processes(const Omc& omc) {
   std::vector<RunProc> out;
 #ifndef _WIN32
   static const std::set<std::string> keep = {"omc",    "catatonit", "tini", "docker-init",
                                              "conmon", "podman",    "sh",   "bash"};
-  const std::string workdir = omc.workdir();
-  for (const auto& p : posix::processes_in({workdir, omc.omc_path(workdir)}))
-    if (!keep.contains(p.name)) out.push_back({p.pid, p.exe.starts_with(p.cwd + "/")});
+  for (const auto& p : posix::processes_in(omc.workdir()))
+    if (!keep.contains(p.name) && posix::started_by(p, "omc")) out.push_back({p.pid, p.exe.starts_with(p.cwd + "/")});
 #else
   (void)omc;
 #endif
@@ -144,28 +143,30 @@ std::vector<RunProc> run_processes(const Omc& omc) {
 
 }  // namespace
 
-/** Cancel: stop whatever the run has going in omc's work folder, for a second (make starts the next
-    step), or until the next run starts, whose compiler is none of this Cancel's (articula#415). In a container paperboatd does it (runtime.cancel), as a podman machine's processes are in its VM. When none
-    shows (Windows, a paperboatd without it, or omc itself is busy), end omc's session instead. */
+/** Cancel: stop whatever the run has going in omc's work folder, for a second (make starts the next step), or until the
+    next run starts, whose compiler is none of this Cancel's (articula#415). In a container that is paperboatd's job
+    alone (runtime.cancel), and nothing is signalled here; natively, and with a paperboatd that can't, the run's own
+    processes are ended here. When none shows (Windows, a podman machine whose paperboatd can't, or omc itself is busy),
+    end omc's session instead. */
 json op_cancel(Omc& omc) {
   server_state().simulate.cancelled = true;
   const auto superseded = [run = server_state().simulate.run.load()] { return server_state().simulate.run != run; };
   int stopped = 0;
   // paperboatd is asked until it can't (it lacks runtime.cancel, or didn't answer in time: up to 5 s), then no more
   bool ask = omc.mode() != "native";
-  const auto asked = [&] {
-    const int n = ask ? omc.cancel_run() : 0;
-    if (n < 0) ask = false;
-    return std::max(0, n);
-  };
 #ifndef _WIN32
   for (int i = 0; i < 10 && !superseded(); ++i) {
-    for (const auto& p : run_processes(omc)) stopped += ::kill(p.pid, SIGTERM) == 0;
-    stopped += asked();
+    const int n = ask ? omc.cancel_run() : -1;
+    if (n >= 0) {
+      stopped += n;
+    } else {
+      ask = false;
+      for (const auto& p : run_processes(omc)) stopped += ::kill(p.pid, SIGTERM) == 0;
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
 #else
-  stopped += asked();
+  if (ask) stopped += std::max(0, omc.cancel_run());
 #endif
   if (stopped == 0 && !superseded()) omc.cancel();
   return json{{"stopped", stopped}};

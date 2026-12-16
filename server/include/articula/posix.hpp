@@ -5,15 +5,17 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifndef _WIN32
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -91,23 +93,59 @@ inline pid_t spawn_daemon(const std::string& exe, const std::vector<std::string>
   return pid;
 }
 
-// A process as processes_in finds it: its id, working folder, executable and name (Linux's comm: 15 characters).
+// A process as processes_in finds it: its id, its parent's, working folder, executable and name (Linux's comm: 15
+// characters).
 struct Proc {
-  int pid;
+  int pid, parent;
   std::string cwd, exe, name;
 };
 
-// The processes this user can see whose working folder is one of `cwds`, each as given or resolved (a folder under
-// macOS's /var is /private/var to the kernel): a run's compiler and simulator in omc's work folder (simulate.cpp).
-inline std::vector<Proc> processes_in(const std::set<std::string>& cwds) {
-  std::set<std::string> wanted;
-  for (const auto& d : cwds) {
-    if (d.empty()) continue;
-    wanted.insert(d);
-    std::error_code ec;
-    if (const auto c = std::filesystem::weakly_canonical(d, ec); !ec) wanted.insert(c.string());
-  }
+// The parent and name of `pid`; false when it is gone, or not this user's to read.
+inline bool parent_of(int pid, int& parent, std::string& name) {
+#ifdef __linux__
+  std::ifstream in("/proc/" + std::to_string(pid) + "/stat");
+  std::string line;
+  if (!std::getline(in, line)) return false;
+  // "pid (name) state ppid …": the name can hold spaces and parentheses, so it ends at the last one
+  const auto open = line.find('('), close = line.rfind(')');
+  if (open == std::string::npos || close == std::string::npos || close + 4 > line.size()) return false;
+  name = line.substr(open + 1, close - open - 1);
+  parent = std::atoi(line.c_str() + close + 4);
+  return true;
+#elif defined(__APPLE__)
+  proc_bsdinfo info{};
+  if (::proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) != sizeof info) return false;
+  char comm[2 * MAXCOMLEN + 1] = {};
+  if (::proc_name(pid, comm, sizeof comm) <= 0) comm[0] = 0;
+  name = comm;
+  parent = static_cast<int>(info.pbi_ppid);
+  return true;
+#else
+  (void)pid, (void)parent, (void)name;
+  return false;
+#endif
+}
+
+// Whether `p` was started by a process called `name`, itself or through others.
+inline bool started_by(const Proc& p, std::string_view name) {
+  int pid = p.parent, parent = 0;
+  std::string comm;
+  for (int up = 0; up < 64 && pid > 1 && parent_of(pid, parent, comm); ++up, pid = parent)
+    if (comm == name) return true;
+  return false;
+}
+
+// The processes this user can see whose working folder is `folder`: a run's compiler and simulator in omc's work folder
+// (simulate.cpp). The folder itself (its device and inode), never its path: a container mounts its own work folder at
+// the path every other container's has, and keeps its own identity there (articula#425).
+inline std::vector<Proc> processes_in(const std::filesystem::path& folder) {
   std::vector<Proc> out;
+  struct stat want{};
+  if (folder.empty() || ::stat(folder.c_str(), &want) != 0) return out;
+  const auto same = [&](const char* at) {
+    struct stat have{};
+    return ::stat(at, &have) == 0 && have.st_dev == want.st_dev && have.st_ino == want.st_ino;
+  };
 #ifdef __linux__
   std::error_code ec;
   for (const auto& e : std::filesystem::directory_iterator("/proc", ec)) {
@@ -115,13 +153,14 @@ inline std::vector<Proc> processes_in(const std::set<std::string>& cwds) {
     if (name.empty() ||
         !std::all_of(name.begin(), name.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
       continue;
+    // followed, the link is the folder the process is in, whatever that folder is called where it runs
+    if (!same((e.path() / "cwd").c_str())) continue;
+    Proc p{.pid = std::stoi(name), .parent = 0};
+    if (!parent_of(p.pid, p.parent, p.name)) continue;
     std::error_code ignore;
-    const std::string cwd = std::filesystem::read_symlink(e.path() / "cwd", ignore).string();
-    if (!wanted.contains(cwd)) continue;
-    std::ifstream comm_file(e.path() / "comm");
-    std::string comm;
-    std::getline(comm_file, comm);
-    out.push_back({std::stoi(name), cwd, std::filesystem::read_symlink(e.path() / "exe", ignore).string(), comm});
+    p.cwd = std::filesystem::read_symlink(e.path() / "cwd", ignore).string();
+    p.exe = std::filesystem::read_symlink(e.path() / "exe", ignore).string();
+    out.push_back(std::move(p));
   }
 #elif defined(__APPLE__)
   // no /proc: libproc. Another user's processes refuse PROC_PIDVNODEPATHINFO and are passed over.
@@ -131,16 +170,13 @@ inline std::vector<Proc> processes_in(const std::set<std::string>& cwds) {
     const pid_t pid = pids[static_cast<std::size_t>(i)];
     proc_vnodepathinfo info{};
     if (pid <= 0 || ::proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, sizeof info) != sizeof info) continue;
-    const std::string cwd = info.pvi_cdir.vip_path;
-    if (!wanted.contains(cwd)) continue;
+    if (!same(info.pvi_cdir.vip_path)) continue;
+    Proc p{.pid = pid, .parent = 0, .cwd = info.pvi_cdir.vip_path};
+    if (!parent_of(pid, p.parent, p.name)) continue;
     char exe[PROC_PIDPATHINFO_MAXSIZE] = {};
-    char name[2 * MAXCOMLEN + 1] = {};
-    if (::proc_pidpath(pid, exe, sizeof exe) <= 0) exe[0] = 0;
-    if (::proc_name(pid, name, sizeof name) <= 0) name[0] = 0;
-    out.push_back({pid, cwd, exe, name});
+    if (::proc_pidpath(pid, exe, sizeof exe) > 0) p.exe = exe;
+    out.push_back(std::move(p));
   }
-#else
-  (void)wanted;
 #endif
   return out;
 }

@@ -54,6 +54,24 @@ namespace mo = articula;
 namespace fs = std::filesystem;
 using nlohmann::json;
 
+// For a test whose Cancel signals processes: this test case again in user, PID and mount namespaces of its own, where
+// /proc shows, and kill reaches, only what it started. `tag` names the case alone. True: it ran there and its result is
+// checked here, so return. False: this is that run (`isolated()`), or the system makes no such namespaces.
+inline bool isolated() { return std::getenv("ARTICULA_ISOLATED") != nullptr; }
+inline bool ran_isolated(const std::string& tag) {
+#ifdef __linux__
+  static const bool can = std::system("unshare -rpf --mount-proc true >/dev/null 2>&1") == 0;
+  if (isolated() || !can) return false;
+  const std::string self = fs::read_symlink("/proc/self/exe").string();
+  CHECK(std::system(
+            ("ARTICULA_ISOLATED=1 unshare -rpf --mount-proc --kill-child '" + self + "' '" + tag + "'").c_str()) == 0);
+  return true;
+#else
+  (void)tag;
+  return false;
+#endif
+}
+
 // A file's text, with the file closed again: Windows will not remove or replace a file a test
 // still holds open, which an ifstream left in scope does.
 inline std::string read_text(const fs::path& file) {

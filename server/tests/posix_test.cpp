@@ -49,7 +49,7 @@ TEST_CASE("a process working in a folder is found there, so Cancel can stop a ru
   std::vector<articula::posix::Proc> found;
   for (int i = 0; i < 50 && found.empty(); ++i) {  // until it has exec'd
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    for (const auto& p : articula::posix::processes_in({dir.string()}))
+    for (const auto& p : articula::posix::processes_in(dir))
       if (p.pid == pid && p.name == "sleep") found.push_back(p);
   }
   ::kill(pid, SIGTERM);
@@ -58,7 +58,7 @@ TEST_CASE("a process working in a folder is found there, so Cancel can stop a ru
   REQUIRE(found.size() == 1);
   CHECK(found[0].cwd == fs::weakly_canonical(dir).string());
   CHECK(fs::path(found[0].exe).filename() == "sleep");
-  CHECK(articula::posix::processes_in({(dir / "elsewhere").string()}).empty());
+  CHECK(articula::posix::processes_in(dir / "elsewhere").empty());
 }
 
 // articula#87: paperboatd, started by the server, that exits while the server runs is reaped, not left a zombie

@@ -1,6 +1,11 @@
 // omc itself: its answers parsed, a session that ends or can't be read, the allow-list, its messages.
 #include "support.hpp"
 
+#ifdef __linux__
+#include <sched.h>
+#include <sys/mount.h>
+#endif
+
 TEST_CASE("omc answers parse into lists, strings and atoms", "[modelica]") {
   const auto v = mo::parse_value(R"({{Real, x, "a \"q\"", {}}, (true, "/tmp/f.xml"), Placement(true, -1)})");
   REQUIRE(v.is_list);
@@ -185,7 +190,9 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
 // Cancel in a container (a Mac's podman machine: the run's processes are in its VM, never in this Mac's list): paperboatd's
 // runtime.cancel, on the lease's own connection, stops them, and the session stays with what it loaded. A stand-in
 // paperboatd leases omc "in podman" and answers runtime.cancel.
-TEST_CASE("Cancel asks paperboatd's runtime.cancel for omc in a container, and keeps the session", "[omc-start]") {
+TEST_CASE("Cancel asks paperboatd's runtime.cancel for omc in a container, and keeps the session",
+          "[omc-start][cancel-asks]") {
+  if (ran_isolated("[cancel-asks]")) return;
   const fs::path dir = fs::temp_directory_path() / ("articula-pbd-cancel-" + std::to_string(getpid()));
   fs::remove_all(dir);
   fs::create_directories(dir / "ipc");
@@ -282,11 +289,151 @@ TEST_CASE("Cancel asks paperboatd's runtime.cancel for omc in a container, and k
   fs::remove_all(dir);
 }
 
+#ifdef __linux__
+// #425: every container calls its work folder the same. Cancel ends its own run's processes, and no other container's
+// (here: a folder of its own mounted at that path), nor what else works in this one's; and nothing while paperboatd
+// can do it itself. A stand-in paperboatd leases omc "in podman", with and without runtime.cancel. Only the processes
+// made here are there to be signalled.
+TEST_CASE("Cancel ends its own run's processes and no other container's (#425)", "[omc-start][cancel-own]") {
+  if (ran_isolated("[cancel-own]")) return;
+  if (!isolated()) SKIP("needs user, PID and mount namespaces (unshare)");
+  std::string made = (fs::temp_directory_path() / "articula-own-XXXXXX").string();
+  REQUIRE(::mkdtemp(made.data()) != nullptr);
+  const fs::path dir = made, view = dir / "view";  // the path both containers call their work folder
+  for (const auto& d : {dir / "ipc", dir / "project", dir / "mine", dir / "other", view}) fs::create_directories(d);
+  REQUIRE(::mount((dir / "mine").c_str(), view.c_str(), nullptr, MS_BIND, nullptr) == 0);
+  const fs::path omc_bin = dir / "omc";  // a process named omc; its child stands for a run's compiler
+  fs::copy_file("/bin/sh", omc_bin);
+  const auto start = [&](const char* mounted, const fs::path& program, std::vector<const char*> args) {
+    args.push_back(nullptr);
+    const pid_t pid = ::fork();
+    if (pid == 0) {
+      if (mounted && (::unshare(CLONE_NEWNS) != 0 || ::mount(mounted, view.c_str(), nullptr, MS_BIND, nullptr) != 0))
+        ::_exit(126);
+      if (::chdir(view.c_str()) != 0) ::_exit(126);
+      ::execv(program.c_str(), const_cast<char* const*>(args.data()));
+      ::_exit(127);
+    }
+    REQUIRE(pid > 0);
+    return pid;
+  };
+  // each omc ends when its child does
+  const std::string elsewhere = (dir / "other").string();
+  const pid_t ours = start(nullptr, omc_bin, {"omc", "-c", "sleep 30 & wait"});
+  const pid_t theirs = start(elsewhere.c_str(), omc_bin, {"omc", "-c", "sleep 30 & wait"});
+  const pid_t beside = start(nullptr, "/bin/sleep", {"sleep", "30"});  // not omc's: the user's, in the work folder
+  const auto ended = [](pid_t pid, int ms) {
+    for (; ms > 0; ms -= 20) {
+      if (::waitpid(pid, nullptr, WNOHANG) == pid) return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return false;
+  };
+  REQUIRE_FALSE(ended(ours, 500));
+
+  const auto listen_on = [](const fs::path& path) {
+    const int s = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    std::snprintf(a.sun_path, sizeof a.sun_path, "%s", path.c_str());
+    REQUIRE(::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+    REQUIRE(::listen(s, 4) == 0);
+    return s;
+  };
+  const int control = listen_on(dir / "control.sock");
+  const int runtime = listen_on(dir / "ipc" / "runtime.sock");
+  std::atomic<bool> can_cancel{true};
+  std::vector<std::thread> conns;
+  std::thread daemon([&] {
+    for (int c; (c = ::accept(control, nullptr, nullptr)) >= 0;)
+      conns.emplace_back([&, c] {
+        std::string line;
+        for (char ch; ::read(c, &ch, 1) == 1;) {
+          if (ch != '\n') {
+            line += ch;
+            continue;
+          }
+          const json m = json::parse(line);
+          line.clear();
+          json result = json::object();
+          if (m["op"] == "acquire")
+            result = {{"id", "x-1"},
+                      {"backend", "podman"},
+                      {"work", view.string()},
+                      {"deps", (dir / "deps").string()},
+                      {"ipc", (dir / "ipc").string()}};
+          if (m["op"] == "ps") result = json::array();
+          if (m["op"] == "runtime.cancel") result = {{"stopped", 1}};
+          json reply{{"id", m["id"]}, {"ok", true}, {"result", result}};
+          if (m["op"] == "runtime.cancel" && !can_cancel)
+            reply = {{"id", m["id"]}, {"ok", false}, {"error", "unknown op"}};
+          const std::string said = reply.dump() + "\n";
+          if (::write(c, said.data(), said.size()) < 0) break;
+        }
+      });
+  });
+  std::thread omc_runtime([&] {
+    const auto frame = [](int c, const json& m) {
+      const std::string b = m.dump();
+      const std::uint32_t n = static_cast<std::uint32_t>(b.size());
+      const char len[4] = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16),
+                           static_cast<char>(n >> 24)};
+      return ::write(c, len, 4) == 4 && ::write(c, b.data(), b.size()) == static_cast<ssize_t>(b.size());
+    };
+    for (int c; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
+      frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
+      for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
+        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
+        const json m = json::parse(body);
+        const std::string text = m["args"].value("code", "") == "getErrorString()" ? "\"\"" : "true";
+        if (!frame(c, {{"id", m["id"]}, {"ok", true}, {"result", {{"data", {{"text/plain", text}}}}}})) break;
+      }
+      ::close(c);
+    }
+  });
+  std::optional<SetEnv> runtime_dir(std::in_place, "PAPERBOAT_RUNTIME_DIR", dir.string());
+  {
+    mo::Omc omc(mo::Omc::Options{.project = dir / "project"});
+    const auto op = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+    REQUIRE(op({{"id", 1}, {"op", "omc"}, {"expr", "loadModel(Modelica)"}})["ok"] == true);
+
+    // paperboatd can: it is asked, and nothing is signalled from here
+    REQUIRE(op({{"id", 2}, {"op", "cancel"}})["ok"] == true);
+    CHECK_FALSE(ended(ours, 300));
+    CHECK_FALSE(ended(theirs, 0));
+    CHECK_FALSE(ended(beside, 0));
+
+    // a paperboatd without runtime.cancel: this run's own end here, the rest goes on
+    can_cancel = false;
+    const json cancelled = op({{"id", 3}, {"op", "cancel"}});
+    REQUIRE(cancelled["ok"] == true);
+    CHECK(cancelled["result"]["stopped"].get<int>() >= 1);
+    CHECK(ended(ours, 5000));
+    CHECK_FALSE(ended(theirs, 300));
+    CHECK_FALSE(ended(beside, 0));
+    omc.shutdown();
+  }
+  for (const pid_t pid : {theirs, beside}) ::kill(pid, SIGKILL);  // their children go with these namespaces
+  runtime_dir.reset();
+  ::shutdown(control, SHUT_RDWR);
+  ::shutdown(runtime, SHUT_RDWR);
+  ::close(control);
+  ::close(runtime);
+  daemon.join();
+  for (auto& t : conns) t.join();
+  omc_runtime.join();
+  ::umount2(view.c_str(), MNT_DETACH);
+  fs::remove_all(dir);
+}
+#endif
+
 // A paperboatd that doesn't answer runtime.cancel holds Cancel 5 s at most (not control_call's 30 min, and not the
 // session's stop behind cancel_mutex): asked once, it counts as "can't", and Cancel ends the session instead. Its late
 // answer is never read as another's: the next Cancel, on the new session's connection, gets its own.
 TEST_CASE("Cancel gives up on a paperboatd that doesn't answer runtime.cancel, and never reads its late answer",
-          "[omc-start]") {
+          "[omc-start][cancel-hung]") {
+  if (ran_isolated("[cancel-hung]")) return;
   const fs::path dir = fs::temp_directory_path() / ("articula-pbd-hung-" + std::to_string(getpid()));
   fs::remove_all(dir);
   fs::create_directories(dir / "ipc");

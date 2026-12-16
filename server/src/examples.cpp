@@ -60,7 +60,7 @@ namespace articula {
 // is one when it lies in a root. A write is refused here whichever way it came (an op, an export, an open that
 // would make a file), and omc's lease is `readonly`, so paperboatd refuses what a model's code writes there.
 
-// GitHub's cached copy of the examples: the banner says so (and an older paperboat's examples are there).
+// GitHub's cached copy of the examples (an older paperboat's examples are there).
 fs::path examples_cache() { return paperboat_home() / "cache" / "examples"; }
 
 // The examples, read once and again when the workspace switches (`refresh`).

@@ -390,22 +390,8 @@ bool is_package(const std::optional<fs::path>& p) {
 // {name, files: [paths in the folder or hub], dry?, to? (the folder it goes in; none in a hub: its packages/), license?}:
 // `paperboat package make <name> <files> [--dry-run] [--to <to> | --hub <hub>] [--license <licence>] --json`, its JSON.
 // Only the workspace's own files; nothing is written into an example.
-// The name taken (articula#225): the package of that name you have already, `paperboat package list --json`'s row
-// ({name, version, source, hub, …}), or null; the kit's MakePackage warns of it, never refuses. A list that can't be
-// read is no warning. A CLI since paperboat#375 says it in the dry run itself, and that is passed through; this asks
-// only an older one.
-json installed_named(const std::string& name) {
-  const fs::path log = private_file("list");
-  std::vector<std::string> lines;
-  const int code = run_paperboat_streaming({"package", "list", "--json"}, log,
-                                           [&](const std::string& line) { lines.push_back(line); });
-  std::error_code ec;
-  fs::remove(log, ec);
-  const json rows = code == 0 ? json_at_end(lines) : json();
-  for (const auto& row : rows.is_array() ? rows : json::array())
-    if (row.is_object() && row.value("name", "") == name) return row;
-  return nullptr;
-}
+// The name taken (articula#225): the dry run's `installed` is the package of that name you have already, or null, which
+// the kit's MakePackage warns of, never refuses.
 
 }  // namespace
 
@@ -462,7 +448,6 @@ json op_package_make(const json& in) {
     std::lock_guard lock(server_state().packages.made_mutex);
     server_state().packages.made.insert(made_key(out["folder"].get<std::string>()));
   }
-  if (dry && !out.contains("installed")) out["installed"] = installed_named(name);  // the CLI's own since paperboat#375
   return out;
 }
 

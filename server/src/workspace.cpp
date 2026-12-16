@@ -264,8 +264,7 @@ json place_json(const Place& p) {
   if (p.example)
     out["example"] = {{"id", p.example->id},
                       {"name", p.example->name.empty() ? p.name : p.example->name},
-                      {"exports", example_exports(p).string()},
-                      {"cache", at_or_inside(real_path(p.root), real_path(examples_cache()))}};  // GitHub's copy
+                      {"exports", example_exports(p).string()}};
   return out;
 }
 

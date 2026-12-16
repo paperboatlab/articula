@@ -15,8 +15,8 @@ import { HELP } from "../shell/docs.ts";
 export const SHEET_W = 396,
   SLIM = SLIM_WIDTH,
   SHEET_GAP = 14;
-/** The narrowest Simulate the sheet lies over without reaching past it onto the stage. */
-export const SHEET_OVER = SHEET_W - SLIM - SHEET_GAP;
+/** The narrowest Simulate a sheet of this width lies over without reaching past it onto the stage. */
+export const sheetOver = (width: number) => width - SLIM - SHEET_GAP;
 
 export type InterfaceSheetProps = {
   open: boolean;
@@ -29,6 +29,9 @@ export type InterfaceSheetProps = {
   onFold?: () => void;
   /** The slot's width in the row: the slim bar's, or the room the open sheet takes beside Simulate (all of it once Simulate is a slim bar). */
   slot?: number;
+  /** Its open width, and the drag of its inner edge that changes it (the kit's Panel `onWidth`). */
+  width?: number;
+  onWidth?: (width: number) => void;
 };
 
 type SheetTab = "interface" | "paperboat";
@@ -50,6 +53,8 @@ export function InterfaceSheet({
   overlay,
   onFold,
   slot,
+  width = SHEET_W,
+  onWidth,
 }: InterfaceSheetProps) {
   const api = useStudio();
   const ro = api.readOnly; // an example: nothing to remove
@@ -73,7 +78,9 @@ export function InterfaceSheet({
         name="Variables"
         side="right"
         icon="a-variables"
-        width={SHEET_W}
+        width={width}
+        onWidth={onWidth}
+        defaultWidth={SHEET_W}
         hidden={hidden}
         overlay={overlay}
         onFold={onFold}

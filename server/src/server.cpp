@@ -348,6 +348,12 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
                      {"error", words("articula.msg.bad-request", {{"why", "not JSON"}})},
                      {"msg", "articula.msg.bad-request"}});
   }
+  // JSON, but not a request: a number, a list, an op that is no word. Answered, never thrown on the connection's thread.
+  if (!in.is_object() || (in.contains("op") && !in["op"].is_string()))
+    return wire(json{{"id", in.is_object() ? in.value("id", json()) : json()},
+                     {"ok", false},
+                     {"error", words("articula.msg.bad-request", {{"why", "a request is an object with an op"}})},
+                     {"msg", "articula.msg.bad-request"}});
   json out{{"id", in.value("id", json())}};
   const std::string op = in.value("op", "");
   // Cancel comes on its own connection while a run holds this one; it never asks omc anything.
@@ -584,7 +590,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           }
           // Podman's machine: on a thread of its own, answered when it ends (above)
           if (const json in = json::parse(msg->str, nullptr, false);
-              in.is_object() && in.value("op", "") == "make_machine") {
+              in.is_object() && in.contains("op") && in["op"] == "make_machine") {
             make_machine_asked(ws, in.value("id", json()));
             return;
           }

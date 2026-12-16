@@ -28,23 +28,10 @@ const PLATE_WH: Record<PlateSizeKey, [1 | 2, 1 | 2]> = { "1x1": [1, 1], "1x2": [
 
 export const PRIM_KINDS: readonly Prim["t"][] = ["line", "poly", "rect", "ellipse", "arc", "text"];
 
-export const STROKE_OPTIONS: { value: Stroke; label: string }[] = [
-  { value: "ink", label: "ink" },
-  { value: "muted", label: "muted" },
-  { value: "signal", label: "signal" },
-];
-
 export const WEIGHT_OPTIONS: { value: Weight; label: string }[] = [
   { value: "thin", label: "thin" },
   { value: "normal", label: "normal" },
   { value: "wire", label: "wire" },
-];
-
-export const FILL_OPTIONS: { value: Fill; label: string }[] = [
-  { value: "none", label: "none" },
-  { value: "ink", label: "ink" },
-  { value: "raised", label: "raised" },
-  { value: "sunken", label: "sunken" },
 ];
 
 export const DASH_OPTIONS: { value: Dash; label: string }[] = [

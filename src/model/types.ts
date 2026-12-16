@@ -140,7 +140,11 @@ export interface StudioApi {
   /** + Input on a causal input port, + Probe on a variable or output port. */
   addEntry(kind: "input" | "output", target: string): Promise<void>;
   removeEntry(name: string): Promise<void>;
-  /** Writes the model's Icon annotation (Look tab). */
+  /** The icon as drawn and not saved yet (articula#419), else null. */
+  iconDraft: IconDef | null;
+  /** Draws on the icon: `change` gets the unsaved drawing (null: none yet) and gives the next. A save writes it. */
+  drawIcon(change: (drawn: IconDef | null) => IconDef): void;
+  /** Writes the model's Icon annotation (Look tab) and saves. */
   setIcon(icon: IconDef): Promise<void>;
   exportStation(
     mode: ExportMode,

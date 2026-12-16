@@ -19,25 +19,27 @@ function portsOf(model: ReturnType<typeof useStudio>["model"]): IconPort[] {
 export function PaperboatBlock() {
   const api = useStudio();
   const ro = api.readOnly; // an example: the pins show, they don't move
-  const [ports, setPorts] = useState<IconPort[]>(() => portsOf(api.model));
+  // with what's drawn in Icon and not saved yet: a save here writes that too (articula#419)
+  const shownModel = api.iconDraft ? { ...api.model, icon: api.iconDraft } : api.model;
+  const [ports, setPorts] = useState<IconPort[]>(() => portsOf(shownModel));
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    setPorts(portsOf(api.model));
+    setPorts(portsOf(shownModel));
     setSaved(false);
-  }, [api.model.icon, api.model.entries]);
+  }, [shownModel.icon, api.model.entries]);
 
-  const original = useMemo(() => portsOf(api.model), [api.model.icon, api.model.entries]);
+  const original = useMemo(() => portsOf(shownModel), [shownModel.icon, api.model.entries]);
   const dirty = JSON.stringify(ports) !== JSON.stringify(original);
-  const def = buildPaperboatBlockDef(api.model, ports);
+  const def = buildPaperboatBlockDef(shownModel, ports);
   const update = (id: string, side: IconPort["side"], at: number) =>
     setPorts((prev) => prev.map((p) => (p.id === id ? { ...p, side, at: snapTo5(at) } : p)));
 
   const save = async () => {
     setError("");
     try {
-      await api.setIcon({ ...(api.model.icon ?? { w: 1, h: 1, g: [] }), ports });
+      await api.setIcon({ ...(shownModel.icon ?? { w: 1, h: 1, g: [] }), ports });
       setSaved(true);
       setTimeout(() => setSaved(false), 1200);
     } catch (e) {

@@ -102,20 +102,17 @@ std::string as_read(const std::string& name) {
   return out;
 }
 
-/** The folder a part of `path` names that nothing is restored into: git's, or one the apps keep their own things in, in
- *  any spelling `as_read` takes for it, or its short name on Windows. Either slash parts a path. Empty: none. */
-std::string reserved(const std::string& path) {
-  static const std::pair<const char*, const char*> names[] = {
-      {".git", "git~1"}, {".articula", "articu~1"}, {".malachite", "malach~1"}};
+/** A part of `path` is Git's own folder, in any spelling `as_read` takes for `.git`, or its short name on Windows.
+ *  Either slash parts a path. */
+bool in_git(const std::string& path) {
   std::size_t from = 0;
   for (std::size_t i = 0; i <= path.size(); ++i) {
     if (i < path.size() && path[i] != '/' && path[i] != '\\') continue;
     const std::string part = as_read(path.substr(from, i - from));
     from = i + 1;
-    for (const auto& [name, brief] : names)
-      if (part == name || part == brief) return name;
+    if (part == ".git" || part == "git~1") return true;
   }
-  return "";
+  return false;
 }
 
 bool id_ok(const std::string& id) {
@@ -140,6 +137,13 @@ std::string iso(std::chrono::system_clock::time_point t) {
 }
 
 std::string generic(const fs::path& p) { return p.generic_string(); }
+
+/** Delete and Restore stay out of Git's own folder: at `abs` (`rel` as asked), in its plain form and where it lands
+ *  (a link on the way can lead into it). */
+void stay_out_of_git(const std::string& rel, const fs::path& root, const fs::path& abs) {
+  for (const fs::path& way : {abs.lexically_relative(root), landing(abs).lexically_relative(real(root))})
+    if (in_git(generic(way))) throw Refused(rel + " is in Git's own folder (.git)", "refused");
+}
 
 /** Why a step on disk failed, in plain words: the kit's (paperboat-ui#455), else the system's own. */
 std::string why_of(const std::exception& e) {
@@ -200,6 +204,7 @@ fs::path Folder::entry(const std::string& id) const { return id_ok(id) ? dir_ / 
 json Folder::put(const std::string& rel, std::chrono::system_clock::time_point now) {
   const fs::path abs = inside(rel);
   if (abs == root_) throw Refused("the folder itself can't go to the trash", "refused");
+  stay_out_of_git(rel, root_, abs);
   if (under(real(dir_), landing(abs))) throw Refused(rel + " holds the trash", "refused");
   if (!present(abs)) throw Refused(rel + " isn't there now", "missing");
   const std::string p = generic(abs.lexically_relative(root_));
@@ -309,11 +314,7 @@ json Folder::restore(const std::string& id, const std::optional<std::string>& to
     throw Refused(path + ": its trash entry goes through a link", "refused");
   if (!present(item)) throw Refused(path + " isn't in the trash any more", "trash-gone");
   std::string dest = to.value_or(path);
-  // as written, in its plain form, and where the write would land (a link on the way can lead into either)
-  for (const std::string& way :
-       {generic(fs::path(dest).lexically_normal()), generic(landing(inside(dest)).lexically_relative(real(root_)))})
-    if (const std::string into = reserved(way); !into.empty())
-      throw Refused(dest + " can't be restored: the trash writes nothing into " + into, "refused");
+  stay_out_of_git(dest, root_, inside(dest));
   const auto [stem, ext] = split_ext(dest);
   for (int n = 1; present(inside(dest)); n++)
     dest = stem + " (restored" + (n > 1 ? " " + std::to_string(n) : "") + ")" + ext;

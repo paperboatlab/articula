@@ -351,18 +351,26 @@ TEST_CASE("an entry that is a link is not listed, restored, cleared or purged", 
   CHECK(all_of(outside) == before);
 }
 
-TEST_CASE("restore never writes into .git, in any spelling, or into the app's own folders", "[server][trash]") {
+TEST_CASE("Delete and Restore stay out of .git, in any spelling and through a link", "[server][trash]") {
   const auto [work, outside] = two_folders("articula_trash_git");
   const fs::path trash = work / ".articula" / "trash";
   fs::create_directories(work / ".git");
+  std::ofstream(work / ".git" / "config") << "theirs";
   fs::create_directory_symlink(work / ".git", work / "aside");
   fs::create_directory_symlink(outside, work / "out");
   articula::trash::Folder bin(work, trash, "Articula");
+  for (const std::string path : {".git", ".git/config", ".GIT/config", ".git./config", "git~1/config",
+                                 ".g\xe2\x80\x8cit/config", "a/../.git/config", "a\\.git\\config", "aside/config"}) {
+    INFO(path);
+    CHECK(refused([&] { bin.put(path); }) == path + " is in Git's own folder (.git)");
+  }
+  CHECK(read_text(work / ".git" / "config") == "theirs");
+  CHECK(bin.list().empty());
   int n = 0;
   for (const std::string path :
        {".git/config", ".GIT/config", ".Git/hooks/pre-commit", ".git./config", ".git /config", "git~1/config",
         ".git::$INDEX_ALLOCATION/config", ".g\xe2\x80\x8cit/config", "\xef\xbb\xbf.git/config", "a/../.git/config",
-        "a\\.git\\config", "sub/.git/config", "aside/config", ".articula/notes", ".Malachite/hub.toml", "out/x.csv"}) {
+        "a\\.git\\config", "sub/.git/config", "aside/new", "out/x.csv"}) {
     INFO(path);
     const std::string id = "e" + std::to_string(n++);
     entry_at(trash / id, path, "kept.txt");
@@ -379,6 +387,21 @@ TEST_CASE("restore never writes into .git, in any spelling, or into the app's ow
     CHECK(refused([&] { bin.restore(id); }) == "it went");
     CHECK(read_text(work / path) == "kept");
   }
+}
+
+TEST_CASE("a file in the apps' own folders goes to the trash and comes back", "[server][trash]") {
+  const auto [work, outside] = two_folders("articula_trash_own");
+  articula::trash::Folder bin(work, work / ".articula" / "trash", "Articula");
+  for (const std::string path : {".articula/notes", ".malachite/views/plot.toml"}) {
+    INFO(path);
+    fs::create_directories((work / path).parent_path());
+    std::ofstream(work / path) << "mine";
+    const std::string id = bin.put(path)["id"];
+    CHECK_FALSE(fs::exists(work / path));
+    CHECK(bin.restore(id)["path"] == path);
+    CHECK(read_text(work / path) == "mine");
+  }
+  CHECK(bin.list().empty());
 }
 
 TEST_CASE("removing a trash entry never follows a link inside it", "[server][trash]") {

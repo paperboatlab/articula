@@ -624,6 +624,16 @@
       "title": "cannot save {model}: {omc}"
     },
     {
+      "id": "articula.msg.save-unplaced",
+      "kind": "message",
+      "title": "{model} isn't saved: Articula can't tell which part of {path} it is, so a save could lose the rest"
+    },
+    {
+      "id": "articula.msg.save-comment",
+      "kind": "message",
+      "title": "{model} isn't saved: the comment {comment} would be lost"
+    },
+    {
       "id": "articula.msg.not-allowed",
       "kind": "message",
       "title": "not allowed: {call} (Studio may call only the articula/0 allow-list)"

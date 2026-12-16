@@ -798,6 +798,25 @@ export const MESSAGES = msg([
     meaning: "omc couldn't write the model's text out: often a syntax it can't print, or a file it can't write.",
     fix: "Read what omc said; the Console has the rest.",
   },
+  {
+    id: "articula.msg.save-unplaced",
+    level: "error",
+    from: "server",
+    title: "{model} isn't saved: Articula can't tell which part of {path} it is, so a save could lose the rest",
+    params: { model: "the model", path: "its file" },
+    meaning:
+      "A save changes the class that was edited and keeps the rest of the file. The file, as it is on disk now, has no such class or can't be read through, so nothing was written.",
+    fix: "Open the Text view and correct the file: each class ends with `end Name;`, and every comment and string closes.",
+  },
+  {
+    id: "articula.msg.save-comment",
+    level: "error",
+    from: "server",
+    title: "{model} isn't saved: the comment {comment} would be lost",
+    params: { model: "the model", comment: "the comment" },
+    meaning: "omc would write this comment of the class outside it, where the save keeps the file's own text.",
+    fix: "Move the comment in the Text view, then save again.",
+  },
 
   // ── omc ──
   {

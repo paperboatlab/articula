@@ -50,6 +50,7 @@
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
+#include "articula/splice.hpp"
 #include "articula/write.hpp"
 #include "text.hpp"
 
@@ -754,9 +755,9 @@ json op_move_class(const json& in) {
 
 namespace {
 
-// What omc's save() would put in the model's file, without letting it write there (#412): it writes over a read-only
-// file, and empties one before it finds the disk full. Every class in the file points at a scratch file for the one
-// save, and back.
+// What a save writes into the model's file: omc's save() of its class, without letting it write there (#412): it writes
+// over a read-only file, and empties one before it finds the disk full. Every class in the file points at a scratch file
+// for the one save, and back.
 std::string saved_text(Omc& omc, const std::string& model, const std::string& source) {
   const auto failed = [&](const std::string& why) {
     return say("articula.msg.save-failed", {{"model", model}, {"omc", why}});
@@ -791,7 +792,10 @@ std::string saved_text(Omc& omc, const std::string& model, const std::string& so
   // parseFile: a disk full under the scratch file leaves half a class, whatever save() said
   if (omc.call("save(" + top + ")") != "true" || omc.call("parseFile(" + quote(scratch.string()) + ")") == "{}")
     throw failed(omc.errors());
-  return read_whole(scratch);
+  // save() writes the one class over the whole file, so only its text goes into the file that is there (#414)
+  std::error_code gone;
+  const std::string saved = read_whole(scratch);
+  return fs::exists(source, gone) ? with_class(read_whole(source), saved, top, source) : saved;
 }
 
 }  // namespace

@@ -144,3 +144,34 @@ test("the Icon tab's tools are in the right panel, and Simulate comes back as it
     await close();
   }
 });
+
+test("a connector's pin is dragged to another place and another side", { skip, timeout: 300_000 }, async () => {
+  const tmp = tempDir("articula-icon-pin-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  const file = path.join(work, "LowPass.mo");
+  fs.writeFileSync(file, LOW_PASS);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    await page.getByRole("radio", { name: "Icon" }).click({ timeout: 120_000 });
+    const pin = page.locator(".icon-port").first(); // u, on the left
+    await pin.waitFor({ timeout: 60_000 });
+    const stage = (await page.locator(".icon-stage").boundingBox())!;
+    const from = (await pin.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(stage.x + stage.width * 0.25, stage.y + stage.height, { steps: 8 });
+    await page.mouse.up();
+    assert.equal(await page.getByRole("button", { name: "u side" }).innerText(), "bottom");
+    assert.equal(await page.getByRole("textbox", { name: "u at" }).inputValue(), "25");
+    // and it is a change to save, which moves the connector on the block
+    await page.locator(".panel.simside .panel-head").getByRole("button", { name: "Save" }).click();
+    await page.waitForFunction(() => !document.title.startsWith("● "), undefined, { timeout: 60_000 });
+    assert.doesNotMatch(
+      fs.readFileSync(file, "utf8"),
+      /RealInput u annotation\(Placement\(transformation\(extent = \{\{-120, -10\}/,
+    );
+  } finally {
+    await close();
+  }
+});

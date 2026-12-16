@@ -126,15 +126,16 @@ export function IconView({ closed = false }: { closed?: boolean }) {
   };
 
   const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
-    const d = drag.current;
-    if (!d) return;
     const at = point(e);
-    if (dragPort.current) {
+    // a connector's pin is dragged on its own: no shape's drag goes with it
+    const id = dragPort.current;
+    if (id) {
       const { side, along } = edgeOf(at);
-      const id = dragPort.current;
       drags((icon) => setPortPlacement(icon, api.model.entries, id, side, along));
       return;
     }
+    const d = drag.current;
+    if (!d) return;
     if (d.kind === "create") {
       setPreview(primFromDrag(d.tool, d.start, at, d.style));
       return;

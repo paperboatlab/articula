@@ -937,6 +937,30 @@
       "fix": "Read what omc said; the Console has the rest."
     },
     {
+      "id": "articula.msg.save-unplaced",
+      "level": "error",
+      "from": "server",
+      "title": "{model} isn't saved: Articula can't tell which part of {path} it is, so a save could lose the rest",
+      "params": {
+        "model": "the model",
+        "path": "its file"
+      },
+      "meaning": "A save changes the class that was edited and keeps the rest of the file. The file, as it is on disk now, has no such class or can't be read through, so nothing was written.",
+      "fix": "Open the Text view and correct the file: each class ends with `end Name;`, and every comment and string closes."
+    },
+    {
+      "id": "articula.msg.save-comment",
+      "level": "error",
+      "from": "server",
+      "title": "{model} isn't saved: the comment {comment} would be lost",
+      "params": {
+        "model": "the model",
+        "comment": "the comment"
+      },
+      "meaning": "omc would write this comment of the class outside it, where the save keeps the file's own text.",
+      "fix": "Move the comment in the Text view, then save again."
+    },
+    {
       "id": "articula.msg.not-allowed",
       "level": "error",
       "from": "server",
@@ -2080,7 +2104,7 @@
       "detail": "{error} · Check the network, then try again",
       "params": {
         "runtime": "the runtime and its version (Julia 1.11.9)",
-        "error": "the engine's last line"
+        "error": "why: that the download server can't be reached, else the end of the engine's last line"
       },
       "meaning": "The runtime's image didn't come down. It is never run on this computer's own program instead behind your back.",
       "fix": "Check the network connection, then start it again; the download goes on from what came."

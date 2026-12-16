@@ -277,4 +277,77 @@ TEST_CASE("a save writes the class's whole file: a nested class, a package.mo, a
   run({{"op", "save"}, {"model", "Pkg.A"}});
   CHECK_THAT(read_text(ws / "Pkg" / "A.mo"), ContainsSubstring("within Pkg;") && ContainsSubstring("k = 3"));
 }
+
+namespace {
+
+// `text` with the first `k = 1` after `from` made 3: what a save of that change leaves of a file written as omc writes.
+std::string with_three(std::string text, const std::string& from) {
+  const std::size_t at = text.find("k = 1", text.find(from));
+  REQUIRE(at != std::string::npos);
+  return text.replace(at, 5, "k = 3");
+}
+
+}  // namespace
+
+TEST_CASE("a save changes the class that was edited and keeps everything else in the file (#414)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string two =
+      "// Tanks of the plant\nwithin;\n\nmodel Tank \"the tank\"\n  parameter Real k = 1;\nend Tank; // after Tank\n\n"
+      "/* between\n   the two */\n\npartial model Pipe\n  parameter Real k = 1;\nend Pipe;\n\n// the end\n";
+  const std::string mixed =
+      "model Heater\n  parameter Real k = 1;\nend Heater;\n\n// its parts\n"
+      "package Lib\n  model In\n    parameter Real k = 1;\n  end In;\nend Lib;\n";
+  // a file within a package, with a BOM and CRLF
+  const std::string pkg = "package Pkg\nend Pkg;\n";
+  const std::string inside =
+      "\xEF\xBB\xBFwithin Pkg;\r\n\r\n// one\r\nmodel T\r\n  parameter Real k = 1;\r\nend T;\r\n\r\n// two\r\n"
+      "model U\r\n  parameter Real k = 1;\r\nend U;\r\n";
+  put(ws / "Two.mo", two);
+  put(ws / "Mixed.mo", mixed);
+  put(ws / "Pkg.mo", pkg);
+  put(ws / "Inside.mo", inside);
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto save = [&](const std::string& cls, const std::string& owner) {
+    run({{"op", "omc"}, {"expr", "setComponentModifierValue(" + cls + ", k, $Code(=3))"}});
+    run({{"op", "save"}, {"model", owner}});
+  };
+
+  run({{"op", "open"}, {"file", (ws / "Two.mo").string()}});
+  save("Tank", "Tank");
+  CHECK(read_text(ws / "Two.mo") == with_three(two, "model Tank"));
+  // the second class, into the file the first save left: its place is read from the disk, not from when it was loaded
+  save("Pipe", "Pipe");
+  CHECK(read_text(ws / "Two.mo") == with_three(with_three(two, "model Tank"), "model Pipe"));
+
+  run({{"op", "open"}, {"file", (ws / "Mixed.mo").string()}});
+  save("Lib.In", "Lib.In");
+  CHECK(read_text(ws / "Mixed.mo") == with_three(mixed, "model In"));
+  save("Heater", "Heater");
+  CHECK(read_text(ws / "Mixed.mo") == with_three(with_three(mixed, "model In"), "model Heater"));
+
+  run({{"op", "open"}, {"file", (ws / "Pkg.mo").string()}});
+  run({{"op", "open"}, {"file", (ws / "Inside.mo").string()}});
+  save("Pkg.U", "Pkg.U");
+  CHECK(read_text(ws / "Inside.mo") == with_three(inside, "model U"));
+  CHECK(read_text(ws / "Pkg.mo") == pkg);
+
+  // the file changed under omc, and no longer holds the class: nothing is written over it
+  const std::string other = "model Elsewhere\nend Elsewhere;\n";
+  put(ws / "Two.mo", other);
+  const json lost = op(omc, {{"op", "save"}, {"model", "Tank"}});
+  INFO(lost.dump());
+  REQUIRE(lost["ok"] == false);
+  CHECK(lost["msg"] == "articula.msg.save-unplaced");
+  CHECK(read_text(ws / "Two.mo") == other);
+  CHECK(no_leftovers(ws));
+}
 #endif

@@ -57,6 +57,8 @@ inline constexpr Message all[] = {
     {"articula.msg.no-class", "no class in {file}"},
     {"articula.msg.no-file-to-save", "{model} has no file to save to"},
     {"articula.msg.save-failed", "cannot save {model}: {omc}"},
+    {"articula.msg.save-unplaced", "{model} isn't saved: Articula can't tell which part of {path} it is, so a save could lose the rest"},
+    {"articula.msg.save-comment", "{model} isn't saved: the comment {comment} would be lost"},
     {"articula.msg.not-allowed", "not allowed: {call} (Studio may call only the articula/0 allow-list)"},
     {"articula.msg.omc-restarts", "{error}; OpenModelica restarts for the next call"},
     {"articula.msg.omc-failed", "{call} failed: {omc}"},

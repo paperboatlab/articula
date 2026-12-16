@@ -150,6 +150,9 @@ class Omc {
   void on_status(StatusFn fn);
   // Called for each drained message, in order, so a server can stream omc's log.
   void on_log(LogFn fn);
+  // Called with a paperboatd that answers, before anything is asked of it: what wants to hear an acquire's own events
+  // (the engine's start, which paperboatd says once, to who has subscribed) subscribes first. Set before the first call.
+  void on_daemon(std::function<void()> fn);
 
   // The folder omc runs in, as the host sees it (the lease's work folder: builds, results, dumps).
   std::string workdir() const;
@@ -213,17 +216,24 @@ std::optional<nlohmann::json> package_change(const nlohmann::json& event, const 
 std::optional<nlohmann::json> engine_event(const nlohmann::json& event);
 
 // While it lives, follows a running paperboatd's events (never starts one: the CLI tells only a running one) and passes
-// each change of the kinds Articula uses to `on_change`, and each engine event to `on_engine`, on its own thread. No
-// paperboatd yet: it looks again every few seconds.
+// each change of the kinds Articula uses to `on_change`, each engine event to `on_engine`, and a paperboatd's connection
+// closing to `on_gone`, on its own thread. No paperboatd yet: it looks again every few seconds.
 class PackageWatch {
  public:
   explicit PackageWatch(std::function<void(const nlohmann::json& change)> on_change,
-                        std::function<void(const nlohmann::json& event)> on_engine = {});
+                        std::function<void(const nlohmann::json& event)> on_engine = {},
+                        std::function<void()> on_gone = {});
   ~PackageWatch();
   PackageWatch(const PackageWatch&) = delete;
   PackageWatch& operator=(const PackageWatch&) = delete;
 
+  // A call that returns once the paperboatd answering now has taken the subscription, the watch looking at once if it
+  // was waiting to; at the latest after `within`. It may outlive the watch: then it returns at once.
+  std::function<void()> subscriber(std::chrono::milliseconds within) const;
+
  private:
+  struct Link;
+  std::shared_ptr<Link> link_;
   std::jthread thread_;
 };
 

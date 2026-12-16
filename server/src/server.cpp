@@ -491,6 +491,10 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   // thread, which takes the lock again. The send loop walks a copy for the same reason.
   std::recursive_mutex mutex;
   std::set<ix::WebSocket*> clients;
+  // What paperboatd said of the engine that still holds: a start with no end, a start that failed, a missing machine.
+  // omc starts as the server does, before any page is there, so each socket is told as it connects (julix#308). Under
+  // `mutex` with `clients`: a page hears an event here or as it is sent to all, never both.
+  json engine_now;
 
   omc.on_status([&](OmcState state, const std::string& version) {
     const std::string text = status(state, version, omc.mode(), omc.error());
@@ -552,6 +556,8 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
               for (const auto& [ws, id] : asking()) send_to(ws, text);
             },
             stop);
+        std::lock_guard pages(mutex);  // made: a page that connects from now on is not offered it
+        if (!engine_now.is_null() && engine_now["event"] == "engine.machine_missing") engine_now = nullptr;
       } catch (const Said& e) {
         said = {{"ok", false}, {"error", e.what()}, {"msg", e.id}};
       } catch (const std::exception& e) {
@@ -573,12 +579,18 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
         if (msg->type == ix::WebSocketMessageType::Open && !this_computer(msg->openInfo.headers, port)) {
           ws.close(4403, "only for this computer's own page");  // never a client: what it sends is never run
         } else if (msg->type == ix::WebSocketMessageType::Open) {
+          bool being_made = false;  // the machine, now: `making.mutex` is taken before `mutex`, never inside it
           {
-            std::lock_guard lock(mutex);
-            clients.insert(&ws);
+            std::lock_guard lock(making.mutex);
+            being_made = making.running;
           }
+          std::lock_guard lock(mutex);
+          clients.insert(&ws);
           ws.sendText(wire({{"type", "server"}, {"id", server_id()}}));  // who it is, first (ServerHello)
           ws.sendText(status(omc.state(), omc.version(), omc.mode(), omc.error()));
+          // no key to make a machine that is being made
+          if (!engine_now.is_null() && !(being_made && engine_now["event"] == "engine.machine_missing"))
+            ws.sendText(wire(json{{"op", "runtime"}, {"event", engine_now}}));
         } else if (msg->type == ix::WebSocketMessageType::Close) {
           std::lock_guard lock(mutex);
           clients.erase(&ws);
@@ -603,6 +615,33 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     std::cerr << "cannot listen on port " << port << ": " << error << '\n';
     return 1;
   }
+  // a Modelica library installed or removed anywhere (paperboat#258): every page hears it, loads it and refreshes its
+  // Library; gone before the server stops, so nothing is sent after
+  std::optional<PackageWatch> packages;
+  packages.emplace(
+      [&](const json& change) {
+        json m = change;
+        m["op"] = "packages";
+        const std::string text = wire(m);
+        std::lock_guard lock(mutex);
+        for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
+      },
+      // the engine's news (Podman starting, its machine missing…): every page says it, once, through the kit's toasts
+      [&](const json& event) {
+        const std::string name = event.value("event", "");
+        const std::string text = wire(json{{"op", "runtime"}, {"event", event}});
+        std::lock_guard lock(mutex);
+        if (name == "engine.starting" || name == "engine.start_failed" || name == "engine.machine_missing")
+          engine_now = event;
+        else if (name == "engine.started" || name == "engine.machine_made") engine_now = nullptr;
+        for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
+      },
+      [&] {  // paperboatd went: what it said may no longer hold
+        std::lock_guard lock(mutex);
+        engine_now = nullptr;
+      });
+  // paperboatd says the engine's start once, to who has subscribed: the watch is, before omc asks for its runtime
+  omc.on_daemon(packages->subscriber(std::chrono::seconds(2)));
   server.start();
   // settings.json changed (any app, the Launcher, a hand edit): every page hears it as it is now
   // the server's own thread: it uses this scope's clients and lock, so it is joined before they go
@@ -624,23 +663,6 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
     }
   });
-  // a Modelica library installed or removed anywhere (paperboat#258): every page hears it, loads it and refreshes its
-  // Library; gone before the server stops, so nothing is sent after
-  std::optional<PackageWatch> packages;
-  packages.emplace(
-      [&](const json& change) {
-        json m = change;
-        m["op"] = "packages";
-        const std::string text = wire(m);
-        std::lock_guard lock(mutex);
-        for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
-      },
-      // the engine's news (Podman starting, its machine missing…): every page says it, once, through the kit's toasts
-      [&](const json& event) {
-        const std::string text = wire(json{{"op", "runtime"}, {"event", event}});
-        std::lock_guard lock(mutex);
-        for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
-      });
   std::cout << "Articula server (articula/0) on ws://localhost:" << port
             << (app.empty() ? std::string() : "  app: http://localhost:" + std::to_string(port) + "/") << '\n'
             << "opens "

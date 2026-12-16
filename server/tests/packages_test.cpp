@@ -300,7 +300,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
       << "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " << said.string() << "\ncase \"$1 $2 $3\" in\n"
       << "  \"package make mytools\"|\"package make hubtools\") case \"$*\" in *--dry-run*) echo 'reading the kinds' "
          ">&2; "
-      << "echo '{\"name\":\"mytools\",\"folder\":\"/x/mytools\",\"files\":[],\"addons\":[]}' ;;\n"
+      << "echo '{\"name\":\"mytools\",\"folder\":\"/x/mytools\",\"files\":[],\"addons\":[],\"installed\":null}' ;;\n"
       << "    *--hub*) echo '{\"name\":\"hubtools\",\"folder\":\"" << (store.hub / "packages" / "hubtools").string()
       << "\",\"files\":1,\"hub\":\"h\"}' ;;\n"
       << "    *) echo '{\"name\":\"mytools\",\"folder\":\"" << made.string()
@@ -311,10 +311,9 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
          "\"folder\": \"/x/given\",'; echo '  \"files\": [],'; echo '  \"addons\": [],'; echo '  \"installed\": "
          "{\"name\":\"given\",\"version\":\"2.0.0\",\"source\":\"index:paperboat-index\",\"hub\":null}'; echo '}' ;;\n"
       << "  \"package make control\") echo "
-         "'{\"name\":\"control\",\"folder\":\"/x/control\",\"files\":[],\"addons\":[]}' ;;\n"
-      << "  \"package list --json\") echo '['; echo '  {'; echo '    \"name\": \"control\",'; echo '    \"version\": "
-         "\"1.2.0\",'; echo '    \"source\": \"index:paperboat-index\",'; echo '    \"hub\": null'; echo '  }'; echo "
-         "']' ;;\n"
+         "'{\"name\":\"control\",\"folder\":\"/x/"
+         "control\",\"files\":[],\"addons\":[],\"installed\":{\"name\":\"control\","
+         "\"version\":\"1.2.0\",\"source\":\"index:paperboat-index\",\"hub\":null}}' ;;\n"
       << "  \"package install --from\") echo 'installing mytools 0.1.0' >&2; echo '{'; echo '  \"installed\": "
          "[{\"kind\":\"modelica-library\",\"name\":\"Mytools\"}],'; echo '  \"pending\": [],'; echo '  \"skipped\": "
          "[]'; echo '}' ;;\n"
@@ -332,7 +331,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   INFO(dry.dump());
   REQUIRE(dry["ok"] == true);
   CHECK(dry["result"]["folder"] == "/x/mytools");
-  // the name taken (articula#225): the dry run says the package of that name you have, `package list`'s row; none, null
+  // the name taken (articula#225): the dry run says the package of that name you have; none, null
   CHECK(dry["result"].contains("installed"));
   CHECK(dry["result"].value("installed", json(0)).is_null());
   const json control = op(omc, {{"op", "package_make"}, {"name", "control"}, {"files", {valve}}, {"dry", true}});
@@ -340,8 +339,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   CHECK(control["result"].value("installed", json()).is_object());
   CHECK((control["result"]["installed"].is_object() &&
          control["result"]["installed"].value("source", "") == "index:paperboat-index"));
-  // a CLI whose dry run says it itself (paperboat#375): as it is, package list never asked. Its answer and the list's
-  // come pretty-printed over many lines, as paperboat 0.3.1's --json does (QA A): the whole of it is read
+  // an answer pretty-printed over many lines, as paperboat's --json is (QA A): the whole of it is read
   const json given = op(omc, {{"op", "package_make"}, {"name", "given"}, {"files", {valve}}, {"dry", true}});
   REQUIRE(given["ok"] == true);
   CHECK(given["result"].value("installed", json()) ==
@@ -427,9 +425,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
     if (line.starts_with("package ")) lines.push_back(line);
   CHECK(lines == std::vector<std::string>{
                      "package make mytools " + valve + " " + tank + " --dry-run --json",
-                     "package list --json",
                      "package make control " + valve + " --dry-run --json",
-                     "package list --json",
                      "package make given " + valve + " --dry-run --json",
                      "package make mytools " + valve + " --to " + out.string() + " --license CC-BY-4.0 --json",
                      "package make taken " + valve + " --to " + out.string() + " --json",

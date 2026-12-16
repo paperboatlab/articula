@@ -350,4 +350,30 @@ TEST_CASE("a save changes the class that was edited and keeps everything else in
   CHECK(read_text(ws / "Two.mo") == other);
   CHECK(no_leftovers(ws));
 }
+
+TEST_CASE("a text save over a file that changed since it was read is refused (#418)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const fs::path tank = ws / "Tank.mo";
+  const std::string read = "model Tank\n  Real h = 1;\nend Tank;\n";
+  const std::string typed = "model Tank\n  Real h = 2;\nend Tank;\n";
+  const std::string elsewhere = "model Tank\n  Real h = 3;\nend Tank;\n";
+  put(tank, read);
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", tank.string()}})["ok"] == true);
+  const auto save = [&](const std::string& base) {
+    return op(omc, {{"op", "save"}, {"model", "Tank"}, {"file", tank.string()}, {"content", typed}, {"base", base}});
+  };
+
+  put(tank, elsewhere);  // another view, or another program
+  const json stale = save(read);
+  INFO(stale.dump());
+  CHECK(stale["ok"] == false);
+  CHECK(stale["msg"] == "articula.msg.changed-on-disk");
+  CHECK(read_text(tank) == elsewhere);
+  CHECK(save(elsewhere)["ok"] == true);  // made from what is there
+  CHECK(read_text(tank) == typed);
+}
 #endif

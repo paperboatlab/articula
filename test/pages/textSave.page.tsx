@@ -39,6 +39,7 @@ createRoot(document.getElementById("root")!).render(
     <TextStage
       model={model}
       actions={actions}
+      active
       theme="light"
       settings={DEFAULT_EDITOR_SETTINGS}
       states={states}

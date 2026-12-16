@@ -56,7 +56,14 @@ function Page() {
   } as unknown as Actions;
   return (
     <div style={{ height: 500, display: "flex", flexDirection: "column" }}>
-      <TextStage model={model} actions={actions} theme="light" settings={DEFAULT_EDITOR_SETTINGS} states={states} />
+      <TextStage
+        model={model}
+        actions={actions}
+        active
+        theme="light"
+        settings={DEFAULT_EDITOR_SETTINGS}
+        states={states}
+      />
     </div>
   );
 }

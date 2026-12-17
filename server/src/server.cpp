@@ -182,6 +182,28 @@ bool this_computer(const ix::WebSocketHttpHeaders& headers, int port) {
   return false;
 }
 
+// A query's value as it was before the page escaped it (encodeURIComponent): %XX back to its byte; a bad escape stays.
+std::string unescape(std::string_view s) {
+  std::string out;
+  out.reserve(s.size());
+  const auto hex = [](char c) {
+    return c >= '0' && c <= '9'   ? c - '0'
+           : c >= 'a' && c <= 'f' ? c - 'a' + 10
+           : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                  : -1;
+  };
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    const int hi = s[i] == '%' && i + 2 < s.size() ? hex(s[i + 1]) : -1, lo = hi < 0 ? -1 : hex(s[i + 2]);
+    if (lo < 0) {
+      out += s[i];
+      continue;
+    }
+    out += static_cast<char>(hi * 16 + lo);
+    i += 2;
+  }
+  return out;
+}
+
 // The built app's files, only from inside `app`; `/` is index.html.
 
 ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request) {
@@ -215,6 +237,26 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
     } catch (const Said& e) {
       return respond(e.id == "articula.msg.bad-request" ? 400 : 403, "application/json",
                      json{{"error", e.what()}, {"msg", e.id}}.dump());
+    } catch (const std::exception& e) {
+      return respond(500, "application/json", json{{"error", e.what()}}.dump());
+    }
+  }
+  // the preview of another app's file (the kit's useFilePreview): GET /api/file?path=<in the workspace>, its bytes up
+  // to the kit's largest (a picture's 20 MiB) and one more, so a bigger one reads as too big without all of it sent
+  if (request->method == "GET" && path == "/api/file") {
+    const auto q = request->uri.find("?path=");
+    try {
+      if (q == std::string::npos) throw say("articula.msg.bad-request", {{"why", "a path"}});
+      const std::string name = unescape(request->uri.substr(q + 6));
+      auto response = respond(200, "application/octet-stream", workspace_file(name, (std::size_t{20} << 20) + 1));
+      response->headers["X-Content-Type-Options"] = "nosniff";
+      response->headers["Content-Disposition"] = "attachment";
+      return response;
+    } catch (const Said& e) {
+      return respond(e.id == "articula.msg.no-file"       ? 404
+                     : e.id == "articula.msg.bad-request" ? 400
+                                                          : 403,
+                     "application/json", json{{"error", e.what()}, {"msg", e.id}}.dump());
     } catch (const std::exception& e) {
       return respond(500, "application/json", json{{"error", e.what()}}.dump());
     }

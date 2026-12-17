@@ -41,6 +41,25 @@
       "applies": "now"
     },
     {
+      "key": "otherFiles",
+      "type": "string",
+      "default": "preview",
+      "values": [
+        "preview",
+        "app"
+      ],
+      "labels": [
+        "Preview first",
+        "Straight to the app"
+      ],
+      "app": "all",
+      "page": "General",
+      "section": "Other apps",
+      "label": "When you click another app's file",
+      "hint": "Preview first: the file shows here, read only, with Open in its app above it. Straight to the app: a click opens it there. Applies to every Paperboat app",
+      "applies": "now"
+    },
+    {
       "key": "open",
       "type": "string",
       "default": "morph",

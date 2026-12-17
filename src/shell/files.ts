@@ -89,30 +89,42 @@ export function useFiles(o: FilesOf) {
     });
   };
 
-  const moveEntry = async (source: WorkspaceEntry, target?: WorkspaceEntry) => {
-    if (source.kind !== "class") return;
+  /** The classes of the rows dragged onto `target`, one after another, as one step: each Undo goes to its own
+   *  package. What did move is one step, when another of them wouldn't. A package stays where it is. */
+  const moveMany = async (sources: WorkspaceEntry[], target?: WorkspaceEntry) => {
     const targetDir = parentOf(target);
     if (!targetDir) return;
     const within = target ? withinOf(target) : "";
-    const fromDir = source.path.slice(0, source.path.lastIndexOf("/")),
-      fromWithin = withinOf(source);
+    const moved: { at: string; name: string; dir: string; within: string }[] = [];
     try {
-      const made = await moveTo(source.path, targetDir, within);
-      say(`Moved ${source.name} to ${within || "the workspace root"}`);
-      let at = made.file;
-      step({
-        kind: "custom",
-        label: `move of ${source.name}`,
-        undo: async () => {
-          at = (await moveTo(at, fromDir, fromWithin)).file;
-        },
-        redo: async () => {
-          at = (await moveTo(at, targetDir, within)).file;
-        },
-      });
+      for (const source of sources.filter((one) => one.kind === "class")) {
+        const made = await moveTo(source.path, targetDir, within);
+        const dir = source.path.slice(0, source.path.lastIndexOf("/"));
+        moved.push({ at: made.file, name: source.name, dir, within: withinOf(source) });
+      }
     } catch (err) {
       fail(err as Error);
     }
+    if (!moved.length) return;
+    const what = moved.length === 1 ? moved[0].name : `${moved.length} items`;
+    say(`Moved ${what} to ${within || "the workspace root"}`);
+    step({
+      kind: "custom",
+      label: `move of ${what}`,
+      undo: async () => {
+        for (const m of [...moved].reverse()) m.at = (await moveTo(m.at, m.dir, m.within)).file;
+      },
+      redo: async () => {
+        for (const m of moved) m.at = (await moveTo(m.at, targetDir, within)).file;
+      },
+    });
+  };
+  // the tree calls onMove once for each row dragged, all in one go: gathered, then moved together
+  const dragged = useRef<WorkspaceEntry[]>([]);
+  const moveEntry = (source: WorkspaceEntry, target?: WorkspaceEntry) => {
+    // two classes of a one-file package are one file
+    if (dragged.current.some((one) => one.path === source.path)) return;
+    if (dragged.current.push(source) === 1) queueMicrotask(() => void moveMany(dragged.current.splice(0), target));
   };
 
   const duplicate = (entry: WorkspaceEntry) => {

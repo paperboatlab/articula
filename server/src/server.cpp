@@ -198,7 +198,7 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
       return respond(502, "text/plain", std::string(e.what()) + "\n");
     }
   }
-  // Screenshot and annotate's Save (the kit's, Alt S): POST /api/screenshot?name=<file>, the bytes as the body, into
+  // Screenshot and annotate's Save (the kit's): POST /api/screenshot?name=<file>, the bytes as the body, into
   // the open folder's or hub's screenshots/; GET /api/screenshot lists what is there
   if (request->method == "GET" && path == "/api/screenshot") {
     try {

@@ -51,6 +51,7 @@ export function reply(m: { op: string; expr?: string }): unknown {
       return { version: 1, recent: [] };
     case "config":
       return { text: null };
+    case "apps":
     case "uses":
     case "examples":
       return [];

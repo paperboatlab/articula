@@ -809,10 +809,11 @@ json op_save(Omc& omc, const json& in) {
   if (file.empty()) throw say("articula.msg.no-file-to-save", {{"model", model}});
   refuse_in_example(file);
   const bool content = in.contains("content") && in["content"].is_string();
+  const bool save_as = in.value("save_as", false);  // of the Text view's typed text, into another file (#436)
   const bool in_place = !source.empty() && real_path(fs::absolute(file)) == real_path(fs::absolute(source));
   // A content save and a save in place stay in the workspace; only Save as may leave it (save_as_target). A link is
   // written through to what it points to (write_file), which is what has to be in the workspace.
-  if (content || in_place) {
+  if ((content && !save_as) || in_place) {
     std::error_code ec;
     const fs::path path = fs::absolute(file);
     refuse_outside_workspace(fs::is_symlink(path, ec) ? real_path(path) : path);
@@ -824,6 +825,7 @@ json op_save(Omc& omc, const json& in) {
     if (in.contains("base") && in["base"].is_string() && fs::exists(file, ec) &&
         as_utf8(read_whole(file)) != in["base"].get<std::string>())
       throw say("articula.msg.changed-on-disk", {{"path", file}});
+    if (save_as) fs::create_directories(fs::absolute(file).parent_path());
     write_file(file, in["content"].get<std::string>());
   } else if (!in_place) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one

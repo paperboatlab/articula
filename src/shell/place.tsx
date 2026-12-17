@@ -319,16 +319,35 @@ export function usePlace(o: PlaceOf) {
    *  the new file is the one open (its workspace, when it lies outside). */
   const saveAsTo = async (path: string) => {
     const old = model?.file;
+    const editor = editorHandle.current;
     try {
-      await actions.saveAs(path);
+      // text typed in the Text view is saved by it, as Save does (#436); onto the model's own file it is Save
+      if (editor?.dirty)
+        await editor.save(path === old ? undefined : path).catch(async (e: Error) => {
+          if (old) await backTo(old);
+          throw e;
+        });
+      else await actions.saveAs(path);
       if (old && old !== path) {
         modelCache.current.delete(old);
         setDocs((list) => list.filter((d) => d.file !== old));
       }
-      await actions.openFile(path);
+      if (!editor?.dirty) await actions.openFile(path);
       await readPlace();
     } catch (e) {
       fail(e as Error, "articula.msg.not-saved");
+    }
+  };
+  /** The server goes to a file's folder before it reads it, and stays there when omc then can't (typed text that
+   *  doesn't parse): back to this model's, loaded again, so its Save still works. */
+  const backTo = async (file: string) => {
+    const root = place?.root;
+    try {
+      if (!root || (await omc.op<{ root?: string }>("workspace")).root === root) return;
+      await omc.op("open_folder", { path: root });
+      await omc.op("open", { file });
+    } catch (e) {
+      fail(e as Error, "articula.msg.model-not-opened");
     }
   };
   const saveAs = () => {
@@ -340,10 +359,11 @@ export function usePlace(o: PlaceOf) {
       return void sh.pickSave(name, ["mo"], "Save the model as").then((p) => {
         if (p) void saveAsTo(p);
       });
-    void actions.source().then(
+    const editor = editorHandle.current;
+    void (editor?.dirty ? Promise.resolve(editor.text()) : actions.source().then((text) => `${text}\n`)).then(
       (text) => {
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([`${text}\n`], { type: "text/plain" }));
+        a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
         a.download = name;
         a.click();
         URL.revokeObjectURL(a.href);

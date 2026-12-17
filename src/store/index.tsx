@@ -186,8 +186,9 @@ export type Actions = {
   /** What omc says of a text, parsed and never loaded (the Text view's marks on a pause). */
   parseText(text: string): Promise<Message[]>;
   /** Write the whole file, reload it through omc and re-read the canvas. `base`: the file's text this one was made
-   *  from; a file that says something else by now isn't written (`articula.msg.changed-on-disk`). */
-  saveText(text: string, base: string): Promise<void>;
+   *  from; a file that says something else by now isn't written (`articula.msg.changed-on-disk`). `as` (Save as):
+   *  into that file instead, the model's own left as it is; refused while another view has unsaved edits. */
+  saveText(text: string, base: string, as?: string): Promise<void>;
   loadLibrary(lib: string): Promise<void>;
 };
 
@@ -807,7 +808,7 @@ export function useStudioStore(
           .op<{ messages: Message[] }>("parse_text", { text, file: m?.file ?? `${m?.name ?? "model"}.mo` })
           .then((r) => r.messages);
       },
-      saveText(text, base) {
+      saveText(text, base, as) {
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
         return writable().then(() =>
@@ -815,14 +816,20 @@ export function useStudioStore(
             // another view's edit that isn't in the file yet goes there first: the text is then made from an older
             // file and is asked about, where writing it now would drop the edit (#418)
             if (dirtyNow.current || drawn.current?.model === m.name) {
+              // Save as leaves the old file as it was saved, and the new one can't hold both
+              if (as) {
+                const why = "Not saved: the diagram has unsaved changes too. Save first, then Save as";
+                throw Object.assign(new Error(why), { notWritten: true });
+              }
               await write(m).catch((e: Error) => {
                 throw Object.assign(e, { notWritten: true });
               });
             }
-            await omc.op("save", { model: m.name, file: m.file, content: text, base }).catch((e: Error) => {
+            const into = as ? { file: as, save_as: true } : { file: m.file, base };
+            await omc.op("save", { model: m.name, ...into, content: text }).catch((e: Error) => {
               throw Object.assign(e, { notWritten: true });
             });
-            const opened = await omc.op<{ file: string; model: string }>("open", { file: m.file });
+            const opened = await omc.op<{ file: string; model: string }>("open", { file: into.file });
             const next = await readModel(omc, opened.model, opened.file, looks.current);
             setModel(next);
             setDirty(false);

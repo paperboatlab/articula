@@ -402,4 +402,33 @@ TEST_CASE("a text save over a file that changed since it was read is refused (#4
   CHECK(save(elsewhere)["ok"] == true);  // made from what is there
   CHECK(read_text(tank) == typed);
 }
+
+TEST_CASE("Save as writes the Text view's text into the new file, out of the workspace too (#436)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws", out = store.base / "elsewhere";
+  fs::create_directories(ws);
+  fs::create_directories(out);
+  const std::string was = "model Tank\n  Real h = 1;\nend Tank;\n";
+  const std::string typed = "model Tank\n  Real h = 2;\n  // typed\nend Tank;\n";
+  put(ws / "Tank.mo", was);
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", (ws / "Tank.mo").string()}})["ok"] == true);
+  const auto save = [&](const fs::path& file, bool save_as) {
+    return op(omc,
+              {{"op", "save"}, {"model", "Tank"}, {"file", file.string()}, {"content", typed}, {"save_as", save_as}});
+  };
+
+  // the Text view's own Save stays in the workspace; Save as has Save as's rules
+  CHECK(save(out / "Tank.mo", false)["ok"] == false);
+  CHECK_FALSE(fs::exists(out / "Tank.mo"));
+  CHECK(save(out / "Tank.txt", true)["ok"] == false);
+  CHECK_FALSE(fs::exists(out / "Tank.txt"));
+
+  const json saved = save(out / "new" / "Tank.mo", true);
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  CHECK(read_text(out / "new" / "Tank.mo") == typed);
+  CHECK(read_text(ws / "Tank.mo") == was);
+}
 #endif

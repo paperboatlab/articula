@@ -164,7 +164,10 @@ export function usePlace(o: PlaceOf) {
     setShownLib(null); // a model picked comes in front of a lock tab (articula#154)
     if (docs.some((d) => d.file === file)) placeTab(file, look);
     if (file === model?.file) return;
-    const cached = content === undefined ? modelCache.current.get(file) : undefined;
+    // omc holds one class of a name: with another open file's class of the same name loaded since, the kept model is
+    // no longer what omc has, and an edit or a save would go to the other's class. That file is read again.
+    const kept = content === undefined ? modelCache.current.get(file) : undefined;
+    const cached = kept && !docs.some((d) => d.file !== file && d.name === kept.name) ? kept : undefined;
     if (!cached) setFileOpen({ file }); // before the autosave: it waits on omc too
     try {
       if (autosave && !(await autosaved())) return;
@@ -328,12 +331,13 @@ export function usePlace(o: PlaceOf) {
           throw e;
         });
       else await actions.saveAs(path);
+      if (!editor?.dirty) await actions.openFile(path);
+      await readPlace();
+      // last: the save as of the diagram's changes shows the old file once more, and keeps it, before the new one
       if (old && old !== path) {
         modelCache.current.delete(old);
         setDocs((list) => list.filter((d) => d.file !== old));
       }
-      if (!editor?.dirty) await actions.openFile(path);
-      await readPlace();
     } catch (e) {
       fail(e as Error, "articula.msg.not-saved");
     }

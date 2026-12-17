@@ -31,7 +31,7 @@ export type FilesRailProps = {
   git: GitState | null;
   libraries: number;
   model: StudioModel | undefined;
-  moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => Promise<void>;
+  moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
   nested: Record<string, Nested>;
   newPackage: (entry?: WorkspaceEntry) => void;
   notes: ReturnType<typeof useToasts>;
@@ -134,7 +134,7 @@ export function FilesRail(o: FilesRailProps) {
       onRename={rename}
       onDelete={(entry) => (entry.kind === "package" ? removePackage(entry) : removeClass(entry))}
       onDeleteMany={removeMany}
-      onMove={(source, target) => void moveEntry(source, target)}
+      onMove={moveEntry}
       onUndo={() => void fileSteps.undo()}
       onRedo={() => void fileSteps.redo()}
       onChoose={setChosenFiles}

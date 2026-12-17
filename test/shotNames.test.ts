@@ -38,7 +38,8 @@ test("a screenshot saved under a name already in screenshots/ asks first", {
     });
     await page.goto(url);
     await page.getByRole("radio", { name: "Icon" }).waitFor({ timeout: 120_000 });
-    await page.keyboard.press("Alt+s");
+    await page.getByRole("menubar").getByRole("menuitem", { name: "View", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Screenshot and annotate/ }).click();
     await page.getByRole("button", { name: /Capture/ }).click();
     await page.getByRole("button", { name: /^Save…/ }).click({ timeout: 60_000 });
     await page.locator("#shot-name").fill("taken");

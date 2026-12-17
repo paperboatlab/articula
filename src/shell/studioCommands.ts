@@ -191,7 +191,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // every render: the File menu's handlers close over the workspace and the open model
-  // Screenshot and annotate (Alt S, the kit's): Save writes into the folder's or hub's screenshots/ (the server's
+  // Screenshot and annotate (the kit's): Save writes into the folder's or hub's screenshots/ (the server's
   // POST /api/screenshot); none in an example
   const shot = useScreenshot({
     app: "articula",

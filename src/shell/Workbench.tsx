@@ -89,7 +89,7 @@ export type WorkbenchProps = {
   libClass: LibTab | null;
   libraries: number;
   model: StudioModel | undefined;
-  moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => Promise<void>;
+  moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
   needs: { notice: ReactNode; recheck: () => void };
   nested: Record<string, Nested>;
   newPackage: (entry?: WorkspaceEntry) => void;

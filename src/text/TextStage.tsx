@@ -17,8 +17,9 @@ import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
 import { type Actions, notWritten } from "../store/index.tsx";
 
-/** `save` rejects when the text didn't reach the file (what leaves the page waits for it: a morph). */
-export type TextEditorHandle = { dirty: boolean; save: () => Promise<void> };
+/** `save` rejects when the text didn't reach the file (what leaves the page waits for it: a morph). `as`: Save as,
+ *  the typed text goes into that file, which the window then shows. `text` is what stands typed now. */
+export type TextEditorHandle = { dirty: boolean; text: () => string; save: (as?: string) => Promise<void> };
 
 // The kit makes a read-only editor unfocusable; an example's takes the focus while its state stays read-only, so
 // Vim's and Helix's keys move about it and `:w` reaches Save, which says why not (the kit's Editor puts `extra`
@@ -219,51 +220,54 @@ export function TextStage({
   const dirty = text !== null && lines(text) !== lines(saved);
   // A save asked for while another is writing waits for it, then writes the text as it is by then (#134): Ctrl S
   // and `:w` are never dropped, and a caller that awaits one hears why its text didn't reach the file (null: it did).
-  const save = useCallback((): Promise<Error | null> => {
-    const kept = () => new Error("Not saved: what you typed is still here");
-    if (readOnly) {
-      refused.current?.(readOnly);
-      return Promise.resolve(kept());
-    }
-    const file = nowFile.current;
-    const turn = turns.current.then(async () => {
-      const text = nowText.current;
-      if (nowFile.current !== file) return kept(); // another file shows now: this text is not its
-      if (text === null || lines(text) === lines(nowSaved.current)) return null;
-      setBusy(true);
-      setError("");
-      try {
-        await write.current(text, nowSaved.current);
-        declined.current = null;
-        nowSaved.current = text;
-        setSaved(text);
-        savedCb.current?.();
-        return null;
-      } catch (e) {
-        // the file changed under the text: ask which stays; the caller hears why nothing was written
-        if ((e as { id?: string }).id === "articula.msg.changed-on-disk") {
-          const disk = await read.current().catch(() => null);
-          if (disk !== null) setTheirs(disk);
-          return new Error((e as Error).message);
-        }
-        // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed
-        const messages = await parse.current(text).catch(() => [] as Message[]);
-        said.current?.(messages);
-        const why = e as Error;
-        // not written: the reason itself, whatever omc would say of the text
-        if (notWritten(why)) {
-          setError(why.message);
-          return why;
-        }
-        setError(messages.length ? notLoaded(messages) : why.message);
-        return kept();
-      } finally {
-        setBusy(false);
+  const save = useCallback(
+    (as?: string): Promise<Error | null> => {
+      const kept = () => new Error("Not saved: what you typed is still here");
+      if (readOnly) {
+        refused.current?.(readOnly);
+        return Promise.resolve(kept());
       }
-    });
-    turns.current = turn;
-    return turn;
-  }, [readOnly]);
+      const file = nowFile.current;
+      const turn = turns.current.then(async () => {
+        const text = nowText.current;
+        if (nowFile.current !== file) return kept(); // another file shows now: this text is not its
+        if (text === null || (!as && lines(text) === lines(nowSaved.current))) return null;
+        setBusy(true);
+        setError("");
+        try {
+          await write.current(text, nowSaved.current, as);
+          declined.current = null;
+          nowSaved.current = text;
+          setSaved(text);
+          savedCb.current?.();
+          return null;
+        } catch (e) {
+          // the file changed under the text: ask which stays; the caller hears why nothing was written
+          if ((e as { id?: string }).id === "articula.msg.changed-on-disk") {
+            const disk = await read.current().catch(() => null);
+            if (disk !== null) setTheirs(disk);
+            return new Error((e as Error).message);
+          }
+          // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed
+          const messages = await parse.current(text).catch(() => [] as Message[]);
+          said.current?.(messages);
+          const why = e as Error;
+          // not written: the reason itself, whatever omc would say of the text
+          if (notWritten(why)) {
+            setError(why.message);
+            return why;
+          }
+          setError(messages.length ? notLoaded(messages) : why.message);
+          return kept();
+        } finally {
+          setBusy(false);
+        }
+      });
+      turns.current = turn;
+      return turn;
+    },
+    [readOnly],
+  );
   const saveRef = useRef(save);
   saveRef.current = save;
   /** A save asked for here: nobody awaits it, so a text that didn't reach the file is said here. */
@@ -278,8 +282,9 @@ export function TextStage({
   useEffect(() => {
     editorCb.current?.({
       dirty,
-      save: async () => {
-        const why = await saveRef.current();
+      text: () => nowText.current ?? "",
+      save: async (as) => {
+        const why = await saveRef.current(as);
         if (why) throw why;
       },
     });
@@ -297,7 +302,7 @@ export function TextStage({
   dirtyRef.current = dirty;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (commandKey(e) && e.key.toLowerCase() === "s" && dirtyRef.current) {
+      if (commandKey(e) && !e.shiftKey && e.key.toLowerCase() === "s" && dirtyRef.current) {
         e.preventDefault();
         e.stopPropagation();
         saveHere();

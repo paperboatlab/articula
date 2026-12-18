@@ -276,6 +276,7 @@ function TreeNode({
   chosen,
   hits,
   counts,
+  expandable,
   onChoose,
 }: {
   omc: OmcClient;
@@ -284,6 +285,7 @@ function TreeNode({
   chosen: string | null;
   hits: Set<string>;
   counts: Map<string, number>;
+  expandable: Set<string>;
   onChoose: (full: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -295,7 +297,7 @@ function TreeNode({
       () => setKids([]),
     );
   }, [open, kids, omc, node.full, counts]);
-  const leaf = kids !== null && kids.length === 0;
+  const leaf = kids?.length === 0 || (counts.has(node.full) && !expandable.has(node.full));
   return (
     <>
       <div
@@ -334,6 +336,7 @@ function TreeNode({
             chosen={chosen}
             hits={hits}
             counts={counts}
+            expandable={expandable}
             onChoose={onChoose}
           />
         ))}
@@ -407,6 +410,7 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
     () => packageCounts(allItems.map((i) => (projectSet.has(i.full) ? `${PROJECT}.${i.full}` : i.full))),
     [allItems, projectSet],
   );
+  const expandable = useMemo(() => new Set(packageCounts([...counts.keys()]).keys()), [counts]);
 
   const searching = query.trim() !== "";
   const results = useMemo(() => (searching ? searchComponents(allItems, query) : []), [allItems, query, searching]);
@@ -446,6 +450,7 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
               chosen={chosen}
               hits={hits}
               counts={counts}
+              expandable={expandable}
               onChoose={(full) => setChosen((c) => (c === full ? null : full))}
             />
           ))}

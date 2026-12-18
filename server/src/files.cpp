@@ -96,7 +96,8 @@ std::vector<std::string> package_order(const fs::path& dir) {
 }  // namespace
 
 // The workspace's tree, for the Files rail: every package (a folder with a package.mo) down to its
-// classes, and the .mo files beside them.
+// classes, and the .mo files beside them. `others`: the top folder's other folders and files, and all of each such
+// folder (a .mo there too), in tree order below the classes: read-only rows that show here or open in their app.
 json tree_of(const fs::path& root) {
   const std::set<std::string> skip = {".git", "build", "dist", "node_modules", ".cache", "__pycache__"};
   json entries = json::array();
@@ -131,7 +132,7 @@ json tree_of(const fs::path& root) {
       if (skip.contains(name) || name.starts_with(".")) continue;
       if (entries.size() >= max_entries) return cut();
       if (fs::is_directory(path, ec)) {
-        if (!fs::exists(path / "package.mo", ec)) continue;  // only packages make the tree
+        if (!fs::exists(path / "package.mo", ec)) continue;  // only packages make the tree; a plain one is in `others`
         entries.push_back({{"name", name}, {"path", path.string()}, {"kind", "package"}, {"depth", depth}});
         walk(path, depth + 1, static_cast<std::ptrdiff_t>(entries.size()) - 1);
       } else if (path.extension() == ".mo" && name != "package.mo") {
@@ -144,6 +145,35 @@ json tree_of(const fs::path& root) {
     }
   };
   walk(root, 0, -1);
+  // the top folder's other folders (all of each) and files, folders first, each by name
+  json others = json::array();
+  std::function<void(const fs::path&, int, bool)> rest = [&](const fs::path& dir, int depth, bool top) {
+    std::vector<fs::path> dirs, files;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
+      const std::string name = entry.path().filename().string();
+      if (skip.contains(name) || name.starts_with(".")) continue;
+      if (entry.is_symlink(ec)) continue;
+      if (entry.is_directory(ec)) {
+        if (!top || !fs::exists(entry.path() / "package.mo", ec)) dirs.push_back(entry.path());
+      } else if (entry.is_regular_file(ec) &&
+                 (!top || (entry.path().extension() != ".mo" && name != "package.order"))) {
+        files.push_back(entry.path());
+      }
+    }
+    std::sort(dirs.begin(), dirs.end());
+    std::sort(files.begin(), files.end());
+    for (const fs::path& d : dirs) {
+      if (entries.size() + others.size() >= max_entries) return void(root_cut = true);
+      others.push_back({{"name", d.filename().string()}, {"path", d.string()}, {"kind", "folder"}, {"depth", depth}});
+      if (depth < max_depth) rest(d, depth + 1, false);
+    }
+    for (const fs::path& f : files) {
+      if (entries.size() + others.size() >= max_entries) return void(root_cut = true);
+      others.push_back({{"name", f.filename().string()}, {"path", f.string()}, {"kind", "file"}, {"depth", depth}});
+    }
+  };
+  rest(root, 0, true);
   // the .mo files in plain folders (no package.mo, so not in the tree): a hub keeps its models so (pedal/ToneFilter.mo),
   // and the page points to them when the tree is empty
   json loose = json::array();
@@ -160,7 +190,7 @@ json tree_of(const fs::path& root) {
     }
   }
   std::sort(loose.begin(), loose.end());
-  json tree = {{"root", root.string()}, {"entries", entries}, {"loose", loose}};
+  json tree = {{"root", root.string()}, {"entries", entries}, {"others", others}, {"loose", loose}};
   if (root_cut) tree["cut"] = true;
   return tree;
 }
@@ -951,6 +981,23 @@ namespace {
 constexpr std::size_t kShotMax = std::size_t{32} << 20;  // a 4K window as PNG is well under it
 
 }  // namespace
+
+// A file of the workspace as it is on disk, its first `most` bytes (GET /api/file, the preview of another app's file):
+// only inside the open folder or hub, never through a link.
+std::string workspace_file(const std::string& path, std::size_t most) {
+  const fs::path root = workspace_root();
+  if (root.empty()) throw say("articula.msg.no-folder-open");
+  const fs::path file = refuse_outside_workspace(fs::path(path).is_absolute() ? fs::path(path) : root / path);
+  std::error_code ec;
+  if (!fs::is_regular_file(file, ec)) throw say("articula.msg.no-file", {{"path", file.string()}});
+  const auto size = fs::file_size(file, ec);
+  std::ifstream in(file, std::ios::binary);
+  if (ec || !in) throw say("articula.msg.no-file", {{"path", file.string()}});
+  std::string bytes(static_cast<std::size_t>(std::min<std::uintmax_t>(size, most)), '\0');
+  in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  bytes.resize(static_cast<std::size_t>(in.gcount()));
+  return bytes;
+}
 
 // What screenshots/ holds, for the name the next Save offers and its question before it replaces one (the page's own
 // list has only .mo files).

@@ -32,6 +32,8 @@ export type FilesRailProps = {
   libraries: number;
   model: StudioModel | undefined;
   moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
+  /** A file of Files' other rows: the preview window, or its app, as Settings says (switcher.tsx). */
+  switchFile: (path: string) => void;
   nested: Record<string, Nested>;
   newPackage: (entry?: WorkspaceEntry) => void;
   notes: ReturnType<typeof useToasts>;
@@ -80,6 +82,7 @@ export function FilesRail(o: FilesRailProps) {
     libraries,
     model,
     moveEntry,
+    switchFile,
     nested,
     newPackage,
     notes,
@@ -128,6 +131,7 @@ export function FilesRail(o: FilesRailProps) {
       reveal={revealed}
       opening={spinning}
       onOpen={(file, kept) => void openDocument(file, undefined, true, !kept)}
+      onOther={switchFile}
       onNewClass={openNewClass}
       onNewPackage={newPackage}
       onDuplicate={duplicate}

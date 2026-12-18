@@ -1,6 +1,5 @@
-// End to end in a browser: a model the Files tree doesn't list, as a hub keeps them (pedal/ToneFilter.mo, a plain
-// folder), opened by ?open= as Malachite's Open in Articula does. It exports as any model (its kind is its own, not
-// its row's), and the empty tree points to it. Needs the built page (npm run build), the built server
+// End to end in a browser: a Modelica file in a plain hub folder opens both by ?open= (Open in Articula)
+// and by its Files row. Station actions use the model's kind. Needs the built page (npm run build), the built server
 // (npm run build:server), omc (paperboat's omc runtime) and a Chrome or Chromium; skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -21,7 +20,7 @@ equation
 end ToneFilter;
 `;
 
-test("a model in a hub's plain folder, opened by ?open=: Export station and Start in Simplicial are on; Files points to it", {
+test("a model in a hub's plain folder opens natively and offers station actions", {
   skip,
   timeout: 300_000,
 }, async () => {
@@ -29,9 +28,25 @@ test("a model in a hub's plain folder, opened by ?open=: Export station and Star
   const work = path.join(tmp, "hub");
   fs.mkdirSync(path.join(work, "pedal"), { recursive: true });
   fs.writeFileSync(path.join(work, "pedal", "ToneFilter.mo"), TONE);
-  const { page, port, close } = await startApp(work, tmp, { go: false });
+  const { page, url, close } = await startApp(work, tmp, { go: false });
+  let otherFiles: "preview" | "app" = "preview";
   try {
-    await page.goto(`http://127.0.0.1:${port}/?open=pedal/ToneFilter.mo`);
+    // Keep each window's preference local to this test. All Modelica and tree calls use the real server.
+    await page.routeWebSocket(url.replace("http:", "ws:"), (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((raw) => {
+        const request = JSON.parse(String(raw));
+        if (request.op !== "settings") return server.send(raw);
+        socket.send(
+          JSON.stringify({
+            id: request.id,
+            ok: true,
+            result: { version: 1, rev: 1, otherFiles, "moved.articula.toml": true },
+          }),
+        );
+      });
+    });
+    await page.goto(`${url}?open=pedal/ToneFilter.mo`);
     await page.locator(".notch-peek").getByText("balanced").waitFor({ timeout: 180_000 });
     // ⋯: the station's items on, not "only a model or a block can be exported"
     await page.keyboard.press("ControlOrMeta+.");
@@ -45,11 +60,34 @@ test("a model in a hub's plain folder, opened by ?open=: Export station and Star
       await page.getByRole("menu", { name: "Station and check" }).innerText(),
       /only a model or a block/,
     );
-    // the tree has no row for it, and says where it is
-    assert.match(
-      await page.getByRole("tree", { name: "Workspace" }).locator("xpath=..").innerText(),
-      /In its folders: pedal\/ToneFilter\.mo/,
-    );
+    await page.keyboard.press("Escape");
+
+    const tree = page.getByRole("tree", { name: "Workspace" });
+    const model = page.locator('main[aria-label="ToneFilter"]');
+    for (const [mode, label] of [
+      ["preview", "Preview first"],
+      ["app", "Straight to the app"],
+    ] as const) {
+      otherFiles = mode;
+      await page.goto(url);
+      await tree.waitFor();
+      await page.keyboard.press("ControlOrMeta+Comma");
+      const selected = page.getByRole("radio", { name: label });
+      await selected.waitFor();
+      assert.equal(await selected.getAttribute("aria-checked"), "true");
+      await page.keyboard.press("Escape");
+      const folder = tree.getByRole("treeitem", { name: "pedal" });
+      await folder.waitFor();
+      assert.equal(await model.count(), 0);
+      if ((await folder.getAttribute("aria-expanded")) === "false") await folder.click();
+      await tree.getByRole("treeitem", { name: "ToneFilter.mo" }).click();
+      await model.waitFor();
+      assert.equal(await page.locator(".pb-preview").count(), 0);
+    }
+
+    fs.rmSync(path.join(work, "pedal"), { recursive: true });
+    await page.goto(url);
+    await page.getByText(/^No \.mo files here yet/).waitFor();
   } finally {
     await close();
   }

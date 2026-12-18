@@ -36,7 +36,7 @@ import { articulaCommands, type Focus, type Stage, showSource } from "./commands
 import { f1Key, HELP, keyWords } from "./docs.ts";
 import { omHelp } from "./help.ts";
 import { commandItems } from "./menus.ts";
-import type { Workspace, WorkspaceEntry } from "./workspace.ts";
+import { inWorkspace, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 export type StudioCommandsOf = {
   actions: Actions;
@@ -74,6 +74,8 @@ export type StudioCommandsOf = {
   openNewClass: (entry?: WorkspaceEntry) => void;
   openSettings: (page: string) => void;
   openSwitcher: () => void;
+  /** Another app's file (or any of the other rows): the preview window, or its app, as Settings says. */
+  switchFile: (path: string) => void;
   openTransfer: (mode: TransferMode, kind?: string) => void;
   pickFolder: () => void;
   place: Place | null | undefined;
@@ -142,6 +144,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     openSettings,
     openSwitcher,
     openTransfer,
+    switchFile,
     pickFolder,
     place,
     preview,
@@ -350,6 +353,8 @@ export function useStudioCommands(o: StudioCommandsOf) {
   );
   const helpProvider = useMemo(() => omHelp(omc), [omc]);
 
+  const switchTo = useRef(switchFile);
+  switchTo.current = switchFile;
   const searchItems = useMemo<SearchItem[]>(
     () => [
       ...commandItems(commands),
@@ -362,6 +367,18 @@ export function useStudioCommands(o: StudioCommandsOf) {
             group: "Files",
             detail: e.path.slice((workspace?.root.length ?? 0) + 1),
             run: () => void openDocument(e.path, undefined, true, true),
+          }),
+        ),
+      // the other files, after the classes: each shows in the preview window or opens in its app
+      ...(workspace?.others ?? [])
+        .filter((e) => e.kind === "file")
+        .map(
+          (e): SearchItem => ({
+            id: `file:${e.path}`,
+            label: e.name,
+            group: "Files",
+            detail: inWorkspace(e.path, workspace?.root ?? ""),
+            run: () => switchTo.current(e.path),
           }),
         ),
     ],

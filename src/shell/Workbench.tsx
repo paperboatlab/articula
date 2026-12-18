@@ -90,6 +90,7 @@ export type WorkbenchProps = {
   libraries: number;
   model: StudioModel | undefined;
   moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
+  switchFile: (path: string) => void;
   needs: { notice: ReactNode; recheck: () => void };
   nested: Record<string, Nested>;
   newPackage: (entry?: WorkspaceEntry) => void;
@@ -208,6 +209,7 @@ export function Workbench(o: WorkbenchProps) {
     libraries,
     model,
     moveEntry,
+    switchFile,
     needs,
     nested,
     newPackage,
@@ -301,6 +303,7 @@ export function Workbench(o: WorkbenchProps) {
           libraries,
           model,
           moveEntry,
+          switchFile,
           nested,
           newPackage,
           notes,

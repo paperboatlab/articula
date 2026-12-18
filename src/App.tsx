@@ -422,24 +422,34 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     show,
     strip,
   });
-  const { apps, describeFile, onDrop, openInMalachite, openRecent, openSwitcher, recentItems, showFiles, switchFile } =
-    useSwitcher({
-      fail,
-      malachite,
-      omc,
-      openDocument,
-      place,
-      recent,
-      setRail,
-      setRecent,
-      settle,
-      shared,
-      show,
-      stay,
-      switchPlace,
-      toggle,
-      went,
-    });
+  const {
+    apps,
+    describeFile,
+    onDrop,
+    openInMalachite,
+    openRecent,
+    openSwitcher,
+    preview: fileWindow,
+    recentItems,
+    showFiles,
+    switchFile,
+  } = useSwitcher({
+    fail,
+    malachite,
+    omc,
+    openDocument,
+    place,
+    recent,
+    setRail,
+    setRecent,
+    settle,
+    shared,
+    show,
+    stay,
+    switchPlace,
+    toggle,
+    went,
+  });
   const shownDocs = orderTabs(
     docs.map((d) => d.file),
     pinned,
@@ -580,6 +590,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     openNewClass,
     openSettings,
     openSwitcher,
+    switchFile,
     openTransfer,
     pickFolder,
     place,
@@ -727,6 +738,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 libraries,
                 model,
                 moveEntry,
+                switchFile,
                 needs,
                 nested,
                 newPackage,
@@ -895,6 +907,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               went,
             }}
           />
+          {fileWindow}
         </div>
       </DocsScope>
     </StudioContext.Provider>

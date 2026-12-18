@@ -51,6 +51,7 @@ export function reply(m: { op: string; expr?: string }): unknown {
       return { version: 1, recent: [] };
     case "config":
       return { text: null };
+    case "apps":
     case "uses":
     case "examples":
       return [];
@@ -63,7 +64,7 @@ export function reply(m: { op: string; expr?: string }): unknown {
 }
 
 /** Opens http://articula.test/ in `page` with Tank open, its files from `dist`; resolves once the stage shows. */
-export async function openTank(page: Page, dist: string) {
+export async function openTank(page: Page, dist: string, respond = reply, query = "") {
   await page.route("http://articula.test/**", (r) => {
     const p = new URL(r.request().url()).pathname,
       f = path.join(dist, p === "/" ? "index.html" : p);
@@ -75,9 +76,9 @@ export async function openTank(page: Page, dist: string) {
     ws.send(JSON.stringify({ op: "status", state: "ready", version: "1.27.1", mode: "runtime" }));
     ws.onMessage((raw) => {
       const m = JSON.parse(String(raw)) as { id: number; op: string; expr?: string };
-      if (m.id) ws.send(JSON.stringify({ id: m.id, ok: true, result: reply(m) }));
+      if (m.id) ws.send(JSON.stringify({ id: m.id, ok: true, result: respond(m) }));
     });
   });
-  await page.goto("http://articula.test/");
+  await page.goto(`http://articula.test/${query}`);
   await page.locator('main.panel.stage[aria-label="Tank"]').waitFor({ timeout: 30_000 });
 }

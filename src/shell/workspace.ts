@@ -16,10 +16,16 @@ export type WorkspaceEntry = {
   cut?: boolean;
 };
 
+/** A row of the workspace that is no Modelica class or package: the top folder's other folders (all of each) and
+ *  files. Read only here: a click shows it or opens it in its app (the kit's useFilePreview), as Settings says. */
+export type OtherEntry = { name: string; path: string; kind: "folder" | "file"; depth: number };
+
 /** The server's `tree`: the workspace's classes and packages (the folder or hub itself is the kit's Workspace). */
 export type Workspace = {
   root: string;
   entries: WorkspaceEntry[];
+  /** The other folders and files, in tree order below the classes. */
+  others?: OtherEntry[];
   /** .mo files in plain folders (no package.mo), relative to the root: not in the tree, pointed to when it is empty. */
   loose?: string[];
   /** The walk stopped before the end of the top folder (20000 rows): not all of it is listed. */
@@ -39,6 +45,14 @@ export function emptyFiles(loose: string[] | undefined): string {
   if (!loose?.length) return "No .mo files here yet: File › New class (Ctrl Shift N).";
   const shown = loose.slice(0, 5).join(", ") + (loose.length > 5 ? ` and ${loose.length - 5} more` : "");
   return `No package or class at the top of this folder. In its folders: ${shown}. Open one with File › Open file… (Ctrl O).`;
+}
+
+/** A path of the workspace as the other apps and the server's /api/file take it: relative to the root, with `/`. */
+export function inWorkspace(path: string, root: string): string {
+  const r = root.replace(/[\\/]+$/, "");
+  return path.startsWith(r) && /^[\\/]/.test(path.slice(r.length))
+    ? path.slice(r.length + 1).replace(/\\/g, "/")
+    : path;
 }
 
 /** Whether `path` is `root` or lies under it. */

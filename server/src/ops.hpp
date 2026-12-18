@@ -137,6 +137,7 @@ json op_order_icon(Omc& omc, const json& in);
 trash::Folder trash_here();
 json trash_keep();
 json op_screenshots();
+std::string workspace_file(const std::string& path, std::size_t most);
 json op_save_screenshot(const std::string& name, const std::string& bytes);
 json op_read_data(const json& in);
 

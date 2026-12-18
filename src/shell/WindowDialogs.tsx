@@ -84,7 +84,7 @@ export type WindowDialogsProps = {
   status: OmcStatus;
   stay: (err: unknown, id: MessageId, params?: Values) => void;
   stopped: RunFailure | null;
-  switchFile: (p: string) => null | undefined;
+  switchFile: (p: string, how?: { explicit?: boolean }) => void;
   went: () => void;
 };
 
@@ -219,9 +219,9 @@ export function WindowDialogs(o: WindowDialogsProps) {
             example={!!example}
             labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))}
             onClose={() => setSwitcher(null)}
-            onFile={(p) => {
+            onFile={(p, how) => {
               setSwitcher(null);
-              switchFile(p);
+              switchFile(p, how);
             }}
             onApp={(it) => {
               setSwitcher(null);

@@ -315,6 +315,73 @@ TEST_CASE("Screenshot and annotate's Save writes into the open folder's screensh
   ::waitpid(pid, &status, 0);
   fs::remove_all(tmp);
 }
+TEST_CASE("GET /api/file reads a file of the workspace for the preview, and nothing outside it", "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_file_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  const fs::path work = tmp / "work", outside = tmp / "outside";
+  for (const fs::path& d : {tmp / "dist", tmp / "run", work / "design", work / "my notes", outside})
+    fs::create_directories(d);
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  std::ofstream(work / "Tank.mo") << "model Tank end Tank;\n";
+  std::ofstream(work / "design" / "lqr.jl") << "K = lqr(A, B)\n";
+  std::ofstream(work / "my notes" / "été.md") << "# Été\n";
+  std::ofstream(work / "design" / "step.png", std::ios::binary) << std::string("\x89PNG\r\n\x1a\n", 8);
+  std::ofstream(outside / "secret.txt") << "secret\n";
+  fs::create_symlink(outside / "secret.txt", work / "link.txt");
+  {
+    std::ofstream big(work / "big.png", std::ios::binary);
+    big << std::string((std::size_t{21} << 20), 'x');
+  }
+  const fs::path cli = tmp / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const int port = 32000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOATD", "/bin/false", 1);
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), work.c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const std::string here = "127.0.0.1:" + std::to_string(port);
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const auto get = [&](const std::string& path) { return answer_of(port, "GET", "/api/file?path=" + path, here); };
+  const auto body = [](const std::string& answer) { return answer.substr(answer.find("\r\n\r\n") + 4); };
+
+  // a file by its path in the workspace, escaped as the page sends it; pictures are returned as bytes
+  CHECK(get("design%2Flqr.jl").starts_with("HTTP/1.1 200"));
+  CHECK(body(get("design%2Flqr.jl")) == "K = lqr(A, B)\n");
+  CHECK(body(get("my%20notes%2F%C3%A9t%C3%A9.md")) == "# Été\n");
+  CHECK(body(get((work / "design" / "lqr.jl").string())) == "K = lqr(A, B)\n");  // or whole, inside it
+  const auto picture = get("design%2Fstep.png");
+  CHECK(picture.find("Content-Type: application/octet-stream") != std::string::npos);
+  CHECK(body(picture) == std::string("\x89PNG\r\n\x1a\n", 8));
+  // a big one: the kit's most and one more byte, so the preview says it is too big
+  CHECK(body(get("big.png")).size() == (std::size_t{20} << 20) + 1);
+  // none there, out of the workspace, through a link, the workspace itself: refused, nothing of outside read
+  CHECK(get("design%2Fnone.jl").starts_with("HTTP/1.1 404"));
+  CHECK(get("..%2Foutside%2Fsecret.txt").starts_with("HTTP/1.1 403"));
+  CHECK(get((outside / "secret.txt").string()).starts_with("HTTP/1.1 403"));
+  CHECK(get("link.txt").starts_with("HTTP/1.1 403"));
+  CHECK(get("design").starts_with("HTTP/1.1 404"));
+  CHECK(answer_of(port, "GET", "/api/file", here).starts_with("HTTP/1.1 400"));
+  CHECK(status_of(port, "GET", "/api/file?path=Tank.mo", "evil.example:" + std::to_string(port)).find("200") ==
+        std::string::npos);
+  for (const auto& path : {"..%2Foutside%2Fsecret.txt", "link.txt"})
+    CHECK(body(get(path)).find("secret\n") == std::string::npos);
+  ::kill(pid, SIGTERM);
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  fs::remove_all(tmp);
+}
+
 // paperboat#663: Podman's machine is made on the user's key, on a thread of its own: its 936 MB download doesn't hold the
 // page's other calls on the same socket, each line comes as a machine.progress, the end is the reply, and the server
 // ends while it is making it.

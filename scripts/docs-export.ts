@@ -33,7 +33,7 @@ const commands = articulaCommands({
   tabs: { current: null, preview: null }, on,
 }); // docsExport adds the kit's own (Screenshot and annotate's), as App.tsx gets them
 export const files = docsExport({ app: APP, version, commands, menus: MENUS, ids: [...INTERFACE],
-  messages: [...MESSAGES], kitMessages: KIT_MESSAGES, pages: { articula: "Articula" } });
+  messages: [...MESSAGES], kitMessages: KIT_MESSAGES, pages: { articula: "Articula" }, preview: true });
 `;
 // the C++ server's words, from the catalogue's `server` messages (the kit's cppMessages): checked with the rest
 const cpp = { file: "server/include/articula/said.hpp", namespace: "articula", source: "src/messages.ts" };

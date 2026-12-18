@@ -61,6 +61,8 @@ TEST_CASE("tree lists the workspace's classes and packages", "[articula]") {
                    std::to_string(entry["depth"].get<int>()));
   CHECK(seen == std::vector<std::string>{"package:Pkg:0", "class:A:1", "class:F:1", "class:Port:1", "package:Sub:1",
                                          "class:B:2", "class:Quick:0"});
+  CHECK(nested["result"]["others"].size() == 1);  // notes.txt: below the classes, in `others`
+  CHECK(nested["result"]["others"][0]["name"] == "notes.txt");
   for (const auto& entry : nested["result"]["entries"]) {
     if (entry["name"] == "A") CHECK(entry["classKind"] == "model");
     if (entry["name"] == "Port") CHECK(entry["classKind"] == "connector");
@@ -92,6 +94,49 @@ TEST_CASE("tree lists a deep library whole, and marks a package the walk stops i
   CHECK(entries[64]["name"] == "P64");
   CHECK(entries[64]["cut"] == true);  // its packages are not listed: the open row says so
   CHECK(!tree["result"].contains("cut"));
+  fs::remove_all(dir);
+}
+
+TEST_CASE("tree lists the other folders and files below the classes, hidden ones and build output left out",
+          "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "paperboat-squero-tree-others";
+  fs::remove_all(dir);
+  for (const fs::path& d : {dir / "Pkg" / "Resources", dir / "design", dir / "pedal" / "Lib", dir / ".malachite",
+                            dir / "build", dir / "notes" / ".hidden"})
+    fs::create_directories(d);
+  std::ofstream(dir / "Pkg" / "package.mo") << "package Pkg\nend Pkg;\n";
+  std::ofstream(dir / "Pkg" / "package.order") << "A\n";
+  std::ofstream(dir / "Pkg" / "A.mo") << "model A\nend A;\n";
+  std::ofstream(dir / "Pkg" / "Resources" / "pic.png") << "x";  // inside a package: not listed, as before
+  std::ofstream(dir / "Quick.mo") << "model Quick\nend Quick;\n";
+  std::ofstream(dir / "design" / "lqr.jl") << "K = 1\n";
+  std::ofstream(dir / "design" / "step.png") << "x";
+  std::ofstream(dir / "pedal" / "ToneFilter.mo") << "model ToneFilter\nend ToneFilter;\n";
+  std::ofstream(dir / "pedal" / "Lib" / "package.mo") << "package Lib\nend Lib;\n";
+  std::ofstream(dir / "notes" / "intro.md") << "# Intro\n";
+  std::ofstream(dir / "notes" / ".hidden" / "x.md") << "x\n";
+  std::ofstream(dir / ".malachite" / "hub.toml") << "x\n";
+  std::ofstream(dir / "build" / "out.txt") << "x\n";
+  std::ofstream(dir / "rig.psf") << "x\n";
+  std::ofstream(dir / ".env") << "x\n";
+
+  mo::Omc omc;  // never started: the tree reads the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const json tree = op(omc, {{"op", "tree"}});
+  REQUIRE(tree["ok"] == true);
+  INFO(tree.dump());
+  std::vector<std::string> classes, others;
+  for (const auto& e : tree["result"]["entries"]) classes.push_back(e["name"].get<std::string>());
+  for (const auto& e : tree["result"]["others"]) {
+    others.push_back(e["kind"].get<std::string>() + ":" + e["name"].get<std::string>() + ":" +
+                     std::to_string(e["depth"].get<int>()));
+    CHECK(fs::path(e["path"].get<std::string>()).is_absolute());
+  }
+  CHECK(classes == std::vector<std::string>{"Pkg", "A", "Quick"});
+  // a plain folder whole (a .mo and a package in it too), folders before files, each by name
+  CHECK(others == std::vector<std::string>{"folder:design:0", "file:lqr.jl:1", "file:step.png:1", "folder:notes:0",
+                                           "file:intro.md:1", "folder:pedal:0", "folder:Lib:1", "file:package.mo:2",
+                                           "file:ToneFilter.mo:1", "file:rig.psf:0"});
   fs::remove_all(dir);
 }
 

@@ -1,5 +1,5 @@
-// The left card (REBRAND card panels): Files (the workspace's classes and packages) and Library (the
-// component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
+// The left card (REBRAND card panels): Files (the workspace's classes and packages, then its other folders and files)
+// and Library (the component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
 // FileTree; a class row shows its kind as a letter.
 import { Icon, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
 import { useRef, type ReactNode } from "react";
@@ -63,6 +63,7 @@ export function Rail({
   reveal,
   opening,
   onOpen,
+  onOther,
   onNewClass,
   onNewPackage,
   onDuplicate,
@@ -102,6 +103,8 @@ export function Rail({
   opening?: string;
   /** `keep`: a double click (a kept tab); else a look, in the preview tab (the kit's openTab). */
   onOpen: (file: string, keep?: boolean) => void;
+  /** A file of the other rows (no class: a note, a flow, a picture…): it shows here or opens in its app. */
+  onOther?: (file: string) => void;
   onNewClass: (entry?: WorkspaceEntry) => void;
   onNewPackage: (entry?: WorkspaceEntry) => void;
   onDuplicate: (entry: WorkspaceEntry) => void;
@@ -109,7 +112,7 @@ export function Rail({
   onDelete: (entry: WorkspaceEntry) => void;
   /** Delete on several chosen rows (the kit's tree; one row goes to `onDelete`). */
   onDeleteMany?: (entries: WorkspaceEntry[]) => void;
-  onCopyPath: (entry: WorkspaceEntry) => void;
+  onCopyPath: (entry: { path: string }) => void;
   onMove: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
   /** An example opened in place: no New, Rename, Duplicate, Delete or drag to move (paperboat#75). */
   readOnly?: boolean;
@@ -181,8 +184,12 @@ export function Rail({
       ),
     ];
   });
+  // the other folders and files, below the classes: read only, no glyph (the kit's icon for the file's type)
+  const others = workspace?.others ?? [];
+  entries.push(...others.map((o): FileEntry => ({ path: o.path, name: o.name, depth: o.depth, kind: o.kind })));
+  const other = (entry?: FileEntry) => (entry ? others.find((o) => o.path === entry.path) : undefined);
   const find = (entry?: FileEntry) =>
-    entry ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined;
+    entry && !other(entry) ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined;
   const isPackage = (one?: WorkspaceEntry) => !!one && (one.kind === "package" || one.classKind === "package");
   // where New goes from a row: a package itself, else the package folder that holds the row (as the kit's menu does)
   const holder = (one?: WorkspaceEntry) =>
@@ -194,6 +201,12 @@ export function Rail({
   // the kit's file menu, as the tree gives it, with Check all first on a package (gap 10)
   const isClass = (path: string) => workspace?.entries.some((e) => e.path === path && e.kind === "class") ?? false;
   const menu = (entry?: FileEntry, chosen: FileEntry[] = []): MenuEntry[] => {
+    const not = other(entry);
+    if (not)
+      return [
+        ...(not.kind === "file" ? [{ id: "open", label: "Open", run: () => onOther?.(not.path) }, "-" as const] : []),
+        { id: "copy", label: "Copy path", run: () => onCopyPath(not) },
+      ];
     const files = makeFiles(
       chosen.map((c) => c.path),
       isClass,
@@ -335,14 +348,14 @@ export function Rail({
               : undefined
           }
           actions={{
-            onOpen: (entry, how) => onOpen(fileOf(entry.path), how?.keep),
+            onOpen: (entry, how) => (other(entry) ? onOther?.(entry.path) : onOpen(fileOf(entry.path), how?.keep)),
             // a one-file package's row opens its file as it unfolds
             onFolder: (entry) => {
               const one = find(entry);
               if (one?.kind === "class") onOpen(one.path);
             },
             onCopyPath: (entry) => {
-              const one = find(entry);
+              const one = find(entry) ?? other(entry);
               if (one) onCopyPath(one);
             },
             ...(readOnly
@@ -366,10 +379,14 @@ export function Rail({
                   onDeleteMany:
                     onDeleteMany &&
                     ((entries: FileEntry[]) =>
-                      onDeleteMany(entries.filter((e) => !e.path.includes("#")).flatMap((e) => find(e) ?? []))),
+                      onDeleteMany(
+                        entries.filter((e) => !other(e) && !e.path.includes("#")).flatMap((e) => find(e) ?? []),
+                      )),
+                  // only a class or package moves, and only into a package or the top folder (not an other folder)
                   onMove: (source: FileEntry, target?: FileEntry) => {
-                    const one = find(source);
-                    if (one) onMove(one, find(target));
+                    const one = find(source),
+                      into = find(target);
+                    if (one && !other(target) && (!target || into)) onMove(one, into);
                   },
                   onUndo,
                   onRedo,

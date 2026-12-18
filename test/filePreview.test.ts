@@ -54,6 +54,16 @@ test("cross-app files follow the setting and named app actions open directly", {
       });
       await mode.waitFor({ timeout: 5000 });
       assert.equal(await mode.getAttribute("aria-checked"), "true");
+      // Library card dimensions must not override the kit's theme and app illustrations.
+      const pictures = settings.locator('[role="radio"] svg.thumb');
+      assert.equal(await pictures.count(), 7);
+      for (const picture of await pictures.all()) {
+        const size = await picture.evaluate((svg) => {
+          const { width, height } = svg.getBoundingClientRect();
+          return [width, height];
+        });
+        assert.deepEqual(size, [112, 77]);
+      }
       await page.keyboard.press("Escape");
       await settings.waitFor({ state: "hidden", timeout: 5000 });
       const row = page.getByRole("treeitem", { name });

@@ -89,3 +89,41 @@ test("cross-app files follow the setting and named app actions open directly", {
     await browser.close();
   }
 });
+
+test("Delete on a read-only filename containing # never deletes the matching class", { skip: skipBuilt }, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    const deletes: unknown[] = [];
+    await openTank(page, dist, (message) => {
+      if (message.op === "tree")
+        return {
+          root,
+          entries: ["Tank", "Spare"].map((name) => ({
+            name,
+            path: `${root}/${name}.mo`,
+            kind: "class",
+            classKind: "model",
+            depth: 0,
+          })),
+          others: [{ name: "Spare.mo#note.md", path: "/w/Spare.mo#note.md", kind: "file", depth: 0 }],
+        };
+      if (message.op === "delete_class") deletes.push(message);
+      return reply(message);
+    });
+    const row = (name: string) => page.getByRole("treeitem", { name, exact: true });
+    await row("Spare.mo#note.md").press("Delete", { timeout: 5000 });
+    assert.deepEqual(deletes, []);
+    await page
+      .getByRole("treeitem")
+      .filter({ hasText: /Spare$/ })
+      .press("Delete", { timeout: 5000 });
+    await page.evaluate(
+      () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+    );
+    assert.equal(deletes.length, 1);
+    assert.match(JSON.stringify(deletes), /Spare\.mo/);
+  } finally {
+    await browser.close();
+  }
+});

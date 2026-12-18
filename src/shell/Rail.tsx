@@ -189,7 +189,7 @@ export function Rail({
   entries.push(...others.map((o): FileEntry => ({ path: o.path, name: o.name, depth: o.depth, kind: o.kind })));
   const other = (entry?: FileEntry) => (entry ? others.find((o) => o.path === entry.path) : undefined);
   const find = (entry?: FileEntry) =>
-    entry ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined;
+    entry && !other(entry) ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined;
   const isPackage = (one?: WorkspaceEntry) => !!one && (one.kind === "package" || one.classKind === "package");
   // where New goes from a row: a package itself, else the package folder that holds the row (as the kit's menu does)
   const holder = (one?: WorkspaceEntry) =>
@@ -379,12 +379,14 @@ export function Rail({
                   onDeleteMany:
                     onDeleteMany &&
                     ((entries: FileEntry[]) =>
-                      onDeleteMany(entries.filter((e) => !e.path.includes("#")).flatMap((e) => find(e) ?? []))),
+                      onDeleteMany(
+                        entries.filter((e) => !other(e) && !e.path.includes("#")).flatMap((e) => find(e) ?? []),
+                      )),
                   // only a class or package moves, and only into a package or the top folder (not an other folder)
                   onMove: (source: FileEntry, target?: FileEntry) => {
                     const one = find(source),
                       into = find(target);
-                    if (one && (!target || into)) onMove(one, into);
+                    if (one && !other(target) && (!target || into)) onMove(one, into);
                   },
                   onUndo,
                   onRedo,

@@ -709,11 +709,13 @@ export function useStudioStore(
         const m = current.current;
         if (!m) return;
         const target = file ?? m.file;
+        // A save to the model's own file is in place even when a caller passed that same path.
+        const destination = file && file !== m.file ? file : undefined;
         await writable();
         await enqueue(async () => {
           // a clean model in place: omc would only write it again, its final newline dropped (Ctrl S in the lock tab)
-          if (!file && !dirtyNow.current && drawn.current?.model !== m.name) return;
-          await write(m, target || undefined);
+          if (!destination && !dirtyNow.current && drawn.current?.model !== m.name) return;
+          await write(m, destination);
           say(`Saved ${m.name}${target ? ` to ${target}` : ""}`);
         });
       },

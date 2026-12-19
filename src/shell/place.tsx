@@ -339,7 +339,9 @@ export function usePlace(o: PlaceOf) {
         setDocs((list) => list.filter((d) => d.file !== old));
       }
     } catch (e) {
-      fail(e as Error, "articula.msg.not-saved");
+      const id =
+        e instanceof Error && "copyWritten" in e ? "articula.msg.save-as-copy-written" : "articula.msg.not-saved";
+      fail(e as Error, id);
     }
   };
   /** The server goes to a file's folder before it reads it, and stays there when omc then can't (typed text that

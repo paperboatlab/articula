@@ -258,7 +258,7 @@ export function TextStage({
             return why;
           }
           setError(messages.length ? notLoaded(messages) : why.message);
-          return kept();
+          return "copyWritten" in why ? why : kept();
         } finally {
           setBusy(false);
         }

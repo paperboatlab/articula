@@ -829,8 +829,16 @@ export function useStudioStore(
             await omc.op("save", { model: m.name, ...into, content: text }).catch((e: Error) => {
               throw Object.assign(e, { notWritten: true });
             });
-            const opened = await omc.op<{ file: string; model: string }>("open", { file: into.file });
-            const next = await readModel(omc, opened.model, opened.file, looks.current);
+            let opened: { file: string; model: string };
+            let next: StudioModel;
+            try {
+              opened = await omc.op<{ file: string; model: string }>("open", { file: into.file });
+              next = await readModel(omc, opened.model, opened.file, looks.current);
+            } catch (e) {
+              // Save as has already written the copy; a malformed file can fail only when omc opens it.
+              if (as) throw Object.assign(new Error((e as Error).message), { copyWritten: true });
+              throw e;
+            }
             setModel(next);
             setDirty(false);
             setSelection([]);

@@ -319,6 +319,11 @@
       "title": "Couldn't save"
     },
     {
+      "id": "articula.msg.save-as-copy-written",
+      "kind": "message",
+      "title": "Copy written, but it couldn't be opened"
+    },
+    {
       "id": "articula.msg.example-not-saved",
       "kind": "message",
       "title": "Not saved: the example is read-only"

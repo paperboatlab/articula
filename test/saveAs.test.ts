@@ -1,4 +1,4 @@
-// End to end in a browser (articula#436): Save as with text typed in the Text view and not saved puts it into the new
+// End to end in a browser (articula#436 and #446): Save as with text typed in the Text view and not saved puts it into the new
 // file, leaves the old one as it was last saved, and moves the window there, saved. Cancelled or failed, the text stays
 // typed and marked. In a browser tab the download has it. PB_SHOTS=<dir> keeps the Text view before and after, in light
 // and dark. Needs the built page (npm run build), the built server (npm run build:server), omc (paperboat's omc runtime)
@@ -50,7 +50,10 @@ async function shots(page: Page, name: string) {
   await page.emulateMedia({ colorScheme: "light" });
 }
 
-test("Save as keeps the text typed in the Text view (#436)", { skip, timeout: 300_000 }, async () => {
+test("Save as keeps typed text and reports a written copy for invalid text (#446)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
   const tmp = tempDir("articula-saveas-");
   const work = path.join(tmp, "work");
   const out = path.join(tmp, "elsewhere");
@@ -99,6 +102,13 @@ test("Save as keeps the text typed in the Text view (#436)", { skip, timeout: 30
       await toast.getByRole("button", { name: "Dismiss" }).click();
       await toast.waitFor({ state: "detached" });
     };
+    const copyWritten = async () => {
+      const toast = page.locator(".toast", { hasText: "Copy written, but it couldn't be opened" });
+      await toast.waitFor({ timeout: 60_000 });
+      assert.match((await toast.textContent()) ?? "", /Copy written, but it couldn't be opened/);
+      await toast.getByRole("button", { name: "Dismiss" }).click();
+      await toast.waitFor({ state: "detached" });
+    };
 
     await type("// typed");
     const typed = `${TANK}// typed`;
@@ -141,14 +151,16 @@ test("Save as keeps the text typed in the Text view (#436)", { skip, timeout: 30
     assert.equal(read(tank), TANK);
     assert.equal(await unsaved(), 0);
 
-    // text omc can't read, saved out of the workspace: the new file has it, the window stays, and Save still works
+    // text omc can't read, saved out of the workspace: the copy is written, the window stays on the old file, and Save still works
     const unreadable = path.join(tmp, "unreadable", "Broken.mo");
     await type("\n?");
     await saveAs(unreadable);
-    await failed(/what you typed is still here/);
+    await copyWritten();
     assert.equal(read(unreadable), `${TANK}// moved\n?`);
     assert.equal(read(moved), `${TANK}// moved`);
     assert.equal(await unsaved(), 1);
+    assert.equal(await page.title(), "● Moved.mo · Articula");
+    assert.match((await editor.textContent()) ?? "", /\?/);
     await editor.click();
     await page.keyboard.press(`${KEY}+End`);
     await page.keyboard.press("Backspace");

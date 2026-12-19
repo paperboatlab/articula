@@ -267,6 +267,18 @@
       "fix": "Read the reason; what you changed is still here, and Ctrl S tries again."
     },
     {
+      "id": "articula.msg.save-as-copy-written",
+      "level": "warning",
+      "from": "page",
+      "title": "Copy written, but it couldn't be opened",
+      "detail": "{error}",
+      "params": {
+        "error": "why the copy couldn't be opened"
+      },
+      "meaning": "Save as wrote the copy, but omc couldn't load its text, so this window stays on the current file with your text unsaved.",
+      "fix": "Fix the text in this window and save it; the copy remains where you saved it."
+    },
+    {
       "id": "articula.msg.example-not-saved",
       "level": "error",
       "from": "page",

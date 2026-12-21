@@ -392,7 +392,7 @@ TEST_CASE("Delete and Restore stay out of .git, in any spelling and through a li
 TEST_CASE("a file in the apps' own folders goes to the trash and comes back", "[server][trash]") {
   const auto [work, outside] = two_folders("articula_trash_own");
   articula::trash::Folder bin(work, work / ".articula" / "trash", "Articula");
-  for (const std::string path : {".articula/notes", ".malachite/views/plot.toml"}) {
+  for (const std::string path : {".articula/notes", ".paperboat/views/plot.toml"}) {
     INFO(path);
     fs::create_directories((work / path).parent_path());
     std::ofstream(work / path) << "mine";
@@ -432,5 +432,32 @@ TEST_CASE("a trashed link named like the entry's own trashed.json is never writt
   const std::string id = gone["id"];
   CHECK(json::parse(read_text(trash / id / "trashed.json"))["stored"] == "_/Trashed.json");
   CHECK(all_of(outside) == before);
+}
+
+TEST_CASE("a hub uses .paperboat/trash and .paperboat/hub.toml, with no .malachite fallback", "[server][trash]") {
+  const Store store;
+  mo::Omc omc;
+  fs::create_directories(store.hub / ".paperboat");
+  std::ofstream(store.hub / ".paperboat" / "hub.toml") << "name = \"tank-lab\"\nkeep = \"90d\"\n";
+  fs::create_directories(store.hub / ".malachite");
+  std::ofstream(store.hub / ".malachite" / "hub.toml") << "name = \"legacy\"\nkeep = \"1y\"\n";
+  std::ofstream(store.hub / "Tank.mo") << "model Tank\nend Tank;\n";
+
+  REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
+  const json gone = op(omc, {{"op", "delete_class"}, {"file", (store.hub / "Tank.mo").string()}, {"name", "Tank"}});
+  REQUIRE(gone["ok"] == true);
+  const std::string id = gone["result"]["id"];
+  CHECK(fs::exists(store.hub / ".paperboat" / "trash" / id / "Tank.mo"));
+  CHECK_FALSE(fs::exists(store.hub / ".malachite" / "trash"));
+
+  const json listed = op(omc, {{"op", "trash_list"}})["result"];
+  REQUIRE(listed["list"].size() == 1);
+  CHECK(listed["list"][0]["id"] == id);
+  CHECK(listed["keep"] == 90LL * 86400000LL);
+
+  REQUIRE(op(omc, {{"op", "trash_restore"}, {"entry", id}})["ok"] == true);
+  CHECK(fs::exists(store.hub / "Tank.mo"));
+  CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "trash" / id));
+  op(omc, {{"op", "close_workspace"}});
 }
 #endif

@@ -73,7 +73,7 @@ namespace {
 // ── Hubs (paperboat#16): Malachite's, read through `paperboat hub list --json` (no Malachite, no hub).
 // Articula opens files one by one, so the file decides the hub: Open and Save as pick from a hub's tree.
 
-// The .mo files under `root` and the folders that hold them, in tree order; dot-folders (.malachite, .git) never.
+// The .mo files under `root` and the folders that hold them, in tree order; dot-folders (.paperboat, .git) never.
 json hub_tree(const fs::path& root, std::size_t* count = nullptr) {
   const std::set<std::string> skip = {"build", "dist", "node_modules", "__pycache__"};
   json entries = json::array();

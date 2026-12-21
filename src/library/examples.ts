@@ -10,6 +10,7 @@ import {
   installOffer,
   offeredAddons,
   type Example,
+  type ExampleOfferAdapter,
   type OfferedAddon,
   type SearchItem,
   type useToasts,
@@ -58,39 +59,39 @@ export function useExamples(
       () => said([]),
     );
   };
+  const exampleOpen = (id: string) => omc.op("example_open", copyTo ? { example: id, to: copyTo } : { example: id });
+  const offerFromOpen = (id: string, result: unknown) => {
+    const i = installOffer(result);
+    if (i)
+      offerExample({
+        id,
+        name: examples.find((x) => x.id === id)?.name ?? id.split("/").pop()!,
+        pkg: i.package,
+        version: i.version || undefined,
+      });
+  };
   const openExample = (id: string) =>
-    omc.op("example_open", copyTo ? { example: id, to: copyTo } : { example: id }).then(
-      (r) => {
-        const i = installOffer(r);
-        if (i)
-          offerExample({
-            id,
-            name: examples.find((x) => x.id === id)?.name ?? id.split("/").pop()!,
-            pkg: i.package,
-            version: i.version || undefined,
-          });
-      },
+    exampleOpen(id).then(
+      (r) => offerFromOpen(id, r),
       (e) => fail(e, "articula.msg.example-not-opened"),
     );
-  const installAndOpen = (o: Offer) => {
+  const offerAdapter = (o: Offer): ExampleOfferAdapter => {
     const version = o.version ?? examples.find((x) => x.id === o.id)?.version ?? "";
-    const t = show({
-      ...toast("articula.msg.library-installing", { package: o.pkg, line: `for the example ${o.name}` }),
-      state: "working",
-    });
-    omc
-      .op<{ job: number }>("package_install", { package: o.pkg, version })
-      .then(({ job }) =>
-        waitJob(
-          omc,
-          job,
-          (line) =>
-            show({ id: t, ...toast("articula.msg.library-installing", { package: o.pkg, line }), state: "working" }),
-          o.pkg,
-        ),
-      )
-      .then(
-        async () => {
+    return {
+      install: async () => {
+        const t = show({
+          ...toast("articula.msg.library-installing", { package: o.pkg, line: `for the example ${o.name}` }),
+          state: "working",
+        });
+        try {
+          const { job } = await omc.op<{ job: number }>("package_install", { package: o.pkg, version });
+          await waitJob(
+            omc,
+            job,
+            (line) =>
+              show({ id: t, ...toast("articula.msg.library-installing", { package: o.pkg, line }), state: "working" }),
+            o.pkg,
+          );
           await readExamples();
           show({
             id: t,
@@ -100,10 +101,32 @@ export function useExamples(
               example: o.name,
             }),
           });
-          await openExample(o.id);
-        },
-        (e) => show({ id: t, ...failed("articula.msg.library-not-installed", e, { package: o.pkg }) }),
-      );
+        } catch (e) {
+          show({ id: t, ...failed("articula.msg.library-not-installed", e, { package: o.pkg }) });
+          throw e;
+        }
+      },
+      open: async () => {
+        try {
+          const result = await exampleOpen(o.id);
+          const i = installOffer(result);
+          if (i) {
+            offerExample({
+              id: o.id,
+              name: examples.find((x) => x.id === o.id)?.name ?? o.name,
+              pkg: i.package,
+              version: i.version || undefined,
+            });
+            throw new Error(`${o.name} still needs ${i.package} to open`);
+          }
+        } catch (e) {
+          const error = e instanceof Error ? e : new Error(String(e));
+          fail(error, "articula.msg.example-not-opened");
+          throw error;
+        }
+      },
+      error: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+    };
   };
   // Ctrl K's line over the keys for an example of a package you don't have: what Enter does
   const footer = (sel: SearchItem | undefined) => {
@@ -113,5 +136,5 @@ export function useExamples(
         : undefined;
     return e ? exampleLine(e) : undefined;
   };
-  return { examples, offer, offerExample, closeOffer: () => setOffer(null), openExample, installAndOpen, footer };
+  return { examples, offer, offerExample, closeOffer: () => setOffer(null), openExample, offerAdapter, footer };
 }

@@ -293,7 +293,7 @@ export function usePlace(o: PlaceOf) {
     offerExample,
     closeOffer,
     openExample,
-    installAndOpen,
+    offerAdapter,
     footer: exampleFooter,
   } = useExamples(omc, copyTo, show, fail, state.dialogs.search);
   const banner = example && (
@@ -404,7 +404,7 @@ export function usePlace(o: PlaceOf) {
     exampleFooter,
     examples,
     guard,
-    installAndOpen,
+    offerAdapter,
     newHub,
     offer,
     offerExample,

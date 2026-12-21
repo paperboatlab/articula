@@ -3,6 +3,7 @@
 import {
   type Command,
   ExampleOffer,
+  type ExampleOfferAdapter,
   type HelpProvider,
   HelpScope,
   HelpWindow,
@@ -58,7 +59,7 @@ export type WindowDialogsProps = {
   exportWhy: string;
   helpProvider: HelpProvider;
   hub: AppHub | undefined;
-  installAndOpen: (o: Offer) => void;
+  offerAdapter: (o: Offer) => ExampleOfferAdapter;
   messages: Message[];
   model: StudioModel | undefined;
   notes: ReturnType<typeof useToasts>;
@@ -107,7 +108,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
     exportWhy,
     helpProvider,
     hub,
-    installAndOpen,
+    offerAdapter,
     messages,
     model,
     notes,
@@ -248,12 +249,13 @@ export function WindowDialogs(o: WindowDialogsProps) {
       {offer && (
         <HelpScope id={HELP["example-offer"]}>
           <ExampleOffer
+            key={`${offer.id}:${offer.pkg}:${offer.version ?? ""}`}
             name={offer.name}
             pkg={offer.pkg}
             version={offer.version}
             index={offer.index}
             adds={offer.adds}
-            onInstall={() => installAndOpen(offer)}
+            adapter={offerAdapter(offer)}
             onClose={closeOffer}
           />
         </HelpScope>

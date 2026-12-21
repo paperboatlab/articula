@@ -25,7 +25,6 @@ test("example offer cancels safely and installs once before opening in its desti
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eo-"));
   const context = await chromium.launchPersistentContext(path.join(dir, "p"), {
     executablePath: chrome,
-    headless: false,
   });
   try {
     const page = await context.newPage();
@@ -88,7 +87,6 @@ test("install and open failures stay retryable; open retry does not reinstall", 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "er-"));
   const context = await chromium.launchPersistentContext(path.join(dir, "p"), {
     executablePath: chrome,
-    headless: false,
   });
   try {
     const page = await context.newPage();

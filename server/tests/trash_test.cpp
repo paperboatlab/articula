@@ -460,4 +460,53 @@ TEST_CASE("a hub uses .paperboat/trash and .paperboat/hub.toml, with no .malachi
   CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "trash" / id));
   op(omc, {{"op", "close_workspace"}});
 }
+
+// 21 December 2026 (owner): no compatibility for `.malachite/`. What an earlier Malachite left there is never read,
+// written, listed or cleared by this build, and so never lost.
+TEST_CASE("a folder with only .malachite/ keeps it as it was: read by nothing, changed by nothing", "[server][trash]") {
+  const Store store;
+  mo::Omc omc;
+  const auto leave = [](const fs::path& root) {
+    fs::create_directories(root / ".malachite" / "views");
+    std::ofstream(root / ".malachite" / "hub.toml") << "id = \"h_legacy\"\nname = \"legacy\"\nkeep = \"1y\"\n";
+    std::ofstream(root / ".malachite" / "views" / "plot.toml") << "kind = \"plot\"\n";
+    entry_at(root / ".malachite" / "trash" / "old-1", "Old.mo");  // a year 2000 entry: a sweep would take it
+    std::ofstream(root / "Tank.mo") << "model Tank\nend Tank;\n";
+  };
+  const auto theirs = [](const fs::path& root) { return all_of(root / ".malachite"); };
+  const auto trash_and_back = [&](const fs::path& root) {
+    const json gone = op(omc, {{"op", "delete_class"}, {"file", (root / "Tank.mo").string()}, {"name", "Tank"}});
+    REQUIRE(gone["ok"] == true);
+    const std::string id = gone["result"]["id"];
+    REQUIRE(op(omc, {{"op", "trash_restore"}, {"entry", id}})["ok"] == true);
+    CHECK(fs::exists(root / "Tank.mo"));
+    return id;
+  };
+
+  // not a hub to paperboat: a folder like any other, its own `.articula/trash/` and 30 days
+  const fs::path folder = store.base / "plain";
+  leave(folder);
+  const auto folder_before = theirs(folder);
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", folder.string()}})["result"]["kind"] == "folder");
+  CHECK(op(omc, {{"op", "trash_list"}})["result"]["list"].empty());
+  CHECK(op(omc, {{"op", "trash_list"}})["result"]["keep"] == 30LL * 86400000LL);
+  trash_and_back(folder);
+  CHECK(fs::exists(folder / ".articula"));
+  CHECK_FALSE(fs::exists(folder / ".paperboat"));
+  CHECK(theirs(folder) == folder_before);
+
+  // still listed as a hub (a paperboat from before the rename): its own `.paperboat/trash/`, `keep` as when there is
+  // no hub.toml in it, which is for ever; the old folder is never the trash, so what is in it is not swept
+  leave(store.hub);
+  const auto hub_before = theirs(store.hub);
+  REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
+  CHECK(op(omc, {{"op", "trash_list"}})["result"]["list"].empty());
+  CHECK(op(omc, {{"op", "trash_list"}})["result"]["keep"].is_null());
+  const std::string id = trash_and_back(store.hub);
+  CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "trash" / id));
+  CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "hub.toml"));
+  CHECK_FALSE(fs::exists(store.hub / ".articula"));
+  CHECK(theirs(store.hub) == hub_before);
+  op(omc, {{"op", "close_workspace"}});
+}
 #endif

@@ -1,0 +1,61 @@
+// The window's live texts, one per file however many views show it.
+import { liveText } from "./liveText.ts";
+import type { Link, LiveFile, LiveText } from "./types.ts";
+
+let connect: ((path: string) => Link) | undefined;
+const open = new Map<string, ReturnType<typeof liveText>>();
+/** Files the window showed and shows no more, oldest first. */
+const left: string[] = [];
+/** How many of those stay connected, with their text history: a browser has few streams to one host. */
+const KEPT = 2;
+
+/** How this window reaches a file's live text: the shared hub's connection, or a test's. */
+export function connectWith(next: (path: string) => Link) {
+  connect = next;
+}
+
+function reach(path: string) {
+  let live = open.get(path);
+  if (!live) {
+    if (!connect) throw new Error("Only a shared hub has live text");
+    live = liveText(path, connect(path));
+    open.set(path, live);
+  }
+  return live;
+}
+
+/** The live text of `path` (relative to the hub), opened on first use. */
+export function openLive(path: string): LiveText {
+  return reach(path);
+}
+
+/** The window shows the file: its live text, as it was left if it still is connected. */
+export function showLive(path: string): LiveFile {
+  const at = left.indexOf(path);
+  const live = reach(path);
+  if (at >= 0) {
+    left.splice(at, 1);
+    live.show();
+  }
+  return live;
+}
+
+/** The window shows another file: what was typed goes out. A file with words still to write is never closed. */
+export async function leaveLive(path: string) {
+  const live = open.get(path);
+  if (!live) return;
+  left.push(path);
+  await live.part();
+  for (const old of left.slice(0, -KEPT)) if (open.get(old)?.written()) closeLive(old);
+}
+
+/** Whether something typed or drawn in this window isn't in its file yet. */
+export const unwritten = () => [...open.values()].some((live) => !live.written());
+
+/** The window has the file open no more. */
+export function closeLive(path: string) {
+  open.get(path)?.close();
+  open.delete(path);
+  const at = left.indexOf(path);
+  if (at >= 0) left.splice(at, 1);
+}

@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "ids": [
     {
       "id": "articula.page.start",
@@ -142,16 +142,6 @@
       "id": "articula.dialog.open-local",
       "kind": "dialog",
       "title": "Open a model"
-    },
-    {
-      "id": "articula.dialog.connect-hub",
-      "kind": "dialog",
-      "title": "Connect to a hub"
-    },
-    {
-      "id": "articula.dialog.new-hub",
-      "kind": "dialog",
-      "title": "New hub"
     },
     {
       "id": "articula.dialog.open-from-hub",
@@ -359,11 +349,6 @@
       "title": "Couldn't open the example"
     },
     {
-      "id": "articula.msg.hub-not-made",
-      "kind": "message",
-      "title": "Couldn't make the hub"
-    },
-    {
       "id": "articula.msg.launcher-not-opened",
       "kind": "message",
       "title": "Couldn't open the Launcher"
@@ -467,6 +452,16 @@
       "id": "articula.msg.outside-folder",
       "kind": "message",
       "title": "{path} is outside {root}"
+    },
+    {
+      "id": "articula.msg.other-hub",
+      "kind": "message",
+      "title": "another window opened another hub: nothing was read or written"
+    },
+    {
+      "id": "articula.msg.other-file",
+      "kind": "message",
+      "title": "{model} isn't the one this window read from {file} any more: nothing is written"
     },
     {
       "id": "articula.msg.read-in-workspace",
@@ -642,6 +637,21 @@
       "id": "articula.msg.save-comment",
       "kind": "message",
       "title": "{model} isn't saved: the comment {comment} would be lost"
+    },
+    {
+      "id": "articula.msg.does-not-parse",
+      "kind": "message",
+      "title": "Nothing changed: the text has an error"
+    },
+    {
+      "id": "articula.msg.draw-gone",
+      "kind": "message",
+      "title": "Nothing changed: {name} isn't in the text any more"
+    },
+    {
+      "id": "articula.msg.draw-refused",
+      "kind": "message",
+      "title": "Nothing changed: {why}"
     },
     {
       "id": "articula.msg.not-allowed",
@@ -917,11 +927,6 @@
       "id": "articula.msg.settings-locked",
       "kind": "message",
       "title": "paperboat settings set: no answer in 10 s (another app may hold its lock)"
-    },
-    {
-      "id": "articula.msg.hub-name",
-      "kind": "message",
-      "title": "a hub's name is a few words, no / or \\"
     },
     {
       "id": "articula.msg.hub-folder-missing",

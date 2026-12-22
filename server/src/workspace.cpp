@@ -155,20 +155,6 @@ json op_hub_files(const json& in) {
   return hub_tree(root);
 }
 
-// New hub… : `paperboat hub new <name>` makes it in the default folder (Malachite's); the list again.
-json op_hub_new(const json& in) {
-  const std::string name = in.value("name", "");
-  if (name.empty() || name.size() > 64 || name[0] == '-' || name.find_first_of("/\\") != std::string::npos)
-    throw say("articula.msg.hub-name");
-  const fs::path log = fs::temp_directory_path() / "articula-hub-new.log";
-  if (run_paperboat({"hub", "new", name}, log) != 0) {
-    std::ifstream f(log);
-    std::string why((std::istreambuf_iterator<char>(f)), {});
-    throw say("articula.msg.paperboat-said", {{"why", why.empty() ? "paperboat hub new failed" : why}});
-  }
-  return op_hubs();
-}
-
 // Simplicial's page (started when it isn't running, no window: the page opens one) on a station Articula
 // started: `<its url>?station=ws://localhost:<port>`, which opens on the station's starter.
 json op_open_simplicial(const json& in) {

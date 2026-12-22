@@ -22,6 +22,7 @@
 #include <random>
 #include <regex>
 #include <set>
+#include <shared_mutex>
 #include <sstream>
 #include <string_view>
 #include <thread>
@@ -204,6 +205,19 @@ std::string unescape(std::string_view s) {
   return out;
 }
 
+// A page is on another folder or hub than the open one: `named` is the root it gave, when it gave one.
+bool elsewhere(const json& named) {
+  return named.is_string() && named.get<std::string>() != current_place().root.string();
+}
+
+// The same of a page's HTTP request (`x-articula-workspace`, percent-encoded): refused.
+ix::HttpResponsePtr refused_elsewhere(const ix::HttpRequestPtr& request) {
+  const auto named = request->headers.find("x-articula-workspace");
+  if (named == request->headers.end() || !elsewhere(json(unescape(named->second)))) return nullptr;
+  return respond(409, "application/json",
+                 json{{"error", words("articula.msg.other-hub")}, {"msg", "articula.msg.other-hub"}}.dump());
+}
+
 // The built app's files, only from inside `app`; `/` is index.html.
 
 ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request) {
@@ -222,6 +236,12 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
   }
   // Screenshot and annotate's Save (the kit's): POST /api/screenshot?name=<file>, the bytes as the body, into
   // the open folder's or hub's screenshots/; GET /api/screenshot lists what is there
+  // the open folder's or hub's files, for the page that is on it
+  std::shared_lock<std::shared_mutex> staying(server_state().workspace.moving, std::defer_lock);
+  if (path == "/api/screenshot" || path == "/api/file") {
+    staying.lock();
+    if (const auto no = refused_elsewhere(request)) return no;
+  }
   if (request->method == "GET" && path == "/api/screenshot") {
     try {
       return respond(200, "application/json", op_screenshots().dump());
@@ -292,10 +312,16 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
 
 // One articula/0 op: what answers it, and whether it only reads or writes files. A disk-only op never starts omc for
 // the Console's messages (the Start page needs none), nor does `open` with nothing to open.
+// Every op but one that asks nothing of the open folder or hub (`anywhere`) reads or writes it, and is refused from a
+// page that is on another one. One that `moves` may switch it, and runs alone; a `run` of a model (long, nothing written
+// in the folder) holds no switch back.
 struct Op {
   using Run = std::function<json(Omc&, const json&, const Session&)>;
   Run run;
   bool disk_only = false;
+  bool anywhere = false;
+  bool moves = false;
+  bool runs = false;
 };
 
 // An op's function as the table calls it, whatever of (omc, in, session) it takes.
@@ -320,40 +346,39 @@ Op::Run route(json (*f)()) {
 // Every articula/0 op by its name, but `omc` and `cancel`, which handle() answers itself.
 const std::map<std::string, Op>& ops() {
   static const std::map<std::string, Op> table = {
-      {"open", {.run = route(op_open), .disk_only = false}},
+      {"open", {.run = route(op_open), .disk_only = false, .moves = true}},
       {"packages", {.run = route(op_packages), .disk_only = false}},
-      {"workspace", {.run = route(op_workspace), .disk_only = true}},
-      {"open_folder", {.run = route(op_open_folder), .disk_only = true}},
-      {"connect", {.run = route(op_connect), .disk_only = true}},
-      {"close_workspace", {.run = route(op_close_workspace), .disk_only = true}},
+      {"workspace", {.run = route(op_workspace), .disk_only = true, .anywhere = true}},
+      {"open_folder", {.run = route(op_open_folder), .disk_only = true, .anywhere = true, .moves = true}},
+      {"connect", {.run = route(op_connect), .disk_only = true, .anywhere = true, .moves = true}},
+      {"close_workspace", {.run = route(op_close_workspace), .disk_only = true, .moves = true}},
       {"tree", {.run = route(op_tree), .disk_only = true}},
-      {"recent", {.run = route(op_recent), .disk_only = true}},
-      {"recent_forget", {.run = route(op_recent_forget), .disk_only = true}},
-      {"settings", {.run = route(op_settings), .disk_only = true}},
-      {"settings_write", {.run = route(op_settings_write), .disk_only = true}},
+      {"recent", {.run = route(op_recent), .disk_only = true, .anywhere = true}},
+      {"recent_forget", {.run = route(op_recent_forget), .disk_only = true, .anywhere = true}},
+      {"settings", {.run = route(op_settings), .disk_only = true, .anywhere = true}},
+      {"settings_write", {.run = route(op_settings_write), .disk_only = true, .anywhere = true}},
       {"git", {.run = route(op_git), .disk_only = true}},
-      {"config", {.run = route(op_config), .disk_only = true}},
-      {"about", {.run = route(op_about), .disk_only = true}},
-      {"hubs", {.run = route(op_hubs), .disk_only = true}},
-      {"hub_files", {.run = route(op_hub_files), .disk_only = true}},
-      {"hub_new", {.run = route(op_hub_new), .disk_only = true}},
-      {"open_simplicial", {.run = route(op_open_simplicial), .disk_only = true}},
-      {"apps", {.run = route(op_apps), .disk_only = false}},
-      {"sessions", {.run = route(op_sessions), .disk_only = false}},
-      {"app_open", {.run = route(op_app_open), .disk_only = false}},
+      {"config", {.run = route(op_config), .disk_only = true, .anywhere = true}},
+      {"about", {.run = route(op_about), .disk_only = true, .anywhere = true}},
+      {"hubs", {.run = route(op_hubs), .disk_only = true, .anywhere = true}},
+      {"hub_files", {.run = route(op_hub_files), .disk_only = true, .anywhere = true}},
+      {"open_simplicial", {.run = route(op_open_simplicial), .disk_only = true, .anywhere = true}},
+      {"apps", {.run = route(op_apps), .disk_only = false, .anywhere = true}},
+      {"sessions", {.run = route(op_sessions), .disk_only = false, .anywhere = true}},
+      {"app_open", {.run = route(op_app_open), .disk_only = false, .anywhere = true}},
       {"uses", {.run = route(op_uses), .disk_only = false}},
-      {"package_check", {.run = route(op_package_check), .disk_only = true}},
-      {"package_install", {.run = route(op_package_install), .disk_only = true}},
-      {"package_install_state", {.run = route(op_package_install_state), .disk_only = true}},
+      {"package_check", {.run = route(op_package_check), .disk_only = true, .anywhere = true}},
+      {"package_install", {.run = route(op_package_install), .disk_only = true, .anywhere = true}},
+      {"package_install_state", {.run = route(op_package_install_state), .disk_only = true, .anywhere = true}},
       {"package_make", {.run = route(op_package_make), .disk_only = true}},
       {"package_install_made", {.run = route(op_package_install_made), .disk_only = true}},
-      {"package_pack", {.run = route(op_package_pack), .disk_only = true}},
-      {"open_packages", {.run = route(op_open_packages), .disk_only = true}},
-      {"manage_runtimes", {.run = route(op_manage_runtimes), .disk_only = true}},
-      {"examples", {.run = route(op_examples), .disk_only = true}},
-      {"example_open", {.run = route(op_example_open), .disk_only = true}},
-      {"package_plan", {.run = route(op_package_plan), .disk_only = true}},
-      {"example_copy", {.run = route(op_example_copy), .disk_only = true}},
+      {"package_pack", {.run = route(op_package_pack), .disk_only = true, .anywhere = true}},
+      {"open_packages", {.run = route(op_open_packages), .disk_only = true, .anywhere = true}},
+      {"manage_runtimes", {.run = route(op_manage_runtimes), .disk_only = true, .anywhere = true}},
+      {"examples", {.run = route(op_examples), .disk_only = true, .anywhere = true}},
+      {"example_open", {.run = route(op_example_open), .disk_only = true, .anywhere = true}},
+      {"package_plan", {.run = route(op_package_plan), .disk_only = true, .anywhere = true}},
+      {"example_copy", {.run = route(op_example_copy), .disk_only = true, .anywhere = true}},
       {"create_class", {.run = route(op_create_class), .disk_only = false}},
       {"new_package", {.run = route(op_new_package), .disk_only = false}},
       {"duplicate_class", {.run = route(op_duplicate_class), .disk_only = false}},
@@ -381,7 +406,7 @@ const std::map<std::string, Op>& ops() {
       {"transfer", {.run = route(op_transfer), .disk_only = false}},
       {"read_data", {.run = route(op_read_data), .disk_only = true}},
       {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
-      {"simulate", {.run = route(op_simulate), .disk_only = false}},
+      {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true}},
   };
   return table;
 }
@@ -411,6 +436,22 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     out["result"] = op_cancel(omc);
     return wire(out);
   }
+  const auto known = ops().find(op);
+  const Op* entry = known == ops().end() ? nullptr : &known->second;  // none: `omc`, which is of the open folder or hub
+  auto& switching = server_state().workspace.moving;
+  std::unique_lock<std::shared_mutex> alone(switching, std::defer_lock);
+  std::shared_lock<std::shared_mutex> staying(switching, std::defer_lock);
+  if (entry && entry->moves) alone.lock();
+  else if (!entry || !(entry->anywhere || entry->runs)) staying.lock();
+  // A page names the folder or hub it is on (`workspace`: its root, "" on the Start page): for another than the open
+  // one, nothing is read or written. A program that names none is served.
+  if (!(entry && entry->anywhere) && elsewhere(in.value("workspace", json()))) {
+    out["ok"] = false;
+    out["error"] = words("articula.msg.other-hub");
+    out["msg"] = "articula.msg.other-hub";
+    out["workspace"] = op_workspace();
+    return wire(out);
+  }
   // A client asking for getErrorString wants the messages from the previous operation, which
   // the log drain already read. Everything else starts a fresh read.
   const bool errors_read = op == "omc" && in.contains("expr") && in["expr"].is_string() &&
@@ -418,6 +459,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   if (!errors_read) omc.clear_messages();
   bool restarted = false;
   try {
+    // an edit or a save of a class names the file the page read it from
+    if (in.contains("from") && in["from"].is_string()) refuse_other_file(omc, in);
     if (errors_read) {
       out["result"] = omc.take_errors();
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
@@ -439,15 +482,15 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
       out["result"] = omc.call(expr);
-    } else if (const auto it = ops().find(op); it != ops().end()) {
-      out["result"] = it->second.run(omc, in, session);
+    } else if (entry) {
+      out["result"] = entry->run(omc, in, session);
     } else {
       out["ok"] = false;
       out["error"] = words(
           "articula.msg.bad-request",
           {{"why",
             "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, "
-            "recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, "
+            "recent_forget, settings, settings_write, config, about, hubs, hub_files, "
             "open_simplicial, manage_runtimes, make_machine, examples, example_open, example_copy, create_class, "
             "new_package, "
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
@@ -486,8 +529,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   // Drain once per operation so the Console hears omc, and a later getErrorString can read it.
   // If an op already read the messages (errors() or its own drain), keep that read. The disk-only ops never start omc
   // for it.
-  const auto known = ops().find(op);
-  const bool disk_only = known != ops().end() && known->second.disk_only;
+  const bool disk_only = entry && entry->disk_only;
   // a never-started omc has said nothing, nor has one just ended (the next call starts it)
   if (!errors_read && !restarted && !disk_only && !omc.version().empty()) {
     try {
@@ -657,7 +699,15 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           }
           // Each connection has its own callback thread; omc serialises the calls.
           const Session session{[&ws](const std::string& text) { ws.sendText(text); }, file};
+          const fs::path was = current_place().root;
           if (std::string reply = handle(omc, msg->str, session); !reply.empty()) ws.sendText(reply);
+          // the open folder or hub switched: the other pages hear it
+          if (current_place().root != was) {
+            const std::string text = wire({{"op", "workspace"}, {"workspace", op_workspace()}});
+            std::lock_guard lock(mutex);
+            for (auto* other : std::set<ix::WebSocket*>(clients))
+              if (other != &ws) other->sendText(text);
+          }
         }
       });
   if (auto [ok, error] = server.listen(); !ok) {

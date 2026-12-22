@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-messages/1",
   "app": "articula",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "messages": [
     {
       "id": "articula.msg.omc-back",
@@ -363,18 +363,6 @@
       "fix": "Read the reason; Ctrl K lists the examples there are."
     },
     {
-      "id": "articula.msg.hub-not-made",
-      "level": "error",
-      "from": "page",
-      "title": "Couldn't make the hub",
-      "detail": "{error}",
-      "params": {
-        "error": "why"
-      },
-      "meaning": "paperboat couldn't make the hub.",
-      "fix": "Read the reason: a name taken, or a folder you can't write."
-    },
-    {
       "id": "articula.msg.launcher-not-opened",
       "level": "error",
       "from": "page",
@@ -616,6 +604,26 @@
       },
       "meaning": "A package is deleted only inside the open folder.",
       "fix": "Delete it from the folder it is in."
+    },
+    {
+      "id": "articula.msg.other-hub",
+      "level": "error",
+      "from": "server",
+      "title": "another window opened another hub: nothing was read or written",
+      "meaning": "The window is on one folder or hub, and another was opened since, from another window. What the window asks is for its own only.",
+      "fix": "A window with everything saved shows the open one by itself. One with something not saved goes on once its own is open again."
+    },
+    {
+      "id": "articula.msg.other-file",
+      "level": "error",
+      "from": "server",
+      "title": "{model} isn't the one this window read from {file} any more: nothing is written",
+      "params": {
+        "model": "the model",
+        "file": "the file the window read it from"
+      },
+      "meaning": "OpenModelica holds one class of a name, and another window opened another file's class of this name since.",
+      "fix": "Save again: the window reads its own file again first."
     },
     {
       "id": "articula.msg.read-in-workspace",
@@ -982,6 +990,36 @@
       },
       "meaning": "omc would write this comment of the class outside it, where the save keeps the file's own text.",
       "fix": "Move the comment in the Text view, then save again."
+    },
+    {
+      "id": "articula.msg.does-not-parse",
+      "level": "error",
+      "from": "server",
+      "title": "Nothing changed: the text has an error",
+      "meaning": "A change on the diagram is written into the file's own text, which can't be read through.",
+      "fix": "Correct the text in the Text view."
+    },
+    {
+      "id": "articula.msg.draw-gone",
+      "level": "error",
+      "from": "server",
+      "title": "Nothing changed: {name} isn't in the text any more",
+      "params": {
+        "name": "the part or class the change was of"
+      },
+      "meaning": "The text changed after the diagram was read, and what this change names is no longer in it.",
+      "fix": "Make the change again once the diagram shows the new text."
+    },
+    {
+      "id": "articula.msg.draw-refused",
+      "level": "error",
+      "from": "server",
+      "title": "Nothing changed: {why}",
+      "params": {
+        "why": "what stands in the way"
+      },
+      "meaning": "A change on the diagram rewrites only the declarations, connections and annotations it is about. This one can't be made that way.",
+      "fix": "Make the change in the Text view."
     },
     {
       "id": "articula.msg.not-allowed",
@@ -1555,14 +1593,6 @@
       "title": "paperboat settings set: no answer in 10 s (another app may hold its lock)",
       "meaning": "settings.json is written by one app at a time, and another held it too long.",
       "fix": "Try again; if it stays, restart the app that hangs."
-    },
-    {
-      "id": "articula.msg.hub-name",
-      "level": "error",
-      "from": "server",
-      "title": "a hub's name is a few words, no / or \\",
-      "meaning": "A hub's name can't hold slashes.",
-      "fix": "Change the name."
     },
     {
       "id": "articula.msg.hub-folder-missing",

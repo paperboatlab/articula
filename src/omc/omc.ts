@@ -35,6 +35,7 @@ type Reply = {
   reason?: string;
   msg?: string;
   op?: string;
+  workspace?: OpenPlace;
   stage?: string;
   fraction?: number;
   level?: OmcLog["level"];
@@ -44,10 +45,20 @@ type Reply = {
   column?: number;
 } & Partial<OmcStatus>;
 type Waiter = {
+  op: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
   progress?: (stage: string, fraction: number) => void;
 };
+
+/** The folder or hub the server has open, as its `workspace` op says it (no root: none, the Start page). */
+export type OpenPlace = { kind: string | null; root?: string; name?: string };
+
+/** The ops that may switch the open folder or hub. */
+const MOVES = new Set(["open", "open_folder", "connect", "close_workspace"]);
+
+/** Whose class an expression edits: the model, and the file this window read it from. */
+export type Of = { model: string; from?: string };
 
 /** An op's arguments: anything but `id`, the message's own. */
 export type OpArgs = Record<string, unknown> & { id?: never };
@@ -62,6 +73,13 @@ export class OmcClient {
   private readonly waiting = new Map<number, Waiter>();
   private next = 1;
   private closing = false;
+  /** The root of the folder or hub this window is on ("": the Start page), which every request names: the server reads
+   *  and writes nothing for another. Unknown until the server first says which is open. */
+  private on: string | undefined;
+  /** Switches this window has asked for and not heard of yet. */
+  private moving = 0;
+  private elsewhere: OpenPlace | null = null;
+  private readonly elsewhereListeners = new Set<(open: OpenPlace | null) => void>();
   private readonly open: Promise<void>;
 
   private readonly onStatus: (status: OmcStatus) => void;
@@ -117,9 +135,44 @@ export class OmcClient {
     return () => void this.runtimeListeners.delete(fn);
   }
 
-  // omc's answer as text (`true`, `"…"`, `{…}`); rejects with omc's or the server's words.
-  async call(expr: string): Promise<string> {
-    return String(await this.send({ op: "omc", expr }));
+  /** `fn` with the server's open folder or hub while it isn't this window's (another window switched), and with null
+   *  once it is again; returns stop. */
+  onElsewhere(fn: (open: OpenPlace | null) => void): () => void {
+    fn(this.elsewhere);
+    this.elsewhereListeners.add(fn);
+    return () => void this.elsewhereListeners.delete(fn);
+  }
+
+  /** Another window has another folder or hub open. */
+  get away(): boolean {
+    return this.elsewhere !== null;
+  }
+
+  /** For work of several requests, which is of the folder or hub the window is on now: `left` once it switched or
+   *  another window did, and `calls` that ask nothing from then on, so the other's omc isn't asked about this one's. */
+  here(): { left: () => boolean; calls: OmcCalls } {
+    const on = this.on;
+    const left = () => (on !== undefined && this.on !== on) || this.away;
+    const ask = <T>(go: () => Promise<T>) => (left() ? Promise.reject(new Error("the window left its folder")) : go());
+    return {
+      left,
+      calls: {
+        call: (expr, of) => ask(() => this.call(expr, of)),
+        op: <T>(op: string, args?: OpArgs, progress?: (stage: string, fraction: number) => void) =>
+          ask(() => this.op<T>(op, args, progress)),
+      },
+    };
+  }
+
+  /** This window's folder or hub, for a request over HTTP, as every message names it. */
+  get headers(): Record<string, string> {
+    return this.on === undefined ? {} : { "x-articula-workspace": encodeURIComponent(this.on) };
+  }
+
+  // omc's answer as text (`true`, `"…"`, `{…}`); rejects with omc's or the server's words. An edit says `of` which
+  // class and file, and is refused when omc's class of that name is another file's by now.
+  async call(expr: string, of?: Of): Promise<string> {
+    return String(await this.send({ op: "omc", expr, ...of }));
   }
 
   // One of Articula's own articula/0 ops (open, save, icon, set_icon, generate, simulate); `progress`
@@ -135,12 +188,37 @@ export class OmcClient {
   }
 
   private async send(message: Record<string, unknown>, progress?: Waiter["progress"]): Promise<unknown> {
+    // the folder or hub as it is when asked: what was read from one is never sent as another's
+    const workspace = this.on;
+    const op = String(message.op);
     await this.open;
     const id = this.next++;
+    if (MOVES.has(op)) this.moving++;
     return new Promise((resolve, reject) => {
-      this.waiting.set(id, { resolve, reject, progress });
-      this.ws.send(JSON.stringify({ ...message, id })); // last: nothing in the message can stand for it
+      this.waiting.set(id, { op, resolve, reject, progress });
+      // last: nothing in the message can stand for them
+      this.ws.send(JSON.stringify({ ...message, ...(workspace === undefined ? {} : { workspace }), id }));
     });
+  }
+
+  /** The server's open folder or hub, as it just said it. */
+  private heard(open: OpenPlace): void {
+    const next = this.on === undefined || (open.root ?? "") === this.on ? null : open;
+    if (next?.root === this.elsewhere?.root && !next === !this.elsewhere) return;
+    this.elsewhere = next;
+    for (const fn of this.elsewhereListeners) fn(next);
+  }
+
+  /** What a reply says of the window's folder or hub: a switch of its own moves it; a refusal names the open one. */
+  private placed(op: string, msg: Reply): void {
+    if (MOVES.has(op)) this.moving--;
+    if (msg.ok) {
+      const result = msg.result as (OpenPlace & { workspace?: OpenPlace }) | undefined;
+      const place = op === "open" ? result?.workspace : MOVES.has(op) || op === "workspace" ? result : undefined;
+      if (!place || (op === "workspace" && this.on !== undefined)) return;
+      this.on = place.root ?? "";
+      this.heard(place);
+    } else if (msg.msg === "articula.msg.other-hub" && msg.workspace && !this.moving) this.heard(msg.workspace);
   }
 
   /**
@@ -209,6 +287,11 @@ export class OmcClient {
       });
       return;
     }
+    if (msg.op === "workspace" && msg.id === undefined) {
+      // another window switched; one of this window's own on its way is answered in turn
+      if (msg.workspace && !this.moving) this.heard(msg.workspace);
+      return;
+    }
     if (msg.op === "settings" && msg.id === undefined) {
       // settings.json changed (any app, the Launcher, a hand edit)
       for (const l of this.settingsListeners) l((msg as { settings?: unknown }).settings);
@@ -248,6 +331,7 @@ export class OmcClient {
       return;
     }
     this.waiting.delete(msg.id);
+    this.placed(waiter.op, msg);
     if (msg.ok) waiter.resolve(msg.result ?? "");
     // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205); `msg`: its
     // message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn more opens

@@ -1,4 +1,4 @@
-// The hubs (paperboat#16), read on start and whenever they are offered (null without Malachite), and what is on its
+// The hubs (paperboat#16), read on start and whenever they are needed (null without Malachite), and what is on its
 // way: a folder or hub (the opener), a file and omc's step in opening it.
 import { baseName, type Opening as OpeningState, useOpening } from "@paperboatlab/ui/workspace";
 import { useCallback, useEffect, useState } from "react";
@@ -17,7 +17,7 @@ export function useHubs(o: HubsOf) {
   // The hubs (paperboat#16), read on start and whenever they are offered; null without Malachite (no
   // Malachite, no hub words).
   const [hubs, setHubs] = useState<AppHub[] | null>(null);
-  const opener = useOpening(); // a folder or hub on its way: Start, the well and Connect to a hub say so
+  const opener = useOpening(); // a folder or hub on its way: Start and the well say so
   // a file on its way (openDocument, #97): the well says what omc is doing (the kit's Opening), an empty stage
   // says so too, and past a moment (the kit's 300 ms) its Files row spins (an open tab shows from memory, at once)
   const [fileOpen, setFileOpen] = useState<{ file: string; step?: OpenStep } | null>(null);
@@ -46,5 +46,5 @@ export function useHubs(o: HubsOf) {
     [omc],
   );
   useEffect(() => void readHubs(), [readHubs]);
-  return { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, setHubs, spinning };
+  return { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, spinning };
 }

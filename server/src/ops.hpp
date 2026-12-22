@@ -76,7 +76,6 @@ fs::path real_path(const fs::path& p);
 bool at_or_inside(const fs::path& path, const fs::path& root);
 json op_hubs();
 json op_hub_files(const json& in);
-json op_hub_new(const json& in);
 json op_open_simplicial(const json& in);
 json op_manage_runtimes();
 // Make Podman's virtual machine (`paperboat runtime machine init`), each line it prints to `on_line`; throws paperboat's words
@@ -147,6 +146,7 @@ json op_read_data(const json& in);
 
 std::string text_of(const std::string& omc_answer);
 std::string user_model(const json& in);
+void refuse_other_file(Omc& omc, const json& in);
 // `stage` hears the steps an open waits on (the page's splash): "library" before the MSL loads.
 using Stage = std::function<void(const char*)>;
 std::string load_file(Omc& omc, const fs::path& file, const Stage& stage = {});

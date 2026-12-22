@@ -33,7 +33,7 @@
 //   recent_forget {kind?, path?}                → recent             one entry gone, or all (Clear recent)
 //   settings  {}                                → {version, theme, scale}   $PAPERBOAT_HOME/settings.json
 //   settings_write {theme?, scale?}             → settings
-//   hubs, hub_files {root}, hub_new {name}: the hubs (`paperboat hub list --json`)
+//   hubs, hub_files {root}: the hubs (`paperboat hub list --json`)
 //   apps, sessions                              → [...]              `paperboat app list`, `session list` ([] without the CLI)
 //   app_open {app, root, path}                  → {url}              another app's page on the workspace at that file
 //   create_class {file, name, kind, within?, base?}
@@ -102,7 +102,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session 
 std::string new_graphic(const std::string& tool, double x, double y);
 std::string diagram_with(std::string_view class_text, const std::string& graphic);
 
-// The MSL icons the `icon` op imported, kept between launches (#97): getIconAnnotation up a class's bases takes
+// The MSL icons the `icon` op imported, kept between launches (#97): reading a class's icon up its bases takes
 // omc 130–330 ms on a fresh session, every launch. One class a line, under a first line naming `key` (the MSL's
 // version and this server's build): another key starts the file afresh. A line cut short is skipped; neither
 // throws (no cache is only slower).

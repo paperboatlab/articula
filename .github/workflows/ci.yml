@@ -93,6 +93,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends ./paperboat-devel_*_amd64.deb ./paperboat-cli_*_amd64.deb
           paperboat --version
           podman info --format '{{.Host.Security.Rootless}} {{.Store.GraphDriverName}}'
+      # what Paperboat knows of Articula: every problem app.toml has, said by that release
+      - run: paperboat app check .
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ccache

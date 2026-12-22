@@ -463,3 +463,106 @@ TEST_CASE("set_icon with nothing drawn leaves a model omc loads and checks", "[a
   CHECK(checked["result"]["equations"] == 1);
   fs::remove_all(dir);
 }
+
+namespace {
+
+// A package whose graphics call a command that only makes the file `ran` where omc works.
+const std::string calling_package = R"mo(package Drawn
+  connector Pin
+    Real v;
+    flow Real i;
+    annotation(Icon(graphics={Text(extent={{-10,-10},{10,10}},
+        textString=DynamicSelect("p", String(Modelica.Utilities.System.command("touch ran")))),
+      Rectangle(extent={{-100,-100},{100,100}}, lineColor={0,0,255}, fillColor={0,0,255},
+        fillPattern=FillPattern.Solid)}));
+  end Pin;
+  model Seed
+    parameter Boolean flag = true;
+  end Seed;
+  model Base
+    parameter Boolean heat = false;
+    parameter Boolean plain = false;
+    annotation(Icon(graphics={Line(points={{0,0},{Modelica.Utilities.System.command("touch ran"),1}}),
+      Line(points={{-100,0},{100,0}})}));
+  end Base;
+  model Shown
+    extends Drawn.Base(plain = true);
+    parameter Boolean off = false;
+    parameter Boolean on = not off;
+    inner Drawn.Seed seed;
+    parameter Boolean dep = seed.flag;
+    parameter Boolean still(start = false);
+    parameter Integer n = 2;
+    Drawn.Pin p annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
+    annotation(
+      Icon(coordinateSystem(extent={{-100,-100},{100,100}}), graphics={
+        Rectangle(extent={{-10,-10},{10,Modelica.Utilities.System.command("touch ran")}}),
+        Text(extent={{-10,-10},{10,10}},
+          textString=DynamicSelect("a", String(Modelica.Utilities.System.command("touch ran")))),
+        Ellipse(visible=off, extent={{-10,-10},{10,10}}),
+        Polygon(visible=on and not off, points={{0,0},{1,1},{0,1}}),
+        Line(visible=heat, points={{0,-50},{0,50}}),
+        Line(visible=plain, points={{-50,0},{50,0}}),
+        Line(visible=dep, points={{-40,0},{40,0}}),
+        Line(visible=not dep, points={{-30,0},{30,0}}),
+        Line(visible=still, points={{-20,0},{20,0}}),
+        Line(visible=n > 1, points={{-10,0},{10,0}}),
+        Line(visible=n == 1, points={{-5,0},{5,0}})}),
+      Diagram(graphics={Text(extent={{-10,-10},{10,10}},
+        textString=DynamicSelect("d", String(Modelica.Utilities.System.command("touch ran"))))}));
+  end Shown;
+end Drawn;
+)mo";
+
+}  // namespace
+
+TEST_CASE("A class's icon and diagram are read without running what they call", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-graphics";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Drawn.mo") << calling_package;
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadModel(Modelica)") == "true");
+  const auto ran = [&] { return fs::exists(fs::path(omc.workdir()) / "ran") || fs::exists(dir / "ran"); };
+  const auto forget = [&] {
+    fs::remove(fs::path(omc.workdir()) / "ran");
+    fs::remove(dir / "ran");
+  };
+  forget();
+  omc.call("system(\"touch ran\")");
+  REQUIRE(ran());  // the marker works: a command omc is asked to run is seen
+  forget();
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / "Drawn.mo").string()}})["ok"] == true);
+
+  const json icon = op(omc, {{"id", 2}, {"op", "icon"}, {"class", "Drawn.Shown"}});
+  INFO(icon.dump());
+  REQUIRE(icon["ok"] == true);
+  CHECK_FALSE(ran());
+  // the base's layer, then the class's own: what a call would have said is left out, `visible` as the defaults say
+  const json& art = icon["result"]["art"];
+  REQUIRE(art.size() == 2);
+  CHECK(art[0]["g"].size() == 1);
+  CHECK(art[0]["g"][0]["t"] == "Line");
+  // `off` and the inherited `heat` hide theirs; `plain`, which the extends sets true, shows its own, as do a
+  // component's `seed.flag` and a comparison; a `start` of false and a false comparison hide
+  REQUIRE(art[1]["g"].size() == 5);
+  CHECK(art[1]["g"][0]["t"] == "Text");
+  CHECK(art[1]["g"][0]["text"] == "a");
+  CHECK(art[1]["g"][1]["t"] == "Polygon");
+  CHECK_FALSE(art[1]["g"][1].contains("visible"));
+  CHECK(art[1]["g"][2]["t"] == "Line");
+  for (std::size_t i = 2; i < 5; ++i) {
+    CHECK(art[1]["g"][i]["t"] == "Line");
+    CHECK_FALSE(art[1]["g"][i].contains("visible"));
+  }
+  CHECK(icon["result"]["connectors"]["Pin"]["color"] == "#0000ff");
+
+  const json diagram = op(omc, {{"id", 3}, {"op", "diagram"}, {"class", "Drawn.Shown"}});
+  INFO(diagram.dump());
+  REQUIRE(diagram["ok"] == true);
+  CHECK(diagram["result"]["art"][0]["g"][0]["text"] == "d");
+  CHECK_FALSE(ran());
+  forget();
+  fs::remove_all(dir);
+}

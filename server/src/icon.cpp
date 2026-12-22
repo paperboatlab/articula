@@ -6,6 +6,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <numbers>
 #include <optional>
@@ -299,7 +300,7 @@ IconExtent extract_extent(const OmValue& icon_anno, IconExtent fallback) {
 
 const OmValue* extract_graphics_list(const OmValue& icon_anno) {
   if (!icon_anno.is_list) return nullptr;
-  // omc getIconAnnotation returns 9-tuple with graphics list at [8]; also accept a direct list of graphics.
+  // class_graphics gives a 9-tuple with the graphics list at [8]; also accept a direct list of graphics.
   if (icon_anno.size() >= 9 && icon_anno[8].is_list) return &icon_anno[8];
   for (const auto& item : icon_anno.items) {
     if (!item.atom.empty() && parse_call(item.atom).has_value()) return &icon_anno;
@@ -757,7 +758,7 @@ void collect_icon_hierarchy(Omc& omc, const std::string& cls, std::set<std::stri
     }
     collect_icon_hierarchy(omc, base, visited, icons);
   }
-  const OmValue anno = parse_value(omc.call("getIconAnnotation(" + cls + ")"));
+  const OmValue anno = parse_value(class_graphics(omc, cls, "Icon"));
   if (anno.is_list && !anno.items.empty()) icons.push_back(anno);
 }
 
@@ -850,6 +851,184 @@ ImportedModel import_model(Omc& omc, const fs::path& source, std::string_view cl
 }  // namespace articula
 
 namespace articula {
+
+namespace {
+
+using nlohmann::json;
+
+// getModelInstanceAnnotation's JSON for a value or an expression, written as Modelica.
+std::string modelica_text(const json& e) {
+  const auto joined = [](const json& list) {
+    std::string out;
+    for (const json& item : list) out += (&item == &list.front() ? "" : ", ") + modelica_text(item);
+    return out;
+  };
+  if (e.is_string()) return quote(e.get<std::string>());
+  if (e.is_array()) return "{" + joined(e) + "}";
+  if (!e.is_object()) return e.dump();  // a number, true or false
+  const std::string kind = e.value("$kind", "");
+  const auto part = [&](const char* key) { return e.contains(key) ? modelica_text(e[key]) : std::string(); };
+  if (kind == "enum") return e.value("name", "");
+  if (kind == "record") return e.value("name", "") + "(" + joined(e.value("elements", json::array())) + ")";
+  if (kind == "call") return e.value("name", "") + "(" + joined(e.value("arguments", json::array())) + ")";
+  if (kind == "unary_op") return e.value("op", "") + (e.value("op", "") == "not" ? " " : "") + part("exp");
+  if (kind == "binary_op") return part("lhs") + " " + e.value("op", "") + " " + part("rhs");
+  if (kind == "if") return "if " + part("condition") + " then " + part("true") + " else " + part("false");
+  if (kind == "cref") {
+    std::string out;
+    for (const json& p : e.value("parts", json::array())) {
+      out += (out.empty() ? "" : ".") + p.value("name", "");
+      if (p.contains("subscripts")) out += "[" + joined(p["subscripts"]) + "]";
+    }
+    return out;
+  }
+  for (const auto& [key, value] : e.items())  // a named argument: {"$kind": "named_arg", "<name>": value}
+    if (key != "$kind") return key + " = " + modelica_text(value);
+  return "";
+}
+
+// The list omc answers `expr` with; none where it answers with something else.
+std::vector<OmValue> list_from(Omc& omc, const std::string& expr) {
+  const std::string said = omc.call(expr);
+  return said.starts_with("{") ? parse_value(said).items : std::vector<OmValue>{};
+}
+
+// The type of `cls`'s component `name`, its own or inherited; "" without one.
+std::string component_type(Omc& omc, const std::string& cls, const std::string& name, int depth) {
+  for (const OmValue& c : list_from(omc, "getComponents(" + cls + ")"))
+    if (c.size() > 1 && c[1].atom == name) return c[0].atom;
+  if (depth > 8) return "";
+  for (const OmValue& base : list_from(omc, "getInheritedClasses(" + cls + ")"))
+    if (const std::string type = component_type(omc, base.atom, name, depth + 1); !type.empty()) return type;
+  return "";
+}
+
+// What `cls` says its parameter `name` is, as written: its binding or else its `start`, its own or what an `extends`
+// gives it, else its base's; "" without one.
+std::string parameter_default(Omc& omc, const std::string& cls, const std::string& name, int depth) {
+  const std::string own = parse_value(omc.call("getParameterValue(" + cls + ", " + quote(name) + ")")).atom;
+  if (!own.empty() || depth > 8) return own;
+  const std::string from = parse_value(omc.call("getComponentModifierValue(" + cls + ", " + name + ".start)")).atom;
+  if (!from.empty()) return from;
+  for (const OmValue& base : list_from(omc, "getInheritedClasses(" + cls + ")")) {
+    const std::string at = "(" + cls + ", " + base.atom + ", " + name + ")";
+    // as written, not quoted
+    if (const std::string given = trim(omc.call("getExtendsModifierValue" + at)); !given.empty() && given != "\"\"")
+      return given;
+    if (const std::string inherited = parameter_default(omc, base.atom, name, depth + 1); !inherited.empty())
+      return inherited;
+  }
+  return "";
+}
+
+bool number(const std::string& text) {
+  char* end = nullptr;
+  std::strtod(text.c_str(), &end);
+  return !text.empty() && *end == '\0';
+}
+
+// `text`, a name or a parameter's binding, under `cls`'s parameter defaults, as a literal: true, false, a number or an
+// enumeration's literal; nullopt where it takes more than names and `not` to say.
+std::optional<std::string> literal_of(Omc& omc, const std::string& cls, std::string text, int depth) {
+  text = trim(text);
+  if (text == "true" || text == "false" || number(text)) return text;
+  if (depth > 8) return std::nullopt;
+  if (text.starts_with("not ")) {
+    const auto v = literal_of(omc, cls, text.substr(4), depth + 1);
+    if (v != "true" && v != "false") return std::nullopt;
+    return *v == "true" ? "false" : "true";
+  }
+  if (text.empty() ||
+      text.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.") != std::string::npos)
+    return std::nullopt;
+  const std::size_t dot = text.find('.');
+  if (dot == std::string::npos) return literal_of(omc, cls, parameter_default(omc, cls, text, 0), depth + 1);
+  // a component's parameter (`system.allowFlowReversal`), else an enumeration's literal (`Types.Init.NoInit`)
+  if (const std::string type = component_type(omc, cls, text.substr(0, dot), 0); !type.empty())
+    return literal_of(omc, type, text.substr(dot + 1), depth + 1);
+  return text;
+}
+
+// One side of a comparison, as a literal; an enumeration's by its last name, however far it is written out.
+std::optional<std::string> operand(Omc& omc, const std::string& cls, const json& e) {
+  std::optional<std::string> v;
+  if (e.is_boolean() || e.is_number()) v = e.dump();
+  if (e.is_object() && e.value("$kind", "") == "enum") v = e.value("name", "");
+  if (e.is_object() && e.value("$kind", "") == "cref") v = literal_of(omc, cls, modelica_text(e), 0);
+  if (v && !number(*v)) v = v->substr(v->rfind('.') + 1);
+  return v;
+}
+
+// A `visible` condition of names, `not`, `and`, `or` and comparisons, under `cls`'s parameter defaults.
+std::optional<bool> shown_by_default(Omc& omc, const std::string& cls, const json& e) {
+  if (e.is_boolean()) return e.get<bool>();
+  if (!e.is_object()) return std::nullopt;
+  const std::string kind = e.value("$kind", ""), op = e.value("op", "");
+  if (kind == "cref") {
+    const auto v = literal_of(omc, cls, modelica_text(e), 0);
+    if (v != "true" && v != "false") return std::nullopt;
+    return *v == "true";
+  }
+  if (kind == "unary_op" && op == "not" && e.contains("exp")) {
+    const auto v = shown_by_default(omc, cls, e["exp"]);
+    return v ? std::optional(!*v) : std::nullopt;
+  }
+  if (kind != "binary_op" || !e.contains("lhs") || !e.contains("rhs")) return std::nullopt;
+  if (op == "and" || op == "or") {
+    const auto a = shown_by_default(omc, cls, e["lhs"]), b = shown_by_default(omc, cls, e["rhs"]);
+    if (a && b) return op == "and" ? *a && *b : *a || *b;
+    return std::nullopt;
+  }
+  const auto a = operand(omc, cls, e["lhs"]), b = operand(omc, cls, e["rhs"]);
+  if (!a || !b) return std::nullopt;
+  const bool numbers = number(*a) && number(*b);
+  const double x = numbers ? std::stod(*a) : 0, y = numbers ? std::stod(*b) : 0;
+  if (op == "==") return numbers ? x == y : *a == *b;
+  if (op == "<>") return numbers ? x != y : *a != *b;
+  if (!numbers) return std::nullopt;
+  if (op == "<") return x < y;
+  if (op == "<=") return x <= y;
+  if (op == ">") return x > y;
+  if (op == ">=") return x >= y;
+  return std::nullopt;
+}
+
+}  // namespace
+
+std::string class_graphics(Omc& omc, const std::string& cls, const std::string& layer) {
+  const std::string said = omc.call("getModelInstanceAnnotation(" + cls + ", {" + quote(layer) + "})");
+  if (trim(said).empty()) return "{}";  // omc has nothing to say of this class
+  const json doc = json::parse(parse_value(said).atom, nullptr, false);
+  if (!doc.is_object() || !doc.contains("annotation") || !doc["annotation"].contains(layer)) return "{}";
+  const json& annotation = doc["annotation"][layer];
+  const json system = annotation.value("coordinateSystem", json::object());
+
+  std::string out = "{";
+  const auto field = [&](const char* key, std::size_t i, std::size_t j) {  // system[key][i][j], or "-"
+    const bool has = system.contains(key) && system[key].is_array() && system[key].size() > i &&
+                     system[key][i].is_array() && system[key][i].size() > j;
+    out += (has ? modelica_text(system[key][i][j]) : "-") + ",";
+  };
+  for (std::size_t i = 0; i < 2; ++i)
+    for (std::size_t j = 0; j < 2; ++j) field("extent", i, j);
+  for (const char* key : {"preserveAspectRatio", "initialScale"})
+    out += (system.contains(key) ? modelica_text(system[key]) : "-") + ",";
+  const json grid = system.value("grid", json::array());
+  out += grid.is_array() && grid.size() == 2 ? modelica_text(grid[0]) + "," + modelica_text(grid[1]) : "-,-";
+
+  if (const json graphics = annotation.value("graphics", json::array()); !graphics.empty()) {
+    out += ",{";
+    for (std::size_t i = 0; i < graphics.size(); ++i) {
+      json one = graphics[i];
+      // every graphic's first field is its `visible`
+      if (one.is_object() && one.contains("elements") && !one["elements"].empty())
+        if (const auto v = shown_by_default(omc, cls, one["elements"][0])) one["elements"][0] = *v;
+      out += (i ? ", " : "") + modelica_text(one);
+    }
+    out += "}";
+  }
+  return out + "}";
+}
 
 nlohmann::json icon_art(const std::vector<OmValue>& icon_annotations) {
   nlohmann::json layers = nlohmann::json::array();

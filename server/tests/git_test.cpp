@@ -186,7 +186,7 @@ TEST_CASE("The folder's Git state is read without the folder's own settings", "[
 TEST_CASE("A file whose copy in HEAD isn't here shows without a mark, and nothing is fetched", "[server][git]") {
   const Fixture f;
   f.sh("oid=$(" + plain_git +
-       "rev-parse HEAD:A.mo) && rm \".git/objects/$(echo $oid | cut -c1-2)/$(echo $oid | cut -c3-)\"");
+       "rev-parse HEAD:A.mo) && rm -f \".git/objects/$(echo $oid | cut -c1-2)/$(echo $oid | cut -c3-)\"");
   f.git("config core.repositoryformatversion 1");
   f.git("config extensions.partialClone origin");
   f.git("config remote.origin.url '" + (f.dir / "nowhere").string() + "'");

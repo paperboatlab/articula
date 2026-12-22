@@ -110,7 +110,12 @@ bool parse_placement(const OmValue& annotations, RawPort& port);
 // mirroring kept) and spreads collisions evenly across free slots on that side.
 std::vector<IconPort> quantise_ports(const std::vector<RawPort>& raw, ImportNotice& notice, IconExtent extent = {});
 
-// Quantises a sequence of `getIconAnnotation` values (base-to-derived order) plus `ports`
+// The class's own `Icon` or `Diagram` annotation (`layer`), as a list: {x1, y1, x2, y2, preserveAspectRatio,
+// initialScale, grid x, grid y, {graphics…}}, "-" for what it doesn't say and {} without one. Read as the class writes
+// it, nothing in it evaluated; a `visible` condition of its parameters is true or false where their defaults say so.
+std::string class_graphics(Omc& omc, const std::string& cls, const std::string& layer);
+
+// Quantises a sequence of `class_graphics` values (base-to-derived order) plus `ports`
 // into a token-only `IconDef` JSON object (`view.icon`).
 nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const std::vector<IconPort>& ports,
                              ImportNotice& notice, IconExtent* out_extent = nullptr);

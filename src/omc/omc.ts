@@ -143,6 +143,27 @@ export class OmcClient {
     return () => void this.elsewhereListeners.delete(fn);
   }
 
+  /** Another window has another folder or hub open. */
+  get away(): boolean {
+    return this.elsewhere !== null;
+  }
+
+  /** For work of several requests, which is of the folder or hub the window is on now: `left` once it switched or
+   *  another window did, and `calls` that ask nothing from then on, so the other's omc isn't asked about this one's. */
+  here(): { left: () => boolean; calls: OmcCalls } {
+    const on = this.on;
+    const left = () => (on !== undefined && this.on !== on) || this.away;
+    const ask = <T>(go: () => Promise<T>) => (left() ? Promise.reject(new Error("the window left its folder")) : go());
+    return {
+      left,
+      calls: {
+        call: (expr, of) => ask(() => this.call(expr, of)),
+        op: <T>(op: string, args?: OpArgs, progress?: (stage: string, fraction: number) => void) =>
+          ask(() => this.op<T>(op, args, progress)),
+      },
+    };
+  }
+
   /** This window's folder or hub, for a request over HTTP, as every message names it. */
   get headers(): Record<string, string> {
     return this.on === undefined ? {} : { "x-articula-workspace": encodeURIComponent(this.on) };

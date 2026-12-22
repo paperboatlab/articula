@@ -31,7 +31,7 @@ export function reply(m: { op: string; expr?: string }): unknown {
   }
   switch (m.op) {
     case "open":
-      return { file: "/w/Tank.mo", model: "Tank" };
+      return { file: "/w/Tank.mo", model: "Tank", workspace: { kind: "folder", root: "/w", name: "w" } };
     case "workspace":
       return { kind: "folder", root: "/w", name: "w" };
     case "tree":
@@ -66,14 +66,16 @@ export function reply(m: { op: string; expr?: string }): unknown {
 /** What `respond` gives for a request the test answers itself, on the socket, or never. */
 export const HELD = Symbol("held");
 
-/** Opens http://articula.test/ in `page` with Tank open, its files from `dist`; resolves once the stage shows. `socket`
- *  hears each connection the page makes, for what the server says of itself. */
+/** Opens http://articula.test/ in `page` with Tank open, its files from `dist`; resolves once the stage shows (`shown`
+ *  false: at once, for a test that holds the reading). `socket` hears each connection the page makes, for what the
+ *  server says of itself. */
 export async function openTank(
   page: Page,
   dist: string,
   respond: (m: { id: number; op: string; expr?: string }) => unknown = reply,
   query = "",
   socket: (ws: WebSocketRoute) => void = () => {},
+  shown = true,
 ) {
   await page.route("http://articula.test/**", (r) => {
     const p = new URL(r.request().url()).pathname,
@@ -93,5 +95,5 @@ export async function openTank(
     });
   });
   await page.goto(`http://articula.test/${query}`);
-  await page.locator('main.panel.stage[aria-label="Tank"]').waitFor({ timeout: 30_000 });
+  if (shown) await page.locator('main.panel.stage[aria-label="Tank"]').waitFor({ timeout: 30_000 });
 }

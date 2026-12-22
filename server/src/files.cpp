@@ -326,7 +326,7 @@ fs::path refuse_outside_workspace(const fs::path& path, bool root_ok = false) {
 }
 
 // ── The trash (paperboat-ui#205): Delete… moves a class or a package there, and it comes back (Restore, Ctrl Z in
-// Files). In a hub the hub's `.malachite/trash/`, shared with Malachite and Julix; in a folder `.articula/trash/`.
+// Files). In a hub the hub's `.paperboat/trash/`, shared with Malachite and Julix; in a folder `.articula/trash/`.
 /** How long the trash keeps things, in ms (null: until emptied): 30 days in a folder, a hub's `keep` in a hub. */
 /** A path in the workspace as the trash names it: relative to the root, with `/`. */
 std::string in_root(const fs::path& abs) {
@@ -954,14 +954,14 @@ trash::Folder trash_here() {
   const Place p = current_place();
   if (p.root.empty()) throw say("articula.msg.no-folder-open");
   const fs::path root = real_path(p.root);
-  return trash::Folder(root, p.kind == "hub" ? root / ".malachite" / "trash" : root / ".articula" / "trash",
+  return trash::Folder(root, p.kind == "hub" ? root / ".paperboat" / "trash" : root / ".articula" / "trash",
                        "Articula");
 }
 
 json trash_keep() {
   const Place p = current_place();
   if (p.kind != "hub") return 30LL * 86400000LL;
-  std::ifstream in(p.root / ".malachite" / "hub.toml");
+  std::ifstream in(p.root / ".paperboat" / "hub.toml");
   static const std::regex keep_line(R"re(^\s*keep\s*=\s*"([^"]*)".*)re");
   std::string k = "always";
   std::smatch m;

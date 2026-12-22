@@ -73,7 +73,7 @@ namespace {
 // ── Hubs (paperboat#16): Malachite's, read through `paperboat hub list --json` (no Malachite, no hub).
 // Articula opens files one by one, so the file decides the hub: Open and Save as pick from a hub's tree.
 
-// The .mo files under `root` and the folders that hold them, in tree order; dot-folders (.malachite, .git) never.
+// The .mo files under `root` and the folders that hold them, in tree order; dot-folders (.paperboat, .git) never.
 json hub_tree(const fs::path& root, std::size_t* count = nullptr) {
   const std::set<std::string> skip = {"build", "dist", "node_modules", "__pycache__"};
   json entries = json::array();
@@ -141,6 +141,10 @@ json op_hubs() {
                    {"missing", missing},
                    {"conflicts", h.contains("conflicts") && h["conflicts"].is_array() ? h["conflicts"].size() : 0},
                    {"holds", models == 1 ? "1 model" : std::to_string(models) + " models"}});
+    // why a hub can't be used, as the CLI says it, for the page to hand to the kit: the folder is there with no
+    // hub.toml (`notHub`), or its hub.toml can't be read (`problem`); `missing` alone is a folder that is gone
+    if (missing && h.value("notHub", false)) out.back()["notHub"] = true;
+    if (missing && h.contains("problem") && h["problem"].is_string()) out.back()["problem"] = h["problem"];
   }
   return out;
 }

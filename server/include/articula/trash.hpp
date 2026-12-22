@@ -1,7 +1,7 @@
 // The trash every Paperboat app writes (paperboat-ui#205, the hub's Undo history note): the kit's trash-server.js in
 // C++, the same format and the same rules. A trashed file or folder sits at `<trash>/<id>/<path>` with `trashed.json`
 // `{ path, kind, time, actor }` beside it; when `<path>` starts with `trashed.json` it sits at `<trash>/<id>/_/<path>`
-// and `trashed.json` says `stored`. In a hub the trash is the hub's `.malachite/trash/` whichever app trashed the
+// and `trashed.json` says `stored`. In a hub the trash is the hub's `.paperboat/trash/` whichever app trashed the
 // file; in a plain folder Articula's own `.articula/trash/`.
 // The trash never goes through a link: with one as the trash folder or on the way to it, nothing is read, moved or
 // written there; an entry that is a link isn't listed. Delete and Restore stay out of `.git`, however Windows or macOS

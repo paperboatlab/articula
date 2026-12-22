@@ -101,8 +101,9 @@ TEST_CASE("tree lists the other folders and files below the classes, hidden ones
           "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-tree-others";
   fs::remove_all(dir);
-  for (const fs::path& d : {dir / "Pkg" / "Resources", dir / "design", dir / "pedal" / "Lib", dir / ".malachite",
-                            dir / "build", dir / "notes" / ".hidden"})
+  // a hub's own folder, and the one an earlier Malachite left: both hidden, by their leading dot
+  for (const fs::path& d : {dir / "Pkg" / "Resources", dir / "design", dir / "pedal" / "Lib", dir / ".paperboat",
+                            dir / ".malachite", dir / "build", dir / "notes" / ".hidden"})
     fs::create_directories(d);
   std::ofstream(dir / "Pkg" / "package.mo") << "package Pkg\nend Pkg;\n";
   std::ofstream(dir / "Pkg" / "package.order") << "A\n";
@@ -115,6 +116,7 @@ TEST_CASE("tree lists the other folders and files below the classes, hidden ones
   std::ofstream(dir / "pedal" / "Lib" / "package.mo") << "package Lib\nend Lib;\n";
   std::ofstream(dir / "notes" / "intro.md") << "# Intro\n";
   std::ofstream(dir / "notes" / ".hidden" / "x.md") << "x\n";
+  std::ofstream(dir / ".paperboat" / "hub.toml") << "x\n";
   std::ofstream(dir / ".malachite" / "hub.toml") << "x\n";
   std::ofstream(dir / "build" / "out.txt") << "x\n";
   std::ofstream(dir / "rig.psf") << "x\n";

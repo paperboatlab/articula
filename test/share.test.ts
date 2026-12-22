@@ -1,18 +1,23 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import fs from "node:fs";
 import http, { type IncomingMessage } from "node:http";
+import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { ChangeSet } from "@codemirror/state";
+import WebSocket from "ws";
 import { mountShared, type Person } from "../share/gateway.ts";
 
 const skip = process.platform === "win32" && "the stand-in server is a script";
 const ada: Person = { session: "s1", actor: "ada", name: "Ada Ågren", color: 2 };
 
 /** A share of one hub over the stand-in server: whoever sends `x-who: ada` is signed in as Ada. */
-async function shared(t: TestContext, execute = false) {
+async function shared(t: TestContext, execute = false, root = "/hubs/Furuta Lab") {
   process.env.ARTICULA_SERVER = path.resolve("test/fixtures/share-server.mjs");
   const sessions = new Map<string, Person>([["ada", ada]]);
-  const share = await mountShared("/hubs/Furuta Lab", { execute }, (req: IncomingMessage) =>
+  const share = await mountShared(root, { execute }, (req: IncomingMessage) =>
     sessions.get(String(req.headers["x-who"])),
   );
   t.after(() => share.close());
@@ -72,9 +77,28 @@ test("a signed-in person's requests go on with who they are, and with nothing th
   assert.equal(sent.headers["x-who"], undefined);
   assert.match(sent.headers.host, /^127\.0\.0\.1:\d+$/);
   // the server's own word that it is writing is taken
-  const held = await fetch(sent.hold, { method: "POST", headers: { "x-articula-shared": sent.token } });
+  const held = await fetch(sent.hold, {
+    method: "POST",
+    headers: { "x-articula-shared": sent.token },
+    body: '{"held":false}',
+  });
   assert.equal(held.status, 200);
   assert.equal(new URL(sent.hold).port, String(share.port));
+});
+
+test("an address no URL can be made of is refused, and the share goes on", { skip }, async (t) => {
+  const { share, at } = await shared(t);
+  const headers = { "x-who": "ada" };
+  const asked = (address: string) =>
+    new Promise<number | undefined>((resolve, reject) => {
+      const req = http.request({ host: "127.0.0.1", port: share.port, path: address, headers }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.once("error", reject).end();
+    });
+  for (const address of ["//", "///", "/\\"]) assert.equal(await asked(address), 400, address);
+  assert.equal((await fetch(`${at}/access`, { headers })).status, 200);
 });
 
 test("the host's permission to run code reaches the server", { skip }, async (t) => {
@@ -112,4 +136,163 @@ test("a server with no rules for guests is never shared", { skip }, async (t) =>
   process.env.FAKE_UNGUARDED = "1";
   t.after(() => delete process.env.FAKE_UNGUARDED);
   await assert.rejects(shared(t), /no rules for guests/);
+});
+
+async function until(done: () => boolean) {
+  for (let i = 0; i < 200; i++, await delay(10)) if (done()) return;
+  assert.fail("nothing came of it");
+}
+
+const model = "model Pendulum\r\n  Real phi;\r\nend Pendulum;\r\n";
+
+/** A hub on disk holding `files`, shared, and Ada with a page open. */
+async function typing(t: TestContext, files: Record<string, string>) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "share-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [name, text] of Object.entries({ ".paperboat/hub.toml": 'id = "h_furuta"\n', ...files })) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), text);
+  }
+  const { share, at, sessions } = await shared(t, false, root);
+  const headers = { "x-who": "ada" };
+  const window = crypto.randomUUID();
+  const stream = await fetch(`${at}/live/events?window=${window}&actor=ada`, { headers });
+  assert.equal(stream.status, 200);
+  t.after(() => stream.body?.cancel());
+  const post = async (route: string, body: Record<string, unknown>) => {
+    const reply = await fetch(`${at}/live/${route}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ...body, window }),
+    });
+    return { status: reply.status, body: await reply.json() };
+  };
+  const disk = (name: string) => fs.readFileSync(path.join(root, name), "utf8");
+  return { root, share, at, window, post, disk, sessions };
+}
+/** `words` typed at the top of the model that `join` answered. */
+const typed = (join: Record<string, unknown>, words: string) => ({
+  ...join,
+  batch: words,
+  steps: [ChangeSet.of({ from: 0, insert: words }, String(join.text).replace(/\r\n/g, "\n").length).toJSON()],
+});
+
+test("what a signed-in person types reaches the model's file, its line ends as they were", { skip }, async (t) => {
+  const hub = await typing(t, { "Models/Pendulum.mo": model });
+  assert.equal((await fetch(`${hub.at}/live/access`)).status, 401);
+  assert.equal((await fetch(`${hub.at}/live/access`, { headers: { "x-who": "ada" } })).status, 200);
+  const other = await fetch(`${hub.at}/live/events?window=${crypto.randomUUID()}&actor=bob`, {
+    headers: { "x-who": "ada" },
+  });
+  assert.equal(other.status, 403);
+  const join = await hub.post("join", { path: "Models/Pendulum.mo" });
+  assert.equal(join.status, 200);
+  assert.equal(join.body.text, model);
+  assert.equal((await hub.post("steps", typed(join.body, "// swing\n"))).status, 200);
+  assert.match(hub.disk("Models/Pendulum.mo"), /^\/\/ swing\r?\nmodel Pendulum\r\n/);
+});
+
+test("only the hub's own models are live", { skip }, async (t) => {
+  const hub = await typing(t, {
+    "A.mo": model,
+    "notes.md": "a\n",
+    ".hidden/B.mo": model,
+    "packages/Lib/C.mo": model,
+    "other/.paperboat/hub.toml": 'id = "h_other"\n',
+    "other/D.mo": model,
+  });
+  fs.symlinkSync(path.join(hub.root, "A.mo"), path.join(hub.root, "alias.mo"));
+  for (const file of ["notes.md", ".hidden/B.mo", "packages/Lib/C.mo", "other/D.mo", "../A.mo"])
+    assert.equal((await hub.post("join", { path: file })).status, 403, file);
+  for (const file of ["alias.mo", "missing.mo"])
+    assert.equal((await hub.post("join", { path: file })).status, 404, file);
+});
+
+test("while the server writes files nothing is taken, and then it goes on from what is there", { skip }, async (t) => {
+  const hub = await typing(t, { "A.mo": model });
+  const join = await hub.post("join", { path: "A.mo" });
+  const sent = await (await fetch(hub.at, { headers: { "x-who": "ada" } })).json();
+  const hold = (held: boolean, more: object = {}) =>
+    fetch(sent.hold, {
+      method: "POST",
+      headers: { "x-articula-shared": sent.token },
+      body: JSON.stringify({ held, ...more }),
+    });
+  assert.equal((await hold(true)).status, 200);
+  assert.equal((await hold(true)).status, 200);
+  // one of two writers is done, and the other still writes
+  await hold(false);
+  const busy = await hub.post("steps", typed(join.body, "// swing\n"));
+  assert.deepEqual([busy.status, busy.body], [409, { busy: true }]);
+  assert.equal(hub.disk("A.mo"), model);
+  // a name with "true" in it says nothing about holding
+  assert.equal((await hold(false, { moved: [["true.mo", "B.mo"]] })).status, 200);
+  assert.equal((await hub.post("steps", typed(join.body, "// swing\n"))).status, 200);
+  assert.match(hub.disk("A.mo"), /swing/);
+});
+
+test("a hold ends with the server that asked for it", { skip }, async (t) => {
+  const hub = await typing(t, { "A.mo": model });
+  const join = await hub.post("join", { path: "A.mo" });
+  const sent = await (await fetch(hub.at, { headers: { "x-who": "ada" } })).json();
+  const headers = { "x-articula-shared": sent.token };
+  await fetch(sent.hold, { method: "POST", headers, body: '{"held":true}' });
+  t.mock.method(console, "error", () => {});
+  process.kill(sent.pid);
+  let status = 409;
+  for (let i = 0; i < 100 && status === 409; i++, await delay(20))
+    status = (await hub.post("steps", typed(join.body, "// swing\n"))).status;
+  assert.equal(status, 200);
+});
+
+test("typing and pointers go over a window's socket, and end with the sign-in", { skip }, async (t) => {
+  const hub = await typing(t, { "A.mo": model });
+  const second = crypto.randomUUID();
+  const headers = { "x-who": "ada" };
+  const events = await fetch(`${hub.at}/live/events?window=${second}&actor=ada`, { headers });
+  const stream = events.body?.getReader();
+  t.after(() => stream?.cancel());
+  const join = await hub.post("join", { path: "A.mo" });
+  await fetch(`${hub.at}/live/join`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ path: "A.mo", window: second }),
+  });
+  const open = async (window: string) => {
+    const socket = new WebSocket(`${hub.at.replace("http", "ws")}/live/socket?window=${window}`, { headers });
+    t.after(() => socket.terminate());
+    const heard: { type: string; status?: number; event?: { type: string; canvas?: { model: string } } }[] = [];
+    socket.on("message", (data) => heard.push(JSON.parse(String(data))));
+    await once(socket, "open");
+    return { socket, heard };
+  };
+  const one = await open(hub.window),
+    two = await open(second);
+  one.socket.send(
+    JSON.stringify({
+      type: "request",
+      id: "1",
+      route: "steps",
+      body: { ...typed(join.body, "// swing\n"), window: hub.window },
+    }),
+  );
+  const canvas = { model: "A", view: "diagram", point: [1, 2], selected: ["phi"] };
+  await until(() => one.heard.some((m) => m.type === "response" && m.status === 200));
+  assert.match(hub.disk("A.mo"), /swing/);
+  const { session, epoch } = join.body;
+  one.socket.send(JSON.stringify({ type: "presence", body: { path: "A.mo", session, epoch, version: 1, canvas } }));
+  await until(() => two.heard.some((m) => m.event?.type === "live-presence" && m.event.canvas?.model === "A"));
+  hub.sessions.delete("ada");
+  await Promise.all([once(one.socket, "close"), once(two.socket, "close")]);
+});
+
+test("a model that can't be written keeps a recovery copy in the hub", { skip }, async (t) => {
+  const hub = await typing(t, { "A.mo": model });
+  const join = await hub.post("join", { path: "A.mo" });
+  fs.chmodSync(path.join(hub.root, "A.mo"), 0o444);
+  assert.equal((await hub.post("steps", typed(join.body, "// swing\n"))).status, 200);
+  assert.equal(hub.disk("A.mo"), model);
+  const kept = path.join(hub.root, ".paperboat/articula/recovery");
+  const copies = fs.readdirSync(kept, { recursive: true, encoding: "utf8" }).filter((n) => n.endsWith(".mo"));
+  assert.match(fs.readFileSync(path.join(kept, copies[0]), "utf8"), /swing/);
 });

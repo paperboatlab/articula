@@ -1,0 +1,304 @@
+// A diagram change written into a file's own text (draw.hpp): every byte outside what a call names stays, and the
+// result is the model omc's own call makes.
+#include "articula/draw.hpp"
+#include "support.hpp"
+
+namespace {
+
+// comments in awkward places, several declarations in one statement, an annotation over lines, a nested class
+const std::string tank = R"(// a tank
+model Tank "level; end Tank;" // end Tank;
+  connector Pin Real v; flow Real i; end Pin;
+  model R Pin p; parameter Real R = 1; end R;
+  Real   h(start = 0.1), // the level
+         q "flow, in" ;
+  /* the drain */ R drain(R = 2) "d" annotation (
+    Dialog(group = "x"),
+    Placement(
+      transformation(extent = {{-80, 20}, {-60, 40}}), // old place
+      iconTransformation(extent = {{1, 1}, {2, 2}})));
+  R fill, spare /* kept for later */, last annotation(Dialog(tab = "y"));
+  parameter Real J = if true then 1 else 2 "j" ;  // trailing
+protected
+  Real z;
+equation
+  if h > 0 then  // inner
+    der(h) = if q > 0 then -q else 0;
+  else
+    der(h) = 0;
+  end if;
+  connect(drain.p, fill.p);
+  annotation(Documentation(info = "end Tank;"));
+end Tank;
+)";
+
+const std::string at =
+    "annotate=Placement(visible=true, transformation=transformation(origin={20, -30}, extent={{-10, -10}, {10, 10}}, "
+    "rotation=90.0))";
+const std::string placed = "transformation(origin = {20, -30}, extent = {{-10, -10}, {10, 10}}, rotation = 90.0)";
+
+std::string moving(const std::string& name) { return "updateComponent(" + name + ", R, Tank, " + at + ")"; }
+
+// `text` with `old`, which stands in it once, as `now`
+std::string but(std::string text, const std::string& old, const std::string& now) {
+  const auto found = text.find(old);
+  REQUIRE(found != std::string::npos);
+  REQUIRE(text.find(old, found + 1) == std::string::npos);
+  return text.replace(found, old.size(), now);
+}
+
+std::string refusal(const std::string& text, const std::string& model, const std::string& call) {
+  try {
+    mo::drawn(text, model, {call});
+  } catch (const mo::Said& e) {
+    return e.id;
+  }
+  return "";
+}
+
+std::string in_tank(const std::string& call) { return mo::drawn(tank, "Tank", {call}); }
+
+}  // namespace
+
+TEST_CASE("a move changes a component's place and nothing else", "[draw]") {
+  // the Dialog, the icon's own place and the comment stay
+  CHECK(in_tank(moving("drain")) == but(tank, "transformation(extent = {{-80, 20}, {-60, 40}})", placed));
+  // one of several in a statement, with no annotation yet
+  CHECK(in_tank(moving("fill")) ==
+        but(tank, "R fill,", "R fill annotation(\n    Placement(visible = true, " + placed + ")),"));
+  // an annotation that has no Placement yet
+  CHECK(in_tank(moving("last")) ==
+        but(tank, "Dialog(tab = \"y\")", "Dialog(tab = \"y\"), Placement(visible = true, " + placed + ")"));
+}
+
+TEST_CASE("a new component goes after the last public element", "[draw]") {
+  CHECK(in_tank("addComponent(R2, R, Tank, " + at + ")") ==
+        but(tank, "// trailing", "// trailing\n  R R2 annotation(\n    Placement(visible = true, " + placed + "));"));
+  CHECK(mo::drawn("model E \"d\"\nend E;\n", "E", {"addComponent(x, Real, E)"}) ==
+        "model E \"d\"\n  Real x;\nend E;\n");
+  CHECK(mo::drawn("model E end E;", "E", {"addComponent(x, Real, E)"}) == "model E Real x; end E;");
+  CHECK(mo::drawn("model P\nprotected\n  Real z;\nend P;\n", "P", {"addComponent(x, Real, P)"}) ==
+        "model P\n  Real x;\nprotected\n  Real z;\nend P;\n");
+}
+
+TEST_CASE("a change in a package.mo finds its nested class and keeps CRLF and the BOM", "[draw]") {
+  const std::string file =
+      "\xEF\xBB\xBFwithin Lab;\r\npackage Parts\r\n  extends Icons.Package;\r\n  model Rig // the rig\r\n"
+      "    Real a; // kept\r\n  equation\r\n    a = 1;\r\n  end Rig;\r\n"
+      "  annotation(uses(Modelica(version = \"4.0.0\")));\r\nend Parts;\r\n";
+  CHECK(mo::drawn(file, "Lab.Parts.Rig", {"addComponent(b, Real, Lab.Parts.Rig)"}) ==
+        but(file, "// kept", "// kept\r\n    Real b;"));
+  CHECK(mo::drawn(file, "Lab.Parts.Rig", {"deleteComponent(a, Lab.Parts.Rig)"}) ==
+        but(file, "Real a; // kept", "// kept"));
+  CHECK(refusal(file, "Parts.Rig", "deleteComponent(a, Parts.Rig)") == "articula.msg.draw-gone");
+}
+
+TEST_CASE("a delete takes the declaration and keeps every comment", "[draw]") {
+  const auto gone = [](const std::string& name) { return in_tank("deleteComponent(" + name + ", Tank)"); };
+  CHECK(gone("h") == but(tank, "h(start = 0.1), // the level\n         q", "// the level\n  q"));
+  CHECK(gone("q") ==
+        but(tank, "h(start = 0.1), // the level\n         q \"flow, in\" ;", "h(start = 0.1) // the level\n   ;"));
+  CHECK(gone("spare") == but(tank, "spare /* kept for later */, last", "/* kept for later */ last"));
+  CHECK(gone("last") ==
+        but(tank, "/* kept for later */, last annotation(Dialog(tab = \"y\"));", "/* kept for later */;"));
+  CHECK(gone("J") == but(tank, "parameter Real J = if true then 1 else 2 \"j\" ;  // trailing", "// trailing"));
+  CHECK(gone("z") == but(tank, "  Real z;\n", ""));
+  CHECK(gone("drain") ==
+        but(tank, tank.substr(tank.find("R drain"), tank.find("  R fill") - tank.find("R drain")), "// old place\n"));
+}
+
+TEST_CASE("a change that can't be made in place is refused, and says why", "[draw]") {
+  CHECK(refusal(tank, "Tank", "addComponent(h, Real, Tank)") == "articula.msg.draw-refused");
+  CHECK(refusal(tank, "Tank", "addComponent(R, Real, Tank)") == "articula.msg.draw-refused");
+  CHECK(refusal(tank, "Tank", "deleteComponent(nothing, Tank)") == "articula.msg.draw-gone");
+  CHECK(refusal(tank, "Tank", moving("nothing")) == "articula.msg.draw-gone");
+  CHECK(refusal(tank, "Tank", "deleteComponent(h, Other)") == "articula.msg.draw-refused");
+  CHECK(refusal(tank, "Other", "deleteComponent(h, Other)") == "articula.msg.draw-gone");
+  CHECK(refusal(tank, "Tank", "addClassAnnotation(Tank, annotate=experiment(StopTime=1))") ==
+        "articula.msg.draw-refused");
+  CHECK(refusal("model E\n  extends B;\nend E;\n", "E", "deleteComponent(x, E)") == "articula.msg.draw-refused");
+  for (const std::string broken : {"model A\n  Real x(start = 1;\nend A;\n", "model A\n  Real x;\n",
+                                   "model A\n  Real x;\nend B;\n", "model A \"open\nend A;\n"}) {
+    INFO(broken);
+    CHECK(refusal(broken, "A", "deleteComponent(x, A)") == "articula.msg.does-not-parse");
+  }
+}
+
+TEST_CASE("classes, statements or names nested past any model are refused, not followed", "[draw]") {
+  const auto times = [](const std::string& words) {
+    std::string out;
+    for (int n = 0; n < 100000; ++n) out += words;
+    return out;
+  };
+  const std::string classes = times("model A ") + times("end A; ");
+  const std::string statements = "model A\nequation\n" + times("if true then ") + times("end if; ") + "end A;\n";
+  for (const std::string& text : {classes, statements})
+    CHECK(refusal(text, "A", "deleteComponent(x, A)") == "articula.msg.does-not-parse");
+  CHECK(refusal("model A\nend A;\n", "A", "addComponent(x, a" + times(".a") + ", A)") == "articula.msg.does-not-parse");
+}
+
+TEST_CASE("the changed text is the model omc's own call makes", "[omc][draw]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  const auto read = [&](const std::string& text, const std::string& call) {
+    REQUIRE(omc.call("loadString(" + mo::quote(text) + ", \"Tank.mo\")") == "true");
+    if (!call.empty()) REQUIRE(omc.call(call) == "true");
+    const std::string flat = omc.call("instantiateModel(Tank)");
+    REQUIRE(flat.find("der(h)") != std::string::npos);
+    return flat + omc.call("getComponents(Tank)") + omc.call("getComponentAnnotations(Tank)");
+  };
+  // omc's own calls are compared on text they can take. omc 1.27.1's getComponentAnnotations fails on a comment in an
+  // annotation or between the names of a statement, and its updateComponent drops a Dialog and an iconTransformation,
+  // which the text keeps.
+  const std::string plain =
+      but(but(but(tank, "Dialog(group = \"x\"),", ""),
+              "// old place\n      iconTransformation(extent = {{1, 1}, {2, 2}})", "visible = true"),
+          " /* kept for later */", "");
+  for (const std::string& call : {moving("drain"), moving("fill"), "addComponent(R2, R, Tank, " + at + ")",
+                                  std::string("addComponent(x, Real, Tank)"), std::string("deleteComponent(J, Tank)"),
+                                  std::string("deleteComponent(z, Tank)")}) {
+    INFO(call);
+    const std::string there = read(plain, call);
+    REQUIRE(there.find("error evaluating") == std::string::npos);
+    CHECK(read(mo::drawn(plain, "Tank", {call}), "") == there);
+  }
+  // omc's deleteComponent does nothing to one of several names in a statement: here omc only reads what is left
+  for (const std::string name : {"spare", "last"}) {
+    INFO(name);
+    const std::string left = read(mo::drawn(plain, "Tank", {"deleteComponent(" + name + ", Tank)"}), "");
+    CHECK(left.find(name + ".R") == std::string::npos);
+    CHECK(left.find("fill.R") != std::string::npos);
+  }
+}
+
+namespace {
+
+const std::string rig = R"(model Rig
+  connector Pin Real v; flow Real i; end Pin;
+  model R
+    Pin p, n;
+    parameter Real R = 1;
+    parameter Real T = 2;
+    Real phi(start = 0);
+  end R;
+  R a(phi(start = 1, fixed = true) = 2, R = 3) "a";
+  R b(phi(start = 1, fixed = true), // held
+      R = 3), c, d(phi.start = 1), f[3](each R = 2);
+  parameter Real J(min = 0) = 0.1, K = 1;
+  parameter Real L = 2; // alone
+equation
+  a.p.v = 0;
+  connect(a.p, b.n) annotation(
+    Line(points = {{0, 0}, {1, 1}}));  // first
+  connect(b.p, a.n);
+  for k in 1:3 loop
+    connect(f[k].p, c.n);
+  end for;
+end Rig;
+)";
+
+std::string setting(const std::string& path, const std::string& code) {
+  return "setComponentModifierValue(Rig, " + path + ", $Code(" + code + "))";
+}
+std::string merging(const std::string& path, const std::string& code) {
+  return "setElementModifierValue(Rig, " + path + ", $Code(" + code + "))";
+}
+std::string in_rig(const std::string& call) { return mo::drawn(rig, "Rig", {call}); }
+
+const std::string wire = "addConnection(c.p, d.n, Rig, annotate=Line(points={{1, 2}, {3, 4}}))";
+const std::string hidden = "{false, false, false, true, false}, {\"parameter\"}, {false, false}, {\"\"})";
+// the Variables sheet's private variable, as the page sends it
+const std::vector<std::string> variable = {"addComponent(q, Real, Rig)", "setComponentProperties(Rig, q, " + hidden,
+                                           "setParameterValue(Rig, q, 3)"};
+
+}  // namespace
+
+TEST_CASE("a new connection goes at the end of the equations, a deleted one takes its statement alone", "[draw]") {
+  CHECK(in_rig(wire) == but(rig, "  end for;\n",
+                            "  end for;\n  connect(c.p, d.n) annotation(\n    Line(points = {{1, 2}, {3, 4}}));\n"));
+  CHECK(in_rig("addConnection(a.n, b.p, Rig)") == rig);  // there already, either way round
+  CHECK(mo::drawn("model E\n  R x;\nend E;\n", "E", {"addConnection(x.p, x.n, E)"}) ==
+        "model E\n  R x;\nequation\n  connect(x.p, x.n);\nend E;\n");
+  CHECK(mo::drawn("model E\n  R x;\nequation\n  annotation(a = 1);\nend E;\n", "E", {"addConnection(x.p, x.n, E)"}) ==
+        "model E\n  R x;\nequation\n  connect(x.p, x.n);\n  annotation(a = 1);\nend E;\n");
+  CHECK(in_rig("deleteConnection(b.n, a.p, Rig)") ==
+        but(rig, "connect(a.p, b.n) annotation(\n    Line(points = {{0, 0}, {1, 1}}));  // first", "// first"));
+  CHECK(in_rig("deleteConnection(b.p, a.n, Rig)") == but(rig, "  connect(b.p, a.n);\n", ""));
+  CHECK(refusal(rig, "Rig", "deleteConnection(f[k].p, c.n, Rig)") == "articula.msg.draw-refused");
+  CHECK(refusal(tank, "Tank", "deleteConnection(drain.p, last.p, Tank)") == "articula.msg.draw-gone");
+  CHECK(refusal(rig, "Rig", "addConnection(z.p, a.n, Rig)") == "articula.msg.draw-gone");
+}
+
+TEST_CASE("a modifier changes where it stands, else is added where it belongs", "[draw]") {
+  CHECK(in_rig(setting("b.R", "=5")) == but(rig, "R = 3), c,", "R = 5), c,"));
+  CHECK(in_rig(setting("a.phi", "=9")) == but(rig, "fixed = true) = 2,", "fixed = true) = 9,"));
+  CHECK(in_rig(setting("c.phi.start", "=2")) == but(rig, "), c, d", "), c(phi(start = 2)), d"));
+  CHECK(in_rig(setting("d.phi.start", "=3")) == but(rig, "phi.start = 1", "phi.start = 3"));
+  CHECK(in_rig(setting("d.R", "=4")) == but(rig, "phi.start = 1)", "phi.start = 1, R = 4)"));
+  CHECK(in_rig("setParameterValue(Rig, J, 0.2)") == but(rig, "= 0.1", "= 0.2"));
+  CHECK(in_rig(setting("a.phi.start", "()")) == but(rig, "start = 1, fixed = true) = 2", "fixed = true) = 2"));
+  CHECK(in_rig(setting("a.R", "()")) == but(rig, "= 2, R = 3)", "= 2)"));
+  CHECK(in_rig(setting("d.phi.start", "()")) == but(rig, "d(phi.start = 1)", "d"));
+  CHECK(in_rig(setting("b.phi", "()")) ==
+        but(rig, "b(phi(start = 1, fixed = true), // held\n      R = 3)", "b( // held\n  R = 3)"));
+  CHECK(in_rig(setting("c.R", "()")) == rig);  // cleared already
+  CHECK(in_rig(merging("a.phi", "(nominal = 5, fixed = false)")) ==
+        but(rig, "fixed = true) = 2", "fixed = false, nominal = 5) = 2"));
+  CHECK(in_rig(merging("f.R", "= 7")) == but(rig, "each R = 2", "each R = 7"));
+  CHECK(in_rig(merging("f", "(R = {4, 5, 6})")) == but(rig, "each R = 2", "R = {4, 5, 6}"));
+  CHECK(in_rig(merging("c.phi", "(each start = 4)")) == but(rig, "), c, d", "), c(phi(each start = 4)), d"));
+}
+
+TEST_CASE("a variable is added and hidden as the Variables sheet asks", "[draw]") {
+  CHECK(mo::drawn(rig, "Rig", variable) == but(rig, "// alone\n", "// alone\nprotected\n  parameter Real q = 3;\n"));
+  CHECK(in_rig("setComponentProperties(Rig, L, " + hidden) ==
+        but(rig, "  parameter Real L = 2; // alone\n", "protected\n  parameter Real L = 2; // alone\n"));
+  CHECK(refusal(rig, "Rig", "setComponentProperties(Rig, J, " + hidden) == "articula.msg.draw-refused");
+}
+
+TEST_CASE("a modifier that can't be written as asked is refused", "[draw]") {
+  for (const std::string& call :
+       {setting("a.R", "=1, T = 2"), setting("a.R", "=1) , z(q = 1"), setting("a.R", "=1 // x\n"), setting("a.R", "x"),
+        merging("a.phi", "(start = 1) x"), merging("d.phi", "(start = 2)"), setting("f[1].R", "=1"),
+        std::string("setParameterValue(Rig, J, 1; K = 2)")}) {
+    INFO(call);
+    CHECK(refusal(rig, "Rig", call) == "articula.msg.draw-refused");
+  }
+  CHECK(refusal(rig, "Rig", setting("z.R", "=1")) == "articula.msg.draw-gone");
+}
+
+TEST_CASE("changed connections and modifiers are the model omc's own calls make", "[omc][draw]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  const auto read = [&](const std::string& text, const std::vector<std::string>& calls) {
+    REQUIRE(omc.call("loadString(" + mo::quote(text) + ", \"Rig.mo\")") == "true");
+    for (const std::string& call : calls) REQUIRE(omc.call(call) == "true");
+    std::string out = omc.call("instantiateModel(Rig)");
+    REQUIRE(out.find("a.p.v = 0.0") != std::string::npos);
+    const int wires = std::stoi(omc.call("getConnectionCount(Rig)"));
+    for (int n = 1; n <= wires; ++n)
+      out += omc.call("getNthConnection(Rig, " + std::to_string(n) + ")") +
+             omc.call("getNthConnectionAnnotation(Rig, " + std::to_string(n) + ")");
+    return out;
+  };
+  std::vector<std::vector<std::string>> edits = {{wire},
+                                                 {"addConnection(c.p, d.n, Rig)"},
+                                                 {"deleteConnection(a.p, b.n, Rig)"},
+                                                 {"setParameterValue(Rig, J, 0.2)"},
+                                                 variable};
+  for (const auto& call :
+       {setting("b.R", "=5"), setting("a.phi", "=9"), setting("c.phi.start", "=2"), setting("d.R", "=4"),
+        setting("a.phi.start", "()"), setting("a.R", "()"), setting("d.phi.start", "()"), setting("b.phi", "()"),
+        merging("a.phi", "(nominal = 5, fixed = false)"), merging("f.R", "= 7"), merging("f", "(R = {4, 5, 6})"),
+        merging("c.phi", "(start = 4)")})
+    edits.push_back({call});
+  // omc 1.27.1's setComponentModifierValue answers false on a part with a comment among its modifiers: its calls are
+  // compared on text without that one, and omc reads what is written into the text that has it
+  const std::string plain = but(rig, " // held\n     ", "");
+  for (const auto& calls : edits) {
+    INFO(calls.front());
+    const std::string there = read(plain, calls);
+    CHECK(read(mo::drawn(plain, "Rig", calls), {}) == there);
+  }
+  CHECK(read(mo::drawn(rig, "Rig", {setting("b.R", "=5")}), {}).find("b.R = 5.0") != std::string::npos);
+}

@@ -1,18 +1,54 @@
 // One file's live text in a window, over collab's session: the text with this person's text history, the diagram history
 // beside it (drawHistory.ts), and the window's presence for the file. The others' changes move both histories and are in
 // neither.
-import { history } from "@codemirror/commands";
-import { type ChangeSet, EditorState, type Text, Transaction } from "@codemirror/state";
+import { history, historyField } from "@codemirror/commands";
+import { ChangeSet, EditorState, type Extension, type Text, Transaction } from "@codemirror/state";
+import { type EditorView, ViewPlugin } from "@codemirror/view";
+import { fileTextHistory, followView } from "@paperboatlab/collab/client";
+import { type Break, formatted } from "@paperboatlab/collab/text";
 import { DrawHistory } from "./drawHistory.ts";
-import type { Link, LiveText } from "./types.ts";
+import type { Link, LiveFile } from "./types.ts";
 
-const histories = (doc: Text) => ({
-  text: EditorState.create({ doc, extensions: history() }),
-  draws: new DrawHistory(doc),
-});
+/** `changes` without what each one writes again as it was, so that those line ends are not touched. */
+function minimal(changes: ChangeSet, doc: Text) {
+  const out: { from: number; to: number; insert: string }[] = [];
+  changes.iterChanges((from, to, _a, _b, inserted) => {
+    const was = doc.sliceString(from, to),
+      now = inserted.toString();
+    let head = 0;
+    while (head < was.length && head < now.length && was[head] === now[head]) head++;
+    let tail = 0;
+    while (tail < was.length - head && tail < now.length - head && was.at(-1 - tail) === now.at(-1 - tail)) tail++;
+    out.push({ from: from + head, to: to - tail, insert: now.slice(head, now.length - tail) });
+  });
+  return ChangeSet.of(out, doc.length);
+}
 
-export function liveText(path: string, { session, socket, close }: Link): LiveText & { close(): void } {
+/** The line ends a drawing's change brings: a line it writes again keeps its end. New lines get the file's. */
+function keptEnds(changes: ChangeSet, doc: Text, endings: string[]): Break[] {
+  const breaks: Break[] = [];
+  changes.iterChanges((from, to, at, _, inserted) => {
+    const first = doc.lineAt(from).number,
+      gone = doc.lineAt(to).number - first;
+    for (let n = 0; n < Math.min(gone, inserted.lines - 1); n++)
+      breaks.push([at + inserted.line(n + 1).to, endings[first - 1 + n]]);
+  });
+  return breaks;
+}
+
+export function liveText(path: string, link: Link): LiveFile & { close(): void } {
+  const { session, socket, close } = link;
+  // fileTextHistory: an undo of typing brings back the line ends the typing removed
+  const typing = (doc: Text, extensions: Extension[] = []) =>
+    EditorState.create({ doc, extensions: [...extensions, history(), fileTextHistory(session)] });
+  const histories = (doc: Text) => ({
+    text: typing(doc),
+    draws: new DrawHistory(doc, (line) => session.state.endings[line - 1]),
+  });
   let { text, draws } = histories(session.state.editor.doc);
+  /** The editor view that holds the text and its history while it shows; `text` holds them otherwise. */
+  let shown: EditorView | null = null;
+  const current = () => shown?.state ?? text;
   const heard = new Set<() => void>();
   const changed = () => {
     for (const fn of heard) fn();
@@ -20,36 +56,71 @@ export function liveText(path: string, { session, socket, close }: Link): LiveTe
   const joined = () => session.status().joined;
   /** A change that is no step of the text history: a drawing, taking one back, or another's. */
   const apply = (changes: ChangeSet) => {
-    text = text.update({ changes, annotations: Transaction.addToHistory.of(false) }).state;
+    const spec = { changes, annotations: [Transaction.addToHistory.of(false), Transaction.remote.of(true)] };
+    if (shown) shown.dispatch({ ...spec, filter: false });
+    else text = text.update(spec).state;
   };
-  const send = (changes: ChangeSet) => {
-    session.edit(changes);
+  const send = (changes: ChangeSet, breaks: Break[] = []) => {
+    session.edit(formatted(changes, breaks));
     changed();
   };
-  const step = (changes: ChangeSet | null) => {
-    if (!changes) return false;
-    apply(changes);
-    send(changes);
+  const step = (back: ReturnType<DrawHistory["undo"]>) => {
+    if (!back) return false;
+    apply(back.changes);
+    send(back.changes, back.breaks);
     return true;
   };
   const unwatch = session.watch(() => {
     const { editor, delta } = session.state;
-    if (editor.doc.eq(text.doc)) return;
-    if (delta && delta.length === text.doc.length && delta.apply(text.doc).eq(editor.doc)) {
-      apply(delta);
+    if (editor.doc.eq(draws.doc)) return;
+    if (delta && delta.length === draws.doc.length && delta.apply(draws.doc).eq(editor.doc)) {
+      if (!shown) apply(delta); // a view that shows gets it from followView
       draws.other(delta);
     } else {
       // read from the file again: nothing says how it got there, so neither history can be kept
+      shown = null;
       ({ text, draws } = histories(editor.doc));
     }
     changed();
   });
   const unsubscribe = session.subscribe(changed);
+  let revoked = false;
+  link.onRevoked?.(() => {
+    revoked = true;
+    session.away();
+    changed();
+  });
+  const editing = (again: () => void): Extension => [
+    historyField.init(() => text.field(historyField)),
+    fileTextHistory(session),
+    ViewPlugin.define((view) => {
+      let off = () => {};
+      if (view.state.doc.eq(draws.doc)) {
+        shown = view;
+        off = followView(session, () => view, again);
+      } else queueMicrotask(again); // others typed between the view's making and now
+      return {
+        update(u) {
+          // typed, or taken back by Ctrl Z: fileTextHistory sends it
+          for (const tr of u.transactions)
+            if (tr.docChanged && !tr.annotation(Transaction.remote)) draws.other(tr.changes);
+        },
+        destroy() {
+          off();
+          if (shown !== view) return;
+          shown = null;
+          text = typing(view.state.doc, [historyField.init(() => view.state.field(historyField))]);
+        },
+      };
+    }),
+  ];
   return {
     path,
-    state: () => text,
+    state: current,
+    editing,
     dispatch(spec) {
       if (!joined()) return;
+      if (shown) return shown.dispatch(spec);
       const tr = text.update(spec);
       text = tr.state;
       if (!tr.docChanged) return changed();
@@ -58,16 +129,23 @@ export function liveText(path: string, { session, socket, close }: Link): LiveTe
     },
     draw(spec) {
       if (!joined()) return;
-      const changes = text.changes(spec);
+      const { doc } = current();
+      const changes = minimal(current().changes(spec), doc);
       if (changes.empty) return;
+      const breaks = keptEnds(changes, doc, session.state.endings);
       apply(changes);
       draws.draw(changes);
-      send(changes);
+      send(changes, breaks);
     },
     undoDraw: () => joined() && step(draws.undo()),
     redoDraw: () => joined() && step(draws.redo()),
     text: () => session.text,
     status: () => session.status(),
+    save: () => session.save(),
+    revoked: () => revoked,
+    show: () => session.show(),
+    part: () => session.part(),
+    written: () => !session.pending && session.status().head === "saved",
     subscribe(fn) {
       heard.add(fn);
       return () => void heard.delete(fn);

@@ -141,7 +141,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // the strip's order and its preview (the kit's openTab, the hub's Preview tabs note): models and lock tabs alike
   const [order, setOrder] = useState<string[]>([]);
   const [preview, setPreview] = useState<string | null>(null);
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [listing, setWorkspace] = useState<Workspace | null>(null);
   // The rail opens on the files of the Studio's folder, as MX does; the library is a click away.
   const [rail, setRail] = useState<RailTab>("files");
   const railHidden = laid.l;
@@ -152,7 +152,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // the window's kept editor states (paperboat-ui#205): each file's text keeps its undo, cursor and scroll while
   // another shows; another folder or hub keeps none of this one's
   const [docStates] = useState(() => new DocStates());
-  const shownRoot = workspace?.root;
+  const shownRoot = listing?.root;
   useEffect(() => () => docStates.clear(), [shownRoot, docStates]);
   const [shapeRun, setShapeRun] = useState<ShapeRun | null>(null);
   // the workflow's dialogs (state/workflow.ts)
@@ -261,6 +261,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // ── The workspace (the one file workflow): a folder, a hub, or none (the Start page); the server
   // switches it, and keeps the recent list every app shares. undefined: not read yet.
   const [place, setPlace] = useState<Place | null | undefined>(undefined);
+  // the listing shows only while its folder or hub is the window's: a file of the one just left would open there, and
+  // take every window back to it
+  const workspace = listing && listing.root === place?.root ? listing : null;
   const { lastRun, setLastRun, lastKind, openTransfer, pickExport } = useTransfer(place);
   const makeCalls = useMemo(() => omcMake(omc, place?.root), [omc, place?.root]); // Add files…: the folder's .mo files
   const [booted, setBooted] = useState(false); // the splash finished its unfold and handed over

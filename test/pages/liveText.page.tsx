@@ -1,0 +1,62 @@
+// liveText.test.ts's page: the Text view of two windows on one file of an in-memory shared hub. window.liveDraw(old, new)
+// draws in the first window, as its diagram would; window.liveShow(false) takes the first window's Text view away, as
+// showing another file does; window.liveFile() is the file as the host has it.
+import "@paperboatlab/ui/tokens.css";
+import "@paperboatlab/ui/ui.css";
+import "../../src/styles.css";
+import { DEFAULT_EDITOR_SETTINGS } from "@paperboatlab/ui/editor";
+import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { liveText } from "../../src/live/liveText.ts";
+import type { LiveFile } from "../../src/live/types.ts";
+import type { StudioModel } from "../../src/model/types.ts";
+import type { Actions } from "../../src/store/index.tsx";
+import { TextStage } from "../../src/text/TextStage.tsx";
+import { memoryHub } from "./liveMemory.ts";
+
+document.documentElement.dataset.app = "articula";
+const FILE = "Arm.mo";
+const hub = memoryHub({ [FILE]: "model Arm\n  Real x;\nequation\nend Arm;\n" });
+setInterval(() => void hub.settle(), 30);
+const mira = liveText(FILE, hub.window(FILE, "Mira", 1)),
+  jonas = liveText(FILE, hub.window(FILE, "Jonas", 4));
+declare global {
+  interface Window {
+    liveDraw(old: string, insert: string): void;
+    liveShow(on: boolean): void;
+    liveFile(): string;
+  }
+}
+window.liveDraw = (old, insert) => {
+  const from = mira.state().doc.toString().indexOf(old);
+  mira.draw({ from, to: from + old.length, insert });
+};
+window.liveFile = () => hub.text(FILE);
+
+const model = {
+  name: "Arm",
+  file: `/Furuta Lab/${FILE}`,
+  components: [],
+  connections: [],
+  params: [],
+} as unknown as StudioModel;
+
+function Stage({ id, live }: { id: string; live: LiveFile }) {
+  const actions = { live, parseText: async () => [] } as unknown as Actions;
+  return (
+    <div id={id} style={{ height: 320, display: "flex", flexDirection: "column" }}>
+      <TextStage model={model} actions={actions} active theme="light" settings={DEFAULT_EDITOR_SETTINGS} />
+    </div>
+  );
+}
+function Page() {
+  const [on, setOn] = useState(true);
+  window.liveShow = setOn;
+  return (
+    <>
+      {on && <Stage id="mira" live={mira} />}
+      <Stage id="jonas" live={jonas} />
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Page />);

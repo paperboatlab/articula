@@ -43,4 +43,20 @@ void guest_http(const Shared& shared, std::string_view method, std::string_view 
 // What of an op's result a guest gets: `recent` keeps the hub's own entries, without the host's home.
 json guest_result(const Shared& shared, const std::string& op, json result);
 
+// Whether an omc expression only reads: one call of a reading function whose arguments are names, numbers and strings.
+bool reads_only(std::string_view expr);
+
+// The writer of the live text, held while an op writes files: {"held":true} to it before, and {"held":false} on every way
+// out of a `true` it took. It counts them, so ops side by side each hold it.
+class Held {
+ public:
+  explicit Held(const Shared& shared);  // throws when the writer can't be told: then nothing is written
+  ~Held();
+  Held(const Held&) = delete;
+  Held& operator=(const Held&) = delete;
+
+ private:
+  const Shared& shared_;
+};
+
 }  // namespace articula

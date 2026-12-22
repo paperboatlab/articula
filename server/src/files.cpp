@@ -813,7 +813,7 @@ json op_order_icon(Omc& omc, const json& in) {
   if (!items) return no;
 
   // the shape each item draws, as `icon` reads it; some draw none (a %name text) and keep their place
-  OmValue anno = parse_value(omc.call("getIconAnnotation(" + model + ")"));
+  OmValue anno = parse_value(class_graphics(omc, model, "Icon"));
   if (!anno.is_list || anno.size() < 9) return no;
   std::vector<std::size_t> drawn;
   json shapes = json::array();

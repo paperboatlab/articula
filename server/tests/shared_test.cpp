@@ -61,12 +61,12 @@ std::string refusal(const mo::Shared& shared, const json& request) {
 // Every op of the server, by what a guest gets where code may not run: "" runs, else the refusal. An op the server
 // gains goes here and into the table of shared.cpp.
 const std::map<std::string, std::set<std::string>> kOps = {
-    {"", {"about",          "build_fresh", "cancel",       "config",          "create_class", "delete_class",
-          "delete_package", "diagram",     "draw",         "duplicate_class", "example_copy", "examples",
-          "get_messages",   "git",         "icon",         "move_class",      "new_package",  "open",
-          "packages",    "parse_text",   "read_data",       "read_file",    "recent",
-          "rename_class",   "settings",    "trash_delete", "trash_empty",     "trash_list",   "trash_restore",
-          "tree",           "uses",        "workspace"}},
+    {"", {"about",          "build_fresh",  "cancel",      "config",          "create_class",  "delete_class",
+          "delete_package", "diagram",      "draw",        "duplicate_class", "example_copy",  "examples",
+          "get_messages",   "git",          "icon",        "move_class",      "new_package",   "open",
+          "packages",       "parse_text",   "read_data",   "read_file",       "recent",        "rename_class",
+          "settings",       "trash_delete", "trash_empty", "trash_list",      "trash_restore", "tree",
+          "uses",           "workspace"}},
     {"needs-run", {"check_model", "export", "generate", "instantiate_model", "simulate", "transfer"}},
     {"use-draw", {"add_graphic", "omc", "order_icon", "save", "set_icon"}},
     {"host-only",
@@ -88,7 +88,8 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "package_install",
       "package_install_made",
       "package_install_state",
-      "package_make", "package_pack",
+      "package_make",
+      "package_pack",
       "package_plan",
       "recent_forget",
       "sessions",

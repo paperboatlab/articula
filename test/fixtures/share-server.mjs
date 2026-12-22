@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+// A stand-in for articula-server in shared mode: it answers 403 without the token, else says what it was sent.
+// FAKE_UNGUARDED=1: a server from before shared mode, which answers anybody.
+import { createHash } from "node:crypto";
+import http from "node:http";
+
+const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
+const guarded = (req) =>
+  process.env.FAKE_UNGUARDED === "1" || req.headers["x-articula-shared"] === process.env.ARTICULA_SHARED_TOKEN;
+const said = (req) => ({
+  pid: process.pid,
+  root: process.argv[2],
+  run: process.env.ARTICULA_SHARED_RUN,
+  hold: process.env.ARTICULA_HOLD_URL,
+  token: process.env.ARTICULA_SHARED_TOKEN,
+  url: req.url,
+  headers: req.headers,
+});
+
+const server = http.createServer((req, res) => {
+  if (!guarded(req)) return res.writeHead(403).end();
+  res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(said(req)));
+});
+server.on("upgrade", (req, socket) => {
+  if (!guarded(req)) return socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+  const accept = createHash("sha1")
+    .update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+    .digest("base64");
+  socket.write(
+    `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+  );
+  socket.write(`${JSON.stringify(said(req))}\n`);
+  socket.on("data", (chunk) => socket.write(chunk));
+  socket.on("error", () => socket.destroy());
+});
+server.listen(port, "127.0.0.1");
+process.stdin.resume().on("end", () => process.exit(0));

@@ -1,0 +1,210 @@
+// What `paperboat share` loads to share a hub in Articula (built as share/gateway.mjs). It runs articula-server as a
+// child in shared mode and is the port the share gateway reaches: a signed-in person's requests go on to the child with
+// who they are, and nobody else's go anywhere.
+import { type ChildProcess, spawn } from "node:child_process";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { once } from "node:events";
+import fs from "node:fs";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import net, { type AddressInfo } from "node:net";
+import path from "node:path";
+import type { Duplex } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { liveModels, type Person } from "./live.ts";
+
+export const sharesTheHub = true;
+
+export type { Person };
+export type Grant = { execute: boolean };
+type Authenticate = (req: IncomingMessage) => Person | undefined;
+
+/** The request headers that go on to the server: what the gateway lets through, and no other. */
+const PASSED = ["content-type", "content-length", "accept", "range", "if-none-match", "x-paperboat-page"];
+const ALSO_PASSED = ["x-paperboat-server", "sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol"];
+const app = () => path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+/** The server `bin/articula` would run. */
+function serverBinary() {
+  const name = process.platform === "win32" ? "articula-server.exe" : "articula-server";
+  const places = [process.env.ARTICULA_SERVER, path.join(app(), "server/build", name), path.join(app(), "bin", name)];
+  const found = places.find((file) => file && fs.existsSync(file));
+  if (!found) throw new Error("Articula's server isn't built.");
+  return found;
+}
+
+async function freePort() {
+  const probe = net.createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address() as AddressInfo;
+  probe.close();
+  return port;
+}
+
+async function listening(child: ChildProcess, port: number) {
+  for (let i = 0; i < 600 && child.exitCode === null && child.signalCode === null; i++) {
+    const up = await new Promise<boolean>((resolve) => {
+      const socket = net.connect(port, "127.0.0.1", () => resolve(true));
+      socket.once("error", () => resolve(false));
+      socket.once("close", () => resolve(false));
+      socket.once("connect", () => socket.destroy());
+    });
+    if (up) return;
+    await delay(50);
+  }
+  throw new Error("Articula's server didn't start.");
+}
+
+function send(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+}
+
+export async function mountShared(root: string, grant: Grant, authenticate: Authenticate) {
+  const token = randomBytes(32).toString("hex");
+  const server = serverBinary();
+  const port = await freePort();
+  /** What a person has open here, closed when they are signed out. */
+  const open = new Set<{ req: IncomingMessage; session: string; close: () => void }>();
+  const models = liveModels(root, grant.execute === true, authenticate);
+  const front = http.createServer();
+  front.listen(0, "127.0.0.1");
+  await once(front, "listening");
+  const frontPort = (front.address() as AddressInfo).port;
+  const child = spawn(server, [root, "--port", String(port), "--app", path.join(app(), "dist")], {
+    env: {
+      ...process.env,
+      ARTICULA_SHARED_TOKEN: token,
+      ARTICULA_SHARED_RUN: grant.execute === true ? "1" : "0",
+      ARTICULA_HOLD_URL: `http://127.0.0.1:${frontPort}/_hold`,
+    },
+    // the server ends when this pipe closes, however this process ends
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    clearInterval(signedOut);
+    for (const held of open) held.close();
+    models.close();
+    front.closeAllConnections();
+    front.close();
+    child.stdin?.end();
+    child.kill();
+  }
+  const signedOut = setInterval(() => {
+    for (const held of open) if (authenticate(held.req)?.session !== held.session) held.close();
+  }, 1000);
+  signedOut.unref();
+  child.on("error", () => {});
+  child.once("exit", () => {
+    models.release();
+    if (!closed) console.error("Articula's server stopped. Stop sharing and share again.");
+  });
+  try {
+    await listening(child, port);
+    // a server from before shared mode would give every guest the host's Articula
+    const bare = await fetch(`http://127.0.0.1:${port}/api/file`, { signal: AbortSignal.timeout(5000) });
+    await bare.body?.cancel();
+    if (bare.status !== 403) throw new Error("Articula's server has no rules for guests. Update Articula.");
+  } catch (error) {
+    close();
+    throw error;
+  }
+
+  const forwarded = (req: IncomingMessage, person: Person) => {
+    const headers: http.OutgoingHttpHeaders = {};
+    for (const name of [...PASSED, ...ALSO_PASSED]) if (req.headers[name]) headers[name] = req.headers[name];
+    // the gateway has checked the browser's Host and Origin; the server takes its own only
+    headers.host = `127.0.0.1:${port}`;
+    if (req.headers.origin) headers.origin = `http://127.0.0.1:${port}`;
+    headers["x-articula-shared"] = token;
+    headers["x-articula-person"] = person.actor;
+    headers["x-articula-name"] = encodeURIComponent(person.name);
+    headers["x-articula-color"] = String(person.color);
+    return headers;
+  };
+  const isServer = (req: IncomingMessage) => {
+    const given = Buffer.from(String(req.headers["x-articula-shared"] ?? ""));
+    return given.length === token.length && timingSafeEqual(given, Buffer.from(token));
+  };
+
+  front.on("request", (req: IncomingMessage, res: ServerResponse) => {
+    // the server says when it writes files itself: `{"held": true}` before, false after
+    if (req.url === "/_hold") {
+      if (!isServer(req)) {
+        req.resume();
+        return send(res, 403, {});
+      }
+      let said = "";
+      req.setEncoding("utf8").on("data", (chunk) => (said += chunk));
+      return void req.on("end", () => {
+        try {
+          models.hold(JSON.parse(said).held === true);
+        } catch {
+          return send(res, 400, {});
+        }
+        send(res, 200, {});
+      });
+    }
+    const person = authenticate(req);
+    if (!person) return send(res, 401, {});
+    // the gateway asks `access` of every app, a shared hub's page its `live/access`
+    if (req.url === "/access") return send(res, 200, models.who(person));
+    // no URL can be made of some addresses (`//`): thrown here, that would end the share for everybody
+    const url = URL.parse(req.url ?? "/", "http://share");
+    if (!url) return send(res, 400, {});
+    if (url.pathname.startsWith("/live/")) return void models.request(req, res, url, person);
+    const up = http.request(
+      { host: "127.0.0.1", port, method: req.method, path: req.url, headers: forwarded(req, person) },
+      (reply) => {
+        res.writeHead(reply.statusCode ?? 502, reply.headers);
+        reply.on("error", () => res.destroy()).pipe(res);
+      },
+    );
+    const held = { req, session: person.session, close: () => res.destroy() };
+    open.add(held);
+    res.once("close", () => {
+      open.delete(held);
+      up.destroy();
+    });
+    up.on("error", () => (res.headersSent ? res.destroy() : send(res, 502, {})));
+    req.pipe(up);
+  });
+
+  front.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    socket.on("error", () => socket.destroy());
+    const person = authenticate(req);
+    if (person && req.url?.startsWith("/live/socket?"))
+      return models.upgrade(req, socket, head, new URL(req.url, "http://share"), person);
+    if (!person || req.url !== "/") return socket.destroy();
+    const up = http.request({
+      host: "127.0.0.1",
+      port,
+      path: "/",
+      headers: { ...forwarded(req, person), connection: "Upgrade", upgrade: "websocket" },
+    });
+    const held = { req, session: person.session, close: () => socket.destroy() };
+    open.add(held);
+    socket.once("close", () => {
+      open.delete(held);
+      up.destroy();
+    });
+    up.once("upgrade", (reply, server, extra) => {
+      if (socket.destroyed) return server.destroy();
+      socket.once("close", () => server.destroy());
+      server.on("error", () => socket.destroy()).once("close", () => socket.destroy());
+      const lines = ["HTTP/1.1 101 Switching Protocols", "Upgrade: websocket", "Connection: Upgrade"];
+      for (const name of ["sec-websocket-accept", "sec-websocket-protocol"])
+        if (reply.headers[name]) lines.push(`${name}: ${reply.headers[name]}`);
+      socket.write(`${lines.join("\r\n")}\r\n\r\n`);
+      if (extra.length) socket.write(extra);
+      if (head.length) server.write(head);
+      socket.pipe(server).pipe(socket);
+    });
+    up.once("response", () => socket.destroy()).once("error", () => socket.destroy());
+    up.end();
+  });
+
+  return { port: frontPort, close };
+}

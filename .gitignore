@@ -1,5 +1,6 @@
 node_modules/
 dist/
+share/gateway.mjs
 *.tsbuildinfo
 .env
 .env.local

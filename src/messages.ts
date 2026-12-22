@@ -541,7 +541,7 @@ export const MESSAGES = msg([
     id: "articula.msg.other-hub",
     level: "error",
     from: "server",
-    title: "another folder or hub is open now: nothing is read or written",
+    title: "another window opened another hub: nothing was read or written",
     meaning:
       "The window is on one folder or hub, and another was opened since, from another window. What the window asks is for its own only.",
     fix: "A window with everything saved shows the open one by itself. One with something not saved goes on once its own is open again.",
@@ -865,6 +865,33 @@ export const MESSAGES = msg([
     params: { model: "the model", comment: "the comment" },
     meaning: "omc would write this comment of the class outside it, where the save keeps the file's own text.",
     fix: "Move the comment in the Text view, then save again.",
+  },
+  {
+    id: "articula.msg.does-not-parse",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: the text has an error",
+    meaning: "A change on the diagram is written into the file's own text, which can't be read through.",
+    fix: "Correct the text in the Text view.",
+  },
+  {
+    id: "articula.msg.draw-gone",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: {name} isn't in the text any more",
+    params: { name: "the part or class the change was of" },
+    meaning: "The text changed after the diagram was read, and what this change names is no longer in it.",
+    fix: "Make the change again once the diagram shows the new text.",
+  },
+  {
+    id: "articula.msg.draw-refused",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: {why}",
+    params: { why: "what stands in the way" },
+    meaning:
+      "A change on the diagram rewrites only the declarations, connections and annotations it is about. This one can't be made that way.",
+    fix: "Make the change in the Text view.",
   },
 
   // ── omc ──

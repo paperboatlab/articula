@@ -1,10 +1,24 @@
 // omc itself: its answers parsed, a session that ends or can't be read, the allow-list, its messages.
 #include "support.hpp"
+#include <catch2/reporters/catch_reporter_event_listener.hpp>
+#include <catch2/reporters/catch_reporter_registrars.hpp>
 
 #ifdef __linux__
 #include <sched.h>
 #include <sys/mount.h>
 #endif
+
+namespace {
+// The tests that load the Modelica Standard Library find it in the sandbox's user scope: added before they start. Not
+// in a test's isolated re-run, which has the sandbox of its parent.
+struct WithMsl : Catch::EventListenerBase {
+  using EventListenerBase::EventListenerBase;
+  void testRunStarting(const Catch::TestRunInfo&) override {
+    if (!isolated() && have_omc()) add_msl();
+  }
+};
+CATCH_REGISTER_LISTENER(WithMsl)
+}  // namespace
 
 TEST_CASE("omc answers parse into lists, strings and atoms", "[modelica]") {
   const auto v = mo::parse_value(R"({{Real, x, "a \"q\"", {}}, (true, "/tmp/f.xml"), Placement(true, -1)})");

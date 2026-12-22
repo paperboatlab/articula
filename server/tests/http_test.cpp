@@ -428,6 +428,7 @@ TEST_CASE("a switch is heard by the other pages, and the folder before reads and
         if (j.is_object()) heard.push_back(j);
       });
       ws.start();
+      wait_for([](const json&) { return true; });  // open: the server speaks first, and what is sent before is lost
     }
     json wait_for(const std::function<bool(const json&)>& found) {
       for (int i = 0; i < 300; ++i) {

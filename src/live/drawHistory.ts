@@ -97,6 +97,10 @@ export class DrawHistory {
   constructor(doc: Text, endOf: EndOf) {
     this.state = EditorState.create({ doc, extensions: steps(endOf) });
   }
+  /** The text as this history has it. */
+  get doc() {
+    return this.state.doc;
+  }
   /** A drawing: one step. */
   draw(changes: ChangeSet) {
     this.state = this.state.update({ changes, annotations: isolateHistory.of("full") }).state;

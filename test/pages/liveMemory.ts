@@ -20,6 +20,7 @@ export function memoryHub(files: Record<string, string>) {
   );
   const windows: { id: string; path: string; event(e: Frame): void; heard: Set<(frame?: Frame) => void> }[] = [];
   const jobs: (() => void)[] = [];
+  const hushed = new Set<string>();
 
   function file(path: string) {
     const found = documents.get(path);
@@ -49,6 +50,7 @@ export function memoryHub(files: Record<string, string>) {
         if (route === "join") return { status: 200, body: { ...at(), text: fileText.write(doc.state), saved: true } };
         if (route === "save") return { status: 200, body: { ...at(), saved: true } };
         if (route !== "steps") return { status: 200, body: { saved: true, kept: true } };
+        if (hushed.has(path)) return new Promise<never>(() => {});
         const request = JSON.parse(JSON.stringify(body)) as Batch<unknown>;
         const result = doc.order.submit(scope, request, (steps) => {
           for (const step of steps) doc.state = fileText.apply(doc.state, fileText.decode(step), "peer");
@@ -94,6 +96,8 @@ export function memoryHub(files: Record<string, string>) {
         },
       };
     },
+    /** What is typed into `path` from now on gets no answer: it waits in its window. */
+    hush: (path: string) => void hushed.add(path),
     /** Delivers every request and event on the way. */
     async settle() {
       for (let i = 0; i < 100; i++) {

@@ -59,6 +59,7 @@ add_library(articula_lib
   src/examples.cpp
   src/packages.cpp
   src/files.cpp
+  src/git.cpp
   src/model.cpp
   src/simulate.cpp
   src/export.cpp
@@ -102,6 +103,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/engine_test.cpp
     tests/examples_test.cpp
     tests/files_test.cpp
+    tests/git_test.cpp
     tests/generate_test.cpp
     tests/http_test.cpp
     tests/icon_test.cpp

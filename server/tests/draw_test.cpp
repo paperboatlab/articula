@@ -124,6 +124,19 @@ TEST_CASE("a change that can't be made in place is refused, and says why", "[dra
   }
 }
 
+TEST_CASE("classes, statements or names nested past any model are refused, not followed", "[draw]") {
+  const auto times = [](const std::string& words) {
+    std::string out;
+    for (int n = 0; n < 100000; ++n) out += words;
+    return out;
+  };
+  const std::string classes = times("model A ") + times("end A; ");
+  const std::string statements = "model A\nequation\n" + times("if true then ") + times("end if; ") + "end A;\n";
+  for (const std::string& text : {classes, statements})
+    CHECK(refusal(text, "A", "deleteComponent(x, A)") == "articula.msg.does-not-parse");
+  CHECK(refusal("model A\nend A;\n", "A", "addComponent(x, a" + times(".a") + ", A)") == "articula.msg.does-not-parse");
+}
+
 TEST_CASE("the changed text is the model omc's own call makes", "[omc][draw]") {
   if (!have_omc()) SKIP("omc not installed");
   mo::Omc omc(in_tmp());

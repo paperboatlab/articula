@@ -16,6 +16,9 @@ namespace articula {
 namespace {
 
 constexpr std::size_t none = std::string_view::npos;
+// How deep classes, statements or the parts of a name may stand in one another: far past any model, and well short of
+// where following them would end the server
+constexpr int deepest = 200;
 
 Said broken() { return say("articula.msg.does-not-parse"); }
 Said gone(std::string_view name) { return say("articula.msg.draw-gone", {{"name", std::string(name)}}); }
@@ -188,8 +191,9 @@ Connect connect_at(const Code& c, std::size_t i) {
 }
 
 // The word that ends the equations or statements at `i`: a section, the class's annotation, an `end` or `else`.
-// Each connect is noted in `cls`; `inner`: these stand in an `if`, a `for` or a `when`.
-std::size_t past_statements(const Code& c, std::size_t i, Class& cls, bool inner) {
+// Each connect is noted in `cls`; `depth`: how many `if`s, `for`s and `when`s these stand in.
+std::size_t past_statements(const Code& c, std::size_t i, Class& cls, int depth) {
+  if (depth > deepest) throw broken();
   for (;;) {
     const std::string_view w = c.at(i);
     if (w.empty()) throw broken();
@@ -197,17 +201,17 @@ std::size_t past_statements(const Code& c, std::size_t i, Class& cls, bool inner
       return i;
     const std::size_t first = i;
     if (w == "for" || w == "while") {
-      i = past_statements(c, find(c, i + 1, {"loop"}) + 1, cls, true);
+      i = past_statements(c, find(c, i + 1, {"loop"}) + 1, cls, depth + 1);
     } else if (w == "if" || w == "when") {
-      do i = past_statements(c, past_then(c, i + 1), cls, true);
+      do i = past_statements(c, past_then(c, i + 1), cls, depth + 1);
       while (c.at(i) == "elseif" || c.at(i) == "elsewhen");
-      if (c.at(i) == "else") i = past_statements(c, i + 1, cls, true);
+      if (c.at(i) == "else") i = past_statements(c, i + 1, cls, depth + 1);
     } else if (w == "connect" && c.at(i + 1) == "(") {
-      if (inner) cls.connects_inside = true;
+      if (depth > 0) cls.connects_inside = true;
       else cls.connects.push_back(connect_at(c, i));
     }
     i = find(c, i, {";"});  // a plain statement's end, or the `;` after `end if`
-    if (!inner) cls.statement = first, cls.statement_semi = i;
+    if (depth == 0) cls.statement = first, cls.statement_semi = i;
     ++i;
   }
 }
@@ -244,7 +248,8 @@ Clause clause_at(const Code& c, std::size_t i, bool hidden) {
 }
 
 // The class whose body begins at `i`; at the top of a file (`file`), the classes in it
-Class body(const Code& c, std::size_t i, bool file) {
+Class body(const Code& c, std::size_t i, bool file, int depth = 0) {
+  if (depth > deepest) throw broken();
   Class out;
   bool hidden = false;
   while (i < c.size() && (file || c.at(i) != "end")) {
@@ -261,12 +266,12 @@ Class body(const Code& c, std::size_t i, bool file) {
     } else if (w == "equation") {
       out.equations = i;
       out.statement = out.statement_semi = none;
-      i = past_statements(c, i + 1, out, false);
+      i = past_statements(c, i + 1, out, 0);
       out.equation = out.statement, out.equation_semi = out.statement_semi;
     } else if (w == "algorithm") {
-      i = past_statements(c, i + 1, out, false);
+      i = past_statements(c, i + 1, out, 0);
     } else if (w == "initial" && starts_section(c, i)) {
-      i = past_statements(c, i + 2, out, false);
+      i = past_statements(c, i + 2, out, 0);
     } else if (w == "external" || note) {
       i = find(c, i, {";"}) + 1;
     } else {  // an element
@@ -286,7 +291,7 @@ Class body(const Code& c, std::size_t i, bool file) {
           if (c.at(j) == "(") j = closer(c, j) + 1;  // `model extends X(…)`
           while (c.at(j).starts_with('"') || c.at(j) == "+") ++j;
           out.classes.emplace_back(name, j);
-          const std::size_t end = body(c, j, false).end;
+          const std::size_t end = body(c, j, false, depth + 1).end;
           if (c.at(end + 1) != name) throw broken();
           semi = find(c, end, {";"});
         }
@@ -470,8 +475,13 @@ struct Call {
 
 // `Modelica.Blocks.Gain`
 bool is_path(std::string_view w) {
-  const std::size_t dot = w.find('.');
-  return dot == none ? is_name(w) : is_name(w.substr(0, dot)) && is_path(w.substr(dot + 1));
+  for (int parts = 0; parts < deepest; ++parts) {
+    const std::size_t dot = w.find('.');
+    if (dot == none) return is_name(w);
+    if (!is_name(w.substr(0, dot))) return false;
+    w.remove_prefix(dot + 1);
+  }
+  throw broken();
 }
 
 // One of the page's annotation records as omc writes it: `transformation=transformation(…)` is `transformation(…)`,

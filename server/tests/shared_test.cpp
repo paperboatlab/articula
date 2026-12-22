@@ -3,6 +3,9 @@
 
 #include <functional>
 #include <regex>
+#include <utility>
+
+#include <ixwebsocket/IXHttpServer.h>
 
 #include "../src/shared.hpp"
 
@@ -61,14 +64,14 @@ std::string refusal(const mo::Shared& shared, const json& request) {
 // Every op of the server, by what a guest gets where code may not run: "" runs, else the refusal. An op the server
 // gains goes here and into the table of shared.cpp.
 const std::map<std::string, std::set<std::string>> kOps = {
-    {"", {"about",          "build_fresh",  "cancel",      "config",          "create_class",  "delete_class",
-          "delete_package", "diagram",      "draw",        "duplicate_class", "example_copy",  "examples",
-          "get_messages",   "git",          "icon",        "move_class",      "new_package",   "open",
-          "packages",       "parse_text",   "read_data",   "read_file",       "recent",        "rename_class",
-          "settings",       "trash_delete", "trash_empty", "trash_list",      "trash_restore", "tree",
-          "uses",           "workspace"}},
+    {"", {"about",          "build_fresh", "cancel",       "config",          "create_class", "delete_class",
+          "delete_package", "diagram",     "draw",         "duplicate_class", "example_copy", "examples",
+          "get_messages",   "git",         "icon",         "move_class",      "new_package",  "omc",
+          "open",           "packages",    "parse_text",   "read_data",       "read_file",    "recent",
+          "rename_class",   "settings",    "trash_delete", "trash_empty",     "trash_list",   "trash_restore",
+          "tree",           "uses",        "workspace"}},
     {"needs-run", {"check_model", "export", "generate", "instantiate_model", "simulate", "transfer"}},
-    {"use-draw", {"add_graphic", "omc", "order_icon", "save", "set_icon"}},
+    {"use-draw", {"add_graphic", "order_icon", "save", "set_icon"}},
     {"host-only",
      {"app_open",
       "apps",
@@ -144,6 +147,51 @@ TEST_CASE("a guest gets what the table says, and no op it doesn't list", "[share
     install["action"] = action;
     CHECK(refusal(open.shared, install) == "host-only");
   }
+}
+
+TEST_CASE("a guest's omc calls only read", "[shared]") {
+  for (const char* expr :
+       {"getClassNames()", "getClassNames(Modelica.Blocks, recursive=true)", "getNthConnection(Furuta.Rig, 1)",
+        "getParameterValue(Rig, \"a.b\")", "getComponentModifierValue(Rig, r1.R.start)", "getModelInstance(Rig)",
+        " getClassRestriction ( 'Odd name'.Part ) ", "uriToFilename(\"modelica://Furuta/a \\\" ).png\")",
+        "getErrorString()"}) {
+    INFO(expr);
+    CHECK(mo::reads_only(expr));
+  }
+  for (const char* expr : {"",
+                           "getClassNames",
+                           "addComponent(r, Modelica.Blocks.Math.Gain, Rig)",
+                           "setParameterValue(Rig, p, 1)",
+                           "loadFile(\"/etc/passwd\")",
+                           "loadModel(Modelica)",
+                           "buildModelFMU(Rig)",
+                           "dumpXMLDAE(Rig)",
+                           "getClassNames(loadModel(Rig))",
+                           "getParameterValue(Rig, f())",
+                           "getModelInstance(Rig, \"(p = f())\")",
+                           "getModelInstance(Rig, prettyPrint=true)",
+                           "getModelInstance(\"Rig\")",
+                           "list(Rig); system(\"x\")",
+                           "getClassNames(x := 1)",
+                           "getClassNames({Rig})",
+                           "getClassNames(1 + f(2))",
+                           "getClassNames(Rig) list(Rig)",
+                           "OpenModelica.Scripting.getClassNames()",
+                           "getClassNames(\"open)",
+                           "system(\"getClassNames()\")"}) {
+    INFO(expr);
+    CHECK_FALSE(mo::reads_only(expr));
+  }
+  CHECK_FALSE(mo::reads_only("list(\"" + std::string(1 << 20, 'x')));  // however long, it is read once through
+
+  // checkModel and instantiateModel are a check, whichever way the page asks
+  const Hub closed, open(true);
+  for (const char* expr : {"checkModel(Rig)", "instantiateModel(Furuta.Rig)"}) {
+    CHECK(refusal(closed.shared, {{"op", "omc"}, {"expr", expr}}) == "needs-run");
+    CHECK(refusal(open.shared, {{"op", "omc"}, {"expr", expr}}).empty());
+  }
+  for (const json& expr : {json("checkModel(Rig, additionalFlags=\"x\")"), json("addClassAnnotation(Rig)"), json(7)})
+    CHECK(refusal(open.shared, {{"op", "omc"}, {"expr", expr}}) == "use-draw");
 }
 
 TEST_CASE("a guest names files of the hub only, none hidden and none through a link", "[shared]") {
@@ -292,4 +340,52 @@ TEST_CASE("a guest's recent files are the hub's, without the host's home", "[sha
   CHECK(kept["recent"][0]["path"] == hub.at("Tank.mo"));
   CHECK(kept["recent"][1]["path"] == hub.root.string());
   CHECK(mo::guest_result(hub.shared, "tree", result) == result);
+}
+
+TEST_CASE("the writer is told to wait before a write and to go on after it", "[shared]") {
+  ix::initNetSystem();
+  Hub hub;
+  const int port = mo::free_port();
+  std::mutex mutex;
+  std::vector<std::string> heard;
+  std::atomic<int> answer{200};
+  ix::HttpServer writer(port, "127.0.0.1");
+  writer.setOnConnectionCallback([&](ix::HttpRequestPtr request, std::shared_ptr<ix::ConnectionState>) {
+    std::lock_guard lock(mutex);
+    heard.push_back(request->uri + " " + request->headers["X-Articula-Shared"] + " " + request->body);
+    return std::make_shared<ix::HttpResponse>(answer, "answer", ix::HttpErrorCode::Ok, ix::WebSocketHttpHeaders{}, "");
+  });
+  REQUIRE(writer.listen().first);
+  writer.start();
+  hub.shared.hold_url = "http://127.0.0.1:" + std::to_string(port) + "/_hold";
+  const std::string held = "/_hold token-1 {\"held\":true}", gone = "/_hold token-1 {\"held\":false}";
+  const auto said = [&] {
+    std::lock_guard lock(mutex);
+    return std::exchange(heard, {});
+  };
+
+  {
+    const mo::Held one(hub.shared);
+    CHECK(said() == std::vector<std::string>{held});
+  }
+  CHECK(said() == std::vector<std::string>{gone});
+  CHECK_THROWS([&] {
+    const mo::Held one(hub.shared);
+    throw std::runtime_error("the write failed");
+  }());
+  CHECK(said() == std::vector<std::string>{held, gone});
+
+  // two ops side by side each hold it: the writer counts them
+  {
+    const mo::Held first(hub.shared), second(hub.shared);
+    CHECK(said() == std::vector<std::string>{held, held});
+  }
+  CHECK(said() == std::vector<std::string>{gone, gone});
+
+  // a writer that doesn't take the hold, or isn't there: nothing is written, and nothing is given back
+  answer = 500;
+  CHECK(refusal([&] { const mo::Held one(hub.shared); }) == "hold-failed");
+  CHECK(said() == std::vector<std::string>{held});
+  writer.stop();
+  CHECK(refusal([&] { const mo::Held one(hub.shared); }) == "hold-failed");
 }

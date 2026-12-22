@@ -1004,6 +1004,11 @@
       "title": "a shared hub saves as you edit: a file isn't changed this way"
     },
     {
+      "id": "articula.msg.hold-failed",
+      "kind": "message",
+      "title": "the shared hub didn't pause its text: nothing was changed"
+    },
+    {
       "id": "articula.msg.hub-packages",
       "kind": "message",
       "title": "{path}: only the host changes the hub's packages and the hubs inside it"

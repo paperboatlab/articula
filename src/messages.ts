@@ -1489,6 +1489,15 @@ export const MESSAGES = msg([
     fix: "Reload the page. If it comes again, report it with what you did.",
   },
   {
+    id: "articula.msg.hold-failed",
+    level: "error",
+    from: "server",
+    title: "the shared hub didn't pause its text: nothing was changed",
+    meaning:
+      "Before Articula's server writes a file of a shared hub, it asks the share to hold the live text, and got no answer.",
+    fix: "Try again. If it comes again, ask the host to share the hub again.",
+  },
+  {
     id: "articula.msg.hub-packages",
     level: "error",
     from: "server",

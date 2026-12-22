@@ -1,5 +1,5 @@
-// What a guest of a shared hub may do (shared.hpp): a row for every op of the server, and the files a guest may name and
-// write.
+// What a guest of a shared hub may do (shared.hpp): a row for every op of the server, the files a guest may name and
+// write, the omc expressions that only read, and the writer of the live text held around what writes.
 
 #include "shared.hpp"
 
@@ -7,9 +7,13 @@
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <set>
+
+#include <ixwebsocket/IXHttpClient.h>
 
 #include "articula/trash.hpp"
 
@@ -141,6 +145,86 @@ fs::path written(const Shared& shared, const std::string& given, bool relative =
   return at;
 }
 
+// ── omc expressions ──
+
+// One call of one function, its arguments plain: names, numbers and strings, each perhaps named (`recursive=true`).
+// Nothing in them is a call, so omc evaluates nothing of the guest's.
+struct Call {
+  std::string function;
+  std::vector<std::string_view> args;  // as written
+};
+
+std::optional<Call> plain_call(std::string_view s) {
+  std::size_t i = 0;
+  const auto at = [&](auto&& is) { return i < s.size() && is(static_cast<unsigned char>(s[i])); };
+  const auto space = [&] {
+    while (at([](int c) { return std::isspace(c); })) ++i;
+  };
+  const auto take = [&](char c) {
+    space();
+    return i < s.size() && s[i] == c && ++i;
+  };
+  const auto quoted = [&] {  // from the quote at i to its pair, escapes skipped
+    for (const char quote = s[i++]; i < s.size(); ++i)
+      if (s[i] == '\\') ++i;
+      else if (s[i] == quote) return ++i, true;
+    return false;
+  };
+  const auto word = [&] {
+    if (!at([](int c) { return std::isalpha(c) || c == '_'; })) return false;
+    while (at([](int c) { return std::isalnum(c) || c == '_'; })) ++i;
+    return true;
+  };
+  const auto digits = [&] {
+    if (!at([](int c) { return std::isdigit(c); })) return false;
+    while (at([](int c) { return std::isdigit(c); })) ++i;
+    return true;
+  };
+  const auto value = [&] {
+    space();
+    if (i < s.size() && s[i] == '"') return quoted();
+    if (i < s.size() && (s[i] == '-' || std::isdigit(static_cast<unsigned char>(s[i])))) {
+      if (s[i] == '-') ++i;
+      if (!digits()) return false;
+      if (i < s.size() && s[i] == '.' && (++i, !digits())) return false;
+      if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
+        if (++i < s.size() && (s[i] == '+' || s[i] == '-')) ++i;
+        return digits();
+      }
+      return true;
+    }
+    do {  // a name: identifiers, plain or 'quoted', joined by dots
+      if (i < s.size() && s[i] == '\'' ? !quoted() : !word()) return false;
+    } while (i < s.size() && s[i] == '.' && ++i);
+    return true;
+  };
+
+  Call call;
+  space();
+  const std::size_t start = i;
+  if (!word()) return std::nullopt;
+  call.function = s.substr(start, i - start);
+  if (!take('(')) return std::nullopt;
+  if (!take(')')) {
+    do {
+      space();
+      const std::size_t from = i;
+      if (!value() || (take('=') && !value())) return std::nullopt;
+      call.args.push_back(s.substr(from, i - from));
+    } while (take(','));
+    if (!take(')')) return std::nullopt;
+  }
+  space();
+  return i == s.size() ? std::optional(call) : std::nullopt;
+}
+
+// A call of a class and nothing else: `f(Pkg.Model)`.
+bool of_one_class(const Call& call) {
+  if (call.args.size() != 1) return false;
+  const auto first = static_cast<unsigned char>(call.args[0].front());
+  return (std::isalpha(first) || first == '_' || first == '\'') && call.args[0].find('=') == std::string_view::npos;
+}
+
 // ── The table ──
 
 // A row: throws the refusal; true when the op can write a .mo file of the hub.
@@ -153,6 +237,18 @@ bool use_draw(const Shared&, const json&) { throw say("articula.msg.use-draw"); 
 bool runs(const Shared& shared, const json&) {
   if (!shared.run) throw say("articula.msg.needs-run");
   return false;
+}
+
+bool omc_rule(const Shared& shared, const json& in) {
+  const auto expr = in.find("expr");
+  if (expr != in.end() && expr->is_string()) {
+    const std::string& text = expr->get_ref<const std::string&>();
+    if (reads_only(text)) return false;
+    if (const auto call = plain_call(text);
+        call && of_one_class(*call) && (call->function == "checkModel" || call->function == "instantiateModel"))
+      return runs(shared, in);
+  }
+  return use_draw(shared, in);
 }
 
 // A file that isn't there yet (a new model), or one dropped on the window, is written.
@@ -260,6 +356,7 @@ const std::map<std::string, Rule>& rules() {
                                         {"git", git_rule},
                                         {"move_class", move_rule},
                                         {"new_package", new_package_rule},
+                                        {"omc", omc_rule},
                                         {"open", open_rule},
                                         {"packages", packages_rule},
                                         {"read_data", read_data_rule},
@@ -273,7 +370,7 @@ const std::map<std::string, Rule>& rules() {
           "recent", "settings", "trash_delete", "trash_empty", "trash_list", "tree", "uses", "workspace"})
       rows.emplace(op, reads);
     for (const char* op : {"check_model", "export", "instantiate_model", "simulate"}) rows.emplace(op, runs);
-    for (const char* op : {"add_graphic", "omc", "order_icon", "save", "set_icon"}) rows.emplace(op, use_draw);
+    for (const char* op : {"add_graphic", "order_icon", "save", "set_icon"}) rows.emplace(op, use_draw);
     for (const char* op : {"app_open",
                            "apps",
                            "close_workspace",
@@ -302,6 +399,21 @@ const std::map<std::string, Rule>& rules() {
     return rows;
   }();
   return table;
+}
+
+// ── The hold ──
+
+// {"held": …} to the share's writer: whether it took it.
+bool tell_writer(const Shared& shared, bool held) {
+  ix::HttpClient client;
+  const auto args = client.createRequest();
+  args->extraHeaders[kSharedHeader] = shared.token;
+  args->extraHeaders["Content-Type"] = "application/json";
+  args->connectTimeout = 5;
+  args->transferTimeout = 5;
+  args->followRedirects = false;  // the token goes nowhere else
+  const auto answer = client.post(shared.hold_url, json{{"held", held}}.dump(), args);
+  return answer && answer->errorCode == ix::HttpErrorCode::Ok && answer->statusCode / 100 == 2;
 }
 
 }  // namespace
@@ -348,6 +460,53 @@ json guest_result(const Shared& shared, const std::string& op, json result) {
   for (const json& entry : result.value("recent", json::array()))
     if (in_hub(shared, entry.value("path", ""))) kept.push_back(entry);
   return {{"version", result.value("version", 1)}, {"recent", kept}};
+}
+
+// getModelInstance takes a modifier as text, which omc evaluates: a guest names the class alone.
+bool reads_only(std::string_view expr) {
+  static const std::set<std::string_view> reading = {"getAnnotationModifierValue",
+                                                     "getAnnotationNamedModifiers",
+                                                     "getClassComment",
+                                                     "getClassNames",
+                                                     "getClassRestriction",
+                                                     "getComponentAnnotations",
+                                                     "getComponentModifierNames",
+                                                     "getComponentModifierValue",
+                                                     "getComponents",
+                                                     "getConnectionCount",
+                                                     "getDerivedClassModifierValue",
+                                                     "getDiagramAnnotation",
+                                                     "getDocumentationAnnotation",
+                                                     "getErrorString",
+                                                     "getIconAnnotation",
+                                                     "getImportCount",
+                                                     "getInheritedClasses",
+                                                     "getModelInstance",
+                                                     "getNthComponentCondition",
+                                                     "getNthConnection",
+                                                     "getNthConnectionAnnotation",
+                                                     "getNthImport",
+                                                     "getParameterNames",
+                                                     "getParameterValue",
+                                                     "getSimulationOptions",
+                                                     "getSourceFile",
+                                                     "getVersion",
+                                                     "isConnector",
+                                                     "isPartial",
+                                                     "list",
+                                                     "uriToFilename"};
+  const auto call = plain_call(expr);
+  return call && reading.contains(call->function) && (call->function != "getModelInstance" || of_one_class(*call));
+}
+
+// A `true` the writer didn't take gets no `false`: the writer counts them, and one too many would let go another op's
+// hold. Should it have heard after all, it lets go by itself after its own time.
+Held::Held(const Shared& shared) : shared_(shared) {
+  if (!tell_writer(shared_, true)) throw say("articula.msg.hold-failed");
+}
+
+Held::~Held() {
+  if (!tell_writer(shared_, false)) std::cerr << "articula: the shared text stays held until the hold runs out\n";
 }
 
 }  // namespace articula

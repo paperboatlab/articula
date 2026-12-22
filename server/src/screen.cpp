@@ -789,7 +789,7 @@ std::string fingerprint(const std::vector<fs::path>& files) {
   std::string out;
   for (const fs::path& file : files)
     out += file.string() + '\n' + std::to_string(fs::file_size(file)) + ' ' +
-           std::to_string(fs::last_write_time(file).time_since_epoch().count()) + '\n';
+           std::to_string(static_cast<long long>(fs::last_write_time(file).time_since_epoch().count())) + '\n';
   return out;
 }
 

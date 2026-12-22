@@ -41,6 +41,7 @@
 
 #include <array>
 #include <cstdio>
+#include <io.h>
 
 #include "articula/win32.hpp"
 #else
@@ -74,6 +75,30 @@ namespace {
 std::atomic<bool> stop_requested{false};
 
 extern "C" void request_stop(int) { stop_requested.store(true, std::memory_order_relaxed); }
+
+void forget_env(const char* name) {
+#ifdef _WIN32
+  _putenv_s(name, "");
+#else
+  ::unsetenv(name);
+#endif
+}
+
+// A shared hub's server ends with the front that started it, however that ends: its stdin is the front's pipe.
+void stop_with_stdin() {
+  std::thread([] {
+    char heard[64];
+    for (;;) {
+#ifdef _WIN32
+      if (_read(0, heard, sizeof heard) <= 0) break;
+#else
+      const auto n = ::read(0, heard, sizeof heard);
+      if (n == 0 || (n < 0 && errno != EINTR)) break;
+#endif
+    }
+    request_stop(0);
+  }).detach();
+}
 
 }  // namespace
 
@@ -218,11 +243,35 @@ ix::HttpResponsePtr refused_elsewhere(const ix::HttpRequestPtr& request) {
                  json{{"error", words("articula.msg.other-hub")}, {"msg", "articula.msg.other-hub"}}.dump());
 }
 
+// The token every request and upgrade of a shared server carries (shared.hpp): only its own front has it.
+bool fronted(const ix::WebSocketHttpHeaders& headers) {
+  const auto& shared = server_state().shared;
+  if (!shared) return true;
+  const auto given = headers.find(kSharedHeader);
+  return given != headers.end() && token_matches(*shared, given->second);
+}
+
+// What a shared hub's page may ask over HTTP (guest_http): the refusal for anything else.
+ix::HttpResponsePtr refused_guest(const ix::HttpRequestPtr& request, const std::string& path) {
+  const auto& shared = server_state().shared;
+  if (!shared) return nullptr;
+  const auto q = request->uri.find("?path=");
+  try {
+    guest_http(*shared, request->method, path, q == std::string::npos ? "" : unescape(request->uri.substr(q + 6)));
+    return nullptr;
+  } catch (const Said& e) {
+    return respond(403, "application/json", json{{"error", e.what()}, {"msg", e.id}}.dump());
+  } catch (const std::exception& e) {
+    return respond(500, "application/json", json{{"error", e.what()}}.dump());
+  }
+}
+
 // The built app's files, only from inside `app`; `/` is index.html.
 
 ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request) {
   if (app.empty()) return respond(404, "text/plain", "articula/0: connect over WebSocket\n");
   std::string path = request->uri.substr(0, request->uri.find('?'));
+  if (const auto no = refused_guest(request, path)) return no;
   // a page's settings flush as it goes (a keepalive request outlives it; the socket's ops wait in turn and go with
   // it); this_computer() has already turned away another site's page
   if (request->method == "POST" && path == "/api/settings") {
@@ -301,7 +350,7 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
   body << in.rdbuf();
   std::string text = body.str();
   // the page's first frame in the user's theme (a picked light or dark; system: the browser's own), before its script
-  if (path == "/index.html") {
+  if (path == "/index.html" && !server_state().shared) {  // a guest's theme is the browser's own
     const json s = op_settings();
     const std::string theme = s.contains("theme") && s["theme"].is_string() ? s["theme"].get<std::string>() : "";
     if (const auto at = text.find("<html"); (theme == "light" || theme == "dark") && at != std::string::npos)
@@ -460,7 +509,12 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
                            in["expr"].get<std::string>() == "getErrorString()";
   if (!errors_read) omc.clear_messages();
   bool restarted = false;
+  // A shared hub's page is a guest (shared.hpp): what it may not do is refused before anything is read or written, and
+  // what can write a .mo runs with the writer of the live text held, let go as this returns.
+  const auto& shared = server_state().shared;
+  std::optional<Held> held;
   try {
+    if (shared && guest_op(*shared, in)) held.emplace(*shared);
     // an edit or a save of a class names the file the page read it from
     if (in.contains("from") && in["from"].is_string()) refuse_other_file(omc, in);
     if (errors_read) {
@@ -502,6 +556,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       return wire(out);
     }
     out["ok"] = true;
+    if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]));
+    if (held && (op == "rename_class" || op == "move_class"))
+      held->moved(in.value("file", ""), out["result"].value("file", ""));
   } catch (const Said& e) {
     out["ok"] = false;
     out["error"] = readonly_hint(e.what(), current_place(), omc.workdir());
@@ -547,6 +604,16 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
 
 int serve_articula(int port, const fs::path& app, Omc::Options options, const fs::path& given) {
   if (!app.empty()) server_state().install = real_path(app).parent_path();
+  server_state().shared = shared_from_env(given);
+  const auto& shared = server_state().shared;
+  if (shared) {
+    if (given.empty() || !fs::is_directory(given)) {
+      std::cerr << "articula: a shared server takes the hub's folder\n";
+      return 1;
+    }
+    // what this server runs (omc, the CLI, a simulation) gets neither the token nor where the writer listens
+    for (const char* name : {"ARTICULA_SHARED_TOKEN", "ARTICULA_SHARED_RUN", "ARTICULA_HOLD_URL"}) forget_env(name);
+  }
   ix::initNetSystem();
   // Nothing named: no workspace (the Start page). A folder: it, no model yet. A file: its folder or hub.
   const fs::path file = given.empty() || fs::is_directory(given) ? fs::path() : user_path(given.string());
@@ -568,9 +635,14 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   sigaction(SIGINT, &sa, nullptr);
 #endif
   Omc omc(std::move(options));
-  if (!given.empty()) note_launched_example(workspace_of(file.empty() ? user_path(given.string()) : file));
-  if (!file.empty()) work_in(omc, place_of_file(file));
-  else if (!given.empty()) op_open_folder(omc, {{"path", given.string()}});
+  if (shared) {
+    stop_with_stdin();
+    work_in(omc, shared_place(shared->root));  // the hub, for as long as the server runs
+  } else {
+    if (!given.empty()) note_launched_example(workspace_of(file.empty() ? user_path(given.string()) : file));
+    if (!file.empty()) work_in(omc, place_of_file(file));
+    else if (!given.empty()) op_open_folder(omc, {{"path", given.string()}});
+  }
   // port 0: Articula's home port 30472, else the first free one of 30500..30599 (further folders)
   if (port == 0 && !listening(30472)) port = 30472;
   for (int p = 30500; port == 0 && p <= 30599; ++p)
@@ -606,7 +678,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   });
   server.setOnConnectionCallback(
       [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
-        if (!this_computer(request->headers, port))
+        if (!this_computer(request->headers, port) || !fronted(request->headers))
           return respond(403, "text/plain", "only for this computer's own page\n");
         const auto asked = request->headers.find(kServerHeader);
         auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
@@ -669,7 +741,8 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   };
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
-        if (msg->type == ix::WebSocketMessageType::Open && !this_computer(msg->openInfo.headers, port)) {
+        if (msg->type == ix::WebSocketMessageType::Open &&
+            (!this_computer(msg->openInfo.headers, port) || !fronted(msg->openInfo.headers))) {
           ws.close(4403, "only for this computer's own page");  // never a client: what it sends is never run
         } else if (msg->type == ix::WebSocketMessageType::Open) {
           bool being_made = false;  // the machine, now: `making.mutex` is taken before `mutex`, never inside it
@@ -694,8 +767,9 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             if (!clients.contains(&ws)) return;
           }
           // Podman's machine: on a thread of its own, answered when it ends (above)
+          // (a guest's is the host's to make: handle() refuses it)
           if (const json in = json::parse(msg->str, nullptr, false);
-              in.is_object() && in.contains("op") && in["op"] == "make_machine") {
+              !server_state().shared && in.is_object() && in.contains("op") && in["op"] == "make_machine") {
             make_machine_asked(ws, in.value("id", json()));
             return;
           }
@@ -758,7 +832,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       const auto z = ec ? 0 : fs::file_size(f, ec);
       if (ec || (t == seen && z == size)) continue;
       seen = t, size = z;
-      if (first) continue;
+      if (first || shared) continue;  // a guest's settings stay in the browser
       const std::string text = wire({{"op", "settings"}, {"settings", op_settings()}});
       std::lock_guard lock(mutex);
       for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);

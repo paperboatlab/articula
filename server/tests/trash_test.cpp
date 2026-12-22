@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <csignal>
+#include <ctime>
 #endif
 
 TEST_CASE("Delete moves a class or a package to the trash, the format every app writes; restore puts it back (#213)",
@@ -267,12 +268,24 @@ std::map<std::string, std::string> all_of(const fs::path& dir) {
   return out;
 }
 
-/** A trash entry written by hand: `trashed.json` saying `path`, and `stored` (the same path) holding "kept". */
-void entry_at(const fs::path& at, const std::string& path, const std::string& stored = "") {
+/** The time as trashed.json writes it. */
+std::string iso_now() {
+  const std::time_t secs = std::time(nullptr);
+  std::tm tm{};
+  gmtime_r(&secs, &tm);
+  char text[32];
+  std::strftime(text, sizeof text, "%Y-%m-%dT%H:%M:%S.000Z", &tm);
+  return text;
+}
+
+/** A trash entry written by hand: `trashed.json` saying `path`, at `time` (long ago unless said), and `stored` (the
+ *  same path) holding "kept". */
+void entry_at(const fs::path& at, const std::string& path, const std::string& stored = "",
+              const std::string& time = "2000-01-01T00:00:00.000Z") {
   const fs::path item = at / (stored.empty() ? path : stored);
   fs::create_directories(item.parent_path());
   std::ofstream(item) << "kept";
-  json m{{"path", path}, {"kind", "file"}, {"time", "2000-01-01T00:00:00.000Z"}, {"actor", "Julix"}};
+  json m{{"path", path}, {"kind", "file"}, {"time", time}, {"actor", "Julix"}};
   if (!stored.empty()) m["stored"] = stored;
   std::ofstream(at / "trashed.json") << m.dump();
 }
@@ -442,22 +455,36 @@ TEST_CASE("a hub uses .paperboat/trash and .paperboat/hub.toml, with no .malachi
   fs::create_directories(store.hub / ".malachite");
   std::ofstream(store.hub / ".malachite" / "hub.toml") << "name = \"legacy\"\nkeep = \"1y\"\n";
   std::ofstream(store.hub / "Tank.mo") << "model Tank\nend Tank;\n";
+  // opening the hub sweeps what its own trash kept longer than `keep`, and only that: an entry of the year 2000 in
+  // each folder, and a young one in `.paperboat/`; the old folder is never swept, and stays as it was
+  entry_at(store.hub / ".malachite" / "trash" / "old-1", "Old.mo");
+  entry_at(store.hub / ".paperboat" / "trash" / "old-2", "Old.mo");
+  entry_at(store.hub / ".paperboat" / "trash" / "young-1", "Young.mo", "", iso_now());
+  const auto theirs = [&] { return all_of(store.hub / ".malachite"); };
+  const auto before = theirs();
 
   REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
+  CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "trash" / "old-2"));
+  CHECK(fs::exists(store.hub / ".paperboat" / "trash" / "young-1" / "Young.mo"));
+  CHECK(theirs() == before);
+
   const json gone = op(omc, {{"op", "delete_class"}, {"file", (store.hub / "Tank.mo").string()}, {"name", "Tank"}});
   REQUIRE(gone["ok"] == true);
   const std::string id = gone["result"]["id"];
   CHECK(fs::exists(store.hub / ".paperboat" / "trash" / id / "Tank.mo"));
-  CHECK_FALSE(fs::exists(store.hub / ".malachite" / "trash"));
+  CHECK(theirs() == before);
 
   const json listed = op(omc, {{"op", "trash_list"}})["result"];
-  REQUIRE(listed["list"].size() == 1);
-  CHECK(listed["list"][0]["id"] == id);
+  REQUIRE(listed["list"].size() == 2);
+  std::set<std::string> ids;
+  for (const json& e : listed["list"]) ids.insert(e["id"].get<std::string>());
+  CHECK(ids == std::set<std::string>{id, "young-1"});
   CHECK(listed["keep"] == 90LL * 86400000LL);
 
   REQUIRE(op(omc, {{"op", "trash_restore"}, {"entry", id}})["ok"] == true);
   CHECK(fs::exists(store.hub / "Tank.mo"));
   CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "trash" / id));
+  CHECK(theirs() == before);
   op(omc, {{"op", "close_workspace"}});
 }
 

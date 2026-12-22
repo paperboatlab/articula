@@ -7,9 +7,9 @@
 namespace articula {
 
 // A change made on the diagram, written into a .mo file's own text: `text`, the whole file, with the page's editing
-// calls `calls` (deleteComponent) made to its class `model`. Only the declarations and annotations a call names
-// change; every other byte stays, and a comment inside what changes is kept. The class is never written anew as omc
-// would list it, and omc never reads the text for this.
+// calls `calls` (addComponent, updateComponent, deleteComponent) made to its class `model`. Only the declarations and
+// annotations a call names change; every other byte stays, and a comment inside what changes is kept. The class is
+// never written anew as omc would list it, and omc never reads the text for this.
 //
 // Throws articula.msg.does-not-parse (the file can't be read through), articula.msg.draw-gone (what a call names
 // isn't there) and articula.msg.draw-refused (it can't be done in place).

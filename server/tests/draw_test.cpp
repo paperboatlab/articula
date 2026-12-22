@@ -32,6 +32,13 @@ equation
 end Tank;
 )";
 
+const std::string at =
+    "annotate=Placement(visible=true, transformation=transformation(origin={20, -30}, extent={{-10, -10}, {10, 10}}, "
+    "rotation=90.0))";
+const std::string placed = "transformation(origin = {20, -30}, extent = {{-10, -10}, {10, 10}}, rotation = 90.0)";
+
+std::string moving(const std::string& name) { return "updateComponent(" + name + ", R, Tank, " + at + ")"; }
+
 // `text` with `old`, which stands in it once, as `now`
 std::string but(std::string text, const std::string& old, const std::string& now) {
   const auto found = text.find(old);
@@ -53,11 +60,34 @@ std::string in_tank(const std::string& call) { return mo::drawn(tank, "Tank", {c
 
 }  // namespace
 
+TEST_CASE("a move changes a component's place and nothing else", "[draw]") {
+  // the Dialog, the icon's own place and the comment stay
+  CHECK(in_tank(moving("drain")) == but(tank, "transformation(extent = {{-80, 20}, {-60, 40}})", placed));
+  // one of several in a statement, with no annotation yet
+  CHECK(in_tank(moving("fill")) ==
+        but(tank, "R fill,", "R fill annotation(\n    Placement(visible = true, " + placed + ")),"));
+  // an annotation that has no Placement yet
+  CHECK(in_tank(moving("last")) ==
+        but(tank, "Dialog(tab = \"y\")", "Dialog(tab = \"y\"), Placement(visible = true, " + placed + ")"));
+}
+
+TEST_CASE("a new component goes after the last public element", "[draw]") {
+  CHECK(in_tank("addComponent(R2, R, Tank, " + at + ")") ==
+        but(tank, "// trailing", "// trailing\n  R R2 annotation(\n    Placement(visible = true, " + placed + "));"));
+  CHECK(mo::drawn("model E \"d\"\nend E;\n", "E", {"addComponent(x, Real, E)"}) ==
+        "model E \"d\"\n  Real x;\nend E;\n");
+  CHECK(mo::drawn("model E end E;", "E", {"addComponent(x, Real, E)"}) == "model E Real x; end E;");
+  CHECK(mo::drawn("model P\nprotected\n  Real z;\nend P;\n", "P", {"addComponent(x, Real, P)"}) ==
+        "model P\n  Real x;\nprotected\n  Real z;\nend P;\n");
+}
+
 TEST_CASE("a change in a package.mo finds its nested class and keeps CRLF and the BOM", "[draw]") {
   const std::string file =
       "\xEF\xBB\xBFwithin Lab;\r\npackage Parts\r\n  extends Icons.Package;\r\n  model Rig // the rig\r\n"
       "    Real a; // kept\r\n  equation\r\n    a = 1;\r\n  end Rig;\r\n"
       "  annotation(uses(Modelica(version = \"4.0.0\")));\r\nend Parts;\r\n";
+  CHECK(mo::drawn(file, "Lab.Parts.Rig", {"addComponent(b, Real, Lab.Parts.Rig)"}) ==
+        but(file, "// kept", "// kept\r\n    Real b;"));
   CHECK(mo::drawn(file, "Lab.Parts.Rig", {"deleteComponent(a, Lab.Parts.Rig)"}) ==
         but(file, "Real a; // kept", "// kept"));
   CHECK(refusal(file, "Parts.Rig", "deleteComponent(a, Parts.Rig)") == "articula.msg.draw-gone");
@@ -78,7 +108,10 @@ TEST_CASE("a delete takes the declaration and keeps every comment", "[draw]") {
 }
 
 TEST_CASE("a change that can't be made in place is refused, and says why", "[draw]") {
+  CHECK(refusal(tank, "Tank", "addComponent(h, Real, Tank)") == "articula.msg.draw-refused");
+  CHECK(refusal(tank, "Tank", "addComponent(R, Real, Tank)") == "articula.msg.draw-refused");
   CHECK(refusal(tank, "Tank", "deleteComponent(nothing, Tank)") == "articula.msg.draw-gone");
+  CHECK(refusal(tank, "Tank", moving("nothing")) == "articula.msg.draw-gone");
   CHECK(refusal(tank, "Tank", "deleteComponent(h, Other)") == "articula.msg.draw-refused");
   CHECK(refusal(tank, "Other", "deleteComponent(h, Other)") == "articula.msg.draw-gone");
   CHECK(refusal(tank, "Tank", "addClassAnnotation(Tank, annotate=experiment(StopTime=1))") ==
@@ -101,16 +134,20 @@ TEST_CASE("the changed text is the model omc's own call makes", "[omc][draw]") {
     REQUIRE(flat.find("der(h)") != std::string::npos);
     return flat + omc.call("getComponents(Tank)") + omc.call("getComponentAnnotations(Tank)");
   };
-  // without the comments omc 1.27.1's getComponentAnnotations fails on
-  const std::string plain = but(but(tank, "// old place", ""), " /* kept for later */", "");
-  for (const std::string name : {"J", "z", "drain"}) {
-    const std::string call = "deleteComponent(" + name + ", Tank)";
-    // drain is in a connect, which omc's delete leaves: without it first, so that the model still reads
-    const std::string from = name == "drain" ? but(plain, "  connect(drain.p, fill.p);\n", "") : plain;
+  // omc's own calls are compared on text they can take. omc 1.27.1's getComponentAnnotations fails on a comment in an
+  // annotation or between the names of a statement, and its updateComponent drops a Dialog and an iconTransformation,
+  // which the text keeps.
+  const std::string plain =
+      but(but(but(tank, "Dialog(group = \"x\"),", ""),
+              "// old place\n      iconTransformation(extent = {{1, 1}, {2, 2}})", "visible = true"),
+          " /* kept for later */", "");
+  for (const std::string& call : {moving("drain"), moving("fill"), "addComponent(R2, R, Tank, " + at + ")",
+                                  std::string("addComponent(x, Real, Tank)"), std::string("deleteComponent(J, Tank)"),
+                                  std::string("deleteComponent(z, Tank)")}) {
     INFO(call);
-    const std::string there = read(from, call);
+    const std::string there = read(plain, call);
     REQUIRE(there.find("error evaluating") == std::string::npos);
-    CHECK(read(mo::drawn(from, "Tank", {call}), "") == there);
+    CHECK(read(mo::drawn(plain, "Tank", {call}), "") == there);
   }
   // omc's deleteComponent does nothing to one of several names in a statement: here omc only reads what is left
   for (const std::string name : {"spare", "last"}) {

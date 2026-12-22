@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <initializer_list>
 #include <utility>
 
@@ -122,6 +123,18 @@ Part part_at(const Code& c, std::size_t i) {
   return p;
 }
 
+// The arguments of the `(` at `open`
+std::vector<Part> arguments(const Code& c, std::size_t open) {
+  std::vector<Part> out;
+  for (std::size_t i = open + 1; c.at(i) != ")";) {
+    out.push_back(part_at(c, i));
+    i = out.back().end;
+    if (c.at(i) == ",") ++i;
+    else if (c.at(i) != ")") throw broken();
+  }
+  return out;
+}
+
 // --- the classes of a file ---
 
 struct Clause {  // `parameter Real a = 1, b;`
@@ -134,6 +147,8 @@ struct Class {
   bool inherits = false;
   std::vector<Clause> clauses;
   std::vector<std::pair<std::string_view, std::size_t>> classes;  // nested: each one's name, and where its body begins
+  std::size_t last = none, last_semi = none;                      // its last public element
+  std::size_t elements_end = none;                                // where no public element can stand any more
   std::size_t end = none;                                         // its `end`
 };
 
@@ -203,10 +218,13 @@ Clause clause_at(const Code& c, std::size_t i) {
 // The class whose body begins at `i`; at the top of a file (`file`), the classes in it
 Class body(const Code& c, std::size_t i, bool file) {
   Class out;
+  bool hidden = false;
   while (i < c.size() && (file || c.at(i) != "end")) {
     const std::string_view w = c.at(i);
     const bool note = w == "annotation" && c.at(i + 1) == "(";
+    if ((note || starts_section(c, i)) && w != "public") out.elements_end = std::min(out.elements_end, i);
     if (w == "public" || w == "protected") {
+      hidden = w == "protected";
       ++i;
     } else if (w == "equation" || w == "algorithm") {
       i = past_statements(c, i + 1);
@@ -239,12 +257,14 @@ Class body(const Code& c, std::size_t i, bool file) {
         out.clauses.push_back(clause_at(c, i));
         semi = out.clauses.back().semi;
       }
+      if (!hidden) out.last = i, out.last_semi = semi;
       i = semi + 1;
     }
   }
   if (!file) {
     if (c.at(i) != "end") throw broken();
     out.end = i;
+    out.elements_end = std::min(out.elements_end, i);
   }
   return out;
 }
@@ -293,6 +313,16 @@ std::string indent(const Code& c, std::size_t at) {
 
 bool starts_line(const Code& c, std::size_t at) { return line_start(c, at) + indent(c, at).size() == at; }
 
+// Past the comments that end the line going on at `at`
+std::size_t past_comments(const Code& c, std::size_t at) {
+  for (const Token& comment : c.lexed.comments) {
+    if (comment.at < at) continue;
+    if (c.text.substr(at, comment.at - at).find_first_not_of(" \t") != none) break;
+    at = comment.at + comment.text.size() - (comment.text.ends_with('\r') ? 1 : 0);
+  }
+  return at;
+}
+
 // The text with [from, to) replaced by `with`; a comment that was in there stays, after it
 std::string replaced(const Code& c, std::size_t from, std::size_t to, std::string_view with) {
   constexpr std::string_view blank = " \t\r\n";
@@ -339,6 +369,15 @@ std::string without_item(const Code& c, const std::vector<Part>& list, std::size
                   last ? c.end(list[i].end - 1) : c.begin(list[i + 1].first), "");
 }
 
+// The text with the argument `name` of the `(` at `open` written as `with`: replaced, else added
+std::string with_argument(const Code& c, std::size_t open, std::string_view name, const std::string& with) {
+  const std::vector<Part> list = arguments(c, open);
+  for (const Part& p : list)
+    if (p.name == name) return replaced(c, c.begin(p.first), c.end(p.end - 1), with);
+  const std::size_t at = list.empty() ? c.end(open) : c.end(list.back().end - 1);
+  return replaced(c, at, at, list.empty() ? with : ", " + with);
+}
+
 // --- the page's calls ---
 
 struct Call {
@@ -356,11 +395,79 @@ struct Call {
     }
   }
   std::string arg(std::size_t i) const { return i < args.size() ? code.joined(args[i].first, args[i].second) : ""; }
+  // the record of `annotate=Placement(…)`, the argument `i`
+  Part annotation(std::size_t i) const {
+    if (i >= args.size() || code.at(args[i].first) != "annotate") throw refused("the call has no annotation");
+    return part_at(code, args[i].first + 2);
+  }
 };
+
+bool is_name(std::string_view w) {
+  return !w.empty() && std::ranges::all_of(w, word_byte) && !std::isdigit(static_cast<unsigned char>(w[0]));
+}
+
+// `Modelica.Blocks.Gain`
+bool is_path(std::string_view w) {
+  const std::size_t dot = w.find('.');
+  return dot == none ? is_name(w) : is_name(w.substr(0, dot)) && is_path(w.substr(dot + 1));
+}
+
+// One of the page's annotation records as omc writes it: `transformation=transformation(…)` is `transformation(…)`,
+// and a space stands on each side of `=` and after a comma
+std::string written(const Code& c, const Part& p) {
+  const std::size_t from = p.value != none && c.at(p.value) == p.name ? p.value : p.first;
+  std::string out;
+  for (std::size_t i = from; i < p.end; ++i) {
+    if (i > from && (c.at(i) == "=" || c.at(i - 1) == "=" || c.at(i - 1) == ",")) out += ' ';
+    out += c.at(i);
+  }
+  return out;
+}
+
+// `Placement(…)` with each of its records written so
+std::string record(const Code& c, const Part& p) {
+  if (p.open == none) throw refused("the annotation is empty");
+  std::string out = p.name + "(";
+  for (const Part& arg : arguments(c, p.open)) out += (out.ends_with('(') ? "" : ", ") + written(c, arg);
+  return out + ")";
+}
 
 // The class has no `name` of its own to change: it may be one it inherits
 Said not_here(const Class& cls, const std::string& name) {
   return cls.inherits ? refused(name + " may be inherited: change it in the class that declares it") : gone(name);
+}
+
+// A statement on a line of its own after the word `word`, a line's comments kept on it; `statement` makes it, given
+// the margin it has
+template <class Statement>
+std::string after(const Code& c, std::size_t word, const std::string& margin, const Statement& statement) {
+  const std::size_t at = past_comments(c, c.end(word));
+  return replaced(c, at, at, newline(c) + margin + statement(margin));
+}
+
+// … and before the word `word`, in a class whose own margin is that of its `end`
+template <class Statement>
+std::string before(const Code& c, const Class& cls, std::size_t word, const Statement& statement) {
+  const std::size_t found = c.begin(word);
+  if (!starts_line(c, found)) return replaced(c, found, found, statement("") + " ");
+  const std::string margin = indent(c, c.begin(cls.end)) + "  ";
+  const std::size_t at = line_start(c, found);
+  return replaced(c, at, at, margin + statement(margin) + newline(c));
+}
+
+std::string added(const Code& c, const Class& cls, const Call& call) {
+  const std::string name = call.arg(0), type = call.arg(1);
+  if (!is_name(name) || !is_path(type)) throw refused("that is no component");
+  if (declaration(cls, name).first || std::ranges::any_of(cls.classes, [&](const auto& n) { return n.first == name; }))
+    throw refused(name + " is taken");
+  const auto statement = [&](const std::string& margin) {
+    std::string out = type + " " + name;
+    if (call.args.size() > 3)
+      out += " annotation(" + newline(c) + margin + "  " + record(call.code, call.annotation(3)) + ")";
+    return out + ";";
+  };
+  if (cls.last == none) return before(c, cls, cls.elements_end, statement);
+  return after(c, cls.last_semi, indent(c, c.begin(cls.last)), statement);
 }
 
 std::string removed(const Code& c, const Class& cls, const Call& call) {
@@ -371,12 +478,44 @@ std::string removed(const Code& c, const Class& cls, const Call& call) {
                                    : without_item(c, clause->names, i);
 }
 
+// updateComponent: the declaration's Placement gets the call's transformation and iconTransformation. What else the
+// annotation and the Placement say stays (omc would drop it: a Dialog, an icon's own place).
+std::string moved(std::string text, std::string_view model, const Call& call) {
+  const std::string name = call.arg(0);
+  const Part placement = call.annotation(3);
+  if (placement.name != "Placement" || placement.open == none) throw refused("only a Placement moves a component");
+  for (const Part& given : arguments(call.code, placement.open)) {
+    if (given.name != "transformation" && given.name != "iconTransformation") continue;
+    const Code c(text);
+    const Class cls = class_of(c, model);
+    const auto [clause, i] = declaration(cls, name);
+    if (!clause) throw not_here(cls, name);
+    const Part& decl = clause->names[i];
+    if (decl.note == none) {
+      const std::size_t at = c.end(decl.end - 1);
+      return replaced(
+          c, at, at,
+          " annotation(" + newline(c) + indent(c, c.begin(decl.first)) + "  " + record(call.code, placement) + ")");
+    }
+    const std::vector<Part> notes = arguments(c, decl.note);
+    const auto old = std::ranges::find(notes, "Placement", &Part::name);
+    text = old == notes.end() || old->open == none
+               ? with_argument(c, decl.note, "Placement", record(call.code, placement))
+               : with_argument(c, old->open, given.name, written(call.code, given));
+  }
+  return text;
+}
+
 std::string made(const std::string& text, std::string_view model, std::string_view expr) {
   const Call call(expr);
-  if (call.name != "deleteComponent") throw refused(std::string(call.name) + " can't be written into the text yet");
-  if (call.arg(1) != model) throw refused("that edits another class");
+  const bool adds = call.name == "addComponent", moves = call.name == "updateComponent";
+  if (!adds && !moves && call.name != "deleteComponent")
+    throw refused(std::string(call.name) + " can't be written into the text yet");
+  if (call.arg(adds || moves ? 2 : 1) != model) throw refused("that edits another class");
   const Code c(text);
-  return removed(c, class_of(c, model), call);
+  const Class cls = class_of(c, model);
+  if (moves) return moved(text, model, call);
+  return adds ? added(c, cls, call) : removed(c, cls, call);
 }
 
 }  // namespace

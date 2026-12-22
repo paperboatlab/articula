@@ -27,6 +27,7 @@ import { useClassIndex } from "./library/Library.tsx";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
+import { socketOf } from "./omc/address.ts";
 import { OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import type { Focus, Stage } from "./shell/commands.ts";
@@ -65,13 +66,13 @@ import type { ShapeRun } from "./viewport3d/Viewport3D.tsx";
 function serverUrl(): string {
   const given = new URLSearchParams(location.search).get("server");
   if (given) return given;
-  return !location.host ? "ws://localhost:30472" : `ws://${location.host}`;
+  return !location.host ? "ws://localhost:30472" : socketOf(location.href);
 }
 /** The server the page works with (its socket), and the one that served the page (its HTTP: the flush), by the name
  *  the kit knows each by: one server, unless ?server= names another. Another in the place of either, and the window
  *  says so (ServerGone); nothing of the page's reaches it. */
 const SERVER = serverUrl();
-const PAGE_SERVER = SERVER === `ws://${location.host}` ? SERVER : "/";
+const PAGE_SERVER = SERVER === socketOf(location.href) ? SERVER : "/";
 
 export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });

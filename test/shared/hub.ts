@@ -2,6 +2,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
+// what makes the folder a hub: without it nothing can tell which folders are packages, and no file is edited
+const HUB_TOML = `name = "Furuta Lab"\n`;
+
 const models: Record<string, string> = {
   "Pendulum.mo": `// The rod on the arm's end.
 model Pendulum "Inverted pendulum, about upright"
@@ -35,6 +38,8 @@ export function furutaLab(dir: string): string {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), text);
   }
+  fs.mkdirSync(path.join(root, ".paperboat"));
+  fs.writeFileSync(path.join(root, ".paperboat/hub.toml"), HUB_TOML);
   return fs.realpathSync(root);
 }
 

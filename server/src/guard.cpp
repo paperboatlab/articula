@@ -115,7 +115,7 @@ const std::set<std::string_view>& reading_functions() {
   return names;
 }
 
-bool reads_only(std::string_view expr) { return reading_functions().contains(called(expr)); }
+bool evaluates_nothing(std::string_view expr) { return reading_functions().contains(called(expr)); }
 
 bool keeps_code(std::string_view expr) {
   static const std::set<std::string_view> answers = {"cd",

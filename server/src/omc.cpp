@@ -743,7 +743,7 @@ std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) 
   if (expr.starts_with("loadModel(Modelica"))
     impl_->read_ahead(installed_libraries(*this, impl_->options.project, impl_->library_places()));
   std::function<void()> check;
-  if (!asked_to_run() && !reads_only(expr)) check = [this] { judge(); };
+  if (!asked_to_run() && !evaluates_nothing(expr)) check = [this] { judge(); };
   return impl_->call(expr, timeout, check);
 }
 

@@ -175,14 +175,14 @@ TEST_CASE("A folder's files are looked into as they are", "[articula][screen]") 
   CHECK(screen::files_act(dir / "Q", {}));
 }
 
-TEST_CASE("Only a reading call is one", "[articula][screen]") {
-  CHECK(articula::reads_only("getClassNames()"));
-  CHECK(articula::reads_only("getModelInstanceAnnotation(M, {\"Icon\"})"));
-  CHECK_FALSE(articula::reads_only("checkModel(M)"));
-  CHECK_FALSE(articula::reads_only("getModelInstance(M)"));
-  CHECK_FALSE(articula::reads_only("instantiateModel(M)"));
-  CHECK_FALSE(articula::reads_only("getClassNames"));
-  CHECK_FALSE(articula::reads_only("somethingNew(M)"));
+TEST_CASE("Only a call that evaluates nothing is one", "[articula][screen]") {
+  CHECK(articula::evaluates_nothing("getClassNames()"));
+  CHECK(articula::evaluates_nothing("getModelInstanceAnnotation(M, {\"Icon\"})"));
+  CHECK_FALSE(articula::evaluates_nothing("checkModel(M)"));
+  CHECK_FALSE(articula::evaluates_nothing("getModelInstance(M)"));
+  CHECK_FALSE(articula::evaluates_nothing("instantiateModel(M)"));
+  CHECK_FALSE(articula::evaluates_nothing("getClassNames"));
+  CHECK_FALSE(articula::evaluates_nothing("somethingNew(M)"));
 }
 
 // ── Against omc ─────────────────────────────────────────────────────────────

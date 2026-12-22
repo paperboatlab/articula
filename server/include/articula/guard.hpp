@@ -27,7 +27,7 @@ bool asked_to_run();
 
 // The omc functions that evaluate nothing of the classes they read or name, and whether `expr` is one call of one.
 const std::set<std::string_view>& reading_functions();
-bool reads_only(std::string_view expr);
+bool evaluates_nothing(std::string_view expr);
 
 // Whether omc holds the same code after `expr` as before it: a call that only answers. Any other may have changed it.
 bool keeps_code(std::string_view expr);

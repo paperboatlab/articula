@@ -994,6 +994,36 @@
       "title": "Simplicial isn't installed: paperboat app install simplicial"
     },
     {
+      "id": "articula.msg.host-only",
+      "kind": "message",
+      "title": "only the host can do that, on their own computer"
+    },
+    {
+      "id": "articula.msg.needs-run",
+      "kind": "message",
+      "title": "running code isn't allowed in this shared hub"
+    },
+    {
+      "id": "articula.msg.use-draw",
+      "kind": "message",
+      "title": "a shared hub saves as you edit: a file isn't changed this way"
+    },
+    {
+      "id": "articula.msg.hold-failed",
+      "kind": "message",
+      "title": "the shared hub didn't pause its text: nothing was changed"
+    },
+    {
+      "id": "articula.msg.hub-packages",
+      "kind": "message",
+      "title": "{path}: only the host changes the hub's packages and the hubs inside it"
+    },
+    {
+      "id": "articula.msg.hub-unread",
+      "kind": "message",
+      "title": "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told"
+    },
+    {
       "id": "articula.msg.bad-request",
       "kind": "message",
       "title": "{why}"

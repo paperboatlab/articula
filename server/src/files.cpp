@@ -645,6 +645,25 @@ json op_read_file(Omc& omc, const json& in) {
   return {{"text", as_utf8(std::string((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>()))}};
 }
 
+namespace {
+
+// A file's text without a `within …;` it starts with, and the white space after that. By hand: libstdc++'s regex calls
+// itself for each character, and a long file with no `;` ended the server.
+std::string without_within(const std::string& text) {
+  const auto space = [&](std::size_t i) {
+    return i < text.size() && std::isspace(static_cast<unsigned char>(text[i]));
+  };
+  std::size_t at = 0;
+  while (space(at)) ++at;
+  if (text.compare(at, 6, "within") != 0 || !(space(at + 6) || text.compare(at + 6, 1, ";") == 0)) return text;
+  std::size_t end = text.find(';', at + 6);
+  if (end == std::string::npos) return text;
+  for (++end; space(end);) ++end;
+  return text.substr(end);
+}
+
+}  // namespace
+
 // Move a class file into another package, rewriting its `within` and both package.order files.
 json op_move_class(const json& in) {
   const std::string file_name = in.value("file", "");
@@ -668,9 +687,7 @@ json op_move_class(const json& in) {
   for (const fs::path& d : {file.parent_path(), target_dir})  // both package.order files, before anything is written
     if (fs::exists(d / "package.mo")) order_of(d);
   const std::string was = read_whole(file);
-  std::string text = was;
-  static const std::regex within_line(R"(^\s*within\s+[^;]+;\s*\n?)");
-  text = std::regex_replace(text, within_line, "", std::regex_constants::format_first_only);
+  std::string text = without_within(was);
   // Drop a blank line left at the very top by the within line.
   while (!text.empty() && text.front() == '\n') text.erase(0, 1);
   if (!within.empty()) text = "within " + within + ";\n\n" + text;

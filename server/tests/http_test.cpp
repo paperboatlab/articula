@@ -397,6 +397,20 @@ TEST_CASE("a switch is heard by the other pages, and the folder before reads and
   const fs::path cli = tmp / "paperboat";
   std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
   fs::permissions(cli, fs::perms::owner_all);
+  // a paperboatd that hangs up on everyone: omc fails at once, rather than hold a switch while it waits for one to start
+  const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  sockaddr_un daemon_at{};
+  daemon_at.sun_family = AF_UNIX;
+  std::snprintf(daemon_at.sun_path, sizeof daemon_at.sun_path, "%s", (tmp / "run" / "control.sock").c_str());
+  REQUIRE(::bind(listener, reinterpret_cast<sockaddr*>(&daemon_at), sizeof daemon_at) == 0);
+  REQUIRE(::listen(listener, 4) == 0);
+  std::atomic<bool> hung_up{false};
+  std::thread daemon([&] {
+    for (pollfd p{listener, POLLIN, 0}; !hung_up.load(); p.revents = 0) {
+      if (::poll(&p, 1, 100) != 1) continue;
+      if (const int c = ::accept(listener, nullptr, nullptr); c >= 0) ::close(c);
+    }
+  });
   const int port = 33000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
@@ -496,6 +510,9 @@ TEST_CASE("a switch is heard by the other pages, and the folder before reads and
   ::kill(pid, SIGTERM);
   int status = 0;
   ::waitpid(pid, &status, 0);
+  hung_up = true;
+  daemon.join();
+  ::close(listener);
   fs::remove_all(tmp);
 }
 

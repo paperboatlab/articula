@@ -48,6 +48,8 @@ endif()
 
 add_library(articula_lib
   src/omc.cpp
+  src/guard.cpp
+  src/screen.cpp
   src/connectors.cpp
   src/icon.cpp
   src/seticon.cpp
@@ -104,6 +106,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/examples_test.cpp
     tests/files_test.cpp
     tests/git_test.cpp
+    tests/guard_test.cpp
     tests/generate_test.cpp
     tests/http_test.cpp
     tests/icon_test.cpp

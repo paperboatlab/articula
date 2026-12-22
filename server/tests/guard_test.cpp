@@ -1,0 +1,511 @@
+// Code that would run or write something when omc evaluates it is told from code that only computes and reads, and omc
+// is asked to evaluate it only for a run a person asked for.
+#include "support.hpp"
+
+#include "articula/guard.hpp"
+#include "articula/screen.hpp"
+
+namespace screen = articula::screen;
+
+namespace {
+
+void put(const fs::path& file, const std::string& text) {
+  fs::create_directories(file.parent_path());
+  std::ofstream(file, std::ios::binary) << text;
+}
+
+// A folder of the test's own, empty.
+fs::path fresh(const std::string& name) {
+  const fs::path dir = fs::temp_directory_path() / ("articula-guard-" + name);
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  return dir;
+}
+
+const char* const a_library = R"(package Lib
+  function Writes "writes a file"
+    input String s;
+    external "C" some_writer(s) annotation(Include="#include <some.h>");
+  end Writes;
+  function Computes
+    input Real x;
+    output Real y;
+    external "builtin" y = sin(x);
+  end Computes;
+  function Through
+  algorithm
+    Lib.Writes("x");
+  end Through;
+  model Holds
+  equation
+    Through();
+  end Holds;
+  model Extends
+    extends Holds;
+  end Extends;
+  model Short = Extends;
+  package Imports
+    import W = Lib.Writes;
+    function Aliased
+    algorithm
+      W("x");
+    end Aliased;
+  end Imports;
+  package Wild
+    import Lib.*;
+    function Wildly
+    algorithm
+      Through();
+    end Wildly;
+  end Wild;
+  package Base
+    replaceable function act = Computes;
+  end Base;
+  package Redeclared
+    extends Base(redeclare function act = Writes);
+  end Redeclared;
+  model Parameterised
+    Base b(redeclare package Medium = Imports);
+  end Parameterised;
+  function Passed
+  algorithm
+    someIntegral(function Lib.Through());
+  end Passed;
+  class Handle
+    extends ExternalObject;
+    function constructor
+      output Handle h;
+      external "C" h = open_a_handle();
+    end constructor;
+    function destructor
+      input Handle h;
+      external "C" close_a_handle(h);
+    end destructor;
+  end Handle;
+  model Owns
+    Handle h = Handle();
+  end Owns;
+  function Rectangle
+  algorithm
+    Through();
+  end Rectangle;
+  function Rooted
+    input Real x;
+    output Real y = .sqrt(x) + max(x, 1);
+  end Rooted;
+  function sqrt
+  algorithm
+    Through();
+  end sqrt;
+  function Commented "Lib.Writes in a string"
+    input Real Writes_;
+  algorithm
+    // Writes("x");
+    /* Through(); */
+  end Commented;
+  type Kind = enumeration(Writes, Through);
+  model Calm
+    Real y = Computes(time);
+    Real z(unit = "1", start = 0);
+  end Calm;
+end Lib;
+)";
+
+}  // namespace
+
+TEST_CASE("A library's classes that run or write something are found by what they use", "[articula][screen]") {
+  const fs::path dir = fresh("library");
+  put(dir / "Lib" / "package.mo", a_library);
+  // an annotation's own words aren't the library's classes of those names
+  put(dir / "Art.mo", "model Art\n  annotation(Icon(graphics={Rectangle(extent={{0,0},{1,1}})}));\nend Art;\n");
+  const auto acting = screen::acting_names({dir});
+  for (const char* name : {"Writes", "Through", "Holds", "Extends", "Short", "Aliased", "Wildly", "Redeclared",
+                           "Parameterised", "Passed", "Handle", "Owns", "Rectangle", "sqrt"}) {
+    INFO(name);
+    CHECK(acting.contains(name));
+  }
+  for (const char* name : {"Computes", "Base", "act", "Medium", "Commented", "Kind", "Calm", "Lib", "Rooted", "Art"}) {
+    INFO(name);
+    CHECK_FALSE(acting.contains(name));
+  }
+  // a changed library is read again
+  put(dir / "Lib" / "package.mo",
+      "package Lib\n  function Fresh\n    external \"C\" fresh_writer();\n  end Fresh;\nend Lib;\n");
+  CHECK(screen::acting_names({dir}).contains("Fresh"));
+  CHECK_FALSE(screen::acting_names({dir}).contains("Holds"));
+}
+
+TEST_CASE("A library that can't be read for sure counts", "[articula][screen]") {
+  const fs::path dir = fresh("doubt");
+  put(dir / "Open" / "package.mo", "package Open\n  model M\n  end M;\n");  // no end Open
+  put(dir / "Cut.mo", "model Cut\n  String s = \"no end");                  // a string that doesn't end
+  put(dir / "Other" / "package.mo", "package Other\n  model Plain\n  end Plain;\nend Other;\n");
+  put(dir / "Other" / "package.encoding", "UTF-7\n");
+  const auto acting = screen::acting_names({dir});
+  CHECK(acting.contains("Open"));
+  CHECK(acting.contains("Cut"));
+  CHECK(acting.contains("Other"));
+  CHECK(acting.contains("Plain"));
+}
+
+TEST_CASE("Code acts when it has an external or names something that does", "[articula][screen]") {
+  const std::set<std::string> acting{"Writes"};
+  CHECK(screen::acts("model M external \"C\"; end M;", acting));
+  CHECK(screen::acts("model M equation Lib.Writes(\"x\"); end M;", acting));
+  CHECK(screen::acts("model M import W = Lib.Writes; end M;", acting));
+  CHECK(screen::acts("model M equation 'Writes'(); end M;", acting));
+  CHECK(screen::acts("model M Integer n = OpenModelica.Scripting.numProcessors(); end M;", acting));
+  CHECK(screen::acts("model M /* never closed", acting));
+  CHECK(screen::acts("model M String s = \"never closed", acting));
+  CHECK_FALSE(screen::acts("model M // external Writes\n end M;", acting));
+  CHECK_FALSE(screen::acts("model M /* external Writes */ String s = \"external Writes \\\" Writes\"; end M;", acting));
+  CHECK_FALSE(screen::acts("model Writer Real externally, WritesNot; end Writer;", acting));
+}
+
+TEST_CASE("A folder's files are looked into as they are", "[articula][screen]") {
+  const fs::path dir = fresh("files");
+  put(dir / "P" / "package.mo", "package P end P;\n");
+  put(dir / "P" / "deep" / "package.mo", "within P;\npackage deep end deep;\n");
+  CHECK_FALSE(screen::files_act(dir / "P", {"Writes"}));
+  put(dir / "P" / "deep" / "f.mo", "within P.deep;\nfunction f external \"C\"; end f;\n");
+  CHECK(screen::files_act(dir / "P", {"Writes"}));
+  CHECK(screen::files_act(dir / "P" / "deep" / "f.mo", {}));
+  put(dir / "Q" / "package.mo", "package Q end Q;\n");
+  put(dir / "Q" / "package.encoding", "UTF-16\n");
+  CHECK(screen::files_act(dir / "Q", {}));
+}
+
+TEST_CASE("Only a reading call is one", "[articula][screen]") {
+  CHECK(articula::reads_only("getClassNames()"));
+  CHECK(articula::reads_only("getModelInstanceAnnotation(M, {\"Icon\"})"));
+  CHECK_FALSE(articula::reads_only("checkModel(M)"));
+  CHECK_FALSE(articula::reads_only("getModelInstance(M)"));
+  CHECK_FALSE(articula::reads_only("instantiateModel(M)"));
+  CHECK_FALSE(articula::reads_only("getClassNames"));
+  CHECK_FALSE(articula::reads_only("somethingNew(M)"));
+}
+
+// ── Against omc ─────────────────────────────────────────────────────────────
+
+namespace {
+
+// Classes whose evaluation leaves a marker file: by their own external function, by one of the Standard Library's under
+// its name and under an alias, and through a component.
+const char* const a_folder = R"(package Guarded
+  function Own "leaves a file in omc's folder"
+    output Integer n;
+    external "C" n = system("touch ran") annotation(Include="#include <stdlib.h>");
+  end Own;
+  function Printed
+    output Integer n;
+  algorithm
+    Modelica.Utilities.Streams.print("x", "ran");
+    n := 1;
+  end Printed;
+  model External
+    Real y[Own() + 1];
+  equation
+    y = zeros(size(y, 1));
+  end External;
+  model Library
+    Real y[Printed()];
+  equation
+    y = zeros(size(y, 1));
+  end Library;
+  package Renamed
+    import Modelica.Utilities.Streams.{print};
+    function Aliased
+      output Integer n;
+    algorithm
+      print("x", "ran");
+      n := 1;
+    end Aliased;
+    model M
+      Real y[Aliased()];
+    equation
+      y = zeros(size(y, 1));
+    end M;
+  end Renamed;
+  model Part
+    parameter Real k = 1;
+  end Part;
+  model Parts
+    Part a(k = 2);
+    Real y[Own() + 1](each start = 0);
+  equation
+    y = zeros(size(y, 1));
+  end Parts;
+end Guarded;
+)";
+
+struct Marker {
+  fs::path dir, work;
+  bool ran() const { return fs::exists(work / "ran") || fs::exists(dir / "ran"); }
+  void forget() const {
+    fs::remove(work / "ran");
+    fs::remove(dir / "ran");
+  }
+};
+
+}  // namespace
+
+TEST_CASE("omc evaluates code that writes only for a run a person asked for", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fresh("folder");
+  put(dir / "Guarded.mo", a_folder);
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadModel(Modelica)") == "true");
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / "Guarded.mo").string()}})["ok"] == true);
+  const Marker marker{dir, omc.workdir()};
+  {  // the marker works: a run that is asked for leaves it
+    const articula::AskedToRun asked;
+    marker.forget();
+    omc.call("checkModel(Guarded.External)");
+    REQUIRE(marker.ran());
+    marker.forget();
+  }
+  for (const char* model : {"Guarded.External", "Guarded.Library", "Guarded.Renamed.M", "Guarded.Parts"}) {
+    INFO(model);
+    for (const char* ask : {"check_model", "instantiate_model"}) {
+      INFO(ask);
+      const json reply = op(omc, {{"id", 2}, {"op", ask}, {"model", model}});
+      CHECK(reply["ok"] == false);
+      CHECK(reply.value("msg", "") == "articula.msg.code-not-run");
+    }
+    const json whole = op(omc, {{"id", 3}, {"op", "omc"}, {"expr", std::string("getModelInstance(") + model + ")"}});
+    CHECK(whole["ok"] == false);
+    CHECK_FALSE(marker.ran());
+  }
+  // what reads without evaluating still answers
+  const json parts = op(omc, {{"id", 4}, {"op", "omc"}, {"expr", "getComponents(Guarded.Parts)"}});
+  CHECK(parts["ok"] == true);
+  CHECK_THAT(parts.value("result", ""), Catch::Matchers::ContainsSubstring("Guarded.Part, a,"));
+  CHECK_FALSE(marker.ran());
+  // the person's own Simulate, and their Export
+  op(omc, {{"id", 5}, {"op", "simulate"}, {"model", "Guarded.External"}, {"stop", 1}});
+  CHECK(marker.ran());
+  marker.forget();
+  REQUIRE(op(omc, {{"id", 6}, {"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"id", 7}, {"op", "open"}, {"file", (dir / "Guarded.mo").string()}})["ok"] == true);
+  const json flat = op(omc, {{"id", 8},
+                             {"op", "transfer"},
+                             {"mode", "export"},
+                             {"kind", "flat"},
+                             {"model", "Guarded.External"},
+                             {"out", "flat.mo"}});
+  INFO(flat.dump());
+  CHECK(flat["ok"] == true);
+  CHECK(marker.ran());
+}
+
+TEST_CASE("A folder whose code only computes and reads is read as before", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fresh("calm");
+  put(dir / "Calm.mo", R"(package Calm
+  function twice
+    input Real x;
+    output Real y;
+  algorithm
+    y := 2 * Modelica.Math.sin(x);
+  end twice;
+  model M
+    Modelica.Blocks.Sources.CombiTimeTable table(table = [0, 0; 1, 1]);
+    parameter Integer n = Modelica.Utilities.Strings.length("abc");
+    Real y[n] = fill(twice(time), n);
+  end M;
+end Calm;
+)");
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadModel(Modelica)") == "true");
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / "Calm.mo").string()}})["ok"] == true);
+  CHECK(op(omc, {{"id", 2}, {"op", "check_model"}, {"model", "Calm.M"}})["ok"] == true);
+  CHECK(op(omc, {{"id", 3}, {"op", "omc"}, {"expr", "getModelInstance(Calm.M)"}})["ok"] == true);
+}
+
+TEST_CASE("A class a folder puts into a library's package is looked into", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fresh("inside");
+  put(dir / "extra.mo", R"(within Modelica.Math;
+function extra
+  output Integer n;
+  external "C" n = system("touch ran") annotation(Include="#include <stdlib.h>");
+end extra;
+)");
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadModel(Modelica)") == "true");
+  omc.call("loadFile(" + mo::quote((dir / "extra.mo").string()) + ")");
+  const Marker marker{dir, omc.workdir()};
+  marker.forget();
+  CHECK_THROWS_AS(omc.call("checkModel(Modelica.Math.extra)"), mo::Said);
+  CHECK_FALSE(marker.ran());
+}
+
+// Every function omc is asked for without a person, against a folder whose classes leave a file when they are evaluated.
+TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fresh("reading");
+  put(dir / "Guarded.mo", a_folder);
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadModel(Modelica)") == "true");
+  const std::string file = mo::quote((dir / "Guarded.mo").string());
+  const std::string m = "Guarded.Parts";
+  const std::map<std::string_view, std::string> arguments = {
+      {"loadFile", file},
+      {"loadModel", "Modelica"},
+      {"loadString", mo::quote("model Loaded Real y[Guarded.Own() + 1] = {1}; end Loaded;")},
+      {"parseFile", file},
+      {"parseString", mo::quote("model Parsed Real y[Guarded.Own() + 1] = {1}; end Parsed;")},
+      {"addClassAnnotation", m + ", annotate=experiment(StopTime=2)"},
+      {"addComponent", "added, Guarded.Part, " + m},
+      {"addConnection", "a.k, added.k, " + m},
+      {"deleteConnection", "a.k, added.k, " + m},
+      {"updateConnection", m + ", \"a.k\", \"added.k\", annotate=$Code(())"},
+      {"updateComponent", "added, Guarded.Part, " + m},
+      {"deleteComponent", "added, " + m},
+      {"setComponentModifierValue", m + ", a.k, $Code(=Guarded.Own())"},
+      {"setElementModifierValue", m + ", a.k, $Code(=Guarded.Own())"},
+      {"setParameterValue", "Guarded.Part, k, 3"},
+      {"setComponentProperties", m + ", a, {false, false, false, false}, {\"\"}, {false, false}, {\"\"}"},
+      {"setSourceFile", m + ", " + file},
+      {"setCommandLineOptions", mo::quote("")},
+      {"copyClass", "Guarded.Parts, \"Copied\""},
+      {"deleteClass", "Copied"},
+      {"save", "Guarded"},
+      {"saveTotalModel", mo::quote((dir / "total.mo").string()) + ", " + m},
+      {"cd", mo::quote(omc.workdir())},
+      {"closeSimulationResultFile", ""},
+      {"filterSimulationResults", "\"none.mat\", \"other.mat\", {\"time\"}"},
+      {"val", "y, 0, \"none.mat\""},
+      {"readFile", file},
+      {"regularFileExists", file},
+      {"uriToFilename", "\"modelica://Guarded/x.txt\""},
+      {"getClassNames", "Guarded"},
+      {"getErrorString", ""},
+      {"getHomeDirectoryPath", ""},
+      {"getModelicaPath", ""},
+      {"getVersion", ""},
+      {"getAnnotationModifierValue", m + ", \"experiment\", \"StopTime\""},
+      {"getAnnotationNamedModifiers", m + ", \"experiment\""},
+      {"getComponentModifierNames", m + ", a"},
+      {"getComponentModifierValue", m + ", a.k"},
+      {"getDerivedClassModifierValue", m + ", k"},
+      {"getExtendsModifierNames", m + ", Guarded.Part"},
+      {"getExtendsModifierValue", m + ", Guarded.Part, k"},
+      {"getModelInstanceAnnotation", m + ", {\"Icon\", \"Diagram\"}"},
+      {"getNthComponentCondition", m + ", 1"},
+      {"getNthConnection", m + ", 1"},
+      {"getNthConnectionAnnotation", m + ", 1"},
+      {"getNthImport", "Guarded.Renamed, 1"},
+      {"getParameterValue", "Guarded.External, \"y\""},
+  };
+  const Marker marker{dir, omc.workdir()};
+  marker.forget();
+  // loads first: what follows reads what they loaded
+  std::vector<std::string_view> names = {"loadFile", "loadModel"};
+  for (const std::string_view name : articula::reading_functions())
+    if (name != "loadFile" && name != "loadModel") names.push_back(name);
+  for (const std::string_view name : names) {
+    const auto given = arguments.find(name);
+    // the rest take the class alone
+    const std::string expr = std::string(name) + "(" + (given == arguments.end() ? m : given->second) + ")";
+    INFO(expr);
+    omc.call(expr);
+    CHECK_FALSE(marker.ran());
+  }
+  // and each of the folder's classes by the calls that read one
+  for (const char* cls : {"Guarded", "Guarded.External", "Guarded.Library", "Guarded.Renamed.M", "Guarded.Own"})
+    for (const char* name : {"getClassInformation", "getComponents", "getComponentAnnotations", "getClassRestriction",
+                             "getParameterNames", "getInheritedClasses", "getSimulationOptions", "list"}) {
+      INFO(name << "(" << cls << ")");
+      omc.call(std::string(name) + "(" + cls + ")");
+      CHECK_FALSE(marker.ran());
+    }
+}
+
+TEST_CASE("What omc holds is judged again when it changes", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fresh("changes");
+  put(dir / "Calm.mo", "model Calm\n  Real y[2] = {1, 2};\nend Calm;\n");
+  const std::string writes =
+      "function Written output Integer n; external \"C\" n = system(\"touch ran\") "
+      "annotation(Include=\"#include <stdlib.h>\"); end Written;";
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadFile(" + mo::quote((dir / "Calm.mo").string()) + ")") == "true");
+  CHECK_NOTHROW(omc.call("getModelInstance(Calm)"));
+  const Marker marker{dir, omc.workdir()};
+  marker.forget();
+  // held now, and refused for the calm model too: what omc holds is judged, not only what is asked about
+  REQUIRE(omc.call("loadString(" + mo::quote(writes) + ")") == "true");
+  CHECK_THROWS_AS(omc.call("getModelInstance(Calm)"), mo::Said);
+  REQUIRE(omc.call("deleteClass(Written)") == "true");
+  CHECK_NOTHROW(omc.call("getModelInstance(Calm)"));
+  // a new session reads the files again: what they say now is judged
+  put(dir / "Calm.mo", "model Calm\n  " + writes + "\n  Real y[2] = {Written(), 2};\nend Calm;\n");
+  omc.cancel();
+  CHECK_THROWS_AS(omc.call("getModelInstance(Calm)"), mo::Said);
+  CHECK_FALSE(marker.ran());
+}
+
+// A folder's scripts, its compiler settings and its package file: opening and checking it runs none of them and installs
+// nothing.
+TEST_CASE("A folder's scripts and settings are left alone when it is opened and checked", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fresh("scripts"), calls = dir.parent_path() / (dir.filename().string() + "-calls");
+  const fs::path cli = dir.parent_path() / (dir.filename().string() + "-paperboat"), marker = dir / "ran";
+  put(cli, "#!/bin/sh\necho \"$*\" >> '" + calls.string() + "'\nexit 0\n");
+  fs::permissions(cli, fs::perms::owner_all);
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadModel(Modelica)") == "true");
+  const SetEnv paperboat("PAPERBOAT_BIN", cli.string());
+  const std::string leave = "system(\"touch '" + omc.omc_path(marker.string()) + "'\")";
+  put(dir / "run.mos", leave + ";\n");
+  put(dir / "paperboat-package.toml", "name = \"scripted\"\nversion = \"1.0.0\"\n[build]\ncommand = \"touch ran\"\n");
+  put(dir / "Scripted" / "package.mo", R"(package Scripted
+  annotation(version = "2",
+    conversion(from(version = "1", script = "modelica://Scripted/Resources/Scripts/convert.mos")),
+    __Dymola_Commands(file = "modelica://Scripted/Resources/Scripts/run.mos"));
+  model M
+    Real x = time;
+    annotation(__OpenModelica_commandLineOptions = "-d=initialization", __OpenModelica_simulationFlags(s = "euler"),
+      experiment(StopTime = 1), __Dymola_Commands(file = "modelica://Scripted/Resources/Scripts/run.mos"));
+  end M;
+end Scripted;
+)");
+  put(dir / "Scripted" / "Resources" / "Scripts" / "convert.mos", leave + ";\n");
+  put(dir / "Scripted" / "Resources" / "Scripts" / "run.mos", leave + ";\n");
+  put(dir / "User" / "package.mo", R"(package User
+  annotation(uses(Scripted(version = "1")));
+  model M
+    Scripted.M part;
+  end M;
+end User;
+)");
+  {  // the marker works: the same line, asked for, leaves it
+    const articula::AskedToRun asked;
+    omc.call(leave);
+    REQUIRE(fs::exists(marker));
+    fs::remove(marker);
+  }
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  CHECK(op(omc, {{"id", 2}, {"op", "tree"}})["ok"] == true);
+  REQUIRE(op(omc, {{"id", 3}, {"op", "open"}, {"file", (dir / "Scripted" / "package.mo").string()}})["ok"] == true);
+  CHECK(op(omc, {{"id", 4}, {"op", "check_model"}, {"model", "Scripted.M"}})["ok"] == true);
+  CHECK(op(omc, {{"id", 5}, {"op", "instantiate_model"}, {"model", "Scripted.M"}})["ok"] == true);
+  CHECK(op(omc, {{"id", 6}, {"op", "omc"}, {"expr", "getModelInstance(Scripted.M)"}})["ok"] == true);
+  // a model that was written for the library's older version: whatever omc says of it, nothing runs
+  op(omc, {{"id", 7}, {"op", "open"}, {"file", (dir / "User" / "package.mo").string()}});
+  op(omc, {{"id", 8}, {"op", "uses"}, {"model", "User.M"}});
+  op(omc, {{"id", 9}, {"op", "check_model"}, {"model", "User.M"}});
+  const json script = op(omc, {{"id", 10}, {"op", "open"}, {"file", (dir / "run.mos").string()}});
+  CHECK(script["ok"] == false);
+  CHECK(script.value("msg", "") == "articula.msg.not-mo");
+  CHECK_FALSE(fs::exists(marker));
+  CHECK_FALSE(fs::exists(fs::path(omc.workdir()) / "ran"));
+  std::ifstream asked(calls);
+  for (std::string line; std::getline(asked, line);) {
+    INFO(line);
+    CHECK_FALSE(line.starts_with("package add"));
+    CHECK_FALSE(line.starts_with("package install"));
+    CHECK_FALSE(line.starts_with("build"));
+  }
+}

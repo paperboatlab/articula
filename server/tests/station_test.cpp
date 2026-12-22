@@ -1,5 +1,6 @@
 // Generated stations compiled and run: torn sets, events, initial equations, shapes, external C functions, MSL tables.
 #include "support.hpp"
+#include "articula/guard.hpp"
 
 // The LU a station solves its linear torn sets with (F1, #181), compiled here as the station compiles it, warning-free
 // (-Wshadow: QA on 0.3.1 saw one on the Newton solve's `what`).
@@ -1538,6 +1539,7 @@ TEST_CASE("a model's external C functions are compiled into the station, which r
   "edges": [{"from": ["uses-c-1", "y"], "to": ["graph-y", "in"]}]},
   "run": {"duration": 2.0, "dt": 0.01, "solver": "rk4"}})";
   mo::Omc omc(in_tmp());
+  const mo::AskedToRun asked;  // a person builds the station: the model's C runs
   const fs::path source = dir / "Ext" / "package.mo";
   const auto dry = mo::generate(omc, {.source = source, .model = "Ext.UsesC", .out = dir / "auto", .dry = true});
   CHECK(dry.path == "ode");  // Auto takes it on the ODE path
@@ -1596,6 +1598,7 @@ TEST_CASE("a binary-only external function is refused on the ODE path, naming it
   fs::remove_all(dir);
   write_ext_package(dir);
   mo::Omc omc(in_tmp());
+  const mo::AskedToRun asked;  // a person builds the station: the model's C runs
   const fs::path source = dir / "Ext" / "package.mo";
   const std::string why =
       "it calls the external function Ext.closed: its library closedlib comes as a binary only (no closedlib.c in "

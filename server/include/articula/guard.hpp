@@ -1,0 +1,49 @@
+#pragma once
+
+// What omc may be asked about code that would run or write something when omc evaluates it: nothing that evaluates it,
+// unless a person asked for a run.
+
+#include <filesystem>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace articula {
+
+class Omc;
+
+// While one lives, what this thread asks of omc is a run a person asked for.
+class AskedToRun {
+ public:
+  AskedToRun();
+  ~AskedToRun();
+  AskedToRun(const AskedToRun&) = delete;
+  AskedToRun& operator=(const AskedToRun&) = delete;
+};
+
+bool asked_to_run();
+
+// The omc functions that evaluate nothing of the classes they read or name, and whether `expr` is one call of one.
+const std::set<std::string_view>& reading_functions();
+bool reads_only(std::string_view expr);
+
+// Whether omc holds the same code after `expr` as before it: a call that only answers. Any other may have changed it.
+bool keeps_code(std::string_view expr);
+
+// The folders of the installed libraries: omc's search path, but for what of it is the folder's and no place libraries
+// are installed, and what can't be read here (what omc loads from there is looked into like the folder's own).
+// `project`: the folder omc works on (empty: none); `yours`: the folders libraries are installed in, which stay
+// libraries though the folder holds them (a home folder opened).
+std::vector<std::filesystem::path> installed_libraries(Omc& omc, const std::filesystem::path& project,
+                                                       const std::vector<std::filesystem::path>& yours);
+
+// Whether the code omc has loaded from anywhere but `libraries`, and the files it loaded it from, would run or write
+// something when evaluated. `loaded`: the loadFile and loadModel calls omc has answered true to. `names`: the libraries'
+// classes that do (screen::acting_names), read into it when unset; unset it when omc loads again. Throws where it can't
+// tell.
+bool folder_acts(Omc& omc, const std::vector<std::filesystem::path>& libraries, const std::vector<std::string>& loaded,
+                 std::optional<std::set<std::string>>& names);
+
+}  // namespace articula

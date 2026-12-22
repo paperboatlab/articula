@@ -63,6 +63,7 @@ inline constexpr Message all[] = {
     {"articula.msg.changed-on-disk", "{path} changed on disk: not saved"},
     {"articula.msg.save-unplaced", "{model} isn't saved: Articula can't tell which part of {path} it is, so a save could lose the rest"},
     {"articula.msg.save-comment", "{model} isn't saved: the comment {comment} would be lost"},
+    {"articula.msg.code-not-run", "not done: it would run this folder's code, which runs or writes something on this computer"},
     {"articula.msg.not-allowed", "not allowed: {call} (Studio may call only the articula/0 allow-list)"},
     {"articula.msg.omc-restarts", "{error}; OpenModelica restarts for the next call"},
     {"articula.msg.omc-failed", "{call} failed: {omc}"},

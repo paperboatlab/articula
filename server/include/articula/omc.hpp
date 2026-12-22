@@ -124,7 +124,9 @@ class Omc {
 
   // Evaluates one omc expression, e.g. `checkModel(M)`, and returns omc's answer as text
   // (`true`, `"…"`, `{…}`), without the trailing newline. Starts omc on first use. Throws
-  // OmcError when omc can't start, or failed (OmcState::Failed).
+  // OmcError when omc can't start, or failed (OmcState::Failed). One that evaluates what it
+  // reads throws Said when the loaded code would run or write something then, unless a person
+  // asked for a run (guard.hpp).
   std::string call(std::string_view expr);
   std::string call(std::string_view expr, std::chrono::milliseconds timeout);
 
@@ -168,6 +170,8 @@ class Omc {
   std::string mode() const;
 
  private:
+  // throws Said when the code omc holds would run or write something when evaluated
+  void judge();
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

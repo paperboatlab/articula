@@ -151,7 +151,9 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     if (!person) return send(res, 401, {});
     // the gateway asks `access` of every app, a shared hub's page its `live/access`
     if (req.url === "/access") return send(res, 200, models.who(person));
-    const url = new URL(req.url ?? "/", "http://share");
+    // no URL can be made of some addresses (`//`): thrown here, that would end the share for everybody
+    const url = URL.parse(req.url ?? "/", "http://share");
+    if (!url) return send(res, 400, {});
     if (url.pathname.startsWith("/live/")) return void models.request(req, res, url, person);
     const up = http.request(
       { host: "127.0.0.1", port, method: req.method, path: req.url, headers: forwarded(req, person) },

@@ -86,6 +86,21 @@ test("a signed-in person's requests go on with who they are, and with nothing th
   assert.equal(new URL(sent.hold).port, String(share.port));
 });
 
+test("an address no URL can be made of is refused, and the share goes on", { skip }, async (t) => {
+  const { share, at } = await shared(t);
+  const headers = { "x-who": "ada" };
+  const asked = (address: string) =>
+    new Promise<number | undefined>((resolve, reject) => {
+      const req = http.request({ host: "127.0.0.1", port: share.port, path: address, headers }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.once("error", reject).end();
+    });
+  for (const address of ["//", "///", "/\\"]) assert.equal(await asked(address), 400, address);
+  assert.equal((await fetch(`${at}/access`, { headers })).status, 200);
+});
+
 test("the host's permission to run code reaches the server", { skip }, async (t) => {
   const { at } = await shared(t, true);
   const sent = await (await fetch(at, { headers: { "x-who": "ada" } })).json();

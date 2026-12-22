@@ -1,5 +1,5 @@
 // Builds the page into dist/: the bundle (esbuild), its fonts, the app mark's frames (AppMark loads them
-// beside the bundle) and index.html. `--watch` rebuilds on change.
+// beside the bundle) and index.html. `--watch` rebuilds the page on change. share/gateway.mjs is built once.
 import * as esbuild from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
@@ -32,6 +32,16 @@ fs.writeFileSync(
 const docs = docsVersion(root);
 // the version About shows (src/version.ts): package.json's, the one place it is written
 const { version } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
+// what `paperboat share` loads (share/gateway.ts): one file, so a release carries no node_modules
+await esbuild.build({
+  entryPoints: [path.join(root, "share/gateway.ts")],
+  outfile: path.join(root, "share/gateway.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node22",
+  logLevel: "warning",
+});
 const options: esbuild.BuildOptions = {
   entryPoints: [path.join(root, "src/main.tsx")],
   bundle: true,

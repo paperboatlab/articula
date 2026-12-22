@@ -16,7 +16,9 @@ export type Share = { port: number; close(): void };
 /** `mountShared` as paperboat share calls it. ARTICULA_SHARE names another build's gateway.mjs, to try its branch. */
 export async function mountArticula(root: string, grant: Grant, authenticate: Authenticate): Promise<Share> {
   const built = path.join(process.cwd(), "share/gateway.mjs");
-  const given = process.env.ARTICULA_SHARE ?? (fs.existsSync(built) ? built : undefined);
+  // with its source here, an unbuilt one fails to load: never the stand-in in its place
+  const has = fs.existsSync(built) || fs.existsSync(path.join(process.cwd(), "share/gateway.ts"));
+  const given = process.env.ARTICULA_SHARE ?? (has ? built : undefined);
   if (!given) return standIn(grant, authenticate);
   const share = await import(pathToFileURL(path.resolve(given)).href);
   return share.mountShared(root, grant, authenticate);

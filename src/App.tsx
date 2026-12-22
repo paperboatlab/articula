@@ -473,10 +473,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       refreshWorkspace();
     }
   }, [elsewhere, fileDirty]); // eslint-disable-line react-hooks/exhaustive-deps
-  const openOwn = () => {
-    if (place)
-      void omc.op("open_folder", { path: place.root }).catch((e: Error) => fail(e, "articula.msg.open-failed"));
-  };
   const shownDocs = orderTabs(
     docs.map((d) => d.file),
     pinned,
@@ -664,8 +660,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 open={elsewhere}
                 own={place}
                 file={workingFile ?? "the model"}
-                back={openOwn}
-                reload={loadOpen}
+                back={() => omc.op("open_folder", { path: place?.root })}
+                discard={loadOpen}
+                text={() => (textDirty ? editorHandle.current?.text() : actions.changedText()) ?? null}
+                copy={(text) => void notes.copy(text, "Text")}
               />
             )}
           </HelpScope>

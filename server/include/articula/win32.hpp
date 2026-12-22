@@ -18,8 +18,9 @@ enum class Err { Same, Null, Inherit };  // stderr: with stdout, to NUL, or the 
 // process does, however it ends (prctl's PDEATHSIG on Linux). Returns the pid, or -1.
 int spawn(const std::vector<std::string>& argv, const std::filesystem::path& cwd, const std::filesystem::path& out,
           Err err, bool die_with_us);
-// The same with stdout and stderr into a pipe; `read_end` is its read end (a HANDLE), -1 on failure.
-int spawn_piped(const std::vector<std::string>& argv, void** read_end);
+// The same with stdout and stderr into a pipe; `read_end` is its read end (a HANDLE), -1 on failure. The child gets no
+// environment variable whose name starts with `without`, in any case (empty: all of this process's).
+int spawn_piped(const std::vector<std::string>& argv, void** read_end, const std::string& without = {});
 // Reads the pipe until it closes, a chunk at a time; false on a read error.
 bool read_pipe(void* read_end, std::string& chunk);
 void close_pipe(void* read_end);

@@ -1,7 +1,7 @@
 {
   "name": "articula",
   "private": true,
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Paperboat Articula: acausal modelling, an OpenModelica editor",
   "license": "GPL-3.0-only",
   "repository": {

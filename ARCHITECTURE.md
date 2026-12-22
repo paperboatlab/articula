@@ -66,7 +66,8 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `workspace.cpp` | The workspace (a folder, a hub, or none: the Start page) and what goes with it: hubs, `recent.json`, `settings.json`, the hub's other apps. |
 | `examples.cpp` | Examples: where paperboat keeps them, which folder is one (read-only in place), and the example ops. |
 | `packages.cpp` | Libraries through `paperboat package`: the Libraries panel, what a model uses, check and install, Make a package. |
-| `files.cpp` | The workspace's files: the class tree, a class made, renamed, moved or deleted with its `package.order`, the trash, read and save, Git, the config file, a screenshot. |
+| `files.cpp` | The workspace's files: the class tree, a class made, renamed, moved or deleted with its `package.order`, the trash, read and save, the config file, a screenshot. |
+| `git.cpp` | The folder's Git state (the rail's M/U, the Text view's gutter), read without the folder's own settings: Git runs on an empty git directory of the server's own that borrows the folder's objects. |
 | `model.cpp` | Ops on the open model: load and check it, its messages, icon and diagram, a graphic added, generate a station. |
 | `simulate.cpp` | Simulate: build once, run with inputs and overrides, read results and why a run failed, Cancel. |
 | `export.cpp` | Export: a station served and stopped, Export as ▸ (station, linear, FMU, flat, equations, results), `--from-pst`. |

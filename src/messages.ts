@@ -1434,6 +1434,61 @@ export const MESSAGES = msg([
     fix: "Install it: Launcher › Apps, or paperboat app install simplicial.",
   },
 
+  // ── a shared hub (paperboat share) ──
+  {
+    id: "articula.msg.host-only",
+    level: "error",
+    from: "server",
+    title: "only the host can do that, on their own computer",
+    meaning:
+      "In a shared hub, what belongs to the host's computer stays with the host: installing, settings, other folders and hubs, other apps.",
+    fix: "Ask the host to do it.",
+  },
+  {
+    id: "articula.msg.needs-run",
+    level: "error",
+    from: "server",
+    title: "running code isn't allowed in this shared hub",
+    meaning: "Simulate, check, generate and export run code on the host's computer, which the host hasn't allowed.",
+    fix: "Ask the host to share the hub again with --run-code.",
+  },
+  {
+    id: "articula.msg.use-draw",
+    level: "error",
+    from: "server",
+    title: "a shared hub saves as you edit: a file isn't changed this way",
+    meaning: "In a shared hub every change goes through the file's live text, so nobody writes over another's.",
+    fix: "Reload the page. If it comes again, report it with what you did.",
+  },
+  {
+    id: "articula.msg.hold-failed",
+    level: "error",
+    from: "server",
+    title: "the shared hub didn't pause its text: nothing was changed",
+    meaning:
+      "Before Articula's server writes a file of a shared hub, it asks the share to hold the live text, and got no answer.",
+    fix: "Try again. If it comes again, ask the host to share the hub again.",
+  },
+  {
+    id: "articula.msg.hub-packages",
+    level: "error",
+    from: "server",
+    title: "{path}: only the host changes the hub's packages and the hubs inside it",
+    params: { path: "the file or folder" },
+    meaning:
+      "In a shared hub a guest writes nothing in packages/ or a folder hub.toml names, which the host's computer installs, nor in a hub inside the hub.",
+    fix: "Ask the host to make the change.",
+  },
+  {
+    id: "articula.msg.hub-unread",
+    level: "error",
+    from: "server",
+    title: "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told",
+    meaning:
+      "A shared hub's server writes nothing for a guest until it has read which folders hold the hub's packages.",
+    fix: "Try again in a moment. If it stays, ask the host to look at .paperboat/hub.toml.",
+  },
+
   // ── requests no person makes ──
   {
     id: "articula.msg.bad-request",

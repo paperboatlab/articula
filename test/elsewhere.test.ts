@@ -13,7 +13,7 @@ import { HELD, openTank, reply, TANK } from "./tank.ts";
 const KEY = CTRL === "Ctrl" ? "Control" : "Meta";
 const MINE = { kind: "folder", root: "/w", name: "w" };
 const BETA = { kind: "hub", root: "/beta", name: "beta" };
-/** The window's /w as a hub, whose menu in the header switches to another. */
+/** The window's /w as a hub, which File › Open recent switches to another. */
 const HUB = { kind: "hub", root: "/w", name: "w", hub: "h_w" };
 const HUBS = [HUB, { ...BETA, hub: "h_beta" }].map((h) => ({ ...h, id: h.hub, place: "local", path: h.root }));
 
@@ -52,6 +52,8 @@ async function standIn(page: Page, { mine = MINE, reading }: { mine?: typeof MIN
       }
       if (m.op === "workspace") return s.open;
       if (m.op === "hubs") return HUBS;
+      if (m.op === "recent")
+        return { version: 1, recent: [{ kind: "hub", path: "/beta", hub: "h_beta", app: "articula", at: 1 }] };
       if (m.op === "connect") return (s.open = BETA);
       if (m.op === "tree" && s.holdTree) return HELD;
       // another folder or hub is open: none of this one's model, and nothing of it saved
@@ -225,8 +227,9 @@ test("a switch while a save is on its way: the refused save keeps the text, and 
 });
 
 const pick = async (page: Page, name: string) => {
-  await page.locator(".ws-well").click();
-  await page.getByRole("menu", { name: "Hub" }).locator('[role^="menuitem"]', { hasText: name }).first().click();
+  await page.getByRole("menubar").getByRole("menuitem", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Open recent" }).click();
+  await page.locator('[role="menuitem"]', { hasText: name }).click();
 };
 const loadingGone = (page: Page) => page.locator(".opening").waitFor({ state: "detached" });
 const inHub = (page: Page, name: string) => page.locator(".ws-well .nm", { hasText: name }).waitFor();

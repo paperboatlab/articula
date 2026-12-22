@@ -48,7 +48,6 @@ export type TopBarProps = {
   newHub: () => void;
   notes: ReturnType<typeof useToasts>;
   openConnect: () => undefined;
-  openInMalachite: () => null | undefined;
   opener: ReturnType<typeof useOpening>;
   pickFolder: () => void;
   place: Place | null | undefined;
@@ -78,7 +77,6 @@ export function TopBar(o: TopBarProps) {
     newHub,
     notes,
     openConnect,
-    openInMalachite,
     opener,
     pickFolder,
     place,
@@ -108,7 +106,6 @@ export function TopBar(o: TopBarProps) {
           onClose={closePlace}
           onSwitchHub={connect}
           onNewHub={newHub}
-          onOpenInMalachite={openInMalachite}
           onUseFolder={pickFolder}
           onFiles={showFiles}
         />

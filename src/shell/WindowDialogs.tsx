@@ -66,7 +66,6 @@ export type WindowDialogsProps = {
   offer: Offer | null;
   omc: OmcClient;
   openConnect: () => undefined;
-  openInMalachite: () => null | undefined;
   openMessage: (message: Message) => void;
   openStop: (f: RunFailure) => void;
   openTransfer: (mode: TransferMode, kind?: string) => void;
@@ -115,7 +114,6 @@ export function WindowDialogs(o: WindowDialogsProps) {
     offer,
     omc,
     openConnect,
-    openInMalachite,
     openMessage,
     openStop,
     openTransfer,
@@ -187,7 +185,6 @@ export function WindowDialogs(o: WindowDialogsProps) {
         onExport={() => openTransfer("export", "station")}
         onConnect={openConnect}
         onClosePlace={closePlace}
-        onMalachite={() => void openInMalachite()}
       />
       <ConsoleDialog
         triggerRef={conKey}

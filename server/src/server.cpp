@@ -338,7 +338,6 @@ const std::map<std::string, Op>& ops() {
       {"hub_files", {.run = route(op_hub_files), .disk_only = true}},
       {"hub_new", {.run = route(op_hub_new), .disk_only = true}},
       {"open_simplicial", {.run = route(op_open_simplicial), .disk_only = true}},
-      {"hub_open_malachite", {.run = route(op_hub_open_malachite), .disk_only = true}},
       {"apps", {.run = route(op_apps), .disk_only = false}},
       {"sessions", {.run = route(op_sessions), .disk_only = false}},
       {"app_open", {.run = route(op_app_open), .disk_only = false}},
@@ -448,7 +447,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
           "articula.msg.bad-request",
           {{"why",
             "unknown op; articula/0 has omc, open, workspace, open_folder, connect, close_workspace, tree, recent, "
-            "recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, hub_open_malachite, "
+            "recent_forget, settings, settings_write, config, about, hubs, hub_files, hub_new, "
             "open_simplicial, manage_runtimes, make_machine, examples, example_open, example_copy, create_class, "
             "new_package, "
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "

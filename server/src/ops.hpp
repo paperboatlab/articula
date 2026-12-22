@@ -78,7 +78,6 @@ json op_hubs();
 json op_hub_files(const json& in);
 json op_hub_new(const json& in);
 json op_open_simplicial(const json& in);
-json op_hub_open_malachite(const json& in);
 json op_manage_runtimes();
 // Make Podman's virtual machine (`paperboat runtime machine init`), each line it prints to `on_line`; throws paperboat's words
 // when it isn't made. The server runs it on a thread of its own (a download of 936 MB), the op "make_machine".

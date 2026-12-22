@@ -38,7 +38,6 @@ export function SettingsDialog({
   onExport,
   onConnect,
   onClosePlace,
-  onMalachite,
 }: {
   settings: General["settings"];
   set: General["set"];
@@ -57,7 +56,6 @@ export function SettingsDialog({
   onExport: () => void;
   onConnect: () => void;
   onClosePlace: () => void;
-  onMalachite: () => void;
 }) {
   const { state, dispatch } = usePage();
   const page = state.dialogs.settings;
@@ -162,14 +160,9 @@ export function SettingsDialog({
                             Close hub
                           </Key>
                         </SettingRow>
-                        <SettingRow
-                          label="The hub's own settings"
-                          hint="Its author, history and what it leaves out are set in Malachite"
-                        >
-                          <Key size="sm" icon="mark-malachite" onClick={() => (close(), onMalachite())}>
-                            Open in Malachite
-                          </Key>
-                        </SettingRow>
+                        <p className="settings-note">
+                          The hub's own settings (its author, history and what it leaves out) are set in Malachite.
+                        </p>
                       </SettingsSection>
                     </div>
                   ),

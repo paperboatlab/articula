@@ -325,16 +325,6 @@ export const MESSAGES = msg([
     fix: "Read the reason: a name taken, or a folder you can't write.",
   },
   {
-    id: "articula.msg.malachite-not-opened",
-    level: "error",
-    from: "page",
-    title: "Couldn't open Malachite",
-    detail: "{error}",
-    params: { error: "why" },
-    meaning: "Malachite couldn't open the hub.",
-    fix: "Read the reason; the Launcher installs Malachite.",
-  },
-  {
     id: "articula.msg.launcher-not-opened",
     level: "error",
     from: "page",

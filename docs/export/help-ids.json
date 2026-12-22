@@ -364,11 +364,6 @@
       "title": "Couldn't make the hub"
     },
     {
-      "id": "articula.msg.malachite-not-opened",
-      "kind": "message",
-      "title": "Couldn't open Malachite"
-    },
-    {
       "id": "articula.msg.launcher-not-opened",
       "kind": "message",
       "title": "Couldn't open the Launcher"

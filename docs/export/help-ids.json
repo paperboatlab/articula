@@ -476,7 +476,7 @@
     {
       "id": "articula.msg.other-hub",
       "kind": "message",
-      "title": "another folder or hub is open now: nothing is read or written"
+      "title": "another window opened another hub: nothing was read or written"
     },
     {
       "id": "articula.msg.other-file",

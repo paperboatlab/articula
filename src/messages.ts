@@ -541,7 +541,7 @@ export const MESSAGES = msg([
     id: "articula.msg.other-hub",
     level: "error",
     from: "server",
-    title: "another folder or hub is open now: nothing is read or written",
+    title: "another window opened another hub: nothing was read or written",
     meaning:
       "The window is on one folder or hub, and another was opened since, from another window. What the window asks is for its own only.",
     fix: "A window with everything saved shows the open one by itself. One with something not saved goes on once its own is open again.",

@@ -64,7 +64,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
     {"", {"about",          "build_fresh", "cancel",       "config",          "create_class", "delete_class",
           "delete_package", "diagram",     "draw",         "duplicate_class", "example_copy", "examples",
           "get_messages",   "git",         "icon",         "move_class",      "new_package",  "open",
-          "package_pack",   "packages",    "parse_text",   "read_data",       "read_file",    "recent",
+          "packages",    "parse_text",   "read_data",       "read_file",    "recent",
           "rename_class",   "settings",    "trash_delete", "trash_empty",     "trash_list",   "trash_restore",
           "tree",           "uses",        "workspace"}},
     {"needs-run", {"check_model", "export", "generate", "instantiate_model", "simulate", "transfer"}},
@@ -88,7 +88,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "package_install",
       "package_install_made",
       "package_install_state",
-      "package_make",
+      "package_make", "package_pack",
       "package_plan",
       "recent_forget",
       "sessions",
@@ -224,7 +224,6 @@ TEST_CASE("a guest writes nothing in the hub's packages, nor in a hub inside it"
     CHECK(asked("new_package", "parent", folder) == "hub-packages");
     CHECK(asked("delete_package", "dir", folder) == "hub-packages");
     CHECK(asked("example_copy", "to", folder) == "hub-packages");
-    CHECK(asked("package_pack", "to", folder) == "hub-packages");
     CHECK(asked("generate", "out", folder) == "hub-packages");
     CHECK(asked("transfer", "out", file) == "hub-packages");
   }

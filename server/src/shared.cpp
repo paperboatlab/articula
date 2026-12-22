@@ -234,12 +234,6 @@ bool packages_rule(const Shared& shared, const json& in) {
   return false;
 }
 
-bool package_pack_rule(const Shared& shared, const json& in) {
-  hub_path(shared, in.value("folder", ""));
-  written(shared, in.value("to", ""));
-  return false;
-}
-
 // A station's folder holds a copy of the .mo.
 bool generate_rule(const Shared& shared, const json& in) {
   runs(shared, in);
@@ -267,7 +261,6 @@ const std::map<std::string, Rule>& rules() {
                                         {"move_class", move_rule},
                                         {"new_package", new_package_rule},
                                         {"open", open_rule},
-                                        {"package_pack", package_pack_rule},
                                         {"packages", packages_rule},
                                         {"read_data", read_data_rule},
                                         {"read_file", read_file_rule},
@@ -299,7 +292,8 @@ const std::map<std::string, Rule>& rules() {
                            "package_install",
                            "package_install_made",
                            "package_install_state",
-                           "package_make",  // as Julix and Malachite answer a guest
+                           "package_make",  // making and packing: as Julix and Malachite answer a guest
+                           "package_pack",
                            "package_plan",
                            "recent_forget",
                            "sessions",

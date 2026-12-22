@@ -11,10 +11,11 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { liveModels, type Person } from "./live.ts";
 
 export const sharesTheHub = true;
 
-export type Person = { session: string; actor: string; name: string; color: number };
+export type { Person };
 export type Grant = { execute: boolean };
 type Authenticate = (req: IncomingMessage) => Person | undefined;
 
@@ -64,6 +65,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
   const port = await freePort();
   /** What a person has open here, closed when they are signed out. */
   const open = new Set<{ req: IncomingMessage; session: string; close: () => void }>();
+  const models = liveModels(root, grant.execute === true, authenticate);
   const front = http.createServer();
   front.listen(0, "127.0.0.1");
   await once(front, "listening");
@@ -84,6 +86,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     closed = true;
     clearInterval(signedOut);
     for (const held of open) held.close();
+    models.close();
     front.closeAllConnections();
     front.close();
     child.stdin?.end();
@@ -95,6 +98,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
   signedOut.unref();
   child.on("error", () => {});
   child.once("exit", () => {
+    models.release();
     if (!closed) console.error("Articula's server stopped. Stop sharing and share again.");
   });
   try {
@@ -126,18 +130,31 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
   };
 
   front.on("request", (req: IncomingMessage, res: ServerResponse) => {
-    // the server says when it writes files itself; nothing of a page's is written here yet
+    // the server says when it writes files itself: `{"held": true}` before, false after
     if (req.url === "/_hold") {
-      req.resume();
-      return send(res, isServer(req) ? 200 : 403, {});
+      if (!isServer(req)) {
+        req.resume();
+        return send(res, 403, {});
+      }
+      let said = "";
+      req.setEncoding("utf8").on("data", (chunk) => (said += chunk));
+      return void req.on("end", () => {
+        try {
+          models.hold(JSON.parse(said).held === true);
+        } catch {
+          return send(res, 400, {});
+        }
+        send(res, 200, {});
+      });
     }
     const person = authenticate(req);
     if (!person) return send(res, 401, {});
     // the gateway asks `access` of every app, a shared hub's page its `live/access`
-    if (req.url === "/access" || req.url === "/live/access") {
-      const { name, actor, color } = person;
-      return send(res, 200, { name, actor, color, execute: grant.execute === true });
-    }
+    if (req.url === "/access") return send(res, 200, models.who(person));
+    // no URL can be made of some addresses (`//`): thrown here, that would end the share for everybody
+    const url = URL.parse(req.url ?? "/", "http://share");
+    if (!url) return send(res, 400, {});
+    if (url.pathname.startsWith("/live/")) return void models.request(req, res, url, person);
     const up = http.request(
       { host: "127.0.0.1", port, method: req.method, path: req.url, headers: forwarded(req, person) },
       (reply) => {
@@ -158,6 +175,8 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
   front.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", () => socket.destroy());
     const person = authenticate(req);
+    if (person && req.url?.startsWith("/live/socket?"))
+      return models.upgrade(req, socket, head, new URL(req.url, "http://share"), person);
     if (!person || req.url !== "/") return socket.destroy();
     const up = http.request({
       host: "127.0.0.1",

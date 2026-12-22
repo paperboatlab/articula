@@ -40,6 +40,8 @@ await esbuild.build({
   platform: "node",
   format: "esm",
   target: "node22",
+  // ws is CommonJS: it asks for Node's own modules with require
+  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   logLevel: "warning",
 });
 const options: esbuild.BuildOptions = {

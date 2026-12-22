@@ -129,6 +129,8 @@ inline constexpr Message all[] = {
     {"articula.msg.host-only", "only the host can do that, on their own computer"},
     {"articula.msg.needs-run", "running code isn't allowed in this shared hub"},
     {"articula.msg.use-draw", "a shared hub saves as you edit: a file isn't changed this way"},
+    {"articula.msg.hub-packages", "{path}: only the host changes the hub's packages and the hubs inside it"},
+    {"articula.msg.hub-unread", "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told"},
     {"articula.msg.bad-request", "{why}"},
     {"articula.msg.server-failed", "{error}"},
 };

@@ -1461,6 +1461,25 @@ export const MESSAGES = msg([
     meaning: "In a shared hub every change goes through the file's live text, so nobody writes over another's.",
     fix: "Reload the page. If it comes again, report it with what you did.",
   },
+  {
+    id: "articula.msg.hub-packages",
+    level: "error",
+    from: "server",
+    title: "{path}: only the host changes the hub's packages and the hubs inside it",
+    params: { path: "the file or folder" },
+    meaning:
+      "In a shared hub a guest writes nothing in packages/ or a folder hub.toml names, which the host's computer installs, nor in a hub inside the hub.",
+    fix: "Ask the host to make the change.",
+  },
+  {
+    id: "articula.msg.hub-unread",
+    level: "error",
+    from: "server",
+    title: "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told",
+    meaning:
+      "A shared hub's server writes nothing for a guest until it has read which folders hold the hub's packages.",
+    fix: "Try again in a moment. If it stays, ask the host to look at .paperboat/hub.toml.",
+  },
 
   // ── requests no person makes ──
   {

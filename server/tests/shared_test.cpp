@@ -61,12 +61,12 @@ std::string refusal(const mo::Shared& shared, const json& request) {
 // Every op of the server, by what a guest gets where code may not run: "" runs, else the refusal. An op the server
 // gains goes here and into the table of shared.cpp.
 const std::map<std::string, std::set<std::string>> kOps = {
-    {"",
-     {"about",       "build_fresh", "cancel",          "config",       "create_class", "delete_class", "delete_package",
-      "diagram",     "draw",        "duplicate_class", "example_copy", "examples",     "get_messages", "git",
-      "icon",        "move_class",  "new_package",     "open",         "package_make", "package_pack", "packages",
-      "parse_text",  "read_data",   "read_file",       "recent",       "rename_class", "settings",     "trash_delete",
-      "trash_empty", "trash_list",  "trash_restore",   "tree",         "uses",         "workspace"}},
+    {"", {"about",          "build_fresh", "cancel",       "config",          "create_class", "delete_class",
+          "delete_package", "diagram",     "draw",         "duplicate_class", "example_copy", "examples",
+          "get_messages",   "git",         "icon",         "move_class",      "new_package",  "open",
+          "package_pack",   "packages",    "parse_text",   "read_data",       "read_file",    "recent",
+          "rename_class",   "settings",    "trash_delete", "trash_empty",     "trash_list",   "trash_restore",
+          "tree",           "uses",        "workspace"}},
     {"needs-run", {"check_model", "export", "generate", "instantiate_model", "simulate", "transfer"}},
     {"use-draw", {"add_graphic", "omc", "order_icon", "save", "set_icon"}},
     {"host-only",
@@ -88,6 +88,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "package_install",
       "package_install_made",
       "package_install_state",
+      "package_make",
       "package_plan",
       "recent_forget",
       "sessions",
@@ -193,17 +194,68 @@ TEST_CASE("an op says whether it can write a .mo file of the hub", "[shared]") {
   CHECK_FALSE(writes(request_of(hub, "simulate")));
   CHECK(writes({{"op", "transfer"}, {"out", "exports/Tank.flat.mo"}}));
   CHECK_FALSE(writes({{"op", "transfer"}, {"out", "exports/Tank.fmu"}}));
-  json make = request_of(hub, "package_make");
-  CHECK(writes(make));
-  make["dry"] = true;
-  CHECK_FALSE(writes(make));
-  // a file that may have to be built takes the permission to run code
-  make["files"] = {hub.at("block.kit")};
-  CHECK(refusal(hub.shared, make).empty());
-  const Hub closed;
-  make = request_of(closed, "package_make");
-  make["files"] = {closed.at("Tank.mo"), closed.at("block.kit")};
-  CHECK(refusal(closed.shared, make) == "needs-run");
+}
+
+TEST_CASE("a guest writes nothing in the hub's packages, nor in a hub inside it", "[shared]") {
+  const Hub hub(true);
+  for (const char* dir : {"packages/rig", "vendor/lib", "inner/.paperboat", "real-deps", "more/deeper/.paperboat"})
+    fs::create_directories(hub.root / dir);
+  std::ofstream(hub.root / "inner" / ".paperboat" / "hub.toml") << "id = \"inner\"\n";
+  std::ofstream(hub.root / "more" / "deeper" / ".paperboat" / "hub.toml") << "id = \"deeper\"\n";
+  std::ofstream(hub.root / "packages" / "rig" / "Gear.mo") << "model Gear end Gear;\n";
+  std::error_code linked;
+  fs::create_directory_symlink(hub.root / "real-deps", hub.root / "deps", linked);
+  const auto names = [&](const std::string& toml) { std::ofstream(hub.root / ".paperboat" / "hub.toml") << toml; };
+  names("id = \"furuta\"\n[[package]]\n\"path\" = 'Vendor/lib'\n[[package]]\npath=\"deps/\"\n");
+  const auto asked = [&](const char* op, const char* field, const std::string& value) {
+    json in = request_of(hub, op);
+    in[field] = value;
+    return refusal(hub.shared, in);
+  };
+
+  std::vector<std::string> theirs = {"packages", "packages/rig", "vendor/lib", "inner"};
+  if (!linked) theirs.push_back("real-deps");
+  for (const std::string& dir : theirs) {
+    INFO(dir);
+    const std::string folder = hub.at(dir), file = hub.at(dir + "/New.mo");
+    for (const char* op : {"create_class", "duplicate_class", "rename_class", "delete_class", "move_class", "open"})
+      CHECK(asked(op, "file", file) == "hub-packages");
+    CHECK(asked("move_class", "targetDir", folder) == "hub-packages");
+    CHECK(asked("new_package", "parent", folder) == "hub-packages");
+    CHECK(asked("delete_package", "dir", folder) == "hub-packages");
+    CHECK(asked("example_copy", "to", folder) == "hub-packages");
+    CHECK(asked("package_pack", "to", folder) == "hub-packages");
+    CHECK(asked("generate", "out", folder) == "hub-packages");
+    CHECK(asked("transfer", "out", file) == "hub-packages");
+  }
+  // a new package that would take a package folder's name, and a folder that goes with one inside it
+  json taken = request_of(hub, "new_package");
+  taken["name"] = "packages";
+  CHECK(refusal(hub.shared, taken) == "hub-packages");
+  CHECK(asked("delete_package", "dir", hub.at("vendor")) == "hub-packages");
+  CHECK(asked("delete_package", "dir", hub.at("more")) == "hub-packages");
+  // reading stays, and so does writing beside them
+  CHECK(asked("read_file", "file", hub.at("packages/rig/Gear.mo")).empty());
+  CHECK(asked("open", "file", hub.at("packages/rig/Gear.mo")).empty());
+  CHECK(asked("create_class", "file", hub.at("vendor/New.mo")).empty());
+  CHECK(asked("create_class", "file", hub.at("packages-of-mine.mo")).empty());
+
+  // the trash: what was in a package comes back by the host's hand only
+  mo::trash::Folder bin(hub.root, hub.root / ".paperboat" / "trash", "Articula");
+  const std::string package = bin.put("packages/rig/Gear.mo")["id"], own = bin.put("parts/Arm.mo")["id"];
+  CHECK(asked("trash_restore", "entry", package) == "hub-packages");
+  CHECK(asked("trash_restore", "entry", own).empty());
+
+  // while hub.toml is empty (a sync client's placeholder) the last list read stands
+  names("");
+  CHECK(asked("create_class", "file", hub.at("vendor/lib/New.mo")) == "hub-packages");
+  CHECK(asked("create_class", "file", hub.at("parts/New.mo")).empty());
+  // with none ever read, a guest writes nothing
+  const mo::Shared unread{"token-1", true, "", hub.outside};
+  const std::string there = (hub.outside / "New.mo").string();
+  CHECK(refusal(unread, {{"op", "create_class"}, {"file", there}}) == "hub-unread");
+  CHECK(refusal([&] { mo::guest_http(unread, "POST", "/api/screenshot"); }) == "hub-unread");
+  CHECK(refusal(unread, {{"op", "open"}, {"file", (hub.outside / "Secret.mo").string()}}).empty());
 }
 
 TEST_CASE("over HTTP a guest gets the app, a hub file's preview and the screenshots", "[shared]") {

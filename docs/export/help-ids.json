@@ -989,6 +989,16 @@
       "title": "a shared hub saves as you edit: a file isn't changed this way"
     },
     {
+      "id": "articula.msg.hub-packages",
+      "kind": "message",
+      "title": "{path}: only the host changes the hub's packages and the hubs inside it"
+    },
+    {
+      "id": "articula.msg.hub-unread",
+      "kind": "message",
+      "title": "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told"
+    },
+    {
       "id": "articula.msg.bad-request",
       "kind": "message",
       "title": "{why}"

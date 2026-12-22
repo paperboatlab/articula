@@ -23,6 +23,8 @@ import { atom, list, parseValue } from "../omc/parse.ts";
 import { restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
+import { useLiveFile } from "../live/hub.ts";
+import type { LiveFile } from "../live/types.ts";
 import { forgetClasses, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
@@ -94,6 +96,8 @@ export type Actions = {
   redo(): void;
   canUndo: boolean;
   canRedo: boolean;
+  /** In a shared hub, the shown model's file as live text: the Text view's, in place of reading and saving it. */
+  live?: LiveFile | "wait" | "outside";
   /** .mo text of the model, for the split view. */
   source(): Promise<string>;
   /** checkModel: its balance and every message omc left, for the Console and Messages panel. */
@@ -585,6 +589,10 @@ export function useStudioStore(
 
   const unsaved = dirty || (!!icon && icon.model === model?.name);
 
+  // in a shared hub: what the host wrote of the live text is read back into the model
+  const reread = useCallback(() => void enqueue(() => own(refresh)).catch(() => {}), [enqueue, own, refresh]);
+  const live = useLiveFile(omc, model?.file, reread);
+
   const actions = useMemo<Actions>(
     () => ({
       notice,
@@ -776,6 +784,7 @@ export function useStudioStore(
         return String(parseValue(await omc.call(`list(${m.name})`)));
       },
       dirty: unsaved,
+      live,
       async save(file?: string) {
         const m = current.current;
         if (!m) return;
@@ -983,6 +992,7 @@ export function useStudioStore(
       write,
       own,
       reload,
+      live,
     ],
   );
 

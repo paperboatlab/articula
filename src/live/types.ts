@@ -1,6 +1,7 @@
 // The live text of a shared hub: one per file while the window has it open, whichever view shows. The Text view types
 // into it, the diagram and icon draw into it. Desktop Articula never opens one.
-import type { ChangeSet, ChangeSpec, EditorState, TransactionSpec } from "@codemirror/state";
+import type { ChangeSpec, EditorState, Extension, TransactionSpec } from "@codemirror/state";
+import type { FileTextSession } from "@paperboatlab/collab/client";
 import type { LiveStatus, PresenceChannel } from "@paperboatlab/collab/session";
 
 export { closeLive, connectWith, openLive } from "./open.ts";
@@ -28,22 +29,26 @@ export interface LiveText {
   presence: PresenceChannel;
 }
 
+/** A file's live text as the window that shows it has it: LiveText, and what the Text view and the registry need. */
+export interface LiveFile extends LiveText {
+  /** For the one editor view that shows the text, made with `state().doc`: the view then holds the text and its history.
+   *  `again` is called when the view has to be made anew. */
+  editing(again: () => void): Extension;
+  /** Writes what was typed to the file now. */
+  save(): Promise<{ saved: boolean; why?: string }>;
+  /** Signed out, or the share was started again: nothing typed now would reach the file. */
+  revoked(): boolean;
+  /** The window shows the file again, or shows another one. */
+  show(): void;
+  part(): Promise<void>;
+  /** Nothing typed or drawn here still waits to be written. */
+  written(): boolean;
+}
+
 /** What a connection gives for one file: the part of collab's `connect` a live text uses. */
 export type Link = {
-  session: LiveSession;
+  session: FileTextSession;
   socket: PresenceChannel;
   close(): void;
-};
-
-/** The part of collab's session a live text uses. */
-export type LiveSession = {
-  /** The text as this window has it; `delta`: the others' changes that made it from the one before. */
-  readonly state: { editor: EditorState; delta?: ChangeSet };
-  readonly text: string;
-  readonly presenceBase: { path: string; session: string; epoch: number; version: number } | undefined;
-  edit(change: ChangeSet): void;
-  status(): LiveStatus;
-  subscribe(fn: (status: LiveStatus) => void): () => void;
-  /** `fn` runs when the text changes by something other than this window's own editing. */
-  watch(fn: (text: string) => void): () => void;
+  onRevoked?(fn: () => void): void;
 };

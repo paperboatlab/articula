@@ -659,6 +659,21 @@
       "title": "{model} isn't saved: the comment {comment} would be lost"
     },
     {
+      "id": "articula.msg.does-not-parse",
+      "kind": "message",
+      "title": "Nothing changed: the text has an error"
+    },
+    {
+      "id": "articula.msg.draw-gone",
+      "kind": "message",
+      "title": "Nothing changed: {name} isn't in the text any more"
+    },
+    {
+      "id": "articula.msg.draw-refused",
+      "kind": "message",
+      "title": "Nothing changed: {why}"
+    },
+    {
       "id": "articula.msg.not-allowed",
       "kind": "message",
       "title": "not allowed: {call} (Studio may call only the articula/0 allow-list)"

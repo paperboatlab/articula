@@ -1016,6 +1016,36 @@
       "fix": "Move the comment in the Text view, then save again."
     },
     {
+      "id": "articula.msg.does-not-parse",
+      "level": "error",
+      "from": "server",
+      "title": "Nothing changed: the text has an error",
+      "meaning": "A change on the diagram is written into the file's own text, which can't be read through.",
+      "fix": "Correct the text in the Text view."
+    },
+    {
+      "id": "articula.msg.draw-gone",
+      "level": "error",
+      "from": "server",
+      "title": "Nothing changed: {name} isn't in the text any more",
+      "params": {
+        "name": "the part or class the change was of"
+      },
+      "meaning": "The text changed after the diagram was read, and what this change names is no longer in it.",
+      "fix": "Make the change again once the diagram shows the new text."
+    },
+    {
+      "id": "articula.msg.draw-refused",
+      "level": "error",
+      "from": "server",
+      "title": "Nothing changed: {why}",
+      "params": {
+        "why": "what stands in the way"
+      },
+      "meaning": "A change on the diagram rewrites only the declarations, connections and annotations it is about. This one can't be made that way.",
+      "fix": "Make the change in the Text view."
+    },
+    {
       "id": "articula.msg.not-allowed",
       "level": "error",
       "from": "server",

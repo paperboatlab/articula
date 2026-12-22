@@ -830,8 +830,6 @@ const std::vector<std::string>& allowed_calls() {
       "isConnector",
       "getComponentModifierValue",
       "getDerivedClassModifierValue",
-      "getIconAnnotation",
-      "getDiagramAnnotation",
       "getConnectionCount",
       "getNthConnection",
       "getSimulationOptions",

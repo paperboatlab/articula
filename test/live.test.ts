@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { undo, undoDepth } from "@codemirror/commands";
 import type { EditorState } from "@codemirror/state";
+import { inHub, inSharedHub } from "../src/live/hub.ts";
+import { leaveLive, showLive, unwritten } from "../src/live/open.ts";
 import { closeLive, connectWith, type LiveText, openLive } from "../src/live/types.ts";
 import { liveText } from "../src/live/liveText.ts";
 import { memoryHub } from "./pages/liveMemory.ts";
@@ -165,6 +167,29 @@ test("a file read anew from the disk starts both histories again; line ends stay
   assert.equal(a.undoDraw(), false);
 });
 
+test("a drawing taken back brings back the line ends it had", async () => {
+  const mixed = "model Arm\r\n  Motor motor;\n  Sensor angle;\r\n  Real x;\nequation\nend Arm;\r\n";
+  const { hub, a, b } = await two(mixed);
+  const same = () => assert.deepEqual([a.text(), b.text()], [hub.text(FILE), hub.text(FILE)]);
+  // a line written again keeps its end; lines taken out and put in
+  a.draw(swap(a, "Sensor angle;", "Sensor tilt;"));
+  a.draw(swap(a, "  Motor motor;\n  Sensor tilt;\n", ""));
+  a.draw(swap(a, "equation\n", "  Gain g;\n  Gain h;\nequation\n"));
+  await hub.settle();
+  const drawn = hub.text(FILE);
+  assert.equal(drawn, "model Arm\r\n  Real x;\n  Gain g;\r\n  Gain h;\r\nequation\nend Arm;\r\n");
+  b.dispatch({ changes: swap(b, "model Arm", 'model Arm "x"') });
+  await hub.settle();
+  for (let i = 0; i < 3; i++) assert.equal(a.undoDraw(), true);
+  await hub.settle();
+  assert.equal(hub.text(FILE), mixed.replace("model Arm", 'model Arm "x"'));
+  same();
+  for (let i = 0; i < 3; i++) assert.equal(a.redoDraw(), true);
+  await hub.settle();
+  assert.equal(hub.text(FILE), drawn.replace("model Arm", 'model Arm "x"'));
+  same();
+});
+
 test("presence goes out with the file's position and comes in for this file only", async () => {
   const { hub, a, b } = await two();
   const heard: Record<string, unknown>[] = [];
@@ -200,4 +225,46 @@ test("openLive keeps one live text per file, which takes no edits before it has 
   closeLive(FILE);
   assert.notEqual(openLive(FILE), live);
   closeLive(FILE);
+});
+
+test("a shared hub's page is told by its address, and its hidden and outside files have no live text", () => {
+  assert.deepEqual(["/h/ab-12/", "/", "/h/ab-12", "/articula/h/x/"].map(inSharedHub), [true, false, false, false]);
+  assert.equal(inHub("/Furuta Lab", "/Furuta Lab/plant/Arm.mo"), "plant/Arm.mo");
+  for (const file of ["/Furuta Lab/.paperboat/A.mo", "/Furuta Lab 2/A.mo", "/usr/share/Modelica/A.mo"])
+    assert.equal(inHub("/Furuta Lab", file), undefined);
+});
+
+test("files the window left stay connected a few at a time, never one with words still to write", async () => {
+  const names = ["A.mo", "B.mo", "C.mo", "D.mo"];
+  const hub = memoryHub(Object.fromEntries(names.map((name) => [name, "model M\nend M;\n"])));
+  const made: string[] = [],
+    closed: string[] = [];
+  connectWith((path) => {
+    made.push(path);
+    const link = hub.window(path);
+    return { ...link, close: () => (closed.push(path), link.close()) };
+  });
+  const a = showLive("A.mo");
+  await hub.settle();
+  assert.equal(unwritten(), false);
+  hub.hush("A.mo");
+  a.dispatch({ changes: { from: 0, insert: "// typed\n" } });
+  await hub.settle();
+  assert.equal(unwritten(), true);
+  /** The window shows `to` instead of `from`. */
+  const show = async (from: string, to?: string) => {
+    if (to) showLive(to);
+    const gone = leaveLive(from);
+    await hub.settle();
+    await gone;
+  };
+  await show("A.mo", "B.mo");
+  await show("B.mo", "C.mo");
+  await show("C.mo", "D.mo");
+  assert.deepEqual(closed, [], "A still has words; B and C are the two kept");
+  await show("D.mo");
+  assert.deepEqual(closed, ["B.mo"]);
+  assert.equal(showLive("A.mo"), a, "A was never let go");
+  assert.equal(made.length, 4);
+  for (const name of names) closeLive(name);
 });

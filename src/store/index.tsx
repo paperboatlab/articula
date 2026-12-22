@@ -23,7 +23,9 @@ import { atom, list, parseValue } from "../omc/parse.ts";
 import { restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
-import { readModel } from "./read.ts";
+import { useLiveFile } from "../live/hub.ts";
+import type { LiveFile } from "../live/types.ts";
+import { forgetClasses, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
   addVariableExprs,
@@ -94,6 +96,8 @@ export type Actions = {
   redo(): void;
   canUndo: boolean;
   canRedo: boolean;
+  /** In a shared hub, the shown model's file as live text: the Text view's, in place of reading and saving it. */
+  live?: LiveFile | "wait" | "outside";
   /** .mo text of the model, for the split view. */
   source(): Promise<string>;
   /** checkModel: its balance and every message omc left, for the Console and Messages panel. */
@@ -408,39 +412,51 @@ export function useStudioStore(
     [omc, own, refresh, setDirty, setDrawn],
   );
 
-  // Open the server's model once the connection is up; none: the Start page or the folder alone.
+  // Open the server's model once the connection is up; none: the Start page or the folder alone. The reading is of
+  // one folder or hub: left while it runs, it is dropped, failed or not, and what is open then is read (after another
+  // window's switch the page is loaded again for it, App.tsx).
   useEffect(() => {
     let live = true;
-    omc
-      .op<{ file: string | null; model: string | null }>(
-        "open",
-        {},
-        (step) => live && (step === "omc" || step === "library" || step === "file") && setStage({ step }),
-      )
-      .then(
-        async (opened) => {
-          if (opened.file && opened.model) {
-            setStage({ step: "read", model: opened.model, file: opened.file });
-            const m = await readModel(
-              omc,
-              opened.model,
-              opened.file,
-              looks.current,
-              (done, of) =>
-                live && setStage({ step: "read", model: opened.model!, file: opened.file!, part: [done, of] }),
-            );
-            if (!live) return;
+    const first = async () => {
+      let left = () => false; // until `open` says which folder or hub it answered for
+      try {
+        const opened = await omc.op<{ file: string | null; model: string | null }>(
+          "open",
+          {},
+          (step) => live && (step === "omc" || step === "library" || step === "file") && setStage({ step }),
+        );
+        const here = omc.here();
+        left = here.left;
+        if (opened.file && opened.model) {
+          setStage({ step: "read", model: opened.model, file: opened.file });
+          const m = await readModel(
+            here.calls,
+            opened.model,
+            opened.file,
+            looks.current,
+            (done, of) =>
+              live && setStage({ step: "read", model: opened.model!, file: opened.file!, part: [done, of] }),
+          );
+          if (live && !left()) {
             setModel(m);
             setDirty(false);
           }
-          if (live) setReady(true);
-        },
-        (e: Error) => live && setError(e.message),
-      );
+        }
+      } catch (e) {
+        if (live && !left()) return setError((e as Error).message);
+      }
+      if (!live) return;
+      if (!left()) return setReady(true);
+      // what the dropped reading was refused is kept for no class
+      looks.current = new Map();
+      forgetClasses();
+      if (!omc.away) void first();
+    };
+    void first();
     return () => {
       live = false;
     };
-  }, [omc]);
+  }, [omc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- undo over the model's parts and wires ---
   const nodes = useMemo<PartNode[]>(
@@ -572,6 +588,10 @@ export function useStudioStore(
   }, [model, selection, status, readOnly, omc, edit, enqueue, writable, icon, setDrawn, write, textOfModel]);
 
   const unsaved = dirty || (!!icon && icon.model === model?.name);
+
+  // in a shared hub: what the host wrote of the live text is read back into the model
+  const reread = useCallback(() => void enqueue(() => own(refresh)).catch(() => {}), [enqueue, own, refresh]);
+  const live = useLiveFile(omc, model?.file, reread);
 
   const actions = useMemo<Actions>(
     () => ({
@@ -764,6 +784,7 @@ export function useStudioStore(
         return String(parseValue(await omc.call(`list(${m.name})`)));
       },
       dirty: unsaved,
+      live,
       async save(file?: string) {
         const m = current.current;
         if (!m) return;
@@ -971,6 +992,7 @@ export function useStudioStore(
       write,
       own,
       reload,
+      live,
     ],
   );
 

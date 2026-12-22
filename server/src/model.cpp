@@ -202,7 +202,7 @@ json op_diagram(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
   if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos)
     throw say("articula.msg.bad-request", {{"why", "diagram needs a class name"}});
-  return json{{"art", icon_art({parse_value(omc.call("getDiagramAnnotation(" + cls + ")"))})}};
+  return json{{"art", icon_art({parse_value(class_graphics(omc, cls, "Diagram"))})}};
 }
 
 namespace {

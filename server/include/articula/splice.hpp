@@ -8,6 +8,29 @@
 
 namespace articula {
 
+struct Token {
+  std::string_view text;
+  std::size_t at;  // its first byte
+};
+
+// A file's words and comments, apart. Strings and 'quoted names' are one word each.
+struct Lexed {
+  std::vector<Token> code;
+  std::vector<Token> comments;
+};
+
+// nullopt: a comment, string or quoted name that never ends
+std::optional<Lexed> lex(std::string_view s);
+
+// A letter, digit or `_`
+bool word_byte(char c);
+
+// `model`, `package`, `function`, `operator`…: a word that makes what follows a class
+bool opens_a_class(std::string_view word);
+
+// The token closing the bracket at `open`, or code.size().
+std::size_t closing(const std::vector<Token>& code, std::size_t open);
+
 // What a save writes into a .mo file that is there (#414): `file` with its class `model` replaced by the one in
 // `saved` (omc's text for that class alone), and every other byte as it was: other classes, what stands between
 // them, the `within` line, a BOM. The new class takes the file's CRLF. Throws `articula.msg.save-unplaced` when the

@@ -27,6 +27,53 @@ jobs:
       - run: npm run build   # before the tests: keys.test.ts drives the built page (it skips without omc here)
       - run: npm test
 
+  # three people of one shared hub, end to end (test/shared/), so that live editing can't break unseen. With
+  # share/gateway.ts here the app itself is shared: its server is built and omc runs in a container. Without it only the
+  # harness's own scenarios run, against a stand-in, and the others say what they need.
+  shared:
+    name: Shared hub (three people, end to end)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CXX: g++-14
+      CC: gcc-14
+      CCACHE_MAXSIZE: 300M
+      PAPERBOAT_VERSION: v0.9.1
+      GH_TOKEN: ${{ github.token }}
+      ARTICULA_SHARED_STRICT: 1 # a missing tool fails a scenario here, never skips it
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - if: hashFiles('share/gateway.ts') != ''
+        name: Install paperboat-cli (paperboatd and the paperboat command)
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build ccache podman
+          cd "$RUNNER_TEMP"
+          gh release download "$PAPERBOAT_VERSION" -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -p 'paperboat-devel_*_amd64.deb'
+          sudo apt-get install -y --no-install-recommends ./paperboat-devel_*_amd64.deb ./paperboat-cli_*_amd64.deb
+      - if: hashFiles('share/gateway.ts') != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-shared-${{ github.sha }}
+          restore-keys: |
+            ccache-shared-
+            ccache-server-
+      - if: hashFiles('share/gateway.ts') != ''
+        name: Build the server
+        run: |
+          cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          cmake --build server/build --target articula-server
+      - if: hashFiles('share/gateway.ts') != ''
+        name: Fetch omc # here, not inside a scenario: each one has a minute
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          scripts/sandbox.sh -- paperboat runtime pull omc
+      - run: scripts/test-shared.sh
+
   # the docs hub (docs/, a Malachite hub) as the site and the release export it, with the Malachite release pinned here:
   # --check is the docs' warnings-as-errors (a link or picture to nothing, a help id of docs/export/ no page documents),
   # and the export must read offline, as Articula ships it for F1 (scripts/docs-offline.ts)

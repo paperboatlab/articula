@@ -3,7 +3,7 @@
 // needs neither omc nor the server.
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "playwright-core";
+import type { Page, WebSocketRoute } from "playwright-core";
 
 export const TANK = "model Tank\n  Real h(start = 1);\nequation\n  der(h) = -h;\nend Tank;\n";
 const TYPES: Record<string, string> = {
@@ -63,8 +63,18 @@ export function reply(m: { op: string; expr?: string }): unknown {
   }
 }
 
-/** Opens http://articula.test/ in `page` with Tank open, its files from `dist`; resolves once the stage shows. */
-export async function openTank(page: Page, dist: string, respond = reply, query = "") {
+/** What `respond` gives for a request the test answers itself, on the socket, or never. */
+export const HELD = Symbol("held");
+
+/** Opens http://articula.test/ in `page` with Tank open, its files from `dist`; resolves once the stage shows. `socket`
+ *  hears each connection the page makes, for what the server says of itself. */
+export async function openTank(
+  page: Page,
+  dist: string,
+  respond: (m: { id: number; op: string; expr?: string }) => unknown = reply,
+  query = "",
+  socket: (ws: WebSocketRoute) => void = () => {},
+) {
   await page.route("http://articula.test/**", (r) => {
     const p = new URL(r.request().url()).pathname,
       f = path.join(dist, p === "/" ? "index.html" : p);
@@ -73,10 +83,13 @@ export async function openTank(page: Page, dist: string, respond = reply, query 
       : r.fulfill({ status: 404 });
   });
   await page.routeWebSocket("ws://articula.test/", (ws) => {
+    socket(ws);
     ws.send(JSON.stringify({ op: "status", state: "ready", version: "1.27.1", mode: "runtime" }));
     ws.onMessage((raw) => {
       const m = JSON.parse(String(raw)) as { id: number; op: string; expr?: string };
-      if (m.id) ws.send(JSON.stringify({ id: m.id, ok: true, result: respond(m) }));
+      if (!m.id) return;
+      const result = respond(m);
+      if (result !== HELD) ws.send(JSON.stringify({ id: m.id, ok: true, result }));
     });
   });
   await page.goto(`http://articula.test/${query}`);

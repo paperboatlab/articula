@@ -474,6 +474,16 @@
       "title": "{path} is outside {root}"
     },
     {
+      "id": "articula.msg.other-hub",
+      "kind": "message",
+      "title": "another folder or hub is open now: nothing is read or written"
+    },
+    {
+      "id": "articula.msg.other-file",
+      "kind": "message",
+      "title": "{model} isn't the one this window read from {file} any more: nothing is written"
+    },
+    {
       "id": "articula.msg.read-in-workspace",
       "kind": "message",
       "title": "only a file in the workspace can be read"

@@ -27,7 +27,7 @@ import { useClassIndex } from "./library/Library.tsx";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
-import { OmcClient, type OmcStatus } from "./omc/omc.ts";
+import { OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import type { Focus, Stage } from "./shell/commands.ts";
 import { docsAt, HELP } from "./shell/docs.ts";
@@ -36,6 +36,7 @@ import { useGit } from "./shell/git.ts";
 import { useHubs } from "./shell/hubs.ts";
 import { useLayout } from "./shell/layout.ts";
 import type { NewClassSpec } from "./shell/newClass.ts";
+import { Elsewhere } from "./shell/Elsewhere.tsx";
 import { OpenDialogs } from "./shell/OpenDialogs.tsx";
 import { Opening } from "./shell/Opening.tsx";
 import { opened, type PlaceExample, usePlace } from "./shell/place.tsx";
@@ -450,6 +451,32 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     toggle,
     went,
   });
+  // another window switched the server's folder or hub: with nothing unsaved this one is loaded again for what is open
+  // now; with something, it keeps it and says so (Elsewhere), and once its own is open again its changes are made anew
+  const [elsewhere, setElsewhere] = useState<OpenPlace | null>(null);
+  useEffect(() => omc.onElsewhere(setElsewhere), [omc]);
+  const loadOpen = () => {
+    leaving.current = true;
+    const url = new URL(location.href);
+    for (const key of ["open", "example", "name", "to"]) url.searchParams.delete(key);
+    url.hash = "";
+    location.replace(url);
+  };
+  const wasElsewhere = useRef(false);
+  useEffect(() => {
+    if (elsewhere) {
+      wasElsewhere.current = true;
+      if (!fileDirty) loadOpen();
+    } else if (wasElsewhere.current) {
+      wasElsewhere.current = false;
+      void actions.again().catch((e: Error) => fail(e, "articula.msg.model-not-opened"));
+      refreshWorkspace();
+    }
+  }, [elsewhere, fileDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openOwn = () => {
+    if (place)
+      void omc.op("open_folder", { path: place.root }).catch((e: Error) => fail(e, "articula.msg.open-failed"));
+  };
   const shownDocs = orderTabs(
     docs.map((d) => d.file),
     pinned,
@@ -632,6 +659,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           {/* its server stopped and another took the port (another session's, another Paperboat home's): it says so */}
           <HelpScope id={HELP["server-gone"]}>
             <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
+            {elsewhere && fileDirty && (
+              <Elsewhere
+                open={elsewhere}
+                own={place}
+                file={workingFile ?? "the model"}
+                back={openOwn}
+                reload={loadOpen}
+              />
+            )}
           </HelpScope>
           <TopBar
             {...{

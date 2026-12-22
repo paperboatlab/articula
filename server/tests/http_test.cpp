@@ -382,6 +382,122 @@ TEST_CASE("GET /api/file reads a file of the workspace for the preview, and noth
   fs::remove_all(tmp);
 }
 
+// Another window switches the server's folder: every other page hears it, and what a page of the folder before asks
+// over HTTP (a screenshot, another app's file for the preview) is refused.
+TEST_CASE("a switch is heard by the other pages, and the folder before reads and writes nothing over HTTP",
+          "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_switch_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  const fs::path alpha = tmp / "alpha", beta = tmp / "beta";
+  for (const fs::path& d : {tmp / "dist", tmp / "run", alpha, beta}) fs::create_directories(d);
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  std::ofstream(alpha / "notes.md") << "alpha\n";
+  std::ofstream(beta / "notes.md") << "beta\n";
+  const fs::path cli = tmp / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const int port = 33000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOATD", "/bin/false", 1);
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    std::freopen("/dev/null", "w", stderr);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), alpha.c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const std::string here = "127.0.0.1:" + std::to_string(port);
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  struct Page {
+    ix::WebSocket ws;
+    std::mutex mutex;
+    std::vector<json> heard;
+    explicit Page(const std::string& url) {
+      ws.setUrl(url);
+      ws.disableAutomaticReconnection();
+      ws.setOnMessageCallback([this](const ix::WebSocketMessagePtr& m) {
+        if (m->type != ix::WebSocketMessageType::Message) return;
+        const json j = json::parse(m->str, nullptr, false);
+        std::lock_guard lock(mutex);
+        if (j.is_object()) heard.push_back(j);
+      });
+      ws.start();
+    }
+    json wait_for(const std::function<bool(const json&)>& found) {
+      for (int i = 0; i < 300; ++i) {
+        {
+          std::lock_guard lock(mutex);
+          for (const json& j : heard)
+            if (found(j)) return j;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      }
+      return json();
+    }
+    json ask(json request) {
+      const int id = request["id"];
+      ws.sendText(request.dump());
+      return wait_for([&](const json& j) { return j.contains("ok") && j.contains("id") && j["id"] == id; });
+    }
+  };
+  const auto switched = [](const json& j) { return j.value("op", "") == "workspace" && !j.contains("ok"); };
+  {
+    Page one("ws://" + here), two("ws://" + here);
+    REQUIRE(one.ask({{"id", 1}, {"op", "workspace"}})["ok"] == true);
+    REQUIRE(two.ask({{"id", 1}, {"op", "open_folder"}, {"path", beta.string()}})["ok"] == true);
+    const json heard = one.wait_for(switched);
+    INFO(heard.dump());
+    REQUIRE_FALSE(heard.is_null());
+    CHECK(heard["workspace"]["root"] == beta.string());
+    // the one that switched has its reply, and hears nothing more
+    CHECK(two.ask({{"id", 2}, {"op", "workspace"}})["ok"] == true);
+    {
+      std::lock_guard lock(two.mutex);
+      CHECK(std::none_of(two.heard.begin(), two.heard.end(), switched));
+    }
+  }
+  // over HTTP, a page of alpha: refused; of beta, or naming none: served
+  const auto asked = [&](const std::string& method, const std::string& path, const fs::path& on,
+                         const std::string& body = "") {
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<uint16_t>(port));
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    std::string out;
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) {
+      std::string named;
+      for (const char c : on.string()) named += c == '/' ? std::string("%2F") : std::string(1, c);
+      const std::string req = method + " " + path + " HTTP/1.1\r\nHost: " + here + "\r\n" +
+                              (on.empty() ? "" : "x-articula-workspace: " + named + "\r\n") +
+                              "Content-Length: " + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+      (void)::send(fd, req.data(), req.size(), 0);
+      char buf[512];
+      for (ssize_t n; (n = ::recv(fd, buf, sizeof buf, 0)) > 0;) out.append(buf, static_cast<std::size_t>(n));
+    }
+    ::close(fd);
+    return out;
+  };
+  const std::string png("\x89PNG\r\n\x1a\n", 8);
+  CHECK(asked("GET", "/api/file?path=notes.md", alpha).starts_with("HTTP/1.1 409"));
+  CHECK(asked("GET", "/api/screenshot", alpha).starts_with("HTTP/1.1 409"));
+  CHECK(asked("POST", "/api/screenshot?name=a.png", alpha, png).starts_with("HTTP/1.1 409"));
+  CHECK_FALSE(fs::exists(beta / "screenshots"));
+  CHECK_FALSE(fs::exists(alpha / "screenshots"));
+  CHECK(asked("GET", "/api/file?path=notes.md", beta).ends_with("beta\n"));
+  CHECK(asked("GET", "/api/file?path=notes.md", {}).ends_with("beta\n"));
+  ::kill(pid, SIGTERM);
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  fs::remove_all(tmp);
+}
+
 // paperboat#663: Podman's machine is made on the user's key, on a thread of its own: its 936 MB download doesn't hold the
 // page's other calls on the same socket, each line comes as a machine.progress, the end is the reply, and the server
 // ends while it is making it.

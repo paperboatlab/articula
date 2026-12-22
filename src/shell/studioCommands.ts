@@ -201,7 +201,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     folder: place?.name,
     // what screenshots/ holds already: Save offers a free name, and asks before it replaces one
     existing: async () => {
-      const r = await fetch("/api/screenshot");
+      const r = await fetch("/api/screenshot", { headers: omc.headers });
       if (!r.ok) throw new Error(r.statusText);
       return ((await r.json()) as { files: string[] }).files;
     },
@@ -211,6 +211,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
             for (const f of files) {
               const r = await fetch(`/api/screenshot?name=${f.path.replace(/^screenshots\//, "")}`, {
                 method: "POST",
+                headers: omc.headers,
                 body: f.data,
               });
               if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.statusText);

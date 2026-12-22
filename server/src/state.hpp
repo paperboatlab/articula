@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <shared_mutex>
 #include <string>
 #include <utility>
 
@@ -35,6 +36,9 @@ struct ServerState {
   struct {
     std::mutex mutex;
     Place place;
+    // Held shared by a request while it reads or writes the open folder or hub, alone by one that may switch it: no
+    // switch comes between the check of the page's and what the request does (server.cpp, handle).
+    std::shared_mutex moving;
     // Each workspace opened (work_in): its MSL may be another version, so the icon cache asks again.
     std::atomic<unsigned> opened{0};
     std::mutex store_mutex;  // recent.json and settings.json: this server's writers; another app's in between is

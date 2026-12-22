@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "ids": [
     {
       "id": "articula.page.start",
@@ -472,6 +472,16 @@
       "id": "articula.msg.outside-folder",
       "kind": "message",
       "title": "{path} is outside {root}"
+    },
+    {
+      "id": "articula.msg.other-hub",
+      "kind": "message",
+      "title": "another folder or hub is open now: nothing is read or written"
+    },
+    {
+      "id": "articula.msg.other-file",
+      "kind": "message",
+      "title": "{model} isn't the one this window read from {file} any more: nothing is written"
     },
     {
       "id": "articula.msg.read-in-workspace",

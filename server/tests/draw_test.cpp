@@ -157,3 +157,135 @@ TEST_CASE("the changed text is the model omc's own call makes", "[omc][draw]") {
     CHECK(left.find("fill.R") != std::string::npos);
   }
 }
+
+namespace {
+
+const std::string rig = R"(model Rig
+  connector Pin Real v; flow Real i; end Pin;
+  model R
+    Pin p, n;
+    parameter Real R = 1;
+    parameter Real T = 2;
+    Real phi(start = 0);
+  end R;
+  R a(phi(start = 1, fixed = true) = 2, R = 3) "a";
+  R b(phi(start = 1, fixed = true), // held
+      R = 3), c, d(phi.start = 1), f[3](each R = 2);
+  parameter Real J(min = 0) = 0.1, K = 1;
+  parameter Real L = 2; // alone
+equation
+  a.p.v = 0;
+  connect(a.p, b.n) annotation(
+    Line(points = {{0, 0}, {1, 1}}));  // first
+  connect(b.p, a.n);
+  for k in 1:3 loop
+    connect(f[k].p, c.n);
+  end for;
+end Rig;
+)";
+
+std::string setting(const std::string& path, const std::string& code) {
+  return "setComponentModifierValue(Rig, " + path + ", $Code(" + code + "))";
+}
+std::string merging(const std::string& path, const std::string& code) {
+  return "setElementModifierValue(Rig, " + path + ", $Code(" + code + "))";
+}
+std::string in_rig(const std::string& call) { return mo::drawn(rig, "Rig", {call}); }
+
+const std::string wire = "addConnection(c.p, d.n, Rig, annotate=Line(points={{1, 2}, {3, 4}}))";
+const std::string hidden = "{false, false, false, true, false}, {\"parameter\"}, {false, false}, {\"\"})";
+// the Variables sheet's private variable, as the page sends it
+const std::vector<std::string> variable = {"addComponent(q, Real, Rig)", "setComponentProperties(Rig, q, " + hidden,
+                                           "setParameterValue(Rig, q, 3)"};
+
+}  // namespace
+
+TEST_CASE("a new connection goes at the end of the equations, a deleted one takes its statement alone", "[draw]") {
+  CHECK(in_rig(wire) == but(rig, "  end for;\n",
+                            "  end for;\n  connect(c.p, d.n) annotation(\n    Line(points = {{1, 2}, {3, 4}}));\n"));
+  CHECK(in_rig("addConnection(a.n, b.p, Rig)") == rig);  // there already, either way round
+  CHECK(mo::drawn("model E\n  R x;\nend E;\n", "E", {"addConnection(x.p, x.n, E)"}) ==
+        "model E\n  R x;\nequation\n  connect(x.p, x.n);\nend E;\n");
+  CHECK(mo::drawn("model E\n  R x;\nequation\n  annotation(a = 1);\nend E;\n", "E", {"addConnection(x.p, x.n, E)"}) ==
+        "model E\n  R x;\nequation\n  connect(x.p, x.n);\n  annotation(a = 1);\nend E;\n");
+  CHECK(in_rig("deleteConnection(b.n, a.p, Rig)") ==
+        but(rig, "connect(a.p, b.n) annotation(\n    Line(points = {{0, 0}, {1, 1}}));  // first", "// first"));
+  CHECK(in_rig("deleteConnection(b.p, a.n, Rig)") == but(rig, "  connect(b.p, a.n);\n", ""));
+  CHECK(refusal(rig, "Rig", "deleteConnection(f[k].p, c.n, Rig)") == "articula.msg.draw-refused");
+  CHECK(refusal(tank, "Tank", "deleteConnection(drain.p, last.p, Tank)") == "articula.msg.draw-gone");
+  CHECK(refusal(rig, "Rig", "addConnection(z.p, a.n, Rig)") == "articula.msg.draw-gone");
+}
+
+TEST_CASE("a modifier changes where it stands, else is added where it belongs", "[draw]") {
+  CHECK(in_rig(setting("b.R", "=5")) == but(rig, "R = 3), c,", "R = 5), c,"));
+  CHECK(in_rig(setting("a.phi", "=9")) == but(rig, "fixed = true) = 2,", "fixed = true) = 9,"));
+  CHECK(in_rig(setting("c.phi.start", "=2")) == but(rig, "), c, d", "), c(phi(start = 2)), d"));
+  CHECK(in_rig(setting("d.phi.start", "=3")) == but(rig, "phi.start = 1", "phi.start = 3"));
+  CHECK(in_rig(setting("d.R", "=4")) == but(rig, "phi.start = 1)", "phi.start = 1, R = 4)"));
+  CHECK(in_rig("setParameterValue(Rig, J, 0.2)") == but(rig, "= 0.1", "= 0.2"));
+  CHECK(in_rig(setting("a.phi.start", "()")) == but(rig, "start = 1, fixed = true) = 2", "fixed = true) = 2"));
+  CHECK(in_rig(setting("a.R", "()")) == but(rig, "= 2, R = 3)", "= 2)"));
+  CHECK(in_rig(setting("d.phi.start", "()")) == but(rig, "d(phi.start = 1)", "d"));
+  CHECK(in_rig(setting("b.phi", "()")) ==
+        but(rig, "b(phi(start = 1, fixed = true), // held\n      R = 3)", "b( // held\n  R = 3)"));
+  CHECK(in_rig(setting("c.R", "()")) == rig);  // cleared already
+  CHECK(in_rig(merging("a.phi", "(nominal = 5, fixed = false)")) ==
+        but(rig, "fixed = true) = 2", "fixed = false, nominal = 5) = 2"));
+  CHECK(in_rig(merging("f.R", "= 7")) == but(rig, "each R = 2", "each R = 7"));
+  CHECK(in_rig(merging("f", "(R = {4, 5, 6})")) == but(rig, "each R = 2", "R = {4, 5, 6}"));
+  CHECK(in_rig(merging("c.phi", "(each start = 4)")) == but(rig, "), c, d", "), c(phi(each start = 4)), d"));
+}
+
+TEST_CASE("a variable is added and hidden as the Variables sheet asks", "[draw]") {
+  CHECK(mo::drawn(rig, "Rig", variable) == but(rig, "// alone\n", "// alone\nprotected\n  parameter Real q = 3;\n"));
+  CHECK(in_rig("setComponentProperties(Rig, L, " + hidden) ==
+        but(rig, "  parameter Real L = 2; // alone\n", "protected\n  parameter Real L = 2; // alone\n"));
+  CHECK(refusal(rig, "Rig", "setComponentProperties(Rig, J, " + hidden) == "articula.msg.draw-refused");
+}
+
+TEST_CASE("a modifier that can't be written as asked is refused", "[draw]") {
+  for (const std::string& call :
+       {setting("a.R", "=1, T = 2"), setting("a.R", "=1) , z(q = 1"), setting("a.R", "=1 // x\n"), setting("a.R", "x"),
+        merging("a.phi", "(start = 1) x"), merging("d.phi", "(start = 2)"), setting("f[1].R", "=1"),
+        std::string("setParameterValue(Rig, J, 1; K = 2)")}) {
+    INFO(call);
+    CHECK(refusal(rig, "Rig", call) == "articula.msg.draw-refused");
+  }
+  CHECK(refusal(rig, "Rig", setting("z.R", "=1")) == "articula.msg.draw-gone");
+}
+
+TEST_CASE("changed connections and modifiers are the model omc's own calls make", "[omc][draw]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  const auto read = [&](const std::string& text, const std::vector<std::string>& calls) {
+    REQUIRE(omc.call("loadString(" + mo::quote(text) + ", \"Rig.mo\")") == "true");
+    for (const std::string& call : calls) REQUIRE(omc.call(call) == "true");
+    std::string out = omc.call("instantiateModel(Rig)");
+    REQUIRE(out.find("a.p.v = 0.0") != std::string::npos);
+    const int wires = std::stoi(omc.call("getConnectionCount(Rig)"));
+    for (int n = 1; n <= wires; ++n)
+      out += omc.call("getNthConnection(Rig, " + std::to_string(n) + ")") +
+             omc.call("getNthConnectionAnnotation(Rig, " + std::to_string(n) + ")");
+    return out;
+  };
+  std::vector<std::vector<std::string>> edits = {{wire},
+                                                 {"addConnection(c.p, d.n, Rig)"},
+                                                 {"deleteConnection(a.p, b.n, Rig)"},
+                                                 {"setParameterValue(Rig, J, 0.2)"},
+                                                 variable};
+  for (const auto& call :
+       {setting("b.R", "=5"), setting("a.phi", "=9"), setting("c.phi.start", "=2"), setting("d.R", "=4"),
+        setting("a.phi.start", "()"), setting("a.R", "()"), setting("d.phi.start", "()"), setting("b.phi", "()"),
+        merging("a.phi", "(nominal = 5, fixed = false)"), merging("f.R", "= 7"), merging("f", "(R = {4, 5, 6})"),
+        merging("c.phi", "(start = 4)")})
+    edits.push_back({call});
+  // omc 1.27.1's setComponentModifierValue answers false on a part with a comment among its modifiers: its calls are
+  // compared on text without that one, and omc reads what is written into the text that has it
+  const std::string plain = but(rig, " // held\n     ", "");
+  for (const auto& calls : edits) {
+    INFO(calls.front());
+    const std::string there = read(plain, calls);
+    CHECK(read(mo::drawn(plain, "Rig", calls), {}) == there);
+  }
+  CHECK(read(mo::drawn(rig, "Rig", {setting("b.R", "=5")}), {}).find("b.R = 5.0") != std::string::npos);
+}

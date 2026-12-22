@@ -347,6 +347,7 @@ TEST_CASE(
     "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;  // PAPERBOAT_HOME: Paperboat's own folder, never written by a save
+  add_msl();          // its own user scope
   const fs::path dir = store.home.parent_path() / "ws", out = store.home.parent_path() / "away";
   fs::create_directories(dir);
   fs::create_directories(out);

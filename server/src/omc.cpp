@@ -152,13 +152,6 @@ std::pair<int, std::string> paperboat_package(const std::vector<std::string>& ar
   return {code, out};
 }
 
-std::pair<int, std::string> install_msl() {
-  auto r = paperboat_package({"install", "modelica-standard-library"});
-  const bool none = r.first == 2 && (r.second.find("no package modelica-standard-library") != std::string::npos ||
-                                     r.second.find("no command") != std::string::npos);
-  return none ? paperboat_package({"add", "omc", "Modelica@4.1.0+maint.om"}) : r;
-}
-
 std::vector<std::pair<std::string, std::string>> user_libraries() {
   const auto [code, out] = paperboat_package({"list", "omc", "--json"});
   // its JSON is the last line (what the CLI said before it, on stderr, comes first)
@@ -423,8 +416,8 @@ struct Omc::Impl {
   OmcState state = OmcState::Ready;
   int restarts = 0;  // in a row
   bool started_once = false;
-  bool shutting_down = false;  // a stop was asked for; never start again
-  std::atomic<bool> cancelled{false};
+  bool shutting_down = false;          // a stop was asked for; never start again
+  std::atomic<bool> cancelled{false};  // Cancel ended the call in flight: fail it, don't retry it
   // runtime.cancel (paperboat#1): the lease a running session in a container holds ("" natively or while none runs).
   // Cancel asks it on the lease's connection, from its own thread: set once the session runs, cleared before the
   // connection closes.
@@ -435,8 +428,6 @@ struct Omc::Impl {
   // late can't be read as the answer to anything else.
   static constexpr std::chrono::milliseconds kCancelWithin{5000};
   bool cancel_unsure = false;
-  bool msl_tried =
-      false;  // installed the MSL once, if you lacked it  // Cancel ended the call in flight: fail it, don't retry it
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
   StatusFn status_fn;
   LogFn log_fn;
@@ -699,25 +690,7 @@ Omc::Omc(Options options) : impl_(std::make_unique<Impl>()) { impl_->options = s
 Omc::~Omc() { impl_->stop(); }
 
 std::string Omc::call(std::string_view expr) { return call(expr, impl_->options.timeout); }
-std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) {
-  std::string out = impl_->call(expr, timeout);
-  // A first model, and no Modelica Standard Library yet: installed once for you, in every workspace (paperboat's user
-  // scope: the index's package modelica-standard-library, install_msl; the network for that step only), then loaded.
-  // Not now, answered to the first run's offer: not installed behind your back (the Libraries panel still offers it)
-  if (expr == "loadModel(Modelica)" && out != "true" && !impl_->msl_tried && !msl_declined()) {
-    impl_->msl_tried = true;
-    if (impl_->log_fn)
-      impl_->log_fn({"info",
-                     "installing the Modelica Standard Library for you (the package modelica-standard-library), in "
-                     "every workspace…",
-                     "", 0, 0});
-    const auto [code, log] = install_msl();
-    if (code != 0 && impl_->log_fn)
-      impl_->log_fn({"error", "the Modelica Standard Library could not be installed: " + log, "", 0, 0});
-    out = impl_->call(expr, timeout);
-  }
-  return out;
-}
+std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) { return impl_->call(expr, timeout); }
 
 void Omc::shutdown() {
   std::lock_guard lock(impl_->mutex);
@@ -732,7 +705,6 @@ void Omc::set_project(const fs::path& project, bool writable) {
   impl_->options.writable_project = writable;
   impl_->stop();
   std::erase_if(impl_->replay, [](const std::string& r) { return r.starts_with("loadFile("); });
-  impl_->msl_tried = false;
 }
 
 void Omc::cancel() {

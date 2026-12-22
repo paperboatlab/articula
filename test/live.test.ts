@@ -165,6 +165,29 @@ test("a file read anew from the disk starts both histories again; line ends stay
   assert.equal(a.undoDraw(), false);
 });
 
+test("a drawing taken back brings back the line ends it had", async () => {
+  const mixed = "model Arm\r\n  Motor motor;\n  Sensor angle;\r\n  Real x;\nequation\nend Arm;\r\n";
+  const { hub, a, b } = await two(mixed);
+  const same = () => assert.deepEqual([a.text(), b.text()], [hub.text(FILE), hub.text(FILE)]);
+  // a line written again keeps its end; lines taken out and put in
+  a.draw(swap(a, "Sensor angle;", "Sensor tilt;"));
+  a.draw(swap(a, "  Motor motor;\n  Sensor tilt;\n", ""));
+  a.draw(swap(a, "equation\n", "  Gain g;\n  Gain h;\nequation\n"));
+  await hub.settle();
+  const drawn = hub.text(FILE);
+  assert.equal(drawn, "model Arm\r\n  Real x;\n  Gain g;\r\n  Gain h;\r\nequation\nend Arm;\r\n");
+  b.dispatch({ changes: swap(b, "model Arm", 'model Arm "x"') });
+  await hub.settle();
+  for (let i = 0; i < 3; i++) assert.equal(a.undoDraw(), true);
+  await hub.settle();
+  assert.equal(hub.text(FILE), mixed.replace("model Arm", 'model Arm "x"'));
+  same();
+  for (let i = 0; i < 3; i++) assert.equal(a.redoDraw(), true);
+  await hub.settle();
+  assert.equal(hub.text(FILE), drawn.replace("model Arm", 'model Arm "x"'));
+  same();
+});
+
 test("presence goes out with the file's position and comes in for this file only", async () => {
   const { hub, a, b } = await two();
   const heard: Record<string, unknown>[] = [];

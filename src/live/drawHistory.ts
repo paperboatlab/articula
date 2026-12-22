@@ -3,9 +3,14 @@
 // as it left them.
 import { history, invertedEffects, isolateHistory, redo, undo } from "@codemirror/commands";
 import { ChangeSet, EditorState, MapMode, StateEffect, type Text, Transaction } from "@codemirror/state";
+import type { Break } from "@paperboatlab/collab/text";
 
-/** Whole lines a step changed, in the text right after it: they hold `now` and held `was`. */
-type Lines = { from: number; to: number; now: string; was: string };
+/** Whole lines a step changed, in the text right after it: they hold `now` and held `was`, whose lines ended with
+ *  `ends` in the file. */
+type Lines = { from: number; to: number; now: string; was: string; ends: string[] };
+
+/** The file's end of a line (from 1) as the text is now. */
+type EndOf = (line: number) => string;
 
 const changedLines = StateEffect.define<Lines[]>({
   map: (lines, mapping) =>
@@ -23,7 +28,7 @@ const rows = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 const lineEnd = (doc: Text, pos: number) => Math.min(doc.lineAt(pos).to + 1, doc.length);
 
 /** The whole lines `changes` replaced in `before`, at `at`, and as they are in `after`. */
-function linesOf(changes: ChangeSet, before: Text, after: Text) {
+function linesOf(changes: ChangeSet, before: Text, after: Text, endOf?: EndOf) {
   const spans: { a: number; b: number; c: number; d: number }[] = [];
   changes.iterChangedRanges((fromA, toA, fromB, toB) => {
     const a = before.lineAt(fromA).from,
@@ -35,7 +40,7 @@ function linesOf(changes: ChangeSet, before: Text, after: Text) {
       last.d = Math.max(last.d, d);
     } else spans.push({ a, b, c: after.lineAt(fromB).from, d });
   });
-  const lines = spans.map(({ a, b, c, d }): Lines & { at: number } => {
+  const lines = spans.map(({ a, b, c, d }) => {
     const was = rows(before.sliceString(a, b)),
       now = rows(after.sliceString(c, d));
     // lines that are the same on both sides are not the step's: others may change them
@@ -52,9 +57,16 @@ function linesOf(changes: ChangeSet, before: Text, after: Text) {
       to: c + skip + kept.length,
       now: kept,
       was: was.slice(head, was.length - tail).join(""),
+      ends: [] as string[],
     };
   });
-  return lines.filter((l) => l.was !== l.now);
+  const changed = lines.filter((l) => l.was !== l.now);
+  if (endOf)
+    for (const l of changed) {
+      const first = before.lineAt(l.at).number;
+      l.ends = Array.from(l.was.matchAll(/\n/g), (_, n) => endOf(first + n));
+    }
+  return changed;
 }
 
 const startsLine = (doc: Text, at: number) => doc.lineAt(at).from === at;
@@ -70,19 +82,20 @@ function holds(doc: Text, { from, to, now, was }: Lines) {
  *  to forget a step it has just popped. */
 const letGo = StateEffect.define<null>();
 
-const steps = [
+const steps = (endOf: EndOf) => [
   history(),
   invertedEffects.of((tr) =>
     tr.docChanged
-      ? [changedLines.of(linesOf(tr.changes, tr.startState.doc, tr.newDoc))]
+      ? [changedLines.of(linesOf(tr.changes, tr.startState.doc, tr.newDoc, endOf))]
       : tr.effects.filter((e) => e.is(letGo)),
   ),
 ];
 
 export class DrawHistory {
   private state: EditorState;
-  constructor(doc: Text) {
-    this.state = EditorState.create({ doc, extensions: steps });
+  /** `endOf` is asked while a step is made, before its change is sent. */
+  constructor(doc: Text, endOf: EndOf) {
+    this.state = EditorState.create({ doc, extensions: steps(endOf) });
   }
   /** A drawing: one step. */
   draw(changes: ChangeSet) {
@@ -99,14 +112,14 @@ export class DrawHistory {
     }));
     this.state = this.state.update({ changes: byLine, annotations: Transaction.addToHistory.of(false) }).state;
   }
-  /** What takes the last drawing back, or null. */
+  /** What takes the last drawing back, with the line ends it brings, or null. */
   undo() {
     return this.step(undo);
   }
   redo() {
     return this.step(redo);
   }
-  private step(command: typeof undo): ChangeSet | null {
+  private step(command: typeof undo): { changes: ChangeSet; breaks: Break[] } | null {
     for (;;) {
       let tr: Transaction | undefined;
       command({
@@ -127,7 +140,11 @@ export class DrawHistory {
           this.state = tr.state;
           // no lines: a drawing that changed nothing, or one already let go. On to the one before.
           if (!lines.length) continue;
-          return tr.changes;
+          const breaks = lines.flatMap(({ from, was, ends }) => {
+            const at = back.mapPos(from, -1);
+            return Array.from(was.matchAll(/\n/g), (end, n): Break => [at + end.index, ends[n]]);
+          });
+          return { changes: tr.changes, breaks };
         }
       }
       // someone changed those lines: this step can never be taken, so it is let go and older ones stay within reach

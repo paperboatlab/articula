@@ -1,6 +1,7 @@
 // The live text of a shared hub: one per file while the window has it open, whichever view shows. The Text view types
 // into it, the diagram and icon draw into it. Desktop Articula never opens one.
-import type { ChangeSet, ChangeSpec, EditorState, TransactionSpec } from "@codemirror/state";
+import type { ChangeSpec, EditorState, TransactionSpec } from "@codemirror/state";
+import type { FileTextSession } from "@paperboatlab/collab/client";
 import type { LiveStatus, PresenceChannel } from "@paperboatlab/collab/session";
 
 export { closeLive, connectWith, openLive } from "./open.ts";
@@ -30,20 +31,7 @@ export interface LiveText {
 
 /** What a connection gives for one file: the part of collab's `connect` a live text uses. */
 export type Link = {
-  session: LiveSession;
+  session: FileTextSession;
   socket: PresenceChannel;
   close(): void;
-};
-
-/** The part of collab's session a live text uses. */
-export type LiveSession = {
-  /** The text as this window has it; `delta`: the others' changes that made it from the one before. */
-  readonly state: { editor: EditorState; delta?: ChangeSet };
-  readonly text: string;
-  readonly presenceBase: { path: string; session: string; epoch: number; version: number } | undefined;
-  edit(change: ChangeSet): void;
-  status(): LiveStatus;
-  subscribe(fn: (status: LiveStatus) => void): () => void;
-  /** `fn` runs when the text changes by something other than this window's own editing. */
-  watch(fn: (text: string) => void): () => void;
 };

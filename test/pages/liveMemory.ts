@@ -1,23 +1,10 @@
 // A shared hub's live text in memory, for tests of src/live and of what draws into it: one ordered session per file, and
 // each `window()` a page's connection to it. `await hub.settle()` delivers what is on the way.
-import { type ChangeSet, Transaction } from "@codemirror/state";
-import { type Code, type CodeChange, code } from "@paperboatlab/collab/code";
+import { FileTextSession } from "@paperboatlab/collab/client";
 import { type Batch, OrderedSession } from "@paperboatlab/collab/core";
-import { type Adapter, type Ask, DocumentSession } from "@paperboatlab/collab/session";
+import type { Ask } from "@paperboatlab/collab/session";
+import { fileText } from "@paperboatlab/collab/text";
 import type { Link } from "../../src/live/types.ts";
-
-type FileText = Code & { delta?: ChangeSet };
-const plain = code();
-/** collab's code text, saying which of the others' changes made it (`delta`), as its file text does. */
-const applyBatch = (state: FileText, ops: readonly CodeChange[], origin: "local" | "peer") =>
-  ops.reduce<FileText>((next, op) => apply(next, op, origin), { ...state, delta: undefined });
-const adapter: Adapter<FileText, CodeChange> = { ...plain, apply, applyBatch };
-function apply(state: FileText, op: CodeChange, origin: "local" | "peer"): FileText {
-  const next = plain.apply(state, op, origin);
-  if (origin !== "peer") return { ...next, delta: undefined };
-  const changes = op instanceof Transaction ? op.changes : op;
-  return { ...next, delta: state.delta ? state.delta.compose(changes) : changes };
-}
 
 type Frame = Record<string, unknown>;
 
@@ -27,7 +14,7 @@ export function memoryHub(files: Record<string, string>) {
       path,
       {
         order: new OrderedSession<unknown>({ workspace: "hub", document: path, session: path, allowed: () => true }),
-        state: adapter.read(text),
+        state: fileText.read(text),
       },
     ]),
   );
@@ -45,12 +32,12 @@ export function memoryHub(files: Record<string, string>) {
 
   return {
     /** The file as the host has it. */
-    text: (path: string) => adapter.write(file(path).state),
+    text: (path: string) => fileText.write(file(path).state),
     /** The file replaced from outside with no steps to follow: every window reads it again. */
     replace(path: string, text: string) {
       const doc = file(path);
       doc.order.reset();
-      doc.state = adapter.read(text);
+      doc.state = fileText.read(text);
       say(path, { type: "live-resync", ...doc.order.position, text });
     },
     window(path: string, name = "Mira", color = 1): Link {
@@ -59,16 +46,12 @@ export function memoryHub(files: Record<string, string>) {
       const scope = { workspace: "hub", document: path, actor: id, window: id };
       const ask: Ask = async (route, body) => {
         const at = () => ({ ...doc.order.position });
-        if (route === "join") return { status: 200, body: { ...at(), text: adapter.write(doc.state), saved: true } };
+        if (route === "join") return { status: 200, body: { ...at(), text: fileText.write(doc.state), saved: true } };
         if (route === "save") return { status: 200, body: { ...at(), saved: true } };
         if (route !== "steps") return { status: 200, body: { saved: true, kept: true } };
         const request = JSON.parse(JSON.stringify(body)) as Batch<unknown>;
         const result = doc.order.submit(scope, request, (steps) => {
-          doc.state = applyBatch(
-            doc.state,
-            steps.map((s) => adapter.decode(s)),
-            "peer",
-          );
+          for (const step of steps) doc.state = fileText.apply(doc.state, fileText.decode(step), "peer");
           return true;
         });
         if (result.kind === "behind") return { status: 409, body: result };
@@ -78,10 +61,14 @@ export function memoryHub(files: Record<string, string>) {
         }
         return { status: 200, body: at() };
       };
-      const session = new DocumentSession(
-        { window: id, path, text: "", ask, connected: () => true, later: (fn) => jobs.push(fn) },
-        adapter,
-      );
+      const session = new FileTextSession({
+        window: id,
+        path,
+        text: "",
+        ask,
+        connected: () => true,
+        later: (fn) => jobs.push(fn),
+      });
       const heard = new Set<(frame?: Frame) => void>();
       const event = (e: Frame) => {
         if (e.type !== "live-presence") return void session.event(e);

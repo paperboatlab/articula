@@ -1,15 +1,20 @@
 name: ci
 
+# A pull request and the merge queue run the quick jobs and `ready`, the one check a merge needs. A push to main and a run
+# started by hand (on any branch) run the slow jobs too: run it by hand before merging a change that touches them.
 on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
 
-# A newer push cancels the run before it on the same branch, main's included: only main's newest commit needs a full
-# run. A tag's release.yml is never cancelled.
+# A newer push cancels the run before it on the same branch. A run on main is never cancelled: one more waits, and a
+# newer one takes its place. Each merge group and tag is its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref_type == 'tag' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'merge_group' || github.ref_type == 'tag') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref_type != 'tag' }}
 
 jobs:
   ui:
@@ -55,7 +60,8 @@ jobs:
           gh release download "$PAPERBOAT_VERSION" -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -p 'paperboat-devel_*_amd64.deb'
           sudo apt-get install -y --no-install-recommends ./paperboat-devel_*_amd64.deb ./paperboat-cli_*_amd64.deb
       - if: hashFiles('share/gateway.ts') != ''
-        uses: actions/cache@v4
+        id: ccache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
           key: ccache-shared-${{ github.sha }}
@@ -73,6 +79,11 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           scripts/sandbox.sh -- paperboat runtime pull omc
       - run: scripts/test-shared.sh
+      - if: ${{ always() && github.ref == 'refs/heads/main' && steps.ccache.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-shared-${{ github.sha }}
 
   # the docs hub (docs/, a Malachite hub) as the site and the release export it, with the Malachite release pinned here:
   # --check is the docs' warnings-as-errors (a link or picture to nothing, a help id of docs/export/ no page documents),
@@ -107,7 +118,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build ccache
-      - uses: actions/cache@v4 # the server's objects, between runs: a pull request rebuilds what it changed
+      - id: ccache
+        uses: actions/cache/restore@v4 # the server's objects, saved on main: a pull request rebuilds what it changed
         with:
           path: ~/.cache/ccache
           key: ccache-server-${{ github.sha }}
@@ -117,11 +129,17 @@ jobs:
       - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - run: cmake --build server/build
       - run: scripts/sandbox.sh -- server/build/articula_tests
+      - if: ${{ always() && github.ref == 'refs/heads/main' && steps.ccache.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-server-${{ github.sha }}
 
   # the server's tests that need omc (the generator against omc, a model's ops, Simulate): OpenModelica runs in a container,
   # leased from the paperboatd of paperboat-cli, in the sandbox's own podman store (#377). The image is pulled each run.
   server-omc:
     name: Server (omc in a container)
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -140,7 +158,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ./paperboat-devel_*_amd64.deb ./paperboat-cli_*_amd64.deb
           paperboat --version
           podman info --format '{{.Host.Security.Rootless}} {{.Store.GraphDriverName}}'
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4 # the same build as the server job, which saves it
         with:
           path: ~/.cache/ccache
           key: ccache-server-${{ github.sha }}
@@ -162,6 +180,7 @@ jobs:
   # paperboatd, Podman or machine, so the [omc] tests skip
   server-macos:
     name: Server (macOS, build, tests)
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: macos-15
     timeout-minutes: 20
     env:
@@ -169,7 +188,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install ninja ccache
-      - uses: actions/cache@v4
+      - id: ccache
+        uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/ccache
           key: ccache-server-macos-${{ github.sha }}
@@ -177,3 +197,22 @@ jobs:
       - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - run: cmake --build server/build
       - run: scripts/sandbox.sh -- server/build/articula_tests
+      - if: ${{ always() && github.ref == 'refs/heads/main' && steps.ccache.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-server-macos-${{ github.sha }}
+
+  # the one required check: passes only when every quick job did. A failed, cancelled or skipped one fails it
+  ready:
+    name: ready
+    if: ${{ always() }}
+    needs: [ui, shared, docs, server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null

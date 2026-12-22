@@ -150,6 +150,9 @@ export type Actions = {
   /** The shown model's file loaded into omc again, and what wasn't saved made again on it: once this window's folder
    *  or hub is open again, after another was. */
   again(): Promise<void>;
+  /** The class's text with the changes that aren't in the file, as omc last gave it: what a window that can't save
+   *  offers to copy. Null with none (an icon's drawing is not in omc until it is saved). */
+  changedText(): string | null;
   /** The first open answered: the server's model, or none (the Start page, an empty folder). */
   ready: boolean;
   /** Writes a new class file (and package.order); opening it is the caller's next step. */
@@ -236,11 +239,14 @@ export function useStudioStore(
   const baseline = useRef<string | null>(null);
   /** What was changed since then, in order: made again on the file when omc's class is lost (`reload`). */
   const journal = useRef<Step[]>([]);
+  /** The model's text after the last of them. */
+  const changed = useRef<string | null>(null);
   const setDirty = useCallback((d: boolean) => {
     dirtyNow.current = d;
     if (!d) {
       baseline.current = null;
       journal.current = [];
+      changed.current = null;
     }
     setDirtyState(d);
   }, []);
@@ -347,6 +353,7 @@ export function useStudioStore(
       // dirty while the model differs from what was saved: an undo back to it leaves the dot (#252)
       const was = baseline.current;
       const now = was !== null && of ? await textOfModel(of) : null;
+      changed.current = now;
       setDirty(was === null || now === null || now !== was);
     },
     [omc, own, refresh, textOfModel, setDirty],
@@ -562,7 +569,7 @@ export function useStudioStore(
         });
       },
     };
-  }, [model, selection, status, readOnly, omc, edit, enqueue, writable, icon, setDrawn, write]);
+  }, [model, selection, status, readOnly, omc, edit, enqueue, writable, icon, setDrawn, write, textOfModel]);
 
   const unsaved = dirty || (!!icon && icon.model === model?.name);
 
@@ -600,6 +607,7 @@ export function useStudioStore(
               const draw = { tool, x: at, y };
               await own(() => omc.op("add_graphic", { model: m.name, from: m.file, ...draw }));
               journal.current.push({ draw });
+              changed.current = await textOfModel({ model: m.name, from: m.file });
               setDirty(true);
               await refresh();
             }),
@@ -795,6 +803,7 @@ export function useStudioStore(
         setDrawn(null);
         setSelection([]);
       },
+      changedText: () => changed.current,
       async again() {
         await enqueue(async () => {
           await reload();

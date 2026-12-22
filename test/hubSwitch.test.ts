@@ -67,7 +67,7 @@ async function otherWindow(port: number, message: Record<string, unknown>) {
 const marked = async (page: Page) => (await page.title()).startsWith("● ");
 const unmarked = (page: Page) =>
   page.waitForFunction(() => !document.title.startsWith("● "), undefined, { timeout: 60_000 });
-const card = (page: Page) => page.getByRole("dialog", { name: "Another hub is open" });
+const card = (page: Page) => page.getByRole("dialog", { name: "Your changes to Tank.mo aren't saved" });
 const shown = (page: Page) => page.getByRole("main", { name: "Tank" }).waitFor({ timeout: 120_000 });
 const view = (page: Page, name: string) => page.getByRole("radio", { name, exact: true }).click();
 
@@ -114,7 +114,7 @@ test("a window with an unsaved diagram and icon keeps them through another windo
     assert.equal(h.read(h.beta), tank("beta"), "nothing of the window's in beta's Tank");
     assert.equal(h.read(h.alpha), tank("alpha"));
     await card(page).waitFor();
-    assert.match(await card(page).innerText(), /opened beta\. Your unsaved changes to Tank\.mo are kept here/);
+    assert.match(await card(page).innerText(), /opened the hub beta, and all Articula windows share one hub/);
     assert.ok(await marked(page));
     await shot(page, "another-hub");
 
@@ -124,7 +124,7 @@ test("a window with an unsaved diagram and icon keeps them through another windo
     await second.getByRole("tab", { name: "Files" }).click();
     await second.locator(".side-files").getByText("Tank", { exact: true }).click();
     await shown(second);
-    await card(page).getByRole("button", { name: "Open alpha again" }).click();
+    await card(page).getByRole("button", { name: "Go back to alpha" }).click();
     await card(page).waitFor({ state: "detached", timeout: 60_000 });
     await second.locator(".stage").getByText("c", { exact: true }).first().waitFor({ timeout: 120_000 });
     assert.equal(await card(second).count(), 0);
@@ -192,7 +192,7 @@ test("a hub switched while a save is on its way: the save is its own hub's, whol
     assert.equal(h.read(h.beta), tank("beta"), "nothing of alpha's save in beta");
     if (!/k = 5/.test(h.read(h.alpha))) {
       assert.equal(h.read(h.alpha), tank("alpha"), "not written by half");
-      await card(page).getByRole("button", { name: "Open alpha again" }).click();
+      await card(page).getByRole("button", { name: "Go back to alpha" }).click();
       await card(page).waitFor({ state: "detached", timeout: 60_000 });
       await page.keyboard.press(`${KEY}+s`);
       await unmarked(page);

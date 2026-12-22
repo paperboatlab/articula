@@ -97,6 +97,7 @@ std::string home_dir();
 fs::path user_path(std::string p);
 bool inside(const fs::path& path, const fs::path& root);
 Place place_of_file(const fs::path& file);
+Place shared_place(const fs::path& root);
 json op_recent();
 json op_recent_forget(const json& in);
 fs::path private_file(const std::string& what);

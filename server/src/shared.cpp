@@ -402,7 +402,7 @@ const std::map<std::string, Rule>& rules() {
 // ── The hold ──
 
 // {"held": …} to the share's writer: whether it took it.
-bool tell_writer(const Shared& shared, bool held) {
+bool tell_writer(const Shared& shared, const json& said) {
   ix::HttpClient client;
   const auto args = client.createRequest();
   args->extraHeaders[kSharedHeader] = shared.token;
@@ -410,7 +410,7 @@ bool tell_writer(const Shared& shared, bool held) {
   args->connectTimeout = 5;
   args->transferTimeout = 5;
   args->followRedirects = false;  // the token goes nowhere else
-  const auto answer = client.post(shared.hold_url, json{{"held", held}}.dump(), args);
+  const auto answer = client.post(shared.hold_url, said.dump(), args);
   return answer && answer->errorCode == ix::HttpErrorCode::Ok && answer->statusCode / 100 == 2;
 }
 
@@ -500,11 +500,20 @@ bool reads_only(std::string_view expr) {
 // A `true` the writer didn't take gets no `false`: the writer counts them, and one too many would let go another op's
 // hold. Should it have heard after all, it lets go by itself after its own time.
 Held::Held(const Shared& shared) : shared_(shared) {
-  if (!tell_writer(shared_, true)) throw say("articula.msg.hold-failed");
+  if (!tell_writer(shared_, {{"held", true}})) throw say("articula.msg.hold-failed");
 }
 
 Held::~Held() {
-  if (!tell_writer(shared_, false)) std::cerr << "articula: the shared text stays held until the hold runs out\n";
+  json said{{"held", false}};
+  if (!moved_.empty()) said["moved"] = moved_;
+  if (!tell_writer(shared_, said)) std::cerr << "articula: the shared text stays held until the hold runs out\n";
+}
+
+void Held::moved(const fs::path& from, const fs::path& to) {
+  const auto named = [&](const fs::path& file) {
+    return file.lexically_normal().lexically_relative(shared_.root).generic_string();
+  };
+  if (named(from) != named(to)) moved_.push_back(json::array({named(from), named(to)}));
 }
 
 }  // namespace articula

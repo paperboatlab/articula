@@ -285,6 +285,15 @@ Place hub_place(const json& h) {
 
 }  // namespace
 
+// A shared hub's place: `root` exactly, as the disk has it, under the name the hub has on this computer.
+Place shared_place(const fs::path& root) {
+  for (const json& h : op_hubs()) {
+    std::error_code ec;
+    if (fs::equivalent(h.value("root", ""), root, ec)) return {"hub", root, h.value("name", ""), h["id"]};
+  }
+  return {"hub", root, folder_name(root)};
+}
+
 // Where a file lives: the hub holding it, else its folder (the one holding its top package).
 Place place_of_file(const fs::path& file) {
   if (const json h = hub_at(file, false); h.is_object()) return hub_place(h);
@@ -551,7 +560,9 @@ json op_close_workspace(Omc& omc) { return work_in(omc, {}); }
 
 json op_about() {
   const std::string version = paperboat_version();
-  return json{{"paperboat", version.empty() ? json(nullptr) : json(version)}};
+  const auto& shared = server_state().shared;
+  return json{{"paperboat", version.empty() ? json(nullptr) : json(version)},
+              {"shared", shared ? json{{"execute", shared->run}} : json(nullptr)}};
 }
 
 json op_apps() { return cli_list("app list"); }

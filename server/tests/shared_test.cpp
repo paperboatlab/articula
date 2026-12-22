@@ -1,10 +1,12 @@
 // What a guest of a shared hub may do: every op of the server, the files a guest names, HTTP, and what writes.
 #include "support.hpp"
 
+#include <condition_variable>
 #include <functional>
 #include <regex>
 #include <utility>
 
+#include <ixwebsocket/IXHttpClient.h>
 #include <ixwebsocket/IXHttpServer.h>
 
 #include "../src/shared.hpp"
@@ -387,3 +389,163 @@ TEST_CASE("the writer is told to wait before a write and to go on after it", "[s
   writer.stop();
   CHECK(refusal([&] { const mo::Held one(hub.shared); }) == "hold-failed");
 }
+
+#if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
+namespace {
+
+// A page's socket through the front (`token`; "": not through it): `ask` sends one request and gives its reply.
+struct Page {
+  std::mutex mutex;
+  std::condition_variable heard;
+  std::map<int, json> replies;
+  int closed = 0, last = 0;
+  bool open = false;
+  ix::WebSocket ws;
+
+  Page(int port, const std::string& token) {
+    ws.setUrl("ws://127.0.0.1:" + std::to_string(port));
+    ws.disableAutomaticReconnection();
+    if (!token.empty()) ws.setExtraHeaders({{"X-Articula-Shared", token}});
+    ws.setOnMessageCallback([this](const ix::WebSocketMessagePtr& m) {
+      std::lock_guard lock(mutex);
+      if (m->type == ix::WebSocketMessageType::Close) closed = m->closeInfo.code;
+      if (m->type == ix::WebSocketMessageType::Message) {
+        const json j = json::parse(m->str, nullptr, false);
+        if (j.is_object() && j.value("type", "") == "server") open = true;
+        if (j.is_object() && j.contains("ok") && j.contains("id") && j["id"].is_number()) replies[j["id"]] = j;
+      }
+      heard.notify_all();
+    });
+    ws.start();
+    std::unique_lock lock(mutex);
+    heard.wait_for(lock, std::chrono::seconds(10), [&] { return open || closed; });
+  }
+  ~Page() { ws.stop(); }
+
+  json ask(json request) {
+    const int id = ++last;
+    request["id"] = id;
+    ws.sendText(request.dump());
+    std::unique_lock lock(mutex);
+    heard.wait_for(lock, std::chrono::seconds(10), [&] { return replies.contains(id); });
+    return replies[id];
+  }
+};
+
+// The server as the share's front starts it: its stdin is a pipe, and it ends with it.
+struct Server {
+  pid_t pid = -1;
+  int stdin_pipe = -1;
+  Server(const Hub& hub, int port, int writer) {
+    const fs::path cli = hub.base / "paperboat";
+    std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
+    fs::permissions(cli, fs::perms::owner_all);
+    fs::create_directories(hub.base / "dist");
+    fs::create_directories(hub.base / "run");
+    std::ofstream(hub.base / "dist" / "index.html") << "<!doctype html><html></html>";
+    int ends[2];
+    REQUIRE(::pipe(ends) == 0);
+    pid = ::fork();
+    REQUIRE(pid >= 0);
+    if (pid == 0) {
+      ::dup2(ends[0], 0);
+      ::close(ends[0]);
+      ::close(ends[1]);
+      unsetenv("PAPERBOATD");  // no omc, and none waited for: what is asked here only touches the disk
+      setenv("PATH", "/nonexistent", 1);
+      setenv("PAPERBOAT_RUNTIME_DIR", (hub.base / "run").c_str(), 1);
+      setenv("PAPERBOAT_HOME", (hub.base / "home").c_str(), 1);
+      setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+      setenv("ARTICULA_SHARED_TOKEN", "token-1", 1);
+      setenv("ARTICULA_SHARED_RUN", "0", 1);
+      setenv("ARTICULA_HOLD_URL", ("http://127.0.0.1:" + std::to_string(writer) + "/_hold").c_str(), 1);
+      std::freopen("/dev/null", "w", stdout);
+      execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, hub.root.c_str(), "--port", std::to_string(port).c_str(), "--app",
+            (hub.base / "dist").c_str(), static_cast<char*>(nullptr));
+      _exit(127);
+    }
+    ::close(ends[0]);
+    stdin_pipe = ends[1];
+  }
+  // Whether it ends once its stdin closes.
+  bool ends_with_its_front() {
+    ::close(std::exchange(stdin_pipe, -1));
+    for (int i = 0; i < 100; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(100)))
+      if (::waitpid(pid, nullptr, WNOHANG) == pid) return pid = -1, true;
+    return false;
+  }
+  ~Server() {
+    if (stdin_pipe >= 0) ::close(stdin_pipe);
+    if (pid > 0) ::kill(pid, SIGKILL), ::waitpid(pid, nullptr, 0);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("a shared server answers its front alone, holds a page to the table and ends with its front", "[shared]") {
+  ix::initNetSystem();
+  const Hub hub;
+  const int port = mo::free_port(), writer_port = mo::free_port();
+  Server server(hub, port, writer_port);
+
+  std::mutex mutex;
+  std::vector<std::string> heard;
+  ix::HttpServer writer(writer_port, "127.0.0.1");
+  writer.setOnConnectionCallback([&](ix::HttpRequestPtr request, std::shared_ptr<ix::ConnectionState>) {
+    std::lock_guard lock(mutex);
+    heard.push_back(request->body);
+    return std::make_shared<ix::HttpResponse>(200, "OK", ix::HttpErrorCode::Ok, ix::WebSocketHttpHeaders{}, "");
+  });
+  REQUIRE(writer.listen().first);
+  writer.start();
+  const auto said = [&] {
+    std::lock_guard lock(mutex);
+    return std::exchange(heard, {});
+  };
+
+  const auto get = [&](const std::string& path, const std::string& token) {
+    ix::HttpClient client;
+    const auto args = client.createRequest();
+    if (!token.empty()) args->extraHeaders["X-Articula-Shared"] = token;
+    args->connectTimeout = 5;
+    args->transferTimeout = 5;
+    return client.get("http://127.0.0.1:" + std::to_string(port) + path, args);
+  };
+  for (int i = 0; i < 100 && get("/", "")->statusCode == 0; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  // without the token nothing: the front checks this very answer before it shares anything
+  CHECK(get("/api/file", "")->statusCode == 403);
+  CHECK(get("/api/file?path=Tank.mo", "")->statusCode == 403);
+  CHECK(get("/", "token-2")->statusCode == 403);
+  CHECK(Page(port, "").closed == 4403);
+  CHECK(get("/", "token-1")->statusCode == 200);
+  CHECK(get("/api/file?path=Tank.mo", "token-1")->body.starts_with("model Tank"));
+  CHECK(get("/api/file?path=.paperboat%2Fhub.toml", "token-1")->statusCode == 403);
+  CHECK(get("/api/settings", "token-1")->statusCode == 403);
+
+  Page page(port, "token-1");
+  CHECK(page.ask({{"op", "about"}})["result"]["shared"] == json{{"execute", false}});
+  const json place = page.ask({{"op", "workspace"}})["result"];
+  CHECK(place["kind"] == "hub");
+  CHECK(place["root"] == hub.root.string());
+  CHECK(page.ask({{"op", "save"}, {"model", "Tank"}, {"file", hub.at("Tank.mo")}})["msg"] == "articula.msg.use-draw");
+  for (const char* op : {"open_folder", "close_workspace", "settings_write", "make_machine"})
+    CHECK(page.ask({{"op", op}})["msg"] == "articula.msg.host-only");
+  CHECK_FALSE(page.ask({{"op", "recent"}})["result"].contains("home"));
+  CHECK(said().empty());
+
+  // what writes runs with the writer held, and a renamed file is named as it lets go
+  const json renamed =
+      page.ask({{"op", "rename_class"}, {"file", hub.at("Tank.mo")}, {"name", "Tank"}, {"newName", "Pond"}});
+  CHECK(renamed["ok"] == true);
+  CHECK(said() == std::vector<std::string>{R"({"held":true})", R"({"held":false,"moved":[["Tank.mo","Pond.mo"]]})"});
+  // a write that fails lets go too, with nothing moved
+  CHECK(page.ask({{"op", "rename_class"}, {"file", hub.at("Tank.mo")}, {"name", "Tank"}, {"newName", "Sea"}})["ok"] ==
+        false);
+  CHECK(said() == std::vector<std::string>{R"({"held":true})", R"({"held":false})"});
+
+  CHECK(server.ends_with_its_front());
+  writer.stop();
+}
+#endif

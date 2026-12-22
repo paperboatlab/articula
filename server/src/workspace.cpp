@@ -141,6 +141,10 @@ json op_hubs() {
                    {"missing", missing},
                    {"conflicts", h.contains("conflicts") && h["conflicts"].is_array() ? h["conflicts"].size() : 0},
                    {"holds", models == 1 ? "1 model" : std::to_string(models) + " models"}});
+    // why a hub can't be used, as the CLI says it, for the page to hand to the kit: the folder is there with no
+    // hub.toml (`notHub`), or its hub.toml can't be read (`problem`); `missing` alone is a folder that is gone
+    if (missing && h.value("notHub", false)) out.back()["notHub"] = true;
+    if (missing && h.contains("problem") && h["problem"].is_string()) out.back()["problem"] = h["problem"];
   }
   return out;
 }

@@ -115,6 +115,46 @@ TEST_CASE("no Malachite, no hubs: the list is null, not empty", "[articula]") {
   CHECK(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == false);
 }
 
+TEST_CASE("a hub that can't be used says why: notHub, problem, or only missing when its folder is gone", "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  const fs::path base = store.home.parent_path();
+  fs::create_directories(base / "plain");
+  fs::create_directories(base / "broken");
+  // what `paperboat hub list --json` gives: missing with notHub (the folder is there, no hub.toml), missing with a
+  // problem (its hub.toml can't be read), missing alone (the folder is gone), and a hub that works
+  const json list = json::array(
+      {{{"id", "h1"}, {"name", "tank-lab"}, {"path", store.hub.string()}, {"place", "local"}},
+       {{"id", "hp"}, {"name", "plain"}, {"path", (base / "plain").string()}, {"missing", true}, {"notHub", true}},
+       {{"id", "hb"},
+        {"name", "broken"},
+        {"path", (base / "broken").string()},
+        {"missing", true},
+        {"problem", "hub.toml: expected a value on line 2"}},
+       {{"id", "hg"}, {"name", "gone"}, {"path", (base / "gone").string()}, {"missing", true}}});
+  std::ofstream(base / "hub-list.json") << list.dump();
+  std::ofstream(base / "paperboat") << "#!/bin/sh\n[ \"$1 $2\" = \"hub list\" ] && cat \""
+                                    << (base / "hub-list.json").string() << "\"\n";
+  fs::permissions(base / "paperboat", fs::perms::owner_all);
+
+  const json hubs = op(omc, {{"op", "hubs"}})["result"];
+  REQUIRE(hubs.size() == 4);
+  CHECK(hubs[0]["missing"] == false);
+  CHECK_FALSE(hubs[0].contains("notHub"));
+  CHECK_FALSE(hubs[0].contains("problem"));
+  CHECK(hubs[1]["missing"] == true);
+  CHECK(hubs[1].value("notHub", false) == true);
+  CHECK_FALSE(hubs[1].contains("problem"));
+  CHECK(hubs[2]["missing"] == true);
+  CHECK(hubs[2].value("problem", "") == "hub.toml: expected a value on line 2");
+  CHECK_FALSE(hubs[2].contains("notHub"));
+  CHECK(hubs[3]["missing"] == true);
+  CHECK_FALSE(hubs[3].contains("notHub"));
+  CHECK_FALSE(hubs[3].contains("problem"));
+  // none of the three can be connected to
+  for (const char* id : {"hp", "hb", "hg"}) CHECK(op(omc, {{"op", "connect"}, {"hub", id}})["ok"] == false);
+}
+
 TEST_CASE("open_simplicial: Simplicial's page on a started station, or why not", "[articula]") {
   const Store store;
   mo::Omc omc;

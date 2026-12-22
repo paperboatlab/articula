@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cwchar>
 #include <map>
 #include <mutex>
 
@@ -85,10 +86,22 @@ struct Entry {
 std::mutex registry_mutex;
 std::map<int, Entry> registry;
 
+// This process's environment block without the variables whose names start with `prefix`, in any case.
+std::wstring environment_without(const std::wstring& prefix) {
+  std::wstring block;
+  if (wchar_t* all = GetEnvironmentStringsW()) {
+    for (const wchar_t* e = all; *e; e += std::wcslen(e) + 1)
+      if (_wcsnicmp(e, prefix.c_str(), prefix.size()) != 0) block.append(e).push_back(L'\0');
+    FreeEnvironmentStringsW(all);
+  }
+  block.push_back(L'\0');
+  return block;
+}
+
 // CreateProcess with exactly `in`, `out` and `err` inherited (PROC_THREAD_ATTRIBUTE_HANDLE_LIST),
 // in a new job, suspended until it is in it.
 int create(const std::vector<std::string>& args, const fs::path& cwd, HANDLE in, HANDLE out, HANDLE err,
-           bool die_with_us) {
+           bool die_with_us, const std::string& without = {}) {
   const std::vector<std::string> argv = runnable(args);
   std::wstring line;
   for (const auto& a : argv) {
@@ -116,10 +129,12 @@ int create(const std::vector<std::string>& args, const fs::path& cwd, HANDLE in,
   si.lpAttributeList = attrs;
   PROCESS_INFORMATION pi{};
   const std::wstring dir = cwd.empty() ? std::wstring{} : cwd.wstring();
-  const BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE,
-                                 CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP |
-                                     CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
-                                 nullptr, dir.empty() ? nullptr : dir.c_str(), &si.StartupInfo, &pi);
+  std::wstring env = without.empty() ? std::wstring{} : environment_without(widen(without));
+  const BOOL ok =
+      CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE,
+                     CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT |
+                         EXTENDED_STARTUPINFO_PRESENT,
+                     env.empty() ? nullptr : env.data(), dir.empty() ? nullptr : dir.c_str(), &si.StartupInfo, &pi);
   DeleteProcThreadAttributeList(attrs);
   if (!ok) return -1;
   Entry e{pi.hProcess, CreateJobObjectW(nullptr, nullptr)};
@@ -172,13 +187,13 @@ int spawn(const std::vector<std::string>& argv, const fs::path& cwd, const fs::p
   return pid;
 }
 
-int spawn_piped(const std::vector<std::string>& argv, void** read_end) {
+int spawn_piped(const std::vector<std::string>& argv, void** read_end, const std::string& without) {
   SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
   HANDLE r = nullptr, w = nullptr;
   if (!CreatePipe(&r, &w, &sa, 0)) return -1;
   SetHandleInformation(r, HANDLE_FLAG_INHERIT, 0);
   HANDLE in = open_nul(GENERIC_READ);
-  const int pid = create(argv, {}, in, w, w, false);
+  const int pid = create(argv, {}, in, w, w, false, without);
   CloseHandle(in);
   CloseHandle(w);
   if (pid < 0) {

@@ -115,10 +115,13 @@ json op_about();
 json op_apps();
 json op_sessions();
 
-// ── files.cpp: The workspace's files: the tree of classes, a class file made, renamed, moved or deleted with its package.order, the trash, read and save, Git, the config file, a screenshot, data for an import.
+// ── git.cpp: The folder's Git state, read without the folder's own settings.
+
+json op_git(const json& in);
+
+// ── files.cpp: The workspace's files: the tree of classes, a class file made, renamed, moved or deleted with its package.order, the trash, read and save, the config file, a screenshot, data for an import.
 
 json tree_of(const fs::path& root);
-json op_git(const json& in);
 json op_create_class(const json& in);
 json op_new_package(const json& in);
 json op_duplicate_class(const json& in);

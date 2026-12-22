@@ -47,7 +47,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | --- | --- |
 | `server/` | The server and CLI (CMake; `server/build/` is the build output). |
 | `src/` | The page. |
-| `share/` | What `paperboat share` loads (`gateway.ts`, built as `gateway.mjs`): runs the server as a child in shared mode and passes signed-in people's requests on to it. |
+| `share/` | What `paperboat share` loads (`gateway.ts`, built as `gateway.mjs`): runs the server as a child in shared mode and passes signed-in people's requests on to it. `live.ts` answers `live/`: the live text of the hub's models, which it alone writes. |
 | `test/` | The page's tests and the browser tests (see [Tests](#tests)). |
 | `server/tests/` | The server's tests (Catch2) and their data. |
 | `scripts/` | The page build, the test runner, the docs export and its offline check, the test sandbox ([scripts/README.md](scripts/README.md)). |

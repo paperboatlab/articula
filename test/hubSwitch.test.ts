@@ -38,6 +38,14 @@ function hubs(tmp: string) {
   };
 }
 
+/** The server on alpha's Tank and a window on it. A sandbox has no Modelica library package: "Not now" to its offer. */
+async function start(h: ReturnType<typeof hubs>, tmp: string) {
+  const app = await startApp(path.join(h.alpha, "Tank.mo"), tmp, { go: false });
+  await otherWindow(app.port, { op: "packages", action: "msl-answer", answer: "not-now" });
+  await app.page.goto(app.url);
+  return app;
+}
+
 /** What another window asks of the server, on a connection of its own: its answer. */
 async function otherWindow(port: number, message: Record<string, unknown>) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}`);
@@ -48,7 +56,7 @@ async function otherWindow(port: number, message: Record<string, unknown>) {
   const reply = await new Promise<{ ok: boolean; error?: string }>((ok) => {
     ws.onmessage = (m) => {
       const r = JSON.parse(String(m.data));
-      if (r.id === 1) ok(r);
+      if (r.id === 1 && "ok" in r) ok(r); // not `open`'s progress
     };
     ws.send(JSON.stringify({ ...message, id: 1 }));
   });
@@ -77,7 +85,7 @@ async function setK(page: Page, k: string) {
 /** A rectangle drawn on the model's icon. */
 async function drawOnIcon(page: Page) {
   await view(page, "Icon");
-  await page.getByRole("button", { name: "Rectangle", exact: true }).click();
+  await page.getByRole("button", { name: "rect", exact: true }).click();
   const stage = (await page.locator(".icon-stage").boundingBox())!;
   await page.mouse.move(stage.x + stage.width * 0.2, stage.y + stage.height * 0.2);
   await page.mouse.down();
@@ -92,7 +100,7 @@ test("a window with an unsaved diagram and icon keeps them through another windo
 }, async () => {
   const tmp = tempDir("articula-hubs-");
   const h = hubs(tmp);
-  const { page, port, url, close } = await startApp(path.join(h.alpha, "Tank.mo"), tmp);
+  const { page, port, url, close } = await start(h, tmp);
   try {
     await shown(page);
     await setK(page, "3");
@@ -139,7 +147,7 @@ test("typing in the Text view is kept through another hub, and lands in its own"
 }, async () => {
   const tmp = tempDir("articula-hubs-text-");
   const h = hubs(tmp);
-  const { page, port, close } = await startApp(path.join(h.alpha, "Tank.mo"), tmp);
+  const { page, port, close } = await start(h, tmp);
   try {
     await shown(page);
     await view(page, "Text");
@@ -173,7 +181,7 @@ test("a hub switched while a save is on its way: the save is its own hub's, whol
 }, async () => {
   const tmp = tempDir("articula-hubs-save-");
   const h = hubs(tmp);
-  const { page, port, close } = await startApp(path.join(h.alpha, "Tank.mo"), tmp);
+  const { page, port, close } = await start(h, tmp);
   try {
     await shown(page);
     await setK(page, "5");

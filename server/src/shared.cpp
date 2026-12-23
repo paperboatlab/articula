@@ -240,6 +240,12 @@ bool runs(const Shared& shared, const json&) {
   return false;
 }
 
+// the host's word, or that of a guest who may run code, kept for this share
+bool allows(const Shared& shared, const json&) {
+  if (!shared.run) throw say("articula.msg.host-only");
+  return false;
+}
+
 // The file a `loadFile` argument names: a string with no escape but `\\` and `\"`, so that what is checked is what omc
 // reads. None else.
 std::optional<std::string> file_of(std::string_view arg) {
@@ -396,8 +402,8 @@ const std::map<std::string, Rule>& rules() {
     for (const char* op : {"check_model", "instantiate_model"}) rows.emplace(op, reads);
     for (const char* op : {"export", "simulate"}) rows.emplace(op, runs);
     for (const char* op : {"add_graphic", "order_icon", "save", "set_icon"}) rows.emplace(op, use_draw);
-    for (const char* op : {"allow_code",  // the host's word, and the host of a shared run is a guest too
-                           "app_open",
+    rows.emplace("allow_code", allows);
+    for (const char* op : {"app_open",
                            "apps",
                            "close_workspace",
                            "connect",
@@ -454,7 +460,8 @@ std::optional<Shared> shared_from_env(const fs::path& root) {
     homes = {home};
     if (const std::string real = real_path(home).string(); real != home) homes.push_back(real);
   }
-  return Shared{token, env("ARTICULA_SHARED_RUN") == "1", env("ARTICULA_HOLD_URL"), real_path(root), homes};
+  return Shared{token, env("ARTICULA_SHARED_RUN") == "1", env("ARTICULA_HOLD_URL"), real_path(root),
+                homes, env("ARTICULA_LIVE_WRITES")};
 }
 
 // ── Paths ──
@@ -569,6 +576,16 @@ json guest_paths(const Shared& shared, json message, std::string_view op) {
 }
 
 bool shared_server() { return server_state().shared.has_value(); }
+
+bool guests_may_run() {
+  const auto& shared = server_state().shared;
+  return shared && shared->run;
+}
+
+std::string live_writes_path() {
+  const auto& shared = server_state().shared;
+  return shared ? shared->live_writes : std::string();
+}
 
 bool guests_may_not_run() {
   const auto& shared = server_state().shared;  // the environment no longer says once the server runs

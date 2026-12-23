@@ -369,6 +369,13 @@ struct Omc::Impl {
     bool unsaved = false;  // omc holds changes of it that nobody saved: it isn't read over them
   };
   std::map<fs::path, Read> read_as;
+  // A shared hub whose guests may run code: what the live text wrote since the server started, by file, from what each
+  // write found to what it left (digests), and the folder's code as the last state they may go on from held it.
+  struct Live {
+    std::streamoff read = 0;  // of the writes it was told of
+    std::map<fs::path, std::multimap<std::string, std::string>> wrote;
+    std::optional<std::pair<allow::Contents, std::vector<std::string>>> from;  // the files, and the unsaved texts
+  } live;
   std::optional<bool> acts;  // what judge() found of the code omc holds; unset once that may have changed
   std::optional<std::set<std::string>> classes;  // the top-level classes omc holds; unset with `acts`
   std::optional<std::set<std::string>> names;    // the libraries' names it holds code against; unset when omc loads
@@ -378,6 +385,59 @@ struct Omc::Impl {
     if (!names) names = screen::acting_names(libraries, guests_may_not_run());
     return *names;
   }
+  // Takes what the live text says it wrote since this was last read; whether there was anything.
+  bool read_live() {
+    const std::string told = live_writes_path();
+    if (told.empty()) return false;
+    std::ifstream in(told, std::ios::binary);
+    in.seekg(live.read);
+    bool any = false;
+    // a line still being written waits for its end
+    for (std::string line; std::getline(in, line) && !in.eof();) {
+      live.read = in.tellg();
+      const json said = json::parse(line, nullptr, false);
+      if (!said.is_object()) continue;
+      const fs::path file = options.project / fs::path(said.value("file", ""));
+      live.wrote[file.lexically_normal()].emplace(said.value("from", ""), said.value("to", ""));
+      any = true;
+    }
+    return any;
+  }
+
+  // Whether `now` is `was` but for what the live text alone wrote over it.
+  bool written_live(const allow::Contents& was, const allow::Contents& now) const {
+    return std::ranges::equal(was, now, [&](const auto& before, const auto& after) {
+      if (before.first != after.first) return false;
+      if (before.second == after.second) return true;
+      const auto writes = live.wrote.find(before.first.lexically_normal());
+      if (writes == live.wrote.end()) return false;
+      std::set<std::string> reached = {before.second};
+      std::vector<std::string> next = {before.second};
+      while (!next.empty() && !reached.contains(after.second)) {
+        const std::string from = std::move(next.back());
+        next.pop_back();
+        const auto [first, last] = writes->second.equal_range(from);
+        for (auto one = first; one != last; ++one)
+          if (reached.insert(one->second).second) next.push_back(one->second);
+      }
+      return reached.contains(after.second);
+    });
+  }
+
+  // `now`, the folder's code, in a share whose guests may run code: whether it may be evaluated, having been allowed or
+  // written by their live text alone over a state they could go on from. One that may, or in which nothing would act, is
+  // what the next writes go on from.
+  bool follow(const FolderCode& code, const allow::Contents& now, const std::set<std::string>& acting) {
+    const std::string key = allow::key(options.project, now, code.unsaved);
+    bool may = allow::allowed(key);
+    if (!may && live.from && live.from->second == code.unsaved && written_live(live.from->first, now)) {
+      allow::allow(key, options.project, now);
+      may = true;
+    }
+    if (may || !files_would_act(options.project, code, acting)) live.from = {now, code.unsaved};
+    return may;
+  }
+
   int sessions = 0;  // omc sessions started
   StatusFn status_fn;
   LogFn log_fn;
@@ -806,6 +866,7 @@ Omc::Held Omc::look(bool where) {
   const std::lock_guard lock(impl_->mutex);
   // then what reads this computer counts too, and what was allowed isn't theirs
   const bool guests = guests_may_not_run();
+  const bool share = guests_may_run();  // what their live text writes keeps what was allowed
   Held out;
   try {
     const fs::path& project = impl_->options.project;
@@ -814,7 +875,32 @@ Omc::Held Omc::look(bool where) {
       if (!impl_->acts) impl_->acts = folder_acts(*this, libraries(), impl_->replay, impl_->names, guests);
       return *impl_->acts;
     };
-    if (!acts()) return out;  // the usual folder: nothing more is read or asked
+    // unsaved work whose file changed outside, and where that file is as the folder is written
+    const auto outside = [&](const Impl::Stale& stale) {
+      std::error_code ec;
+      out.unsaved = true;
+      out.gone = !fs::exists(stale.file, ec);
+      const fs::path within =
+          fs::weakly_canonical(stale.file, ec).lexically_relative(fs::weakly_canonical(project, ec));
+      out.file = !within.empty() && *within.begin() != ".." ? project / within : stale.file;
+    };
+    const bool fresh = !impl_->acts;
+    const bool wrote = share && impl_->read_live();
+    if (!acts()) {
+      // nothing omc holds would act: their next writes go on from here, where nothing in the files would either
+      if (share && (fresh || wrote || !impl_->live.from)) try {
+          const std::vector<fs::path> installed = libraries();
+          const FolderCode code = folder_code(*this, project, installed, impl_->replay);
+          impl_->follow(code, allow::contents(project, code.outside), impl_->acting(installed));
+        } catch (const OmcAnswerError&) {
+          throw;
+        } catch (const std::exception&) {  // not taken: their next write asks
+        }
+      // the usual folder: nothing is held back, and the line still says where unsaved work's file changed outside
+      if (where)
+        if (const auto stale = impl_->stale(); stale && stale->unsaved) outside(*stale);
+      return out;
+    }
     // what is judged, and then evaluated, is what the files say: one changed since omc read it is read again
     if (impl_->runtime >= 0) {
       impl_->read_again(libraries, impl_->options.timeout);
@@ -823,21 +909,14 @@ Omc::Held Omc::look(bool where) {
     // omc holds something a file doesn't say, unsaved or unreadable: nothing of it can be allowed
     if (const auto stale = impl_->stale()) {
       out.held = true;
-      if (std::error_code ec; stale->unsaved) {
-        out.unsaved = true;
-        out.gone = !fs::exists(stale->file, ec);
-        // as the folder is written, to be said from there
-        const fs::path within =
-            fs::weakly_canonical(stale->file, ec).lexically_relative(fs::weakly_canonical(project, ec));
-        out.file = !within.empty() && *within.begin() != ".." ? project / within : stale->file;
-      }
+      if (stale->unsaved) outside(*stale);
       return out;
     }
     const std::vector<fs::path> installed = libraries();
     const FolderCode code = folder_code(*this, project, installed, impl_->replay);
     out.files = allow::contents(project, code.outside);
     out.key = allow::key(project, out.files, code.unsaved);
-    out.held = guests || !allow::allowed(out.key);
+    out.held = guests || !(share ? impl_->follow(code, out.files, impl_->acting(installed)) : allow::allowed(out.key));
     if (!where) return out;
     out.changed = !guests && out.held && allow::changed(project, out.files);
     const CodeAt at = code_at(project, code, impl_->acting(installed), guests);
@@ -859,17 +938,22 @@ bool Omc::allow_code(const std::string& key) {
   const Held now = look(false);
   if (key.empty() || now.key != key) return false;
   allow::allow(key, impl_->options.project, now.files);
+  if (guests_may_run()) look(false);  // what their live text writes from here on goes on from this
   return true;
 }
 
 void Omc::allow_code() {
   const std::lock_guard lock(impl_->mutex);
-  if (const Held now = look(false); !now.key.empty()) allow::allow(now.key, impl_->options.project, now.files);
+  if (const Held now = look(false); !now.key.empty()) {
+    allow::allow(now.key, impl_->options.project, now.files);
+    if (guests_may_run()) look(false);
+  }
 }
 
 std::optional<Omc::Before> Omc::may_carry(bool all) {
   const std::lock_guard lock(impl_->mutex);
   try {
+    if (guests_may_run()) look(false);  // what their live text wrote until now is taken first
     const fs::path& project = impl_->options.project;
     const std::vector<fs::path> libraries = installed_libraries(*this, project, impl_->library_places());
     const FolderCode code = folder_code(*this, project, libraries, impl_->replay);
@@ -898,7 +982,8 @@ void Omc::carry(const Before& before, const fs::path& only) {
       if (impl_->stale()) return;
     }
     const FolderCode code = folder_code(*this, project, libraries, impl_->replay);
-    if (!files_would_act(project, code, impl_->acting(libraries))) return;
+    const bool acts = files_would_act(project, code, impl_->acting(libraries));
+    if (!acts && !guests_may_run()) return;
     const allow::Contents now = allow::contents(project, code.outside);
     if (!only.empty()) {
       const fs::path wrote = (only.is_absolute() ? only : project / only).lexically_normal();
@@ -913,7 +998,8 @@ void Omc::carry(const Before& before, const fs::path& only) {
       for (const auto& [file, held] : before.files)
         if (!written(file) && !now.contains(file)) return;
     }
-    allow::allow(allow::key(project, now, code.unsaved), project, now);
+    if (acts) allow::allow(allow::key(project, now, code.unsaved), project, now);
+    if (guests_may_run()) impl_->live.from = {now, code.unsaved};
   } catch (const std::exception&) {  // not kept: it asks
   }
 }
@@ -927,6 +1013,12 @@ void Omc::saves(const fs::path& of, bool held, const std::function<void()>& writ
     read->unsaved = false;
     if (held && was_current) read->digest = allow::digest(of);
   }
+}
+
+bool Omc::changed_outside(const fs::path& file) {
+  const std::lock_guard lock(impl_->mutex);
+  const Impl::Read* read = impl_->record(file);
+  return read && !Impl::current(file, *read);
 }
 
 void Omc::read_again() {

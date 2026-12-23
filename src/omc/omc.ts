@@ -77,6 +77,10 @@ const HELD = new Set(["articula.msg.code-not-run", "articula.msg.needs-run"]);
 /** `e` is such a refusal: nothing is wrong with the model. */
 export const isHeld = (e: unknown) => HELD.has((e as { id?: string } | null)?.id ?? "");
 
+/** The refusals the line above the diagram answers (shell/codeNotice.tsx): held code, and a save nobody asked for over a
+ *  file that changed outside. */
+const SAID_ABOVE = new Set([...HELD, "articula.msg.changed-outside"]);
+
 /** The ops after which what was held back of the folder's code may no longer be. */
 const ALLOWS = new Set(["allow_code", "export", "open", "save", "simulate", "transfer"]);
 
@@ -383,7 +387,7 @@ export class OmcClient {
     }
     this.waiting.delete(msg.id);
     this.placed(waiter.op, msg);
-    const refused = !msg.ok && HELD.has(msg.msg ?? "");
+    const refused = !msg.ok && SAID_ABOVE.has(msg.msg ?? "");
     if (refused || (msg.ok && ALLOWS.has(waiter.op))) for (const fn of this.codeListeners) fn(refused);
     if (msg.ok) waiter.resolve(msg.result ?? "");
     // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205); `msg`: its

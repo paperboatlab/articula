@@ -197,12 +197,33 @@ constexpr std::size_t kKept = 500;  // the newest keys: an older one asks again
 
 fs::path store() { return paperboat_home() / "articula" / "allowed-code.txt"; }
 
-std::vector<std::string> kept() {
+// What a shared hub's guests who may run code allowed: for as long as its server runs, never in this computer's file.
+std::vector<std::string>& share_kept() {
+  static std::vector<std::string> lines;
+  return lines;
+}
+
+std::vector<std::string> on_disk() {
   std::vector<std::string> out;
   std::ifstream in(store());
   for (std::string line; std::getline(in, line);)
     if (!line.empty()) out.push_back(line);
   return out;
+}
+
+// This computer's, and in a shared hub whose guests may run code also theirs.
+std::vector<std::string> kept() {
+  std::vector<std::string> out = on_disk();
+  if (guests_may_run()) out.insert(out.end(), share_kept().begin(), share_kept().end());
+  return out;
+}
+
+// `line` as the newest of `all`, in place of an older one of its key.
+void keep_in(std::vector<std::string>& all, const std::string& key, const std::string& line) {
+  const std::string mine = key + ' ';
+  std::erase_if(all, [&](const std::string& one) { return one.starts_with(mine); });
+  all.push_back(line);
+  if (all.size() > kKept) all.erase(all.begin(), all.end() - static_cast<std::ptrdiff_t>(kKept));
 }
 
 // What a line says of the folder it was kept for: which one, and the key of the folder's own files then. A line is
@@ -331,12 +352,11 @@ bool changed(const fs::path& project, const Contents& files) {
 }
 
 void allow(const std::string& key, const fs::path& project, const Contents& files) {
-  if (shared_server()) return;
-  std::vector<std::string> all = kept();
-  const std::string mine = key + ' ';
-  std::erase_if(all, [&](const std::string& line) { return line.starts_with(mine); });
-  all.push_back(mine + folder_name(project) + ' ' + own_key(project, files));
-  if (all.size() > kKept) all.erase(all.begin(), all.end() - static_cast<std::ptrdiff_t>(kKept));
+  if (guests_may_not_run()) return;
+  const std::string line = key + ' ' + folder_name(project) + ' ' + own_key(project, files);
+  if (shared_server()) return keep_in(share_kept(), key, line);
+  std::vector<std::string> all = on_disk();
+  keep_in(all, key, line);
   std::string text;
   for (const std::string& one : all) text += one + '\n';
   fs::create_directories(store().parent_path());

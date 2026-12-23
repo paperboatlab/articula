@@ -87,7 +87,7 @@ export type StudioCommandsOf = {
   runCheck: (quiet?: boolean) => Promise<unknown>;
   running: boolean;
   saveAs: () => void;
-  saveCurrent: () => Promise<void>;
+  saveCurrent: (asked?: boolean) => Promise<void>;
   setEditor: (next: EditorSettings) => void;
   setFocus: Dispatch<SetStateAction<Focus>>;
   setSide: (f: (shown: boolean) => boolean) => void;
@@ -276,7 +276,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       openFile,
       openFolder: pickFolder,
       connect: hubsWindow(place?.root),
-      save: () => void saveCurrent().catch((e) => fail(e, "articula.msg.not-saved")),
+      save: () => void saveCurrent(true).catch((e) => fail(e, "articula.msg.not-saved")),
       saveAs,
       closeFile: () => model?.file && guard(undefined, (autosave) => closeDocuments([model.file!], autosave)),
       closePlace,

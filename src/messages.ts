@@ -1466,6 +1466,7 @@ export const MESSAGES = msg([
     level: "error",
     from: "server",
     title: "{who} is simulating {model}",
+    params: { who: "who runs it", model: "the model" },
     meaning: "A shared hub simulates one model at a time, and everyone sees the run.",
     fix: "Wait for it to end, or stop it: you are asked first when it is someone else's.",
   },

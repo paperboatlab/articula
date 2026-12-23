@@ -162,6 +162,80 @@ TEST_CASE("Code acts when it has an external or names something that does", "[ar
   CHECK_FALSE(screen::acts("model Writer Real externally, WritesNot; end Writer;", acting));
 }
 
+TEST_CASE("Code that reads this computer counts where that may not be seen", "[articula][screen]") {
+  const fs::path dir = fresh("reads");
+  put(dir / "Lib" / "package.mo", R"(package Lib
+  function Read
+    input String file;
+    output String line;
+    external "C" line = ModelicaInternal_readLine(file, 1);
+  end Read;
+  model Through
+    String s = Read("x");
+  end Through;
+  class ExternalCombiTable1D
+    extends ExternalObject;
+    function constructor
+      input String file;
+      output ExternalCombiTable1D table;
+      external "C" table = ModelicaStandardTables_CombiTable1D_init2(file);
+    end constructor;
+    function destructor
+      input ExternalCombiTable1D table;
+      external "C" ModelicaStandardTables_CombiTable1D_close(table);
+    end destructor;
+  end ExternalCombiTable1D;
+  block Table
+    parameter Boolean tableOnFile = false "from a file";
+    parameter String file = "NoName";
+    parameter ExternalCombiTable1D table = ExternalCombiTable1D(if tableOnFile then file else "NoName");
+  end Table;
+  block Filed
+    Table t(tableOnFile = true);
+  end Filed;
+  block Switched
+    parameter Boolean on = false;
+    extends Table(final tableOnFile = on);
+  end Switched;
+  block Short = Table(tableOnFile = true);
+  block Direct
+    ExternalCombiTable1D table = ExternalCombiTable1D("data.txt");
+  end Direct;
+  block Valued
+    Table t(tableOnFile = false);
+  end Valued;
+end Lib;
+)");
+  const auto plain = screen::acting_names({dir});
+  const auto reading = screen::acting_names({dir}, true);
+  for (const char* name : {"Read", "Through", "Filed", "Switched", "Short", "Direct"}) {
+    INFO(name);
+    CHECK_FALSE(plain.contains(name));
+    CHECK(reading.contains(name));
+  }
+  for (const char* name : {"ExternalCombiTable1D", "Table", "Valued"}) {
+    INFO(name);
+    CHECK_FALSE(reading.contains(name));
+  }
+  const std::set<std::string> none;
+  for (const char* code :
+       {"model M T t(tableOnFile = true); end M;", "model M T t(tableOnFile = not false); end M;",
+        "model M T t(tableOnFile = false or p); end M;", "model M extends T(final 'tableOnFile' = p); end M;",
+        "model M T t(tableOnFile(start = true)); end M;",
+        "model M Lib.ExternalCombiTimeTable t = Lib.ExternalCombiTimeTable(\"a\", \"b\"); end M;",
+        "model M import T = Lib.ExternalCombiTable2D; end M;"}) {
+    INFO(code);
+    CHECK_FALSE(screen::acts(code, none));
+    CHECK(screen::acts(code, none, true));
+  }
+  for (const char* code :
+       {"model M T t(tableOnFile = false, table = [0, 0; 1, 1]); end M;", "model M T t(tableOnFile = false); end M;",
+        "model M T t(table = [0, 0]) \"tableOnFile = true\"; /* tableOnFile = true */ end M;"}) {
+    INFO(code);
+    CHECK_FALSE(screen::acts(code, none, true));
+  }
+}
+
 TEST_CASE("A folder's files are looked into as they are", "[articula][screen]") {
   const fs::path dir = fresh("files");
   put(dir / "P" / "package.mo", "package P end P;\n");
@@ -183,6 +257,23 @@ TEST_CASE("Only a call that evaluates nothing is one", "[articula][screen]") {
   CHECK_FALSE(articula::evaluates_nothing("instantiateModel(M)"));
   CHECK_FALSE(articula::evaluates_nothing("getClassNames"));
   CHECK_FALSE(articula::evaluates_nothing("somethingNew(M)"));
+  // a call among the arguments that evaluates
+  for (const char* expr : {"uriToFilename(checkModel(M))", "uriToFilename(checkModel /* a note */ (M))",
+                           "list(OpenModelica.Scripting.checkModel(M))", "getClassNames({instantiateModel(M)})",
+                           "uriToFilename(annotate=checkModel(M))", "uriToFilename(\"a\", checkModel(M))"}) {
+    INFO(expr);
+    CHECK_FALSE(articula::evaluates_nothing(expr));
+  }
+  // what omc takes as text
+  for (const char* expr :
+       {"uriToFilename(\"checkModel(M)\")",
+        "addComponent(r, L.R, M, annotate=Placement(transformation=transformation(extent={{0, 0}})))",
+        "addClassAnnotation(M, annotate=experiment(StopTime=1))", "setElementModifierValue(M, r.R, $Code(=f(2)))",
+        "setParameterValue(M, k, f(2))"}) {
+    INFO(expr);
+    CHECK(articula::evaluates_nothing(expr));
+  }
+  CHECK_FALSE(articula::keeps_code("list(loadFile(\"a.mo\"))"));
 }
 
 // ── Against omc ─────────────────────────────────────────────────────────────
@@ -412,6 +503,21 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
     omc.call(expr);
     CHECK_FALSE(marker.ran());
   }
+  // what stands among the arguments as text is text to omc too
+  const std::string own = "Guarded.Own()";
+  for (const std::string& expr :
+       {"setParameterValue(Guarded.Part, k, " + own + ")",
+        "addComponent(more, Guarded.Part, " + m + ", annotate=Placement(visible=" + own + " > 0))",
+        "updateComponent(more, Guarded.Part, " + m + ", annotate=Placement(visible=" + own + " > 0))",
+        "addConnection(a.k, more.k, " + m + ", annotate=Line(points={{" + own + ", 0}, {1, 1}}))",
+        "updateConnection(" + m + ", \"a.k\", \"more.k\", annotate=Line(points={{" + own + ", 0}, {1, 1}}))",
+        "addClassAnnotation(" + m + ", annotate=experiment(StopTime=" + own + "))", "getSimulationOptions(" + m + ")",
+        "getComponentAnnotations(" + m + ")"}) {
+    INFO(expr);
+    CHECK(articula::evaluates_nothing(expr));
+    omc.call(expr);
+    CHECK_FALSE(marker.ran());
+  }
   // and each of the folder's classes by the calls that read one
   for (const char* cls : {"Guarded", "Guarded.External", "Guarded.Library", "Guarded.Renamed.M", "Guarded.Own"})
     for (const char* name : {"getClassInformation", "getComponents", "getComponentAnnotations", "getClassRestriction",
@@ -420,6 +526,99 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
       omc.call(std::string(name) + "(" + cls + ")");
       CHECK_FALSE(marker.ran());
     }
+}
+
+TEST_CASE("A call among the arguments of a reading call is judged", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fresh("nested");
+  put(dir / "Guarded.mo", a_folder);
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadModel(Modelica)") == "true");
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / "Guarded.mo").string()}})["ok"] == true);
+  const Marker marker{dir, omc.workdir()};
+  const std::string nested = "uriToFilename(checkModel(Guarded.External))";
+  {  // omc carries the inner call out: asked for, it leaves the marker
+    const articula::AskedToRun asked;
+    marker.forget();
+    omc.call(nested);
+    REQUIRE(marker.ran());
+    marker.forget();
+  }
+  const json reply = op(omc, {{"id", 2}, {"op", "omc"}, {"expr", nested}});
+  CHECK(reply["ok"] == false);
+  CHECK(reply.value("msg", "") == "articula.msg.code-not-run");
+  CHECK_FALSE(marker.ran());
+}
+
+// A guest's drawing and checking answer with what the model holds, so for a guest who may not run code, code that reads
+// this computer counts like code that runs.
+TEST_CASE("A guest who may not run code is told nothing a model reads from this computer", "[articula][omc][shared]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fresh("guest"), tables = fresh("guest-values");
+  const std::string said = "quietly-kept";
+  put(dir / "note.txt", said + "\n");
+  put(dir / "table.txt", "#1\ndouble tab(2,2)\n0 0\n1 41517\n");
+  put(tables / "Values.mo", R"(model Values
+  Modelica.Blocks.Sources.CombiTimeTable a(table = [0, 0; 1, 1]);
+  Modelica.Blocks.Tables.CombiTable1Ds b(tableOnFile = false, table = [0, 0; 1, 1]);
+  Modelica.Blocks.Tables.CombiTable2Ds c(table = [0, 1; 1, 2]);
+equation
+  b.u = time;
+  c.u1 = time;
+  c.u2 = time;
+end Values;
+)");
+  const auto checked = [](mo::Omc& omc, const std::string& model) {
+    json replies = json::array();
+    for (const char* ask : {"check_model", "instantiate_model"})
+      replies.push_back(op(omc, {{"id", 2}, {"op", ask}, {"model", model}}));
+    replies.push_back(op(omc, {{"id", 3}, {"op", "omc"}, {"expr", "getModelInstance(" + model + ")"}}));
+    return replies;
+  };
+  struct Who {
+    const char* who;
+    const char* token;
+    const char* run;
+    bool may;
+  };
+  for (const Who& w : {Who{"the desktop", "", "", true}, Who{"a guest who may run code", "token", "1", true},
+                       Who{"a guest who may not", "token", "", false}}) {
+    INFO(w.who);
+    const SetEnv token("ARTICULA_SHARED_TOKEN", w.token), run("ARTICULA_SHARED_RUN", w.run);
+    {
+      mo::Omc omc(mo::Omc::Options{.project = dir});
+      REQUIRE(omc.call("loadModel(Modelica)") == "true");
+      put(dir / "Reads.mo",
+          "package Reads\n  model Line\n    parameter String line = "
+          "Modelica.Utilities.Streams.readLine(" +
+              mo::quote(omc.omc_path((dir / "note.txt").string())) +
+              ", 1);\n    Real y[Modelica.Utilities.Strings.length(line)] = fill(1, size(y, 1));\n"
+              "  end Line;\n  model Table\n    Modelica.Blocks.Sources.CombiTimeTable t("
+              "tableOnFile = true, tableName = \"tab\", fileName = " +
+              mo::quote(omc.omc_path((dir / "table.txt").string())) + ");\n  end Table;\nend Reads;\n");
+      REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / "Reads.mo").string()}})["ok"] == true);
+      for (const char* model : {"Reads.Line", "Reads.Table"}) {
+        INFO(model);
+        const json replies = checked(omc, model);
+        for (const json& reply : replies) {
+          INFO(reply.dump().substr(0, 600));
+          CHECK(reply["ok"] == w.may);
+          if (!w.may) CHECK(reply.value("msg", "") == "articula.msg.needs-run");
+        }
+        if (std::string(model) == "Reads.Line") {
+          CHECK((replies.dump().find(said) != std::string::npos) == w.may);
+        }
+      }
+    }
+    // a table with its values in the model reads nothing: everybody's
+    mo::Omc omc(mo::Omc::Options{.project = tables});
+    REQUIRE(omc.call("loadModel(Modelica)") == "true");
+    REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", (tables / "Values.mo").string()}})["ok"] == true);
+    for (const json& reply : checked(omc, "Values")) {
+      INFO(reply.dump().substr(0, 600));
+      CHECK(reply["ok"] == true);
+    }
+  }
 }
 
 TEST_CASE("What omc holds is judged again when it changes", "[articula][omc]") {

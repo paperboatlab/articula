@@ -1,7 +1,8 @@
 #pragma once
 
 // What omc may be asked about code that would run or write something when omc evaluates it: nothing that evaluates it,
-// unless a person asked for a run.
+// unless a person asked for a run. For a guest of a shared hub who may not run code, code that reads this computer's
+// files or environment counts the same.
 
 #include <filesystem>
 #include <optional>
@@ -25,7 +26,8 @@ class AskedToRun {
 
 bool asked_to_run();
 
-// The omc functions that evaluate nothing of the classes they read or name, and whether `expr` is one call of one.
+// The omc functions that evaluate nothing of the classes they read or name, and whether `expr` is one call of one,
+// with no call of another among its arguments.
 const std::set<std::string_view>& reading_functions();
 bool evaluates_nothing(std::string_view expr);
 
@@ -40,10 +42,10 @@ std::vector<std::filesystem::path> installed_libraries(Omc& omc, const std::file
                                                        const std::vector<std::filesystem::path>& yours);
 
 // Whether the code omc has loaded from anywhere but `libraries`, and the files it loaded it from, would run or write
-// something when evaluated. `loaded`: the loadFile and loadModel calls omc has answered true to. `names`: the libraries'
-// classes that do (screen::acting_names), read into it when unset; unset it when omc loads again. Throws where it can't
-// tell.
+// something when evaluated, or with `reading` read this computer's files or environment. `loaded`: the loadFile and
+// loadModel calls omc has answered true to. `names`: the libraries' classes that do (screen::acting_names), read into
+// it when unset; unset it when omc loads again. Throws where it can't tell.
 bool folder_acts(Omc& omc, const std::vector<std::filesystem::path>& libraries, const std::vector<std::string>& loaded,
-                 std::optional<std::set<std::string>>& names);
+                 std::optional<std::set<std::string>>& names, bool reading);
 
 }  // namespace articula

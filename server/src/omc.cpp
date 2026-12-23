@@ -3,6 +3,7 @@
 #include "articula/said.hpp"
 #include "articula/screen.hpp"
 #include "articula/posix.hpp"
+#include "shared.hpp"
 #include "text.hpp"
 
 #include <fcntl.h>
@@ -642,7 +643,9 @@ struct Omc::Impl {
   // The names the libraries' classes are looked into by, read beside omc's own load of them.
   void read_ahead(std::vector<fs::path> libraries) {
     if (ahead.valid() && ahead.wait_for(0s) != std::future_status::ready) return;
-    ahead = std::async(std::launch::async, [dirs = std::move(libraries)] { screen::acting_names(dirs); });
+    ahead = std::async(std::launch::async, [dirs = std::move(libraries), reading = guests_may_not_run()] {
+      screen::acting_names(dirs, reading);
+    });
   }
 
   // `check`: run with the session up, right before `expr` is sent, and again in each new session; it throws to refuse.
@@ -731,10 +734,11 @@ Omc::~Omc() { impl_->stop(); }
 
 std::string Omc::call(std::string_view expr) { return call(expr, impl_->options.timeout); }
 void Omc::judge() {
+  const bool guests = guests_may_not_run();  // then what reads this computer counts too
   if (!impl_->acts)
     impl_->acts = folder_acts(*this, installed_libraries(*this, impl_->options.project, impl_->library_places()),
-                              impl_->replay, impl_->names);
-  if (*impl_->acts) throw say("articula.msg.code-not-run");
+                              impl_->replay, impl_->names, guests);
+  if (*impl_->acts) throw say(guests ? "articula.msg.needs-run" : "articula.msg.code-not-run");
 }
 
 std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) {

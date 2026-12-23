@@ -54,7 +54,7 @@ A pin of a circuit or a flange isn't a signal. Place a sensor on it first, and p
 > **Alt:** The block of a tank with an input at the left and an output at the right, and a list of its parameters.
 > **Caption:** The block as Simplicial draws it. Each pin has a side and a position.
 
-The tab **paperboat** of the sheet lists the parameters with a key at the right of each. **passthrough** makes the parameter a property: whoever uses the station can give each tank its own `A`. **off** keeps the value inside the model; in the text, the parameter becomes `protected`.
+The tab **paperboat** of the sheet lists the parameters with a key at the right of each. **passthrough** makes the parameter a property: whoever uses the station can change `A` without Articula. **off** keeps the value inside the model; in the text, the parameter becomes `protected`.
 
 Pass on what describes the thing, such as its size or its mass. Keep what holds only together with the equations, such as a factor you fitted.
 

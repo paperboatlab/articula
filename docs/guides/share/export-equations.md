@@ -8,7 +8,7 @@ Both start from the flat model, the one list of equations that OpenModelica make
 
 1. Open the model and press {kbd}`Ctrl E`.
 2. Choose **Flat model**.
-3. Press **Export**.
+3. Press **Export flat model**.
 
 For the circuit in [[tutorials/rc-circuit|Build an RC circuit from parts]], the file `out/RC.flat.mo` has 23 equations. It is a text for people. The names in it contain dots, such as `C1.v`, so no program opens it as a model again.
 

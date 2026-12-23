@@ -10,7 +10,7 @@ Press **CSV** above a plot. The file has a column for the time and one for each 
 
 1. Press {kbd}`Ctrl E` after a run.
 2. Choose **Results**.
-3. Press **Export**.
+3. Press **Export results**.
 
 The file `run.csv` holds the last run: the time in the first column, then every variable of the model and its parts. It goes into a folder of its own, such as `runs/2026-03-14_coffee`, so the next export doesn't write over it. The date is that of UTC, the time in London without summer time.
 

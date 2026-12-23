@@ -17,7 +17,7 @@ J_load = 0.06
 
 1. Choose {menu}`Model > Import > Parameters`.
 2. Choose the file. **Into** is the model itself.
-3. Compare the old values with the new ones, and press **Import**.
+3. Compare the old values with the new ones, and press **Import parameters**.
 
 > [!note] Picture: articula-import-data-parameters
 > **Shows:** the import dialog with old and new values side by side.
@@ -49,7 +49,7 @@ A model of the tank is fed with it like this:
 2. Choose {menu}`Model > Import > Data table` and the file.
 3. Under **Columns**, choose `q_in`.
 4. Under **Between rows**, choose **Hold**, because the pump keeps its flow until the next row.
-5. Type `inflow` as its name and press **Import**.
+5. Type `inflow` as its name and press **Import data table**.
 6. Wire the output of `inflow` to the input of the tank.
 
 > [!note] Picture: articula-import-data-table
@@ -59,7 +59,9 @@ A model of the tank is fed with it like this:
 > **Alt:** The import dialog with the columns of a file and how to go between the rows.
 > **Caption:** Choose the columns, and how the signal goes from one row to the next.
 
-Run it for 600 seconds. The level rises to 0.87 m in the first three minutes, falls while the pump is slow, and has its peak of 1.05 m after eight minutes.
+Run it for 600 seconds and plot `h` under **tank**. The level rises to 0.87 m in the first three minutes, falls while the pump is slow, and has its peak of 1.05 m after eight minutes:
+
+![[data/filling.csv]]
 
 The other choices for a signal between two rows are **Linear**, a straight line, and **Smooth**, a curve without corners. The numbers become part of the model, so it runs on a computer that doesn't have the file.
 

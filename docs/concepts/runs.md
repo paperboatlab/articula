@@ -1,19 +1,47 @@
 # Runs
 
-A run builds the model into a program and then runs it. Building takes most of the time.
+A run turns the equations of a model into curves. This page explains the steps in between. They tell you why the first run takes longer than the next one, and which changes make Articula start over.
 
-## Why it works this way
+## From equations to curves
 
-A built program can run again with other parameter values, so trying values is quick.
+![[diagrams/runs-1.diagram.svg]]
 
-## In practice
+*The program is kept. When only values change, the next run starts from there.*
 
-- **Simulate** builds and runs. **Re-simulate** runs the last build with new values, and does not compile.
-- Changing the text, the times, the intervals, the tolerance, the input signals or the result format builds again.
-- A run is kept as a chip on the plot, the last six for each model.
-- With **Keep in the model** on, the setup is written as `experiment` and `__OpenModelica_simulationFlags` annotations, so OpenModelica's editor and another computer read the same. Off, it is kept in your browser.
+1. OpenModelica opens up all parts and wires and writes down one list of equations, the [[guides/see-results/read-the-flat-model|flat model]].
+2. It sorts them, solves what it can by algebra, and writes the rest as a program in C, which is compiled.
+3. The program runs. A **solver** starts from the start values and goes forward in time, step by step, until the stop time.
+4. The values of all variables go into a result, and Articula plots the ones you ticked.
+
+The steps before the solver take most of the time. For the example *05 Double pendulum* with its 1302 equations, translating and compiling took two seconds on one computer, and the solver a tenth of a second.
+
+## Steps of the solver
+
+The solver chooses its steps itself. Where a curve bends sharply it takes small ones, on a smooth part large ones, so that the error stays below the **tolerance** you give. The points you see in a plot are another thing: the result has 500 intervals unless you say otherwise, however many steps the solver took.
+
+An **event** is a moment at which something jumps: a ball hits the floor, a switch closes, a step begins. The solver finds the moment, stops there, applies the change and starts anew. That is why a jump in a curve is sharp, and why many events make a run slow.
+
+[[guides/run/set-up-a-simulation|Set up a simulation]] shows how to choose the solver, the tolerance and the intervals, with the difference they make.
+
+## Run again
+
+A program that is built takes other parameter values without being built again. So **Re-simulate** starts at once, and you can try one value after another. The program has to be built again when you change
+
+- the model itself, its text or its diagram,
+- the start or stop time, the number of intervals or the tolerance,
+- the signal at an input,
+- what the result holds.
+
+Articula finds out by itself which of the two is needed.
+
+## What is kept
+
+Articula keeps the last six runs of a model for as long as the window is open, each with the values that were changed for it. They aren't in the file of the model. To keep the numbers, [[guides/share/export-results|export the results]].
+
+The same model with the same setup gives the same curves again. For this, the setup can be kept in the model: with **Keep in the model** on, the stop time, the tolerance and the solver are written into its text, and everybody who opens the file runs it in the same way.
 
 ## See also
 
-- [[guides/run/change-parameters|Run again with other values]]
-- [[reference/simulation-settings|Simulation settings]]
+- **Topics:** [[guides/run/simulate|Run a model]], [[guides/run/change-parameters|Run again with other values]], [[guides/run/fix-a-stopped-run|Fix a stopped run]]
+- **Concepts:** [[concepts/openmodelica|OpenModelica and Articula]]
+- **Reference:** [[reference/simulation-settings|Simulation settings]]

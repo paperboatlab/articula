@@ -8,7 +8,7 @@ FMU stands for *functional mock-up unit*. The standard behind it, FMI, is read b
 
 1. Open the model, for example *04 DC motor* ([[guides/organise/open-examples|Open an example]]).
 2. Press {kbd}`Ctrl E` and choose **FMU**.
-3. Press **Export**.
+3. Press **Export FMU**.
 
 The file is `out/DCMotor.fmu`, in the folder of the model. For an example, which is read-only, the dialog shows a place in your documents folder.
 

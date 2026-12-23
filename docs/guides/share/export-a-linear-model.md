@@ -33,7 +33,7 @@ The input is `tau`, the output `phi`. Without a controller, the arm falls at the
 1. Press {kbd}`Ctrl E` and choose **Linear model**.
 2. Choose the language, here **Python**.
 3. Leave the operating point as it is.
-4. Press **Export**.
+4. Press **Export linear model**.
 
 The operating point is the state around which the model is made linear. It is the start of the simulation, with every input at zero: here the arm stands upright and at rest. For another point, type other values of states and parameters under **Parameters**, for example `phi = 0.1`, or give a time in **At** to run the model that far first.
 
@@ -89,7 +89,9 @@ equation
 end Upright;
 ```
 
-Run it for 2 seconds and plot `phi` under **arm**. The arm is at 0.064 rad after 0.2 seconds and upright after half a second.
+Run it for 2 seconds and plot `phi` under **arm**. After half a second the arm is upright:
+
+![[data/upright.csv]]
 
 [[guides/share/import-data|Import parameters and data]] shows how to read such a gain from a file.
 

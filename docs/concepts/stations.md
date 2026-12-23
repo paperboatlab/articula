@@ -1,20 +1,48 @@
 # Stations
 
-A station is a `.pst` file that holds a model as a block Simplicial can run, with its parameters and a built module.
+Simplicial runs *flows*, block diagrams of controllers, signals and plots. What they act on, the motor or the tank, is called a *station*. When you export a model as a station, your model becomes that thing. This page explains what is in the file and what follows from it.
 
-## Why
+## From a model to a station
 
-A station runs inside a flow as WebAssembly, without OpenModelica. So the person who runs the flow needs only Simplicial.
+![[diagrams/stations-1.diagram.svg]]
 
-## In practice
+*Articula writes the equations as a program. The program is packed into one file, which Simplicial runs.*
 
-- Articula writes the model's equations as C++, with `omc` doing the symbolic work.
-- The parameters you marked as Paperboat parameters are properties of the station's object. Inputs and outputs are its ports.
-- Some parts of Modelica cannot be written this way, and the export says which.
-- A **linear station** is the model linearised at an operating point: one block with A, B, C and D.
-- An **FMU** is a different thing: native code for one computer, for other tools.
+OpenModelica first brings the equations into an order in which they can be computed one after the other. Articula writes them as C++, and Paperboat compiles that to WebAssembly, a kind of program that runs in the same way on every computer. The result is one file with the ending `.pst`. It also holds the Modelica text, so the model can be got back from it.
+
+Whoever opens the file needs Simplicial and nothing more.
+
+## What Simplicial sees of the model
+
+| In the model | In Simplicial |
+| --- | --- |
+| `RealInput` | An input of the block |
+| `RealOutput` | An output of the block |
+| A parameter you passed on | A property of the thing, to be changed in Simplicial |
+| The bodies of a `MultiBody` model | The scene, drawn in 3D |
+| Everything else | Not visible |
+
+[[guides/write/choose-the-interface|Choose inputs and outputs]] shows how you decide this.
+
+During a run, Simplicial's solver takes the steps, for your model and for the blocks around it together. So a fast controller and a slow tank fit each other without a fixed step between them.
+
+## The start
+
+A flow starts before anything has reached the inputs. So the station begins with every input at zero, while OpenModelica begins with the value that the input has at the start. For most models it makes no difference. It does for one that starts *in balance*, such as a tank whose level should be constant for the inflow it gets. Give such a model start values with `fixed = true` instead.
+
+## What can't be a station
+
+A few parts of Modelica have no place in such a program, for example a delay, a clock, or a table that is read from a file. The export names what it finds: [[reference/export-station#what-a-station-cannot-take|What a station cannot take]].
+
+## Two relatives
+
+A **linear station** is the model close to one operating point: a block with the matrices A, B, C and D. It is right when you want to check the design of a controller against the model it was made for.
+
+An **FMU** is a model for programs outside Paperboat. It holds a program for one kind of computer, and Simplicial doesn't run it. [[guides/share/export-an-fmu|Export an FMU]] tells when to use one.
 
 ## See also
 
-- [[reference/export-station|Station export]]
-- [[technical/station-generator|The station generator]]
+- **Tutorials:** [[tutorials/station-for-simplicial|Control a model in Simplicial]]
+- **Topics:** [[guides/share/export-a-station|Export a station]]
+- **Reference:** [[reference/export-station|Station export]]
+- **Simplicial:** [Flows and stations](pb:simplicial/concepts/flows-and-stations)

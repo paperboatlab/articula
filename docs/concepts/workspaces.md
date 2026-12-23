@@ -1,20 +1,40 @@
 # Folders and hubs
 
-Articula works in one folder or one hub at a time. A hub is a folder that the Paperboat apps share and version.
+Articula works in one place at a time: a folder of yours, or a hub. The models there are listed in **Files**, they can use each other, and what you make from them goes into the same place. This page explains the difference between the two, and which one to use.
 
-## Why
+## A folder
 
-The apps need to know where to read and write. `omc` sees only the place you opened.
+Any folder will do. Articula reads the `.mo` files in it and in its subfolders, and leaves everything else alone. If the folder is under Git, Files marks what changed since the last commit.
 
-## In practice
+A folder is right for a model that stands alone, for a repository that you share with colleagues who use other programs, and for trying things.
 
-- Started on a folder or a `.mo` file, Articula opens there. Otherwise it shows the **Start** page.
-- A new model without a folder goes to `~/Documents/paperboat/articula`. `ARTICULA_WORKSPACE` changes it.
-- In a hub, saves and exports stay inside the hub, so they keep their history. In a folder, an export may go anywhere.
-- A hub keeps its settings and trash in `.paperboat/`. A folder keeps its trash in `.articula/`.
-- The history of a hub is kept by Malachite. Inside a hub, no Git marks show.
+## A hub
+
+A hub is a folder with a small extra folder inside, `.paperboat`, that makes it the common place of a project. All Paperboat apps open it: the notes in Malachite, the scripts in Julix, the flows in Simplicial and the models in Articula lie side by side and link to each other. You make one in Malachite or in the Launcher.
+
+Use a hub when a model is part of something larger: a controller is designed for it, a report shows its curves, or somebody works on it with you.
+
+## What differs
+
+| | Folder | Hub |
+| --- | --- | --- |
+| Earlier versions | Git, if you use it | Malachite keeps them while it has the hub open |
+| Deleted models | A trash in the folder, `.articula/trash` | One trash for all apps, `.paperboat/trash` |
+| Exports | Go anywhere on the computer | Stay inside the hub |
+| Other people | Send the files | [[guides/share/work-in-a-shared-hub\|Work in it together]], in a browser |
+| Packages | Installed for you, on this computer | The hub can bring its own |
+
+The models are the same files in both. You can open a hub's folder with any other program, and nothing about a model has to change when its folder becomes a hub.
+
+## What a folder means for a model
+
+OpenModelica sees the open folder and your libraries, and nothing else on the computer. So a model can use a class from another file of the folder, but not one from another folder. When you open a model from elsewhere, Articula changes to its folder.
+
+A class that you use in several projects belongs into a library: [[guides/organise/make-a-package|Make a package]].
+
+Without a folder, a new model goes into `paperboat/articula` in your documents folder. The environment variable `ARTICULA_WORKSPACE` names another place.
 
 ## See also
 
-- [Hubs (Paperboat)](pb:paperboat/concepts/hubs)
-- [[guides/organise/open-and-save|Open and save]]
+- **Topics:** [[guides/organise/open-and-save|Open and save models]], [[guides/organise/manage-files|Manage files]]
+- **Paperboat:** [Hubs](pb:paperboat/concepts/hubs)

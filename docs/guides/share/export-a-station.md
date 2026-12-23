@@ -1,6 +1,6 @@
 # Export a station
 
-A station is your model as a block for Simplicial. Drag it into a flow, wire a controller to its pins, and the two run together. The file holds the equations as a finished program, so whoever runs the flow needs neither Articula nor OpenModelica.
+Export a station to run your model in Simplicial. There it is a block with your inputs and outputs. You wire a controller to it, and the two run together. The file holds the equations as a finished program, so whoever runs the flow needs neither Articula nor OpenModelica.
 
 The example is the tank of [[guides/write/choose-the-interface|Choose inputs and outputs]]: a flow `q_in` goes in, the level `h` comes out.
 
@@ -15,11 +15,11 @@ The example is the tank of [[guides/write/choose-the-interface|Choose inputs and
 
 1. Open the model and press {kbd}`Ctrl E`.
 2. Choose **Station** under **For Paperboat**.
-3. Press **Export**.
+3. Press **Export station**.
 
 Articula translates the equations to C++ and has them built in a container, which takes a minute or two the first time. Then a message names the file, `stations/tank.pst` in your folder.
 
-In Simplicial the block has the pin `q_in` at the left and `h` at the right, and its parameters `A` and `k` are properties that you set for each tank. [[tutorials/station-for-simplicial|Control a model in Simplicial]] builds a flow with it, step by step.
+Open the file in Simplicial with {menu}`File > Open file…`. It starts with a flow that holds one block: `q_in` at its left, `h` at its right. The parameters `A` and `k` are properties of the tank that you can change there. [[tutorials/station-for-simplicial|Control a model in Simplicial]] goes on from here and builds a controller around it.
 
 ## Try it while you work on the model
 
@@ -27,7 +27,7 @@ A first try needs no file. Open the **⋯** menu of the notch at the foot of the
 
 ## Export a linear station
 
-**Linear station** in the same dialog exports the model as it behaves close to one operating point, as a block with the matrices A, B, C and D. Its inputs and outputs are counted from their values at that point. With both stations in one flow you see how far a controller that was designed on the linear model holds the real one. [[guides/share/export-a-linear-model|Export a linear model]] explains the operating point.
+**Linear station** in the same dialog exports the model as it behaves close to one operating point, as a block with the matrices A, B, C and D. Its inputs and outputs are counted from their values at that point. Run the same controller with both, and you see how far a design for the linear model holds on the real one. [[guides/share/export-a-linear-model|Export a linear model]] explains the operating point.
 
 ## Export again
 

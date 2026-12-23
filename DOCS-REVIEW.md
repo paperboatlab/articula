@@ -14,7 +14,7 @@ Removed: `export.md`, `getting_started.md`, `workbench.md`, `omc.md`, `settings.
 
 Old statements corrected: editor settings are in `settings.json` (not `articula.toml`); data-table import writes the data into the model; nothing installs the standard library without a yes; screenshot has no Alt S key; the hub menu no longer has Open in Malachite or a Connect to a hub dialog described here; no "From 0.x" history.
 
-The hub starts on `getting-started` (`docs/.paperboat/reader.toml`). Its contents list is at the end of that page, since the reader builds the contents from the start page. `index.md` is the first entry.
+The hub starts on `getting-started` (`docs/.paperboat/reader.toml`). Its contents list is near the end of that page, above See also, since the reader builds the contents from the start page. `index.md` is the first entry.
 
 ## Page checklist
 

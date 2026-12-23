@@ -77,11 +77,6 @@ Articula downloads the series shown in the plot, as `NewModel-Plot 1.csv` or a n
 - [[guides/write/draw-a-diagram|Draw a diagram]].
 - [[guides/run/set-up-a-simulation|Set up a simulation]].
 
-## See also
-
-- [[reference/interface|The window]]
-- [[concepts/models-and-text|Models and text]]
-
 ## All the documentation
 
 ```toctree
@@ -95,3 +90,8 @@ Articula downloads the series shown in the plot, as `NewModel-Plot 1.csv` or a n
 [[release-notes]]
 [[technical/index]]
 ```
+
+## See also
+
+- [[reference/interface|The window]]
+- [[concepts/models-and-text|Models and text]]

@@ -9,6 +9,7 @@ import type { Actions } from "../store/index.tsx";
 import { CodeView } from "./CodeView.tsx";
 import { type EditorSettings } from "@paperboatlab/ui/editor";
 import { Key, Segmented, Tabs } from "@paperboatlab/ui";
+import { useGuestWhy } from "../shell/guest.ts";
 
 export type View = "flat" | "cpp";
 const OPTIONS: { value: View; label: string }[] = [
@@ -62,7 +63,8 @@ export function Split({
   appTheme: "light" | "dark";
 }) {
   const flat = useLater<string>(model, actions.flatModel, view === "flat");
-  const cpp = useLater<Preview>(model, actions.preview, view === "cpp");
+  const cppOff = useGuestWhy("cpp"); // generating it runs code
+  const cpp = useLater<Preview>(model, actions.preview, view === "cpp" && !cppOff);
   const [file, setFile] = useState("");
   const names = Object.keys(cpp.value?.files ?? {});
   const shown = names.includes(file)
@@ -101,8 +103,8 @@ export function Split({
       ) : (
         <>
           <p className="code-about" role="status">
-            {cpp.error ? (
-              cpp.error
+            {(cppOff ?? cpp.error) ? (
+              (cppOff ?? cpp.error)
             ) : cpp.value ? (
               <>
                 <b>{cpp.value.path}</b> · {cpp.value.reason}

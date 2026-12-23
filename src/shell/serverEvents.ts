@@ -9,16 +9,18 @@ import type { PageAction } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { failed, toast } from "./docs.ts";
 import { engineSaid, type EngineSaid } from "./engine.ts";
+import { type Guest, guestWhy } from "./guest.ts";
 
 export type ServerEventsOf = {
   actions: Actions;
   dispatch: Dispatch<PageAction>;
+  guest: Guest | undefined;
   omc: OmcClient;
   status: OmcStatus;
 };
 
 export function useServerEvents(o: ServerEventsOf) {
-  const { actions, dispatch, omc, status } = o;
+  const { actions, dispatch, guest, omc, status } = o;
   const say = (text: string, level: Log["level"] = "info") => dispatch({ type: "console/log", line: { level, text } });
   // omc's own messages stream into the Console while it works; the server pushes them.
   useEffect(() => {
@@ -81,7 +83,7 @@ export function useServerEvents(o: ServerEventsOf) {
     show,
     dismiss: notes.dismiss,
     app: "articula",
-    makeMachine: () => omc.op("make_machine"),
+    makeMachine: guestWhy(guest, "make-machine") ? undefined : () => omc.op("make_machine"),
   });
   const [engine, setEngine] = useState<EngineSaid>(null);
   useEffect(

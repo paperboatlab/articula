@@ -9,6 +9,7 @@ import type { StudioApi, StudioModel } from "../model/types.ts";
 import { checkedBalance } from "../notch/notch.ts";
 import type { Focus } from "../shell/commands.ts";
 import { HELP } from "../shell/docs.ts";
+import { useGuestWhy } from "../shell/guest.ts";
 import type { Doc } from "../shell/workspace.ts";
 import { Split, type View } from "../source/Split.tsx";
 import type { Actions, RunFailure } from "../store/index.tsx";
@@ -50,6 +51,7 @@ export type SimulatePanelProps = {
 
 export function SimulatePanel(o: SimulatePanelProps) {
   const { dispatch } = usePage();
+  const runOff = useGuestWhy("simulate"); // Simulate and Re-simulate wait, as for a text that doesn't parse
   const {
     actions,
     api,
@@ -119,7 +121,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
                 onWatch={onWatch}
                 onChanged={setChanged}
                 readOnly={readOnly}
-                waits={textWaits}
+                waits={runOff ?? textWaits}
                 onStop={(stopped) => dispatch({ type: "messages/stopped", stopped })}
                 balanced={!textDirty && (balanced || (!!lastCheck && checkedBalance(lastCheck).kind === "balanced"))}
                 onOpenLine={openStop}

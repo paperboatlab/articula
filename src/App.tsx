@@ -47,6 +47,7 @@ import type { Focus, Stage } from "./shell/commands.ts";
 import { docsAt, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
 import { useGit } from "./shell/git.ts";
+import { GuestContext, guestRecent, useGuest } from "./shell/guest.ts";
 import { useHubs } from "./shell/hubs.ts";
 import { useLayout } from "./shell/layout.ts";
 import type { NewClassSpec } from "./shell/newClass.ts";
@@ -120,6 +121,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [example, setExample] = useState<PlaceExample | null>(opened ? { id: opened.id, name: opened.name } : null);
   const readOnly = example ? exampleWords(example.name) : undefined;
   const { api, actions, error, stage, reread } = useStudioStore(omc, status, readOnly);
+  const guest = useGuest(omc, inSharedHub(location.pathname));
   const [popover, setPopover] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the component dialog's part
   // library classes opened read-only (gap 08), each a lock tab (`lib:<class>`, shell/strip.ts), and the one shown (null:
@@ -217,6 +219,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
     actions,
     dispatch,
+    guest,
     omc,
     status,
   });
@@ -467,7 +470,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     omc,
     openDocument,
     place,
-    recent,
+    recent: guestRecent(recent, guest),
     setRail,
     setRecent,
     settle,
@@ -629,6 +632,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     focus,
     focusMode,
     guard,
+    guest,
     keep,
     lastRun,
     malachite,
@@ -682,7 +686,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
   const bar = useBarFit();
 
-  return (
+  const page = (
     <StudioContext.Provider value={api}>
       <DocsScope docs={docsAt()}>
         <div className="win studio frame">
@@ -994,4 +998,5 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       </DocsScope>
     </StudioContext.Provider>
   );
+  return <GuestContext.Provider value={guest}>{page}</GuestContext.Provider>;
 }

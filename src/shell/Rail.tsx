@@ -16,6 +16,7 @@ import {
   type WorkspaceEntry,
 } from "./workspace.ts";
 import { HELP, keyWords } from "./docs.ts";
+import { useGuestWhy } from "./guest.ts";
 
 /** Files' width, as it opens. */
 export const FILES_W = 288;
@@ -147,6 +148,8 @@ export function Rail({
   children: ReactNode;
 }) {
   const tree = useRef<FileTreeHandle>(null);
+  const why = useGuestWhy("package.make"); // making one is the host's
+  const makeOff = why ? { disabled: true, why } : {};
   const mark = (cls: string) => (marks[cls] === undefined ? undefined : marks[cls] ? "✓" : "✗");
   const entries: FileEntry[] = visibleEntries(workspace?.entries ?? [], new Set()).flatMap((entry): FileEntry[] => {
     const inner = nested[entry.path];
@@ -247,7 +250,9 @@ export function Rail({
           ]
         : []),
       // Make a package from these… (paperboat#259): before Move to trash, as the mockup has it
-      ...(entry && onMake && !readOnly ? ["-" as const, makeItem(files, () => onMake(files), keyWords(MAKE_WHY))] : []),
+      ...(entry && onMake && !readOnly
+        ? ["-" as const, { ...makeItem(files, () => onMake(files), keyWords(MAKE_WHY)), ...makeOff }]
+        : []),
       ...(entry && one ? ["-" as const, item("copy", "Copy path", () => onCopyPath(one))] : []),
       // Move to trash last, as in the kit's tree and the other apps
       ...(entry && one && own && !readOnly

@@ -1,6 +1,6 @@
 # Give an input a signal
 
-Do this to run a model that has top-level inputs.
+A model with inputs waits for somebody to drive them: a controller in Simplicial, or a larger model. To try it on its own, give each input a signal for the run. Nothing changes in the model.
 
 > [!note] Picture: articula-drive-inputs-stimuli
 > **Shows:** an input with a step, and the level that follows.
@@ -9,27 +9,41 @@ Do this to run a model that has top-level inputs.
 > **Alt:** The row of an input with a step, above a plot of a level.
 > **Caption:** The inflow steps up, and the level follows.
 
-## Steps
+## Step an input
 
-1. Open the model. Each top-level input has a row of its own above the plot.
-2. Choose the signal: **constant**, **step**, **ramp** or **sine**.
-3. Give its values: the value; the height and start time; the slope and start time; or the amplitude and frequency in Hz.
-4. Press {kbd}`Ctrl R`.
+This tank has the inflow `q_in` as its input:
 
-## What you see
+```modelica
+model Tank "A tank with a pump and a drain"
+  parameter Real A = 0.5 "Area of the base in m2";
+  parameter Real k = 0.01 "Size of the drain";
+  Modelica.Blocks.Interfaces.RealInput q_in "Flow from the pump in m3/s";
+  Modelica.Blocks.Interfaces.RealOutput h(start = 0, fixed = true) "Level in m";
+equation
+  A * der(h) = q_in - k * sqrt(max(h, 0));
+end Tank;
+```
 
-The plot shows the input and the outputs.
+1. Above the plot, `q_in` has a row of its own. Choose **step**.
+2. Type `0.01` as the height and `50` as the time.
+3. Type `600` as the stop time in the notch and press {kbd}`Enter`.
 
-## Variations
+The tank stays empty until the pump starts at 50 seconds. Then the level rises, fast at first and slower as more water drains: 0.71 m after 100 seconds of pumping, and close to 1 m at the end, where as much flows out as comes in.
 
-- The default is a constant of 0.
-- A Boolean input is constant true or false, or true from a time on.
-- The signals are kept on this computer only and are not written into the model.
+## Choose the signal
 
-## If it doesn't work
+| Signal | What you give | What the input gets |
+| --- | --- | --- |
+| **constant** | A value | The same value all the time. Every input starts with a constant 0. |
+| **step** | A height and a time | 0 until that time, then the height |
+| **ramp** | A slope and a time | 0 until that time, then a straight line upwards |
+| **sine** | An amplitude and a frequency in Hz | A sine wave around 0 |
 
-- "cannot build the input harness": the message gives OpenModelica's reason.
+A Boolean input is always true, always false, or true from a time on.
+
+The signals belong to your computer, not to the model: others who open the model see their own. For a signal that belongs to the model, place a source from `Modelica.Blocks.Sources` on the diagram and wire it to the input of the part. To drive a model with values that you measured, [[guides/share/import-data|import a data table]].
 
 ## See also
 
-- [[guides/write/choose-the-interface|Choose inputs, outputs and Paperboat parameters]]
+- **Topics:** [[guides/write/choose-the-interface|Choose inputs and outputs]], [[tutorials/station-for-simplicial|Control a model in Simplicial]]
+- **Reference:** [[reference/simulation-settings|Simulation settings]]

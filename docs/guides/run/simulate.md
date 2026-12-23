@@ -1,6 +1,6 @@
 # Simulate a model
 
-Do this to compute how the model behaves over time.
+A simulation computes every variable of a model from a start time to a stop time. You get the curves in a plot at the right, and all other results in the list below it.
 
 > [!note] Picture: articula-simulate-done
 > **Shows:** the notch open after a run.
@@ -11,29 +11,43 @@ Do this to compute how the model behaves over time.
 > **Alt:** The open notch with Simulate, the stop time and the solver, beside a plot.
 > **Caption:** The notch after a run: the time it took, and the keys for the next one.
 
-## Steps
+## Run a model
 
-1. Open a model or a block.
-2. Set the stop time in the notch.
-3. Press {kbd}`Ctrl R`.
+1. Open the model and point at the notch at its foot. The notch opens.
+2. Type the stop time in seconds (2).
+3. Press **Simulate** (1), or {kbd}`Ctrl R` from anywhere.
 
-## What you see
+A line under the plot says *compiling…*, then *simulating…* with the time that has passed, and at the end how long the run took. The first run plots up to three variables; tick others in the list to add them. [[guides/see-results/plot-results|Plot results]] shows how.
 
-A status line shows "compiling" and then "simulating" with the time passed, and at the end "completed in" so many ms. The plot shows up to three variables. The variables list holds every result.
+The mass in the picture hangs on a spring and is let go 10 cm from rest. After five seconds it still swings 3 cm to each side, after ten seconds less than 1 cm.
 
-## Variations
+When a model says how long it wants to run, the notch starts with that time. Otherwise it starts with 1 second.
 
-- **Stop a run:** choose **Stop**, or press {kbd}`Ctrl C` with nothing selected.
-- **Several models open:** choose the one to run in the notch.
-- **Only source, or only plots:** choose **Source only**, **Source and plots** or **Plots only** in {menu}`View`.
-- **A run over five minutes** is ended: Articula limits each OpenModelica call to 5 minutes.
+## Know what takes the time
 
-## If it doesn't work
+Nearly all of a first run goes into building a program from the model: a second or two for a small one, much longer for one with thousands of equations. The run itself takes a fraction of a second for most models. When you only change a number, the build can be left out: [[guides/run/change-parameters|Run again with other values]].
 
-- See [[guides/run/fix-a-stopped-run|Find why a run stopped]].
-- "stop time must be above 0": give a stop time.
+**Stop** in the notch ends a run at any time, and so does {kbd}`Ctrl C` when nothing is selected. A run that takes longer than five minutes, its build included, is ended by Articula.
+
+## Choose what runs
+
+Only a model or a block can be simulated. A connector, a record, a function or a package has no behaviour of its own. When several models are open in tabs, the notch has a list, and runs the one you choose.
+
+In a hub that you share, one model runs at a time and everyone sees the result: [[guides/share/work-in-a-shared-hub|Work in a shared hub]].
+
+## Make room for the plot
+
+{menu}`View > Plots only` gives the whole right side to the plots, **Source only** to the equations, and **Source and plots** shows both. Drag the edge of the panel to make it wider.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| *Too few equations, under-determined system* | The model isn't balanced. [[guides/run/check-a-model\|Check a model]] shows how to find the missing equation. |
+| The curve ends before the stop time | The run stopped early: [[guides/run/fix-a-stopped-run\|Fix a stopped run]]. |
+| The curve has corners | The result has too few points. Raise the number of output intervals: [[guides/run/set-up-a-simulation\|Set up a simulation]]. |
 
 ## See also
 
-- [[guides/run/set-up-a-simulation|Set up a simulation]]
-- [[guides/see-results/plot-results|Plot results]]
+- **Topics:** [[guides/run/drive-inputs|Give an input a signal]], [[guides/run/set-up-a-simulation|Set up a simulation]]
+- **Concepts:** [[concepts/runs|Runs]]

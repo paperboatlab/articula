@@ -1,6 +1,6 @@
 # Run again with other values
 
-Do this to try values without building the model again.
+After a first run you can try other parameter values without building the model again. The second run starts at once, and the plot keeps the first beside it, so you see what the change did.
 
 > [!note] Picture: articula-change-parameters-runs
 > **Shows:** two runs with different damping, and the changed parameter.
@@ -10,26 +10,33 @@ Do this to try values without building the model again.
 > **Alt:** Two oscillations in one plot, the earlier one dashed, and the parameter d below.
 > **Caption:** With four times the damping the mass comes to rest sooner. The run before is dashed.
 
-## Steps
+## Try a value
 
-1. Run the model once.
-2. In the variables list, under **Parameters**, type a new value.
-3. Choose **Re-simulate** in the notch.
+Run the example *02 Mass-spring-damper* once. Then give it four times the damping:
 
-## What you see
+1. In the list below the plot, open **Parameters** and click `d`.
+2. Type `2` in place of `0.5`.
+3. Press **Re-simulate** in the notch.
 
-The run starts at once. The earlier run stays on the plot, dashed, if its values differ.
+Both runs are in the plot, the new one solid and the earlier one dashed (1). With the stronger damper the mass has come to rest after five seconds; before, it was still 3 cm away.
 
-## Variations
+Change as many parameters as you like before a run. The notch counts them, as in *Re-simulate · 2 changed*, and **Revert** takes the fields back to the values of the run you see.
 
-- **Go back:** **Revert** returns the fields to the values of the run shown.
-- **Keep the value:** choose **Keep in model** next to the parameter to write it into the model.
-- The list shows the model's own numeric parameters. Values changed here are for this run only.
+## Keep a value, or leave it
 
-## If it doesn't work
+A value you type here is for the runs only. The model keeps its own, and the row shows both. **Keep in model** (3) writes the new value into the model's text, and **The model's 0.5** goes back.
 
-- The model is built again when you change the text, the stop or start time, the intervals, the tolerance, an input signal or the result format.
+The list holds the numbers at the top of the model. To change a value inside a part this way, [[guides/write/set-parameters|join it to a parameter of the model]] first.
+
+## Compare several runs
+
+Articula keeps the last six runs of a model. Each has a chip above the plot with what was changed, such as *run 2 · d=2*. Click a chip to look at that run.
+
+## When the model is built again
+
+Some changes go deeper than a number, and the next run builds the program again. That is so when you change the text or the diagram, the start or stop time, the number of output intervals, the tolerance, the signal of an input, or what the result holds. **Re-simulate** notices this by itself.
 
 ## See also
 
-- [[concepts/runs|Runs]]
+- **Topics:** [[guides/see-results/plot-results|Plot results]], [[guides/share/import-data|Import parameters and data]] to set many values from a file
+- **Concepts:** [[concepts/runs|Runs]]

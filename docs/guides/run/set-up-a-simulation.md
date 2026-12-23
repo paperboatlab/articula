@@ -1,6 +1,6 @@
 # Set up a simulation
 
-Do this to choose the solver, the tolerance, the output or a flag of the run.
+Most models run well with the settings Articula starts with. Open **Simulation setup** when a curve looks coarse, a run is slow, or you want to know how far to trust the numbers.
 
 > [!note] Picture: articula-set-up-a-simulation-dialog
 > **Shows:** the Simulation setup dialog on its first tab.
@@ -9,29 +9,55 @@ Do this to choose the solver, the tolerance, the output or a flag of the run.
 > **Alt:** The Simulation setup dialog with start and stop time, solver and tolerance.
 > **Caption:** The first tab: times, solver and tolerance.
 
-## Steps
+{menu}`Model > Simulation setup…` opens the dialog, and so does the chip in the notch, which shows the solver and the tolerance, for example *DASSL · 1e-6*.
 
-1. Choose the solver chip in the notch, or {menu}`Model > Simulation setup…`.
-2. On **General**, choose the method, the tolerance, the number of output intervals and the start time.
-3. On **Output**, choose the result format and what it holds.
-4. On **Simulation flags**, add flags or log output if you need them.
-5. Leave **Keep in the model** on to write the setup into the model.
-6. Choose **Done**, or **Simulate** to run at once.
+## Get a smooth curve
 
-## What you see
+**Output intervals** says how many points the result has. With 20 intervals over ten seconds, there is one point every half second, and the curve of a swinging mass has corners. Take 500 and it is smooth.
 
-The chip shows the method and tolerance, for example "DASSL · 1e-6".
+More points don't make the result more exact. The solver chooses its own steps between them, as small as the tolerance demands.
 
-## Variations
+## Choose the solver
 
-- **Back to the defaults:** choose **Defaults**.
-- With **Keep in the model** off, or for an example, the setup is kept in the browser for that model only.
+A **solver** is the method that steps through time. **DASSL**, the default, changes its step as it goes: long where little happens, short where much does. It also copes with **stiff** models, which have very fast and very slow parts at once, such as an electric motor with its short electrical and long mechanical time constants. Stay with it unless you have a reason.
 
-## If it doesn't work
+| You want | Choose |
+| --- | --- |
+| A result you can trust | **DASSL**, or **IDA** and **CVODE** as a second opinion |
+| To see whether a surprise comes from the solver | Another solver. When two agree, it is the model |
+| The same steps as a controller or a real-time simulator | A fixed-step solver, such as **Runge–Kutta 4** or **Euler** |
 
-- A flag is refused: the setup sets it itself, or it is not a simulation flag.
+A fixed-step solver takes exactly one step for each output interval, and has no tolerance. Whether the steps are short enough is up to you. For the mass on its spring, with 500 intervals over ten seconds, the difference is large:
+
+| Solver | Position after 10 s |
+| --- | --- |
+| DASSL, tolerance 1e-6 | 0.00822 m |
+| Runge–Kutta 4 | 0.00823 m |
+| Euler | 0.0220 m |
+
+## Set the tolerance
+
+**Tolerance** is the error that DASSL, IDA, CVODE and GBODE may make in a step, relative to the value. The default 1e-6 is right for most models. To see how exact a result is, run once more with 1e-8 and compare: digits that stay the same can be trusted. The position in the table moves from 0.00822 m to 0.00823 m, so its first two digits were right.
+
+## Choose what the result holds
+
+The **Output** tab matters for large models. **Variable filter** keeps only the variables whose names match a pattern, such as `load.*`, and **Protected variables** adds those that a class keeps to itself. The format **mat** stores the parameters too; **csv** can be read by any program.
+
+## Ask OpenModelica for more
+
+The **Simulation flags** tab is for the options of OpenModelica itself. Its **Log** choices make a run say more about its start, its steps or its equations, which helps to [[guides/run/fix-a-stopped-run|find out why it stopped]].
+
+## Keep the setup
+
+With **Keep in the model** on, **Done** writes the setup into the model's text, where every Modelica program reads it, and everyone who opens the model runs it the same way:
+
+```modelica
+annotation(experiment(StartTime = 0, StopTime = 10, Tolerance = 1e-6, Interval = 0.02));
+```
+
+With it off, the setup stays in your browser and the model isn't touched. That is also so for an example. **Defaults** goes back to the settings Articula starts with.
 
 ## See also
 
-- [[reference/simulation-settings|Simulation settings]]
-- [[concepts/runs|Runs]]
+- **Concepts:** [[concepts/runs|Runs]]
+- **Reference:** [[reference/simulation-settings|Simulation settings]], every solver, option and limit

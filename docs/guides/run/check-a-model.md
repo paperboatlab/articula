@@ -1,13 +1,26 @@
 # Check a model
 
-Do this after a change, to find errors before a run.
+A check reads the whole model without running it. Does every name exist? Do the parts fit together? Are there as many equations as unknowns? It takes a second or two and finds most mistakes before a run does. Articula checks each time you save the text; press {kbd}`Ctrl Shift C` to check at any other time.
 
-## Steps
+The tank on this page passes the check:
 
-1. Open the model.
-2. Press {kbd}`Ctrl Shift C`, or choose **Check** in the top bar.
-3. Read the result in the notch.
-4. If there are errors, open the Console with {kbd}`` Ctrl ` `` and choose the **Messages** tab.
+```modelica
+model Tank "A tank with a hole in its floor"
+  parameter Real A = 1 "Area of the base in m2";
+  parameter Real k = 0.04 "Size of the hole";
+  Real h(start = 1, fixed = true) "Level in m";
+  Real q_in "Flow in, in m3/s";
+  Real q_out "Flow out, in m3/s";
+equation
+  A * der(h) = q_in - q_out;
+  q_in = 0.05;
+  q_out = k * sqrt(h);
+end Tank;
+```
+
+The notch says **balanced**: three equations for the three unknowns `h`, `q_in` and `q_out`. Parameters aren't unknowns, because they have their values already.
+
+## A missing equation
 
 > [!note] Picture: articula-check-a-model-notch
 > **Shows:** the open notch of a model with one equation too few.
@@ -16,9 +29,11 @@ Do this after a change, to find errors before a run.
 > **Alt:** The notch says under-determined by 1.
 > **Caption:** The notch counts: three unknowns, two equations.
 
-## What you see
+Take the last equation away and save. Nothing is misspelt, but nothing says any longer how fast the water leaves. The notch says so: *under-determined by 1 · 2 / 3 (1 fewer equation than unknowns)*.
 
-A check mark in the notch: the model is balanced and has no errors.
+To find what is missing, go through the unknowns and ask of each which equation gives it a value. When you simulate such a model all the same, OpenModelica names the one that is left over, here `q_out`. A model with more equations than unknowns is called **unbalanced**; there, two equations say something about the same unknown.
+
+## A wrong name
 
 > [!note] Picture: articula-check-a-model-messages
 > **Shows:** an error in the Console, with its file and line.
@@ -27,20 +42,36 @@ A check mark in the notch: the model is balanced and has no errors.
 > **Alt:** An error card in the Console with the name that was not found and a link to its line.
 > **Caption:** A message says what is wrong and where. Its link opens the line.
 
-## Variations
+Now write the last equation as `q_out = k * sqrt(H)`. Modelica tells capital letters from small ones, and the model has no `H`:
 
-- **After a save in the Text view** the check runs by itself.
-- **A whole package:** in Files, open the package's menu and choose **Check all**. It checks every model, block and class, skips partial ones, and ends with how many pass. The rows carry marks.
-- **From a terminal:** `articula check Model.mo` ([[reference/commands|Commands]]).
+*Variable H not found in scope Tank.*
 
-## If it doesn't work
+The notch counts the errors, and the **Messages** tab of the Console ({kbd}`` Ctrl ` ``) shows each one with its file and line. Click a message to go to the line.
 
-- "under-determined" or "unbalanced": see [[concepts/balance|Balance]].
-- "X.y needs a value": set that parameter.
-- An unconnected flow port is legal, but may be what you forgot. The notch offers **Fix: Ground** for an electrical pin and **Fix: Fixed** for a flange.
-- Articula says it did not run this folder's code: see [[concepts/openmodelica|OpenModelica and Articula]].
+## A connector with nothing on it
+
+A pin or a shaft that is wired to nothing is allowed: no current flows through it, and no torque. Mostly it was forgotten. The notch names it, for example *C1.n unconnected*, and offers a part that closes it: **Fix: Ground** for an electrical pin, **Fix: Fixed** for a shaft.
+
+A part whose class has no default for a parameter is named too, as in *R1.R needs a value*. Click the part and [[guides/write/set-parameters|type the value]].
+
+## Check a whole package
+
+In Files, right-click a package and choose **Check all**. Every model, block and class in it is checked, and its row gets a mark. The Console sums it up:
+
+*Check all in Tanks: 3 of 3 pass · 2.1 s*
+
+Partial classes are skipped. They leave something open on purpose, for the classes that extend them.
+
+`articula check` does the same for one file in a terminal, for example in a script that tests your models: [[reference/commands|Commands]].
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| *not checked* | The folder holds code that could run a program, and you haven't allowed it. The notice above the model shows the code and has **Allow**: [[concepts/openmodelica\|OpenModelica and Articula]]. |
+| The check passes, and the simulation doesn't start | A check counts equations; it doesn't solve them. A circuit without a ground passes, for example. See [[guides/run/fix-a-stopped-run\|Fix a stopped run]]. |
 
 ## See also
 
-- [[reference/messages|Messages]]
-- [[reference/interface|Interface]]
+- **Concepts:** [[concepts/balance|Balanced models]] explains the count, with connectors too
+- **Reference:** [[reference/messages|Messages]]

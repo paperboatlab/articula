@@ -37,6 +37,7 @@ import {
 } from "./notch.ts";
 import "./notch.css";
 import { HELP } from "../shell/docs.ts";
+import { useGuestWhy } from "../shell/guest.ts";
 
 /** What the open notch drops, in turn, when its room is short (the kit's `drops`): the word in an error, the solver, the
  *  error inline (behind its key, the popover has it whole), the minor keys' words (Simulate and Revert beside
@@ -131,6 +132,8 @@ export function RunNotch({
     error?: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const exportOff = useGuestWhy("file.export");
+  const serveOff = useGuestWhy("station.serve"); // a station answers on the host's own computer
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   // an export's or a station's last word goes to the Console
   const report = (res: ExportOutcome) => onLog?.(res.line, res.ok ? "info" : "error");
@@ -374,15 +377,17 @@ export function RunNotch({
     {
       id: "export",
       label: "Export station…",
-      disabled: blocked || !onExport,
-      why: !canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words,
+      disabled: !!exportOff || blocked || !onExport,
+      why:
+        exportOff ??
+        (!canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words),
       run: () => onExport?.(),
     },
     {
       id: "start",
       label: running ? "Restart the station" : "Start in Simplicial",
-      disabled: blocked,
-      why: !canExport ? why : balance.words,
+      disabled: !!serveOff || blocked,
+      why: serveOff ?? (!canExport ? why : balance.words),
       run: () => void handleExport("serve"),
     },
     ...(running?.ready

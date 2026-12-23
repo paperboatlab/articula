@@ -18,6 +18,7 @@ import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import type { OmcStatus } from "../omc/omc.ts";
 import { usePage } from "../state/page.tsx";
 import { HELP } from "./docs.ts";
+import { useGuestWhy } from "./guest.ts";
 import { MENUS } from "./menus.ts";
 
 type General = ComponentProps<typeof GeneralSettings>;
@@ -59,6 +60,8 @@ export function SettingsDialog({
   onClosePlace: () => void;
 }) {
   const { state, dispatch } = usePage();
+  const exportOff = useGuestWhy("file.export");
+  const closeOff = useGuestWhy("file.closeWorkspace");
   const page = state.dialogs.settings;
   if (!page) return null;
   const close = () => dispatch({ type: "dialogs/close", dialog: "settings" });
@@ -116,8 +119,8 @@ export function SettingsDialog({
                   <SettingRow label="Station" hint="A model or block becomes a Paperboat station (.pst) for Simplicial">
                     <Key
                       size="sm"
-                      disabled={!exportReady}
-                      title={exportWhy || undefined}
+                      disabled={!exportReady || !!exportOff}
+                      title={exportOff ?? (exportWhy || undefined)}
                       onClick={() => (close(), onExport())}
                     >
                       Export station…
@@ -159,7 +162,12 @@ export function SettingsDialog({
                           </SettingRow>
                         )}
                         <SettingRow label="Close hub" hint="Back to the Start page">
-                          <Key size="sm" onClick={() => (close(), onClosePlace())}>
+                          <Key
+                            size="sm"
+                            disabled={!!closeOff}
+                            title={closeOff}
+                            onClick={() => (close(), onClosePlace())}
+                          >
                             Close hub
                           </Key>
                         </SettingRow>

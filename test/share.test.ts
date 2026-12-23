@@ -138,6 +138,23 @@ test("a server with no rules for guests is never shared", { skip }, async (t) =>
   await assert.rejects(shared(t), /no rules for guests/);
 });
 
+test("a server that is slow to give its first answer is waited for", { skip }, async (t) => {
+  process.env.FAKE_SLOW = "6000";
+  t.after(() => delete process.env.FAKE_SLOW);
+  const { at } = await shared(t);
+  assert.equal((await fetch(`${at}/api/file`, { headers: { "x-who": "ada" } })).status, 200);
+});
+
+test("a server that never answers ends the start, and says so", { skip }, async (t) => {
+  process.env.FAKE_SLOW = "60000";
+  process.env.ARTICULA_SERVER = path.resolve("test/fixtures/share-server.mjs");
+  t.after(() => delete process.env.FAKE_SLOW);
+  await assert.rejects(
+    mountShared("/hubs/Furuta Lab", { execute: false }, () => undefined, 1500),
+    /didn't answer/,
+  );
+});
+
 async function until(done: () => boolean) {
   for (let i = 0; i < 200; i++, await delay(10)) if (done()) return;
   assert.fail("nothing came of it");

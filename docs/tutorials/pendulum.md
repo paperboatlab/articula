@@ -1,6 +1,6 @@
 # Build a pendulum in 3D
 
-Put a bar on a joint, let it swing, and slow it down with friction.
+A bar hangs on a joint and swings. You put it together from three parts of the library that know how bodies move in space, watch it in 3D, and then slow it down with a damper.
 
 > [!note] Picture: articula-pendulum-view
 > **Shows:** a pendulum in 3D, on its way down.
@@ -10,6 +10,38 @@ Put a bar on a joint, let it swing, and slow it down with friction.
 > **Alt:** A pendulum in the 3D view, a bar on a joint.
 > **Caption:** The pendulum of this page: a bar that hangs on a joint and swings.
 
+## Before you start
+
+You need the Modelica Standard Library: [[guides/organise/manage-libraries|Install Modelica libraries]].
+
+## Name the parts
+
+1. Open a folder and press {kbd}`Ctrl N`. Type `Pendulum` and choose **Create**.
+2. Choose **Text** at the top right, replace the text with this and press {kbd}`Ctrl S`:
+
+```modelica
+model Pendulum "A bar that swings on a joint"
+  inner Modelica.Mechanics.MultiBody.World world;
+  Modelica.Mechanics.MultiBody.Joints.Revolute joint(
+    phi(start = 0, fixed = true), w(start = 0, fixed = true));
+  Modelica.Mechanics.MultiBody.Parts.BodyBox arm(
+    r = {0.5, 0, 0}, width = 0.06);
+end Pendulum;
+```
+
+You could have dragged the parts onto the diagram as in [[tutorials/rc-circuit|Build an RC circuit from parts]]. Written like this, they have good names from the start.
+
+- `world` holds the origin of all coordinates and gravity, which pulls down along y. The word `inner` lets the other parts find it.
+- `joint` lets things turn about one axis, here z, the one that points at you. The start values say that it begins at the angle 0 and at rest.
+- `arm` is a bar of steel. `r` leads from one end to the other: half a metre along x. It is 6 cm wide and high, and weighs 14 kg.
+
+## Wire them
+
+Choose **Diagram**. The three parts stand in a row. Drag them apart, then draw two wires:
+
+1. From the right connector of `world` to the left one of `joint`.
+2. From the right connector of `joint` to the left one of `arm`.
+
 > [!note] Picture: articula-pendulum-diagram
 > **Shows:** the parts of the pendulum, wired.
 > **State:** `Pendulum` at the end of the first stage in the **Diagram** view, fitted; nothing selected.
@@ -17,6 +49,55 @@ Put a bar on a joint, let it swing, and slow it down with friction.
 > **Alt:** The diagram of a pendulum: the world, a joint and a body.
 > **Caption:** The world, a joint and a body: three parts make a pendulum.
 
+A wire between such parts is a rigid joint. The left side of the joint can't move, because it sits on the world, and the arm moves with its right side.
+
+## Let it swing
+
+1. Open the notch and type `5` as the stop time.
+2. Press {kbd}`Ctrl R`.
+3. Choose **3D** at the top right, and press {kbd}`Space`.
+
+The arm falls from the horizontal, swings through and comes up on the other side, just as high. Drag in the view to turn it, and turn the wheel to come closer.
+
+For the numbers, tick `phi` under `joint`. The angle goes from 0 to −180° and back in 1.37 seconds, again and again, because nothing takes energy away. It is negative because a turn from x towards y counts as positive, and the arm falls the other way.
+
+## Slow it down
+
+Friction acts between the two sides of the joint. The joint shows its axle only when you ask for it:
+
+1. Choose **Diagram** and double-click `joint`. Turn on `useAxisFlange` and press **OK**. The joint has two more connectors now, `axis` and `support`.
+2. Press {kbd}`/`, type `Damper` and choose the one from `Mechanics.Rotational`. It is called `D1`. Drag it above the joint.
+3. Wire its left side to `support` and its right side to `axis`.
+4. Click `D1` and type `1` for `d`.
+5. Open the notch, type `10` as the stop time and press {kbd}`Ctrl R`.
+
+The arm still swings through, but only to −156°, and each swing is smaller than the last. After ten seconds it hangs almost straight down, at −91°.
+
+This is the model you have built, without the places on the diagram:
+
+```modelica
+model Pendulum "A bar that swings on a joint"
+  inner Modelica.Mechanics.MultiBody.World world;
+  Modelica.Mechanics.MultiBody.Joints.Revolute joint(
+    phi(start = 0, fixed = true), w(start = 0, fixed = true),
+    useAxisFlange = true);
+  Modelica.Mechanics.MultiBody.Parts.BodyBox arm(
+    r = {0.5, 0, 0}, width = 0.06);
+  Modelica.Mechanics.Rotational.Components.Damper D1(d = 1);
+equation
+  connect(world.frame_b, joint.frame_a);
+  connect(joint.frame_b, arm.frame_a);
+  connect(D1.flange_a, joint.support);
+  connect(D1.flange_b, joint.axis);
+end Pendulum;
+```
+
+## Go on from here
+
+- Hang a second joint and a second arm on the free end of the first. The example *05 Double pendulum* is that model: [[guides/organise/open-examples|Open an example]].
+- Put a motor in place of the damper. The parts of `Mechanics.Rotational` and of `Electrical` fit onto the same axle.
+
 ## See also
 
-- **Topics:** [[guides/see-results/view-in-3d|Watch a model in 3D]]
+- **Topics:** [[guides/see-results/view-in-3d|Watch a model in 3D]], [[guides/write/set-parameters|Set the parameters of a part]]
+- **Concepts:** [[concepts/libraries|Libraries]]

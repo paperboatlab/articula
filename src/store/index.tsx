@@ -246,7 +246,7 @@ export function useStudioStore(
   status: OmcStatus,
   readOnly?: string,
 ): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep; reread: () => void } {
-  const [model, setModel] = useState<StudioModel | null>(null);
+  const [model, setShown] = useState<StudioModel | null>(null);
   const [dirty, setDirtyState] = useState(false);
   const dirtyNow = useRef(false); // as of the queue's last job: a save queued behind an edit sees it
   /** The model's text as it was saved or opened, read at the first edit after: an undo back to it is clean (#252). */
@@ -279,7 +279,12 @@ export function useStudioStore(
   const [ready, setReady] = useState(false);
   const looks = useRef<IconCache>(new Map());
   const current = useRef<StudioModel | null>(null);
-  current.current = model;
+  /** Shows `next`, and `current` has it at once: a queued job runs before React renders, and must not find the model
+   *  that was shown before. */
+  const setModel = useCallback((next: StudioModel | null) => {
+    current.current = next;
+    setShown(next);
+  }, []);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const say = useCallback((words: string, failed?: boolean) => setNotice(words ? { text: words, failed } : QUIET), []);
@@ -303,8 +308,10 @@ export function useStudioStore(
   const refresh = useCallback(async () => {
     const m = current.current;
     if (!m) return;
-    setModel(await readModel(omc, m.name, m.file, looks.current));
-  }, [omc]);
+    const next = await readModel(omc, m.name, m.file, looks.current);
+    // another model shown while this one was read stays
+    if (current.current === m) setModel(next);
+  }, [omc, setModel]);
 
   /** The model's file loaded into omc again, and the journal made again on it: omc lost the class (another folder or
    *  hub was open since), or holds another file's class of its name (another window opened it). */
@@ -467,7 +474,7 @@ export function useStudioStore(
     return () => {
       live = false;
     };
-  }, [omc]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [omc, setModel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- undo over the model's parts and wires ---
   const nodes = useMemo<PartNode[]>(
@@ -1009,6 +1016,7 @@ export function useStudioStore(
       own,
       reload,
       live,
+      setModel,
     ],
   );
 

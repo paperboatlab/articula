@@ -31,6 +31,9 @@ bool asked_to_run();
 const std::set<std::string_view>& reading_functions();
 bool evaluates_nothing(std::string_view expr);
 
+// The first string in `expr`, unescaped: the file of a loadFile.
+std::string first_string(std::string_view expr);
+
 // The functions `expr` has omc call, the outer one first: not what stands in a string or a comment, nor what omc takes
 // as text ($Code(…), an annotation). A dotted name is one, however it is spaced.
 std::vector<std::string> calls_in(std::string_view expr);

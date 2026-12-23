@@ -792,6 +792,7 @@ json op_save(Omc& omc, const json& in) {
     write_file(file, listed + "\n");
   } else {
     write_file(file, saved_text(omc, model, source));
+    omc.wrote(file);
   }
   return {{"file", file}};
 }

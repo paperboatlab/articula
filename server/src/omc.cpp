@@ -363,7 +363,10 @@ struct Omc::Impl {
   static constexpr std::chrono::milliseconds kCancelWithin{5000};
   bool cancel_unsure = false;
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
-  std::optional<bool> acts;         // what judge() found of the code omc holds; unset once that may have changed
+  // The Modelica files omc read, each with what it held then: where one holds something else by now, what omc holds
+  // isn't what the folder's files say.
+  allow::Contents read_as;
+  std::optional<bool> acts;  // what judge() found of the code omc holds; unset once that may have changed
   std::optional<std::set<std::string>> classes;  // the top-level classes omc holds; unset with `acts`
   std::optional<std::set<std::string>> names;    // the libraries' names it holds code against; unset when omc loads
   std::future<void> ahead;                       // the libraries' names being read
@@ -549,6 +552,82 @@ struct Omc::Impl {
     }
   }
 
+  // exchange, noting what a loadFile reads: taken before omc reads it, so that a change meanwhile shows
+  std::optional<std::string> load(std::string_view expr, std::chrono::milliseconds timeout) {
+    allow::Contents seen;
+    if (expr.starts_with("loadFile(")) seen = allow::read_by(first_string(expr));
+    auto out = exchange(expr, timeout);
+    if (out == "true")
+      for (auto& [file, held] : seen) read_as.insert_or_assign(file, std::move(held));
+    return out;
+  }
+
+  // Whether a file omc read holds something else by now, or is gone.
+  bool stale() const {
+    return std::ranges::any_of(read_as, [](const auto& one) {
+      std::error_code ec;
+      return !fs::exists(one.first, ec) || allow::digest(one.first) != one.second;
+    });
+  }
+
+  // omc's answer to `expr`, asked with the session up and past every check: a session that gives none is an error.
+  std::string answer(std::string_view expr, std::chrono::milliseconds timeout) {
+    if (auto out = exchange(expr, timeout)) return *out;
+    throw OmcError("omc did not answer");
+  }
+
+  // The files read that are gone: their classes go from omc too, so that they count no longer.
+  void forget_gone(std::chrono::milliseconds timeout) {
+    std::set<fs::path> gone;
+    for (const auto& [file, held] : read_as)
+      if (std::error_code ec; !fs::exists(file, ec)) gone.insert(fs::weakly_canonical(file, ec));
+    if (gone.empty()) return;
+    // a file's classes are at the top, or in a package that is a folder
+    std::vector<std::string> left;
+    const auto list = [&](const std::string& expr) {
+      for (const OmValue& cls : parse_value(answer(expr, timeout)).items) left.push_back(cls.atom);
+    };
+    list("getClassNames()");
+    while (!left.empty()) {
+      const std::string cls = std::move(left.back());
+      left.pop_back();
+      const fs::path source = parse_value(answer("getSourceFile(" + cls + ")", timeout)).atom;
+      if (std::error_code ec; gone.contains(fs::weakly_canonical(source, ec))) {
+        if (answer("deleteClass(" + cls + ")", timeout) != "true") throw OmcError("cannot unload " + cls);
+      } else if (source.filename() == "package.mo") {
+        list("getClassNames(" + cls + ", qualified=true)");
+      }
+    }
+    std::erase_if(read_as, [](const auto& one) {
+      std::error_code ec;
+      return !fs::exists(one.first, ec);
+    });
+    acts.reset(), classes.reset();
+  }
+
+  // Reads again what omc holds of a file that holds something else by now, so that what is evaluated is what the files
+  // say. True when omc may hold something else after it; throws where it can't.
+  bool reread(std::chrono::milliseconds timeout) {
+    std::set<fs::path> again;
+    bool gone = false;
+    for (const auto& [file, held] : read_as) {
+      std::error_code ec;
+      const bool there = fs::exists(file, ec);
+      if (there && allow::digest(file) == held) continue;
+      gone = gone || !there;
+      // a package's own two files are read with the whole package
+      if (file.filename() == "package.mo" || file.filename() == "package.encoding") again.insert(package_of(file));
+      else if (there) again.insert(file);
+    }
+    for (const fs::path& file : again)
+      if (!file.empty() && load("loadFile(" + quote(file.string()) + ")", timeout) != "true")
+        throw OmcError("cannot read " + file.string() + " again");
+    if (gone) forget_gone(timeout);
+    if (again.empty() && !gone) return false;
+    acts.reset(), classes.reset();
+    return true;
+  }
+
   // where libraries are installed for this session: yours, the workspace's package volume and omc's home
   std::vector<fs::path> library_places() {
     std::lock_guard lock(mutex);
@@ -592,8 +671,9 @@ struct Omc::Impl {
           acts.reset();  // what a new session loads is read from the files as they are now
           classes.reset();
           names.reset();
+          read_as.clear();
           if (again)  // a restart: load what the old omc had loaded
-            for (const auto& r : replay) exchange(r, timeout);
+            for (const auto& r : replay) load(r, timeout);
         }
         if (check) {
           const int session = sessions;
@@ -603,7 +683,7 @@ struct Omc::Impl {
           if (session != sessions) continue;  // omc started again under the check
         }
         cancelled = false;
-        if (auto out = exchange(expr, timeout)) {
+        if (auto out = load(expr, timeout)) {
           restarts = 0;
           if ((expr.starts_with("loadModel(") || expr.starts_with("loadFile(")) && *out == "true")
             if (std::find(replay.begin(), replay.end(), expr) == replay.end()) replay.emplace_back(expr);
@@ -667,8 +747,13 @@ Omc::Held Omc::look(bool where) {
   try {
     const fs::path& project = impl_->options.project;
     const auto libraries = [&] { return installed_libraries(*this, project, impl_->library_places()); };
-    if (!impl_->acts) impl_->acts = folder_acts(*this, libraries(), impl_->replay, impl_->names, guests);
-    if (!*impl_->acts) return out;  // the usual folder: nothing more is read or asked
+    const auto acts = [&] {
+      if (!impl_->acts) impl_->acts = folder_acts(*this, libraries(), impl_->replay, impl_->names, guests);
+      return *impl_->acts;
+    };
+    if (!acts()) return out;  // the usual folder: nothing more is read or asked
+    // what is judged, and then evaluated, is what the files say: one changed since omc read it is read again
+    if (impl_->runtime >= 0 && impl_->reread(impl_->options.timeout) && !acts()) return out;
     const std::vector<fs::path> installed = libraries();
     const FolderCode code = folder_code(*this, project, installed, impl_->replay);
     out.files = allow::contents(project, code.outside);
@@ -709,6 +794,8 @@ std::optional<Omc::Before> Omc::may_carry(bool all) {
     const fs::path& project = impl_->options.project;
     const std::vector<fs::path> libraries = installed_libraries(*this, project, impl_->library_places());
     const FolderCode code = folder_code(*this, project, libraries, impl_->replay);
+    // carried only while omc holds what the files say: what it saves is then read from them
+    if (impl_->stale()) return std::nullopt;
     Before before{project, {}};
     if (all) before.files = allow::contents(project, code.outside);
     if (files_would_act(project, code, impl_->acting(libraries)) &&
@@ -726,7 +813,13 @@ void Omc::carry(const Before& before, const fs::path& only) {
     const fs::path& project = impl_->options.project;
     if (project != before.project) return;  // another folder than the one asked of
     const std::vector<fs::path> libraries = installed_libraries(*this, project, impl_->library_places());
+    // a class this write took away counts no longer, so goes before omc is asked what it holds
+    if (only.empty()) impl_->forget_gone(impl_->options.timeout);
     const FolderCode code = folder_code(*this, project, libraries, impl_->replay);
+    // omc held what the files said when this write began: what they say after it is its own
+    if (only.empty())
+      for (auto& [file, held] : impl_->read_as)
+        if (std::error_code ec; fs::exists(file, ec)) held = allow::digest(file);
     if (!files_would_act(project, code, impl_->acting(libraries))) return;
     const allow::Contents now = allow::contents(project, code.outside);
     if (!only.empty()) {
@@ -745,6 +838,14 @@ void Omc::carry(const Before& before, const fs::path& only) {
     allow::allow(allow::key(project, now, code.unsaved), project, now);
   } catch (const std::exception&) {  // not kept: it asks
   }
+}
+
+void Omc::wrote(const fs::path& file) {
+  const std::lock_guard lock(impl_->mutex);
+  std::error_code ec;
+  const fs::path written = fs::weakly_canonical(file, ec);
+  for (auto& [one, held] : impl_->read_as)
+    if (fs::weakly_canonical(one, ec) == written) held = allow::digest(one);
 }
 
 // Every failure to tell is a refusal too.
@@ -1100,16 +1201,21 @@ std::string quote(std::string_view text) {
   return out + '"';
 }
 
+std::filesystem::path package_of(const std::filesystem::path& file) {
+  std::filesystem::path top;
+  for (auto dir = file.parent_path(); std::filesystem::exists(dir / "package.mo"); dir = dir.parent_path()) {
+    top = dir / "package.mo";
+    if (dir.parent_path() == dir) break;
+  }
+  return top;
+}
+
 // The outermost package.mo loads the whole package, subpackages included when package.order names
 // them; loading a subpackage's package.mo directly would be read as a new top-level package
 // ("expected within ;").
 void load_packages(Omc& omc, const std::filesystem::path& file, bool force) {
   namespace fs = std::filesystem;
-  fs::path top;
-  for (fs::path dir = file.parent_path(); fs::exists(dir / "package.mo"); dir = dir.parent_path()) {
-    top = dir / "package.mo";
-    if (dir.parent_path() == dir) break;
-  }
+  const fs::path top = package_of(file);
   if (top.empty()) return;
   static std::mutex mutex;
   static std::set<std::string> loaded;

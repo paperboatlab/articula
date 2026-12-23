@@ -135,6 +135,8 @@ class Omc {
   bool allow_code(const std::string& key);
   // Allows the code as it is: a person asked to run it.
   void allow_code();
+  // omc's own text is what was just written into `file`.
+  void wrote(const std::filesystem::path& file);
   // Asked before the window writes in the folder: something where what is there may be evaluated (none of it runs or
   // writes, or it was allowed). carry(), once it has written, keeps it so. `all`: what each file holds is taken too, for
   // a write that takes long.
@@ -215,6 +217,9 @@ struct OmValue {
 };
 OmValue parse_value(std::string_view text);  // throws OmcAnswerError on malformed text
 std::string quote(std::string_view text);    // a Modelica string literal
+
+// The outermost package.mo at or above `file`'s folder, "" when it is in no package.
+std::filesystem::path package_of(const std::filesystem::path& file);
 
 // A class inside a package needs its package loaded first: omc's loadFile on a file with
 // `within Pkg.Sub` fails when Pkg is not there. Loads the outermost package.mo above `file` (once per

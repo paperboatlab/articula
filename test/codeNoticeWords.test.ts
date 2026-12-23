@@ -15,6 +15,7 @@ const CODE: HeldCode = {
   class: "Greenhouse.readProbe",
   changed: false,
   shared: false,
+  may_run: true,
 };
 
 /** The line's words and its keys' names, as drawn. */
@@ -51,10 +52,15 @@ test("code that was allowed and changed since says so", () => {
 });
 
 test("a guest of a shared hub has no key to allow, and none to show what it can't open", () => {
-  const words =
-    "This hub has code that can run a program. readProbe in Greenhouse/package.mo. " +
-    "Only the person who shares the hub can allow it.";
-  assert.deepEqual(said({ shared: true }), { words, keys: ["Show code"] });
+  const at = "This hub has code that can run a program. readProbe in Greenhouse/package.mo. ";
+  assert.deepEqual(said({ shared: true }), {
+    words: `${at}Only the person who shares the hub can allow it.`,
+    keys: ["Show code"],
+  });
+  assert.deepEqual(said({ shared: true, may_run: false }), {
+    words: `${at}The host hasn't allowed running code in this hub.`,
+    keys: ["Show code"],
+  });
   assert.deepEqual(said({ shared: true, path: "", inside: false }).keys, []);
 });
 

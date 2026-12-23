@@ -4,7 +4,6 @@
 import { Banner, Key } from "@paperboatlab/ui";
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 import type { OmcClient } from "../omc/omc.ts";
-import { HELP } from "./docs.ts";
 
 /** What the server's `code` op says: whether evaluating is refused, what allowing would allow, and where the code is:
  *  `file` as the folder names it, `path` to open it at `line` ("" where it can't be opened), `inside` the folder or not. */
@@ -18,6 +17,8 @@ export type HeldCode = {
   class: string;
   changed: boolean;
   shared: boolean;
+  /** Whether who asks may run code at all: false for a guest of a hub whose host didn't allow it. */
+  may_run: boolean;
 };
 
 /** A class's own name, the last of its path: `'a.b'` is one name. */
@@ -35,47 +36,48 @@ export function CodeNotice({ code, onShow, onAllow }: { code: HeldCode; onShow: 
       where && <code>{where}</code>
     );
   return (
-    <div data-help={HELP["code-notice"]} style={{ display: "contents" }}>
-      <Banner
-        label="This folder's code"
-        className="code-notice"
-        keys={
-          <>
-            {code.path && (
-              <Key size="sm" onClick={onShow}>
-                Show code
-              </Key>
-            )}
-            {code.key && !code.shared && (
-              <Key size="sm" kind="primary" title="Allow this code, as it is now, on this computer" onClick={onAllow}>
-                Allow
-              </Key>
-            )}
-          </>
-        }
-      >
-        {!code.key && !code.shared ? (
-          <>
-            <b>Articula couldn't check this folder's code.</b> It isn't evaluated.
-          </>
-        ) : code.shared ? (
-          <>
-            <b>This hub has code that can run a program.</b> {at}
-            {at && ". "}Only the person who shares the hub can allow it.
-          </>
-        ) : code.changed ? (
-          <>
-            <b>The code you allowed has changed.</b> {at}
-            {at && ", changed outside Articula."}
-          </>
-        ) : (
-          <>
-            <b>This folder has code that can run a program.</b> {at}
-            {at && ". "}Until you allow it, the diagram is drawn without inherited parts or the values it computes.
-          </>
-        )}
-      </Banner>
-    </div>
+    <Banner
+      label="This folder's code"
+      className="code-notice"
+      keys={
+        <>
+          {code.path && (
+            <Key size="sm" onClick={onShow}>
+              Show code
+            </Key>
+          )}
+          {code.key && !code.shared && (
+            <Key size="sm" kind="primary" title="Allow this code, as it is now, on this computer" onClick={onAllow}>
+              Allow
+            </Key>
+          )}
+        </>
+      }
+    >
+      {!code.key && !code.shared ? (
+        <>
+          <b>Articula couldn't check this folder's code.</b> It isn't evaluated.
+        </>
+      ) : code.shared ? (
+        <>
+          <b>This hub has code that can run a program.</b> {at}
+          {at && ". "}
+          {code.may_run
+            ? "Only the person who shares the hub can allow it."
+            : "The host hasn't allowed running code in this hub."}
+        </>
+      ) : code.changed ? (
+        <>
+          <b>The code you allowed has changed.</b> {at}
+          {at && ", changed outside Articula."}
+        </>
+      ) : (
+        <>
+          <b>This folder has code that can run a program.</b> {at}
+          {at && ". "}Until you allow it, the diagram is drawn without inherited parts or the values it computes.
+        </>
+      )}
+    </Banner>
   );
 }
 

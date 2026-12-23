@@ -124,54 +124,56 @@ Stamp stamp(const fs::path& file) {
 #endif
 }
 
-// A file's digest, read again only when its stamp has moved.
-std::string digest(const fs::path& file) {
-  static std::mutex mutex;
-  static std::map<std::string, std::pair<std::string, std::string>> known;  // path → stamp, digest
-  const Stamp now = stamp(file);
-  const std::lock_guard lock(mutex);
-  const auto kept = known.find(file.string());
-  if (kept != known.end() && kept->second.first == now.text) return kept->second.second;
-  std::ifstream in(file, std::ios::binary);
-  if (!in) throw std::runtime_error("cannot read " + file.string());
-  Sha256 sha;
-  std::array<char, 1U << 14U> buffer{};
-  while (in.read(buffer.data(), buffer.size()), in.gcount() > 0)
-    sha.add({buffer.data(), static_cast<std::size_t>(in.gcount())});
-  if (in.bad()) throw std::runtime_error("cannot read " + file.string());
-  std::string out = sha.hex();
-  if (!now.fresh) known[file.string()] = {now.text, out};
-  return out;
-}
-
-bool code_name(const fs::path& name) {
-  static const std::set<std::string> kinds = {".a",   ".bat", ".c",   ".cc",  ".cpp", ".cxx", ".dll", ".dylib",
-                                              ".exe", ".f",   ".f90", ".fmu", ".for", ".h",   ".hh",  ".hpp",
-                                              ".inc", ".jar", ".js",  ".lib", ".lua", ".m",   ".mo",  ".mos",
-                                              ".o",   ".obj", ".pl",  ".ps1", ".py",  ".rb",  ".sh",  ".so"};
+// What no build takes in, told by its name: notes, data, pictures and the other apps' documents, and what a system
+// writes by itself into a folder someone looks at. Every other file counts, so an ending nobody listed asks again.
+bool left_out(const fs::path& name) {
+  static const std::set<std::string> kinds = {
+      ".md",  ".txt",   ".log",  ".pdf",                                                      // notes, documents
+      ".csv", ".tsv",   ".mat",  ".h5",  ".hdf5", ".json", ".toml", ".yaml", ".yml", ".xml",  // data
+      ".png", ".jpg",   ".jpeg", ".gif", ".webp", ".bmp",  ".tif",  ".tiff", ".svg",          // pictures
+      ".jl",  ".ipynb", ".pbr",  ".psf"};                                                     // the other apps'
+  if (name == "CMakeLists.txt") return false;
   std::string kind = name.extension().string();
   std::ranges::transform(kind, kind.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  return kinds.contains(kind) || name.string().find(".so.") != std::string::npos || name == "package.order" ||
-         name == "package.encoding";
+  return kinds.contains(kind) || name == ".DS_Store" || name == "Thumbs.db" || name == "desktop.ini";
 }
 
-// Adds `dir`'s code to `out`: each file by its path, and each linked folder with where it leads. `every`: all of its
-// files are code. Git's own folder and Paperboat's trash are left out: nothing there is loaded.
+// Adds `dir`'s code to `out`: each file by its path, and each linked folder with where it leads. What lies behind a link
+// counts too, each folder once; a link to a folder that holds `dir` leads back and isn't followed. `every`: all of its
+// files are code. The folders Git, Paperboat and Articula keep their own records in are left out: nothing there is
+// loaded.
 void walk(const fs::path& dir, bool every, std::map<fs::path, std::string>& out) {
   if (!fs::is_directory(dir)) return;
-  for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied);
-       it != fs::recursive_directory_iterator(); ++it) {
-    const fs::path& path = it->path();
-    const fs::path name = path.filename();
-    if (it->is_directory()) {
-      if (it->is_symlink()) out[path] = "-> " + fs::read_symlink(path).string();
-      const fs::path holder = path.parent_path().filename();
-      if (name == ".git" || (name == "trash" && (holder == ".articula" || holder == ".paperboat")))
-        it.disable_recursion_pending();
-    } else if (it->is_regular_file()) {
-      const fs::path within = path.lexically_relative(dir);
-      if (every || code_name(name) || std::ranges::find(within, fs::path("Resources")) != within.end()) out[path] = "";
+  const std::string top = (fs::canonical(dir) / "").string();
+  std::set<fs::path> walked = {fs::canonical(dir)};
+  std::set<fs::path> links;  // still to look behind, taken in their order: the same names each time
+  const auto look = [&](const fs::path& from) {
+    for (auto it = fs::recursive_directory_iterator(from, fs::directory_options::skip_permission_denied);
+         it != fs::recursive_directory_iterator(); ++it) {
+      const fs::path& path = it->path();
+      const fs::path name = path.filename();
+      if (it->is_directory()) {
+        if (name == ".git" || name == ".paperboat" || name == ".articula") {
+          it.disable_recursion_pending();
+        } else if (it->is_symlink()) {
+          out[path] = "-> " + fs::read_symlink(path).string();
+          links.insert(path);
+        } else if (!walked.insert(fs::canonical(path)).second) {
+          it.disable_recursion_pending();  // walked already, behind a link
+        }
+      } else if (it->is_regular_file()) {
+        const fs::path within = path.lexically_relative(dir);
+        if (every || !left_out(name) || std::ranges::find(within, fs::path("Resources")) != within.end())
+          out[path] = "";
+      }
     }
+  };
+  look(dir);
+  while (!links.empty()) {
+    const fs::path link = *links.begin();
+    links.erase(links.begin());
+    const fs::path target = fs::canonical(link);
+    if (!top.starts_with((target / "").string()) && walked.insert(target).second) look(link);
   }
 }
 
@@ -224,6 +226,58 @@ std::string sha256(std::string_view bytes) {
   Sha256 sha;
   sha.add(bytes);
   return sha.hex();
+}
+
+// read again only when the file's stamp has moved
+std::string digest(const fs::path& file) {
+  static std::mutex mutex;
+  static std::map<std::string, std::pair<std::string, std::string>> known;  // path → stamp, digest
+  const Stamp now = stamp(file);
+  const std::lock_guard lock(mutex);
+  const auto kept = known.find(file.string());
+  if (kept != known.end() && kept->second.first == now.text) return kept->second.second;
+  std::ifstream in(file, std::ios::binary);
+  if (!in) throw std::runtime_error("cannot read " + file.string());
+  Sha256 sha;
+  std::array<char, 1U << 14U> buffer{};
+  while (in.read(buffer.data(), buffer.size()), in.gcount() > 0)
+    sha.add({buffer.data(), static_cast<std::size_t>(in.gcount())});
+  if (in.bad()) throw std::runtime_error("cannot read " + file.string());
+  std::string out = sha.hex();
+  if (!now.fresh) known[file.string()] = {now.text, out};
+  return out;
+}
+
+Contents read_by(const fs::path& file) {
+  Contents out;
+  std::error_code ec;
+  if (!fs::is_regular_file(file, ec)) return out;
+  const auto add = [&](const fs::path& one) {
+    try {
+      out[one] = digest(one);
+    } catch (const std::exception&) {
+      out[one] = "";
+    }
+  };
+  if (file.filename() != "package.mo") {
+    add(file);
+    return out;
+  }
+  std::vector<fs::path> packages = {file.parent_path()};
+  std::set<fs::path> walked;
+  while (!packages.empty()) {
+    const fs::path dir = std::move(packages.back());
+    packages.pop_back();
+    if (!walked.insert(fs::weakly_canonical(dir, ec)).second) continue;
+    for (const auto& entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
+      if (entry.is_directory(ec)) {
+        if (fs::exists(entry.path() / "package.mo", ec)) packages.push_back(entry.path());
+      } else if (entry.path().extension() == ".mo" || entry.path().filename() == "package.encoding") {
+        add(entry.path());
+      }
+    }
+  }
+  return out;
 }
 
 std::vector<fs::path> code_files(const fs::path& project, const std::vector<fs::path>& outside) {

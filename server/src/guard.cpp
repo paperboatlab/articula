@@ -31,7 +31,8 @@ std::string_view called(std::string_view expr) {
   return name;
 }
 
-// The first string in `expr`, unescaped.
+}  // namespace
+
 std::string first_string(std::string_view expr) {
   std::string out;
   std::size_t i = expr.find('"');
@@ -41,8 +42,6 @@ std::string first_string(std::string_view expr) {
   }
   return out;
 }
-
-}  // namespace
 
 AskedToRun::AskedToRun() { ++asked; }
 AskedToRun::~AskedToRun() { --asked; }
@@ -308,9 +307,11 @@ json op_code(Omc& omc) {
   const fs::path& file = inside ? within : held.file;
   // a guest opens nothing outside the hub
   const fs::path path = inside || !shared_server() ? held.file : fs::path();
-  return {{"held", held.held},     {"key", held.key},         {"file", file.string()},
-          {"class", held.cls},     {"changed", held.changed}, {"shared", shared_server()},
-          {"path", path.string()}, {"line", held.line},       {"inside", inside}};
+  return {{"held", held.held},       {"key", held.key},
+          {"file", file.string()},   {"class", held.cls},
+          {"changed", held.changed}, {"shared", shared_server()},
+          {"path", path.string()},   {"line", held.line},
+          {"inside", inside},        {"may_run", !guests_may_not_run()}};
 }
 
 json op_allow_code(Omc& omc, const json& in) {

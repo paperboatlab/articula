@@ -11,9 +11,10 @@
 
 namespace articula::allow {
 
-// The files that are the code of `project` (empty: none), in order: those of its files that are code by their name, all
-// that lies in its Resources folders, and of each of `outside` (loaded from outside it and from the installed
-// libraries) a folder's every file, or a file and the Resources beside it.
+// The files that are the code of `project` (empty: none), in order: all of its files but the notes, data, pictures and
+// other apps' documents told by their ending, all that lies in its Resources folders, and of each of `outside` (loaded
+// from outside it and from the installed libraries) a folder's every file, or a file and the Resources beside it. What
+// lies behind a linked folder counts too.
 std::vector<std::filesystem::path> code_files(const std::filesystem::path& project,
                                               const std::vector<std::filesystem::path>& outside);
 
@@ -24,6 +25,11 @@ Contents contents(const std::filesystem::path& project, const std::vector<std::f
 
 // The name of that code as it is now, with `unsaved`, the text of the classes that have no file.
 std::string key(const std::filesystem::path& project, const Contents& files, const std::vector<std::string>& unsaved);
+
+// The Modelica files omc reads by loading `file` (a package.mo: its package's, and those of the packages in it), each
+// with what it holds by digest, "" where that can't be read.
+Contents read_by(const std::filesystem::path& file);
+std::string digest(const std::filesystem::path& file);  // of what a file holds now; throws where it can't be read
 
 bool allowed(const std::string& key);
 // Keeps `key`, the name of the code of `project` (empty: no folder) with `files` in it. A shared hub's server keeps none:

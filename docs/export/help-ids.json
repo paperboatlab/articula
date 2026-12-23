@@ -24,11 +24,6 @@
       "title": "Example banner"
     },
     {
-      "id": "articula.panel.code-notice",
-      "kind": "panel",
-      "title": "This folder's code"
-    },
-    {
       "id": "articula.panel.model-needs",
       "kind": "panel",
       "title": "The model's libraries"

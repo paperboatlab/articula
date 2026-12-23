@@ -122,7 +122,7 @@ export type WorkbenchProps = {
   rename: (entry: WorkspaceEntry) => void;
   runCheck: (quiet?: boolean) => Promise<unknown>;
   running: boolean;
-  saveCurrent: () => Promise<void>;
+  saveCurrent: (asked?: boolean) => Promise<void>;
   say: (text: string, level?: Log["level"]) => void;
   setChanged: Dispatch<SetStateAction<number>>;
   setChosenFiles: Dispatch<SetStateAction<string[]>>;

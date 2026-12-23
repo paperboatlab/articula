@@ -1,6 +1,7 @@
 // The open folder's code that runs or writes on this computer: omc is not asked to evaluate it until it is allowed
 // (server/src/guard.cpp). One line above the diagram, the kit's strip, for the folder and not each model: where the code
-// is, to look at, and one key to allow it. A guest of a shared hub has no such key. The same line says when a file with
+// is, to look at, and one key to allow it. A guest of a shared hub who may run code has it too, for as long as the hub is
+// shared; one who may not has no such key. The same line says when a file with
 // unsaved changes was changed or deleted outside, which nothing evaluates either until the person has chosen.
 import { Banner, Key } from "@paperboatlab/ui";
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
@@ -18,7 +19,8 @@ export type HeldCode = {
   class: string;
   changed: boolean;
   shared: boolean;
-  /** Whether who asks may run code at all: false for a guest of a hub whose host didn't allow it. */
+  /** Whether who asks may run code at all: false for a guest of a hub whose host didn't allow it, who has nothing to
+   *  allow. */
   may_run: boolean;
   /** `file` changed outside while omc holds changes of it that nobody saved, or was deleted (`gone`). */
   unsaved: boolean;
@@ -41,6 +43,9 @@ export function CodeNotice({
 }) {
   const name = lastName(code.class);
   const where = name && code.file ? "both" : name || code.file;
+  // a guest who may not run code is told so; everyone else decides here
+  const theirs = !code.shared || code.may_run;
+  const place = code.shared ? "hub" : "folder";
   const at =
     where === "both" ? (
       <>
@@ -65,8 +70,13 @@ export function CodeNotice({
               Open again
             </Key>
           )}
-          {code.key && !code.shared && (
-            <Key size="sm" kind="primary" title="Allow this code, as it is now, on this computer" onClick={onAllow}>
+          {code.key && theirs && (
+            <Key
+              size="sm"
+              kind="primary"
+              title={`Allow this code, as it is now, ${code.shared ? "for as long as the hub is shared" : "on this computer"}`}
+              onClick={onAllow}
+            >
               Allow
             </Key>
           )}
@@ -82,17 +92,14 @@ export function CodeNotice({
             ? "Save writes it back with your changes."
             : "Save keeps your changes, Open again takes the file's."}
         </>
-      ) : !code.key && !code.shared ? (
-        <>
-          <b>Articula couldn't check this folder's code.</b> It isn't evaluated.
-        </>
-      ) : code.shared ? (
+      ) : !theirs ? (
         <>
           <b>This hub has code that can run a program.</b> {at}
-          {at && ". "}
-          {code.may_run
-            ? "Only the person who shares the hub can allow it."
-            : "The host hasn't allowed running code in this hub."}
+          {at && ". "}The host hasn't allowed running code in this hub.
+        </>
+      ) : !code.key ? (
+        <>
+          <b>Articula couldn't check this {place}'s code.</b> It isn't evaluated.
         </>
       ) : code.changed ? (
         <>
@@ -101,7 +108,7 @@ export function CodeNotice({
         </>
       ) : (
         <>
-          <b>This folder has code that can run a program.</b> {at}
+          <b>This {place} has code that can run a program.</b> {at}
           {at && ". "}Until you allow it, the diagram is drawn without inherited parts or the values it computes.
         </>
       )}
@@ -135,7 +142,7 @@ export function useCodeNotice(
     void omc
       .op<HeldCode>("code")
       .then(
-        (now) => setCode(now.held ? now : null),
+        (now) => setCode(now.held || now.unsaved ? now : null),
         () => {}, // the refusal was said already
       )
       .finally(() => {

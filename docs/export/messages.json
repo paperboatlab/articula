@@ -968,6 +968,17 @@
       "fix": "Load from disk drops what you typed; Keep mine saves it over the file."
     },
     {
+      "id": "articula.msg.changed-outside",
+      "level": "error",
+      "from": "server",
+      "title": "{path} changed outside Articula: not saved",
+      "params": {
+        "path": "the file"
+      },
+      "meaning": "Another program changed or deleted the file after Articula read it, and you have changes that aren't saved. Articula saves by itself, as a view or another file opens, only over the file it read, so nothing was written.",
+      "fix": "Save keeps your changes; Open again takes the file's."
+    },
+    {
       "id": "articula.msg.save-unplaced",
       "level": "error",
       "from": "server",

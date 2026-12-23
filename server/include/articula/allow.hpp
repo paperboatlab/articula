@@ -32,8 +32,8 @@ Contents read_by(const std::filesystem::path& file);
 std::string digest(const std::filesystem::path& file);  // of what a file holds now; throws where it can't be read
 
 bool allowed(const std::string& key);
-// Keeps `key`, the name of the code of `project` (empty: no folder) with `files` in it. A shared hub's server keeps none:
-// whoever comes through it is a guest (shared.hpp).
+// Keeps `key`, the name of the code of `project` (empty: no folder) with `files` in it. A shared hub's server keeps it
+// for as long as it runs, and only where its guests may run code (shared.hpp); nothing of it goes into this computer's.
 void allow(const std::string& key, const std::filesystem::path& project = {}, const Contents& files = {});
 // Whether code of `project` was allowed before, and the folder's own files aren't as they were at any of those times.
 bool changed(const std::filesystem::path& project, const Contents& files);

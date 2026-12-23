@@ -629,6 +629,11 @@
       "title": "{path} changed on disk: not saved"
     },
     {
+      "id": "articula.msg.changed-outside",
+      "kind": "message",
+      "title": "{path} changed outside Articula: not saved"
+    },
+    {
       "id": "articula.msg.save-unplaced",
       "kind": "message",
       "title": "{model} isn't saved: Articula can't tell which part of {path} it is, so a save could lose the rest"

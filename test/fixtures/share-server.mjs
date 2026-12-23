@@ -13,6 +13,7 @@ const said = (req) => ({
   root: process.argv[2],
   run: process.env.ARTICULA_SHARED_RUN,
   hold: process.env.ARTICULA_HOLD_URL,
+  writes: process.env.ARTICULA_LIVE_WRITES,
   token: process.env.ARTICULA_SHARED_TOKEN,
   url: req.url,
   headers: req.headers,

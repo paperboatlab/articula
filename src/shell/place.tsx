@@ -116,10 +116,10 @@ export function usePlace(o: PlaceOf) {
     if (actions.notice.text) say(actions.notice.text, actions.notice.failed ? "error" : "info");
   }, [actions.notice]);
 
-  const saveCurrent = async () => {
+  const saveCurrent = async (asked?: boolean) => {
     const editor = editorHandle.current;
     if (editor?.dirty) return editor.save();
-    return actions.save();
+    return actions.save(undefined, asked);
   };
 
   /** The autosave of the shown model before it is let go. False: it couldn't be written, its toast says why, and

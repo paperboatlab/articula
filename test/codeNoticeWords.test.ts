@@ -58,17 +58,21 @@ test("code that was allowed and changed since says so", () => {
   });
 });
 
-test("a guest of a shared hub has no key to allow, and none to show what it can't open", () => {
+test("a guest of a shared hub who may run code allows it as at their own desk; one who may not has no key", () => {
   const at = "This hub has code that can run a program. readProbe in Greenhouse/package.mo. ";
   assert.deepEqual(said({ shared: true }), {
-    words: `${at}Only the person who shares the hub can allow it.`,
-    keys: ["Show code"],
+    words: `${at}Until you allow it, the diagram is drawn without inherited parts or the values it computes.`,
+    keys: ["Show code", "Allow"],
   });
+  assert.equal(
+    said({ shared: true, changed: true }).words,
+    "The code you allowed has changed. readProbe in Greenhouse/package.mo, changed outside Articula.",
+  );
   assert.deepEqual(said({ shared: true, may_run: false }), {
     words: `${at}The host hasn't allowed running code in this hub.`,
     keys: ["Show code"],
   });
-  assert.deepEqual(said({ shared: true, path: "", inside: false }).keys, []);
+  assert.deepEqual(said({ shared: true, may_run: false, path: "", inside: false }).keys, []);
 });
 
 test("code that couldn't be checked has nothing to allow", () => {

@@ -582,10 +582,11 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       const auto mode = in.find("mode");
       if (entry->asked && !(mode != in.end() && (*mode == "status" || *mode == "stop"))) {
         asked.emplace();
-        if (!shared) omc.allow_code();  // whoever asks to run it has allowed it
+        // whoever asks to run it has allowed it; a shared hub's run once it is its turn (op_simulate)
+        if (!(shared && entry->runs)) omc.allow_code();
       }
-      // a shared hub keeps no allowance: nothing is given or carried there, and nothing waits in omc's queue for it
-      const bool carries = entry->writes && !shared;
+      // a guest who may not run code is given nothing
+      const bool carries = entry->writes && !guests_may_not_run();
       auto before = carries ? omc.may_carry(entry->asked) : std::nullopt;
       // what comes back from the trash wasn't written here: allowed code stays allowed with it, and it gives nothing
       if (before && op == "trash_restore" && !before->allowed) before.reset();
@@ -644,8 +645,10 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   // If an op already read the messages (errors() or its own drain), keep that read. The disk-only ops never start omc
   // for it.
   const bool disk_only = entry && entry->disk_only;
-  // a never-started omc has said nothing, nor has one just ended (the next call starts it)
-  if (!errors_read && !restarted && !disk_only && !omc.version().empty()) {
+  // a never-started omc has said nothing, nor has one just ended (the next call starts it). A shared hub's run holds omc
+  // until it ends: no answer waits for that only to hear omc
+  const bool running = shared && server_state().runs.going();
+  if (!errors_read && !restarted && !disk_only && !running && !omc.version().empty()) {
     try {
       if (omc.last_messages().empty()) omc.messages();
     } catch (const OmcAnswerError&) {
@@ -667,7 +670,9 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       return 1;
     }
     // what this server runs (omc, the CLI, a simulation) gets neither the token nor where the writer listens
-    for (const char* name : {"ARTICULA_SHARED_TOKEN", "ARTICULA_SHARED_RUN", "ARTICULA_HOLD_URL"}) forget_env(name);
+    for (const char* name :
+         {"ARTICULA_SHARED_TOKEN", "ARTICULA_SHARED_RUN", "ARTICULA_HOLD_URL", "ARTICULA_LIVE_WRITES"})
+      forget_env(name);
   }
   ix::initNetSystem();
   // Nothing named: no workspace (the Start page). A folder: it, no model yet. A file: its folder or hub.

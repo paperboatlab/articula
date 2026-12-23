@@ -358,7 +358,10 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     }
   });
   try {
-    if (shared) omc.read_again();  // its turn: the hub's files as they are now
+    if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
+      omc.read_again();
+      omc.allow_code();
+    }
     json result = simulate_run(omc, in);
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
     // "failed", and that is not a failure the user should read (#394)

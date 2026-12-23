@@ -166,6 +166,8 @@ class Omc {
  private:
   // throws Said when the code omc holds would run or write something when evaluated
   void judge();
+  // throws Said when `expr` calls a class, which would run it
+  void refuse_class_call(std::string_view expr);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

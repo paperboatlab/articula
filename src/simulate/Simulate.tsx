@@ -379,7 +379,7 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
 }
 
 /** The model's parameters after a run (articula#109), each a row that opens to a number: a change overrides the next run
- *  only (its old value struck through); Keep in model writes it (setParameterValue). */
+ *  only (its old value struck through); Keep in model writes it (setElementModifierValue). */
 function Parameters({
   params,
   now,
@@ -438,7 +438,7 @@ function Parameters({
                 {onKeep && (
                   <Key
                     size="sm"
-                    title={`setParameterValue: ${p.id} = ${now[p.id]} in the model`}
+                    title={`setElementModifierValue: ${p.id} = ${now[p.id]} in the model`}
                     onClick={() => onKeep(p.id, now[p.id])}
                   >
                     Keep in model
@@ -607,7 +607,7 @@ export function Simulate({
   onOpenLine?: (failure: RunFailure) => void;
   /** How many overrides Re-simulate would change, for the notch's key (articula#109); 0 when none or no run yet. */
   onChanged?: (n: number) => void;
-  /** Keep in model: write a parameter's override as its value (setParameterValue). */
+  /** Keep in model: write a parameter's override as its value (setElementModifierValue). */
   onKeep?: (name: string, value: number) => Promise<void>;
   /** The run notch's place for Simulate or Stop, the model, the stop time and the solver (articula#100); null: not
    *  there yet; none given: in a row of its own. */

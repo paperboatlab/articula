@@ -39,9 +39,13 @@ std::string first_string(std::string_view expr) {
   return out;
 }
 
-// The calls omc carries out for `expr`'s arguments, before the call itself: not what stands in a string or a comment,
-// nor what omc takes as text ($Code(…), an annotation, a parameter's new value).
-std::vector<std::string_view> inner_calls(std::string_view expr) {
+}  // namespace
+
+AskedToRun::AskedToRun() { ++asked; }
+AskedToRun::~AskedToRun() { --asked; }
+bool asked_to_run() { return asked > 0; }
+
+std::vector<std::string> calls_in(std::string_view expr) {
   const std::string_view outer = called(expr);
   const bool annotates = outer == "addComponent" || outer == "updateComponent" || outer == "addConnection" ||
                          outer == "updateConnection" || outer == "addClassAnnotation";
@@ -52,34 +56,37 @@ std::vector<std::string_view> inner_calls(std::string_view expr) {
   const auto past = [&](std::size_t i) {
     for (const char quote = expr[i++]; i < expr.size() && expr[i] != quote; ++i)
       if (expr[i] == '\\') ++i;
-    return i + 1;
+    return std::min(i + 1, expr.size());
   };
-  std::vector<std::string_view> calls;
-  std::string_view name;                  // the name just before, when only space or comments follow it
-  int depth = 0, argument = 0, code = 0;  // code: the depth a $Code(…) ends at, 0 outside one
-  bool annotation = false;                // in an `annotate=…` argument
-  for (std::size_t i = expr.find('('); i < expr.size();) {
+  std::vector<std::string> calls;
+  std::string name;         // the name just before: `a . /* */ b` is `a.b`, as omc reads it
+  int depth = 0, code = 0;  // code: the depth a $Code(…) ends at, 0 outside one
+  bool annotation = false;  // in an `annotate=…` argument
+  for (std::size_t i = 0; i < expr.size();) {
     const char c = expr[i], next = i + 1 < expr.size() ? expr[i + 1] : '\0';
     if (std::isspace(static_cast<unsigned char>(c))) {
       ++i;
     } else if (c == '/' && next == '/') {
-      i = expr.find('\n', i);
+      i = std::min(expr.find_first_of("\r\n", i), expr.size());
     } else if (c == '/' && next == '*') {
       const std::size_t end = expr.find("*/", i + 2);
-      i = end == std::string_view::npos ? end : end + 2;
+      i = end == std::string_view::npos ? expr.size() : end + 2;
     } else if (c == '"') {
       i = past(i);
-      name = {};
+      name.clear();
     } else if (c == '\'' || part(c)) {
       const std::size_t start = i;
       while (i < expr.size() && (expr[i] == '\'' || part(expr[i]))) i = expr[i] == '\'' ? past(i) : i + 1;
-      name = expr.substr(start, std::min(i, expr.size()) - start);
+      const std::string_view word = expr.substr(start, i - start);
+      // a keyword is no name: in `then .f` the call is .f
+      static const std::set<std::string_view> words = {"and", "else", "elseif", "for", "if", "in", "not", "or", "then"};
+      if (words.contains(name) || (!name.ends_with('.') && !word.starts_with('.'))) name.clear();
+      name += word;
     } else {
       if (c == '(') {
         if (depth > 0 && name == "$Code") {
           if (code == 0) code = depth;
-        } else if (depth > 0 && !name.empty() && code == 0 && !annotation &&
-                   !(outer == "setParameterValue" && argument == 2)) {
+        } else if (!name.empty() && code == 0 && !annotation) {
           calls.push_back(name);
         }
         ++depth;
@@ -88,23 +95,23 @@ std::vector<std::string_view> inner_calls(std::string_view expr) {
       } else if (c == ')' || c == '}' || c == ']') {
         if (--depth <= code) code = 0;
       } else if (c == ',' && depth == 1) {
-        ++argument;
         annotation = false;
       } else if (c == '=' && next != '=' && depth == 1 && annotates && name == "annotate") {
         annotation = true;
       }
-      name = {};
+      name.clear();
       ++i;
     }
   }
   return calls;
 }
 
-}  // namespace
-
-AskedToRun::AskedToRun() { ++asked; }
-AskedToRun::~AskedToRun() { --asked; }
-bool asked_to_run() { return asked > 0; }
+bool runs_a_class(const std::vector<std::string>& calls, const std::set<std::string>& classes) {
+  return std::ranges::any_of(calls, [&](std::string_view name) {
+    if (name.starts_with('.')) name.remove_prefix(1);  // from the top
+    return classes.contains(std::string(name.substr(0, name.find('.'))));
+  });
+}
 
 // The omc functions that evaluate nothing: each is run against a folder's code by a test (guard_test.cpp). A function
 // that isn't here is taken to evaluate.
@@ -178,7 +185,7 @@ const std::set<std::string_view>& reading_functions() {
 
 bool evaluates_nothing(std::string_view expr) {
   const auto reads = [](std::string_view name) { return reading_functions().contains(name); };
-  return reads(called(expr)) && std::ranges::all_of(inner_calls(expr), reads);
+  return reads(called(expr)) && std::ranges::all_of(calls_in(expr), reads);
 }
 
 bool keeps_code(std::string_view expr) {
@@ -199,9 +206,10 @@ bool keeps_code(std::string_view expr) {
                                                      "uriToFilename",
                                                      "val"};
   const auto keeps = [&](std::string_view name) {
-    return name.starts_with("get") || name.starts_with("is") || answers.contains(name);
+    const bool plain = name.find_first_of(". /") == std::string_view::npos;  // omc's own, not a class's
+    return plain && (name.starts_with("get") || name.starts_with("is") || answers.contains(name));
   };
-  return keeps(called(expr)) && std::ranges::all_of(inner_calls(expr), keeps);
+  return keeps(called(expr)) && std::ranges::all_of(calls_in(expr), keeps);
 }
 
 std::vector<fs::path> installed_libraries(Omc& omc, const fs::path& project, const std::vector<fs::path>& yours) {

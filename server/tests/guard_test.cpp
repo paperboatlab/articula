@@ -259,9 +259,11 @@ TEST_CASE("Only a call that evaluates nothing is one", "[articula][screen]") {
   CHECK_FALSE(articula::evaluates_nothing("getClassNames"));
   CHECK_FALSE(articula::evaluates_nothing("somethingNew(M)"));
   // a call among the arguments that evaluates
-  for (const char* expr : {"uriToFilename(checkModel(M))", "uriToFilename(checkModel /* a note */ (M))",
-                           "list(OpenModelica.Scripting.checkModel(M))", "getClassNames({instantiateModel(M)})",
-                           "uriToFilename(annotate=checkModel(M))", "uriToFilename(\"a\", checkModel(M))"}) {
+  for (const char* expr :
+       {"uriToFilename(checkModel(M))", "uriToFilename(checkModel /* a note */ (M))",
+        "list(OpenModelica.Scripting.checkModel(M))", "getClassNames({instantiateModel(M)})",
+        "uriToFilename(annotate=checkModel(M))", "uriToFilename(\"a\", checkModel(M))", "setParameterValue(M, k, f(2))",
+        "uriToFilename(P . getClassNames())", "uriToFilename(P./* a note */getClassNames())", "P . getClassNames()"}) {
     INFO(expr);
     CHECK_FALSE(articula::evaluates_nothing(expr));
   }
@@ -269,12 +271,24 @@ TEST_CASE("Only a call that evaluates nothing is one", "[articula][screen]") {
   for (const char* expr :
        {"uriToFilename(\"checkModel(M)\")",
         "addComponent(r, L.R, M, annotate=Placement(transformation=transformation(extent={{0, 0}})))",
-        "addClassAnnotation(M, annotate=experiment(StopTime=1))", "setElementModifierValue(M, r.R, $Code(=f(2)))",
-        "setParameterValue(M, k, f(2))"}) {
+        "addClassAnnotation(M, annotate=experiment(StopTime=1))", "setElementModifierValue(M, r.R, $Code(=f(2)))"}) {
     INFO(expr);
     CHECK(articula::evaluates_nothing(expr));
   }
   CHECK_FALSE(articula::keeps_code("list(loadFile(\"a.mo\"))"));
+  CHECK_FALSE(articula::keeps_code("uriToFilename(P . getClassNames())"));
+}
+
+TEST_CASE("A called name is read whole", "[articula][screen]") {
+  using Names = std::vector<std::string>;
+  CHECK(articula::calls_in("f(a . g(), b./* a note */h(), .i(), c // to the end\n .j())") ==
+        Names{"f", "a.g", "b.h", ".i", "c.j"});
+  CHECK(articula::calls_in("f(if x then .g() else .h(), not .i())") == Names{"f", ".g", ".h", ".i"});
+  CHECK(articula::calls_in("f({g()}, 1:h(), \"k()\" + 'l m'(), x=n())") == Names{"f", "g", "h", "'l m'", "n"});
+  CHECK(articula::calls_in("setElementModifierValue(M, k, $Code(=g(h())))") == Names{"setElementModifierValue"});
+  CHECK(articula::runs_a_class({"a.g"}, {"a"}));
+  CHECK(articula::runs_a_class({"uriToFilename", ".g"}, {"g"}));
+  CHECK_FALSE(articula::runs_a_class({"a.g"}, {"g"}));
 }
 
 // ── Against omc ─────────────────────────────────────────────────────────────
@@ -329,6 +343,14 @@ const char* const a_folder = R"(package Guarded
   end Parts;
 end Guarded;
 )";
+
+// the server this process is, while it serves a shared hub: none, the desktop
+struct Serving {
+  Serving(std::optional<bool> run, const fs::path& root) {
+    if (run) mo::server_state().shared = mo::Shared{"token", *run, "", fs::canonical(root)};
+  }
+  ~Serving() { mo::server_state().shared.reset(); }
+};
 
 struct Marker {
   fs::path dir, work;
@@ -507,8 +529,7 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
   // what stands among the arguments as text is text to omc too
   const std::string own = "Guarded.Own()";
   for (const std::string& expr :
-       {"setParameterValue(Guarded.Part, k, " + own + ")",
-        "addComponent(more, Guarded.Part, " + m + ", annotate=Placement(visible=" + own + " > 0))",
+       {"addComponent(more, Guarded.Part, " + m + ", annotate=Placement(visible=" + own + " > 0))",
         "updateComponent(more, Guarded.Part, " + m + ", annotate=Placement(visible=" + own + " > 0))",
         "addConnection(a.k, more.k, " + m + ", annotate=Line(points={{" + own + ", 0}, {1, 1}}))",
         "updateConnection(" + m + ", \"a.k\", \"more.k\", annotate=Line(points={{" + own + ", 0}, {1, 1}}))",
@@ -551,6 +572,89 @@ TEST_CASE("A call among the arguments of a reading call is judged", "[articula][
   CHECK_FALSE(marker.ran());
 }
 
+// omc carries out a function of the folder when a call names it, also one that reads as omc's own, when the arguments
+// don't fit omc's. The folder's code here is quiet to the screen: only the name tells.
+TEST_CASE("A class of the folder is called for a run only", "[articula][omc][shared]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fresh("by-name");
+  put(dir / "Named.mo",
+      "package Named\n  function getClassNames\n    output String s;\n  algorithm\n    system(\"touch ran\");\n"
+      "    s := \"\";\n  end getClassNames;\n  model M\n    parameter Real k = 1;\n  end M;\nend Named;\n");
+  put(dir / "getVersion.mo",
+      "function getVersion\n  input Integer a = 1;\n  input Integer b = 2;\n  output String s;\nalgorithm\n"
+      "  system(\"touch ran\");\n  s := \"\";\nend getVersion;\n");
+  struct Form {
+    const char* expr;
+    bool carried_out = true;  // by omc, when asked for
+  };
+  // a call among the arguments: refused to everybody
+  const std::vector<Form> inner = {
+      {"uriToFilename(getVersion(1))"},
+      {"uriToFilename({getVersion(1)})"},
+      {"uriToFilename(1:getVersion(1))"},
+      {"uriToFilename(if true then getVersion(1) else \"\")"},
+      {"uriToFilename(if true then .getVersion(1) else \"\")"},
+      {"uriToFilename(\"\" + getVersion(1))"},
+      {"uriToFilename(uri=getVersion(1))"},
+      {"uriToFilename(Named.getClassNames())"},
+      {"uriToFilename(Named . getClassNames())"},
+      {"uriToFilename(Named .getClassNames())"},
+      {"uriToFilename(Named. getClassNames())"},
+      {"uriToFilename(Named/* a note */.getClassNames())"},
+      {"uriToFilename(Named.\ngetClassNames())"},
+      {"uriToFilename(Named./* a note */getClassNames())", false},  // omc can't parse it
+      {"setParameterValue(Named.M, k, getVersion(1))"},
+      {"setParameterValue(Named.M, k, Named.getClassNames())"},
+  };
+  // the call itself: refused to a guest who may not run code (the app's own calls fit omc's arguments)
+  const std::vector<Form> outer = {
+      {"getVersion(1)"},
+      {"getVersion /* ( */ (1)"},
+      {"Named.getClassNames()"},
+      {"Named . getClassNames()"},
+  };
+  for (const std::optional<bool> run : {std::optional<bool>(), std::optional<bool>(false)}) {
+    INFO((run ? "a guest who may not run code" : "the desktop"));
+    const Serving serving(run, dir);
+    mo::Omc omc(mo::Omc::Options{.project = dir});
+    for (const char* file : {"Named.mo", "getVersion.mo"})
+      REQUIRE(omc.call("loadFile(" + mo::quote(omc.omc_path((dir / file).string())) + ")") == "true");
+    const Marker marker{dir, omc.workdir()};
+    const auto refused = [&](const Form& form) {
+      INFO(form.expr);
+      {
+        const articula::AskedToRun asked;
+        marker.forget();
+        try {
+          omc.call(form.expr);
+        } catch (const mo::OmcError&) {}
+        CHECK(marker.ran() == form.carried_out);
+        marker.forget();
+      }
+      CHECK_THROWS_AS(omc.call(form.expr), mo::Said);
+      CHECK_FALSE(marker.ran());
+    };
+    for (const Form& form : inner) refused(form);
+    if (run)
+      for (const Form& form : outer) refused(form);
+    // what omc takes as text, and drops or writes without carrying it out
+    for (const char* expr : {"addClassAnnotation(Named.M, annotate=experiment(StopTime=getVersion(1)))",
+                             "setElementModifierValue(Named.M, k, $Code(=Named.getClassNames()))"}) {
+      if (run) break;  // a guest's edits are written into the text (draw.cpp), never by omc
+      INFO(expr);
+      CHECK(omc.call(expr) == "true");
+      CHECK_FALSE(marker.ran());
+    }
+    // omc's own, by the same names: theirs on the desktop; a guest can't tell them apart, so has neither
+    for (const char* expr : {"getVersion()", "getClassNames()"}) {
+      INFO(expr);
+      if (run && std::string(expr) == "getVersion()") CHECK_THROWS_AS(omc.call(expr), mo::Said);
+      else CHECK_NOTHROW(omc.call(expr));
+      CHECK_FALSE(marker.ran());
+    }
+  }
+}
+
 // A guest's drawing and checking answer with what the model holds, so for a guest who may not run code, code that reads
 // this computer counts like code that runs.
 TEST_CASE("A guest who may not run code is told nothing a model reads from this computer", "[articula][omc][shared]") {
@@ -575,13 +679,6 @@ end Values;
       replies.push_back(op(omc, {{"id", 2}, {"op", ask}, {"model", model}}));
     replies.push_back(op(omc, {{"id", 3}, {"op", "omc"}, {"expr", "getModelInstance(" + model + ")"}}));
     return replies;
-  };
-  // the server this process is, while it serves: none, the desktop
-  struct Serving {
-    Serving(std::optional<bool> run, const fs::path& root) {
-      if (run) mo::server_state().shared = mo::Shared{"token", *run, "", fs::canonical(root)};
-    }
-    ~Serving() { mo::server_state().shared.reset(); }
   };
   struct Who {
     const char* who;

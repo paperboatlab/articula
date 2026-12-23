@@ -31,6 +31,14 @@ bool asked_to_run();
 const std::set<std::string_view>& reading_functions();
 bool evaluates_nothing(std::string_view expr);
 
+// The functions `expr` has omc call, the outer one first: not what stands in a string or a comment, nor what omc takes
+// as text ($Code(…), an annotation). A dotted name is one, however it is spaced.
+std::vector<std::string> calls_in(std::string_view expr);
+
+// Whether one of `calls` names one of `classes`, omc's top-level ones: omc then runs that class's code, the folder's
+// own included, whatever it does.
+bool runs_a_class(const std::vector<std::string>& calls, const std::set<std::string>& classes);
+
 // Whether omc holds the same code after `expr` as before it: a call that only answers. Any other may have changed it.
 bool keeps_code(std::string_view expr);
 

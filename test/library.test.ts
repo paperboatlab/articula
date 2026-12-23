@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { omcFrom, shot, skipServer, startApp, tempDir } from "./browser.ts";
+import { duplicateText } from "../src/library/duplicate.ts";
+import { atom, list, parseValue } from "../src/omc/parse.ts";
+import { omcFrom, opFrom, shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("library.test.ts", { omc: true });
+
+const counts = (reply: string) => /has (\d+) equation\(s\) and (\d+) variable/.exec(reply)?.slice(1).join("/");
 
 const at = (x: number, y = 0) =>
   `annotation(Placement(transformation(origin = {${x}, ${y}}, extent = {{-10, -10}, {10, 10}})))`;
@@ -129,7 +133,6 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
       "Frames, a sibling package, made full",
     );
     await page.getByRole("tab", { name: /RevoluteCopy/ }).waitFor({ timeout: 60_000 });
-    const counts = (reply: string) => /has (\d+) equation\(s\) and (\d+) variable/.exec(reply)?.slice(1).join("/");
     const original = await omc("checkModel(Modelica.Mechanics.MultiBody.Joints.Revolute)");
     assert.match(await omc("checkModel(RevoluteCopy)"), /completed successfully/);
     assert.equal(counts(await omc("checkModel(RevoluteCopy)")), counts(original), "the copy checks as the original");
@@ -161,6 +164,44 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
     );
     await page.getByRole("tab", { name: /MyRevolute/ }).waitFor({ timeout: 60_000 });
     assert.equal(await page.getByRole("tab", { name: /MyRevolute/ }).getAttribute("aria-selected"), "true", "it opens");
+  } finally {
+    await close();
+  }
+});
+
+// Both import a class under a short name (import L = …Logic; import Medium = …), and RAM writes the literal L.'L'
+const IMPORTING = ["Modelica.Electrical.Digital.Examples.RAM", "Modelica.Media.Examples.ReferenceAir.Inverse_sh_T"];
+
+test("Duplicate of a Digital and a Media example that import under a short name: each copy opens, checks and simulates", {
+  skip,
+  timeout: 900_000,
+}, async () => {
+  const tmp = tempDir("articula-duplicate-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, "Start.mo"), "model Start\nend Start;\n");
+  const { page, port, close } = await startApp(path.join(work, "Start.mo"), tmp);
+  try {
+    const omc = omcFrom(page, port);
+    const op = opFrom(page, port);
+    await omc("loadModel(Modelica)");
+    for (const cls of IMPORTING) {
+      // what the dialog's Duplicate does: the text, written as a class of the workspace, then opened
+      const name = `My${cls.slice(cls.lastIndexOf(".") + 1)}`;
+      const file = path.join(work, `${name}.mo`);
+      const content = await duplicateText({ call: omc } as never, cls, name);
+      await op("create_class", { file, name, kind: "model", within: "", content });
+      await op("open", { file });
+      const checked = await op<{ reply: string }>("check_model", { model: name });
+      assert.match(checked.reply, /completed successfully/, cls);
+      assert.equal(counts(checked.reply), counts(await omc(`checkModel(${cls})`)), `${cls}: as the original`);
+      const [start, stop, tolerance] = list(parseValue(await omc(`getSimulationOptions(${name})`))).map((v) =>
+        Number(atom(v)),
+      );
+      const run = await op<{ t: number[]; failure?: unknown }>("simulate", { model: name, start, stop, tolerance });
+      assert.equal(run.failure, undefined, cls);
+      assert.equal(run.t.at(-1), stop, `${cls}: the run reaches its stop time`);
+    }
   } finally {
     await close();
   }

@@ -18,7 +18,7 @@ import type {
   StudioApi,
   StudioModel,
 } from "../model/types.ts";
-import type { Of, OmcClient, OmcStatus } from "../omc/omc.ts";
+import type { Of, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import { restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
 import * as x from "./exprs.ts";
@@ -129,8 +129,13 @@ export type Actions = {
     failure?: RunFailure;
     messages?: Message[];
   }>;
-  /** Stop the running simulation; its simulate() rejects with "cancelled". */
-  cancelSimulate(): Promise<void>;
+  /** Stop the running simulation; its simulate() rejects with "cancelled". In a shared hub: one's own, or the run
+   *  `run`, somebody else's. */
+  cancelSimulate(run?: number): Promise<void>;
+  /** A shared hub's runs, everyone's, as they go and end; returns stop. The desktop says none. */
+  onSharedRun(fn: (run: SharedRun) => void): () => void;
+  /** What the shared run `run` answered, for a window that watched it. */
+  sharedResult(run: number): ReturnType<Actions["simulate"]>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(model: string): Promise<boolean>;
   /** A model's own setup (articula#111): its experiment(…), when it has one, and its __OpenModelica_simulationFlags(…). */
@@ -748,7 +753,9 @@ export function useStudioStore(
           onStage && ((stage) => onStage(stage)),
         );
       },
-      cancelSimulate: () => omc.cancel(),
+      cancelSimulate: (run) => omc.cancel(run),
+      onSharedRun: (fn) => omc.onRun(fn),
+      sharedResult: (run) => omc.op("run_result", { run }),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
       async readSetup(model) {
         const names = async (ann: string) =>

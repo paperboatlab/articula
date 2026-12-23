@@ -7,7 +7,16 @@
 // window's parts share and hands it to them: the hooks in shell/, check/ and transfer/, the page's state in state/,
 // the parts as components (TopBar, Workbench, OpenDialogs, WindowDialogs).
 
-import { DocsScope, HelpScope, hubsWindow, type NotchHandle, useBarFit, useTheme, writeStored } from "@paperboatlab/ui";
+import {
+  DocsScope,
+  HelpScope,
+  hubsWindow,
+  type NotchHandle,
+  type NotchOwner,
+  useBarFit,
+  useTheme,
+  writeStored,
+} from "@paperboatlab/ui";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import {
   type LoadedSettings,
@@ -133,6 +142,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     widest,
   } = useLayout();
   const [running, setRunning] = useState(false);
+  // a shared hub's run that this window watches: somebody else's, or one's own from another window
+  const [watched, setWatched] = useState<NotchOwner | null>(null);
+  const simulating = running || !!watched;
   const [view, setView] = useState<View>("flat");
   const [focus, setFocus] = useState<Focus>("split");
   // the stage's view of the model (#62): the diagram, the last MultiBody run in 3D, or the .mo
@@ -633,7 +645,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     recentItems,
     refreshWorkspace,
     runCheck,
-    running,
+    running: simulating,
     saveAs,
     saveCurrent,
     setEditor,
@@ -698,7 +710,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               place,
               recentItems,
               runCheck,
-              running,
+              running: simulating,
               showFiles,
               status,
               toggle,
@@ -816,7 +828,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 removeMany,
                 rename,
                 runCheck,
-                running,
+                running: simulating,
+                watched,
+                setWatched,
                 saveCurrent,
                 say,
                 setChanged,

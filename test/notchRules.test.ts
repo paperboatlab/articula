@@ -469,6 +469,10 @@ test("the run notch at rest (articula#100): a run, then an export, a station's b
     text: "text doesn't parse",
   }); // gap 09: first
   assert.deepEqual(peekOf({ errors: 0, changed: 2 }), { icon: "debug-restart", text: "Re-simulate · 2 changed" }); // #109
+  // a shared hub's run watched: whose disc leads the key; one's own has none
+  const owner = { name: "Ada", color: 2, label: "Ada's run" };
+  assert.deepEqual(peekOf({ errors: 0, simulating: 2, owner }), { spin: true, text: "2.0", unit: "s", owner });
+  assert.deepEqual(peekOf({ errors: 0, simulating: 2 }), { spin: true, text: "2.0", unit: "s" });
   assert.deepEqual(peekOf({ errors: 1, changed: 2 }), { icon: "warning", tone: "danger", text: "1 error" });
   assert.deepEqual(peekOf({ errors: 0, stopped: "Stopped at 0.6 s" }), {
     icon: "warning",

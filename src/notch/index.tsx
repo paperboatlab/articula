@@ -14,6 +14,7 @@ import {
   type MenuEntry,
   type NotchAvoid,
   type NotchHandle,
+  type NotchOwner,
 } from "@paperboatlab/ui";
 import { useStudio, type ExportMode, type ExportProgress } from "../model/types.ts";
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
@@ -64,6 +65,7 @@ export function RunNotch({
   onLog,
   openMode,
   running: simulating = false,
+  owner,
   checking = false,
   onCheck,
   onSlot,
@@ -89,6 +91,8 @@ export function RunNotch({
   changed?: number;
   /** A simulation is running (Simulate's): the key visual is its ring and time. */
   running?: boolean;
+  /** Whose run of a shared hub that is, when this window watches it: their disc comes first. */
+  owner?: NotchOwner;
   /** Model › Check is running. */
   checking?: boolean;
   /** Model › Check (⋯). */
@@ -342,6 +346,7 @@ export function RunNotch({
   const peek = (
     <Peek
       simulating={simulating}
+      owner={owner}
       exporting={progress ? progress.fraction : null}
       errors={errors}
       checking={balancing || checking}
@@ -431,7 +436,9 @@ export function RunNotch({
     <>
       <span className="run-said" role="status" aria-live="polite">
         {simulating
-          ? "simulating"
+          ? owner
+            ? `${owner.label}: simulating`
+            : "simulating"
           : progress
             ? progress.stage
             : `${missing || balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}

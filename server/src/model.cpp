@@ -72,6 +72,16 @@ std::string user_model(const json& in) {
   return model;
 }
 
+// A page's edit or save of a class names the file the page read it from (`from`). omc holds one class of a name, and
+// another window may have loaded another file's since: then nothing is done, rather than written into that file.
+void refuse_other_file(Omc& omc, const json& in) {
+  const std::string model = user_model(in), from = in.value("from", "");
+  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+  std::error_code ec;
+  if (source.empty() || fs::weakly_canonical(source, ec) != fs::weakly_canonical(from, ec))
+    throw say("articula.msg.other-file", {{"model", model}, {"file", from}});
+}
+
 namespace {
 
 void ensure_library(Omc& omc, const std::string& cls, const Stage& stage = {}) {
@@ -192,7 +202,7 @@ json op_diagram(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
   if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos)
     throw say("articula.msg.bad-request", {{"why", "diagram needs a class name"}});
-  return json{{"art", icon_art({parse_value(omc.call("getDiagramAnnotation(" + cls + ")"))})}};
+  return json{{"art", icon_art({parse_value(class_graphics(omc, cls, "Diagram"))})}};
 }
 
 namespace {

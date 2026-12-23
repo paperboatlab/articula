@@ -1,6 +1,6 @@
 // Three people sign in to one shared hub, each as themselves.
-// Needs: nothing while this checkout has no share/gateway.mjs. With it: the change that opens the page to a shared
-// hub's people, and the server's guest rules wired in (without them the server is never shared).
+// Needs: nothing while the stand-in is behind the front. With share/gateway.ts: the server's guest rules too (without
+// them the server is never shared).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
@@ -8,9 +8,12 @@ import type { Browser } from "playwright-core";
 import { launch, skipPage, tempDir } from "../browser.ts";
 import { startFront } from "./front.ts";
 import { furutaLab, onDisk } from "./hub.ts";
+import { has, needs } from "./needs.ts";
 import { access, NAMES, signIn } from "./people.ts";
 
-test("three people sign in, each as themselves", { skip: skipPage, timeout: 60_000 }, async () => {
+const skip = skipPage || (has("share") && needs("share", "guestRules"));
+
+test("three people sign in, each as themselves", { skip, timeout: 60_000 }, async () => {
   const tmp = tempDir("articula-shared-");
   const root = furutaLab(tmp);
   const before = onDisk(root);

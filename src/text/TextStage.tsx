@@ -1,10 +1,11 @@
 // The stage's Text view: the model's whole .mo, editable. It reads the file (not omc's list(),
-// which is the class body) so `within` and annotations are exactly what Save writes back.
+// which is the class body) so `within` and annotations are exactly what Save writes back. In a shared
+// hub the text is the file's live one (src/live/): everyone's typing, no Save, and no look at the disk.
 // It is the kit's editor (@paperboatlab/ui/editor) with Modelica, editable but in an example. A
 // message selects its line. The App routes Save and document switches through the
 // registered handle. Its keys: Save (Mod-s, which Vim's and Helix's `:w` runs) and the App's, ahead of the mode.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
@@ -16,6 +17,7 @@ import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
 import { type Actions, notWritten } from "../store/index.tsx";
+import type { LiveFile } from "../live/types.ts";
 
 /** `save` rejects when the text didn't reach the file (what leaves the page waits for it: a morph). `as`: Save as,
  *  the typed text goes into that file, which the window then shows. `text` is what stands typed now. */
@@ -31,24 +33,68 @@ const lines = (s: string) => s.replace(/\r\n?/g, "\n");
 /** How often Text reads the file while it shows: another program's change has no other way to say itself. */
 const LOOK_MS = 1500;
 
-export function TextStage({
-  model,
-  actions,
-  active,
-  line,
-  theme,
-  settings,
-  base,
-  readOnly,
-  keys,
-  onRefused,
-  onNotSaved,
-  onEditor,
-  onMessages,
-  checked,
-  onSaved,
-  states,
-}: {
+/** What omc says of the text, marked in it and told to `onMessages` on a pause in typing; and the last check's messages
+ *  for this file while `isChecked`: the text is the one that was checked. */
+function useTextMarks(
+  view: EditorView | null,
+  opts: {
+    parse: Actions["parseText"];
+    onMessages?: (messages: Message[]) => void;
+    checked?: Message[];
+    file?: string;
+    isChecked: (doc: Text) => boolean;
+  },
+) {
+  const now = useRef(opts);
+  now.current = opts;
+  // the text's own lint's last messages
+  const parsed = useRef<Message[]>([]);
+  const allMarks = (doc: Text) => {
+    const { checked, file, isChecked } = now.current;
+    const check = isChecked(doc)
+      ? (checked ?? []).filter((c) => !c.file || c.file.split("/").pop() === file?.split("/").pop())
+      : [];
+    return diagnosticsOf(doc, [...parsed.current, ...check]);
+  };
+  const lint = useMemo(
+    () => [
+      lintGutter(),
+      linter(
+        async (v) => {
+          const messages = await now.current.parse(v.state.doc.toString()).catch(() => [] as Message[]);
+          now.current.onMessages?.(messages);
+          parsed.current = messages;
+          return allMarks(v.state.doc);
+        },
+        { delay: 750 },
+      ),
+    ],
+    [],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
+  // a check's result comes whenever it ends, often after the lint has run: its marks go in at once (forceLinting
+  // would wait for a lint that is no longer pending)
+  useEffect(
+    () => void (view && view.dispatch(setDiagnostics(view.state, allMarks(view.state.doc)))),
+    [opts.checked, view],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
+  return lint;
+}
+
+/** A message's line: select it and bring it to the middle. */
+function useLineSelect(view: EditorView | null, line: number | undefined) {
+  useEffect(() => {
+    if (!view || !line) return;
+    const doc = view.state.doc;
+    const at = doc.line(Math.min(Math.max(line, 1), doc.lines));
+    view.dispatch({
+      selection: EditorSelection.range(at.from, at.to),
+      effects: EditorView.scrollIntoView(at.from, { y: "center" }),
+    });
+    view.focus();
+  }, [line, view]);
+}
+
+type Props = {
   model: StudioModel;
   actions: Actions;
   /** Text is the view shown: it then follows the file on disk (#418). */
@@ -78,7 +124,130 @@ export function TextStage({
   onSaved?: () => void;
   /** The window's kept editor states (paperboat-ui#205): a file's undo, cursor and scroll while another shows. */
   states?: DocStates;
-}) {
+};
+
+/** A shared hub's text is the file's live one; the desktop's, and a file that has none, is read and saved. */
+export function TextStage(props: Props) {
+  const { live } = props.actions;
+  if (!live) return <FileStage {...props} />;
+  if (live === "outside") return <FileStage {...props} readOnly="Only the host can change this file" />;
+  if (live === "wait")
+    return (
+      <section className="stage-text" aria-label={`${props.model.name} text`}>
+        <p className="code-reading">reading…</p>
+      </section>
+    );
+  return <LiveStage key={live.path} {...props} live={live} />;
+}
+
+/** Where the live text stands, in Julix's words. */
+function standing(live: LiveFile) {
+  const s = live.status();
+  if (live.revoked()) return "Access ended. Copy what you need, then sign in again.";
+  if (s.off) return "Copy what you need, then reload Articula.";
+  if (s.gone) return "This file is gone. Copy what you need.";
+  if (s.away) return "Disconnected";
+  return s.why ?? s.head;
+}
+
+function LiveStage({
+  live,
+  model,
+  actions,
+  line,
+  theme,
+  settings,
+  base,
+  keys,
+  onMessages,
+  checked,
+}: Props & { live: LiveFile }) {
+  const [, turn] = useReducer((n: number) => n + 1, 0);
+  // the view made anew: it couldn't follow what came in
+  const [made, again] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    turn(); // what came between the render and here
+    return live.subscribe(turn);
+  }, [live]);
+  const [view, setView] = useState<EditorView | null>(null);
+  // the text a check's result came for
+  const checkedText = useMemo(() => live.state().doc, [checked, live]);
+  const lint = useTextMarks(view, {
+    parse: actions.parseText,
+    onMessages,
+    checked,
+    file: model.file,
+    isChecked: (doc) => doc.eq(checkedText),
+  });
+  const s = live.status();
+  const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked();
+  const extra = useMemo(() => [FOCUSABLE, live.editing(again), lint], [live, made]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Ctrl S and `:w` have nothing to save: they write what was just typed without waiting
+  const editorKeys = useMemo<KeyBinding[]>(
+    () => [{ key: "Mod-s", preventDefault: true, run: () => (void live.save(), true) }, ...(keys ?? [])],
+    [live, keys],
+  );
+  useLineSelect(view, line);
+  const name = model.file?.split("/").pop();
+  return (
+    <section className="stage-text" aria-label={`${model.name} text`}>
+      <header className="code-head">
+        <b>{name}</b>
+        <span className="lbl">· {model.name}</span>
+        <span className="spacer" />
+        <span className="lbl" role="status">
+          {s.joined || live.revoked() || s.off || s.away ? standing(live) : ""}
+        </span>
+        {s.joined && !s.off && s.head === "not saved" && (
+          <Key size="sm" disabled={s.away} onClick={() => void live.save()}>
+            Retry save
+          </Key>
+        )}
+        <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(live.text())}>
+          Copy
+        </Key>
+      </header>
+      <div className="code-editor">
+        {!s.joined && !view ? (
+          <p className="code-reading">reading…</p>
+        ) : (
+          <CodeEditor
+            key={made}
+            value={live.state().doc.toString()}
+            readOnly={fixed}
+            keys={editorKeys}
+            extra={extra}
+            settings={settings}
+            appTheme={theme}
+            ariaLabel="Modelica source editor"
+            language={modelica}
+            base={base}
+            onView={setView}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function FileStage({
+  model,
+  actions,
+  active,
+  line,
+  theme,
+  settings,
+  base,
+  readOnly,
+  keys,
+  onRefused,
+  onNotSaved,
+  onEditor,
+  onMessages,
+  checked,
+  onSaved,
+  states,
+}: Props) {
   const [text, setText] = useState<string | null>(null);
   // the file `text` was read from: the editor mounts only for it, so the next file's editor never starts with the
   // last file's text for a render (its kept states would take that text as the file's)
@@ -103,8 +272,6 @@ export function TextStage({
   said.current = onMessages;
   const savedCb = useRef(onSaved);
   savedCb.current = onSaved;
-  const marks = useRef({ checked, saved: "", file: model.file });
-  marks.current = { checked, saved, file: model.file };
   // the buffer and the file's text as they are now, for a save that waits its turn (the state is a render behind)
   const nowText = useRef<string | null>(null);
   nowText.current = text;
@@ -151,34 +318,13 @@ export function TextStage({
     return next;
   }, [take]);
   // checked on a pause, not only on Save: marks where omc says, the same as cards in Messages
-  // the text's own lint's last messages, and the last check's for this file while the text is the one checked
-  const parsedNow = useRef<Message[]>([]);
-  const allMarks = (doc: Text) => {
-    const m = marks.current;
-    const check =
-      doc.toString() === m.saved
-        ? (m.checked ?? []).filter((c) => !c.file || c.file.split("/").pop() === m.file?.split("/").pop())
-        : [];
-    return diagnosticsOf(doc, [...parsedNow.current, ...check]);
-  };
-  const lint = useMemo(
-    () => [
-      lintGutter(),
-      linter(
-        async (v) => {
-          const messages = await parse.current(v.state.doc.toString()).catch(() => [] as Message[]);
-          said.current?.(messages);
-          parsedNow.current = messages;
-          return allMarks(v.state.doc);
-        },
-        { delay: 750 },
-      ),
-    ],
-    [],
-  ); // eslint-disable-line react-hooks/exhaustive-deps
-  // a check's result comes whenever it ends, often after the lint has run: its marks go in at once (forceLinting
-  // would wait for a lint that is no longer pending)
-  useEffect(() => void (view && view.dispatch(setDiagnostics(view.state, allMarks(view.state.doc)))), [checked, view]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lint = useTextMarks(view, {
+    parse: (value) => parse.current(value),
+    onMessages: (messages) => said.current?.(messages),
+    checked,
+    file: model.file,
+    isChecked: (doc) => doc.toString() === saved,
+  });
 
   useEffect(() => {
     let live = true;
@@ -318,17 +464,7 @@ export function TextStage({
     [keys],
   );
 
-  // A message's line: select it and bring it to the middle.
-  useEffect(() => {
-    if (!view || !line) return;
-    const doc = view.state.doc;
-    const at = doc.line(Math.min(Math.max(line, 1), doc.lines));
-    view.dispatch({
-      selection: EditorSelection.range(at.from, at.to),
-      effects: EditorView.scrollIntoView(at.from, { y: "center" }),
-    });
-    view.focus();
-  }, [line, view]);
+  useLineSelect(view, line);
 
   const name = model.file ? model.file.split(/[\\/]/).pop() : `${model.name}.mo`;
   return (

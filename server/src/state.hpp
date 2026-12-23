@@ -9,10 +9,12 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <shared_mutex>
 #include <string>
 #include <utility>
 
 #include "ops.hpp"
+#include "shared.hpp"
 
 namespace articula {
 
@@ -30,11 +32,16 @@ struct Built {
 };
 
 struct ServerState {
+  // Set as a shared hub's server starts (shared.hpp), before any thread, and only read from then on; none: the desktop.
+  std::optional<Shared> shared;
   // The workspace (plans/2026-11-26_11-05_one_file_workflow.md): a folder, a hub, or none (the Start page), switched
   // at runtime; omc's lease follows it (its project).
   struct {
     std::mutex mutex;
     Place place;
+    // Held shared by a request while it reads or writes the open folder or hub, alone by one that may switch it: no
+    // switch comes between the check of the page's and what the request does (server.cpp, handle).
+    std::shared_mutex moving;
     // Each workspace opened (work_in): its MSL may be another version, so the icon cache asks again.
     std::atomic<unsigned> opened{0};
     std::mutex store_mutex;  // recent.json and settings.json: this server's writers; another app's in between is

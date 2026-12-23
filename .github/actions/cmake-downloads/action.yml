@@ -1,0 +1,24 @@
+# Before a job configures CMake: every archive the server's build downloads (server/cmake/pins.cmake), from a cache.
+# Every run restores it and main saves it; what it doesn't hold is downloaded, with a few tries. The job's later steps
+# find it by PAPERBOAT_DOWNLOADS, so their configures download nothing.
+name: cmake-downloads
+description: The archives CMake downloads, cached
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: .cache/downloads
+        key: cmake-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/cmake/pins.cmake') }}
+    - shell: bash
+      run: |
+        export PAPERBOAT_DOWNLOADS="$GITHUB_WORKSPACE/.cache/downloads"
+        echo "PAPERBOAT_DOWNLOADS=$PAPERBOAT_DOWNLOADS" >> "$GITHUB_ENV"
+        cmake -P server/cmake/download.cmake
+    - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: .cache/downloads
+        key: ${{ steps.cache.outputs.cache-primary-key }}

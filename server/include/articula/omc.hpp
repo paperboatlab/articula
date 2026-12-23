@@ -152,6 +152,7 @@ class Omc {
   struct Before {
     std::filesystem::path project;
     std::map<std::filesystem::path, std::string> files;
+    bool allowed = false;  // some of the folder's code runs or writes, and it was allowed
   };
   std::optional<Before> may_carry(bool all = false);
   // `only`: what a long write wrote, from the project's root; nothing is kept where anything else differs.

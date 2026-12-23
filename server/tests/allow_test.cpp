@@ -452,3 +452,36 @@ TEST_CASE("A class the window deletes goes, whatever of it was unsaved", "[artic
   CHECK(now["unsaved"] == false);
   CHECK(u.omc.call("getClassNames(Rig)").find("Tank") == std::string::npos);
 }
+
+TEST_CASE("A restore from the trash keeps what was allowed, and gives nothing that wasn't", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("restore");
+  const fs::path plain = f.dir / "Plain.mo", writes = f.dir / "Writes.mo";
+  put(plain, "model Plain\n  Real y = time;\nend Plain;\n");
+  put(writes,
+      "model Writes\n  function f\n    output Integer n;\n"
+      "    external \"C\" n = system(\"touch ran\") annotation(Include=\"#include <stdlib.h>\");\n"
+      "  end f;\n  Real y[f() + 1] = {1};\nend Writes;\n");
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, plain);
+  const fs::path marker = fs::path(omc.workdir()) / "ran";
+  fs::remove(marker);
+  const auto trash_and_restore = [&](const fs::path& file) {
+    const json gone = ask(omc, {{"op", "delete_class"}, {"file", file.string()}, {"name", file.stem().string()}});
+    INFO(gone.dump());
+    REQUIRE(gone["ok"] == true);
+    REQUIRE(ask(omc, {{"op", "trash_restore"}, {"entry", gone["result"]["id"]}})["ok"] == true);
+  };
+
+  // nothing here was allowed: what comes back asks
+  trash_and_restore(writes);
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", writes.string()}})["ok"] == true);
+  CHECK(held(omc)["held"] == true);
+  CHECK(read_model(omc, "Writes").value("msg", "") == "articula.msg.code-not-run");
+  CHECK_FALSE(fs::exists(marker));
+
+  // allowed code stays allowed while a file of the folder goes and comes back
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+  trash_and_restore(plain);
+  CHECK(held(omc)["held"] == false);
+}

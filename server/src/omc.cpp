@@ -877,8 +877,8 @@ std::optional<Omc::Before> Omc::may_carry(bool all) {
     if (impl_->stale()) return std::nullopt;
     Before before{project, {}};
     if (all) before.files = allow::contents(project, code.outside);
-    if (files_would_act(project, code, impl_->acting(libraries)) &&
-        !allow::allowed(allow::key(project, allow::contents(project, code.outside), code.unsaved)))
+    before.allowed = files_would_act(project, code, impl_->acting(libraries));
+    if (before.allowed && !allow::allowed(allow::key(project, allow::contents(project, code.outside), code.unsaved)))
       return std::nullopt;
     return before;
   } catch (const std::exception&) {

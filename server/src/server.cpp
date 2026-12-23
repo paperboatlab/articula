@@ -568,7 +568,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
         asked.emplace();
         omc.allow_code();  // whoever asks to run it has allowed it
       }
-      const auto before = entry->writes ? omc.may_carry(entry->asked) : std::nullopt;
+      auto before = entry->writes ? omc.may_carry(entry->asked) : std::nullopt;
+      // what comes back from the trash wasn't written here: allowed code stays allowed with it, and it gives nothing
+      if (before && op == "trash_restore" && !before->allowed) before.reset();
       const auto there = entry->writes ? omc.read_files() : std::vector<fs::path>{};
       out["result"] = entry->run(omc, in, session);
       omc.took_away(there);

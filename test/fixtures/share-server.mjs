@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// A stand-in for articula-server in shared mode: it answers 403 without the token, else says what it was sent.
+// A stand-in for articula-server in shared mode: it answers 403 without the token, else says what it was sent. As the
+// real one, it answers one request on a connection and says nothing of closing it: what comes on it next is lost.
 // FAKE_UNGUARDED=1: a server from before shared mode, which answers anybody.
 // FAKE_SLOW=<ms>: it listens at once and answers only that much later, as on a busy computer.
 import { createHash } from "node:crypto";
@@ -20,12 +21,16 @@ const said = (req) => ({
 });
 
 const ready = Date.now() + Number(process.env.FAKE_SLOW ?? 0);
+const used = new WeakSet();
+const gone = (socket) => used.has(socket) || (used.add(socket), false);
 const server = http.createServer(async (req, res) => {
+  if (gone(req.socket)) return req.socket.destroy();
   await new Promise((done) => setTimeout(done, ready - Date.now()));
   if (!guarded(req)) return res.writeHead(403).end();
   res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(said(req)));
 });
 server.on("upgrade", (req, socket) => {
+  if (gone(socket)) return socket.destroy();
   if (!guarded(req)) return socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
   const accept = createHash("sha1")
     .update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)

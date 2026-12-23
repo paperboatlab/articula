@@ -186,8 +186,10 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     const url = URL.parse(req.url ?? "/", "http://share");
     if (!url) return send(res, 400, {});
     if (url.pathname.startsWith("/live/")) return void models.request(req, res, url, person);
+    // a connection of its own (here and for a socket): the server closes each after one answer without saying so, and
+    // what Node's agent kept for the next would be lost on it
     const up = http.request(
-      { host: "127.0.0.1", port, method: req.method, path: req.url, headers: forwarded(req, person) },
+      { agent: false, host: "127.0.0.1", port, method: req.method, path: req.url, headers: forwarded(req, person) },
       (reply) => {
         res.writeHead(reply.statusCode ?? 502, reply.headers);
         reply.on("error", () => res.destroy()).pipe(res);
@@ -210,6 +212,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
       return models.upgrade(req, socket, head, new URL(req.url, "http://share"), person);
     if (!person || req.url !== "/") return socket.destroy();
     const up = http.request({
+      agent: false,
       host: "127.0.0.1",
       port,
       path: "/",

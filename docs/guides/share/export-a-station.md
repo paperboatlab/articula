@@ -1,6 +1,8 @@
 # Export a station
 
-Do this to run a model as a block in a Simplicial flow. You need Simplicial and podman or docker.
+A station is your model as a block for Simplicial. Drag it into a flow, wire a controller to its pins, and the two run together. The file holds the equations as a finished program, so whoever runs the flow needs neither Articula nor OpenModelica.
+
+The example is the tank of [[guides/write/choose-the-interface|Choose inputs and outputs]]: a flow `q_in` goes in, the level `h` comes out.
 
 > [!note] Picture: articula-export-a-station-dialog
 > **Shows:** the export dialog on Station.
@@ -9,33 +11,46 @@ Do this to run a model as a block in a Simplicial flow. You need Simplicial and 
 > **Alt:** The export dialog with the station's file and the parameters it keeps.
 > **Caption:** The station goes to the folder `stations`.
 
-## Steps
+## Export the file
 
-1. Open the model. Only a model or a block can be a station.
-2. Choose its inputs, outputs and Paperboat parameters ([[guides/write/choose-the-interface|how]]).
-3. Press {kbd}`Ctrl E`.
-4. Under **For Paperboat**, choose **Station**.
-5. Check the path, by default `stations/<model>.pst`.
-6. Export.
+1. Open the model and press {kbd}`Ctrl E`.
+2. Choose **Station** under **For Paperboat**.
+3. Press **Export**.
 
-## What you see
+Articula translates the equations to C++ and has them built in a container, which takes a minute or two the first time. Then a message names the file, `stations/tank.pst` in your folder.
 
-The file is written and a notification says so. Notes in it say what the export changed or left out.
+In Simplicial the block has the pin `q_in` at the left and `h` at the right, and its parameters `A` and `k` are properties that you set for each tank. [[tutorials/station-for-simplicial|Control a model in Simplicial]] builds a flow with it, step by step.
 
-## Variations
+## Try it while you work on the model
 
-- **Linear station:** choose **Linear station** to export the model linearised at an operating point.
-- **Try it first:** the notch's **⋯** menu has **Start in Simplicial**, **Open in Simplicial**, **Restart the station** and **Stop the station**. It builds in a temporary folder and writes nothing of yours.
-- **An old station:** `articula export --from-pst old.pst` exports it again from the Modelica inside it.
+A first try needs no file. Open the **⋯** menu of the notch at the foot of the model and choose **Start in Simplicial**. Articula builds the station in a temporary folder and opens it in Simplicial when it runs. After a change in the model, **Restart the station** builds it again. **Stop the station** ends it.
 
-## If it doesn't work
+## Export a linear station
 
-- The model has something a station cannot take: the message names it. See [[reference/export-station#what-a-station-cannot-take|What a station cannot take]].
-- The module cannot be built: install podman or docker.
-- "Simplicial isn't installed": `paperboat app install simplicial`.
+**Linear station** in the same dialog exports the model as it behaves close to one operating point, as a block with the matrices A, B, C and D. Its inputs and outputs are counted from their values at that point. With both stations in one flow you see how far a controller that was designed on the linear model holds the real one. [[guides/share/export-a-linear-model|Export a linear model]] explains the operating point.
+
+## Export again
+
+After a change in the model, export to the same file and confirm that it may be replaced. Flows that use the station go on working while its name, its parameters and its inputs and outputs stay the same.
+
+If you have a station but no longer its model, this command makes the station again from the Modelica text inside it and keeps the old one as `tank.old.pst`:
+
+```sh
+articula export --from-pst tank.pst
+```
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| *… can't be a station yet: …* | The model uses something that has no place in a station, for example a `delay`, or a table that is read from a file. The message names it, and [[reference/export-station#what-a-station-cannot-take\|What a station cannot take]] has the whole list. |
+| *only a model or a block can be exported to a Paperboat station* | You have a package, a connector or a function open. Open the model. |
+| *the station isn't packed: …* | The build failed, and the message says why. It runs in a container, so Podman or Docker must be installed. |
+| *Simplicial isn't installed* | Install it from the **Apps** page of the Launcher. |
 
 ## See also
 
-- [[reference/export-station|Station export]]
-- [[concepts/stations|Stations]]
-- [[with-other-apps|With other apps]]
+- **Tutorials:** [[tutorials/station-for-simplicial|Control a model in Simplicial]]
+- **Topics:** [[guides/write/choose-the-interface|Choose inputs and outputs]], [[guides/share/export-an-fmu|Export an FMU]]
+- **Concepts:** [[concepts/stations|Stations]]
+- **Reference:** [[reference/export-station|Station export]]

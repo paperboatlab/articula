@@ -30,7 +30,7 @@ The list holds the numbers at the top of the model. To change a value inside a p
 
 ## Compare several runs
 
-Articula keeps the last six runs of a model. Each has a chip above the plot with what was changed, such as *run 2 · d=2*. Click a chip to look at that run.
+Articula keeps the last six runs of a model. Each has a chip under the plot with what was changed for it, such as *run 2 · d=2*. A click on a chip shows or hides that run.
 
 ## When the model is built again
 

@@ -1,13 +1,8 @@
 # Open and save models
 
-Do this to work on models in a folder or a hub.
+Articula works in one folder at a time. Open the folder that holds your models, and they are listed in **Files**, ready to look at, change and use in each other.
 
-## Steps
-
-1. Choose {menu}`File > Open folder…` ({kbd}`Ctrl Shift O`) and pick a folder.
-2. Click a model in **Files**. It opens in a preview tab.
-3. Edit it.
-4. Press {kbd}`Ctrl S`.
+A model is a text file with the ending `.mo`. Its equations, its diagram and its icon are all in that one file, so saving, copying or sending a model means one file.
 
 > [!note] Picture: articula-open-and-save-start
 > **Shows:** the Start page with recent folders.
@@ -16,25 +11,47 @@ Do this to work on models in a folder or a hub.
 > **Alt:** The Start page with keys to open a folder or a file, and a list of recent ones.
 > **Caption:** Without a folder, Articula shows its Start page.
 
-## What you see
+## Open a folder
 
-The title of the tab names the file, and the change is on disk.
+1. Choose {menu}`File > Open folder…` or press {kbd}`Ctrl Shift O`.
+2. Choose the folder.
+3. Click a model in **Files**.
 
-## Variations
+The model opens in a tab whose name is in italics. That is a preview: the next model you click takes its place. Double-click the model, or change it, and the tab stays.
 
-- **One file:** {menu}`File > Open file…` ({kbd}`Ctrl O`). A model outside the open folder switches to its folder, or to its hub.
-- **Keep a preview tab:** edit or run the model, double-click the tab, or choose **Keep open**.
-- **Save under another name:** {menu}`File > Save as…` ({kbd}`Ctrl Shift S`). Outside the folder it writes a `.mo` file only.
-- **Recent:** {menu}`File > Open recent`.
-- **Close:** {menu}`File > Close file` ({kbd}`Ctrl W`) or **Close folder**. Unsaved changes ask first.
-- **In a browser** (not a Paperboat window): you type paths, Save as downloads the file, and a `.mo` dropped on the Start page is copied into `~/Documents/paperboat/articula`.
+A folder that you have opened before is on the start page and under {menu}`File > Open recent`. A hub, the kind of folder that the Paperboat apps share, opens the same way or with {menu}`File > Connect to a hub…`. [[concepts/workspaces|Folders and hubs]] tells which one to use when.
 
-## If it doesn't work
+## Open one file
 
-- "changed on disk": another program changed the file. See [[guides/write/edit-as-text|Write a model as text]].
-- A save is refused: see [[reference/messages|Messages]].
+{menu}`File > Open file…` ({kbd}`Ctrl O`) opens a single model. Articula then works in the folder of that file, or in its hub when it is part of one. You can also drop a `.mo` file or a folder on the start page.
+
+## Save
+
+Press {kbd}`Ctrl S`. A dot on the tab shows that a model has changes that aren't in its file yet.
+
+You seldom lose work by forgetting it. Articula also saves the model when you go to another one, and when you change from the diagram to its text. Before it closes a folder or a tab with unsaved changes, it asks.
+
+{menu}`File > Save as…` ({kbd}`Ctrl Shift S`) writes the model under another name and goes on with the new file.
+
+## When the file changed meanwhile
+
+You can edit the same file in OMEdit, in a text editor or on another computer. When you then save in Articula, it notices and asks which text stays: **Load from disk** takes the one in the file, **Keep mine** writes yours over it. **Not now** leaves both as they are.
+
+## Tips
+
+- One model always stays open. Closing the last tab with {kbd}`Ctrl W` keeps it, and {menu}`File > Close folder` closes everything.
+- Without a folder, a new model goes into `paperboat/articula` in your documents folder.
+- In a browser instead of a Paperboat window, you type the path of a folder or file, and **Save as…** downloads the model.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| A save is refused | The message says why. Most often the file is read-only, or it belongs to an example: [[guides/organise/open-examples\|copy the example]] first. |
+| A model opens, but its parts are missing | It uses a library that you don't have. [[guides/organise/manage-libraries\|Install Modelica libraries]] shows how to get it. |
 
 ## See also
 
-- [[concepts/workspaces|Folders and hubs]]
-- [Hubs (Paperboat)](pb:paperboat/concepts/hubs)
+- **Topics:** [[guides/organise/manage-files|Manage files]], [[guides/organise/open-examples|Open an example]]
+- **Concepts:** [[concepts/workspaces|Folders and hubs]]
+- **Reference:** [[reference/formats|File formats]]

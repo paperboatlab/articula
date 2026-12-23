@@ -1,25 +1,43 @@
 # Export results
 
-Do this to use a run's numbers in another tool.
+Take the numbers of a run into a script, a spreadsheet or a report. There are two ways: the curves of one plot, or everything the run computed.
 
-## Steps
+## Save the curves of a plot
 
-1. Run the model.
-2. Press {kbd}`Ctrl E` and choose **Results**.
-3. Export.
+Press **CSV** above a plot. The file has a column for the time and one for each curve of each run you see, for example `time (run 1)`, `T (run 1)`, `time (run 2)`, `T (run 2)`. Take this one to compare two runs.
 
-## What you see
+## Save everything
 
-`runs/<date>_<model>/run.csv`: time, then each variable of the last run. The date is in UTC.
+1. Press {kbd}`Ctrl E` after a run.
+2. Choose **Results**.
+3. Press **Export**.
 
-## Variations
+The file `run.csv` holds the last run: the time in the first column, then every variable of the model and its parts. It goes into a folder of its own, such as `runs/2026-03-14_coffee`, so the next export doesn't write over it. The date is that of UTC, the time in London without summer time.
 
-- **Only the plotted series:** choose **CSV** on a plot.
+## Read it in Python
 
-## If it doesn't work
+The cup of coffee from [[getting-started|Getting started with Articula]] starts at 90 °C. When can you drink it? With the package `pandas`, the answer takes three lines:
 
-- "no results: simulate first": run the model.
+```python
+import pandas as pd
+
+run = pd.read_csv("run.csv", index_col="time")
+print(run[run["T"] < 60].index[0])
+```
+
+It prints `338.4`: the coffee is below 60 °C after five and a half minutes. The rows are 7.2 seconds apart, because a run of an hour has 500 intervals unless you set another number in [[guides/run/set-up-a-simulation|Simulation setup]].
+
+The names of the columns are those of the list in Articula. A variable of a part has the name of the part in front, as in `load.w`.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| **Results** is grey | The model hasn't run since you opened it. Press {kbd}`Ctrl R` first. |
+| A parameter isn't in the file | The file has what changes during the run. Parameters stay the same, and the model holds them. |
+| A cell is empty | The variable had no number at that moment, for example the result of a division by zero. |
 
 ## See also
 
-- [[reference/results|Results]]
+- **Topics:** [[guides/see-results/plot-results|Plot results]], [[guides/share/import-data|Import parameters and data]]
+- **Reference:** [[reference/results|Results]]

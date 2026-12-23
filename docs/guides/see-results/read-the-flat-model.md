@@ -1,27 +1,45 @@
 # Read the flat model
 
-Do this to see the equations OpenModelica makes from your model, or the ordinary differential equations Articula writes for a station.
+The flat model is what OpenModelica solves: one list of all variables and all equations, with every part opened up and every wire turned into equations. Read it when a result surprises you, or when you want to know what a library part computes.
 
-## Steps
+## Open the flat model
 
-1. Open the model.
-2. Choose {menu}`Model > Show the flat model`.
+Choose {menu}`Model > Show the flat model`. It opens at the right, beside the diagram, and follows the model as you change it. You can't edit it; **Copy** puts it on the clipboard.
 
-The flat model opens beside the diagram.
+## See what the wires do
 
-## What you see
+This is part of the flat model of the circuit in [[tutorials/rc-circuit|Build an RC circuit from parts]], a source `V1`, a resistor `R1`, a capacitor `C1` and a ground `G1`. Each wire has become two kinds of equations. The voltages at its ends are equal, and the currents that flow into the joined pins add up to zero:
 
-Every part's equations and variables in one class.
+```modelica
+  R1.n.v = C1.p.v;
+  C1.p.i + R1.n.i = 0.0;
+```
 
-## Variations
+## See what a part does
 
-- **Causal ODE (C++):** {menu}`View > Causal ODE (C++)` shows the C++ for the model.
-- **Keep it in a file:** export **Flat model** or **Equations** ([[guides/share/export-equations|Export equations]]).
+The variables of a part start with its name. The capacitor brings the equation you expect, and three more that tie its own voltage and current to its pins:
 
-## If it doesn't work
+```modelica
+  C1.i = C1.C * der(C1.v);
+  0.0 = C1.p.i + C1.n.i;
+  C1.i = C1.p.i;
+  C1.v = C1.p.v - C1.n.v;
+```
 
-- The C++ says why it cannot be written: see the limits in [[reference/export-station|Station export]].
+The resistor holds a surprise. The one in the library depends on its temperature:
+
+```modelica
+  R1.R_actual = R1.R * (1.0 + R1.alpha * (R1.T_heatPort - R1.T_ref));
+  R1.v = R1.R_actual * R1.i;
+```
+
+Its temperature coefficient `alpha` is 0 until you set it, so here it is a plain resistor. The declarations above the equations have the unit and the meaning of every name.
+
+## See the equations of a station
+
+**Causal ODE (C++)**, beside **Flat model**, shows the C++ code that Articula writes when you export the model as a [[concepts/stations|station]]. It holds the same equations in the order in which they are computed, each one giving the value of one variable. When a model can't become a station, this is where you read why.
 
 ## See also
 
-- [[concepts/stations|Stations]]
+- **Topics:** [[guides/share/export-equations|Export equations]] to keep the flat model in a file, [[guides/run/check-a-model|Check a model]]
+- **Concepts:** [[concepts/models-and-text|Models and text]], [[concepts/balance|Balanced models]]

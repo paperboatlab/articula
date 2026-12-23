@@ -1,6 +1,38 @@
 # Plot results
 
-Do this to see how variables change over a run.
+After a run, the list below the plot holds every variable of the model with its last value. Tick the ones you want to see. You can draw them over time or one against another, and look at them in several plots.
+
+The examples on this page are two models that come with Articula: a speed controller and a mass on a spring. [[guides/organise/open-examples|Open an example]] shows how to get them.
+
+## Choose the curves
+
+The list is grouped by part, because most variables belong to one. Run *06 Speed control* and compare the speed of its shaft with the speed it should have:
+
+1. Type `speed` in the filter above the list.
+2. Tick `w` under **speed**.
+3. Clear the filter, open **setpoint** and tick `y`.
+
+The set point jumps to 10 rad/s at half a second. The shaft gets there after 1.8 seconds, goes a little too far, to 10.7, and settles.
+
+Why does it take that long? Press **+** for a new plot and tick `tau` under **torque**. The torque stands at 5 N·m, the most that the controller may give, until 1.76 seconds. The shaft can't speed up faster than that.
+
+Articula remembers the plots of each model, so they are there again after the next run.
+
+## Read values
+
+Point at a curve to read its value there. The small keys at the plot do the rest:
+
+- **Move and zoom:** drag to move the plot, turn the wheel to zoom, and double-click to see everything again. {kbd}`Z` switches to a rectangle that you draw around the part to enlarge.
+- **Measure:** {kbd}`C` puts two lines on the plot, A and B, which you drag. The plot shows the distance between them in time and in value, for example for the period of an oscillation.
+
+A name in the legend hides or shows its curve.
+
+## Plot one variable against another
+
+Some behaviour shows best without time. For the mass on a spring, *02 Mass-spring-damper*, plot the velocity over the position:
+
+1. Press **+** and choose **x–y**.
+2. Tick `x`, then `v`. The first goes across, the second up.
 
 > [!note] Picture: articula-plot-results-xy
 > **Shows:** the velocity over the position: a spiral.
@@ -9,31 +41,27 @@ Do this to see how variables change over a run.
 > **Alt:** A plot of velocity over position: a spiral that ends at the origin.
 > **Caption:** Velocity over position. The spiral ends where the mass comes to rest.
 
-## Steps
+Each turn of the spiral is one swing, and the mass comes to rest in the middle. The pickers above the plot change what stands on each axis.
 
-1. Run the model.
-2. In the variables list, tick the variables to plot. Use the filter to find them.
-3. Choose **+** to add another plot.
-4. To plot one variable against another, choose **x–y**, then tick the x variable and then the y variable.
-5. Choose **CSV** to download the series of the plot.
+## Compare runs
 
-## What you see
+The last six runs of a model are kept. Each has a chip under the plot with its number and what was changed for it, such as *run 2 · d=2*. A click on a chip hides or shows the run in all plots. The newest run is drawn with solid lines, older ones are dashed.
 
-Each ticked variable is a curve. The variables list is grouped by part and shows each final value.
+After a run with other parameter values, the plot shows it together with the one before. [[guides/run/change-parameters|Run again with other values]] has an example.
 
-## Variations
+## Take the numbers with you
 
-- **Compare runs:** the last six runs are kept, each as a chip under the plot. A chip shows or hides that run. A new run shows with the one before when their parameter values differ, which is dashed.
-- **Third variable in x–y:** it replaces y.
-- **Close a plot:** choose **×**.
-- The plots are kept for each model.
+**CSV** saves the curves you see, with one column for the time and one for each variable and run. [[guides/share/export-results|Export results]] shows what is in the file, and how to save everything a run computed.
 
-## If it doesn't work
+## Troubleshooting
 
-- "no results: simulate first": run the model.
-- A variable is missing: check the variable filter and the protected-variables option in [[reference/simulation-settings|Simulation settings]].
+| Problem | Cause and fix |
+| --- | --- |
+| *Simulate (Ctrl R) to see the variables.* | The model hasn't run since you opened it. |
+| A variable isn't in the list | It is protected, or the **Variable filter** leaves it out. Both are on the **Output** tab of [[guides/run/set-up-a-simulation\|Simulation setup]]. |
 
 ## See also
 
-- [[guides/share/export-results|Export results]]
-- [[reference/results|Results]]
+- **Topics:** [[guides/see-results/view-in-3d|Watch a model in 3D]], [[guides/share/export-results|Export results]]
+- **Concepts:** [[concepts/runs|Runs]]
+- **Reference:** [[reference/results|Results]]

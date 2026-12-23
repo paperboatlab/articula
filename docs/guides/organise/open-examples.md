@@ -1,13 +1,14 @@
 # Open an example
 
-Do this to start from a working model.
+Articula comes with finished models, from a single equation to a motor with its controller. Open one to see how something is built, or copy it and start from there.
 
-## Steps
+[[tutorials/index#examples|Tutorials and examples]] shows them with a picture of each.
+
+## Open and run
 
 1. Press {kbd}`Ctrl K` and type `example`.
-2. Choose **Open example: …**. It opens in a new window.
-3. Run it as it is, or choose **Copy** on the line at the top to change it.
-4. Pick the folder for the copy.
+2. Choose **Open example: 02 Mass-spring-damper**.
+3. Press {kbd}`Ctrl R` in the window that opens.
 
 > [!note] Picture: articula-open-examples-search
 > **Shows:** the examples in the command search.
@@ -16,20 +17,28 @@ Do this to start from a working model.
 > **Alt:** The command search with a list of examples.
 > **Caption:** Type the name of an example, or a word of it.
 
-## What you see
+The example has a window of its own, so your folder stays as it was. The mass starts 10 cm from its rest position and swings about it, a little less each time, until it stands still after some ten seconds.
 
-The copy goes into a folder with the example's name and opens in its own window.
+An example is read-only. You can look at everything, check it and run it, also with other parameter values.
 
-## Variations
+## Copy it to change it
 
-- An example of a package you don't have is listed under **Examples in packages to install**. Opening one says what the package adds and offers **Install and open**.
-- An example is read-only. Checking and simulating it write nothing into it, and its exports go to `~/Documents/paperboat/articula/exports/<example>` unless you give another path.
+Press the key at the right of the line *This example is read-only*. It says **Copy to** and the folder you came from, or **Copy to a folder…** when none was open. The copy opens in another window, in a folder with the example's name, and is yours to change.
 
-## If it doesn't work
+## Get more examples
 
-- The list is empty: Articula asks Paperboat for the examples. Start Articula through Paperboat.
-- The copy is refused: a folder of that name is there already.
+Packages of other people bring examples too. {kbd}`Ctrl K` lists those you don't have under **Examples in packages to install**. When you choose one, Articula shows what its package adds, and **Install and open** gets it.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| No examples in the list | They are in the package `paperboat-examples`. Install it on the **Packages** page of the Launcher, or with `paperboat package install paperboat-examples`. |
+| The copy is refused | The folder already has something with the example's name. Copy to another folder, or rename the one that is there. |
+| You exported something and can't find it | Nothing is written into an example. Its exports go to `paperboat/articula/exports` in your documents folder. |
 
 ## See also
 
-- [Examples (Paperboat)](pb:paperboat/guides/packages/examples)
+- **Tutorials:** [[tutorials/index|Tutorials and examples]]
+- **Topics:** [[guides/run/change-parameters|Run again with other values]], [[guides/organise/open-and-save|Open and save models]]
+- **Paperboat:** [Open an example](pb:paperboat/guides/packages/examples)

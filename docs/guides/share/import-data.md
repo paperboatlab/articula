@@ -1,6 +1,23 @@
 # Import parameters and data
 
-Do this to bring values from a file into the open model.
+Bring values from a file into the open model: parameters that you measured or identified, a signal that you recorded, or the gain of a controller.
+
+The file has to be in your folder or hub. Every import shows what it changes before it does so, and {menu}`Edit > Undo` takes it back.
+
+## Set parameters from a file
+
+You measured the motor of the example *04 DC motor* and wrote the values into `measured.toml`:
+
+```toml
+R = 1.2
+L = 0.04
+k = 0.48
+J_load = 0.06
+```
+
+1. Choose {menu}`Model > Import > Parameters`.
+2. Choose the file. **Into** is the model itself.
+3. Compare the old values with the new ones, and press **Import**.
 
 > [!note] Picture: articula-import-data-parameters
 > **Shows:** the import dialog with old and new values side by side.
@@ -9,38 +26,63 @@ Do this to bring values from a file into the open model.
 > **Alt:** The import dialog with a list of parameters, their old values and their new ones.
 > **Caption:** Old and new values side by side, before anything changes.
 
-## Steps
+Run the model again. The load now ends at 20.8 rad/s instead of 20, because the motor constant `k` is smaller.
 
-1. Put the file in the folder or hub.
-2. Choose {menu}`Model > Import` and the kind: **Parameters**, **Data table** or **Linear model**.
-3. Choose the file.
-4. Check the preview.
-5. Import.
+Articula takes the numbers whose names it finds in the model and leaves the others out. Under **Into** you can also choose a part, to set the values of its dialog. A `.json` file works like a `.toml` file.
 
-## What you see
+## Play back a measured signal
 
-The model changes and a notification says what was set or added. Nothing is saved until you save.
+A pump filled a tank while somebody wrote down its flow in m³/s. This is the file `inflow.csv`:
+
+```text
+time,q_in
+0,0.010
+180,0.004
+360,0.012
+480,0.006
+600,0.006
+```
+
+A model of the tank is fed with it like this:
+
+1. Make a model `Filling` and place the `Tank` of [[guides/write/choose-the-interface|Choose inputs and outputs]] in it.
+2. Choose {menu}`Model > Import > Data table` and the file.
+3. Under **Columns**, choose `q_in`.
+4. Under **Between rows**, choose **Hold**, because the pump keeps its flow until the next row.
+5. Type `inflow` as its name and press **Import**.
+6. Wire the output of `inflow` to the input of the tank.
 
 > [!note] Picture: articula-import-data-table
 > **Shows:** the import dialog with the columns of a data file.
-> **State:** the model of this page; {menu}`Model > Import > Data table`; the file `inflow.csv` of this page chosen.
+> **State:** the model `Filling` of this page with the part `tank`; {menu}`Model > Import > Data table`; the file `inflow.csv` of this page chosen, **Hold**, name `inflow`.
 > **Crop:** the dialog.
 > **Alt:** The import dialog with the columns of a file and how to go between the rows.
 > **Caption:** Choose the columns, and how the signal goes from one row to the next.
 
-## Variations
+Run it for 600 seconds. The level rises to 0.87 m in the first three minutes, falls while the pump is slow, and has its peak of 1.05 m after eight minutes.
 
-- **Parameters** (`.toml`, `.json`): sets a part's modifiers or the model's own parameters where the names match and the values are numbers.
-- **Data table** (`.csv`): adds a `CombiTimeTable` with the data written into the model. The first column is time. Choose the columns and how to go between rows: **Hold**, **Linear** or **Smooth**.
-- **Linear model** (`.toml`): a gain matrix `K` alone adds a `MatrixGain` with u = −K x; `A`, `B`, `C` and `D` add a `StateSpace` block.
-- **Undo:** {menu}`Edit > Undo`.
+The other choices for a signal between two rows are **Linear**, a straight line, and **Smooth**, a curve without corners. The numbers become part of the model, so it runs on a computer that doesn't have the file.
 
-## If it doesn't work
+## Bring in a controller
 
-- A CSV needs a header line, time first, numbers in every cell and the same count of columns on every line.
-- The **FMU** import is not available.
+A file with a gain matrix `K` becomes a block that computes the control signal, u = −K x. This is `gain.toml`, with the gain from [[guides/share/export-a-linear-model|Export a linear model]]:
+
+```toml
+K = [12.15, 1.7]
+```
+
+{menu}`Model > Import > Linear model` adds the block with the name of the file. Its input takes the states, in the order of the gain. A file with the four matrices `A`, `B`, `C` and `D` becomes a block for a whole linear system, for example a controller with states of its own.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| *Nothing in the file matches its parameters* | The names in the file and in the model differ, or **Into** has the wrong part. Capital and small letters matter. |
+| A line of the data file is refused | The message names the line. The first line needs the names of the columns, and every other line a number in each of them. |
+| The file isn't in the list | It lies outside the folder or hub that is open. Copy it there. |
+| **FMU** is grey | Articula can't read an FMU into a model. |
 
 ## See also
 
-- [[reference/formats|File formats]]
-- [Julix's guide](pb:julix)
+- **Topics:** [[guides/run/drive-inputs|Give an input a signal]], [[guides/share/export-a-linear-model|Export a linear model]], [[guides/share/export-results|Export results]]
+- **Reference:** [[reference/formats|File formats]]

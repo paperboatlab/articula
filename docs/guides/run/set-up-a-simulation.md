@@ -6,8 +6,8 @@ Most models run well with the settings Articula starts with. Open **Simulation s
 > **Shows:** the Simulation setup dialog on its first tab.
 > **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; {menu}`Model > Simulation setup…`; tab **General**; **Keep in the model** on.
 > **Crop:** the dialog.
-> **Alt:** The Simulation setup dialog with start and stop time, solver and tolerance.
-> **Caption:** The first tab: times, solver and tolerance.
+> **Alt:** The Simulation setup dialog with the solver, the tolerance, the number of output intervals and the start time.
+> **Caption:** The first tab holds what matters for most runs.
 
 {menu}`Model > Simulation setup…` opens the dialog, and so does the chip in the notch, which shows the solver and the tolerance, for example *DASSL · 1e-6*.
 
@@ -52,7 +52,8 @@ The **Simulation flags** tab is for the options of OpenModelica itself. Its **Lo
 With **Keep in the model** on, **Done** writes the setup into the model's text, where every Modelica program reads it, and everyone who opens the model runs it the same way:
 
 ```modelica
-annotation(experiment(StartTime = 0, StopTime = 10, Tolerance = 1e-6, Interval = 0.02));
+annotation(experiment(StartTime = 0, StopTime = 10, Tolerance = 1e-6, Interval = 0.02),
+  __OpenModelica_simulationFlags(s = "dassl"));
 ```
 
 With it off, the setup stays in your browser and the model isn't touched. That is also so for an example. **Defaults** goes back to the settings Articula starts with.

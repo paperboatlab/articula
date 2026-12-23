@@ -1,39 +1,49 @@
 # Make a package
 
-Do this to install your models as a library in every folder, or to share them.
+Turn models that you use again and again into a library of your own. It then stands beside the Modelica Standard Library in every folder, and you can give it to others as one file.
+
+A Paperboat package is a folder with your files, a name, a version and a licence. For models it holds a Modelica library.
+
+## Make a package from your models
+
+The example is the package with a tank and a pipe from the tutorial [[tutorials/two-tanks|Make two tanks and a pipe]].
+
+1. In **Files**, click the first class, then the others with {kbd}`Ctrl` held down.
+2. Right-click one of them and choose **Make a package from these…**.
+3. Type the name of the package, `tanks`. Small letters, digits and `-` are allowed.
+4. Press **Make package**.
 
 > [!note] Picture: articula-make-a-package-dialog
 > **Shows:** the Make a package dialog.
-> **State:** the package `Tanks` of the tutorial *Make two tanks and a pipe* in the hub `Furuta Lab`; its row's menu, **Make a package from these…**; name `tanks`.
+> **State:** the finished package `Tanks` of the tutorial *Make two tanks and a pipe* in the hub `Furuta Lab`; its classes chosen in Files with {kbd}`Ctrl` click; **Make a package from these…** in the row menu; name `tanks`.
 > **Crop:** the dialog.
-> **Alt:** The Make a package dialog with the files, a name, a version and a licence.
-> **Caption:** What the package holds, its name, its version and its licence.
+> **Alt:** The Make a package dialog with a name, the files, what they become and a licence.
+> **Caption:** The name, the files, and what they become: a Modelica library.
 
-## Steps
+The dialog shows what comes out before you press the key. **It becomes** says that the files turn into a Modelica library, and what it is called there. Your own files stay where they are; the package gets copies.
 
-1. In **Files**, choose the models ({kbd}`Ctrl` click or {kbd}`Shift` click).
-2. Right-click one and choose **Make a package from these…**.
-3. Untick any file to leave out.
-4. Give the **name**: a to z, 0 to 9 and `-`, at most 64 characters.
-5. Check the version and the licence. They start at 0.1.0 and CC-BY-4.0.
-6. Choose where the package goes. In a hub it is `packages/<name>/`.
-7. Choose **Make package**.
+The package is version 0.1.0 and has the licence CC-BY-4.0, which lets everybody use and change the models if they name you. You can choose another one in the dialog.
 
-## What you see
+## Use it
 
-The library is loaded, and a notification offers **Show in Packages** and **Save as .pbpkg…**. Your files are copied, not moved.
+**Install it for me now** is on, so the library is there at once: open the **Library** tab and find it below the Modelica Standard Library. You place its parts like any others.
 
-## Variations
+## Give it to others
 
-- In a hub the package is added to the hub's `hub.toml`, so everyone who opens the hub is offered it.
-- A single model is wrapped in a `package.mo`; several go into one library named after the package.
+- **As a file:** press **Save as .pbpkg…** in the message that says the package is made. The other person installs that file with Paperboat.
+- **In a hub:** choose **In this hub** under **Where**. The package travels with the hub, and Paperboat offers it to everyone who opens it.
 
-## If it doesn't work
+[Make a package](pb:paperboat/guides/packages/make) in the Paperboat guide shows how to release a second version and how to publish a package.
 
-- The name is refused: the dialog says why. A package of that name installed already only warns.
-- "Make a package" is off in an example.
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| **Make a package from these…** is grey | You chose a package or nothing. Choose the classes themselves. |
+| *A package named tanks is installed* | You have one of that name from somewhere else. Both would be called the same, so choose another name. |
 
 ## See also
 
-- [Make a package (Paperboat)](pb:paperboat/guides/packages/make)
-- [[concepts/libraries|Libraries]]
+- **Topics:** [[guides/organise/manage-libraries|Install Modelica libraries]], [[guides/write/draw-an-icon|Draw an icon]]
+- **Concepts:** [[concepts/libraries|Libraries]]
+- **Paperboat:** [Make a package](pb:paperboat/guides/packages/make), [Install a package](pb:paperboat/guides/packages/install)

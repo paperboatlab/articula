@@ -676,7 +676,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   }
   ix::initNetSystem();
   // Nothing named: no workspace (the Start page). A folder: it, no model yet. A file: its folder or hub.
-  const fs::path file = given.empty() || fs::is_directory(given) ? fs::path() : user_path(given.string());
+  fs::path file = given.empty() || fs::is_directory(given) ? fs::path() : user_path(given.string());
   // SIGTERM (a closed terminal, `paperboat stop`, systemd) and SIGINT (Ctrl-C) both mean
   // "stop": wake the loop below so omc is stopped on purpose, not just orphaned.
   stop_requested.store(false, std::memory_order_relaxed);

@@ -89,6 +89,42 @@ TEST_CASE("open_folder, connect and close switch the workspace and record it", "
   CHECK(op(omc, {{"op", "recent_forget"}})["result"]["recent"].empty());
 }
 
+TEST_CASE("a hub reached through a link is the hub, not a plain folder (#460)", "[articula]") {
+  const Store store;
+  // a home folder linked to a drive, say: the hub list holds the folder's own path
+  const fs::path drive = store.home.parent_path() / "drive";
+  fs::create_directory_symlink(store.hub.parent_path(), drive);
+  std::ofstream(store.hub / "Tank.mo") << "model Tank\nend Tank;\n";
+  mo::Omc omc;  // never started: these ops only move the workspace and touch the disk
+
+  const json opened = op(omc, {{"op", "open_folder"}, {"path", (drive / "tank-lab").string()}});
+  INFO(opened.dump());
+  CHECK(opened["result"] == json{{"kind", "hub"}, {"root", store.hub.string()}, {"name", "tank-lab"}, {"hub", "h1"}});
+  // deleted by the path it was reached by, it goes to the hub's trash
+  const json gone = op(omc, {{"op", "delete_class"}, {"file", (drive / "tank-lab" / "Tank.mo").string()}});
+  INFO(gone.dump());
+  CHECK(gone["ok"] == true);
+  CHECK(fs::exists(store.hub / ".paperboat" / "trash"));
+  CHECK_FALSE(fs::exists(store.hub / ".articula"));
+}
+
+TEST_CASE("a hub's model opened through a link opens as the hub's (#460)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  Store store;
+  store.runtime_dir.reset();  // omc is the sandbox's paperboatd's; the hub list stays the stand-in's
+  const fs::path drive = store.home.parent_path() / "drive";
+  fs::create_directory_symlink(store.hub.parent_path(), drive);
+  std::ofstream(store.hub / "Tank.mo") << "model Tank\nend Tank;\n";
+  mo::Omc omc;
+
+  const json opened = op(omc, {{"op", "open"}, {"file", (drive / "tank-lab" / "Tank.mo").string()}});
+  INFO(opened.dump());
+  REQUIRE(opened["ok"] == true);
+  CHECK(opened["result"]["workspace"]["kind"] == "hub");
+  CHECK(opened["result"]["file"] == (store.hub / "Tank.mo").string());  // omc was given the hub's folder
+  CHECK(opened["result"]["model"] == "Tank");
+}
+
 TEST_CASE("recent.json keeps 40 entries and drops what isn't one", "[articula]") {
   const Store store;
   json list = json::array({json{{"kind", "folder"}}, json("junk")});

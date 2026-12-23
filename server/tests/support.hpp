@@ -95,6 +95,15 @@ inline bool have_omc() {
   return have;
 }
 
+// The Modelica Standard Library in the user scope the tests read now, added as a user's yes would: Articula installs
+// nothing unasked. A scope that has it fetches nothing.
+inline void add_msl() {
+  for (const auto& [name, version] : mo::user_libraries())
+    if (name == "Modelica") return;
+  if (std::system("paperboat package install modelica-standard-library") != 0)
+    std::fputs("articula_tests: the Modelica Standard Library could not be added to the sandbox\n", stderr);
+}
+
 // The tests write their models under the temp folder: that is the project omc sees.
 inline mo::Omc::Options in_tmp() { return {.project = fs::temp_directory_path()}; }
 

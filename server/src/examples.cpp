@@ -189,11 +189,13 @@ json op_package_plan(const json& in) {
 
 // The banner's Copy: `paperboat example copy <id> --to <folder> --open` copies it into <folder>/<its
 // folder name> (refused when that is there already) and opens the copy in a new window; its entry, or why not.
+// A shared hub's server opens no window on the host's computer.
 json op_example_copy(const json& in) {
   const std::string id = example_id(in);
   if (const std::string to = in.value("to", ""); !to.empty()) refuse_in_example(user_path(to));
-  return paperboat_json("example copy " + id + " --to " + quoted_folder(in.value("to", "")) + " --open",
-                        "example copy");
+  return paperboat_json(
+      "example copy " + id + " --to " + quoted_folder(in.value("to", "")) + (server_state().shared ? "" : " --open"),
+      "example copy");
 }
 
 void note_launched_example(const fs::path& folder) { launched_on(folder); }

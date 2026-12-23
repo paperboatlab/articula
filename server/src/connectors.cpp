@@ -758,7 +758,7 @@ void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPo
 }
 
 // A user-defined connector's own fill, so its port keeps the design the library gave it.
-// getIconAnnotation is positional (line colour, then fill); a hand-written file may name them.
+// The annotation is positional (line colour, then fill); a hand-written file may name them.
 // Either way the first rgb triple is the line and the second the fill; one triple is a text colour.
 std::string color_of(std::string_view anno) {
   static const std::regex rgb(R"(\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\})");
@@ -774,8 +774,8 @@ std::string color_of(std::string_view anno) {
 }
 
 std::string connector_color(Omc& omc, const std::string& cls) {
-  std::string color = color_of(omc.call("getIconAnnotation(" + cls + ")"));
-  if (color.empty()) color = color_of(omc.call("getDiagramAnnotation(" + cls + ")"));
+  std::string color = color_of(class_graphics(omc, cls, "Icon"));
+  if (color.empty()) color = color_of(class_graphics(omc, cls, "Diagram"));
   return color;
 }
 

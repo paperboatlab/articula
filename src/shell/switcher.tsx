@@ -113,10 +113,10 @@ export function useSwitcher(o: SwitcherOf) {
     here: (path) => void openDocument(fullPath(path) || !root ? path : `${root}/${path}`),
     openIn: (app, path) =>
       omc.op<{ url: string }>("app_open", { app, root: place?.root, path }).then((r) => (went(), r)),
-    read: (path, signal) => serverFetch(fileUrl(path), { signal }),
+    read: (path, signal) => serverFetch(fileUrl(path), { signal, headers: omc.headers }),
     before: settle,
     originOf: async (path) => {
-      const response = await serverFetch(fileUrl(path));
+      const response = await serverFetch(fileUrl(path), { headers: omc.headers });
       if (response.ok) return (await pbrHead(await response.blob()))?.app;
     },
     failed: (e, path) => stay(e, "articula.msg.open-elsewhere-failed", { name: baseName(path) }),

@@ -253,6 +253,139 @@ TEST_CASE("a model from outside the workspace switches to its folder or its hub"
   CHECK(b["result"]["workspace"]["kind"] == "hub");
   CHECK(json::parse(read_text(store.home / "recent.json"))["recent"][0]["hub"] == "h1");
 }
+// A page is on one folder or hub and names it with every request. For another than the open one nothing is read or
+// written; a program that names none is served, and open_folder and connect are how a page gets its own back.
+TEST_CASE("a page on another folder or hub than the open one reads and writes nothing", "[articula]") {
+  const Store store;
+  const fs::path base = store.home.parent_path(), a = base / "alpha", b = base / "beta";
+  for (const fs::path& d : {a, b}) {
+    fs::create_directories(d);
+    std::ofstream(d / "Tank.mo") << "model Tank \"" << d.filename().string() << "\"\nend Tank;\n";
+  }
+  mo::Omc omc;  // never started: a refusal asks it nothing
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", b.string()}})["ok"] == true);
+  const std::string tank = (b / "Tank.mo").string(), was = read_text(tank);
+  const std::vector<json> asked = {
+      {{"op", "save"}, {"model", "Tank"}},
+      {{"op", "save"}, {"model", "Tank"}, {"file", tank}, {"content", "model Tank end Tank;\n"}},  // the Text view's
+      {{"op", "set_icon"}, {"model", "Tank"}, {"icon", json::object()}},
+      {{"op", "add_graphic"}, {"model", "Tank"}, {"tool", "rect"}, {"x", 0}, {"y", 0}},
+      {{"op", "omc"}, {"expr", "addComponent(probe, Real, Tank)"}},
+      {{"op", "open"}, {"file", (a / "Tank.mo").string()}},  // it would switch back under the other window
+      {{"op", "read_file"}, {"file", tank}},
+      {{"op", "tree"}},
+      {{"op", "create_class"}, {"file", (b / "Pipe.mo").string()}, {"name", "Pipe"}, {"kind", "model"}},
+      {{"op", "delete_class"}, {"file", tank}, {"name", "Tank"}},
+      {{"op", "close_workspace"}},
+  };
+  for (json request : asked) {
+    request["id"] = 1;
+    request["workspace"] = a.string();
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    CHECK(r["ok"] == false);
+    CHECK(r["msg"] == "articula.msg.other-hub");
+    CHECK(r["workspace"]["root"] == b.string());
+  }
+  CHECK(read_text(tank) == was);
+  CHECK_FALSE(fs::exists(b / "Pipe.mo"));
+  CHECK(op(omc, {{"op", "workspace"}})["result"]["root"] == b.string());
+
+  // named right, or not at all (a program): served; and what asks nothing of it, the way back among them
+  CHECK(op(omc, {{"op", "read_file"}, {"file", tank}, {"workspace", b.string()}})["ok"] == true);
+  CHECK(op(omc, {{"op", "read_file"}, {"file", tank}})["ok"] == true);
+  CHECK(op(omc, {{"op", "workspace"}, {"workspace", a.string()}})["ok"] == true);
+  CHECK(op(omc, {{"op", "recent"}, {"workspace", a.string()}})["ok"] == true);
+  CHECK(op(omc, {{"op", "open_folder"}, {"path", a.string()}, {"workspace", a.string()}})["ok"] == true);
+  // the Start page is a place of its own
+  REQUIRE(op(omc, {{"op", "close_workspace"}, {"workspace", a.string()}})["ok"] == true);
+  CHECK(op(omc, {{"op", "tree"}, {"workspace", a.string()}})["msg"] == "articula.msg.other-hub");
+  CHECK(op(omc, {{"op", "tree"}, {"workspace", ""}})["msg"] != "articula.msg.other-hub");
+}
+
+// omc holds one class of a name: another window's open of another file's Tank takes this one's place. Every edit and
+// save names the file its class was read from, and does nothing when the class is another file's by now.
+TEST_CASE("an edit or a save names the file its class was read from", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path w = store.home.parent_path() / "w";
+  const std::string a = (w / "a" / "Tank.mo").string(), b = (w / "b" / "Tank.mo").string();
+  for (const std::string& file : {a, b}) {
+    fs::create_directories(fs::path(file).parent_path());
+    std::ofstream(file) << "model Tank\n  Real level;\nequation\n  level = 1;\nend Tank;\n";
+  }
+  const std::string was = read_text(a);
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", w.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "open"}, {"file", a}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "open"}, {"file", b}})["ok"] == true);  // the other window
+
+  const json icon = op(omc, {{"op", "icon"}, {"class", "Tank"}})["result"]["icon"];
+  const std::vector<json> asked = {
+      {{"op", "omc"}, {"expr", "addComponent(probe, Real, Tank)"}},
+      {{"op", "add_graphic"}, {"tool", "rect"}, {"x", 0}, {"y", 0}},
+      {{"op", "set_icon"}, {"icon", icon}},
+      {{"op", "order_icon"}, {"was", json::array()}, {"order", json::array()}},
+      {{"op", "save"}},
+  };
+  for (json request : asked) {
+    request["id"] = 1;
+    request["model"] = "Tank";
+    request["from"] = a;
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    CHECK(r["ok"] == false);
+    CHECK(r["msg"] == "articula.msg.other-file");
+  }
+  CHECK(read_text(a) == was);
+  CHECK(read_text(b) == was);
+
+  // from the file the class is: done, into that file
+  const json edit =
+      op(omc, {{"op", "omc"}, {"expr", "addComponent(probe, Real, Tank)"}, {"model", "Tank"}, {"from", b}});
+  INFO(edit.dump());
+  CHECK(edit["result"] == "true");
+  CHECK(op(omc, {{"op", "save"}, {"model", "Tank"}, {"from", b}})["ok"] == true);
+  CHECK(read_text(b).find("probe") != std::string::npos);
+  CHECK(read_text(a) == was);
+}
+
+// A switch while a diagram's save is on its way: the save lands whole in its own hub before the switch, or not at all
+// after it; the other hub's Tank is as it was either way.
+TEST_CASE("a switch during a save writes nothing into the other folder", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path base = store.home.parent_path(), a = base / "alpha", b = base / "beta";
+  for (const fs::path& d : {a, b}) {
+    fs::create_directories(d);
+    std::ofstream(d / "Tank.mo") << "model Tank \"" << d.filename().string()
+                                 << "\"\n  Real level;\nequation\n  level = 1;\nend Tank;\n";
+  }
+  const std::string alpha = read_text(a / "Tank.mo"), beta = read_text(b / "Tank.mo");
+  const std::string tank = (a / "Tank.mo").string();
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", a.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "open"}, {"file", tank}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "omc"}, {"expr", "addComponent(probe, Real, Tank)"}, {"workspace", a.string()}})["result"] ==
+          "true");
+  const json save{{"op", "save"}, {"model", "Tank"}, {"from", tank}, {"workspace", a.string()}};
+  auto saving = std::async(std::launch::async, [&] { return op(omc, save); });
+  const json switched = op(omc, {{"op", "open_folder"}, {"path", b.string()}, {"workspace", a.string()}});
+  REQUIRE(op(omc, {{"op", "open"}, {"file", (b / "Tank.mo").string()}, {"workspace", b.string()}})["ok"] == true);
+  const json saved = saving.get();
+  INFO(saved.dump() << " " << switched.dump());
+  CHECK(switched["ok"] == true);
+  CHECK(read_text(b / "Tank.mo") == beta);
+  if (saved["ok"] == true) CHECK(read_text(a / "Tank.mo").find("probe") != std::string::npos);
+  else {
+    CHECK(saved["msg"] == "articula.msg.other-hub");
+    CHECK(read_text(a / "Tank.mo") == alpha);
+  }
+  // and once it has switched, the save is refused
+  CHECK(op(omc, save)["msg"] == "articula.msg.other-hub");
+  CHECK(read_text(b / "Tank.mo") == beta);
+}
+
 // #382: New model writes the file, then loads it in omc. When omc can't start (macOS QA: no podman, docker's daemon
 // stopped, no omc), the open fails with paperboatd's words and leaves nothing behind: no file, no folder made for it. A
 // file that was there already stays as it was, and so does one saved into while omc took its time to fail.

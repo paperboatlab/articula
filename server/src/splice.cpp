@@ -10,22 +10,9 @@
 #include "articula/said.hpp"
 
 namespace articula {
-namespace {
-
-struct Token {
-  std::string_view text;
-  std::size_t at;
-};
-
-// A file's words and comments, apart. Strings and 'quoted names' are one word each.
-struct Lexed {
-  std::vector<Token> code;
-  std::vector<Token> comments;
-};
 
 bool word_byte(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-// nullopt: a comment, string or quoted name that never ends
 std::optional<Lexed> lex(std::string_view s) {
   Lexed out;
   std::size_t i = s.starts_with("\xEF\xBB\xBF") ? 3 : 0;
@@ -59,17 +46,19 @@ std::optional<Lexed> lex(std::string_view s) {
   return out;
 }
 
-// A top-level class: its own name, and its bytes from its first word (`final` included) to the `;` after it.
-struct Class {
-  std::string_view name;
-  std::size_t begin, end;
-};
-
 bool opens_a_class(std::string_view word) {
   static constexpr std::array<std::string_view, 10> words = {
       "class", "model", "record", "block", "connector", "type", "package", "function", "operator", "optimization"};
   return std::ranges::find(words, word) != words.end();
 }
+
+namespace {
+
+// A top-level class: its own name, and its bytes from its first word (`final` included) to the `;` after it.
+struct Class {
+  std::string_view name;
+  std::size_t begin, end;
+};
 
 bool prefix(std::string_view word) {
   return word == "final" || word == "encapsulated" || word == "partial" || word == "expandable" || word == "pure" ||
@@ -126,7 +115,8 @@ std::array<std::map<std::string, int>, 2> comments_of(const Lexed& text, const C
   return out;
 }
 
-// The token closing the bracket at `open`, or code.size().
+}  // namespace
+
 std::size_t closing(const std::vector<Token>& code, std::size_t open) {
   int depth = 0;
   for (std::size_t i = open; i < code.size(); ++i) {
@@ -136,6 +126,8 @@ std::size_t closing(const std::vector<Token>& code, std::size_t open) {
   }
   return code.size();
 }
+
+namespace {
 
 // The bracket after the word `word` among the arguments of the bracket at `open` (`then` past a `=`), or code.size().
 std::size_t argument(const std::vector<Token>& code, std::size_t open, std::string_view word, std::string_view then) {

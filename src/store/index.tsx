@@ -18,12 +18,14 @@ import type {
   StudioApi,
   StudioModel,
 } from "../model/types.ts";
-import type { OmcClient, OmcStatus } from "../omc/omc.ts";
+import type { Of, OmcClient, OmcStatus } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import { restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
-import { readModel } from "./read.ts";
+import { useLiveFile } from "../live/hub.ts";
+import type { LiveFile } from "../live/types.ts";
+import { forgetClasses, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
   addVariableExprs,
@@ -44,6 +46,8 @@ import { endOf, split } from "./wires.ts";
 export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number; t0?: number; f?: number };
 
 type PartNode = Node<{ part: PartSnap }>;
+/** A change omc holds and the file doesn't: an edit, or a graphic drawn. */
+type Step = { expr: string } | { draw: { tool: "text" | "rect" | "line"; x: number; y: number } };
 type WireEdge = Edge<{ a: string; b: string; points?: [number, number][] }>;
 
 /** What the canvas, library and quick-add do beyond the StudioApi the other views see. */
@@ -92,6 +96,8 @@ export type Actions = {
   redo(): void;
   canUndo: boolean;
   canRedo: boolean;
+  /** In a shared hub, the shown model's file as live text: the Text view's, in place of reading and saving it. */
+  live?: LiveFile | "wait" | "outside";
   /** .mo text of the model, for the split view. */
   source(): Promise<string>;
   /** checkModel: its balance and every message omc left, for the Console and Messages panel. */
@@ -145,6 +151,12 @@ export type Actions = {
   restore(shown: StudioModel): void;
   /** No model shown (the last file closed, the workspace closed); what wasn't saved is dropped. */
   close(): void;
+  /** The shown model's file loaded into omc again, and what wasn't saved made again on it: once this window's folder
+   *  or hub is open again, after another was. */
+  again(): Promise<void>;
+  /** The class's text with the changes that aren't in the file, as omc last gave it: what a window that can't save
+   *  offers to copy. Null with none (an icon's drawing is not in omc until it is saved). */
+  changedText(): string | null;
   /** The first open answered: the server's model, or none (the Start page, an empty folder). */
   ready: boolean;
   /** Writes a new class file (and package.order); opening it is the caller's next step. */
@@ -229,9 +241,17 @@ export function useStudioStore(
   const dirtyNow = useRef(false); // as of the queue's last job: a save queued behind an edit sees it
   /** The model's text as it was saved or opened, read at the first edit after: an undo back to it is clean (#252). */
   const baseline = useRef<string | null>(null);
+  /** What was changed since then, in order: made again on the file when omc's class is lost (`reload`). */
+  const journal = useRef<Step[]>([]);
+  /** The model's text after the last of them. */
+  const changed = useRef<string | null>(null);
   const setDirty = useCallback((d: boolean) => {
     dirtyNow.current = d;
-    if (!d) baseline.current = null;
+    if (!d) {
+      baseline.current = null;
+      journal.current = [];
+      changed.current = null;
+    }
     setDirtyState(d);
   }, []);
   /** The icon as drawn and not in the file yet, with the class it is of (articula#419): kept here, so it stays
@@ -276,23 +296,53 @@ export function useStudioStore(
     setModel(await readModel(omc, m.name, m.file, looks.current));
   }, [omc]);
 
+  /** The model's file loaded into omc again, and the journal made again on it: omc lost the class (another folder or
+   *  hub was open since), or holds another file's class of its name (another window opened it). */
+  const reload = useCallback(async () => {
+    const m = current.current;
+    if (!m?.file) return;
+    await omc.op("read_file", { file: m.file }); // a file that is gone: `open` would make a new model there
+    await omc.op("open", { file: m.file });
+    const of = { model: m.name, from: m.file };
+    let lost = 0;
+    for (const step of journal.current) {
+      if ("draw" in step) await omc.op("add_graphic", { ...of, ...step.draw });
+      else if (/^(false)?$/.test(await omc.call(step.expr, of))) lost++;
+    }
+    if (lost)
+      setNotice({
+        text: `${lost} unsaved ${lost === 1 ? "change" : "changes"} couldn't be made again on ${m.name}`,
+        failed: true,
+      });
+  }, [omc]);
+
+  /** `job`, and once more on this window's own file when omc's class of that name is another file's. */
+  const own = useCallback(
+    <T,>(job: () => Promise<T>) =>
+      job().catch(async (e: Error & { id?: string }) => {
+        if (e.id !== "articula.msg.other-file") throw e;
+        await reload();
+        return job();
+      }),
+    [reload],
+  );
+
   /** The class's text as omc has it, or null when omc can't say. */
   const textOfModel = useCallback(
-    async (name: string) =>
-      omc.call(`list(${name})`).then(
+    async (of: Of) =>
+      own(() => omc.call(`list(${of.model})`, of)).then(
         (t) => String(parseValue(t)),
         () => null,
       ),
-    [omc],
+    [omc, own],
   );
 
-  /** omc's words for a failed call: what it said since the last one. */
+  /** omc's words for a failed call: what it said since the last one. `of`: the class and file edited. */
   const run = useCallback(
-    async (exprs: string[]) => {
-      const name = current.current?.name;
-      if (name && !dirtyNow.current && baseline.current === null) baseline.current = await textOfModel(name);
+    async (exprs: string[], of: Of | undefined) => {
+      if (of && !dirtyNow.current && baseline.current === null) baseline.current = await textOfModel(of);
       for (const expr of exprs) {
-        const answer = await omc.call(expr);
+        const answer = await own(() => omc.call(expr, of));
         if (answer === "false" || answer === "") {
           const why = (await omc.call("getErrorString()").catch(() => ""))
             .replace(/^"|"$/g, "")
@@ -300,29 +350,35 @@ export function useStudioStore(
             .trim();
           throw new Error(why || `omc refused ${expr.slice(0, expr.indexOf("("))}`);
         }
+        journal.current.push({ expr });
       }
       setDirty(true);
       await refresh();
       // dirty while the model differs from what was saved: an undo back to it leaves the dot (#252)
       const was = baseline.current;
-      const now = was !== null && name ? await textOfModel(name) : null;
+      const now = was !== null && of ? await textOfModel(of) : null;
+      changed.current = now;
       setDirty(was === null || now === null || now !== was);
     },
-    [omc, refresh, textOfModel, setDirty],
+    [omc, own, refresh, textOfModel, setDirty],
   );
 
   const edit = useCallback(
-    (exprs: string[]) =>
-      locked.current
+    (exprs: string[]) => {
+      // the class and file as the edit was made, not as they are when its turn comes
+      const m = current.current;
+      const of = m ? { model: m.name, from: m.file } : undefined;
+      return locked.current
         ? writable()
-        : enqueue(() => run(exprs)).then(
+        : enqueue(() => run(exprs, of)).then(
             () => setNotice(QUIET),
             (e: Error) => {
               setNotice({ text: e.message, failed: true });
               void enqueue(refresh); // omc may have applied some of it; show what it has
               throw e;
             },
-          ),
+          );
+    },
     [enqueue, run, refresh, writable],
   );
 
@@ -333,58 +389,74 @@ export function useStudioStore(
       // only the layers' order changed, and omc holds what the file does: they move in the file's own text, which
       // set_icon and save() would write anew
       const order = d && m.icon && !file && !dirtyNow.current ? layerOrder(m.icon, d.icon, m.entries) : null;
-      if (order && (await omc.op<{ done: boolean }>("order_icon", { model: m.name, was: m.icon!.g, order })).done) {
+      const of = { model: m.name, from: m.file };
+      if (order && (await own(() => omc.op<{ done: boolean }>("order_icon", { ...of, was: m.icon!.g, order }))).done) {
         await refresh();
         if (drawn.current === d) setDrawn(null);
         return;
       }
-      if (d) {
-        const clean = sanitizeIconDef(d.icon, m.entries);
-        await omc.op("set_icon", { model: m.name, icon: clean });
-        for (const expr of iconPortExprs(m, clean)) await omc.call(expr);
-        setDirty(true); // omc's model has it, the file not yet
-        await refresh();
-      }
-      await omc.op("save", { model: m.name, ...(file ? { file } : {}) });
+      // one step: the icon is in omc only until the save, so a save on a class loaded again draws it again
+      await own(async () => {
+        if (d) {
+          const clean = sanitizeIconDef(d.icon, m.entries);
+          await omc.op("set_icon", { ...of, icon: clean });
+          for (const expr of iconPortExprs(m, clean)) await omc.call(expr, of);
+          setDirty(true); // omc's model has it, the file not yet
+          await refresh();
+        }
+        await omc.op("save", { ...of, ...(file ? { file } : {}) });
+      });
       setDirty(false);
       if (d && drawn.current === d) setDrawn(null); // drawn on while this was written: still unsaved
     },
-    [omc, refresh, setDirty, setDrawn],
+    [omc, own, refresh, setDirty, setDrawn],
   );
 
-  // Open the server's model once the connection is up; none: the Start page or the folder alone.
+  // Open the server's model once the connection is up; none: the Start page or the folder alone. The reading is of
+  // one folder or hub: left while it runs, it is dropped, failed or not, and what is open then is read (after another
+  // window's switch the page is loaded again for it, App.tsx).
   useEffect(() => {
     let live = true;
-    omc
-      .op<{ file: string | null; model: string | null }>(
-        "open",
-        {},
-        (step) => live && (step === "omc" || step === "library" || step === "file") && setStage({ step }),
-      )
-      .then(
-        async (opened) => {
-          if (opened.file && opened.model) {
-            setStage({ step: "read", model: opened.model, file: opened.file });
-            const m = await readModel(
-              omc,
-              opened.model,
-              opened.file,
-              looks.current,
-              (done, of) =>
-                live && setStage({ step: "read", model: opened.model!, file: opened.file!, part: [done, of] }),
-            );
-            if (!live) return;
+    const first = async () => {
+      let left = () => false; // until `open` says which folder or hub it answered for
+      try {
+        const opened = await omc.op<{ file: string | null; model: string | null }>(
+          "open",
+          {},
+          (step) => live && (step === "omc" || step === "library" || step === "file") && setStage({ step }),
+        );
+        const here = omc.here();
+        left = here.left;
+        if (opened.file && opened.model) {
+          setStage({ step: "read", model: opened.model, file: opened.file });
+          const m = await readModel(
+            here.calls,
+            opened.model,
+            opened.file,
+            looks.current,
+            (done, of) =>
+              live && setStage({ step: "read", model: opened.model!, file: opened.file!, part: [done, of] }),
+          );
+          if (live && !left()) {
             setModel(m);
             setDirty(false);
           }
-          if (live) setReady(true);
-        },
-        (e: Error) => live && setError(e.message),
-      );
+        }
+      } catch (e) {
+        if (live && !left()) return setError((e as Error).message);
+      }
+      if (!live) return;
+      if (!left()) return setReady(true);
+      // what the dropped reading was refused is kept for no class
+      looks.current = new Map();
+      forgetClasses();
+      if (!omc.away) void first();
+    };
+    void first();
     return () => {
       live = false;
     };
-  }, [omc]);
+  }, [omc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- undo over the model's parts and wires ---
   const nodes = useMemo<PartNode[]>(
@@ -513,9 +585,13 @@ export function useStudioStore(
         });
       },
     };
-  }, [model, selection, status, readOnly, omc, edit, enqueue, writable, icon, setDrawn, write]);
+  }, [model, selection, status, readOnly, omc, edit, enqueue, writable, icon, setDrawn, write, textOfModel]);
 
   const unsaved = dirty || (!!icon && icon.model === model?.name);
+
+  // in a shared hub: what the host wrote of the live text is read back into the model
+  const reread = useCallback(() => void enqueue(() => own(refresh)).catch(() => {}), [enqueue, own, refresh]);
+  const live = useLiveFile(omc, model?.file, reread);
 
   const actions = useMemo<Actions>(
     () => ({
@@ -548,7 +624,10 @@ export function useStudioStore(
           .then(() =>
             enqueue(async () => {
               // the server writes the graphic into the Diagram as its source has it
-              await omc.op("add_graphic", { model: m.name, tool, x: at, y });
+              const draw = { tool, x: at, y };
+              await own(() => omc.op("add_graphic", { model: m.name, from: m.file, ...draw }));
+              journal.current.push({ draw });
+              changed.current = await textOfModel({ model: m.name, from: m.file });
               setDirty(true);
               await refresh();
             }),
@@ -705,6 +784,7 @@ export function useStudioStore(
         return String(parseValue(await omc.call(`list(${m.name})`)));
       },
       dirty: unsaved,
+      live,
       async save(file?: string) {
         const m = current.current;
         if (!m) return;
@@ -743,6 +823,13 @@ export function useStudioStore(
         setDirty(false);
         setDrawn(null);
         setSelection([]);
+      },
+      changedText: () => changed.current,
+      async again() {
+        await enqueue(async () => {
+          await reload();
+          await refresh();
+        });
       },
       ready,
       async newModel(name: string, file?: string) {
@@ -887,7 +974,26 @@ export function useStudioStore(
         });
       },
     }),
-    [notice, say, edit, omc, undo, redo, canUndo, canRedo, unsaved, ready, enqueue, refresh, writable, setDrawn, write],
+    [
+      notice,
+      say,
+      edit,
+      omc,
+      undo,
+      redo,
+      canUndo,
+      canRedo,
+      unsaved,
+      ready,
+      enqueue,
+      refresh,
+      writable,
+      setDrawn,
+      write,
+      own,
+      reload,
+      live,
+    ],
   );
 
   return { api, actions, error, stage };

@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "ids": [
     {
       "id": "articula.page.start",
@@ -474,6 +474,16 @@
       "title": "{path} is outside {root}"
     },
     {
+      "id": "articula.msg.other-hub",
+      "kind": "message",
+      "title": "another window opened another hub: nothing was read or written"
+    },
+    {
+      "id": "articula.msg.other-file",
+      "kind": "message",
+      "title": "{model} isn't the one this window read from {file} any more: nothing is written"
+    },
+    {
       "id": "articula.msg.read-in-workspace",
       "kind": "message",
       "title": "only a file in the workspace can be read"
@@ -647,6 +657,21 @@
       "id": "articula.msg.save-comment",
       "kind": "message",
       "title": "{model} isn't saved: the comment {comment} would be lost"
+    },
+    {
+      "id": "articula.msg.does-not-parse",
+      "kind": "message",
+      "title": "Nothing changed: the text has an error"
+    },
+    {
+      "id": "articula.msg.draw-gone",
+      "kind": "message",
+      "title": "Nothing changed: {name} isn't in the text any more"
+    },
+    {
+      "id": "articula.msg.draw-refused",
+      "kind": "message",
+      "title": "Nothing changed: {why}"
     },
     {
       "id": "articula.msg.not-allowed",
@@ -962,6 +987,36 @@
       "id": "articula.msg.simplicial-missing",
       "kind": "message",
       "title": "Simplicial isn't installed: paperboat app install simplicial"
+    },
+    {
+      "id": "articula.msg.host-only",
+      "kind": "message",
+      "title": "only the host can do that, on their own computer"
+    },
+    {
+      "id": "articula.msg.needs-run",
+      "kind": "message",
+      "title": "running code isn't allowed in this shared hub"
+    },
+    {
+      "id": "articula.msg.use-draw",
+      "kind": "message",
+      "title": "a shared hub saves as you edit: a file isn't changed this way"
+    },
+    {
+      "id": "articula.msg.hold-failed",
+      "kind": "message",
+      "title": "the shared hub didn't pause its text: nothing was changed"
+    },
+    {
+      "id": "articula.msg.hub-packages",
+      "kind": "message",
+      "title": "{path}: only the host changes the hub's packages and the hubs inside it"
+    },
+    {
+      "id": "articula.msg.hub-unread",
+      "kind": "message",
+      "title": "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told"
     },
     {
       "id": "articula.msg.bad-request",

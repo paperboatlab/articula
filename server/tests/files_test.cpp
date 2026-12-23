@@ -281,6 +281,32 @@ TEST_CASE("rename_class renames the file and the class and keeps its package.ord
   fs::remove_all(dir);
 }
 
+TEST_CASE("moving a class rewrites its within line, however long the file goes without a `;`", "[articula][within]") {
+  const fs::path dir = fs::temp_directory_path() / "paperboat-squero-move-within";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "Sub");
+  mo::Omc omc;  // never started: a move only touches the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const std::string endless = "within " + std::string(1 << 22, 'x') + "\n";
+  const std::vector<std::pair<std::string, std::string>> cases = {
+      {"  within Pkg;\n\n\nmodel A\nend A;\n", "within Sub;\n\nmodel A\nend A;\n"},
+      {"within;\nmodel A\nend A;\n", "within Sub;\n\nmodel A\nend A;\n"},
+      {"withinness;\n", "within Sub;\n\nwithinness;\n"},
+      {endless, "within Sub;\n\n" + endless}};
+  for (const auto& [text, moved] : cases) {
+    std::ofstream(dir / "A.mo", std::ios::binary) << text;
+    const json r = op(omc, {{"op", "move_class"},
+                            {"file", (dir / "A.mo").string()},
+                            {"targetDir", (dir / "Sub").string()},
+                            {"within", "Sub"}});
+    REQUIRE(r["ok"] == true);
+    CHECK((read_text(dir / "Sub" / "A.mo") == moved));
+    fs::remove(dir / "Sub" / "A.mo");
+  }
+  op(omc, {{"op", "close_workspace"}});
+  fs::remove_all(dir);
+}
+
 TEST_CASE("packages and class files can be created, duplicated and deleted", "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-package-ops";
   fs::remove_all(dir);
@@ -347,6 +373,7 @@ TEST_CASE(
     "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;  // PAPERBOAT_HOME: Paperboat's own folder, never written by a save
+  add_msl();          // its own user scope
   const fs::path dir = store.home.parent_path() / "ws", out = store.home.parent_path() / "away";
   fs::create_directories(dir);
   fs::create_directories(out);

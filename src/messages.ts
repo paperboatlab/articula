@@ -538,6 +538,25 @@ export const MESSAGES = msg([
     fix: "Delete it from the folder it is in.",
   },
   {
+    id: "articula.msg.other-hub",
+    level: "error",
+    from: "server",
+    title: "another window opened another hub: nothing was read or written",
+    meaning:
+      "The window is on one folder or hub, and another was opened since, from another window. What the window asks is for its own only.",
+    fix: "A window with everything saved shows the open one by itself. One with something not saved goes on once its own is open again.",
+  },
+  {
+    id: "articula.msg.other-file",
+    level: "error",
+    from: "server",
+    title: "{model} isn't the one this window read from {file} any more: nothing is written",
+    params: { model: "the model", file: "the file the window read it from" },
+    meaning:
+      "OpenModelica holds one class of a name, and another window opened another file's class of this name since.",
+    fix: "Save again: the window reads its own file again first.",
+  },
+  {
     id: "articula.msg.read-in-workspace",
     level: "error",
     from: "server",
@@ -846,6 +865,33 @@ export const MESSAGES = msg([
     params: { model: "the model", comment: "the comment" },
     meaning: "omc would write this comment of the class outside it, where the save keeps the file's own text.",
     fix: "Move the comment in the Text view, then save again.",
+  },
+  {
+    id: "articula.msg.does-not-parse",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: the text has an error",
+    meaning: "A change on the diagram is written into the file's own text, which can't be read through.",
+    fix: "Correct the text in the Text view.",
+  },
+  {
+    id: "articula.msg.draw-gone",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: {name} isn't in the text any more",
+    params: { name: "the part or class the change was of" },
+    meaning: "The text changed after the diagram was read, and what this change names is no longer in it.",
+    fix: "Make the change again once the diagram shows the new text.",
+  },
+  {
+    id: "articula.msg.draw-refused",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: {why}",
+    params: { why: "what stands in the way" },
+    meaning:
+      "A change on the diagram rewrites only the declarations, connections and annotations it is about. This one can't be made that way.",
+    fix: "Make the change in the Text view.",
   },
 
   // ── omc ──
@@ -1414,6 +1460,61 @@ export const MESSAGES = msg([
     title: "Simplicial isn't installed: paperboat app install simplicial",
     meaning: "Open in Simplicial needs Simplicial.",
     fix: "Install it: Launcher › Apps, or paperboat app install simplicial.",
+  },
+
+  // ── a shared hub (paperboat share) ──
+  {
+    id: "articula.msg.host-only",
+    level: "error",
+    from: "server",
+    title: "only the host can do that, on their own computer",
+    meaning:
+      "In a shared hub, what belongs to the host's computer stays with the host: installing, settings, other folders and hubs, other apps.",
+    fix: "Ask the host to do it.",
+  },
+  {
+    id: "articula.msg.needs-run",
+    level: "error",
+    from: "server",
+    title: "running code isn't allowed in this shared hub",
+    meaning: "Simulate, check, generate and export run code on the host's computer, which the host hasn't allowed.",
+    fix: "Ask the host to share the hub again with --run-code.",
+  },
+  {
+    id: "articula.msg.use-draw",
+    level: "error",
+    from: "server",
+    title: "a shared hub saves as you edit: a file isn't changed this way",
+    meaning: "In a shared hub every change goes through the file's live text, so nobody writes over another's.",
+    fix: "Reload the page. If it comes again, report it with what you did.",
+  },
+  {
+    id: "articula.msg.hold-failed",
+    level: "error",
+    from: "server",
+    title: "the shared hub didn't pause its text: nothing was changed",
+    meaning:
+      "Before Articula's server writes a file of a shared hub, it asks the share to hold the live text, and got no answer.",
+    fix: "Try again. If it comes again, ask the host to share the hub again.",
+  },
+  {
+    id: "articula.msg.hub-packages",
+    level: "error",
+    from: "server",
+    title: "{path}: only the host changes the hub's packages and the hubs inside it",
+    params: { path: "the file or folder" },
+    meaning:
+      "In a shared hub a guest writes nothing in packages/ or a folder hub.toml names, which the host's computer installs, nor in a hub inside the hub.",
+    fix: "Ask the host to make the change.",
+  },
+  {
+    id: "articula.msg.hub-unread",
+    level: "error",
+    from: "server",
+    title: "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told",
+    meaning:
+      "A shared hub's server writes nothing for a guest until it has read which folders hold the hub's packages.",
+    fix: "Try again in a moment. If it stays, ask the host to look at .paperboat/hub.toml.",
   },
 
   // ── requests no person makes ──

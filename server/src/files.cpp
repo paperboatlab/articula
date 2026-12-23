@@ -445,7 +445,8 @@ json op_duplicate_class(const json& in) {
   if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
   const std::regex word("\\b" + name + "\\b");
   Undo undo;
-  write_file(target, std::regex_replace(read_whole(file), word, new_name));
+  // the chosen class only: another one in the file would be defined twice (#421)
+  write_file(target, std::regex_replace(only_class(read_whole(file), name), word, new_name));
   undo.add([target] { fs::remove(target); });
   if (fs::exists(file.parent_path() / "package.mo")) order_add(file.parent_path(), new_name);
   undo.keep();

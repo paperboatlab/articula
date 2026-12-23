@@ -52,6 +52,8 @@ async function reach(omc: OmcCalls) {
       session: c.session,
       socket: c.socket,
       close: c.close,
+      subscribe: c.subscribe,
+      recovery: c.recovery,
       onRevoked: (fn) => {
         revoked = fn;
       },

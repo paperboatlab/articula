@@ -64,11 +64,8 @@ test("three people type at once: nothing is lost or twice, and Undo takes back o
   }
 });
 
-// Not yet so: the live text puts an Enter behind all that was taken at its place before it arrived, which can be in
-// the middle of the line another is still typing. Nothing is lost, but words of two people mix.
 test("three people press Enter on one line at the same moment: each one's words stay together", {
   skip: needs("share", "guestRules", "liveRoutes", "liveText"),
-  todo: "the live text's order for edits made at one place at once",
   timeout: 60_000,
 }, async () => {
   const hub = await threeOnAFile("Pendulum.mo");

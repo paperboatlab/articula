@@ -16,7 +16,7 @@ export const settingsIO = (omc: OmcClient, pageServer: string): SettingsIO => ({
   // socket's ops wait in turn and go with it)
   flush: (patch) =>
     void serverFetch(
-      "/api/settings",
+      "api/settings", // as every request of the page: relative, under whatever path it came from
       { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(patch) },
       pageServer,
     ).catch(() => {}),

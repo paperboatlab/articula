@@ -535,6 +535,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   std::optional<Held> held;
   try {
     if (shared && guest_op(*shared, in)) held.emplace(*shared);
+    // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first
+    if (auto& loaded = server_state().loaded; loaded && !errors_read && !(entry && entry->disk_only))
+      loaded->refresh(omc);
     // an edit or a save of a class names the file the page read it from
     if (in.contains("from") && in["from"].is_string()) refuse_other_file(omc, in);
     if (errors_read) {
@@ -668,6 +671,8 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   Omc omc(std::move(options));
   if (shared) {
     stop_with_stdin();
+    Loaded& loaded = server_state().loaded.emplace(shared->root);
+    omc.on_loading([&loaded](const fs::path& file) { loaded.reading(file); });
     work_in(omc, shared_place(shared->root));  // the hub, for as long as the server runs
   } else {
     if (!given.empty()) note_launched_example(workspace_of(file.empty() ? user_path(given.string()) : file));

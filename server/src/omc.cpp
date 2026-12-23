@@ -335,6 +335,20 @@ std::string_view name(OmcState state) {
   return "failed";
 }
 
+namespace {
+
+// The file a `loadFile("…")` call names, its escapes undone.
+std::string named_file(std::string_view expr) {
+  std::string out;
+  for (std::size_t i = expr.find('"') + 1; i > 0 && i < expr.size() && expr[i] != '"'; ++i) {
+    if (expr[i] == '\\' && i + 1 < expr.size()) ++i;
+    out += expr[i];
+  }
+  return out;
+}
+
+}  // namespace
+
 struct Omc::Impl {
   Options options;
   std::recursive_mutex mutex;    // the queue: one request in flight, held from its check (judge) to its answer
@@ -366,6 +380,7 @@ struct Omc::Impl {
   // The Modelica files omc read, each with what it held then: where one holds something else by now, what omc holds
   // isn't what the folder's files say.
   allow::Contents read_as;
+  std::function<void(const std::filesystem::path&)> loading;  // on_loading
   std::optional<bool> acts;  // what judge() found of the code omc holds; unset once that may have changed
   std::optional<std::set<std::string>> classes;  // the top-level classes omc holds; unset with `acts`
   std::optional<std::set<std::string>> names;    // the libraries' names it holds code against; unset when omc loads
@@ -683,6 +698,7 @@ struct Omc::Impl {
           if (session != sessions) continue;  // omc started again under the check
         }
         cancelled = false;
+        if (loading && expr.starts_with("loadFile(")) loading(named_file(expr));
         if (auto out = load(expr, timeout)) {
           restarts = 0;
           if ((expr.starts_with("loadModel(") || expr.starts_with("loadFile(")) && *out == "true")
@@ -952,6 +968,10 @@ void Omc::on_daemon(std::function<void()> fn) { impl_->daemon_fn = std::move(fn)
 OmcState Omc::state() const {
   std::lock_guard lock(impl_->state_mutex);
   return impl_->state;
+}
+void Omc::on_loading(std::function<void(const std::filesystem::path&)> fn) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->loading = std::move(fn);
 }
 std::string Omc::version() const { return impl_->version; }
 std::string Omc::error() const {

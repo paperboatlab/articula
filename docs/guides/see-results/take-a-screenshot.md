@@ -16,7 +16,7 @@ Do this to put a picture of Articula in a report.
 ## Variations
 
 - {menu}`View > Screenshot the window to the clipboard` and {menu}`View > Retake the last screenshot` skip the choices.
-- The capture tools and the scene file are the same in every app: pb:paperboat/guides/share/take-a-screenshot.
+- The capture tools and the scene file are the same in every app: pb:paperboat/guides/organise/screenshot.
 
 ## If it doesn't work
 

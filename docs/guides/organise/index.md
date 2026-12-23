@@ -31,3 +31,7 @@ Keep models in folders and hubs, group them in packages, and manage the librarie
 
 - [[reference/formats|File formats]]: the files Articula reads and writes.
 - [[reference/interface|Interface]]: Files, Library and their dialogs.
+
+## See also
+
+- [[guides/index|How-to guides]]

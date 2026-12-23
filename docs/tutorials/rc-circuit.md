@@ -1,6 +1,6 @@
 # A circuit from library parts
 
-You draw a voltage source charging a capacitor through a resistor, and plot the capacitor voltage. You need the Modelica Standard Library ([[guides/write/manage-libraries|Manage libraries]]).
+You draw a voltage source charging a capacitor through a resistor, and plot the capacitor voltage. You need the Modelica Standard Library ([[guides/organise/manage-libraries|Manage libraries]]).
 
 ## Make the model
 

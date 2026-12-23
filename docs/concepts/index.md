@@ -19,3 +19,7 @@ How Articula thinks about models, runs and files.
 - [[concepts/workspaces|Folders and hubs]]: where models live.
 - [[concepts/libraries|Libraries]]: what a model is built from.
 - [[concepts/stations|Stations]]: a model packaged for Simplicial.
+
+## See also
+
+- [[guides/index|How-to guides]]

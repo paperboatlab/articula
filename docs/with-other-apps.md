@@ -20,7 +20,7 @@ A hub is shared with Malachite: Malachite keeps its history and settings, and sh
 
 ## Cell integration
 
-A `.mo` file in a hub is shown by the other apps as their settings say, in a preview or straight in Articula ({menu}`Settings > General > Other apps`). Articula itself shows other files of the folder the same way. For live cells in notes, see pb:malachite/cells.
+A `.mo` file in a hub is shown by the other apps as their settings say, in a preview or straight in Articula ({menu}`Settings > General > Other apps`). Articula itself shows other files of the folder the same way. For live cells in notes, see pb:malachite/guides/run/run-cells.
 
 ## See also
 

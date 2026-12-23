@@ -37,3 +37,7 @@ Check a model, simulate it and set up how it runs.
 **Examples**
 
 - [[tutorials/bouncing-ball|A bouncing ball]]: events and a second run.
+
+## See also
+
+- [[guides/index|How-to guides]]

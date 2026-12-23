@@ -28,3 +28,7 @@ Read what a run or a check produced: curves, motion, equations and messages.
 **Examples**
 
 - [[tutorials/bouncing-ball|A bouncing ball]]: two runs on one plot.
+
+## See also
+
+- [[guides/index|How-to guides]]

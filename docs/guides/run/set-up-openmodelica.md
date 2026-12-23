@@ -7,7 +7,7 @@ Paperboat runs OpenModelica as its `omc` runtime, in a container with podman or 
 ## Steps
 
 1. Install podman or docker.
-2. Open Articula. It asks for OpenModelica when it first needs it, and Paperboat downloads it.
+2. Install Articula from Paperboat, which downloads the `omc` runtime too. `paperboat runtime pull omc` downloads it by hand.
 3. Check the key at the top of the window. It shows **OpenModelica** and its version.
 
 > [!note] Screenshot placeholder: articula-set-up-openmodelica-runtime-key

@@ -31,3 +31,7 @@ Every part, key, setting, command, format and message.
 - [[reference/export-equations|Equation export]]: flat model and XML.
 - [[reference/results|Results]]: what a run holds.
 - [[reference/modelica-support|Modelica support]]: the language and the standard library.
+
+## See also
+
+- [[guides/index|How-to guides]]

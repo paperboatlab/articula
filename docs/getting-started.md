@@ -40,7 +40,7 @@ end NewModel;
 6. Press {kbd}`Ctrl S`.
 7. Press {kbd}`Ctrl Shift C` to check the model.
 
-The top of the window shows that the model is balanced: it has as many equations as unknowns.
+The notch at the foot of the model shows that it is balanced: it has as many equations as unknowns.
 
 > [!note] Screenshot placeholder: articula-getting-started-text
 > **Shows:** the window with `NewModel` open in the Text view.

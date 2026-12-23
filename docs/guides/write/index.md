@@ -37,3 +37,7 @@ Make a model, as a diagram of parts or as Modelica text. Both show the same `.mo
 
 - [[tutorials/rc-circuit|A circuit from library parts]]: a diagram from start to result.
 - [[tutorials/bouncing-ball|A bouncing ball]]: a model written as text.
+
+## See also
+
+- [[guides/index|How-to guides]]

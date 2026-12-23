@@ -36,3 +36,7 @@ Hand a model or its results to another tool or person.
 **Examples**
 
 - [[tutorials/station-for-simplicial|A model as a Simplicial station]]: export and run.
+
+## See also
+
+- [[guides/index|How-to guides]]

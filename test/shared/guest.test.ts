@@ -67,7 +67,7 @@ for (const execute of [false, true])
       await page.locator('[data-menu="model"]').click();
       await page.locator(".menu-item", { hasText: "Libraries…" }).click();
       await page.getByText("Only the host can install or upgrade libraries.").waitFor();
-      await page.locator(".host-only").getByText("Modelica", { exact: true }).first().waitFor();
+      await page.locator(".host-only").getByRole("button", { name: "Upgrade all" }).waitFor();
       assert.equal(await page.getByRole("button", { name: "Upgrade all" }).isDisabled(), true);
       await page.keyboard.press("Escape");
 

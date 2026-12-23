@@ -146,6 +146,8 @@ class Omc {
   void on_status(StatusFn fn);
   // Called for each drained message, in order, so a server can stream omc's log.
   void on_log(LogFn fn);
+  // Hears each file omc is about to read for a `loadFile` call, before it reads it.
+  void on_loading(std::function<void(const std::filesystem::path&)> fn);
   // Called with a paperboatd that answers, before anything is asked of it: what wants to hear an acquire's own events
   // (the engine's start, which paperboatd says once, to who has subscribed) subscribes first. Set before the first call.
   void on_daemon(std::function<void()> fn);

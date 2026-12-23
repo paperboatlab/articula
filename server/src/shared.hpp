@@ -4,6 +4,8 @@
 // on what people's pages ask. Everybody who comes through it is a guest, the host too. What a guest may do is listed in
 // shared.cpp; what isn't listed there is the host's.
 
+#include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,11 +19,11 @@ namespace articula {
 inline constexpr const char* kSharedHeader = "X-Articula-Shared";
 
 struct Shared {
-  std::string token;              // ARTICULA_SHARED_TOKEN
-  bool run = false;               // ARTICULA_SHARED_RUN=1: the host allows running code (`--run-code`)
-  std::string hold_url;           // ARTICULA_HOLD_URL: where the writer of the live text is told to wait
-  fs::path root;                  // the hub's folder as the disk has it: the workspace for as long as the server runs
-  std::vector<std::string> home;  // the host's home, each way it is written
+  std::string token;     // ARTICULA_SHARED_TOKEN
+  bool run = false;      // ARTICULA_SHARED_RUN=1: the host allows running code (`--run-code`)
+  std::string hold_url;  // ARTICULA_HOLD_URL: where the writer of the live text is told to wait
+  fs::path root;         // the hub's folder as the disk has it: the workspace for as long as the server runs
+  std::vector<std::string> home = {};  // the host's home, each way it is written
 };
 
 // This start's, from the environment; none without a token: the desktop.
@@ -53,6 +55,29 @@ json host_paths(const Shared& shared, json request);
 std::string host_path(const Shared& shared, std::string path);  // one path, over HTTP
 // What goes to a guest, without the host's paths. `op`: whose reply it is, so that a file's own text goes as it is.
 json guest_paths(const Shared& shared, json message, std::string_view op = {});
+
+// What omc has read of the hub's files, by their bytes. What a guest types reaches the disk through the writer of the
+// live text, which omc knows nothing of: what changed is loaded again before it is read.
+class Loaded {
+ public:
+  explicit Loaded(fs::path root) : root_(std::move(root)) {}
+  // omc is about to load `file`: a package.mo reads every .mo file in its folder too.
+  void reading(const fs::path& file);
+  // Loads again each file of the hub whose bytes changed since omc read it. Text that doesn't parse leaves the last
+  // good classes loaded.
+  void refresh(Omc& omc);
+
+ private:
+  struct File {
+    fs::file_time_type time;
+    std::uintmax_t size = 0;
+    std::size_t bytes = 0;  // their hash
+  };
+  static std::optional<File> read(const fs::path& file);
+  fs::path root_;
+  std::mutex refreshing_, mutex_;  // refreshing_: whoever comes meanwhile reads only once it is all loaded
+  std::map<fs::path, File> files_;
+};
 
 // The writer of the live text, held while an op writes files: {"held":true} to it before, and {"held":false} on every way
 // out of a `true` it took. It counts them, so ops side by side each hold it.

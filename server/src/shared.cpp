@@ -15,6 +15,7 @@
 
 #include <ixwebsocket/IXHttpClient.h>
 
+#include "articula/omc.hpp"
 #include "articula/trash.hpp"
 
 namespace articula {
@@ -239,14 +240,36 @@ bool runs(const Shared& shared, const json&) {
   return false;
 }
 
+// The file a `loadFile` argument names: a string with no escape but `\\` and `\"`, so that what is checked is what omc
+// reads. None else.
+std::optional<std::string> file_of(std::string_view arg) {
+  if (arg.size() < 2 || arg.front() != '"' || arg.back() != '"') return std::nullopt;
+  std::string file;
+  for (std::size_t i = 1; i + 1 < arg.size(); ++i) {
+    if (arg[i] == '\\' && (++i + 1 >= arg.size() || (arg[i] != '\\' && arg[i] != '"'))) return std::nullopt;
+    file += arg[i];
+  }
+  return file;
+}
+
 bool omc_rule(const Shared& shared, const json& in) {
   const auto expr = in.find("expr");
   if (expr != in.end() && expr->is_string()) {
     const std::string& text = expr->get_ref<const std::string&>();
     if (reads_only(text)) return false;
-    if (const auto call = plain_call(text);
-        call && of_one_class(*call) && (call->function == "checkModel" || call->function == "instantiateModel"))
-      return runs(shared, in);
+    if (const auto call = plain_call(text)) {
+      // a check: omc runs nothing for it that writes or runs something (guard.hpp)
+      if (of_one_class(*call) && (call->function == "checkModel" || call->function == "instantiateModel")) return false;
+      // loading evaluates nothing: an installed library by its name, or a model file of the hub
+      if (of_one_class(*call) && call->function == "loadModel") return false;
+      if (call->function == "loadFile" && call->args.size() == 1) {
+        const auto file = file_of(call->args[0]);
+        const auto at = file ? in_hub(shared, *file) : std::nullopt;
+        if (!at) throw say("articula.msg.host-only");
+        if (at->extension() != ".mo") throw say("articula.msg.not-mo", {{"name", at->filename().string()}});
+        return false;
+      }
+    }
   }
   return use_draw(shared, in);
 }
@@ -369,7 +392,9 @@ const std::map<std::string, Rule>& rules() {
          {"about", "build_fresh", "cancel", "config", "diagram", "examples", "get_messages", "icon", "parse_text",
           "recent", "settings", "trash_delete", "trash_empty", "trash_list", "tree", "uses", "workspace"})
       rows.emplace(op, reads);
-    for (const char* op : {"check_model", "export", "instantiate_model", "simulate"}) rows.emplace(op, runs);
+    // a check, which omc screens (guard.hpp)
+    for (const char* op : {"check_model", "instantiate_model"}) rows.emplace(op, reads);
+    for (const char* op : {"export", "simulate"}) rows.emplace(op, runs);
     for (const char* op : {"add_graphic", "order_icon", "save", "set_icon"}) rows.emplace(op, use_draw);
     for (const char* op : {"app_open",
                            "apps",
@@ -613,6 +638,58 @@ bool reads_only(std::string_view expr) {
                                                      "uriToFilename"};
   const auto call = plain_call(expr);
   return call && reading.contains(call->function) && (call->function != "getModelInstance" || of_one_class(*call));
+}
+
+std::optional<Loaded::File> Loaded::read(const fs::path& file) {
+  std::error_code ec;
+  const auto time = fs::last_write_time(file, ec);
+  if (ec) return std::nullopt;
+  std::ifstream in(file, std::ios::binary);
+  if (!in) return std::nullopt;
+  const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+  return File{time, bytes.size(), std::hash<std::string>{}(bytes)};
+}
+
+void Loaded::reading(const fs::path& file) {
+  const fs::path at = file.lexically_normal(), rel = at.lexically_relative(root_);
+  if (rel.empty() || *rel.begin() == "..") return;  // an installed library's: not the hub's to change
+  std::vector<fs::path> files{at};
+  std::error_code ec;
+  if (at.filename() == "package.mo")
+    for (fs::recursive_directory_iterator it(at.parent_path(), ec), end; it != end; it.increment(ec))
+      if (it->path().filename().string().starts_with('.')) it.disable_recursion_pending();
+      else if (it->path().extension() == ".mo" && it->path() != at) files.push_back(it->path());
+  const std::lock_guard lock(mutex_);
+  for (const fs::path& f : files)
+    if (const auto is = read(f)) files_[f] = *is;
+}
+
+void Loaded::refresh(Omc& omc) {
+  const std::lock_guard one(refreshing_);
+  std::vector<fs::path> changed;
+  {
+    const std::lock_guard lock(mutex_);
+    for (auto& [file, was] : files_) {
+      std::error_code ec;
+      const auto time = fs::last_write_time(file, ec);
+      const auto size = ec ? 0 : fs::file_size(file, ec);
+      if (ec || (time == was.time && size == was.size)) continue;
+      const auto is = read(file);
+      if (!is) continue;
+      if (is->bytes != was.bytes) changed.push_back(file);
+      was = *is;
+    }
+  }
+  // a package before what is in it: loading it reads its folder again
+  std::ranges::stable_sort(changed, {}, [](const fs::path& p) { return std::distance(p.begin(), p.end()); });
+  if (changed.empty()) return;
+  try {
+    for (const fs::path& file : changed) omc.call("loadFile(" + quote(file.string()) + ")");
+    // what omc said of a half-typed file is nobody's to read: not the Console's, not the next check's
+    omc.call("getErrorString()");
+  } catch (const std::exception& e) {
+    std::cerr << "articula: the hub's changed files were not all loaded again: " << e.what() << '\n';
+  }
 }
 
 // A `true` the writer didn't take gets no `false`: the writer counts them, and one too many would let go another op's

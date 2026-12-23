@@ -10,6 +10,7 @@
 #include <ixwebsocket/IXHttpServer.h>
 
 #include "../src/shared.hpp"
+#include "../src/state.hpp"
 
 namespace {
 
@@ -66,13 +67,43 @@ std::string refusal(const mo::Shared& shared, const json& request) {
 // Every op of the server, by what a guest gets where code may not run: "" runs, else the refusal. An op the server
 // gains goes here and into the table of shared.cpp.
 const std::map<std::string, std::set<std::string>> kOps = {
-    {"", {"about",          "build_fresh", "cancel",       "config",          "create_class", "delete_class",
-          "delete_package", "diagram",     "draw",         "duplicate_class", "example_copy", "examples",
-          "get_messages",   "git",         "icon",         "move_class",      "new_package",  "omc",
-          "open",           "packages",    "parse_text",   "read_data",       "read_file",    "recent",
-          "rename_class",   "settings",    "trash_delete", "trash_empty",     "trash_list",   "trash_restore",
-          "tree",           "uses",        "workspace"}},
-    {"needs-run", {"check_model", "export", "generate", "instantiate_model", "simulate", "transfer"}},
+    {"",
+     {"about",
+      "build_fresh",
+      "cancel",
+      "check_model",
+      "config",
+      "create_class",
+      "delete_class",
+      "delete_package",
+      "diagram",
+      "draw",
+      "duplicate_class",
+      "example_copy",
+      "examples",
+      "get_messages",
+      "git",
+      "icon",
+      "instantiate_model",
+      "move_class",
+      "new_package",
+      "omc",
+      "open",
+      "packages",
+      "parse_text",
+      "read_data",
+      "read_file",
+      "recent",
+      "rename_class",
+      "settings",
+      "trash_delete",
+      "trash_empty",
+      "trash_list",
+      "trash_restore",
+      "tree",
+      "uses",
+      "workspace"}},
+    {"needs-run", {"export", "generate", "simulate", "transfer"}},
     {"use-draw", {"add_graphic", "order_icon", "save", "set_icon"}},
     {"host-only",
      {"app_open",
@@ -186,14 +217,74 @@ TEST_CASE("a guest's omc calls only read", "[shared]") {
   }
   CHECK_FALSE(mo::reads_only("list(\"" + std::string(1 << 20, 'x')));  // however long, it is read once through
 
-  // checkModel and instantiateModel are a check, whichever way the page asks
+  // a check and a load run nothing of the model's: any guest's, as omc screens what a check evaluates (guard.hpp)
   const Hub closed, open(true);
-  for (const char* expr : {"checkModel(Rig)", "instantiateModel(Furuta.Rig)"}) {
-    CHECK(refusal(closed.shared, {{"op", "omc"}, {"expr", expr}}) == "needs-run");
-    CHECK(refusal(open.shared, {{"op", "omc"}, {"expr", expr}}).empty());
+  const std::string load = "loadFile(\"" + closed.root.generic_string() + "/parts/Arm.mo\")";
+  for (const std::string& expr : {std::string("checkModel(Rig)"), std::string("instantiateModel(Furuta.Rig)"),
+                                  std::string("loadModel(Modelica)"), load}) {
+    INFO(expr);
+    CHECK(refusal(closed.shared, {{"op", "omc"}, {"expr", expr}}).empty());
   }
-  for (const json& expr : {json("checkModel(Rig, additionalFlags=\"x\")"), json("addClassAnnotation(Rig)"), json(7)})
+  for (const json& expr : {json("checkModel(Rig, additionalFlags=\"x\")"), json("addClassAnnotation(Rig)"), json(7),
+                           json("loadModel(f())"), json("loadModel(Modelica, {\"4.0.0\"})")})
     CHECK(refusal(open.shared, {{"op", "omc"}, {"expr", expr}}) == "use-draw");
+}
+
+TEST_CASE("a guest's loadFile reads a model file of the hub and no other", "[shared]") {
+  const Hub hub(true);
+  std::ofstream(hub.root / "notes.txt") << "n";
+  std::ofstream(hub.root / ".paperboat" / "Own.mo") << "model Own end Own;";
+  fs::create_directory_symlink(hub.outside, hub.root / "away");
+  const auto load = [&](const std::string& file) {
+    return refusal(hub.shared, {{"op", "omc"}, {"expr", "loadFile(" + file + ")"}});
+  };
+  const std::string root = hub.root.generic_string();
+  CHECK(load("\"" + root + "/Tank.mo\"").empty());
+  CHECK(load("\"" + root + "/notes.txt\"") == "not-mo");
+  for (const std::string& file :
+       {"\"" + hub.outside.generic_string() + "/Secret.mo\"", "\"" + root + "/away/Secret.mo\"",
+        "\"" + root + "/../outside/Secret.mo\"", "\"" + root + "/.paperboat/Own.mo\"", std::string("\"Tank.mo\""),
+        std::string("\"\""), std::string("Tank"), "\"" + root + "/Tank.mo\\x2f..\""}) {
+    INFO(file);
+    CHECK(load(file) == "host-only");
+  }
+  // more than the one file is not loadFile as the page calls it
+  CHECK(load("\"" + root + "/Tank.mo\", \"UTF-8\"") == "use-draw");
+}
+
+TEST_CASE("what omc read of the hub is loaded again once it changed, and kept while it doesn't parse",
+          "[shared][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Hub hub;
+  const fs::path package = hub.root / "Rig" / "package.mo", part = hub.root / "Rig" / "Part.mo";
+  fs::create_directories(package.parent_path());
+  std::ofstream(package) << "package Rig end Rig;\n";
+  const auto write = [&](const std::string& value) {
+    std::ofstream(part) << "within Rig;\nmodel Part\n  parameter Real x = " << value << ";\nend Part;\n";
+  };
+  write("1");
+  mo::Omc omc(mo::Omc::Options{.project = hub.root});
+  struct Served {  // as a shared server is, for this test alone
+    ~Served() { mo::server_state().shared.reset(), mo::server_state().loaded.reset(); }
+  } served;
+  mo::server_state().shared = hub.shared;
+  mo::Loaded& loaded = mo::server_state().loaded.emplace(hub.root);
+  omc.on_loading([&](const fs::path& file) { loaded.reading(file); });
+  REQUIRE(omc.call("loadFile(" + mo::quote(package.string()) + ")") == "true");
+  const auto x = [&] {  // as a page asks: every job that reads classes loads again first
+    return op(omc, {{"id", 1}, {"op", "omc"}, {"expr", "getParameterValue(Rig.Part, \"x\")"}})["result"];
+  };
+  std::vector<std::string> logged;  // the Console's
+  omc.on_log([&](const mo::OmcMessage& message) { logged.push_back(message.text); });
+  CHECK(x() == "\"1\"");
+  write("22");  // a file of the package, loaded with it: as the live text's writer leaves it
+  CHECK(x() == "\"22\"");
+  logged.clear();
+  write("(");  // half typed
+  CHECK(x() == "\"22\"");
+  CHECK(logged.empty());
+  write("333");
+  CHECK(x() == "\"333\"");
 }
 
 TEST_CASE("a guest names files of the hub only, none hidden and none through a link", "[shared]") {

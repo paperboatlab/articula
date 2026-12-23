@@ -253,78 +253,6 @@ void msl_decline(const std::string& answer) {
   if (!msl_declined()) throw OmcError("cannot write " + msl_answered().string());
 }
 
-// Where Articula notes a workspace's library from before that couldn't be installed for you: in Paperboat's home, as
-// the server keeps recent.json ($PAPERBOAT_HOME, else XDG_DATA_HOME/paperboat or ~/.local/share/paperboat).
-fs::path libraries_tried() {
-  fs::path home = !env("PAPERBOAT_HOME").empty()  ? fs::path(env("PAPERBOAT_HOME"))
-                  : !env("XDG_DATA_HOME").empty() ? fs::path(env("XDG_DATA_HOME")) / "paperboat"
-                                                  : fs::path(env("HOME")) / ".local" / "share" / "paperboat";
-  return home / "articula" / "libraries-not-moved.txt";
-}
-
-// a < b as versions: numbers as numbers (9.1.0 before 10.0.0), the rest as text
-bool version_less(const std::string& a, const std::string& b) {
-  std::size_t i = 0, j = 0;
-  while (i < a.size() && j < b.size()) {
-    if (std::isdigit(static_cast<unsigned char>(a[i])) && std::isdigit(static_cast<unsigned char>(b[j]))) {
-      std::size_t ei = i, ej = j;
-      while (ei < a.size() && std::isdigit(static_cast<unsigned char>(a[ei]))) ++ei;
-      while (ej < b.size() && std::isdigit(static_cast<unsigned char>(b[ej]))) ++ej;
-      const std::string x = a.substr(i, ei - i), y = b.substr(j, ej - j);
-      const std::string xs = x.substr(std::min(x.find_first_not_of('0'), x.size())),
-                        ys = y.substr(std::min(y.find_first_not_of('0'), y.size()));
-      if (xs.size() != ys.size()) return xs.size() < ys.size();
-      if (xs != ys) return xs < ys;
-      i = ei, j = ej;
-    } else {
-      if (a[i] != b[j]) return a[i] < b[j];
-      ++i, ++j;
-    }
-  }
-  return a.size() - i < b.size() - j;
-}
-
-std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(const fs::path& dir,
-                                                                             const fs::path& tried) {
-  std::map<std::string, std::string> newest;  // omc's folders, "<name> <version>": each library's newest version
-  std::error_code ec;
-  for (const auto& e : fs::directory_iterator(dir, ec)) {
-    const std::string f = e.path().filename().string();
-    const auto space = f.find(' ');
-    if (!e.is_directory(ec) || f.starts_with(".") || space == std::string::npos) continue;
-    const std::string name = f.substr(0, space), version = f.substr(space + 1);
-    if (const auto it = newest.find(name); it == newest.end() || version_less(it->second, version))
-      newest[name] = version;
-  }
-  std::vector<std::string> moved, failed;
-  // what couldn't move from this folder before: tried once, never again (each try rings paperboat's bell)
-  std::set<std::string> before;
-  {
-    std::ifstream in(tried);
-    for (std::string line; std::getline(in, line);) before.insert(line);
-  }
-  const auto key = [&](const std::string& spec) { return dir.string() + "\t" + spec; };
-  std::erase_if(newest, [&](const auto& lib) { return before.contains(key(lib.first + "@" + lib.second)); });
-  if (newest.empty()) return {moved, failed};
-  const auto yours = user_libraries();
-  for (const auto& [name, version] : newest) {
-    if (std::ranges::find(yours, std::pair(name, version)) != yours.end()) continue;
-    const std::string spec = name + "@" + version;
-    bool ok = false;
-    try {
-      ok = paperboat_package({"add", "omc", spec}).first == 0;
-    } catch (const OmcError&) {  // a folder name no library has: left as it is
-    }
-    (ok ? moved : failed).push_back(spec);
-    if (!ok) {
-      std::error_code mk;
-      fs::create_directories(tried.parent_path(), mk);
-      std::ofstream(tried, std::ios::app) << key(spec) << "\n";
-    }
-  }
-  return {moved, failed};
-}
-
 // `getErrorString()` as separate messages. omc writes one per line, a source span in brackets
 // when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`. A line that goes on a message's open quote goes on
 // that message: the lexer quotes the text it stopped at, newlines and all (an unterminated string).
@@ -525,24 +453,6 @@ struct Omc::Impl {
       paths.emplace_back(lease.value("deps", ""), "/work/deps");
       // the user volume: your libraries, in every workspace (the owner, 2026-12-06); a paperboatd before it said none
       if (!lease.value("user", "").empty()) paths.emplace_back(lease.value("user", ""), "/work/user");
-      // a package volume from before kept this workspace's libraries: installed for you once, the folder's copy left as it
-      // is (it still loads first here). In the background: paperboat's events tell the page when each is in.
-      const fs::path libraries = fs::path(lease.value("deps", "")) / ".openmodelica" / "libraries";
-      static std::mutex moving_mutex;
-      static std::set<std::string> moving;
-      std::error_code ec;
-      bool first = false;
-      {
-        std::lock_guard lock(moving_mutex);
-        first = fs::is_directory(libraries, ec) && moving.insert(libraries.string()).second;
-      }
-      if (first)
-        std::thread([libraries] {
-          try {
-            move_libraries(libraries, libraries_tried());
-          } catch (const std::exception&) {  // paperboat can't be asked now: the next start of the server tries again
-          }
-        }).detach();
     }
     const fs::path sock = fs::path(lease.value("ipc", "")) / "runtime.sock";
     for (const auto until = Clock::now() + 5min;

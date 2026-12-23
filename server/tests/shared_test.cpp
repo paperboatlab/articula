@@ -390,6 +390,50 @@ TEST_CASE("the writer is told to wait before a write and to go on after it", "[s
   CHECK(refusal([&] { const mo::Held one(hub.shared); }) == "hold-failed");
 }
 
+TEST_CASE("a guest sees paths from the hub's root and the host's home as ~", "[shared]") {
+  Hub hub;
+  const std::string root = hub.root.string(), home = hub.root.parent_path().string(), file = hub.at("Tank.mo");
+  hub.shared.home = {home};  // the hub is in it, as a hub usually is
+
+  const auto shown = [&](json result, const std::string& op = "diagram") {
+    return mo::guest_paths(hub.shared, {{"result", std::move(result)}}, op)["result"];
+  };
+  CHECK(shown({{"file", file}, {"root", root}, {"list", {root + "/parts"}}}) ==
+        json{{"file", "/furuta-lab/Tank.mo"}, {"root", "/furuta-lab"}, {"list", {"/furuta-lab/parts"}}});
+  CHECK(shown(home + "/notes.txt") == "~/notes.txt");
+  CHECK(shown(root + "-old/a.mo and " + home) == "~/furuta-lab-old/a.mo and ~");  // another folder, not the hub
+  CHECK(shown(home + "2/a.mo") == home + "2/a.mo");                               // and not the home
+  CHECK(shown("\"" + file + "\" is read-only in " + root + ".") ==
+        "\"/furuta-lab/Tank.mo\" is read-only in /furuta-lab.");
+  CHECK(mo::guest_paths(hub.shared, {{"error", file + " isn't there"}})["error"] == "/furuta-lab/Tank.mo isn't there");
+
+  // a file's own text is what its writer typed
+  const std::string typed = "parameter String data = \"" + root + "/d.csv\";";
+  for (const char* op : {"read_file", "read_data", "config", "draw"})
+    CHECK(shown({{"text", typed}, {"path", file}}, op) == json{{"text", typed}, {"path", "/furuta-lab/Tank.mo"}});
+  CHECK(shown({{"text", typed}}, "omc")["text"] != typed);
+  CHECK(shown({{"head", {{file, typed}}}}, "git") == json{{"head", {{"/furuta-lab/Tank.mo", typed}}}});
+}
+
+TEST_CASE("a guest's paths are the hub's again in a request, and nothing that goes into a file", "[shared]") {
+  Hub hub;
+  const std::string root = hub.root.string(), home = hub.root.parent_path().string(), file = hub.at("Tank.mo");
+  hub.shared.home = {home};
+  const json written = {{"text", "/furuta-lab/d.csv"}, {"edit", {{"exprs", {"\"/furuta-lab/d.csv\""}}}}};
+  json request = {{"op", "move_class"},         {"file", "/furuta-lab/Tank.mo"}, {"targetDir", "/furuta-lab"},
+                  {"workspace", "/furuta-lab"}, {"parent", "/furuta-lab-old"},   {"name", "/furuta-lab"}};
+  request.update(written);
+  json asked = {{"op", "move_class"},          {"file", file},         {"targetDir", root}, {"workspace", root},
+                {"parent", "/furuta-lab-old"}, {"name", "/furuta-lab"}};
+  asked.update(written);
+  CHECK(mo::host_paths(hub.shared, request) == asked);
+  CHECK(mo::host_paths(hub.shared, {{"op", "omc"}, {"expr", "loadFile(\"/furuta-lab/Tank.mo\")"}})["expr"] ==
+        "loadFile(\"" + hub.root.generic_string() + "/Tank.mo\")");
+  // a library's file is read by the ~ it was shown with; nothing else takes a ~
+  CHECK(mo::host_paths(hub.shared, {{"op", "read_file"}, {"file", "~/lib/a.mo"}})["file"] == home + "/lib/a.mo");
+  CHECK(mo::host_paths(hub.shared, {{"op", "save"}, {"file", "~/lib/a.mo"}})["file"] == "~/lib/a.mo");
+}
+
 #if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
 namespace {
 
@@ -528,7 +572,9 @@ TEST_CASE("a shared server answers its front alone, holds a page to the table an
   CHECK(page.ask({{"op", "about"}})["result"]["shared"] == json{{"execute", false}});
   const json place = page.ask({{"op", "workspace"}})["result"];
   CHECK(place["kind"] == "hub");
-  CHECK(place["root"] == hub.root.string());
+  CHECK(place["root"] == "/furuta-lab");  // no path of the host's
+  CHECK(page.ask({{"op", "tree"}, {"workspace", "/furuta-lab"}}).dump().find(hub.root.string()) == std::string::npos);
+  CHECK(page.ask({{"op", "read_file"}, {"file", "/furuta-lab/Tank.mo"}})["result"]["text"] == "model Tank end Tank;\n");
   CHECK(page.ask({{"op", "save"}, {"model", "Tank"}, {"file", hub.at("Tank.mo")}})["msg"] == "articula.msg.use-draw");
   for (const char* op : {"open_folder", "close_workspace", "settings_write", "make_machine"})
     CHECK(page.ask({{"op", op}})["msg"] == "articula.msg.host-only");
@@ -537,8 +583,9 @@ TEST_CASE("a shared server answers its front alone, holds a page to the table an
 
   // what writes runs with the writer held, and a renamed file is named as it lets go
   const json renamed =
-      page.ask({{"op", "rename_class"}, {"file", hub.at("Tank.mo")}, {"name", "Tank"}, {"newName", "Pond"}});
+      page.ask({{"op", "rename_class"}, {"file", "/furuta-lab/Tank.mo"}, {"name", "Tank"}, {"newName", "Pond"}});
   CHECK(renamed["ok"] == true);
+  CHECK(renamed["result"]["file"] == "/furuta-lab/Pond.mo");
   CHECK(said() == std::vector<std::string>{R"({"held":true})", R"({"held":false,"moved":[["Tank.mo","Pond.mo"]]})"});
   // a write that fails lets go too, with nothing moved
   CHECK(page.ask({{"op", "rename_class"}, {"file", hub.at("Tank.mo")}, {"name", "Tank"}, {"newName", "Sea"}})["ok"] ==

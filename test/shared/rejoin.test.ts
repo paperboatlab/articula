@@ -20,30 +20,30 @@ const completes = async (page: Page, what: string) =>
 const offline = (page: Page, off: boolean) => page.context().setOffline(off);
 const banner = (page: Page) => page.getByRole("status").filter({ hasText: "No connection · You can keep typing" });
 
-/** Three in the hub, running code allowed, all on the pendulum; `sent` counts what each sends the server to run. */
+/** Three in the hub, running code allowed, all on the pendulum. */
 async function threeOnThePendulum() {
   const hub = await threeInAHub({ execute: true });
-  const sent = hub.people.map(() => 0);
-  await Promise.all(
-    hub.people.map(async ({ page }, i) => {
-      // the page's own socket, kept so that it can be closed under it
-      await page.addInitScript(() => {
-        const Native = window.WebSocket;
-        window.WebSocket = class extends Native {
-          constructor(url: string | URL) {
-            super(url);
-            if (String(url).endsWith("/articula/")) Object.assign(window, { line: this });
-          }
-        };
-      });
-      page.on("websocket", (ws) =>
-        ws.on("framesent", (f) => void (/"op":"simulate"/.test(String(f.payload)) && sent[i]++)),
-      );
-      await page.reload();
-      await openText(page, "Pendulum.mo");
-    }),
-  );
-  return { ...hub, sent };
+  try {
+    await Promise.all(
+      hub.people.map(async ({ page }) => {
+        // the page's socket is kept, so that it can be closed under it, and what it asks to run is counted
+        await page.evaluate(() => {
+          const send = WebSocket.prototype.send;
+          WebSocket.prototype.send = function (data) {
+            if (this.url.endsWith("/articula/")) Object.assign(window, { line: this });
+            const page = window as unknown as { asked?: number };
+            if (String(data).includes('"op":"simulate"')) page.asked = (page.asked ?? 0) + 1;
+            send.call(this, data);
+          };
+        });
+        await openText(page, "Pendulum.mo");
+      }),
+    );
+    return hub;
+  } catch (e) {
+    await hub.close();
+    throw e;
+  }
 }
 
 test("off and on again, or a closed socket: the files are read again and Simulate answers", {
@@ -94,7 +94,11 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
     await ada.page.getByText("Articula's server went away").first().waitFor();
     await offline(ada.page, false);
     await completes(ada.page, "her own run");
-    assert.equal(hub.sent[0], 1, "Ada asked for one run");
+    assert.equal(
+      await ada.page.evaluate(() => (window as unknown as { asked: number }).asked),
+      1,
+      "Ada asked for one run",
+    );
 
     // one that is stopped while she is away says nothing and stops turning
     await simulate(ben.page);

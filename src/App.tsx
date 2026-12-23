@@ -8,9 +8,11 @@
 // the parts as components (TopBar, Workbench, OpenDialogs, WindowDialogs).
 
 import {
+  Banner,
   DocsScope,
   HelpScope,
   hubsWindow,
+  Key,
   type NotchHandle,
   type NotchOwner,
   useBarFit,
@@ -36,6 +38,7 @@ import { useClassIndex } from "./library/Library.tsx";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
+import { inSharedHub } from "./live/hub.ts";
 import { socketOf } from "./omc/address.ts";
 import { OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
@@ -88,7 +91,8 @@ export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
   const [omc, setOmc] = useState<{ client: OmcClient; settings: LoadedSettings } | null>(null);
   useEffect(() => {
-    const client = new OmcClient(SERVER, setStatus);
+    // a shared hub's page finds its server again after a dropped connection
+    const client = new OmcClient(SERVER, setStatus, { rejoins: inSharedHub(location.pathname) });
     let live = true;
     // the settings first (theme, size: the first frame has them), then the studio; the editor's old copy here goes
     writeStored("articula.editor", null);
@@ -210,7 +214,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
   const leaving = useRef(false);
   const leftAt = useRef(0);
-  const { engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
+  const { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
     actions,
     dispatch,
     omc,
@@ -496,6 +500,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       refreshWorkspace();
     }
   }, [elsewhere, fileDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a shared hub's server is back after a dropped connection: what others changed meanwhile is asked for (the shown
+  // model by the store, a run that goes by the server itself)
+  const rejoined = useRef(() => {});
+  rejoined.current = () => {
+    refreshWorkspace();
+    setLibraries((n) => n + 1);
+    recheckNeeds.current();
+  };
+  useEffect(() => omc.onLine((up) => up && rejoined.current()), [omc]);
   const shownDocs = orderTabs(
     docs.map((d) => d.file),
     pinned,
@@ -677,6 +690,19 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           {/* its server stopped and another took the port (another session's, another Paperboat home's): it says so */}
           <HelpScope id={HELP["server-gone"]}>
             <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
+            {/* a shared hub's server is out of reach: Malachite's banner */}
+            {cut && (
+              <Banner
+                float
+                keys={
+                  <Key size="sm" onClick={() => omc.tryNow()}>
+                    Try now
+                  </Key>
+                }
+              >
+                No connection · You can keep typing
+              </Banner>
+            )}
             {elsewhere && fileDirty && (
               <Elsewhere
                 open={elsewhere}

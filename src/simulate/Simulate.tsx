@@ -551,7 +551,8 @@ function Variables({
 type Phase =
   | { state: "idle" }
   | { state: "running"; since: number; stage: string }
-  | { state: "done"; ms: number }
+  // no `ms`: a run that ended while this window was cut off, after who knows how long
+  | { state: "done"; ms?: number }
   | { state: "stopped"; failure: RunFailure }
   | { state: "failed" }
   | { state: "cancelled" };
@@ -707,9 +708,10 @@ export function Simulate({
   };
   const running = ownRunning || !!watched;
   const now = useTicker(running);
-  // this window's runs on their way, and who else stopped one
+  // this window's runs on their way, who else stopped one, and the one a shared hub says goes
   const asking = useRef(0);
   const stoppedBy = useRef("");
+  const mineGoing = useRef<SharedRun | null>(null);
   // the Messages list, the notch, the 3D view and Export have the shown model's run; one that ends under another tab keeps to its own
   const shownModel = useRef(target);
   shownModel.current = target;
@@ -764,7 +766,7 @@ export function Simulate({
 
   /** A run's results in its model's session: kept for the plots, the last run, how it ended. `using`: the overrides
    *  of this window's own run; null for one it watched. `by`: who ran it, when not this person. */
-  const landed = (m: string, result: Run, using: Overrides | null, since: number, by?: string) => {
+  const landed = (m: string, result: Run, using: Overrides | null, since?: number, by?: string) => {
     const done = withBuildSaid(sessions[m]?.run, result);
     patch(m, (s) => {
       // a run that stopped before its first row has nothing to plot
@@ -782,7 +784,7 @@ export function Simulate({
         // it built but stopped: say when and why in one line; the card has the rest, the Messages list keeps it
         phase: result.failure
           ? { state: "stopped", failure: result.failure }
-          : { state: "done", ms: Date.now() - since },
+          : { state: "done", ms: since === undefined ? undefined : Date.now() - since },
       };
     });
     setRunVersion((v) => v + 1);
@@ -861,14 +863,17 @@ export function Simulate({
       });
     } finally {
       asking.current--;
+      mineGoing.current = null; // answered: a connection that drops takes it before this (line)
     }
   };
 
   /** A shared hub says how a run goes: everyone's, this window's own too. */
   const hear = (r: SharedRun) => {
+    if (cutOff.current?.n === r.n) cutOff.current = null; // the server still knows it: it is watched again
     // this window's own run is go()'s, but for who stopped it
     if (r.mine && asking.current) {
       if (r.stoppedBy) stoppedBy.current = r.stoppedBy.name;
+      mineGoing.current = runEnded(r) ? null : r;
       return;
     }
     const first = last.current.n !== r.n;
@@ -899,6 +904,27 @@ export function Simulate({
   };
   // somebody else's run: stopping it asks first. The question goes when the run does.
   const [question, setQuestion] = useState<{ n: number; ask: Ask } | null>(null);
+  // the connection was lost with a run watched, or this window's own: nobody here can say how it goes, so it stops
+  // turning. Back, and the server didn't say it goes still (hear), its result is asked for by its number; one the server
+  // let go says nothing
+  const cutOff = useRef<SharedRun | null>(null);
+  const line = (up: boolean) => {
+    if (!up) {
+      cutOff.current = heard ?? mineGoing.current;
+      setHeard(null);
+      return setQuestion(null);
+    }
+    const was = cutOff.current;
+    cutOff.current = null;
+    if (!was || !isOpen(was.model)) return;
+    void acts.current.sharedResult(was.n).then(
+      (result) => {
+        patch(was.model, { error: "" }); // its own request's failure, when the run was this window's
+        latest.current.landed(was.model, result, null, undefined, was.mine ? undefined : was.who.name);
+      },
+      () => {},
+    );
+  };
   /** Stop omc's compile or the model's executable; the run's reply is then dropped. */
   const cancel = () => {
     if (watched) {
@@ -927,9 +953,10 @@ export function Simulate({
     void actions.cancelSimulate();
   };
   // Run ▸ Simulate (Ctrl+Enter) and Run ▸ Cancel simulation reach here as events, like the solver's.
-  const latest = useRef({ go, cancel, hear, landed, running: false });
-  latest.current = { go, cancel, hear, landed, running };
+  const latest = useRef({ go, cancel, hear, line, landed, running: false });
+  latest.current = { go, cancel, hear, line, landed, running };
   useEffect(() => acts.current.onSharedRun?.((r) => latest.current.hear(r)), []);
+  useEffect(() => acts.current.onSharedLine?.((up) => latest.current.line(up)), []);
   useEffect(() => {
     const start = () => !latest.current.running && void latest.current.go();
     const stop = () => latest.current.running && latest.current.cancel();
@@ -958,7 +985,9 @@ export function Simulate({
     seen.state === "running"
       ? `${seen.stage}… ${((now - seen.since) / 1000).toFixed(1)} s`
       : seen.state === "done"
-        ? `completed in ${seen.ms} ms`
+        ? seen.ms === undefined
+          ? "completed"
+          : `completed in ${seen.ms} ms`
         : seen.state === "stopped"
           ? stopWords(seen.failure).key.toLowerCase()
           : seen.state === "failed"

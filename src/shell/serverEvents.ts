@@ -104,5 +104,20 @@ export function useServerEvents(o: ServerEventsOf) {
     }
     if (status.state === "ready") s.up = true;
   }, [status.state, show]);
-  return { engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show };
+  // a shared hub's page that lost its server: said once that lasts a moment, as Malachite says it (its
+  // client/Disconnected.tsx; a start again takes a moment)
+  const [cut, setCut] = useState(false);
+  useEffect(() => {
+    let timer: number | undefined;
+    const off = omc.onLine?.((up) => {
+      window.clearTimeout(timer);
+      if (up) setCut(false);
+      else timer = window.setTimeout(() => setCut(true), 700);
+    });
+    return () => {
+      off?.();
+      window.clearTimeout(timer);
+    };
+  }, [omc]);
+  return { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show };
 }

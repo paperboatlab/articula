@@ -165,7 +165,8 @@ export async function startApp(
   }
 }
 
-/** One request sent from `page` to the server on `port`, on a WebSocket of its own: its result. */
+/** One request sent from `page` to the server on `port`, on a WebSocket of its own: its result. With no answer in three
+ *  minutes it fails, so the test ends and stops what it started: a test that times out does neither. */
 export const opFrom =
   (page: Page, port: number) =>
   <T = unknown>(op: string, more: Record<string, unknown>): Promise<T> =>
@@ -173,11 +174,16 @@ export const opFrom =
       ({ port, request }) =>
         new Promise<unknown>((ok, no) => {
           const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+          const late = setTimeout(() => {
+            ws.close();
+            no(new Error(`no answer to ${JSON.stringify(request)} in three minutes`));
+          }, 180_000);
           ws.onopen = () => ws.send(JSON.stringify({ id: 1, ...request }));
           ws.onmessage = (m) => {
             const r = JSON.parse(String(m.data));
             // a run says how far it is under its own id before it answers
             if (r.id === 1 && r.ok !== undefined) {
+              clearTimeout(late);
               ws.close();
               if (r.ok) ok(r.result);
               else no(new Error(r.error));

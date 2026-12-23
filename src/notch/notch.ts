@@ -1,5 +1,5 @@
 import type { NotchPeek } from "@paperboatlab/ui";
-import type { OmcCalls } from "../omc/omc.ts";
+import { isHeld, type OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
 import { classRows, enabled } from "../component/dialog.ts";
@@ -17,7 +17,8 @@ export type BalanceResult =
   | { kind: "balanced"; equations: number; unknowns: number; ratio: string; words: string }
   | { kind: "under"; equations: number; unknowns: number; diff: number; ratio: string; words: string }
   | { kind: "over"; equations: number; unknowns: number; diff: number; ratio: string; words: string }
-  | { kind: "error"; equations: null; unknowns: null; ratio: string; words: string };
+  // `held`: omc wasn't asked, the folder's code not being allowed (shell/codeNotice.tsx): unknown, not wrong
+  | { kind: "error"; equations: null; unknowns: null; ratio: string; words: string; held?: boolean };
 
 const CHECK_RE = /(\d+)\s+equations?(?:\(s\))?\s+and\s+(\d+)\s+(?:variables?|unknowns?)(?:\(s\))?/i;
 /** A fixed state adds an initial equation the counts above do not include. checkModel is the judge. */
@@ -27,6 +28,8 @@ const PASSED_RE = /completed successfully/i;
  *  it from outside (the orientation), so fewer equations than unknowns is how it is, when checkModel passes. */
 export function parseBalance(reply: string | Error, component = false): BalanceResult {
   if (reply instanceof Error) {
+    if (isHeld(reply))
+      return { kind: "error", equations: null, unknowns: null, ratio: "– / –", words: "not checked", held: true };
     return {
       kind: "error",
       equations: null,

@@ -195,7 +195,9 @@ export function RunNotch({
   const dangling = findDanglingFlowPorts(api.model);
   const undrawn = undrawnNote(api.model);
   const isBalanced = balance.kind === "balanced";
-  const settledBalanced = isBalanced && !balancing;
+  // omc wasn't asked (the folder's code is held): no count to be wrong, and a run, which allows the code, isn't kept back
+  const held = balance.kind === "error" && !!balance.held;
+  const settledBalanced = (isBalanced || held) && !balancing;
   useEffect(() => onBalanced?.(settledBalanced), [settledBalanced]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleFix = async (item: DanglingPort) => {
@@ -340,7 +342,7 @@ export function RunNotch({
             : `running in Simplicial on :${running.port}`;
 
   // the key visual at rest, the busiest state first
-  const errors = notchErrors(dangling.length, isBalanced);
+  const errors = held ? 0 : notchErrors(dangling.length, isBalanced);
   const peek = (
     <Peek
       simulating={simulating}
@@ -350,7 +352,7 @@ export function RunNotch({
       checking={balancing || checking}
       changed={changed}
       stopped={stopped}
-      unchecked={unchecked}
+      unchecked={unchecked || held}
       unparsed={!!waits}
       needs={needs}
       building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null}
@@ -367,7 +369,7 @@ export function RunNotch({
         Fix: {item.fix.buttonLabel.replace(/^Fix:\s*/, "")}
       </button>
     );
-  const blocked = !isBalanced || busy || !canExport;
+  const blocked = !(isBalanced || held) || busy || !canExport;
   const more: MenuEntry[] = [
     {
       id: "export",
@@ -404,7 +406,7 @@ export function RunNotch({
   const missing = isBalanced && !balancing ? needsWords(needs) : "";
   const pill = (
     <output
-      className={`run-balance${isBalanced && !missing ? "" : " unbalanced"}${balancing ? " wait" : ""}`}
+      className={`run-balance${held || (isBalanced && !missing) ? "" : " unbalanced"}${balancing || held ? " wait" : ""}`}
       aria-label="Equation and unknown balance"
       title={missing ? `No value for ${needs.join(", ")}: omc assumes 0 · ${balance.words}` : balance.words}
     >
@@ -420,7 +422,7 @@ export function RunNotch({
     <button
       ref={errKey}
       type="button"
-      className={`run-errors${isBalanced ? " hint" : ""}`}
+      className={`run-errors${isBalanced || held ? " hint" : ""}`}
       aria-expanded={errorsOpen}
       aria-label={`${dangling.length} unconnected: Fix them`}
       onClick={() => setErrorsOpen((o) => !o)}

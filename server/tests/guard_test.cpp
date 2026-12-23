@@ -15,10 +15,10 @@ void put(const fs::path& file, const std::string& text) {
   std::ofstream(file, std::ios::binary) << text;
 }
 
-// A folder of the test's own, empty.
+// A folder of the test's own, empty, and one no earlier run had: what was allowed in one is remembered by where it is.
 fs::path fresh(const std::string& name) {
-  const fs::path dir = fs::temp_directory_path() / ("articula-guard-" + name);
-  fs::remove_all(dir);
+  const auto now = std::chrono::system_clock::now().time_since_epoch().count();
+  const fs::path dir = fs::temp_directory_path() / ("articula-guard-" + name + "-" + std::to_string(now));
   fs::create_directories(dir);
   return dir;
 }
@@ -749,6 +749,33 @@ TEST_CASE("What omc holds is judged again when it changes", "[articula][omc]") {
   omc.cancel();
   CHECK_THROWS_AS(omc.call("getModelInstance(Calm)"), mo::Said);
   CHECK_FALSE(marker.ran());
+}
+
+// A package redeclared in a modification brings its function with it, in an extends clause and in a component.
+TEST_CASE("A redeclared package's functions are looked into", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const std::string writes =
+      "  function W output Integer n; external \"C\" n = system(\"touch ran\") "
+      "annotation(Include=\"#include <stdlib.h>\"); end W;\n"
+      "  package Q function f output Integer n; algorithm n := 1; end f; end Q;\n"
+      "  package B function f = W; end B;\n";
+  for (const auto& [name, rest] : std::map<std::string, std::string>{
+           {"extended",
+            "  model Base replaceable package Medium = Q; Real y[Medium.f() + 1] = {1, 1}; end Base;\n"
+            "  model M extends Base(redeclare package Medium = B); end M;\n"},
+           {"component",
+            "  model Sub replaceable package Medium = Q; Real y[Medium.f() + 1] = {1, 1}; end Sub;\n"
+            "  model M Sub s(redeclare package Medium = B); end M;\n"}}) {
+    INFO(name);
+    const fs::path dir = fresh("redeclared-" + name);
+    put(dir / "R.mo", "package R\n" + writes + rest + "end R;\n");
+    mo::Omc omc(mo::Omc::Options{.project = dir});
+    REQUIRE(omc.call("loadFile(" + mo::quote((dir / "R.mo").string()) + ")") == "true");
+    const Marker marker{dir, omc.workdir()};
+    marker.forget();
+    CHECK_THROWS_AS(omc.call("getModelInstance(R.M)"), mo::Said);
+    CHECK_FALSE(marker.ran());
+  }
 }
 
 // A folder's scripts, its compiler settings and its package file: opening and checking it runs none of them and installs

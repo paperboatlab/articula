@@ -67,6 +67,7 @@ inline constexpr Message all[] = {
     {"articula.msg.draw-gone", "Nothing changed: {name} isn't in the text any more"},
     {"articula.msg.draw-refused", "Nothing changed: {why}"},
     {"articula.msg.code-not-run", "not done: it would run this folder's code, which runs or writes something on this computer"},
+    {"articula.msg.code-changed", "not allowed: the code changed meanwhile"},
     {"articula.msg.not-allowed", "not allowed: {call} (Studio may call only the articula/0 allow-list)"},
     {"articula.msg.omc-restarts", "{error}; OpenModelica restarts for the next call"},
     {"articula.msg.omc-failed", "{call} failed: {omc}"},

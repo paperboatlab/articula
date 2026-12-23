@@ -5,7 +5,7 @@ import { type Dispatch, type RefObject, type SetStateAction, useEffect, useState
 import { classOfLibraryFile } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { overdetermined } from "../notch/notch.ts";
-import type { OmcClient } from "../omc/omc.ts";
+import { isHeld, type OmcClient } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import type { Stage } from "../shell/commands.ts";
 import type { Nested } from "../shell/Rail.tsx";
@@ -119,12 +119,10 @@ export function useCheck(o: CheckOf) {
         });
       for (const [i, name] of names.entries()) {
         show(`checking ${i + 1} of ${names.length}…`);
-        const r = await actions.checkClass(name).catch((e: Error) => ({
-          reply: "",
-          equations: 0,
-          unknowns: 0,
-          messages: [{ level: "error" as const, text: e.message }],
-        }));
+        const r = await actions.checkClass(name).catch((e: Error) => {
+          if (isHeld(e)) throw e; // the folder's code: no class of it is checked
+          return { reply: "", equations: 0, unknowns: 0, messages: [{ level: "error" as const, text: e.message }] };
+        });
         const ok = passes(r, r.equations < r.unknowns && (await overdetermined(omc, name)));
         results.push({ name, ok, ...r });
         setCheckMarks((m) => ({ ...m, [name]: ok }));
@@ -132,7 +130,7 @@ export function useCheck(o: CheckOf) {
       show(summary(results, Date.now() - t0, skipped.length));
       say(`Check all in ${pkg}: ${summary(results, Date.now() - t0, skipped.length)}`);
     } catch (err) {
-      say((err as Error).message, "error");
+      say((err as Error).message, isHeld(err) ? "info" : "error");
     } finally {
       setChecking(false);
     }
@@ -155,7 +153,8 @@ export function useCheck(o: CheckOf) {
           : `check: ${result.equations} / ${result.unknowns} equations / unknowns`,
       );
     } catch (err) {
-      say((err as Error).message, "error");
+      if (quiet && isHeld(err)) return; // after a save: the notice says why
+      say((err as Error).message, isHeld(err) ? "info" : "error");
       openConsole("log");
     } finally {
       setChecking(false);

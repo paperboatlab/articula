@@ -341,6 +341,17 @@ bool builtin(std::string_view t) {
   return names.contains(t);
 }
 
+// Whether the token at `i` is one that runs or writes something when evaluated, or may be; with `reading`, one that
+// reads this computer's files too.
+bool counts(const std::vector<Token>& read, std::size_t i, const std::set<std::string>& acting, bool reading) {
+  const Token& t = read[i];
+  if (t.kind != 'i') return false;
+  if (t.text == "external" || t.text == omc_package) return true;
+  // a quoted name is another name than the plain one; counted as it too, in doubt
+  if (acting.contains(std::string(t.text)) || acting.contains(std::string(bare(t.text)))) return true;
+  return reading && (table_object(t.text) || from_file(read, i));
+}
+
 // ── The classes ─────────────────────────────────────────────────────────────
 
 using Name = std::vector<std::string>;  // a dotted name; a leading "" says it starts at the top
@@ -360,12 +371,13 @@ struct Class {
   std::vector<Name> notes;  // names in annotations, most of them the annotations' own
   std::vector<Name> given;  // what it redeclares something to be: its members are then called by the other's names
   std::vector<Import> imports;
-  std::string external;      // the symbol its external clause calls
-  bool extends_own = false;  // `model extends X`: it extends the inherited class of its own name
-  bool doubtful = false;     // its file couldn't be read for sure
-  bool from_file = false;    // it has a table read a file
-  bool switches = false;     // it names the switch of a table's file, `tableOnFile`
-  bool makes_table = false;  // it names a table's external object other than as the type of something
+  std::string external;          // the symbol its external clause calls
+  bool extends_own = false;      // `model extends X`: it extends the inherited class of its own name
+  bool doubtful = false;         // its file couldn't be read for sure
+  bool from_file = false;        // it has a table read a file
+  bool switches = false;         // it names the switch of a table's file, `tableOnFile`
+  bool makes_table = false;      // it names a table's external object other than as the type of something
+  std::size_t from = 0, to = 0;  // its tokens in the file last read
 
   Class& kid(const std::string& n) {
     auto& slot = kids[n];
@@ -396,6 +408,7 @@ class Reader {
       tables(i, next, here);
       i = next;
     }
+    for (std::size_t k = 1; k < open.size(); ++k) open[k]->to = t_.size();  // never closed
     return open.size() == 1;
   }
 
@@ -463,6 +476,7 @@ class Reader {
     const std::string_view word = t_[i].text;
     if (t_[i].kind == 'i' && class_kind(word) && (i == 0 || !is(i - 1, "."))) return declaration(i, open);
     if (word == "end" && open.size() > 1 && is(i + 1, here.name)) {
+      here.to = i + 1;
       open.pop_back();
       return i + 2;
     }
@@ -533,7 +547,7 @@ class Reader {
     // redeclared in a modification: what it names is used here, and it is no class of this one
     const bool modified = in_modification(i);
     Class& into = modified ? here : here.kid(text(j));
-    if (!modified) made.push_back(&into);
+    if (!modified) made.push_back(&into), into.from = i, into.to = i;
     if (extending && !modified) into.extends_own = true;
     if (!is(k, "=")) {
       if (!modified) open.push_back(&into);
@@ -566,6 +580,7 @@ class Reader {
         k = after - 1;
       }
     }
+    if (!modified) into.to = k;
     tables(i, k, into);
     return std::max(k, i + 1);
   }
@@ -879,15 +894,31 @@ std::set<std::string> acting_names(const std::vector<fs::path>& dirs, bool readi
 bool acts(std::string_view code, const std::set<std::string>& acting, bool reading) {
   const auto read = tokens(code);
   if (!read) return true;
-  for (std::size_t i = 0; i < read->size(); ++i) {
-    const Token& t = (*read)[i];
-    if (t.kind != 'i') continue;
-    if (t.text == "external" || t.text == omc_package) return true;
-    // a quoted name is another name than the plain one; counted as it too, in doubt
-    if (acting.contains(std::string(t.text)) || acting.contains(std::string(bare(t.text)))) return true;
-    if (reading && (table_object(t.text) || from_file(*read, i))) return true;
-  }
+  for (std::size_t i = 0; i < read->size(); ++i)
+    if (counts(*read, i, acting, reading)) return true;
   return false;
+}
+
+std::optional<Holder> holder(std::string_view code, const std::set<std::string>& acting, bool reading) {
+  const auto read = tokens(code);
+  if (!read) return std::nullopt;
+  auto hit = std::ranges::find_if(*read, [](const Token& t) { return t.kind == 'i' && t.text == "external"; });
+  const bool external = hit != read->end();
+  auto at = static_cast<std::size_t>(hit - read->begin());
+  if (!external) {
+    for (at = 0; at < read->size() && !counts(*read, at, acting, reading); ++at) {}
+    if (at == read->size()) return std::nullopt;
+  }
+  Class root;
+  Reader reader(*read);
+  reader.into(root);
+  const Class* inner = nullptr;
+  for (const Class* c : reader.made)
+    if (c->from <= at && at <= c->to && (!inner || c->from > inner->from)) inner = c;
+  std::string name;
+  for (; inner && inner->parent; inner = inner->parent) name = name.empty() ? inner->name : inner->name + "." + name;
+  const auto line = std::count(code.data(), (*read)[at].text.data(), '\n') + 1;
+  return Holder{std::move(name), external, static_cast<int>(line)};
 }
 
 }  // namespace articula::screen

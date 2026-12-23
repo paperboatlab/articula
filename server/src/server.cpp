@@ -397,7 +397,8 @@ struct Op {
   bool anywhere = false;
   bool moves = false;
   bool runs = false;
-  bool asked = false;  // a person's Simulate or Export, or a station's Run or Build: it runs the model's code
+  bool asked = false;   // a person's Simulate or Export, or a station's Run or Build: it runs the model's code
+  bool writes = false;  // the window writes in the folder: code that was allowed stays so (allow.hpp)
 };
 
 // An op's function as the table calls it, whatever of (omc, in, session) it takes.
@@ -455,19 +456,21 @@ const std::map<std::string, Op>& ops() {
       {"example_open", {.run = route(op_example_open), .disk_only = true, .anywhere = true}},
       {"package_plan", {.run = route(op_package_plan), .disk_only = true, .anywhere = true}},
       {"example_copy", {.run = route(op_example_copy), .disk_only = true, .anywhere = true}},
-      {"create_class", {.run = route(op_create_class), .disk_only = false}},
-      {"new_package", {.run = route(op_new_package), .disk_only = false}},
-      {"duplicate_class", {.run = route(op_duplicate_class), .disk_only = false}},
-      {"rename_class", {.run = route(op_rename_class), .disk_only = false}},
-      {"delete_class", {.run = route(op_delete_class), .disk_only = false}},
-      {"move_class", {.run = route(op_move_class), .disk_only = false}},
-      {"delete_package", {.run = route(op_delete_package), .disk_only = false}},
+      {"create_class", {.run = route(op_create_class), .disk_only = false, .writes = true}},
+      {"new_package", {.run = route(op_new_package), .disk_only = false, .writes = true}},
+      {"duplicate_class", {.run = route(op_duplicate_class), .disk_only = false, .writes = true}},
+      {"rename_class", {.run = route(op_rename_class), .disk_only = false, .writes = true}},
+      {"delete_class", {.run = route(op_delete_class), .disk_only = false, .writes = true}},
+      {"move_class", {.run = route(op_move_class), .disk_only = false, .writes = true}},
+      {"delete_package", {.run = route(op_delete_package), .disk_only = false, .writes = true}},
       {"trash_list", {.run = route(op_trash_list), .disk_only = false}},
-      {"trash_restore", {.run = route(op_trash_restore), .disk_only = false}},
+      {"trash_restore", {.run = route(op_trash_restore), .disk_only = false, .writes = true}},
       {"trash_delete", {.run = route(op_trash_delete), .disk_only = false}},
       {"trash_empty", {.run = route(op_trash_empty), .disk_only = false}},
+      {"code", {.run = route(op_code), .disk_only = false}},
+      {"allow_code", {.run = route(op_allow_code), .disk_only = false}},
       {"read_file", {.run = route(op_read_file), .disk_only = false}},
-      {"save", {.run = route(op_save), .disk_only = false}},
+      {"save", {.run = route(op_save), .disk_only = false, .writes = true}},
       {"check_model", {.run = route(op_check_model), .disk_only = false}},
       {"instantiate_model", {.run = route(op_instantiate_model), .disk_only = false}},
       {"get_messages", {.run = route(op_get_messages), .disk_only = false}},
@@ -477,9 +480,9 @@ const std::map<std::string, Op>& ops() {
       {"add_graphic", {.run = route(op_add_graphic), .disk_only = false}},
       {"set_icon", {.run = route(op_set_icon), .disk_only = false}},
       {"order_icon", {.run = route(op_order_icon), .disk_only = false}},
-      {"generate", {.run = route(op_generate), .disk_only = false}},
+      {"generate", {.run = route(op_generate), .disk_only = false, .writes = true}},
       {"export", {.run = route(op_export), .disk_only = false, .asked = true}},
-      {"transfer", {.run = route(op_transfer), .disk_only = false, .asked = true}},
+      {"transfer", {.run = route(op_transfer), .disk_only = false, .asked = true, .writes = true}},
       {"read_data", {.run = route(op_read_data), .disk_only = true}},
       {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
       {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
@@ -547,9 +550,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   std::optional<Held> held;
   try {
     if (shared && guest_op(*shared, in)) held.emplace(*shared);
-    // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first
-    if (auto& loaded = server_state().loaded; loaded && !errors_read && !(entry && entry->disk_only))
-      loaded->refresh(omc);
+    // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
+    // it is its turn (op_simulate): one that is refused waits for nothing.
+    if (shared && !errors_read && !(entry && (entry->disk_only || entry->runs))) omc.read_again();
     // an edit or a save of a class names the file the page read it from
     if (in.contains("from") && in["from"].is_string()) refuse_other_file(omc, in);
     if (errors_read) {
@@ -575,8 +578,23 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = omc.call(expr);
     } else if (entry) {
       std::optional<AskedToRun> asked;
-      if (entry->asked) asked.emplace();
+      // asking after a served export, or stopping it, runs nothing
+      const auto mode = in.find("mode");
+      if (entry->asked && !(mode != in.end() && (*mode == "status" || *mode == "stop"))) {
+        asked.emplace();
+        if (!shared) omc.allow_code();  // whoever asks to run it has allowed it
+      }
+      // a shared hub keeps no allowance: nothing is given or carried there, and nothing waits in omc's queue for it
+      const bool carries = entry->writes && !shared;
+      auto before = carries ? omc.may_carry(entry->asked) : std::nullopt;
+      // what comes back from the trash wasn't written here: allowed code stays allowed with it, and it gives nothing
+      if (before && op == "trash_restore" && !before->allowed) before.reset();
+      const auto there = carries ? omc.read_files() : std::vector<fs::path>{};
       out["result"] = entry->run(omc, in, session);
+      omc.took_away(there);
+      if (before && !entry->asked) omc.carry(*before);
+      else if (before && out["result"].contains("path"))  // an export, which takes long: what it wrote, and no more
+        omc.carry(*before, out["result"]["path"].get<std::string>());
     } else {
       out["ok"] = false;
       out["error"] = words(
@@ -674,8 +692,6 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   Omc omc(std::move(options));
   if (shared) {
     stop_with_stdin();
-    Loaded& loaded = server_state().loaded.emplace(shared->root);
-    omc.on_loading([&loaded](const fs::path& file) { loaded.reading(file); });
     work_in(omc, shared_place(shared->root));  // the hub, for as long as the server runs
   } else {
     if (!given.empty()) note_launched_example(workspace_of(file.empty() ? user_path(given.string()) : file));

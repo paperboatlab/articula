@@ -2,18 +2,6 @@
 
 Articula is a Modelica editor. You draw a model as a diagram or write it as text, check it, simulate it with OpenModelica, read the results as plots and 3D motion, and export it to other tools.
 
-```toctree
-[[getting-started]]
-[[tutorials/index]]
-[[guides/index]]
-[[concepts/index]]
-[[reference/index]]
-[[with-other-apps]]
-[[troubleshooting]]
-[[release-notes]]
-[[technical/index]]
-```
-
 - [[getting-started|Getting started]]: install Articula and simulate your first model.
 - [[tutorials/index|Tutorials]]: longer examples, from an empty file to a result.
 - [[guides/index|How-to guides]]: one page for each task.

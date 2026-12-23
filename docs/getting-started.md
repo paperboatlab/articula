@@ -81,3 +81,17 @@ Articula downloads the series shown in the plot, as `NewModel-Plot 1.csv` or a n
 
 - [[reference/interface|The window]]
 - [[concepts/models-and-text|Models and text]]
+
+## All the documentation
+
+```toctree
+[[index]]
+[[tutorials/index]]
+[[guides/index]]
+[[concepts/index]]
+[[reference/index]]
+[[with-other-apps]]
+[[troubleshooting]]
+[[release-notes]]
+[[technical/index]]
+```

@@ -4,16 +4,17 @@ Branch `docs/1.0.0`, checked against `origin/main` at 8710277. No app was run: f
 
 ## Questions for you, most important first
 
-1. **Shared hubs.** `guides/share/work-in-a-shared-hub.md` documents `paperboat share`, and the code is on main. But `.github/workflows/release.yml` packs only `bin`, `dist`, `examples`, `LICENSE`, `README.md` and the icon, not `share/`, while paperboat's share loads `articula/share/gateway.mjs`. An installed release would not be shareable. Fix the packaging for 1.0.0, or delete the page (and its links in `guides/share/index.md`, `technical/files.md`).
-2. **Start page of the hub.** The spec says `getting-started` stays the start page. The hub has no `start` key, so the reader opens `index.md`; `getting-started` is first under it. Setting `start` to it would root the contents there and leave Home out. Is this what you meant?
-3. **macOS state.** The set-up page says OpenModelica has no Mac release and names the pre-release. Is that still right at 1.0.0?
-4. **Cancel on a Mac.** Paperboat's install page says Cancel doesn't stop a running simulation on a Mac; Articula's code leaves it to paperboatd's `runtime.cancel` in a container. Neither is stated in these docs.
+1. **Shared hubs.** An installed release cannot share Articula as things stand (see Possible app bugs). The page `guides/share/work-in-a-shared-hub.md` stays, since the feature is on main; the packaging needs fixing before 1.0.0.
+2. **macOS state.** The set-up page says OpenModelica has no Mac release and names the pre-release. Is that still right at 1.0.0?
+3. **Cancel on a Mac.** Paperboat's install page says Cancel doesn't stop a running simulation on a Mac; Articula's code leaves it to paperboatd's `runtime.cancel` in a container. Neither is stated in these docs.
 
 ## What changed
 
 Removed: `export.md`, `getting_started.md`, `workbench.md`, `omc.md`, `settings.md`, `messages.md` (split into the pages below). Images: none were in the pages except the icon.
 
 Old statements corrected: editor settings are in `settings.json` (not `articula.toml`); data-table import writes the data into the model; nothing installs the standard library without a yes; screenshot has no Alt S key; the hub menu no longer has Open in Malachite or a Connect to a hub dialog described here; no "From 0.x" history.
+
+The hub starts on `getting-started` (`docs/.paperboat/reader.toml`). Its contents list is at the end of that page, since the reader builds the contents from the start page. `index.md` is the first entry.
 
 ## Page checklist
 
@@ -95,7 +96,7 @@ Old statements corrected: editor settings are in `settings.json` (not `articula.
 
 - Nothing was run: no tutorial, no screenshot, no export. Run the three tutorials once.
 - Left out because not confirmed: the `.pbr` results (not in the code), the Start page's exact button words, deep-package limits in Files, preview-tab rules beyond the basics, the Help window's two guide names, routing of wires.
-- Not stated: Cancel on a Mac (question 4); which connector types the importer colours as which domain beyond the list.
+- Not stated: Cancel on a Mac (question 3); which connector types the importer colours as which domain beyond the list.
 
 ## Screenshot placeholders
 
@@ -141,7 +142,7 @@ Checked against the other branches on 2026-12-23; several were still being writt
 ## Possible app bugs
 
 - Results export (`runCsv`, `src/transfer/Transfer.tsx`) joins series names without CSV quoting, so `x[1,1]` breaks columns. The plot's CSV quotes them.
-- `share/` is not packed by the release (question 1).
+- **Confirmed: a release does not ship `share/`, so an installed Articula cannot be shared.** `.github/workflows/release.yml:49` (Linux) and `:80` (macOS) copy only `dist`, `examples`, `LICENSE` and `README.md` (with `bin/` and the icon) into the archive. `scripts/build.ts:38` builds `share/gateway.mjs`, and paperboat looks for it at `<apps>/articula/share/gateway.mjs` (paperboat `apps/share/src/articula.ts:8`). Without it, `paperboat share` leaves Articula out and prints nothing about it (`apps/share/src/main.ts:110`). Both published v0.9.3 archives (`articula-0.9.3.tar.gz` and `-darwin-arm64`) were listed: no `share/` entry. v0.9.3 is older than the share code, so the archives alone would not prove it; the two `cp` lines on main at 8710277 do. No release was installed or run.
 - `articula` is not put on PATH by the install, while the export dialog shows `articula export …` under In a terminal (see articula#343).
 - `scripts/docs-offline.ts` (line 169) and the CI docs job still name the old pages (`getting_started.html`, `workbench.html#simulating`, `export.html#events`). They will fail on this branch; no code was changed.
 

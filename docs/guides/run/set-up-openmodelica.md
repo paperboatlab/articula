@@ -28,7 +28,7 @@ Paperboat runs OpenModelica as its `omc` runtime, in a container with podman or 
 
 ## If it doesn't work
 
-- See [[troubleshooting|Troubleshooting]] and the **Log** tab of the Console ({kbd}`Ctrl \``).
+- See [[troubleshooting|Troubleshooting]] and the **Log** tab of the Console ({kbd}`` Ctrl ` ``).
 
 ## See also
 

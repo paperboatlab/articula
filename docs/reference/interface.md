@@ -100,7 +100,7 @@ See also: [[reference/settings|Settings]].
 
 ## Console
 
-{kbd}`Ctrl \``. The **Log** tab shows OpenModelica's output as it works. The **Messages** tab shows errors and warnings, and has **Check model**. The key in the top bar carries the count of errors.
+{kbd}`` Ctrl ` ``. The **Log** tab shows OpenModelica's output as it works. The **Messages** tab shows errors and warnings, and has **Check model**. The key in the top bar carries the count of errors.
 
 See also: [[guides/run/check-a-model|Check a model]].
 

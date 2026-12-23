@@ -7,7 +7,7 @@ Do this after a change, to find errors before a run.
 1. Open the model.
 2. Press {kbd}`Ctrl Shift C`, or choose **Check** in the top bar.
 3. Read the result in the notch.
-4. If there are errors, open the Console with {kbd}`Ctrl \`` and choose the **Messages** tab.
+4. If there are errors, open the Console with {kbd}`` Ctrl ` `` and choose the **Messages** tab.
 
 > [!note] Screenshot placeholder: articula-check-a-model-messages
 > **Shows:** the Console on its Messages tab.

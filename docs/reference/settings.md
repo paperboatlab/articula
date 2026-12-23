@@ -11,7 +11,7 @@
 | --- | --- |
 | General | Theme, size and how other apps' files open. The same in every app: pb:paperboat/reference/settings |
 | Articula | OpenModelica: the version of `omc` and how it runs, **Libraries…**; **Simulation setup…**; **Export station…** |
-| Editor | The text editor |
+| Editor | The text editor: keys (Standard, Vim, Helix), theme, font, sizes, tabs, wrapping, completion and preview tabs. Shared with the other apps: pb:paperboat/reference/settings |
 | Hub | Only in a hub: name, folder, **Switch hub…** (with the Launcher) and **Close hub**. The hub's own settings are set in Malachite |
 | Shortcuts | The keys |
 

@@ -1,10 +1,14 @@
 // IconDef → Modelica Icon(graphics) (articula/0 `set_icon`), the inverse of quantise_icon in icon.cpp.
 // Every token becomes one fixed Modelica value, chosen so the importer reads it back as the same
-// token (the icon goldens round-trip); a colour the person didn't change stays as the class had it.
+// token (the icon goldens round-trip); a colour the person didn't change stays as the class had it, and a base's shape
+// they didn't change stays the base's.
 // The one lossy corner: text holding {param} comes back mono, as the importer always draws parameter text.
 
+#include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "articula/import.hpp"
@@ -54,16 +58,27 @@ std::string color(const std::string& stroke) {
   throw OmcError("icon: unknown stroke \"" + stroke + "\"");
 }
 
+// A graphic as two are compared: as the page sends one nobody touched. It may name a default token, makes a flat shape
+// 5 wide or high, and rounds an arc's angles (sanitizePrim in src/icon/look.ts).
+json plain(json g) {
+  for (const char* key : {"written", "inherited"}) g.erase(key);
+  for (const auto& [key, token] : std::initializer_list<std::pair<const char*, const char*>>{
+           {"stroke", "ink"}, {"weight", "normal"}, {"dash", "solid"}, {"fill", "none"}, {"font", "sans"}})
+    if (g.value(key, "") == token) g.erase(key);
+  for (const char* side : {"w", "h"})
+    if (g.contains(side)) g[side] = std::max(5.0, g[side].get<double>());
+  for (const char* angle : {"a0", "a1"})
+    if (g.contains(angle)) g[angle] = std::floor(g[angle].get<double>() + 0.5);
+  return g;
+}
+
 // For each graphic of `now`, the one of `was` it came from: itself unchanged, else the same shape restyled, else one of
 // the same kind and colours, moved or resized. Null for a new one.
 std::vector<json> came_from(const json& now, const json& was) {
-  const auto whole = [](json g) {
-    g.erase("written");
-    return g;
-  };
-  const auto shape = [](json g) {
-    for (const char* key : {"written", "stroke", "fill", "weight", "dash"}) g.erase(key);
-    return g;
+  const auto shape = [](const json& g) {
+    json out = plain(g);
+    for (const char* key : {"stroke", "fill", "weight", "dash"}) out.erase(key);
+    return out;
   };
   const auto look = [](const json& g) {
     return json{g.value("t", ""), g.value("stroke", "ink"), g.value("fill", "none")};
@@ -78,7 +93,7 @@ std::vector<json> came_from(const json& now, const json& was) {
           used[j] = true;
         }
   };
-  match(whole);
+  match(plain);
   match(shape);
   match(look);
   return out;
@@ -111,6 +126,7 @@ std::string icon_annotation(const json& icon, const json& was) {
   const std::vector<json> before = came_from(icon.at("g"), was);
   for (std::size_t n = 0; n < before.size(); ++n) {
     const json& g = icon.at("g")[n];
+    if (before[n].is_object() && before[n].value("inherited", false) && plain(g) == plain(before[n])) continue;
     const std::string t = g.value("t", "");
     const std::string stroke = kept(g, before[n], "stroke", "ink", color(g.value("stroke", "ink")));
     const std::string weight = pick(g, "weight", {{"thin", "0.1"}, {"normal", "0.25"}, {"wire", "0.5"}}, "normal");

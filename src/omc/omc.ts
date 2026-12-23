@@ -51,6 +51,23 @@ type Waiter = {
   progress?: (stage: string, fraction: number) => void;
 };
 
+/** A shared hub's simulation, one at a time, as each of its pages hears it (server/src/runs.hpp); the desktop has
+ *  none. `mine`: this page's person runs it. `seconds`: how long it has gone, only while it does. */
+export type SharedRun = {
+  n: number;
+  model: string;
+  stop: number;
+  stage: "starting" | "compiling" | "simulating" | "done" | "failed" | "cancelled";
+  who: { name: string; color: number };
+  mine: boolean;
+  seconds?: number;
+  error?: string;
+  stoppedBy?: { name: string; color: number };
+};
+
+/** Whether a shared run is over. */
+export const runEnded = (run: SharedRun) => ["done", "failed", "cancelled"].includes(run.stage);
+
 /** The folder or hub the server has open, as its `workspace` op says it (no root: none, the Start page). */
 export type OpenPlace = { kind: string | null; root?: string; name?: string };
 
@@ -87,6 +104,9 @@ export class OmcClient {
   private readonly settingsListeners = new Set<(raw: unknown) => void>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
+  private readonly runListeners = new Set<(run: SharedRun) => void>();
+  /** The run that goes, for a listener that comes after it was said. */
+  private going: SharedRun | undefined;
   /** The engine's last events, for a listener that comes after them: the server says what holds of the engine as the
    *  socket opens (julix#308), before the window that listens has mounted. */
   private runtimeHeard: unknown[] = [];
@@ -133,6 +153,13 @@ export class OmcClient {
     for (const event of this.runtimeHeard) fn(event);
     this.runtimeListeners.add(fn);
     return () => void this.runtimeListeners.delete(fn);
+  }
+
+  /** `fn` with each shared run as it goes and as it ends, the one going first; returns stop. */
+  onRun(fn: (run: SharedRun) => void): () => void {
+    if (this.going) fn(this.going);
+    this.runListeners.add(fn);
+    return () => void this.runListeners.delete(fn);
   }
 
   /** `fn` with the server's open folder or hub while it isn't this window's (another window switched), and with null
@@ -224,8 +251,9 @@ export class OmcClient {
   /**
    * Stop a running simulation (its compile or its executable). It goes on a connection of its
    * own: this one waits for the run's reply, and the server answers one message at a time per connection.
+   * In a shared hub it stops this person's own run, or the run `run`, somebody else's, once they said so.
    */
-  cancel(): Promise<void> {
+  cancel(run?: number): Promise<void> {
     if (serverReplaced(this.url)) return Promise.resolve(); // another server's port now: nothing of ours to stop
     return new Promise((resolve) => {
       const side = new WebSocket(this.url);
@@ -237,7 +265,7 @@ export class OmcClient {
         if (!asked) {
           asked = true;
           if (m.type === "server" && typeof m.id === "string" && !heardServer(this.url, m.id)) return done();
-          side.send(JSON.stringify({ id: 0, op: "cancel" }));
+          side.send(JSON.stringify({ id: 0, op: "cancel", run }));
           if (m.type === "server") return;
         }
         if (m.id === 0) done();
@@ -300,6 +328,12 @@ export class OmcClient {
     if (msg.op === "packages" && msg.id === undefined) {
       // a library installed or removed anywhere (paperboat#258)
       for (const l of this.packageListeners) l(msg as unknown as LibraryChange);
+      return;
+    }
+    if (msg.op === "run" && msg.id === undefined) {
+      const run = (msg as unknown as { run: SharedRun }).run;
+      this.going = runEnded(run) ? undefined : run;
+      for (const l of this.runListeners) l(run);
       return;
     }
     if (msg.op === "runtime" && msg.id === undefined) {

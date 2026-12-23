@@ -20,6 +20,8 @@ export type Kept = {
   series: Record<string, (number | null)[]>;
   names: string[];
   over: Record<string, number>;
+  /** Who ran it, in a shared hub, when not this person. */
+  by?: string;
 };
 
 /** How many runs a model keeps: the oldest goes. */
@@ -37,9 +39,9 @@ export const isPlots = (v: unknown): v is Plot[] =>
       p.picks.every((x: unknown) => typeof x === "string"),
   );
 
-/** A run's words on its chip and in a legend: "run 2 · alpha0=0.3". */
+/** A run's words on its chip and in a legend: "run 2 · alpha0=0.3", or "run 3 · Ada" for somebody else's. */
 export const runLabel = (r: Kept) =>
-  [`run ${r.id}`, ...Object.entries(r.over).map(([k, v]) => `${k}=${v}`)].join(" · ");
+  [`run ${r.id}`, ...(r.by ? [r.by] : []), ...Object.entries(r.over).map(([k, v]) => `${k}=${v}`)].join(" · ");
 
 /** Time or x–y: x–y takes the first two variables, and going back to time brings back all it had. */
 export function setKind(plot: Plot, kind: Plot["kind"]): Plot {

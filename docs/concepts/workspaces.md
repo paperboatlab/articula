@@ -16,5 +16,5 @@ The apps need to know where to read and write. `omc` sees only the place you ope
 
 ## See also
 
-- pb:paperboat/concepts/hubs
+- [Hubs (Paperboat)](pb:paperboat/concepts/hubs)
 - [[guides/organise/open-and-save|Open and save]]

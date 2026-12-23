@@ -44,7 +44,7 @@ Articula builds the module and writes the station file. The first build takes th
 2. Choose **Start in Simplicial**.
 3. When the notch shows that the model runs in Simplicial, choose **Open in Simplicial**.
 
-> [!note] Screenshot placeholder: articula-tutorial-station-menu
+> [!note] Screenshot placeholder: articula-station-for-simplicial-menu
 > **Shows:** the notch with its ⋯ menu open.
 > **State:** `Lag` open, checked and balanced, station started.
 > **Label:** 1 Export station; 2 Restart the station; 3 Open in Simplicial; 4 Stop the station.

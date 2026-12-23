@@ -6,7 +6,6 @@ Branch `docs/1.0.0`, checked against `origin/main` at 8710277. No app was run: f
 
 1. **Shared hubs.** An installed release cannot share Articula as things stand (see Possible app bugs). The page `guides/share/work-in-a-shared-hub.md` stays, since the feature is on main; the packaging needs fixing before 1.0.0.
 2. **macOS state.** The set-up page says OpenModelica has no Mac release and names the pre-release. Is that still right at 1.0.0?
-3. **Cancel on a Mac.** Paperboat's install page says Cancel doesn't stop a running simulation on a Mac; Articula's code leaves it to paperboatd's `runtime.cancel` in a container. Neither is stated in these docs.
 
 ## What changed
 
@@ -96,7 +95,7 @@ The hub starts on `getting-started` (`docs/.paperboat/reader.toml`). Its content
 
 - Nothing was run: no tutorial, no screenshot, no export. Run the three tutorials once.
 - Left out because not confirmed: the `.pbr` results (not in the code), the Start page's exact button words, deep-package limits in Files, preview-tab rules beyond the basics, the Help window's two guide names, routing of wires.
-- Not stated: Cancel on a Mac (question 3); which connector types the importer colours as which domain beyond the list.
+- Not stated: which connector types the importer colours as which domain beyond the list.
 
 ## Screenshot placeholders
 
@@ -123,21 +122,16 @@ The hub starts on `getting-started` (`docs/.paperboat/reader.toml`). Its content
 - `articula-make-a-class-new-class` — `docs/guides/write/make-a-class.md`: the New class sheet.
 - `articula-set-parameters-popover` — `docs/guides/write/set-parameters.md`: a part's popover on the diagram.
 - `articula-interface-window` — `docs/reference/interface.md`: the whole window with a model open and both side parts open.
-- `articula-tutorial-ball-plot` — `docs/tutorials/bouncing-ball.md`: the plot of `h` for two runs.
-- `articula-tutorial-rc-diagram` — `docs/tutorials/rc-circuit.md`: the Diagram view of `RC` with source, resistor, capacitor and ground, all wired in a loop.
-- `articula-tutorial-rc-plot` — `docs/tutorials/rc-circuit.md`: the plot of the capacitor voltage and the variables list with `v` ticked.
-- `articula-tutorial-station-menu` — `docs/tutorials/station-for-simplicial.md`: the notch with its ⋯ menu open.
+- `articula-bouncing-ball-plot` — `docs/tutorials/bouncing-ball.md`: the plot of `h` for two runs.
+- `articula-rc-circuit-diagram` — `docs/tutorials/rc-circuit.md`: the Diagram view of `RC` with source, resistor, capacitor and ground, all wired in a loop.
+- `articula-rc-circuit-plot` — `docs/tutorials/rc-circuit.md`: the plot of the capacitor voltage and the variables list with `v` ticked.
+- `articula-station-for-simplicial-menu` — `docs/tutorials/station-for-simplicial.md`: the notch with its ⋯ menu open.
 
 27 placeholders.
 
-## Links to other products not confirmed
+## Links to other products
 
-Checked against the other branches on 2026-12-23; several were still being written.
-
-- `pb:paperboat/reference/settings` and `pb:paperboat/reference/shortcuts`: not on paperboat's branch yet (the pages are still `user/settings`, `user/shortcuts`).
-- `pb:paperboat/getting-started`, `concepts/hubs`, `reference/commands`, `reference/interface`, `guides/organise/screenshot`: seen on paperboat's branch or worktree.
-- `pb:malachite/guides/run/run-cells`: in malachite's worktree.
-- `pb:julix`, `pb:simplicial`, `pb:malachite`: the guides' start pages.
+Checked with all five guides' `docs/1.0.0` exported together and `--guides` given: every `pb:` link written in a page, with its heading, resolves. The shared line that a `reference` block draws still links old Paperboat pages (below).
 
 ## Possible app bugs
 
@@ -157,3 +151,19 @@ articula#465, #460, #447, #437, #433, #421, #420 (a diagram save over an externa
 ## Help ids
 
 Before: 251 resolve (201 to Articula pages, 50 `kit.msg.*` to the Paperboat guide). After: the same 251, and all 201 Articula ones land on their own section (193 before).
+
+## Cross-check of the five guides
+
+Changed:
+
+- 23 `pb:` addresses were written bare, so they showed as text and were not links. Each is now a link; where one pointed at Get started for a task, it points at that task's Paperboat page.
+- Category pages: each description is now the contents list's own label, so titles no longer show twice (the Malachite guide's form).
+- Screenshot placeholders: four tutorial names now follow `articula-<page>-<what>`.
+- `guides/share/work-in-a-shared-hub`: guests forward the share's port over SSH.
+- Question 3 (Cancel on a Mac) is settled: Paperboat's guide no longer says Cancel fails there (`runtime.cancel`).
+
+**App bug (Malachite's reader, `shared/reader/reference.ts`), affects the four app guides:** the line a `reference` block writes about shared entries links `user/shortcuts`, `user/commands`, `user/settings` and `user/messages-launcher` in the Paperboat guide. At 1.0.0 those pages are `reference/...`, so 16 links (four in each app guide) lead nowhere on the site. The export's `--check` does not report them. No docs change can fix it without stand-in pages at the old addresses.
+
+To check by hand:
+
+- [ ] `with-other-apps`: follow each link on the built site.

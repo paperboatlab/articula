@@ -236,4 +236,4 @@ See also: [[troubleshooting|Troubleshooting]].
 
 - [[reference/shortcuts|Shortcuts]]
 - [[reference/commands|Commands]]
-- pb:paperboat/reference/interface
+- [The window (Paperboat)](pb:paperboat/reference/interface)

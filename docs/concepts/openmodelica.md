@@ -16,4 +16,4 @@ One compiler gives the same answers in the editor, in a run and in an export.
 ## See also
 
 - [[guides/run/set-up-openmodelica|Set up OpenModelica]]
-- pb:paperboat/getting-started
+- [Runtimes and containers (Paperboat)](pb:paperboat/concepts/runtimes)

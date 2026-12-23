@@ -34,5 +34,5 @@ The library is loaded, and a notification offers **Show in Packages** and **Save
 
 ## See also
 
-- pb:paperboat/getting-started
+- [Make a package (Paperboat)](pb:paperboat/guides/packages/make)
 - [[concepts/libraries|Libraries]]

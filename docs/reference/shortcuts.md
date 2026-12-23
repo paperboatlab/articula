@@ -26,4 +26,4 @@ The keys of Articula. {kbd}`Ctrl` is {kbd}`Cmd` on a Mac. {kbd}`Ctrl /` opens th
 ## See also
 
 - [[reference/commands|Commands]]
-- pb:paperboat/reference/shortcuts
+- [Shortcuts (Paperboat)](pb:paperboat/reference/shortcuts)

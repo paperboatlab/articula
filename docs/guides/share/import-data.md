@@ -29,4 +29,4 @@ The model changes and a notification says what was set or added. Nothing is save
 ## See also
 
 - [[reference/formats|File formats]]
-- pb:julix
+- [Julix's guide](pb:julix)

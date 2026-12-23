@@ -6,7 +6,7 @@ In about fifteen minutes you install Articula, write a first-order model, simula
 
 You need:
 
-- Paperboat, which installs and starts Articula. See pb:paperboat/getting-started.
+- Paperboat, which installs and starts Articula. See [Getting started (Paperboat)](pb:paperboat/getting-started).
 - OpenModelica. Paperboat runs it in a container with podman or docker, or Articula uses an `omc` installed on your computer. See [[guides/run/set-up-openmodelica|Set up OpenModelica]].
 
 1. Install Articula from the Launcher, or run `paperboat app install articula`.

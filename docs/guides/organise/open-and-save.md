@@ -36,4 +36,4 @@ The title of the tab names the file, and the change is on disk.
 ## See also
 
 - [[concepts/workspaces|Folders and hubs]]
-- pb:paperboat/concepts/hubs
+- [Hubs (Paperboat)](pb:paperboat/concepts/hubs)

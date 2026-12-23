@@ -26,7 +26,7 @@ You can also press {kbd}`/` on the diagram and type the name of a part.
 
 To turn a part, select it and press {kbd}`R`.
 
-> [!note] Screenshot placeholder: articula-tutorial-rc-diagram
+> [!note] Screenshot placeholder: articula-rc-circuit-diagram
 > **Shows:** the Diagram view of `RC` with source, resistor, capacitor and ground, all wired in a loop.
 > **State:** the capacitor selected, its popover open.
 > **Label:** 1 the source; 2 the resistor; 3 the capacitor; 4 the ground; 5 the popover with `C`.
@@ -48,7 +48,7 @@ A field takes SI prefixes: `1k` is 1000 and `1m` is 0.001.
 
 The plot shows the voltage rising towards 5 V. The time constant is R·C = 1 s, so after one second the voltage is about 3.2 V.
 
-> [!note] Screenshot placeholder: articula-tutorial-rc-plot
+> [!note] Screenshot placeholder: articula-rc-circuit-plot
 > **Shows:** the plot of the capacitor voltage and the variables list with `v` ticked.
 > **State:** `RC` simulated to 5 s.
 > **Label:** 1 the stop time; 2 the ticked variable; 3 the curve.

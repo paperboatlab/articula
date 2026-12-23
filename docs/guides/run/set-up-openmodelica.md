@@ -32,5 +32,5 @@ Paperboat runs OpenModelica as its `omc` runtime, in a container with podman or 
 
 ## See also
 
-- pb:paperboat/getting-started
+- [Manage runtimes (Paperboat)](pb:paperboat/guides/launcher/runtimes)
 - [[concepts/openmodelica|OpenModelica and Articula]]

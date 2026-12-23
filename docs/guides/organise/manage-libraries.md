@@ -28,7 +28,7 @@ The library shows under **Installed**, and in the **Library** tab without a rest
 ## If it doesn't work
 
 - "the package index could not be read": check the network and try again.
-- "came with the package": update or remove that package (pb:paperboat/getting-started).
+- "came with the package": update or remove that package ([Update and remove packages](pb:paperboat/guides/packages/update-remove)).
 
 ## See also
 

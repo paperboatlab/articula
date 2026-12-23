@@ -37,7 +37,7 @@ The plot shows the ball falling, then bouncing lower each time. The first bounce
 
 The new bounces are lower. The earlier run stays on the plot, dashed.
 
-> [!note] Screenshot placeholder: articula-tutorial-ball-plot
+> [!note] Screenshot placeholder: articula-bouncing-ball-plot
 > **Shows:** the plot of `h` for two runs.
 > **State:** `Ball` run with `e = 0.8` and re-simulated with `e = 0.5`, stop time 2 s.
 > **Label:** 1 the earlier run, dashed; 2 the new run; 3 the run chips.

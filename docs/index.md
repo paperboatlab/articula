@@ -15,4 +15,4 @@ Articula is a Modelica editor. You draw a model as a diagram or write it as text
 ## See also
 
 - [[getting-started|Getting started]]
-- pb:paperboat/getting-started
+- [Getting started (Paperboat)](pb:paperboat/getting-started)

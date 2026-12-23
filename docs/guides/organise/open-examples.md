@@ -31,4 +31,4 @@ The copy goes into a folder with the example's name and opens in its own window.
 
 ## See also
 
-- pb:paperboat/getting-started
+- [Examples (Paperboat)](pb:paperboat/guides/packages/examples)

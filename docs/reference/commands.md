@@ -45,4 +45,4 @@ articula export Furuta.mo --model Furuta --as linear --set alpha0=0 --lang julia
 ## See also
 
 - [[reference/export-station|Station export]]
-- pb:paperboat/reference/commands
+- [Commands (Paperboat)](pb:paperboat/reference/commands)

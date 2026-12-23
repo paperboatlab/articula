@@ -6,7 +6,7 @@ Do this to edit the same models with other people. The host shares a hub from th
 
 1. The host runs `paperboat share <hub folder>`.
 2. The host adds `--run-code` only if guests may run code. It is any code on the host's computer, as the host's user.
-3. The host gives the guests the address and code that the command shows.
+3. The host gives the guests the address and code that the command shows. From another computer a guest first forwards the share's port over SSH ([Share a hub](pb:paperboat/guides/hubs/share)).
 4. A guest signs in and opens a model.
 
 ## What you see
@@ -27,5 +27,5 @@ Everyone sees the others' cursors and selections, and edits arrive as they are t
 
 ## See also
 
-- pb:paperboat/concepts/hubs
+- [Hubs (Paperboat)](pb:paperboat/concepts/hubs)
 - [[concepts/workspaces|Folders and hubs]]

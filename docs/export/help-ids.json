@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.9.3",
+  "version": "0.10.0",
   "ids": [
     {
       "id": "articula.page.start",

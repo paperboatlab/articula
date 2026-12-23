@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -119,6 +120,46 @@ class Omc {
   std::string call(std::string_view expr);
   std::string call(std::string_view expr, std::chrono::milliseconds timeout);
 
+  // The code omc holds, where evaluating it takes the person's word (guard.hpp, allow.hpp).
+  struct Held {
+    bool held = false;           // evaluating is refused as things are
+    std::string key;             // what allowing would allow; "" where there is nothing to allow or it can't be told
+    std::filesystem::path file;  // where the code that runs or writes is; "" for a class with no file
+    std::string cls;             // the class that holds it; "" where it can't be told
+    int line = 0;                // and its line there, 0 where it can't be told
+    bool changed = false;        // this folder's code was allowed before, and isn't as it was then
+    bool unsaved = false;        // `file` changed outside while omc holds changes of it that nobody saved
+    bool gone = false;           // and was deleted
+    std::map<std::filesystem::path, std::string> files;  // what the key names (allow::Contents)
+  };
+  Held held_code();
+  // Allows the code as it is, if `key` still names it: false otherwise.
+  bool allow_code(const std::string& key);
+  // Allows the code as it is: a person asked to run it.
+  void allow_code();
+  // The window writes what it holds of the file `of` (`write` does, there or elsewhere): none of it is unsaved after.
+  // `held`: omc's own text goes into `of`, so omc holds what it says if it did before.
+  void saves(const std::filesystem::path& of, bool held, const std::function<void()>& write);
+  // Whether `file`, which omc read, holds something else by now or is gone.
+  bool changed_outside(const std::filesystem::path& file);
+  // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc
+  // holds unsaved (a shared hub, before each job: the live text writes files omc knows nothing of).
+  void read_again();
+  // Asked before the window moves or deletes files, and told after: what it took away itself isn't kept unsaved.
+  std::vector<std::filesystem::path> read_files();
+  void took_away(const std::vector<std::filesystem::path>& before);
+  // Asked before the window writes in the folder: something where what is there may be evaluated (none of it runs or
+  // writes, or it was allowed). carry(), once it has written, keeps it so. `all`: what each file holds is taken too, for
+  // a write that takes long.
+  struct Before {
+    std::filesystem::path project;
+    std::map<std::filesystem::path, std::string> files;
+    bool allowed = false;  // some of the folder's code runs or writes, and it was allowed
+  };
+  std::optional<Before> may_carry(bool all = false);
+  // `only`: what a long write wrote, from the project's root; nothing is kept where anything else differs.
+  void carry(const Before& before, const std::filesystem::path& only = {});
+
   // `getErrorString()` unquoted: what omc said about the calls since the last one. Drains omc's
   // buffer, so it is also what the log callback hears.
   std::string errors();
@@ -159,8 +200,10 @@ class Omc {
   std::string mode() const;
 
  private:
-  // throws Said when the code omc holds would run or write something when evaluated
+  // throws Said when the code omc holds would run or write something when evaluated, and wasn't allowed
   void judge();
+  // held_code, its `file` and `cls` only when `where`
+  Held look(bool where);
   // throws Said when `expr` calls a class, which would run it
   void refuse_class_call(std::string_view expr);
   struct Impl;
@@ -186,6 +229,9 @@ struct OmValue {
 };
 OmValue parse_value(std::string_view text);  // throws OmcAnswerError on malformed text
 std::string quote(std::string_view text);    // a Modelica string literal
+
+// The outermost package.mo at or above `file`'s folder, "" when it is in no package.
+std::filesystem::path package_of(const std::filesystem::path& file);
 
 // A class inside a package needs its package loaded first: omc's loadFile on a file with
 // `within Pkg.Sub` fails when Pkg is not there. Loads the outermost package.mo above `file` (once per

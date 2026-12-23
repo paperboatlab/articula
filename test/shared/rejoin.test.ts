@@ -1,0 +1,108 @@
+// A connection that drops and comes back: the page finds the same server again and asks again for what it shows. A
+// request that was on its way fails and isn't sent twice; a run that ended meanwhile gives its result, or says nothing.
+// Needs: the app shared (share/), the server's guest rules, live text, and shared runs.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { type TestContext, test } from "node:test";
+import type { Page } from "playwright-core";
+import { needs } from "./needs.ts";
+import { threeInAHub } from "./room.ts";
+import { openText, until } from "./text.ts";
+
+const skip = needs("share", "guestRules", "liveRoutes", "liveText");
+
+const simulate = (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event("articula:simulate")));
+const stopKey = (page: Page) => page.getByRole("button", { name: "Stop", exact: true }).first();
+const said = async (page: Page) => (await page.locator(".sim-status").allTextContents()).join("");
+const completes = async (page: Page, what: string) =>
+  assert.ok(await until(async () => /^completed/.test(await said(page)), 90_000), `${what}: ${await said(page)}`);
+const offline = (page: Page, off: boolean) => page.context().setOffline(off);
+const banner = (page: Page) => page.getByRole("status").filter({ hasText: "No connection · You can keep typing" });
+
+/** Three in the hub, running code allowed, all on the pendulum. The hub closes as `t` ends, however it ends: a case
+ *  past its time limit runs its `after` but never a `finally`, and what it left open would keep the run alive. */
+async function threeOnThePendulum(t: TestContext) {
+  const hub = await threeInAHub({ execute: true });
+  t.after(() => hub.close());
+  await Promise.all(
+    hub.people.map(async ({ page }) => {
+      // the page's socket is kept, so that it can be closed under it, and what it asks to run is counted
+      await page.evaluate(() => {
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+          if (this.url.endsWith("/articula/")) Object.assign(window, { line: this });
+          const page = window as unknown as { asked?: number };
+          if (String(data).includes('"op":"simulate"')) page.asked = (page.asked ?? 0) + 1;
+          send.call(this, data);
+        };
+      });
+      await openText(page, "Pendulum.mo");
+    }),
+  );
+  return hub;
+}
+
+test("off and on again, or a closed socket: the files are read again and Simulate answers", {
+  skip,
+  timeout: 240_000,
+}, async (t) => {
+  const hub = await threeOnThePendulum(t);
+  const [ada] = hub.people;
+  const row = (file: string) => ada.page.locator(`.file-row[data-path$="/${file}"]`);
+  await offline(ada.page, true);
+  await banner(ada.page).waitFor();
+  fs.writeFileSync(path.join(hub.root, "Arm.mo"), "model Arm\nend Arm;\n");
+  await offline(ada.page, false);
+  await banner(ada.page).waitFor({ state: "detached" });
+  await row("Arm.mo").waitFor({ timeout: 30_000 });
+  assert.equal(await ada.page.getByText("OpenModelica stopped").count(), 0);
+
+  fs.writeFileSync(path.join(hub.root, "Base.mo"), "model Base\nend Base;\n");
+  await ada.page.evaluate(() => (window as unknown as { line: WebSocket }).line.close());
+  await row("Base.mo").waitFor({ timeout: 30_000 });
+
+  await simulate(ada.page);
+  await completes(ada.page, "Simulate after two drops");
+  assert.deepEqual(ada.errors, []);
+});
+
+test("a run that ends while a window is away", { skip, timeout: 240_000 }, async (t) => {
+  const hub = await threeOnThePendulum(t);
+  const [ada, ben] = hub.people;
+  // Ada watches Ben's, is cut off, and is back when it has ended: it gives its result
+  await simulate(ben.page);
+  await stopKey(ada.page).waitFor({ timeout: 30_000 });
+  await offline(ada.page, true);
+  await stopKey(ada.page).waitFor({ state: "detached" });
+  await completes(ben.page, "Ben's own");
+  await offline(ada.page, false);
+  await completes(ada.page, "what Ada watched");
+
+  // her own: the request fails and isn't sent again; the run ends while she is away and gives its result by its number
+  await simulate(ada.page);
+  await stopKey(ben.page).waitFor({ timeout: 30_000 });
+  await offline(ada.page, true);
+  await ada.page.getByText("Articula's server went away").first().waitFor();
+  await stopKey(ben.page).waitFor({ state: "detached" });
+  await offline(ada.page, false);
+  await completes(ada.page, "her own run");
+  assert.equal(
+    await ada.page.evaluate(() => (window as unknown as { asked: number }).asked),
+    1,
+    "Ada asked for one run",
+  );
+
+  // one that is stopped while she is away says nothing and stops turning
+  await simulate(ben.page);
+  await stopKey(ada.page).waitFor({ timeout: 30_000 });
+  await offline(ada.page, true);
+  await stopKey(ben.page).click();
+  await ben.page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  await offline(ada.page, false);
+  fs.writeFileSync(path.join(hub.root, "Arm.mo"), "model Arm\nend Arm;\n");
+  await ada.page.locator(`.file-row[data-path$="/Arm.mo"]`).waitFor({ timeout: 30_000 });
+  assert.equal(await stopKey(ada.page).count(), 0);
+  assert.doesNotMatch(await said(ada.page), /…/);
+  assert.deepEqual(ada.errors, []);
+});

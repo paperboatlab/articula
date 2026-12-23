@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.9.3",
+  "version": "0.10.1",
   "ids": [
     {
       "id": "articula.page.start",
@@ -339,6 +339,26 @@
       "title": "Copied {name}"
     },
     {
+      "id": "articula.msg.example-in-hub",
+      "kind": "message",
+      "title": "Copied {name}"
+    },
+    {
+      "id": "articula.msg.example-without-modelica",
+      "kind": "message",
+      "title": "Copied {name}; the host has no Modelica library"
+    },
+    {
+      "id": "articula.msg.example-needs",
+      "kind": "message",
+      "title": "{name} needs {package}"
+    },
+    {
+      "id": "articula.msg.saved-numbered",
+      "kind": "message",
+      "title": "Saved as {name}"
+    },
+    {
       "id": "articula.msg.example-not-copied",
       "kind": "message",
       "title": "Couldn't copy the example"
@@ -412,6 +432,11 @@
       "id": "articula.msg.simulate-failed",
       "kind": "message",
       "title": "Simulating {model} failed"
+    },
+    {
+      "id": "articula.msg.run-stopped-by",
+      "kind": "message",
+      "title": "{who} stopped the simulation of {model}"
     },
     {
       "id": "articula.msg.simulation-cancelled",
@@ -629,6 +654,11 @@
       "title": "{path} changed on disk: not saved"
     },
     {
+      "id": "articula.msg.changed-outside",
+      "kind": "message",
+      "title": "{path} changed outside Articula: not saved"
+    },
+    {
       "id": "articula.msg.save-unplaced",
       "kind": "message",
       "title": "{model} isn't saved: Articula can't tell which part of {path} it is, so a save could lose the rest"
@@ -657,6 +687,11 @@
       "id": "articula.msg.code-not-run",
       "kind": "message",
       "title": "not done: it would run this folder's code, which runs or writes something on this computer"
+    },
+    {
+      "id": "articula.msg.code-changed",
+      "kind": "message",
+      "title": "not allowed: the code changed meanwhile"
     },
     {
       "id": "articula.msg.not-allowed",
@@ -977,6 +1012,16 @@
       "id": "articula.msg.needs-run",
       "kind": "message",
       "title": "running code isn't allowed in this shared hub"
+    },
+    {
+      "id": "articula.msg.run-busy",
+      "kind": "message",
+      "title": "{who} is simulating {model}"
+    },
+    {
+      "id": "articula.msg.run-gone",
+      "kind": "message",
+      "title": "that run's results are gone: simulate again"
     },
     {
       "id": "articula.msg.use-draw",

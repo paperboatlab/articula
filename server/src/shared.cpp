@@ -240,14 +240,42 @@ bool runs(const Shared& shared, const json&) {
   return false;
 }
 
+// the host's word, or that of a guest who may run code, kept for this share
+bool allows(const Shared& shared, const json&) {
+  if (!shared.run) throw say("articula.msg.host-only");
+  return false;
+}
+
+// The file a `loadFile` argument names: a string with no escape but `\\` and `\"`, so that what is checked is what omc
+// reads. None else.
+std::optional<std::string> file_of(std::string_view arg) {
+  if (arg.size() < 2 || arg.front() != '"' || arg.back() != '"') return std::nullopt;
+  std::string file;
+  for (std::size_t i = 1; i + 1 < arg.size(); ++i) {
+    if (arg[i] == '\\' && (++i + 1 >= arg.size() || (arg[i] != '\\' && arg[i] != '"'))) return std::nullopt;
+    file += arg[i];
+  }
+  return file;
+}
+
 bool omc_rule(const Shared& shared, const json& in) {
   const auto expr = in.find("expr");
   if (expr != in.end() && expr->is_string()) {
     const std::string& text = expr->get_ref<const std::string&>();
     if (reads_only(text)) return false;
-    if (const auto call = plain_call(text);
-        call && of_one_class(*call) && (call->function == "checkModel" || call->function == "instantiateModel"))
-      return runs(shared, in);
+    if (const auto call = plain_call(text)) {
+      // a check: omc runs nothing for it that writes or runs something (guard.hpp)
+      if (of_one_class(*call) && (call->function == "checkModel" || call->function == "instantiateModel")) return false;
+      // loading evaluates nothing: an installed library by its name, or a model file of the hub
+      if (of_one_class(*call) && call->function == "loadModel") return false;
+      if (call->function == "loadFile" && call->args.size() == 1) {
+        const auto file = file_of(call->args[0]);
+        const auto at = file ? in_hub(shared, *file) : std::nullopt;
+        if (!at) throw say("articula.msg.host-only");
+        if (at->extension() != ".mo") throw say("articula.msg.not-mo", {{"name", at->filename().string()}});
+        return false;
+      }
+    }
   }
   return use_draw(shared, in);
 }
@@ -366,12 +394,15 @@ const std::map<std::string, Rule>& rules() {
                                         {"transfer", transfer_rule},
                                         {"trash_restore", restore_rule}};
     // trash_delete and trash_empty only take from the trash
-    for (const char* op :
-         {"about", "build_fresh", "cancel", "config", "diagram", "examples", "get_messages", "icon", "parse_text",
-          "recent", "settings", "trash_delete", "trash_empty", "trash_list", "tree", "uses", "workspace"})
+    for (const char* op : {"about", "build_fresh", "cancel", "code", "config", "diagram", "examples", "get_messages",
+                           "icon", "parse_text", "recent", "run_result", "settings", "trash_delete", "trash_empty",
+                           "trash_list", "tree", "uses", "workspace"})
       rows.emplace(op, reads);
-    for (const char* op : {"check_model", "export", "instantiate_model", "simulate"}) rows.emplace(op, runs);
+    // a check, which omc screens (guard.hpp)
+    for (const char* op : {"check_model", "instantiate_model"}) rows.emplace(op, reads);
+    for (const char* op : {"export", "simulate"}) rows.emplace(op, runs);
     for (const char* op : {"add_graphic", "order_icon", "save", "set_icon"}) rows.emplace(op, use_draw);
+    rows.emplace("allow_code", allows);
     for (const char* op : {"app_open",
                            "apps",
                            "close_workspace",
@@ -429,7 +460,8 @@ std::optional<Shared> shared_from_env(const fs::path& root) {
     homes = {home};
     if (const std::string real = real_path(home).string(); real != home) homes.push_back(real);
   }
-  return Shared{token, env("ARTICULA_SHARED_RUN") == "1", env("ARTICULA_HOLD_URL"), real_path(root), homes};
+  return Shared{token, env("ARTICULA_SHARED_RUN") == "1", env("ARTICULA_HOLD_URL"), real_path(root),
+                homes, env("ARTICULA_LIVE_WRITES")};
 }
 
 // ── Paths ──
@@ -541,6 +573,18 @@ json guest_paths(const Shared& shared, json message, std::string_view op) {
     message["result"]["head"] = std::move(head);
   }
   return message;
+}
+
+bool shared_server() { return server_state().shared.has_value(); }
+
+bool guests_may_run() {
+  const auto& shared = server_state().shared;
+  return shared && shared->run;
+}
+
+std::string live_writes_path() {
+  const auto& shared = server_state().shared;
+  return shared ? shared->live_writes : std::string();
 }
 
 bool guests_may_not_run() {

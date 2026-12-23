@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import http, { type IncomingMessage } from "node:http";
@@ -69,6 +70,7 @@ test("a signed-in person's requests go on with who they are, and with nothing th
   assert.equal(sent.url, "/api/file?path=a.mo");
   assert.equal(sent.root, "/hubs/Furuta Lab");
   assert.equal(sent.run, "0");
+  assert.equal(sent.writes, "");
   assert.equal(sent.headers["x-articula-shared"], sent.token);
   assert.equal(sent.headers["x-articula-person"], "ada");
   assert.equal(decodeURIComponent(sent.headers["x-articula-name"]), "Ada Ågren");
@@ -117,6 +119,16 @@ test("the socket is passed on, and closed when the person is signed out", { skip
   await Promise.race([socket.closed, delay(4000).then(() => assert.fail("still open"))]);
 });
 
+// Node keeps a connection for the next request unless told not to, and the server closes it after one: what went out
+// on it was lost, and a guest's page now and then got no socket
+test("each request and socket has a connection of its own to the server", { skip }, async (t) => {
+  const { share, at } = await shared(t);
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await fetch(`${at}/api/file?path=a.mo`, { headers: { "x-who": "ada" } })).status, 200);
+    assert.ok(await upgrade(share.port, "/", { "x-who": "ada" }), "the socket opens");
+  }
+});
+
 test("closing the share ends the server", { skip }, async (t) => {
   const { share, at } = await shared(t);
   const { pid } = await (await fetch(at, { headers: { "x-who": "ada" } })).json();
@@ -138,6 +150,23 @@ test("a server with no rules for guests is never shared", { skip }, async (t) =>
   await assert.rejects(shared(t), /no rules for guests/);
 });
 
+test("a server that is slow to give its first answer is waited for", { skip }, async (t) => {
+  process.env.FAKE_SLOW = "6000";
+  t.after(() => delete process.env.FAKE_SLOW);
+  const { at } = await shared(t);
+  assert.equal((await fetch(`${at}/api/file`, { headers: { "x-who": "ada" } })).status, 200);
+});
+
+test("a server that never answers ends the start, and says so", { skip }, async (t) => {
+  process.env.FAKE_SLOW = "60000";
+  process.env.ARTICULA_SERVER = path.resolve("test/fixtures/share-server.mjs");
+  t.after(() => delete process.env.FAKE_SLOW);
+  await assert.rejects(
+    mountShared("/hubs/Furuta Lab", { execute: false }, () => undefined, 1500),
+    /didn't answer/,
+  );
+});
+
 async function until(done: () => boolean) {
   for (let i = 0; i < 200; i++, await delay(10)) if (done()) return;
   assert.fail("nothing came of it");
@@ -146,14 +175,14 @@ async function until(done: () => boolean) {
 const model = "model Pendulum\r\n  Real phi;\r\nend Pendulum;\r\n";
 
 /** A hub on disk holding `files`, shared, and Ada with a page open. */
-async function typing(t: TestContext, files: Record<string, string>) {
+async function typing(t: TestContext, files: Record<string, string>, execute = false) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "share-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const [name, text] of Object.entries({ ".paperboat/hub.toml": 'id = "h_furuta"\n', ...files })) {
     fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
     fs.writeFileSync(path.join(root, name), text);
   }
-  const { share, at, sessions } = await shared(t, false, root);
+  const { share, at, sessions } = await shared(t, execute, root);
   const headers = { "x-who": "ada" };
   const window = crypto.randomUUID();
   const stream = await fetch(`${at}/live/events?window=${window}&actor=ada`, { headers });
@@ -190,6 +219,21 @@ test("what a signed-in person types reaches the model's file, its line ends as t
   assert.equal(join.body.text, model);
   assert.equal((await hub.post("steps", typed(join.body, "// swing\n"))).status, 200);
   assert.match(hub.disk("Models/Pendulum.mo"), /^\/\/ swing\r?\nmodel Pendulum\r\n/);
+});
+
+test("where guests may run code, the server is told what each write found and left", { skip }, async (t) => {
+  const hub = await typing(t, { "Models/Pendulum.mo": model }, true);
+  const sent = await (await fetch(hub.at, { headers: { "x-who": "ada" } })).json();
+  const join = await hub.post("join", { path: "Models/Pendulum.mo" });
+  assert.equal((await hub.post("steps", typed(join.body, "// swing\n"))).status, 200);
+  const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+  const told = fs.readFileSync(sent.writes, "utf8").trim().split("\n");
+  assert.deepEqual(
+    told.map((line) => JSON.parse(line)),
+    [{ file: "Models/Pendulum.mo", from: digest(model), to: digest(hub.disk("Models/Pendulum.mo")) }],
+  );
+  hub.share.close();
+  assert.equal(fs.existsSync(path.dirname(sent.writes)), false);
 });
 
 test("only the hub's own models are live", { skip }, async (t) => {

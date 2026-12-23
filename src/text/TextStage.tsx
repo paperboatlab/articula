@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { createPortal } from "react-dom";
 import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { commandKey, Dialog, Key } from "@paperboatlab/ui";
+import { commandKey, DraftKeys, Key } from "@paperboatlab/ui";
 import { Editor as CodeEditor, type DocStates, type EditorSettings, reloadText } from "@paperboatlab/ui/editor";
 import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
@@ -18,6 +18,7 @@ import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
 import { type Actions, notWritten } from "../store/index.tsx";
 import type { LiveFile } from "../live/types.ts";
+import { ChangedOnDisk } from "../shell/ChangedOnDisk.tsx";
 
 /** `save` rejects when the text didn't reach the file (what leaves the page waits for it: a morph). `as`: Save as,
  *  the typed text goes into that file, which the window then shows. `text` is what stands typed now. */
@@ -203,6 +204,18 @@ function LiveStage({
             Retry save
           </Key>
         )}
+        <DraftKeys
+          size="sm"
+          // the text is written out only for a download
+          session={{
+            path: live.path,
+            get text() {
+              return live.text();
+            },
+            status: () => live.status(),
+          }}
+          recovery={live.recovery}
+        />
         <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(live.text())}>
           Copy
         </Key>
@@ -519,54 +532,26 @@ function FileStage({
       {theirs !== null &&
         createPortal(
           // on the body: a Save from another view asks too, while this one is hidden
-          <Dialog
-            title={`${name} changed on disk`}
-            wait
-            onClose={() => {
+          <ChangedOnDisk
+            name={name ?? model.name}
+            since="Text read it, and what you typed isn't saved"
+            onLoad={() => {
+              take(theirs);
+              // the other views show the file too
+              if (model.file) void actions.openFile(model.file).catch((e: Error) => setError(e.message));
+            }}
+            onKeep={() => {
+              // theirs is what the text now replaces; changed again meanwhile, it asks again
+              nowSaved.current = theirs;
+              setSaved(theirs);
+              setTheirs(null);
+              saveHere();
+            }}
+            onNotNow={() => {
               declined.current = theirs;
               setTheirs(null);
             }}
-            actions={
-              <>
-                <Key
-                  onClick={() => {
-                    take(theirs);
-                    // the other views show the file too
-                    if (model.file) void actions.openFile(model.file).catch((e: Error) => setError(e.message));
-                  }}
-                >
-                  Load from disk
-                </Key>
-                <Key
-                  onClick={() => {
-                    // theirs is what the text now replaces; changed again meanwhile, it asks again
-                    nowSaved.current = theirs;
-                    setSaved(theirs);
-                    setTheirs(null);
-                    saveHere();
-                  }}
-                >
-                  Keep mine
-                </Key>
-                {/* focused, not the first key: it opens as someone types, and Enter or Space must lose nothing */}
-                <Key
-                  shortcut="Esc"
-                  autoFocus
-                  onClick={() => {
-                    declined.current = theirs;
-                    setTheirs(null);
-                  }}
-                >
-                  Not now
-                </Key>
-              </>
-            }
-          >
-            <p>
-              It was changed since Text read it, and what you typed isn't saved. Load from disk drops yours; Keep mine
-              saves yours over it. Not now saves neither: Articula asks again when you save.
-            </p>
-          </Dialog>,
+          />,
           document.body,
         )}
     </section>

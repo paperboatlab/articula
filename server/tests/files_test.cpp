@@ -307,6 +307,32 @@ TEST_CASE("moving a class rewrites its within line, however long the file goes w
   fs::remove_all(dir);
 }
 
+TEST_CASE("Duplicate of a class in a file with two copies that class alone (#421)", "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-duplicate-one-of-two";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const std::string two =
+      "// the file's words\nwithin;\nmodel Tank\n  Real x;\nend Tank; // the tank's\n\n// over the pipe\n"
+      "model Pipe\n  Real q;\nend Pipe;\n";
+  std::ofstream(dir / "Two.mo") << two;
+
+  mo::Omc omc;  // never started: these ops only touch the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const auto duplicate = [&](const std::string& name, const std::string& copy) {
+    const json r =
+        op(omc, {{"op", "duplicate_class"}, {"file", (dir / "Two.mo").string()}, {"name", name}, {"newName", copy}});
+    INFO(r.dump());
+    REQUIRE(r["ok"] == true);
+    return read_text(dir / (copy + ".mo"));
+  };
+  CHECK(duplicate("Tank", "Vessel") == "// the file's words\nwithin;\nmodel Vessel\n  Real x;\nend Vessel;\n");
+  CHECK(duplicate("Pipe", "Hose") ==
+        "// the file's words\nwithin;\n// over the pipe\nmodel Hose\n  Real q;\nend Hose;\n");
+  CHECK(read_text(dir / "Two.mo") == two);
+  op(omc, {{"op", "close_workspace"}});
+  fs::remove_all(dir);
+}
+
 TEST_CASE("packages and class files can be created, duplicated and deleted", "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-package-ops";
   fs::remove_all(dir);

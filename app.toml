@@ -1,0 +1,12 @@
+# What Paperboat knows of this app (paperboat docs/technical/config.md, "app.toml"): app.toml in the release archive,
+# and beside the app's entry in the package index.
+name = "articula"
+label = "Articula"
+description = "Acausal modelling: an OpenModelica editor"
+launch = "bin/articula"
+port = 30472
+runtimes = ["omc@1.27"]
+commands = []
+opens = ["mo", "fmu"]
+views = ["pbr"]
+uses = ["modelica-library"]

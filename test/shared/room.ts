@@ -8,7 +8,7 @@ import { NAMES, signIn } from "./people.ts";
 import { openText } from "./text.ts";
 
 /** `close` it in a `finally`; it closes what had started when the start itself fails. */
-export async function threeInAHub() {
+export async function threeInAHub({ execute = false } = {}) {
   const tmp = tempDir("articula-shared-");
   const root = furutaLab(tmp);
   const before = onDisk(root);
@@ -20,7 +20,7 @@ export async function threeInAHub() {
     fs.rmSync(tmp, { recursive: true, force: true });
   };
   try {
-    front = await startFront(root);
+    front = await startFront(root, { execute });
     browser = await launch();
     const people = [];
     for (const name of NAMES) people.push(await signIn(browser, front, name));

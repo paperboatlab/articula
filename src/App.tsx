@@ -7,7 +7,18 @@
 // window's parts share and hands it to them: the hooks in shell/, check/ and transfer/, the page's state in state/,
 // the parts as components (TopBar, Workbench, OpenDialogs, WindowDialogs).
 
-import { DocsScope, HelpScope, hubsWindow, type NotchHandle, useBarFit, useTheme, writeStored } from "@paperboatlab/ui";
+import {
+  Banner,
+  DocsScope,
+  HelpScope,
+  hubsWindow,
+  Key,
+  type NotchHandle,
+  type NotchOwner,
+  useBarFit,
+  useTheme,
+  writeStored,
+} from "@paperboatlab/ui";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import {
   type LoadedSettings,
@@ -27,13 +38,16 @@ import { useClassIndex } from "./library/Library.tsx";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
+import { inSharedHub } from "./live/hub.ts";
 import { socketOf } from "./omc/address.ts";
 import { OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
+import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Focus, Stage } from "./shell/commands.ts";
 import { docsAt, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
 import { useGit } from "./shell/git.ts";
+import { GuestContext, guestRecent, useGuest } from "./shell/guest.ts";
 import { useHubs } from "./shell/hubs.ts";
 import { useLayout } from "./shell/layout.ts";
 import type { NewClassSpec } from "./shell/newClass.ts";
@@ -78,7 +92,8 @@ export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
   const [omc, setOmc] = useState<{ client: OmcClient; settings: LoadedSettings } | null>(null);
   useEffect(() => {
-    const client = new OmcClient(SERVER, setStatus);
+    // a shared hub's page finds its server again after a dropped connection
+    const client = new OmcClient(SERVER, setStatus, { rejoins: inSharedHub(location.pathname) });
     let live = true;
     // the settings first (theme, size: the first frame has them), then the studio; the editor's old copy here goes
     writeStored("articula.editor", null);
@@ -105,7 +120,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // URL's until the workspace is read. The store refuses every edit with these words; the views lock.
   const [example, setExample] = useState<PlaceExample | null>(opened ? { id: opened.id, name: opened.name } : null);
   const readOnly = example ? exampleWords(example.name) : undefined;
-  const { api, actions, error, stage } = useStudioStore(omc, status, readOnly);
+  const { api, actions, error, stage, reread } = useStudioStore(omc, status, readOnly);
+  const guest = useGuest(omc, inSharedHub(location.pathname));
   const [popover, setPopover] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the component dialog's part
   // library classes opened read-only (gap 08), each a lock tab (`lib:<class>`, shell/strip.ts), and the one shown (null:
@@ -132,6 +148,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     widest,
   } = useLayout();
   const [running, setRunning] = useState(false);
+  // a shared hub's run that this window watches: somebody else's, or one's own from another window
+  const [watched, setWatched] = useState<NotchOwner | null>(null);
+  const simulating = running || !!watched;
   const [view, setView] = useState<View>("flat");
   const [focus, setFocus] = useState<Focus>("split");
   // the stage's view of the model (#62): the diagram, the last MultiBody run in 3D, or the .mo
@@ -197,9 +216,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
   const leaving = useRef(false);
   const leftAt = useRef(0);
-  const { engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
+  const { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
     actions,
     dispatch,
+    guest,
     omc,
     status,
   });
@@ -397,6 +417,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     example,
     fail,
     fileDirty,
+    guest: !!guest,
     home,
     leaving,
     leftAt,
@@ -423,6 +444,17 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     show,
     strip,
   });
+  // the folder's code, held back until it is allowed: one line for the folder, under an example's
+  const showCode = ({ class: cls, path, line, inside }: HeldCode) => {
+    // outside the folder: read-only, as a library's file, so the folder stays open
+    if (!inside) return openLib({ cls, file: path, line });
+    setShownLib(null);
+    setStageView("text");
+    if (path === model?.file) return setSourceLine(line);
+    pendingLine.current = line;
+    void openDocument(path, undefined, true, true);
+  };
+  const held = useCodeNotice(omc, place?.root, showCode, reread, fail, actions.openFile);
   const {
     apps,
     describeFile,
@@ -439,7 +471,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     omc,
     openDocument,
     place,
-    recent,
+    recent: guestRecent(recent, guest),
     setRail,
     setRecent,
     settle,
@@ -472,6 +504,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       refreshWorkspace();
     }
   }, [elsewhere, fileDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a shared hub's server is back after a dropped connection: what others changed meanwhile is asked for (the shown
+  // model by the store, a run that goes by the server itself)
+  const rejoined = useRef(() => {});
+  rejoined.current = () => {
+    refreshWorkspace();
+    setLibraries((n) => n + 1);
+    recheckNeeds.current();
+  };
+  useEffect(() => omc.onLine((up) => up && rejoined.current()), [omc]);
   const shownDocs = orderTabs(
     docs.map((d) => d.file),
     pinned,
@@ -592,6 +633,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     focus,
     focusMode,
     guard,
+    guest,
     keep,
     lastRun,
     malachite,
@@ -621,7 +663,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     recentItems,
     refreshWorkspace,
     runCheck,
-    running,
+    running: simulating,
     saveAs,
     saveCurrent,
     setEditor,
@@ -645,7 +687,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
   const bar = useBarFit();
 
-  return (
+  const page = (
     <StudioContext.Provider value={api}>
       <DocsScope docs={docsAt()}>
         <div className="win studio frame">
@@ -653,6 +695,19 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           {/* its server stopped and another took the port (another session's, another Paperboat home's): it says so */}
           <HelpScope id={HELP["server-gone"]}>
             <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
+            {/* a shared hub's server is out of reach: Malachite's banner */}
+            {cut && (
+              <Banner
+                float
+                keys={
+                  <Key size="sm" onClick={() => omc.tryNow()}>
+                    Try now
+                  </Key>
+                }
+              >
+                No connection · You can keep typing
+              </Banner>
+            )}
             {elsewhere && fileDirty && (
               <Elsewhere
                 open={elsewhere}
@@ -686,7 +741,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               place,
               recentItems,
               runCheck,
-              running,
+              running: simulating,
               showFiles,
               status,
               toggle,
@@ -731,7 +786,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 actions,
                 added,
                 api,
-                banner,
+                banner: held ? (
+                  <>
+                    {banner}
+                    {held}
+                  </>
+                ) : (
+                  banner
+                ),
                 canExport,
                 changed,
                 checkAll,
@@ -797,7 +859,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 removeMany,
                 rename,
                 runCheck,
-                running,
+                running: simulating,
+                watched,
+                setWatched,
                 saveCurrent,
                 say,
                 setChanged,
@@ -935,4 +999,5 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       </DocsScope>
     </StudioContext.Provider>
   );
+  return <GuestContext.Provider value={guest}>{page}</GuestContext.Provider>;
 }

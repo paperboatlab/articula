@@ -515,6 +515,8 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   fs::create_directories(file.parent_path());
   std::string written;  // the new model's text, as this open wrote it
   std::string model;
+  // a new model in the open folder is the window's own write: code that was allowed stays so (allow.hpp)
+  const auto before = new_model && !now.kind.empty() && inside(file, now.root) ? omc.may_carry() : std::nullopt;
   try {
     if (in.contains("content") && in["content"].is_string()) {
       // a dropped file lands here: never over another one of that name
@@ -550,6 +552,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
       for (fs::path d = file.parent_path(); fs::remove(d, ec) && d != made_folder; d = d.parent_path()) {}
     throw;
   }
+  if (before) omc.carry(*before);
   if (!now.example && !example_at(file)) remember("file", file, now.hub);
   return {{"file", file.string()}, {"model", model}, {"workspace", place_json(now)}};
 }

@@ -35,6 +35,7 @@ import type { Actions } from "../store/index.tsx";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { articulaCommands, type Focus, type Stage, showSource } from "./commands.ts";
 import { f1Key, HELP, keyWords } from "./docs.ts";
+import { type Guest, guestCommands } from "./guest.ts";
 import { omHelp } from "./help.ts";
 import { commandItems } from "./menus.ts";
 import { inWorkspace, type Workspace, type WorkspaceEntry } from "./workspace.ts";
@@ -54,6 +55,7 @@ export type StudioCommandsOf = {
   fit: ReturnType<typeof usePanelFit>;
   focus: Focus;
   focusMode: { on: boolean; toggle: () => void; leave: () => void };
+  guest: Guest | undefined;
   guard: (closing: string | undefined, then: (autosave: boolean) => Promise<void> | void) => void;
   keep: (id: string | null) => void;
   lastRun: TransferRun | null;
@@ -87,7 +89,7 @@ export type StudioCommandsOf = {
   runCheck: (quiet?: boolean) => Promise<unknown>;
   running: boolean;
   saveAs: () => void;
-  saveCurrent: () => Promise<void>;
+  saveCurrent: (asked?: boolean) => Promise<void>;
   setEditor: (next: EditorSettings) => void;
   setFocus: Dispatch<SetStateAction<Focus>>;
   setSide: (f: (shown: boolean) => boolean) => void;
@@ -123,6 +125,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     focus,
     focusMode,
     guard,
+    guest,
     keep,
     lastRun,
     malachite,
@@ -219,7 +222,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
         : null,
     notify: notes.show,
   });
-  const commands: Command[] = articulaCommands({
+  const own = articulaCommands({
     place: place ?? null,
     model: !!model,
     hubs: malachite,
@@ -276,7 +279,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       openFile,
       openFolder: pickFolder,
       connect: hubsWindow(place?.root),
-      save: () => void saveCurrent().catch((e) => fail(e, "articula.msg.not-saved")),
+      save: () => void saveCurrent(true).catch((e) => fail(e, "articula.msg.not-saved")),
       saveAs,
       closeFile: () => model?.file && guard(undefined, (autosave) => closeDocuments([model.file!], autosave)),
       closePlace,
@@ -329,7 +332,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       make: () => setMaking(chosenFiles),
     },
   });
-  commands.push(...shot.commands);
+  const commands: Command[] = [...guestCommands(own, guest), ...shot.commands];
   useShortcuts(commands);
   // Articula's shortcuts in the Text view's editor go ahead of Vim's or Helix's mode (Ctrl B is Vim's page up, Ctrl R
   // its redo): the editor claims the key, so the mode leaves it, and the window's useShortcuts runs the command as

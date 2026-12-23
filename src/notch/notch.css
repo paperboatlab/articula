@@ -75,6 +75,14 @@
   cursor: pointer;
   white-space: nowrap;
 }
+/* a shared hub's run watched: whose, their disc before the words */
+.run-whose {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
 /* what fits its room (the kit's Notch `drops`, index.tsx DROPS): Simulate, the stop time, the solver and ⋯ keep their
    size, the check in the middle shrinks last; the content's data-drop says what is dropped */
 .run-notch .key,

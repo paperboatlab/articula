@@ -23,7 +23,9 @@ import { useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { ArticulaTransfer, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { HELP, news } from "./docs.ts";
+import { hubList, unreplaceable, useIsGuest } from "./guest.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
+import { ChangedOnDisk } from "./ChangedOnDisk.tsx";
 import type { TrashList } from "./trash.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -56,7 +58,7 @@ export type OpenDialogsProps = {
   refreshWorkspace: () => void;
   restoredHere: (rel: string) => void;
   saveAsTo: (path: string) => Promise<void>;
-  saveCurrent: () => Promise<void>;
+  saveCurrent: (asked?: boolean) => Promise<void>;
   say: (text: string, level?: Log["level"]) => void;
   setLibraries: Dispatch<SetStateAction<number>>;
   show: ReturnType<typeof useToasts>["show"];
@@ -110,6 +112,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
     setUnsaved,
     question,
     setQuestion,
+    changed,
     transfer,
     setTransfer,
     exportPick,
@@ -119,9 +122,21 @@ export function OpenDialogs(o: OpenDialogsProps) {
     makeFolder: askMakeFolder,
     setAskMakeFolder,
   } = useWorkflow();
+  const guest = useIsGuest();
+  // the hub the pickers are over; a guest has only the shared one, as `hubs` is the host's
+  const picked = guest && place ? ({ id: place.root, name: place.name } as AppHub) : hub;
   return (
     <>
       {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}
+      {changed && (
+        <ChangedOnDisk
+          name={changed.name}
+          since="Articula read it, and your changes aren't saved"
+          onLoad={() => changed.done("load")}
+          onKeep={() => changed.done("keep")}
+          onNotNow={() => changed.done(null)}
+        />
+      )}
       {dialogs.trash && workspace && (
         <HelpScope id={HELP.trash}>
           <TrashDialog
@@ -153,27 +168,28 @@ export function OpenDialogs(o: OpenDialogsProps) {
           />
         </HelpScope>
       )}
-      {ask === "pickOpen" && place && hub && (
+      {ask === "pickOpen" && place && picked && (
         <HelpScope id={HELP["open-from-hub"]}>
           <OpenFile
             what="a model"
             types={["mo"]}
             kinds="Models"
-            hub={hub}
-            list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })}
+            hub={picked}
+            list={() => hubList(omc, place.root, guest)}
             describe={describeFile}
             onClose={() => setAsk(null)}
             onOpen={(path) => (setAsk(null), void openDocument(`${place.root}/${path}`))}
           />
         </HelpScope>
       )}
-      {ask === "pickSave" && place && hub && (
+      {ask === "pickSave" && place && picked && (
         <HelpScope id={HELP["save-to-hub"]}>
           <SaveFile
             what="the model"
             types={["mo"]}
-            hub={hub}
-            list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })}
+            hub={picked}
+            // a guest's Save as never replaces a file (shell/place.tsx numbers a taken name)
+            list={() => hubList(omc, place.root, guest).then((files) => (guest ? unreplaceable(files) : files))}
             name={modelFile ? baseName(modelFile) : `${model?.name}.mo`}
             onClose={() => setAsk(null)}
             onSave={(path) => (setAsk(null), void saveAsTo(`${place.root}/${path}`))}
@@ -245,7 +261,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
             onSave={() => {
               const go = unsaved.then;
               setUnsaved(null);
-              void saveCurrent().then(
+              void saveCurrent(true).then(
                 () => go(true),
                 (e) => fail(e, "articula.msg.not-saved"),
               );

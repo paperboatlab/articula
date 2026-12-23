@@ -36,6 +36,83 @@ std::string status_of(int port, const std::string& method, const std::string& pa
 // The write the sockets below send: what a refused one sends must never run (the fake CLI records any settings set).
 const std::string kWrite = R"({"id": 7, "op": "settings_write", "patch": {"theme": "dark"}})";
 
+// What a page sends to open its socket, from `origin` asking by `host`.
+std::string upgrade(const std::string& origin, const std::string& host) {
+  return "GET / HTTP/1.1\r\nHost: " + host +
+         "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: " +
+         origin + "\r\n\r\n";
+}
+
+// A paperboatd with no backend, on `dir`/control.sock: it refuses every request in the words `why`. So every omc call of
+// a server there fails, its status going to checking and to failed, each pushed to every page. Declare it before the
+// server is stopped: each of its connections ends as the server does.
+struct NoBackend {
+  const std::string why;
+  const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  std::atomic<bool> done{false};
+  // each connection on its own thread: the server's package watch keeps one open while omc asks on another
+  std::vector<std::thread> connections;
+  std::thread daemon;
+  NoBackend(const fs::path& dir, std::string words) : why(std::move(words)) {
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::snprintf(addr.sun_path, sizeof addr.sun_path, "%s", (dir / "control.sock").c_str());
+    REQUIRE(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+    REQUIRE(::listen(listener, 4) == 0);
+    daemon = std::thread([this] {
+      for (pollfd p{listener, POLLIN, 0}; !done.load(); p.revents = 0) {
+        if (::poll(&p, 1, 100) != 1) continue;
+        const int c = ::accept(listener, nullptr, nullptr);
+        if (c < 0) continue;
+        connections.emplace_back([this, c] {
+          std::string line;
+          for (char ch; ::read(c, &ch, 1) == 1;) {
+            if (ch != '\n') {
+              line += ch;
+              continue;
+            }
+            const json m = json::parse(line, nullptr, false);
+            line.clear();
+            const std::string reply = json{{"id", m.value("id", 0)}, {"ok", false}, {"error", why}}.dump() + "\n";
+            if (::write(c, reply.data(), reply.size()) < 0) break;
+          }
+          ::close(c);
+        });
+      }
+    });
+  }
+  ~NoBackend() {
+    done = true;
+    daemon.join();
+    for (auto& t : connections) t.join();
+    ::close(listener);
+  }
+};
+
+// A page's socket, opened by hand so that it can be dropped as a killed window drops it: its descriptor once the server
+// has said who it is, -1 when it says nothing for ten seconds.
+int open_page(int port) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(static_cast<uint16_t>(port));
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  timeval ten{10, 0};
+  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &ten, sizeof ten);
+  const std::string here = "127.0.0.1:" + std::to_string(port), req = upgrade("http://" + here, here);
+  std::string heard;
+  if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) {
+    (void)::send(fd, req.data(), req.size(), 0);
+    char buf[512];
+    for (ssize_t n; heard.find(R"("type":"server")") == std::string::npos && (n = ::recv(fd, buf, sizeof buf, 0)) > 0;)
+      heard.append(buf, static_cast<std::size_t>(n));
+  }
+  if (heard.find(R"("type":"server")") != std::string::npos) return fd;
+  ::close(fd);
+  return -1;
+}
+
 // The handshake and a write in one TCP send, from `origin` asking by `host`, as a page would pipeline them; then
 // whatever the server says until it closes.
 void pipelined(int port, const std::string& origin, const std::string& host) {
@@ -45,10 +122,7 @@ void pipelined(int port, const std::string& origin, const std::string& host) {
   addr.sin_port = htons(static_cast<uint16_t>(port));
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   REQUIRE(::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
-  std::string req = "GET / HTTP/1.1\r\nHost: " + host +
-                    "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: " +
-                    origin + "\r\n\r\n";
+  std::string req = upgrade(origin, host);
   // a text frame, masked as a client's must be (with a zero key: the payload as it is)
   req += static_cast<char>(0x81);
   req += static_cast<char>(0x80 | 126);
@@ -663,36 +737,7 @@ TEST_CASE("a failed omc's status says why in paperboatd's words (#268)", "[serve
   std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
   fs::permissions(cli, fs::perms::owner_all);
   const std::string why = "no backend can run omc@1.27.1: podman: podman is not installed; native: omc is not on PATH";
-  const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
-  sockaddr_un addr{};
-  addr.sun_family = AF_UNIX;
-  std::snprintf(addr.sun_path, sizeof addr.sun_path, "%s", (tmp / "run" / "control.sock").c_str());
-  REQUIRE(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
-  REQUIRE(::listen(listener, 4) == 0);
-  // each connection on its own thread: the server's package watch keeps one open while omc asks on another
-  std::atomic<bool> done{false};
-  std::vector<std::thread> connections;
-  std::thread daemon([&] {
-    for (pollfd p{listener, POLLIN, 0}; !done.load(); p.revents = 0) {
-      if (::poll(&p, 1, 100) != 1) continue;
-      const int c = ::accept(listener, nullptr, nullptr);
-      if (c < 0) continue;
-      connections.emplace_back([&why, c] {
-        std::string line;
-        for (char ch; ::read(c, &ch, 1) == 1;) {
-          if (ch != '\n') {
-            line += ch;
-            continue;
-          }
-          const json m = json::parse(line, nullptr, false);
-          line.clear();
-          const std::string reply = json{{"id", m.value("id", 0)}, {"ok", false}, {"error", why}}.dump() + "\n";
-          if (::write(c, reply.data(), reply.size()) < 0) break;
-        }
-        ::close(c);
-      });
-    }
-  });
+  const NoBackend paperboatd(tmp / "run", why);
   const int port = 33000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
@@ -743,10 +788,6 @@ TEST_CASE("a failed omc's status says why in paperboatd's words (#268)", "[serve
   ::kill(pid, SIGTERM);
   int status = 0;
   ::waitpid(pid, &status, 0);
-  done = true;
-  daemon.join();
-  for (auto& t : connections) t.join();  // each ended with the server
-  ::close(listener);
   fs::remove_all(tmp);
 }
 // A message that is JSON but no request (a number, a list, an op that is not a word) is answered an error: it used to
@@ -831,6 +872,72 @@ TEST_CASE("a message whose op is not a word is answered an error, and the server
   ::kill(pid, SIGTERM);
   int status = 0;
   ::waitpid(pid, &status, 0);
+  fs::remove_all(tmp);
+}
+
+// A push to every page held the lock of the pages' list as it sent. A send that finds its page gone runs that page's
+// Close handler, which takes the same lock, with the socket's state locked; the page's own thread, closing it, held the
+// state and waited for the list. The two waited for each other, and no page was answered again.
+TEST_CASE("pages that go away as a status is pushed to them leave the server answering", "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_gone_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  fs::create_directories(tmp / "dist");
+  fs::create_directories(tmp / "run");
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  const fs::path cli = tmp / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const NoBackend paperboatd(tmp / "run", "no backend can run omc");
+  const int port = 36000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    std::freopen("/dev/null", "w", stderr);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  // killed however the test ends: a server that is stuck does not stop when asked
+  const struct Killed {
+    pid_t pid;
+    ~Killed() { ::kill(pid, SIGKILL), ::waitpid(pid, nullptr, 0); }
+  } server{pid};
+  const std::string here = "127.0.0.1:" + std::to_string(port);
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  // one page that stays and asks omc for something over and over: two pushes to every page each time
+  ix::WebSocket asking;
+  asking.setUrl("ws://" + here);
+  asking.disableAutomaticReconnection();
+  const std::string ask = R"x({"id": 1, "op": "omc", "expr": "getVersion()"})x";
+  std::atomic<int> answered{0};
+  asking.setOnMessageCallback([&](const ix::WebSocketMessagePtr& m) {
+    if (m->type == ix::WebSocketMessageType::Open)
+      for (int i = 0; i < 4; ++i) asking.sendText(ask);
+    if (m->type == ix::WebSocketMessageType::Message && m->str.find(R"("id":1,)") != std::string::npos)
+      ++answered, asking.sendText(ask);
+  });
+  asking.start();
+  // some hundred times: a few pages open, then all are reset while pushes go to them
+  for (int round = 0; round < 400; ++round) {
+    INFO("round " << round);
+    std::vector<int> pages;
+    for (int i = 0; i < 8; ++i) pages.push_back(open_page(port));
+    REQUIRE(std::ranges::count(pages, -1) == 0);  // the server still answers a new page
+    for (const int fd : pages) {
+      const linger reset{1, 0};
+      ::setsockopt(fd, SOL_SOCKET, SO_LINGER, &reset, sizeof reset);
+      ::close(fd);
+      std::this_thread::sleep_for(std::chrono::microseconds(50 * (round % 7)));
+    }
+  }
+  CHECK(answered > 100);  // pushes did go out meanwhile
+  asking.stop();
   fs::remove_all(tmp);
 }
 #endif

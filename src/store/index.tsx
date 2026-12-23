@@ -4,9 +4,9 @@
 
 import type { Shape } from "../viewport3d/shapes.ts";
 import type { TrashItem } from "@paperboatlab/ui/files";
-import { type SolverChoice } from "../simulate/solver.ts";
+import type { SolverChoice } from "../simulate/solver.ts";
 import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
-import { type Message } from "@paperboatlab/ui";
+import type { Message } from "@paperboatlab/ui";
 import type { Edge, Node } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -18,7 +18,7 @@ import type {
   StudioApi,
   StudioModel,
 } from "../model/types.ts";
-import type { Of, OmcClient, OmcStatus } from "../omc/omc.ts";
+import type { Of, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import { restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
 import * as x from "./exprs.ts";
@@ -129,8 +129,15 @@ export type Actions = {
     failure?: RunFailure;
     messages?: Message[];
   }>;
-  /** Stop the running simulation; its simulate() rejects with "cancelled". */
-  cancelSimulate(): Promise<void>;
+  /** Stop the running simulation; its simulate() rejects with "cancelled". In a shared hub: one's own, or the run
+   *  `run`, somebody else's. */
+  cancelSimulate(run?: number): Promise<void>;
+  /** A shared hub's runs, everyone's, as they go and end; returns stop. The desktop says none. */
+  onSharedRun(fn: (run: SharedRun) => void): () => void;
+  /** A shared hub's connection, lost and back (OmcClient.onLine); returns stop. */
+  onSharedLine(fn: (up: boolean) => void): () => void;
+  /** What the shared run `run` answered, for a window that watched it. */
+  sharedResult(run: number): ReturnType<Actions["simulate"]>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(model: string): Promise<boolean>;
   /** A model's own setup (articula#111): its experiment(…), when it has one, and its __OpenModelica_simulationFlags(…). */
@@ -141,7 +148,10 @@ export type Actions = {
   /** Keep in the model: write the setup's annotations into the current model (an edit, saved with it). */
   keepSetup(annotations: { experiment: string; flags: string }): Promise<void>;
   dirty: boolean;
-  save(file?: string): Promise<void>;
+  /** `asked`: a person pressed Save. A file that changed outside is then refused with `articula.msg.changed-on-disk`,
+   *  for them to be asked, and written only over `base`, the text they were asked about; a save a view or another file
+   *  opening makes is refused and left to the line above the diagram. */
+  save(file?: string, asked?: boolean, base?: string): Promise<void>;
   saveAs(file: string): Promise<void>;
   /** A fresh model; a bare name lands in the workspace (none: Articula's own folder). */
   newModel(name: string, file?: string): Promise<void>;
@@ -235,8 +245,8 @@ export function useStudioStore(
   omc: OmcClient,
   status: OmcStatus,
   readOnly?: string,
-): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep } {
-  const [model, setModel] = useState<StudioModel | null>(null);
+): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep; reread: () => void } {
+  const [model, setShown] = useState<StudioModel | null>(null);
   const [dirty, setDirtyState] = useState(false);
   const dirtyNow = useRef(false); // as of the queue's last job: a save queued behind an edit sees it
   /** The model's text as it was saved or opened, read at the first edit after: an undo back to it is clean (#252). */
@@ -269,7 +279,12 @@ export function useStudioStore(
   const [ready, setReady] = useState(false);
   const looks = useRef<IconCache>(new Map());
   const current = useRef<StudioModel | null>(null);
-  current.current = model;
+  /** Shows `next`, and `current` has it at once: a queued job runs before React renders, and must not find the model
+   *  that was shown before. */
+  const setModel = useCallback((next: StudioModel | null) => {
+    current.current = next;
+    setShown(next);
+  }, []);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const say = useCallback((words: string, failed?: boolean) => setNotice(words ? { text: words, failed } : QUIET), []);
@@ -293,8 +308,10 @@ export function useStudioStore(
   const refresh = useCallback(async () => {
     const m = current.current;
     if (!m) return;
-    setModel(await readModel(omc, m.name, m.file, looks.current));
-  }, [omc]);
+    const next = await readModel(omc, m.name, m.file, looks.current);
+    // another model shown while this one was read stays
+    if (current.current === m) setModel(next);
+  }, [omc, setModel]);
 
   /** The model's file loaded into omc again, and the journal made again on it: omc lost the class (another folder or
    *  hub was open since), or holds another file's class of its name (another window opened it). */
@@ -384,7 +401,7 @@ export function useStudioStore(
 
   /** Writes `m`'s file, the drawn icon with it. An icon that can't be written stays unsaved. Run it queued. */
   const write = useCallback(
-    async (m: StudioModel, file?: string) => {
+    async (m: StudioModel, file?: string, asked = false, base?: string) => {
       const d = drawn.current?.model === m.name ? drawn.current : null;
       // only the layers' order changed, and omc holds what the file does: they move in the file's own text, which
       // set_icon and save() would write anew
@@ -404,7 +421,8 @@ export function useStudioStore(
           setDirty(true); // omc's model has it, the file not yet
           await refresh();
         }
-        await omc.op("save", { ...of, ...(file ? { file } : {}) });
+        const how = { ...(asked ? {} : { unasked: true }), ...(base === undefined ? {} : { base }) };
+        await omc.op("save", { ...of, ...(file ? { file } : {}), ...how });
       });
       setDirty(false);
       if (d && drawn.current === d) setDrawn(null); // drawn on while this was written: still unsaved
@@ -456,7 +474,7 @@ export function useStudioStore(
     return () => {
       live = false;
     };
-  }, [omc]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [omc, setModel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- undo over the model's parts and wires ---
   const nodes = useMemo<PartNode[]>(
@@ -592,6 +610,8 @@ export function useStudioStore(
   // in a shared hub: what the host wrote of the live text is read back into the model
   const reread = useCallback(() => void enqueue(() => own(refresh)).catch(() => {}), [enqueue, own, refresh]);
   const live = useLiveFile(omc, model?.file, reread);
+  // back after a dropped connection: the live text returns by itself, maybe before the server can be asked
+  useEffect(() => omc.onLine?.((up) => void (up && reread())), [omc, reread]);
 
   const actions = useMemo<Actions>(
     () => ({
@@ -746,7 +766,10 @@ export function useStudioStore(
           onStage && ((stage) => onStage(stage)),
         );
       },
-      cancelSimulate: () => omc.cancel(),
+      cancelSimulate: (run) => omc.cancel(run),
+      onSharedRun: (fn) => omc.onRun(fn),
+      onSharedLine: (fn) => omc.onLine(fn),
+      sharedResult: (run) => omc.op("run_result", { run }),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
       async readSetup(model) {
         const names = async (ann: string) =>
@@ -785,7 +808,7 @@ export function useStudioStore(
       },
       dirty: unsaved,
       live,
-      async save(file?: string) {
+      async save(file?: string, asked?: boolean, base?: string) {
         const m = current.current;
         if (!m) return;
         const target = file ?? m.file;
@@ -795,7 +818,7 @@ export function useStudioStore(
         await enqueue(async () => {
           // a clean model in place: omc would only write it again, its final newline dropped (Ctrl S in the lock tab)
           if (!destination && !dirtyNow.current && drawn.current?.model !== m.name) return;
-          await write(m, destination);
+          await write(m, destination, asked, base);
           say(`Saved ${m.name}${target ? ` to ${target}` : ""}`);
         });
       },
@@ -806,7 +829,7 @@ export function useStudioStore(
         if (!target) return;
         // Save as goes anywhere but the example (the server refuses that): a copy of the model the user keeps
         await enqueue(async () => {
-          await write(m, target);
+          await write(m, target, true);
           await refresh();
           say(`Saved ${m.name} to ${target}`);
         });
@@ -993,8 +1016,9 @@ export function useStudioStore(
       own,
       reload,
       live,
+      setModel,
     ],
   );
 
-  return { api, actions, error, stage };
+  return { api, actions, error, stage, reread };
 }

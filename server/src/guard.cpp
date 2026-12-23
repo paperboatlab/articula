@@ -4,11 +4,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <optional>
 
+#include "articula/allow.hpp"
 #include "articula/omc.hpp"
 #include "articula/screen.hpp"
+#include "articula/write.hpp"
 #include "ops.hpp"
+#include "shared.hpp"
 
 namespace articula {
 
@@ -28,7 +32,8 @@ std::string_view called(std::string_view expr) {
   return name;
 }
 
-// The first string in `expr`, unescaped.
+}  // namespace
+
 std::string first_string(std::string_view expr) {
   std::string out;
   std::size_t i = expr.find('"');
@@ -39,7 +44,40 @@ std::string first_string(std::string_view expr) {
   return out;
 }
 
-}  // namespace
+std::string edited_class(std::string_view expr) {
+  // where each edit names its class, the first argument being 0
+  static const std::map<std::string_view, std::size_t> edits = {
+      {"addClassAnnotation", 0},     {"addComponent", 2},
+      {"addConnection", 2},          {"deleteComponent", 1},
+      {"deleteConnection", 2},       {"setComponentModifierValue", 0},
+      {"setComponentProperties", 0}, {"setElementModifierValue", 0},
+      {"setParameterValue", 0},      {"updateComponent", 2},
+      {"updateConnection", 0}};
+  const auto edit = edits.find(called(expr));
+  if (edit == edits.end()) return "";
+  std::size_t n = 0, start = expr.find('(') + 1;
+  int depth = 0;
+  for (std::size_t i = start; i < expr.size(); ++i) {
+    const char c = expr[i];
+    if (c == '"' || c == '\'') {
+      for (++i; i < expr.size() && expr[i] != c; ++i)
+        if (expr[i] == '\\') ++i;
+    } else if (c == '(' || c == '{' || c == '[') {
+      ++depth;
+    } else if ((c == ')' || c == '}' || c == ']') && depth > 0) {
+      --depth;
+    } else if (depth == 0 && (c == ',' || c == ')')) {
+      if (n++ == edit->second) {
+        std::string_view cls = expr.substr(start, i - start);
+        while (!cls.empty() && std::isspace(static_cast<unsigned char>(cls.front()))) cls.remove_prefix(1);
+        while (!cls.empty() && std::isspace(static_cast<unsigned char>(cls.back()))) cls.remove_suffix(1);
+        return std::string(cls);
+      }
+      start = i + 1;
+    }
+  }
+  return "";
+}
 
 AskedToRun::AskedToRun() { ++asked; }
 AskedToRun::~AskedToRun() { --asked; }
@@ -248,6 +286,74 @@ bool folder_acts(Omc& omc, const std::vector<fs::path>& libraries, const std::ve
     if (installed(file.string()) || !fs::exists(file)) return false;
     return screen::files_act(file.filename() == "package.mo" ? file.parent_path() : file, acting(), reading);
   });
+}
+
+FolderCode folder_code(Omc& omc, const fs::path& project, const std::vector<fs::path>& libraries,
+                       const std::vector<std::string>& loaded) {
+  FolderCode out;
+  const std::string own = project.empty() ? std::string() : (fs::weakly_canonical(project) / "").string();
+  const auto installed = [&](const std::string& file) {
+    return std::ranges::any_of(libraries, [&](const fs::path& d) { return file.starts_with(d.string()); });
+  };
+  const auto add = [&](const fs::path& file) {
+    if (installed(file.string()) || !fs::exists(file)) return;
+    const fs::path whole = file.filename() == "package.mo" ? file.parent_path() : file;
+    // what lies in the folder is read there
+    if (!own.empty() && (fs::weakly_canonical(whole) / "").string().starts_with(own)) return;
+    if (std::ranges::find(out.outside, whole) == out.outside.end()) out.outside.push_back(whole);
+  };
+  for (const OmValue& cls : parse_value(omc.call("getClassNames()")).items) {
+    const std::string source = parse_value(omc.call("getSourceFile(" + cls.atom + ")")).atom;
+    if (installed(source)) continue;
+    if (fs::is_regular_file(source)) add(source);
+    else out.unsaved.push_back(parse_value(omc.call("list(" + cls.atom + ")")).atom);
+  }
+  for (const std::string& expr : loaded)
+    if (expr.starts_with("loadFile(")) add(first_string(expr));
+  return out;
+}
+
+bool files_would_act(const fs::path& project, const FolderCode& code, const std::set<std::string>& acting) {
+  return std::ranges::any_of(
+             allow::code_files(project, code.outside),
+             [&](const fs::path& file) { return file.extension() == ".mo" && screen::files_act(file, acting); }) ||
+         std::ranges::any_of(code.unsaved, [&](const std::string& text) { return screen::acts(text, acting); });
+}
+
+CodeAt code_at(const fs::path& project, const FolderCode& code, const std::set<std::string>& acting, bool reading) {
+  std::optional<CodeAt> first;
+  for (const fs::path& file : allow::code_files(project, code.outside)) {
+    if (file.extension() != ".mo" || !screen::files_act(file, acting, reading)) continue;
+    const auto found = screen::holder(read_whole(file), acting, reading);
+    if (found && found->external) return {file, found->cls, found->line};
+    if (!first) first = CodeAt{file, found ? found->cls : "", found ? found->line : 0};
+  }
+  if (first) return *first;
+  for (const std::string& text : code.unsaved)
+    if (const auto found = screen::holder(text, acting, reading)) return {{}, found->cls};
+  return {};
+}
+
+json op_code(Omc& omc) {
+  const Omc::Held held = omc.held_code();
+  const Place place = current_place();
+  // said from the folder's root, when it is in it
+  const fs::path within = place.root.empty() ? fs::path() : held.file.lexically_relative(place.root);
+  const bool inside = !within.empty() && *within.begin() != "..";
+  const fs::path& file = inside ? within : held.file;
+  // a guest opens nothing outside the hub
+  const fs::path path = inside || !shared_server() ? held.file : fs::path();
+  return {{"held", held.held},       {"key", held.key},
+          {"file", file.string()},   {"class", held.cls},
+          {"changed", held.changed}, {"shared", shared_server()},
+          {"path", path.string()},   {"line", held.line},
+          {"inside", inside},        {"may_run", !guests_may_not_run()},
+          {"unsaved", held.unsaved}, {"gone", held.gone}};
+}
+
+json op_allow_code(Omc& omc, const json& in) {
+  if (!omc.allow_code(in.value("key", ""))) throw say("articula.msg.code-changed");
+  return json::object();
 }
 
 }  // namespace articula

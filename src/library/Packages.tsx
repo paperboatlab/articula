@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { PackagePanel, type RegistryItem } from "@paperboatlab/ui/packages";
 import type { OmcClient } from "../omc/omc.ts";
+import { PACKAGES_WHY, useGuestWhy } from "../shell/guest.ts";
 
 type Status = { version: string; path: string; libraries: { name: string; versions: string[] }[] };
 type Index = { libraries: { name: string; repo: string; versions: string[] }[] };
@@ -18,6 +19,7 @@ export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPack
   const [error, setError] = useState("");
   const [index, setIndex] = useState<RegistryItem[]>([]);
   const [indexState, setIndexState] = useState({ loading: "", error: "", loaded: false });
+  const off = !!useGuestWhy("libraries.change"); // a guest reads the list; installing and the index are the host's
 
   const run = async (label: string, job: () => Promise<Status>) => {
     setBusy(label);
@@ -47,7 +49,7 @@ export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPack
 
   // The index downloads once per open of the panel (updatePackageIndex); retry reads it again.
   useEffect(() => {
-    if (indexState.loaded) return;
+    if (indexState.loaded || off) return;
     let live = true;
     setIndexState((s) => ({ ...s, loading: "updating the package index", error: "" }));
     omc
@@ -69,9 +71,9 @@ export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPack
     return () => {
       live = false;
     };
-  }, [omc, indexState.loaded]);
+  }, [omc, indexState.loaded, off]);
 
-  return (
+  const panel = (
     <PackagePanel
       noun="library"
       busy={busy}
@@ -80,7 +82,7 @@ export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPack
       runtime={status && { title: "openmodelica", tag: status.version.replace(/^OpenModelica\s*/, "") }}
       environment={
         status && {
-          path: status.path,
+          path: off ? "on the host's computer" : status.path, // the server's words are the host's own
           packages: status.libraries.map((l) => ({ name: l.name, version: l.versions.join(", ") })),
           empty: "No libraries installed.",
           actions: [
@@ -111,5 +113,14 @@ export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPack
           ),
       }}
     />
+  );
+  if (!off) return panel;
+  return (
+    <>
+      <p className="host-only-why">{PACKAGES_WHY}</p>
+      <fieldset className="host-only" disabled>
+        {panel}
+      </fieldset>
+    </>
   );
 }

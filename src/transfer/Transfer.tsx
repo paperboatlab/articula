@@ -23,6 +23,7 @@ import type { OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
 import { HELP } from "../shell/docs.ts";
+import { useGuestWhy } from "../shell/guest.ts";
 
 export type Run = { t: number[]; series: Record<string, (number | null)[]> };
 type TomlValue = unknown;
@@ -314,6 +315,10 @@ export function ArticulaTransfer({
   onClose: () => void;
 }) {
   const name = model?.name ?? "";
+  // a guest's dialog: nothing to import (no file list), no other folder to export into
+  const importOff = useGuestWhy("import-as");
+  const folderOff = useGuestWhy("export.folder");
+  const imports = importKinds(model).map((k) => (importOff ? { ...k, why: importOff } : k));
   const rel = (f: string) => (f.startsWith(root + "/") ? f.slice(root.length + 1) : f);
   const modelDir = model?.file ? rel(model.file).split("/").slice(0, -1).join("/") : "";
   const [o, setO] = useState<Opts>({
@@ -368,7 +373,7 @@ export function ArticulaTransfer({
   // the kind shown now: the dialog keeps it, and says so through onKind
   const [cur, setCur] = useState<{ mode: TransferMode; kind?: string }>(() => ({
     mode,
-    kind: pickKind(mode === "export" ? exportKinds({ model, stationWhy, run }) : importKinds(model), kind)?.id,
+    kind: pickKind(mode === "export" ? exportKinds({ model, stationWhy, run }) : imports, kind)?.id,
   }));
   const want =
     cur.mode === "import" && cur.kind
@@ -514,6 +519,8 @@ export function ArticulaTransfer({
         {pickOut && (
           <Key
             size="sm"
+            disabled={!!folderOff}
+            title={folderOff}
             onClick={() =>
               void pickOut(
                 out(k).split("/").pop()!,
@@ -881,7 +888,7 @@ export function ArticulaTransfer({
     <>
       <HelpScope id={HELP.transfer}>
         <TransferDialog
-          kinds={{ export: exportKinds({ model, stationWhy, run }), import: importKinds(model) }}
+          kinds={{ export: exportKinds({ model, stationWhy, run }), import: imports }}
           mode={mode}
           kind={kind}
           subject={model?.file ? `${name} · ${rel(model.file)}` : name}

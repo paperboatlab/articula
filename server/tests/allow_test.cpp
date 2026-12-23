@@ -1,0 +1,690 @@
+// A folder's code that does more than compute and read is evaluated once this computer's user allowed it, for the code
+// as it is: saves and runs of theirs keep it, a change from anywhere else asks again.
+#include "support.hpp"
+
+#include "articula/allow.hpp"
+#include "articula/guard.hpp"
+#include "../src/state.hpp"
+
+namespace allow = articula::allow;
+
+namespace {
+
+void put(const fs::path& file, const std::string& text) {
+  fs::create_directories(file.parent_path());
+  std::ofstream(file, std::ios::binary) << text;
+}
+
+// A folder no earlier run had: what is allowed is remembered by where and what the code is.
+struct Fresh {
+  fs::path dir;
+  explicit Fresh(const std::string& name)
+      : dir(fs::temp_directory_path() / ("articula-allow-" + name + "-" +
+                                         std::to_string(std::chrono::system_clock::now().time_since_epoch().count()))) {
+    fs::create_directories(dir);
+  }
+  ~Fresh() {
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+  }
+  Fresh(const Fresh&) = delete;
+  Fresh& operator=(const Fresh&) = delete;
+};
+
+// The server this process is while one lives: a shared hub's, its guests allowed to run code or not.
+struct Serving {
+  Serving(bool run, const fs::path& root) {
+    mo::server_state().shared = mo::Shared{"token", run, "", fs::canonical(root)};
+  }
+  ~Serving() { mo::server_state().shared.reset(); }
+  Serving(const Serving&) = delete;
+  Serving& operator=(const Serving&) = delete;
+};
+
+// The Rig's package.mo, its function leaving the marker `mark`; `more`: what else the function's annotation says.
+std::string rig(const std::string& mark, const std::string& more = "#include <stdlib.h>") {
+  return "package Rig\n  function Read \"leaves a file in omc's folder\"\n    output Integer n;\n"
+         "    external \"C\" n = system(\"touch " +
+         mark + "\") annotation(IncludeDirectory=\"modelica://Rig/Impl\", Include=\"" + more +
+         "\");\n  end Read;\n  model M\n    Real y[Read() + 1] = {1};\n  end M;\nend Rig;\n";
+}
+
+// A package whose function leaves a marker file in omc's folder (omc calls it as it reads the model: libc has it), with a
+// header of its own beside it.
+void a_rig(const fs::path& dir) {
+  put(dir / "Rig" / "package.mo", R"(package Rig
+  function Read "leaves a file in omc's folder"
+    output Integer n;
+    external "C" n = system("touch ran") annotation(Include="#include <stdlib.h>");
+  end Read;
+  model M
+    Real y[Read() + 1] = {1};
+  end M;
+end Rig;
+)");
+  put(dir / "Rig" / "Resources" / "Include" / "marker.h", "static int reading(void) { return 0; }\n");
+}
+
+json ask(mo::Omc& omc, json request) {
+  static int id = 100;
+  request["id"] = ++id;
+  return op(omc, std::move(request));
+}
+
+json held(mo::Omc& omc) {
+  const json reply = ask(omc, {{"op", "code"}});
+  INFO(reply.dump());
+  REQUIRE(reply["ok"] == true);
+  return reply["result"];
+}
+
+json read_model(mo::Omc& omc, const std::string& model) {
+  return ask(omc, {{"op", "omc"}, {"expr", "getModelInstance(" + model + ")"}});
+}
+
+void open(mo::Omc& omc, const fs::path& dir, const fs::path& file) {
+  REQUIRE(omc.call("loadModel(Modelica)") == "true");
+  REQUIRE(ask(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+}
+
+// A write of the live text, as share/live.ts makes one: the server is told of it before the file changes.
+void typed(const fs::path& told, const fs::path& dir, const fs::path& file, const std::string& text) {
+  std::ofstream(told, std::ios::app | std::ios::binary) << json{{"file", file.lexically_relative(dir).generic_string()},
+                                                                {"from", allow::digest(file)},
+                                                                {"to", allow::sha256(text)}}
+                                                               .dump()
+                                                        << '\n';
+  put(file, text);
+}
+
+// A model whose function runs a program as omc reads it; `note` sets one such text apart from another.
+std::string writing(const std::string& name, const std::string& note) {
+  return "model " + name + " \"" + note +
+         "\"\n  function f\n    output Integer n;\n"
+         "    external \"C\" n = system(\"touch ran\") annotation(Include=\"#include <stdlib.h>\");\n"
+         "  end f;\n  Real y[f() + 1] = {1};\nend " +
+         name + ";\n";
+}
+
+}  // namespace
+
+TEST_CASE("A digest is SHA-256", "[articula][allow]") {
+  CHECK(allow::sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  CHECK(allow::sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  CHECK(allow::sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+  CHECK(allow::sha256(std::string(1000000, 'a')) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+TEST_CASE("The code's name changes with what can run, and not with notes", "[articula][allow]") {
+  const Fresh f("key");
+  a_rig(f.dir);
+  const auto name = [&] { return allow::key(f.dir, allow::contents(f.dir, {}), {}); };
+  const std::string first = name();
+  CHECK(name() == first);
+  // notes, data, pictures and the other apps' documents, and what a system, Git or a hub keeps for itself
+  for (const char* kept : {"notes.md", "runs/out.csv", "runs/out.mat", "plot.PNG", "study.jl", "hub/page.pbr",
+                           ".DS_Store", ".git/hooks/sample.sh", ".articula/trash/1/Old.mo",
+                           ".paperboat/history/pc.bundle", ".paperboat/log/pc/2026-12.jsonl"}) {
+    INFO(kept);
+    put(f.dir / kept, "not code");
+    CHECK(name() == first);
+  }
+  // every other file counts, whatever its name
+  for (const char* changed : {"Rig/package.mo", "Rig/Resources/Include/marker.h", "Rig/Resources/data.txt",
+                              "shared/helper.c", "lib/libx.so.1", "Other.mo", "build.py", "stuff/helper.inl",
+                              "stuff/tables.tpp", "stuff/symbols.def", "stuff/helper", "CMakeLists.txt"}) {
+    INFO(changed);
+    const std::string before = name();
+    put(f.dir / changed, read_text(f.dir / changed) + "\n// changed");
+    CHECK(name() != before);
+  }
+  // a linked folder is named by where it leads, and what lies behind it counts
+  const Fresh away("away");
+  put(away.dir / "x.c", "int x;");
+  const std::string unlinked = name();
+  fs::create_directory_symlink(away.dir, f.dir / "linked");
+  const std::string linked = name();
+  CHECK(linked != unlinked);
+  put(away.dir / "x.c", "int x = 1;");
+  CHECK(name() != linked);
+  // links that lead back are walked once, and one to a folder that holds this one not at all
+  fs::create_directory_symlink(f.dir, away.dir / "back");
+  fs::create_directory_symlink("..", f.dir / "up");
+  const std::string looped = name();
+  CHECK(name() == looped);
+  CHECK(allow::code_files(f.dir, {}).size() < 20);
+}
+
+TEST_CASE("What is allowed is kept outside the folder, and a shared hub writes none of it there", "[articula][allow]") {
+  const Fresh f("store");
+  const SetEnv home("PAPERBOAT_HOME", (f.dir / "home").string());
+  CHECK_FALSE(allow::allowed("abc"));
+  allow::allow("abc");
+  CHECK(allow::allowed("abc"));
+  CHECK(fs::exists(f.dir / "home" / "articula" / "allowed-code.txt"));
+  {
+    const Serving shared(true, f.dir);
+    allow::allow("def");
+    CHECK(allow::allowed("def"));  // for as long as the hub is shared
+  }
+  CHECK_FALSE(allow::allowed("def"));
+  const Serving shared(false, f.dir);
+  allow::allow("ghi");
+  CHECK_FALSE(allow::allowed("ghi"));
+}
+
+// ── Against omc ─────────────────────────────────────────────────────────────
+
+TEST_CASE("A folder's code is named, allowed once, and asked about again when it changes", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("rig");
+  a_rig(f.dir);
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, f.dir / "Rig" / "package.mo");
+  const fs::path marker = fs::path(omc.workdir()) / "ran";
+  fs::remove(marker);
+
+  CHECK(read_model(omc, "Rig.M").value("msg", "") == "articula.msg.code-not-run");
+  CHECK_FALSE(fs::exists(marker));
+  const json first = held(omc);
+  CHECK(first["held"] == true);
+  CHECK(first["file"] == "Rig/package.mo");
+  CHECK(first["class"] == "Rig.Read");
+  CHECK(first["changed"] == false);
+  CHECK(first["shared"] == false);
+
+  const json stale = ask(omc, {{"op", "allow_code"}, {"key", "not-the-key"}});
+  CHECK(stale.value("msg", "") == "articula.msg.code-changed");
+  CHECK(read_model(omc, "Rig.M")["ok"] == false);
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", first["key"]}})["ok"] == true);
+  CHECK(held(omc)["held"] == false);
+  CHECK(read_model(omc, "Rig.M")["ok"] == true);
+  CHECK(fs::exists(marker));
+
+  // the header changes, as a pull would: the Modelica is the same, and it asks
+  put(f.dir / "Rig" / "Resources" / "Include" / "marker.h", "static int reading(void) { return 1; }  /* another */\n");
+  CHECK(read_model(omc, "Rig.M").value("msg", "") == "articula.msg.code-not-run");
+  const json again = held(omc);
+  CHECK(again["key"] != first["key"]);
+  CHECK(again["changed"] == true);
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", again["key"]}})["ok"] == true);
+
+  // omc comes to hold more than the folder's files say (text with no file): it asks, and the folder hasn't changed
+  REQUIRE(omc.call("loadString(" + mo::quote("model Extra end Extra;") + ")") == "true");
+  const json more = held(omc);
+  CHECK(more["held"] == true);
+  CHECK(more["changed"] == false);
+}
+
+TEST_CASE("What this computer allowed holds for a shared hub's guests who may run code, and for no other",
+          "[articula][omc][shared]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("guests");
+  a_rig(f.dir);
+  const fs::path file = f.dir / "Rig" / "package.mo";
+  {
+    mo::Omc omc(mo::Omc::Options{.project = f.dir});
+    open(omc, f.dir, file);
+    REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+  }
+  for (const bool run : {true, false}) {
+    INFO(run);
+    const Serving serving(run, f.dir);
+    mo::Omc omc(mo::Omc::Options{.project = f.dir});
+    REQUIRE(omc.call("loadModel(Modelica)") == "true");
+    REQUIRE(omc.call("loadFile(" + mo::quote(file.string()) + ")") == "true");
+    const json reply = read_model(omc, "Rig.M");
+    INFO(reply.dump().substr(0, 400));
+    CHECK(reply["ok"] == run);
+    if (!run) CHECK(reply.value("msg", "") == "articula.msg.needs-run");
+    const json now = held(omc);
+    CHECK(now["held"] == !run);
+    CHECK(now["shared"] == true);
+    CHECK(now["may_run"] == run);
+    CHECK(now["changed"] == false);
+    // a guest who may not run code gives nothing
+    CHECK(ask(omc, {{"op", "allow_code"}, {"key", now["key"]}}).value("msg", "") ==
+          (run ? "" : "articula.msg.host-only"));
+  }
+}
+
+TEST_CASE("The window's own saves keep what was allowed, and give nothing that wasn't", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("save");
+  a_rig(f.dir);
+  put(f.dir / "Plain.mo", "model Plain\n  Real y = time;\nend Plain;\n");
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, f.dir / "Rig" / "package.mo");  // loaded, so what omc holds does more than compute
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", (f.dir / "Plain.mo").string()}})["ok"] == true);
+  const auto save = [&](const std::string& comment) {
+    const json reply = ask(omc, {{"op", "save"},
+                                 {"model", "Plain"},
+                                 {"file", (f.dir / "Plain.mo").string()},
+                                 {"content", "model Plain \"" + comment + "\"\n  Real y = time;\nend Plain;\n"}});
+    INFO(reply.dump());
+    REQUIRE(reply["ok"] == true);
+  };
+
+  save("not allowed yet");
+  CHECK(held(omc)["held"] == true);
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+  save("allowed, and saved in the window");
+  CHECK(held(omc)["held"] == false);
+  const json made = ask(omc, {{"op", "create_class"}, {"name", "Another"}, {"file", (f.dir / "Another.mo").string()}});
+  INFO(made.dump());
+  REQUIRE(made["ok"] == true);
+  CHECK(held(omc)["held"] == false);
+  // and a class of theirs that goes to the trash
+  const std::string another = (f.dir / "Another.mo").string();
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", another}})["ok"] == true);
+  REQUIRE(ask(omc, {{"op", "delete_class"}, {"file", another}, {"name", "Another"}})["ok"] == true);
+  CHECK(held(omc)["held"] == false);
+
+  // a file dropped on the window comes from outside
+  REQUIRE(ask(omc, {{"op", "open"},
+                    {"file", (f.dir / "Dropped.mo").string()},
+                    {"content", "model Dropped\nend Dropped;\n"}})["ok"] == true);
+  CHECK(held(omc)["held"] == true);
+  save("saved after the drop");
+  CHECK(held(omc)["held"] == true);
+}
+
+TEST_CASE("Code the person writes in the window is theirs", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("own");
+  put(f.dir / "Plain.mo", "model Plain\nend Plain;\n");
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, f.dir / "Plain.mo");
+  const std::string written =
+      "model Plain\n  function f output Integer n; external \"C\" n = abs(-1); end f;\n  Real y[f()] = {1};\n"
+      "end Plain;\n";
+  REQUIRE(
+      ask(omc,
+          {{"op", "save"}, {"model", "Plain"}, {"file", (f.dir / "Plain.mo").string()}, {"content", written}})["ok"] ==
+      true);
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", (f.dir / "Plain.mo").string()}})["ok"] == true);
+  CHECK(held(omc)["held"] == false);
+  CHECK(read_model(omc, "Plain")["ok"] == true);
+}
+
+TEST_CASE("A run the person asks for allows the folder's code", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("run");
+  a_rig(f.dir);
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, f.dir / "Rig" / "package.mo");
+  CHECK(held(omc)["held"] == true);
+  ask(omc, {{"op", "simulate"}, {"model", "Rig.M"}, {"stop", 1}});
+  CHECK(held(omc)["held"] == false);
+  CHECK(read_model(omc, "Rig.M")["ok"] == true);
+  // asking after a served export runs nothing and allows nothing
+  put(f.dir / "Rig" / "Resources" / "Include" / "marker.h", "static int reading(void) { return 2; }\n");
+  ask(omc, {{"op", "export"}, {"mode", "status"}, {"port", 0}});
+  CHECK(held(omc)["held"] == true);
+}
+
+TEST_CASE("A file the code takes in by another name is part of it", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("included");
+  put(f.dir / "Rig" / "package.mo", rig("ran", "#include <stdlib.h>\n#include \\\"read.inl\\\""));
+  put(f.dir / "Rig" / "Impl" / "read.inl", "static int reading(void) { return 0; }\n");
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, f.dir / "Rig" / "package.mo");
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+  CHECK(read_model(omc, "Rig.M")["ok"] == true);
+  put(f.dir / "Rig" / "Impl" / "read.inl", "static int reading(void) { return 1; }  /* another */\n");
+  CHECK(read_model(omc, "Rig.M").value("msg", "") == "articula.msg.code-not-run");
+  CHECK(held(omc)["changed"] == true);
+}
+
+TEST_CASE("What is evaluated is what the files say, not what omc read earlier", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("earlier");
+  const fs::path file = f.dir / "Rig" / "package.mo";
+  const fs::path extra = f.dir / "Rig" / "Extra.mo";
+  put(file, rig("allowed"));
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  const fs::path work = omc.workdir();
+  for (const char* mark : {"allowed", "other", "extra"}) fs::remove(work / mark);
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+
+  // omc reads another text, and the file is then as it was
+  const auto other_then_back = [&] {
+    put(file, rig("other"));
+    REQUIRE(ask(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+    CHECK(held(omc)["held"] == true);
+    put(file, rig("allowed"));
+  };
+  other_then_back();
+  CHECK(read_model(omc, "Rig.M")["ok"] == true);
+  CHECK(fs::exists(work / "allowed"));
+  CHECK_FALSE(fs::exists(work / "other"));
+
+  // a save made while omc's text isn't the file's keeps nothing allowed
+  other_then_back();
+  json save{{"op", "save"}, {"model", "Rig"}, {"file", file.string()}};
+  CHECK(ask(omc, save).value("msg", "") == "articula.msg.changed-on-disk");  // pressed, it asks first (#420)
+  save["base"] = rig("allowed");                                             // and writes over what was asked about
+  const json saved = ask(omc, save);
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  CHECK(held(omc)["held"] == true);
+  CHECK(read_model(omc, "Rig.M")["ok"] == false);
+  CHECK_FALSE(fs::exists(work / "other"));
+
+  // a class whose file is gone again goes from omc too
+  put(file, rig("allowed"));
+  put(extra,
+      "within Rig;\nmodel Extra\n  function f\n    output Integer n;\n"
+      "    external \"C\" n = system(\"touch extra\") annotation(Include=\"#include <stdlib.h>\");\n  end f;\n"
+      "  Real y[f() + 1] = {1};\nend Extra;\n");
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", extra.string()}})["ok"] == true);
+  CHECK(held(omc)["held"] == true);
+  fs::remove(extra);
+  CHECK(held(omc)["held"] == false);
+  CHECK(omc.call("getClassNames(Rig)").find("Extra") == std::string::npos);
+  read_model(omc, "Rig.Extra");
+  CHECK_FALSE(fs::exists(work / "extra"));
+}
+
+namespace {
+
+// Rig open on its Tank, the folder's code allowed, and a part added in the window that nobody saved.
+struct Unsaved {
+  Fresh f{"unsaved"};
+  fs::path file = f.dir / "Rig" / "Tank.mo";
+  std::string opened = "within Rig;\nmodel Tank\n  Real y = time;\nend Tank;\n";
+  mo::Omc omc{mo::Omc::Options{.project = f.dir}};
+
+  Unsaved() {
+    a_rig(f.dir);
+    put(file, opened);
+    open(omc, f.dir, file);
+    REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+    REQUIRE(read_model(omc, "Rig.Tank")["ok"] == true);
+    const json added = ask(omc, {{"op", "omc"},
+                                 {"model", "Rig.Tank"},
+                                 {"from", file.string()},
+                                 {"expr", "addComponent(part, Real, Rig.Tank)"}});
+    INFO(added.dump());
+    REQUIRE(added["ok"] == true);
+  }
+  json save(json more = json::object()) {
+    more.update({{"op", "save"}, {"model", "Rig.Tank"}, {"file", file.string()}, {"from", file.string()}});
+    return ask(omc, std::move(more));
+  }
+  // nothing is evaluated, nothing can be allowed, and the window still has its part
+  void check_kept(bool gone) {
+    CHECK(read_model(omc, "Rig.Tank").value("msg", "") == "articula.msg.code-not-run");
+    const json now = held(omc);
+    CHECK(now["held"] == true);
+    CHECK(now["unsaved"] == true);
+    CHECK(now["gone"] == gone);
+    CHECK(now["file"] == "Rig/Tank.mo");
+    CHECK(now["key"] == "");
+    CHECK(omc.call("list(Rig.Tank)").find("part") != std::string::npos);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("Unsaved changes stay when their file changes outside, and can be saved", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  Unsaved u;
+  const std::string outside = "within Rig;\nmodel Tank\n  Real y = 2 * time;\nend Tank;\n";
+  put(u.file, outside);
+  u.check_kept(false);
+
+  // text typed over what was opened is asked about, and nothing is written
+  const std::string typed = "within Rig;\nmodel Tank\n  Real y = 3 * time;\nend Tank;\n";
+  CHECK(u.save({{"content", typed}, {"base", u.opened}}).value("msg", "") == "articula.msg.changed-on-disk");
+  CHECK(read_text(u.file) == outside);
+  u.check_kept(false);
+
+  // Save asks too (#420): nothing is written over what they haven't been asked about
+  for (const json& more : {json::object(), json{{"base", u.opened}}}) {
+    CHECK(u.save(more).value("msg", "") == "articula.msg.changed-on-disk");
+    CHECK(read_text(u.file) == outside);
+    u.check_kept(false);
+  }
+  // Keep mine writes the window's part over what they were asked about
+  const json saved = u.save({{"base", outside}});
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  CHECK(read_text(u.file).find("part") != std::string::npos);
+  const json now = held(u.omc);
+  CHECK(now["unsaved"] == false);
+  CHECK(now["changed"] == true);  // the file changed outside, so it asks again, as for any change
+  REQUIRE(ask(u.omc, {{"op", "allow_code"}, {"key", now["key"]}})["ok"] == true);
+  CHECK(read_model(u.omc, "Rig.Tank")["ok"] == true);
+
+  // and the typed text, made from what the file holds now
+  REQUIRE(u.save({{"content", typed}, {"base", read_text(u.file)}})["ok"] == true);
+  CHECK(read_text(u.file) == typed);
+}
+
+TEST_CASE("A save nobody asked for never writes over a change from outside", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  // a folder with nothing that acts: the line says it all the same
+  const Fresh f("unasked");
+  const fs::path file = f.dir / "Tank.mo";
+  put(file, "model Tank\n  Real y = time;\nend Tank;\n");
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  const auto add = [&](const std::string& part) {
+    REQUIRE(ask(omc, {{"op", "omc"},
+                      {"model", "Tank"},
+                      {"from", file.string()},
+                      {"expr", "addComponent(" + part + ", Real, Tank)"}})["ok"] == true);
+  };
+  const json save = {{"op", "save"}, {"model", "Tank"}, {"file", file.string()}, {"from", file.string()}};
+  json unasked = save;
+  unasked["unasked"] = true;
+  add("first");
+
+  const std::string outside = "model Tank\n  Real y = 2 * time;\nend Tank;\n";
+  for (const bool gone : {false, true}) {
+    INFO(gone);
+    if (gone) fs::remove(file);
+    else put(file, outside);
+    CHECK(ask(omc, unasked).value("msg", "") == "articula.msg.changed-outside");
+    CHECK(fs::exists(file) == !gone);
+    if (!gone) CHECK(read_text(file) == outside);
+    const json now = held(omc);
+    CHECK(now["held"] == false);
+    CHECK(now["unsaved"] == true);
+    CHECK(now["gone"] == gone);
+    CHECK(now["file"] == "Tank.mo");
+    if (gone) continue;
+    // nor does Save, until the person is asked (#420)
+    CHECK(ask(omc, save).value("msg", "") == "articula.msg.changed-on-disk");
+    CHECK(read_text(file) == outside);
+  }
+
+  // asked, it keeps the window's changes; then a save by itself writes over the file as it was last written
+  REQUIRE(ask(omc, save)["ok"] == true);
+  CHECK(read_text(file).find("first") != std::string::npos);
+  CHECK(held(omc)["unsaved"] == false);
+  add("second");
+  const json by_itself = ask(omc, unasked);
+  INFO(by_itself.dump());
+  REQUIRE(by_itself["ok"] == true);
+  CHECK(read_text(file).find("second") != std::string::npos);
+}
+
+TEST_CASE("Unsaved changes stay when their file is deleted outside, and Save writes it back", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  Unsaved u;
+  fs::remove(u.file);
+  u.check_kept(true);
+  const json saved = u.save();
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  REQUIRE(fs::exists(u.file));
+  CHECK(read_text(u.file).find("part") != std::string::npos);
+  CHECK(held(u.omc)["unsaved"] == false);
+}
+
+TEST_CASE("A class the window deletes goes, whatever of it was unsaved", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  Unsaved u;
+  REQUIRE(ask(u.omc, {{"op", "delete_class"}, {"file", u.file.string()}, {"name", "Tank"}})["ok"] == true);
+  const json now = held(u.omc);
+  CHECK(now["unsaved"] == false);
+  CHECK(u.omc.call("getClassNames(Rig)").find("Tank") == std::string::npos);
+}
+
+TEST_CASE("A restore from the trash keeps what was allowed, and gives nothing that wasn't", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("restore");
+  const fs::path plain = f.dir / "Plain.mo", writes = f.dir / "Writes.mo";
+  put(plain, "model Plain\n  Real y = time;\nend Plain;\n");
+  put(writes,
+      "model Writes\n  function f\n    output Integer n;\n"
+      "    external \"C\" n = system(\"touch ran\") annotation(Include=\"#include <stdlib.h>\");\n"
+      "  end f;\n  Real y[f() + 1] = {1};\nend Writes;\n");
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, plain);
+  const fs::path marker = fs::path(omc.workdir()) / "ran";
+  fs::remove(marker);
+  const auto trash_and_restore = [&](const fs::path& file) {
+    const json gone = ask(omc, {{"op", "delete_class"}, {"file", file.string()}, {"name", file.stem().string()}});
+    INFO(gone.dump());
+    REQUIRE(gone["ok"] == true);
+    REQUIRE(ask(omc, {{"op", "trash_restore"}, {"entry", gone["result"]["id"]}})["ok"] == true);
+  };
+
+  // nothing here was allowed: what comes back asks
+  trash_and_restore(writes);
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", writes.string()}})["ok"] == true);
+  CHECK(held(omc)["held"] == true);
+  CHECK(read_model(omc, "Writes").value("msg", "") == "articula.msg.code-not-run");
+  CHECK_FALSE(fs::exists(marker));
+
+  // allowed code stays allowed while a file of the folder goes and comes back
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+  trash_and_restore(plain);
+  CHECK(held(omc)["held"] == false);
+}
+
+TEST_CASE("A class the window takes away holds nothing back, and holds again once restored", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("gone");
+  const fs::path plain = f.dir / "Plain.mo", made = f.dir / "Writes.mo";
+  put(plain, "model Plain\n  Real y = time;\nend Plain;\n");
+  put(f.dir / "Pack" / "package.mo", "package Pack\nend Pack;\n");
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, plain);
+  const fs::path marker = fs::path(omc.workdir()) / "ran";
+  fs::remove(marker);
+  const auto checks = [&] { return ask(omc, {{"op", "check_model"}, {"model", "Plain"}}); };
+  const auto refused = [&] {
+    CHECK(held(omc)["held"] == true);
+    CHECK(checks().value("msg", "") == "articula.msg.code-not-run");
+  };
+  const auto free = [&] {
+    CHECK(held(omc)["held"] == false);
+    const json reply = checks();
+    INFO(reply.dump());
+    CHECK(reply["ok"] == true);
+    CHECK(read_model(omc, "Plain")["ok"] == true);
+  };
+  free();
+
+  // code that came from outside, opened
+  put(made,
+      "model Writes\n  function f\n    output Integer n;\n"
+      "    external \"C\" n = system(\"touch ran\") annotation(Include=\"#include <stdlib.h>\");\n"
+      "  end f;\n  Real y[f() + 1] = {1};\nend Writes;\n");
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", made.string()}})["ok"] == true);
+  refused();
+
+  // a rename, then a move: the same code under another name still counts
+  const json renamed =
+      ask(omc, {{"op", "rename_class"}, {"file", made.string()}, {"name", "Writes"}, {"newName", "W"}});
+  INFO(renamed.dump());
+  REQUIRE(renamed["ok"] == true);
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", renamed["result"]["file"]}})["ok"] == true);
+  refused();
+  const json moved = ask(omc, {{"op", "move_class"},
+                               {"file", renamed["result"]["file"]},
+                               {"targetDir", (f.dir / "Pack").string()},
+                               {"within", "Pack"}});
+  INFO(moved.dump());
+  REQUIRE(moved["ok"] == true);
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", moved["result"]["file"]}})["ok"] == true);
+  refused();
+
+  // to the trash: nothing of it is left to count; restored, it counts again
+  const json gone = ask(omc, {{"op", "delete_class"}, {"file", moved["result"]["file"]}, {"name", "W"}});
+  INFO(gone.dump());
+  REQUIRE(gone["ok"] == true);
+  free();
+  REQUIRE(ask(omc, {{"op", "trash_restore"}, {"entry", gone["result"]["id"]}})["ok"] == true);
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", moved["result"]["file"]}})["ok"] == true);
+  refused();
+  CHECK_FALSE(fs::exists(marker));
+}
+
+TEST_CASE("A guest who may run code allows it for the share, and what is typed in the live text keeps it",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("share"), outside("share-told");
+  const fs::path dir = fs::canonical(f.dir), writes = dir / "Writes.mo", plain = dir / "Plain.mo";
+  const fs::path told = outside.dir / "writes";
+  put(writes, writing("Writes", "from outside"));
+  put(plain, "model Plain\n  Real y = time;\nend Plain;\n");
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadFile(" + mo::quote(writes.string()) + ")") == "true");
+  REQUIRE(omc.call("loadFile(" + mo::quote(plain.string()) + ")") == "true");
+  std::string key;
+  {
+    const Serving serving(true, dir);
+    mo::server_state().shared->live_writes = told.string();
+    const json now = held(omc);
+    CHECK(now["held"] == true);
+    CHECK(now["may_run"] == true);
+    key = now["key"];
+    CHECK(read_model(omc, "Writes").value("msg", "") == "articula.msg.code-not-run");
+    REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", key}})["ok"] == true);
+    CHECK(held(omc)["held"] == false);
+    CHECK(read_model(omc, "Writes")["ok"] == true);
+
+    // typed in the live text, a letter and then another: still allowed
+    typed(told, dir, writes, writing("Writes", "typed"));
+    typed(told, dir, writes, writing("Writes", "typed on"));
+    CHECK(read_model(omc, "Writes")["ok"] == true);
+    CHECK(held(omc)["held"] == false);
+
+    // a change from outside asks again, also after more is typed over it
+    put(writes, writing("Writes", "from outside again"));
+    CHECK(held(omc)["held"] == true);
+    typed(told, dir, writes, writing("Writes", "typed over it"));
+    CHECK(held(omc)["held"] == true);
+    CHECK(read_model(omc, "Writes").value("msg", "") == "articula.msg.code-not-run");
+  }
+  // nothing of it is on this computer: at the host's own desk it asks
+  CHECK(held(omc)["held"] == true);
+  CHECK_FALSE(allow::allowed(key));
+}
+
+TEST_CASE("Code first typed in the live text of a hub shared for running it is allowed as it is typed",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("typed"), outside("typed-told");
+  const fs::path dir = fs::canonical(f.dir), plain = dir / "Plain.mo", told = outside.dir / "writes";
+  put(plain, "model Plain\n  Real y = time;\nend Plain;\n");
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadFile(" + mo::quote(plain.string()) + ")") == "true");
+  const Serving serving(true, dir);
+  mo::server_state().shared->live_writes = told.string();
+  CHECK(held(omc)["held"] == false);
+  typed(told, dir, plain, writing("Plain", "typed"));
+  const json reply = read_model(omc, "Plain");
+  INFO(reply.dump().substr(0, 400));
+  CHECK(reply["ok"] == true);
+  CHECK(held(omc)["held"] == false);
+}

@@ -445,7 +445,8 @@ json op_duplicate_class(const json& in) {
   if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
   const std::regex word("\\b" + name + "\\b");
   Undo undo;
-  write_file(target, std::regex_replace(read_whole(file), word, new_name));
+  // the chosen class only: another one in the file would be defined twice (#421)
+  write_file(target, std::regex_replace(only_class(read_whole(file), name), word, new_name));
   undo.add([target] { fs::remove(target); });
   if (fs::exists(file.parent_path() / "package.mo")) order_add(file.parent_path(), new_name);
   undo.keep();
@@ -774,24 +775,39 @@ json op_save(Omc& omc, const json& in) {
     const fs::path path = fs::absolute(file);
     refuse_outside_workspace(fs::is_symlink(path, ec) ? real_path(path) : path);
   } else save_as_target(omc, fs::absolute(file));
-  if (content) {
-    // `base`: the file's text the new one was made from. A file that says something else by now was written by
-    // another view or program, and writing over it would take that back (#418).
+  // the file whose class this save writes, where it has one: what omc holds unsaved of it is written
+  const fs::path of = source.empty() ? file : source;
+  // a save nobody asked for, as a view or another file opens: never over what changed the file since omc read it
+  if (in.value("unasked", false) && in_place && !content && omc.changed_outside(of))
+    throw say("articula.msg.changed-outside", {{"path", file}});
+  // `base`: the file's text the new one was made from, or that a person was asked about and chose to write over
+  const bool based = in.contains("base") && in["base"].is_string();
+  const auto says_other = [&] {
     std::error_code ec;
-    if (in.contains("base") && in["base"].is_string() && fs::exists(file, ec) &&
-        as_utf8(read_whole(file)) != in["base"].get<std::string>())
-      throw say("articula.msg.changed-on-disk", {{"path", file}});
+    return fs::exists(file, ec) && !(based && as_utf8(read_whole(file)) == in["base"].get<std::string>());
+  };
+  if (content) {
+    // A file that says something else by now was written by another view or program, and writing over it would take
+    // that back (#418).
+    if (based && says_other()) throw say("articula.msg.changed-on-disk", {{"path", file}});
     if (save_as) fs::create_directories(fs::absolute(file).parent_path());
-    write_file(file, in["content"].get<std::string>());
+    omc.saves(of, false, [&] { write_file(file, in["content"].get<std::string>()); });
   } else if (!in_place) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one
     // (it may be outside the workspace omc sees: a hub's folder).
     const std::string listed = text_of(omc.call("list(" + model + ")"));
     if (listed.empty()) throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
     fs::create_directories(fs::absolute(file).parent_path());
-    write_file(file, listed + "\n");
+    omc.saves(of, false, [&] { write_file(file, listed + "\n"); });
   } else {
-    write_file(file, saved_text(omc, model, source));
+    const std::string text = saved_text(omc, model, source);
+    std::error_code ec;
+    const bool over = omc.changed_outside(of);
+    // never over a change from outside before the person is asked (#420); deleted outside, there is nothing to write over
+    if (over && says_other()) throw say("articula.msg.changed-on-disk", {{"path", file}});
+    if (!fs::exists(file, ec)) fs::create_directories(fs::absolute(file).parent_path());  // deleted outside, folder too
+    omc.saves(of, true, [&] { write_file(file, text); });
+    if (over) omc.read_again();  // what was written over the change is what omc has read from here on
   }
   return {{"file", file}};
 }

@@ -14,6 +14,7 @@ import {
   type MenuEntry,
   type NotchAvoid,
   type NotchHandle,
+  type NotchOwner,
 } from "@paperboatlab/ui";
 import { useStudio, type ExportMode, type ExportProgress } from "../model/types.ts";
 import { openElsewhere, type OpenMode } from "@paperboatlab/ui/workspace";
@@ -36,6 +37,7 @@ import {
 } from "./notch.ts";
 import "./notch.css";
 import { HELP } from "../shell/docs.ts";
+import { useGuestWhy } from "../shell/guest.ts";
 
 /** What the open notch drops, in turn, when its room is short (the kit's `drops`): the word in an error, the solver, the
  *  error inline (behind its key, the popover has it whole), the minor keys' words (Simulate and Revert beside
@@ -64,6 +66,7 @@ export function RunNotch({
   onLog,
   openMode,
   running: simulating = false,
+  owner,
   checking = false,
   onCheck,
   onSlot,
@@ -89,6 +92,8 @@ export function RunNotch({
   changed?: number;
   /** A simulation is running (Simulate's): the key visual is its ring and time. */
   running?: boolean;
+  /** Whose run of a shared hub that is, when this window watches it: their disc comes first. */
+  owner?: NotchOwner;
   /** Model › Check is running. */
   checking?: boolean;
   /** Model › Check (⋯). */
@@ -127,6 +132,8 @@ export function RunNotch({
     error?: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const exportOff = useGuestWhy("file.export");
+  const serveOff = useGuestWhy("station.serve"); // a station answers on the host's own computer
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   // an export's or a station's last word goes to the Console
   const report = (res: ExportOutcome) => onLog?.(res.line, res.ok ? "info" : "error");
@@ -191,7 +198,9 @@ export function RunNotch({
   const dangling = findDanglingFlowPorts(api.model);
   const undrawn = undrawnNote(api.model);
   const isBalanced = balance.kind === "balanced";
-  const settledBalanced = isBalanced && !balancing;
+  // omc wasn't asked (the folder's code is held): no count to be wrong, and a run, which allows the code, isn't kept back
+  const held = balance.kind === "error" && !!balance.held;
+  const settledBalanced = (isBalanced || held) && !balancing;
   useEffect(() => onBalanced?.(settledBalanced), [settledBalanced]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleFix = async (item: DanglingPort) => {
@@ -336,16 +345,17 @@ export function RunNotch({
             : `running in Simplicial on :${running.port}`;
 
   // the key visual at rest, the busiest state first
-  const errors = notchErrors(dangling.length, isBalanced);
+  const errors = held ? 0 : notchErrors(dangling.length, isBalanced);
   const peek = (
     <Peek
       simulating={simulating}
+      owner={owner}
       exporting={progress ? progress.fraction : null}
       errors={errors}
       checking={balancing || checking}
       changed={changed}
       stopped={stopped}
-      unchecked={unchecked}
+      unchecked={unchecked || held}
       unparsed={!!waits}
       needs={needs}
       building={running && !running.up && !running.error ? { elapsed: running.elapsed } : null}
@@ -362,20 +372,22 @@ export function RunNotch({
         Fix: {item.fix.buttonLabel.replace(/^Fix:\s*/, "")}
       </button>
     );
-  const blocked = !isBalanced || busy || !canExport;
+  const blocked = !(isBalanced || held) || busy || !canExport;
   const more: MenuEntry[] = [
     {
       id: "export",
       label: "Export station…",
-      disabled: blocked || !onExport,
-      why: !canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words,
+      disabled: !!exportOff || blocked || !onExport,
+      why:
+        exportOff ??
+        (!canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words),
       run: () => onExport?.(),
     },
     {
       id: "start",
       label: running ? "Restart the station" : "Start in Simplicial",
-      disabled: blocked,
-      why: !canExport ? why : balance.words,
+      disabled: !!serveOff || blocked,
+      why: serveOff ?? (!canExport ? why : balance.words),
       run: () => void handleExport("serve"),
     },
     ...(running?.ready
@@ -399,7 +411,7 @@ export function RunNotch({
   const missing = isBalanced && !balancing ? needsWords(needs) : "";
   const pill = (
     <output
-      className={`run-balance${isBalanced && !missing ? "" : " unbalanced"}${balancing ? " wait" : ""}`}
+      className={`run-balance${held || (isBalanced && !missing) ? "" : " unbalanced"}${balancing || held ? " wait" : ""}`}
       aria-label="Equation and unknown balance"
       title={missing ? `No value for ${needs.join(", ")}: omc assumes 0 · ${balance.words}` : balance.words}
     >
@@ -415,7 +427,7 @@ export function RunNotch({
     <button
       ref={errKey}
       type="button"
-      className={`run-errors${isBalanced ? " hint" : ""}`}
+      className={`run-errors${isBalanced || held ? " hint" : ""}`}
       aria-expanded={errorsOpen}
       aria-label={`${dangling.length} unconnected: Fix them`}
       onClick={() => setErrorsOpen((o) => !o)}
@@ -429,7 +441,9 @@ export function RunNotch({
     <>
       <span className="run-said" role="status" aria-live="polite">
         {simulating
-          ? "simulating"
+          ? owner
+            ? `${owner.label}: simulating`
+            : "simulating"
           : progress
             ? progress.stage
             : `${missing || balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}

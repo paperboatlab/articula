@@ -462,6 +462,8 @@ export async function openAfterSave(
 export function peekOf(s: {
   /** Seconds since the simulation started, while it runs. */
   simulating?: number | null;
+  /** Whose run of a shared hub that is, when this window watches it: their disc leads the key. */
+  owner?: NotchPeek["owner"];
   /** An export's fraction, 0 to 1, while it runs. */
   exporting?: number | null;
   /** A started station still building: its seconds, if paperboat says. */
@@ -479,7 +481,8 @@ export function peekOf(s: {
   /** Parameters with no value (articula#253): the balance counts only equations and unknowns. */
   needs?: string[];
 }): NotchPeek {
-  if (s.simulating != null) return { spin: true, text: s.simulating.toFixed(1), unit: "s" };
+  if (s.simulating != null)
+    return { spin: true, text: s.simulating.toFixed(1), unit: "s", ...(s.owner ? { owner: s.owner } : {}) };
   if (s.exporting != null)
     return { icon: "package", progress: s.exporting, text: String(Math.round(s.exporting * 100)), unit: "%" };
   if (s.building)

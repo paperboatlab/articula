@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
+  AskDialog,
   describe,
   formatNumber,
   Icon,
@@ -15,6 +16,7 @@ import {
   minus,
   NotchChip,
   NumberField,
+  PersonDisc,
   Segmented,
   Select,
   SettingRow,
@@ -30,6 +32,8 @@ import {
   dialogOpen,
   type Toast,
   type Message,
+  type Ask,
+  type NotchOwner,
 } from "@paperboatlab/ui";
 import { Plot2D, type Plot2DLayer, type PlotAxes } from "@paperboatlab/ui/plot";
 import {
@@ -62,7 +66,8 @@ import {
 import type { Param, StudioModel } from "../model/types.ts";
 import type { Actions, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../notch/notch.ts";
-import { toast } from "../shell/docs.ts";
+import { runEnded, type SharedRun } from "../omc/omc.ts";
+import { HELP, toast } from "../shell/docs.ts";
 
 const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: { show: true } };
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -584,6 +589,7 @@ export function Simulate({
   model,
   models = [],
   onRunningChange,
+  onWatch,
   onRun,
   onToast,
   onChanged,
@@ -620,6 +626,8 @@ export function Simulate({
   /** A run is background work: it toasts its start and its end (the kit's useToasts().show). */
   onToast?: (t: Omit<Toast, "id"> & { id?: number }) => number;
   onRunningChange?: (running: boolean) => void;
+  /** Whose run of a shared hub this window watches, while it does: the notch shows their disc. */
+  onWatch?: (owner: NotchOwner | null) => void;
   /** The shown model's last run, or null for none: as a run ends, and again on a tab switch (articula#146). */
   onRun?: (run: Run | null) => void;
 }) {
@@ -685,8 +693,23 @@ export function Simulate({
   const { run, over, ran, runs, shown, built: builtShape, phase, error } = sessions[target] ?? NO_SESSION;
   const setOver = (f: (o: Overrides) => Overrides) => patch(target, (s) => ({ over: f(s.over) }));
   // omc runs one model at a time: Stop shows on every tab while one runs
-  const running = Object.values(sessions).some((s) => s.phase.state === "running");
+  const ownRunning = Object.values(sessions).some((s) => s.phase.state === "running");
+  // a shared hub's run this window didn't ask for (another person's, or one's own from another window), watched while
+  // its model is open here; this window's own is go()'s
+  const [heard, setHeard] = useState<(SharedRun & { since: number }) | null>(null);
+  const last = useRef<{ n: number; since: number }>({ n: 0, since: 0 });
+  const isOpen = (m: string) => m === model.name || models.includes(m);
+  const watched = !ownRunning && heard && isOpen(heard.model) ? heard : null;
+  const owner: NotchOwner | null = watched && {
+    name: watched.who.name,
+    color: watched.who.color,
+    label: watched.mine ? "Your run" : `${watched.who.name}'s run`,
+  };
+  const running = ownRunning || !!watched;
   const now = useTicker(running);
+  // this window's runs on their way, and who else stopped one
+  const asking = useRef(0);
+  const stoppedBy = useRef("");
   // the Messages list, the notch, the 3D view and Export have the shown model's run; one that ends under another tab keeps to its own
   const shownModel = useRef(target);
   shownModel.current = target;
@@ -731,9 +754,46 @@ export function Simulate({
   const picks = plot.picks;
 
   useEffect(() => {
-    onRunningChange?.(running);
+    onRunningChange?.(ownRunning);
     return () => onRunningChange?.(false);
-  }, [running, onRunningChange]);
+  }, [ownRunning, onRunningChange]);
+  useEffect(() => {
+    onWatch?.(owner);
+    return () => onWatch?.(null);
+  }, [watched?.n, onWatch]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** A run's results in its model's session: kept for the plots, the last run, how it ended. `using`: the overrides
+   *  of this window's own run; null for one it watched. `by`: who ran it, when not this person. */
+  const landed = (m: string, result: Run, using: Overrides | null, since: number, by?: string) => {
+    const done = withBuildSaid(sessions[m]?.run, result);
+    patch(m, (s) => {
+      // a run that stopped before its first row has nothing to plot
+      const kept = result.names.length
+        ? [
+            ...s.runs,
+            { id: s.runNo + 1, t: result.t, series: result.series, names: result.names, over: using ?? {}, by },
+          ].slice(-KEEP)
+        : s.runs;
+      return {
+        ...(result.names.length ? { runs: kept, shown: shownAfter(kept), runNo: s.runNo + 1 } : {}),
+        ...(result.rebuilt !== false && using && own ? { built: shape } : {}),
+        ran: using ?? {},
+        run: done,
+        // it built but stopped: say when and why in one line; the card has the rest, the Messages list keeps it
+        phase: result.failure
+          ? { state: "stopped", failure: result.failure }
+          : { state: "done", ms: Date.now() - since },
+      };
+    });
+    setRunVersion((v) => v + 1);
+    if (shownModel.current === m) {
+      onRun?.(done);
+      if (result.failure) onStop?.(result.failure);
+    }
+    // a first run plots a few variables, so there is something to look at
+    if (m === target && !picks.some((n) => result.names.includes(n)))
+      setPlot({ ...plot, picks: plot.kind === "xy" ? defaultPicks(result.names, 2) : defaultPicks(result.names) });
+  };
 
   /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
   const go = async (rerun = false) => {
@@ -743,6 +803,8 @@ export function Simulate({
     if (!(t > 0)) return patch(m, { error: "stop time must be above 0" });
     const mine = ++ticket.current;
     const since = Date.now();
+    asking.current++;
+    stoppedBy.current = "";
     patch(m, { phase: { state: "running", since, stage: "starting" }, error: "" });
     onStop?.(null);
     const using = own ? over : {};
@@ -762,31 +824,9 @@ export function Simulate({
         { overrides: { ...overridesOf(solver.override), ...using }, rerun },
       );
       if (mine !== ticket.current) return;
-      const done = withBuildSaid(sessions[m]?.run, result);
-      patch(m, (s) => {
-        // a run that stopped before its first row has nothing to plot
-        const kept = result.names.length
-          ? [
-              ...s.runs,
-              { id: s.runNo + 1, t: result.t, series: result.series, names: result.names, over: using },
-            ].slice(-KEEP)
-          : s.runs;
-        return {
-          ...(result.names.length ? { runs: kept, shown: shownAfter(kept), runNo: s.runNo + 1 } : {}),
-          ...(result.rebuilt !== false && own ? { built: shape } : {}),
-          ran: using,
-          run: done,
-          // it built but stopped: say when and why in one line; the card has the rest, the Messages list keeps it
-          phase: result.failure
-            ? { state: "stopped", failure: result.failure }
-            : { state: "done", ms: Date.now() - since },
-        };
-      });
-      setRunVersion((v) => v + 1);
-      if (shownModel.current === m) onRun?.(done);
+      landed(m, result, using, since);
       if (result.failure) {
         const words = stopWords(result.failure);
-        if (shownModel.current === m) onStop?.(result.failure);
         onToast?.({
           id,
           ...toast("articula.msg.run-stopped", {
@@ -805,11 +845,13 @@ export function Simulate({
           }),
         });
       }
-      // a first run plots a few variables, so there is something to look at
-      if (!picks.some((n) => result.names.includes(n)))
-        setPlot({ ...plot, picks: plot.kind === "xy" ? defaultPicks(result.names, 2) : defaultPicks(result.names) });
     } catch (e) {
       if (mine !== ticket.current) return;
+      // somebody else stopped it, having been asked: they are named
+      if (stoppedBy.current) {
+        patch(m, { phase: { state: "cancelled" } });
+        return void onToast?.({ id, ...toast("articula.msg.run-stopped-by", { who: stoppedBy.current, model: m }) });
+      }
       const why = explainOmcError((e as Error).message);
       patch(m, { error: why, phase: { state: "failed" } });
       onToast?.({
@@ -817,10 +859,60 @@ export function Simulate({
         ...toast("articula.msg.simulate-failed", { model: target, why: why || "the Console has omc's messages" }),
         ...((e as { help?: string }).help ? { help: (e as { help?: string }).help } : {}),
       });
+    } finally {
+      asking.current--;
     }
   };
+
+  /** A shared hub says how a run goes: everyone's, this window's own too. */
+  const hear = (r: SharedRun) => {
+    // this window's own run is go()'s, but for who stopped it
+    if (r.mine && asking.current) {
+      if (r.stoppedBy) stoppedBy.current = r.stoppedBy.name;
+      return;
+    }
+    const first = last.current.n !== r.n;
+    if (first) last.current = { n: r.n, since: Date.now() - Math.round((r.seconds ?? 0) * 1000) };
+    const { since } = last.current;
+    if (!runEnded(r)) {
+      // as it starts, the model's last failure makes room for it
+      if (first && isOpen(r.model)) {
+        patch(r.model, { error: "" });
+        if (shownModel.current === r.model) onStop?.(null);
+      }
+      return setHeard({ ...r, since });
+    }
+    setHeard(null);
+    if (!isOpen(r.model)) return;
+    const whose = r.mine ? "" : `${r.who.name}'s run: `;
+    if (r.stage === "cancelled") {
+      patch(r.model, { phase: { state: "cancelled" } });
+      if (r.mine && r.stoppedBy)
+        onToast?.(toast("articula.msg.run-stopped-by", { who: r.stoppedBy.name, model: r.model }));
+    } else if (r.stage === "failed")
+      patch(r.model, { phase: { state: "failed" }, error: whose + explainOmcError(r.error ?? "") });
+    else
+      void acts.current.sharedResult(r.n).then(
+        (result) => latest.current.landed(r.model, result, null, since, r.mine ? undefined : r.who.name),
+        (e: Error) => patch(r.model, { phase: { state: "failed" }, error: whose + e.message }),
+      );
+  };
+  // somebody else's run: stopping it asks first. The question goes when the run does.
+  const [question, setQuestion] = useState<{ n: number; ask: Ask } | null>(null);
   /** Stop omc's compile or the model's executable; the run's reply is then dropped. */
   const cancel = () => {
+    if (watched) {
+      const { n, model: m, who, mine } = watched;
+      if (mine) return void actions.cancelSimulate(); // another window of this person
+      const ask: Ask = {
+        title: `${who.name} is simulating ${m}. Stop it?`,
+        help: HELP.simulate,
+        ok: "Stop",
+        danger: true,
+        run: () => void acts.current.cancelSimulate(n),
+      };
+      return setQuestion({ n, ask });
+    }
     ticket.current++;
     setSessions((all) =>
       Object.fromEntries(
@@ -835,8 +927,9 @@ export function Simulate({
     void actions.cancelSimulate();
   };
   // Run ▸ Simulate (Ctrl+Enter) and Run ▸ Cancel simulation reach here as events, like the solver's.
-  const latest = useRef({ go, cancel, running: false });
-  latest.current = { go, cancel, running };
+  const latest = useRef({ go, cancel, hear, landed, running: false });
+  latest.current = { go, cancel, hear, landed, running };
+  useEffect(() => acts.current.onSharedRun?.((r) => latest.current.hear(r)), []);
   useEffect(() => {
     const start = () => !latest.current.running && void latest.current.go();
     const stop = () => latest.current.running && latest.current.cancel();
@@ -858,16 +951,19 @@ export function Simulate({
     };
   }, []);
 
+  // the shown model's run, or the one watched in it
+  const seen: Phase =
+    watched?.model === target ? { state: "running", since: watched.since, stage: watched.stage } : phase;
   const status =
-    phase.state === "running"
-      ? `${phase.stage}… ${((now - phase.since) / 1000).toFixed(1)} s`
-      : phase.state === "done"
-        ? `completed in ${phase.ms} ms`
-        : phase.state === "stopped"
-          ? stopWords(phase.failure).key.toLowerCase()
-          : phase.state === "failed"
+    seen.state === "running"
+      ? `${seen.stage}… ${((now - seen.since) / 1000).toFixed(1)} s`
+      : seen.state === "done"
+        ? `completed in ${seen.ms} ms`
+        : seen.state === "stopped"
+          ? stopWords(seen.failure).key.toLowerCase()
+          : seen.state === "failed"
             ? "error"
-            : phase.state === "cancelled"
+            : seen.state === "cancelled"
               ? "cancelled"
               : "";
 
@@ -875,9 +971,17 @@ export function Simulate({
   const setup = (
     <>
       {running ? (
-        <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}>
-          <span className="run-word">Stop</span>
-        </Key>
+        <>
+          <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}>
+            <span className="run-word">Stop</span>
+          </Key>
+          {owner && (
+            <span className="run-whose">
+              <PersonDisc small name={owner.name} color={owner.color} />
+              <span className="run-word">{owner.label}</span>
+            </span>
+          )}
+        </>
       ) : (
         <>
           {pending.length > 0 && (
@@ -994,6 +1098,9 @@ export function Simulate({
               {setup}
             </div>
           )}
+      {question &&
+        watched?.n === question.n &&
+        createPortal(<AskDialog ask={question.ask} onClose={() => setQuestion(null)} />, document.body)}
       {solverOpen && (
         <SolverSettings
           title="Simulation setup"
@@ -1051,8 +1158,8 @@ export function Simulate({
         />
       )}
       {status && (
-        <p className={`sim-status${phase.state === "failed" || phase.state === "stopped" ? " bad" : ""}`} role="status">
-          {phase.state === "running" && <Spinner size={12} />}
+        <p className={`sim-status${seen.state === "failed" || seen.state === "stopped" ? " bad" : ""}`} role="status">
+          {seen.state === "running" && <Spinner size={12} />}
           {status}
         </p>
       )}
@@ -1067,11 +1174,11 @@ export function Simulate({
           {error}
         </p>
       )}
-      {phase.state === "stopped" && (
+      {seen.state === "stopped" && (
         <StopCard
-          failure={phase.failure}
+          failure={seen.failure}
           names={run?.names ?? []}
-          onOpen={onOpenLine && (() => onOpenLine(phase.failure))}
+          onOpen={onOpenLine && (() => onOpenLine(seen.failure))}
           onPlot={(vars) => setPlot({ ...plot, kind: "time", picks: vars })}
         />
       )}

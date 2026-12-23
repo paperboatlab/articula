@@ -31,6 +31,17 @@ async function until(what: string, said: () => Promise<boolean> | boolean, show:
   assert.fail(`${what}: ${await show()}`);
 }
 
+/** With PB_SHOTS=<dir>, what the page shows, in light and dark. */
+async function keep(page: Page, name: string) {
+  if (!process.env.PB_SHOTS) return;
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(process.env.PB_SHOTS, `${name}-${theme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
 async function views(page: Page, file: string) {
   const view = (name: "Diagram" | "Text") => page.getByRole("radio", { name }).click();
   const editor = page.locator(".stage-text .cm-content");
@@ -130,14 +141,7 @@ test("a save in Text keeps what the other views and other programs wrote (#418)"
     await v.type("// mine");
     fs.writeFileSync(two, v.disk().replace("q = 6", "q = 7"));
     await asked.waitFor();
-    if (process.env.PB_SHOTS) {
-      for (const theme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme: theme });
-        await page.waitForTimeout(500);
-        await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-changed-on-disk-${theme}.png`) });
-      }
-      await page.emulateMedia({ colorScheme: "light" });
-    }
+    await keep(page, "articula-changed-on-disk");
     await answer("Not now");
     await page.waitForTimeout(3500);
     assert.equal(await asked.count(), 0, "not asked again for the same change");
@@ -162,6 +166,52 @@ test("a save in Text keeps what the other views and other programs wrote (#418)"
     assert.doesNotMatch(v.disk(), /\/\/ kept/);
     await answer("Keep mine");
     await v.onDisk("mine, over it", /\/\/ kept/);
+  } finally {
+    await close();
+  }
+});
+
+test("a save from the Diagram asks before writing over what another program wrote (#420)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-diagram-over-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  const two = path.join(work, "Two.mo");
+  fs.writeFileSync(two, TWO);
+  const { page, close } = await startApp(two, tmp);
+  try {
+    await page.getByRole("radio", { name: "Diagram" }).click({ timeout: 120_000 });
+    const v = await views(page, two);
+    const asked = page.getByRole("dialog", { name: "Two.mo changed on disk" });
+    const answer = (name: string) => asked.getByRole("button", { name }).click();
+    // another program changes the class that has unsaved changes here
+    const outside = (k: number) => TWO.replace("k = 1", `k = ${k}`);
+
+    await v.setK("2");
+    fs.writeFileSync(two, outside(5));
+    await v.save();
+    await asked.waitFor();
+    assert.equal(v.disk(), outside(5), "nothing is written before the answer");
+    await keep(page, "articula-diagram-changed-on-disk");
+    await answer("Not now");
+    assert.equal(v.disk(), outside(5));
+    await v.save();
+    await asked.waitFor();
+    await answer("Keep mine");
+    await v.onDisk("mine, over it", /k = 2/);
+    await v.clean();
+    assert.match(v.disk(), /model Pipe/);
+
+    await v.setK("3");
+    fs.writeFileSync(two, outside(7));
+    await v.save();
+    await asked.waitFor();
+    await answer("Load from disk");
+    await v.clean();
+    await page.locator(".simside").getByText("= 7.0").first().waitFor();
+    assert.equal(v.disk(), outside(7));
   } finally {
     await close();
   }

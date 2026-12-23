@@ -25,6 +25,7 @@ import { ArticulaTransfer, type Run as TransferRun } from "../transfer/Transfer.
 import { HELP, news } from "./docs.ts";
 import { hubList, unreplaceable, useIsGuest } from "./guest.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
+import { ChangedOnDisk } from "./ChangedOnDisk.tsx";
 import type { TrashList } from "./trash.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -111,6 +112,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
     setUnsaved,
     question,
     setQuestion,
+    changed,
     transfer,
     setTransfer,
     exportPick,
@@ -126,6 +128,15 @@ export function OpenDialogs(o: OpenDialogsProps) {
   return (
     <>
       {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}
+      {changed && (
+        <ChangedOnDisk
+          name={changed.name}
+          since="Articula read it, and your changes aren't saved"
+          onLoad={() => changed.done("load")}
+          onKeep={() => changed.done("keep")}
+          onNotNow={() => changed.done(null)}
+        />
+      )}
       {dialogs.trash && workspace && (
         <HelpScope id={HELP.trash}>
           <TrashDialog

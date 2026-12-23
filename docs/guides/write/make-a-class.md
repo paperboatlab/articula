@@ -20,7 +20,6 @@ Do this to start a new model, block, connector, record or function.
 7. If it should extend another class, give the base class.
 8. Check the preview and choose **Create class**.
 
-
 ## What you see
 
 The new class opens, and Files lists its `.mo` file.

@@ -234,30 +234,6 @@ Shown when the page loses Articula's server. Start Articula again from the Launc
 
 See also: [[troubleshooting|Troubleshooting]].
 
-> [!note] Picture: articula-interface-files
-> **Shows:** Files with a package, a model with a change and other files.
-> **State:** the example *03 Tank loop* copied to a folder `tank-loop`, under Git, `Tank.mo` changed and saved; `Basics` unfolded; a folder `stations` below.
-> **Labels:** 1 the tabs, 2 the number of classes, 3 **New class…**, 4 **New package…**, 5 the menu with undo and the trash, 6 a package, 7 the kind of a class, 8 changed since the last commit.
-> **Crop:** Files.
-> **Alt:** Files with a package, letters for the kinds of class, and a mark at a changed model.
-> **Caption:** Files.
-
-> [!note] Picture: articula-interface-diagram
-> **Shows:** a diagram with the controls around it.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open and `Rotor`, a second model, as tabs; the **Diagram** view; `resistor` selected with its popover.
-> **Labels:** 1 the open models, 2 a new model, 3 the views, 4 the popover of a part, 5 help and zoom, 6 text, rectangle and line, 7 the map, 8 the notch.
-> **Crop:** the middle of the window.
-> **Alt:** A diagram with tabs above it, a popover on a part and small keys at its foot.
-> **Caption:** The model in the Diagram view.
-
-> [!note] Picture: articula-interface-notch
-> **Shows:** the open notch of a circuit without a ground.
-> **State:** the model `RC` of the tutorial *Build an RC circuit from parts* before its ground is added, checked; the notch open.
-> **Labels:** 1 **Simulate**, 2 the stop time, 3 the solver, 4 the balance, 5 a hint with its **Fix**, 6 the **⋯** menu.
-> **Crop:** the notch.
-> **Alt:** The open notch with Simulate, stop time, solver, balance and a hint with Fix: Ground.
-> **Caption:** The open notch.
-
 > [!note] Picture: articula-interface-simulate
 > **Shows:** Source and Simulate after two runs.
 > **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once, then re-simulated with `d` = 2; the panel on **Both**; two plots.

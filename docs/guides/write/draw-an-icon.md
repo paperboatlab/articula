@@ -19,7 +19,6 @@ Do this to give a class its own picture and to place its connectors on it.
 5. To place a connector, choose the pin tool, select the connector and click an edge.
 6. Choose **Save**.
 
-
 ## What you see
 
 The key reads **Saved**. The diagram and the Library draw the class with the new icon.

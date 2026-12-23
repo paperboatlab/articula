@@ -16,7 +16,6 @@ Do this when a run fails to start or ends early.
 3. Choose **Open line N** to go to the line it names.
 4. Choose **Show the log** to read OpenModelica's words.
 
-
 ## What you see
 
 The notch also says **Stopped at X s** or **Init failed**.

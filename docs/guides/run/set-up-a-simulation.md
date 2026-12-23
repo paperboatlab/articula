@@ -18,7 +18,6 @@ Do this to choose the solver, the tolerance, the output or a flag of the run.
 5. Leave **Keep in the model** on to write the setup into the model.
 6. Choose **Done**, or **Simulate** to run at once.
 
-
 ## What you see
 
 The chip shows the method and tolerance, for example "DASSL · 1e-6".

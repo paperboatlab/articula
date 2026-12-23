@@ -9,7 +9,8 @@ A model runs when it is **balanced**, which means that it has as many equations 
 > [!note] Picture: articula-run-result
 > **Shows:** a model and the curves of its last run.
 > **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open in the **Text** view; run once; `x` and `v` ticked; the panel on **Plots**.
-> **Crop:** the model, the notch and the Simulate panel.
+> **Crop:** 16:10, the model, the notch and the Simulate panel.
+> **Place:** Also in `tutorials/index.md`, table *Examples*, row 1, column 2.
 > **Alt:** The text of a model and a plot of a damped oscillation.
 > **Caption:** A mass on a spring, let go 10 cm from rest: the model, and what it does in ten seconds.
 

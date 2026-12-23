@@ -14,13 +14,6 @@ What you export depends on who uses it next:
 
 All of them are kinds of the same dialog, which {kbd}`Ctrl E` opens. It writes one file, and shows the command that does the same in a terminal.
 
-> [!note] Picture: articula-share-export
-> **Shows:** the export dialog with all its kinds.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; {kbd}`Ctrl E`; **FMU** chosen.
-> **Crop:** the dialog.
-> **Alt:** The export dialog: a list of kinds at the left, the options of an FMU at the right.
-> **Caption:** The kinds of export are at the left. Each has its own options.
-
 ## Topics
 
 ### Export

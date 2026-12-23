@@ -20,7 +20,6 @@ Do this to run a model that has top-level inputs.
 
 The plot shows the input and the outputs.
 
-
 ## Variations
 
 - The default is a constant of 0.

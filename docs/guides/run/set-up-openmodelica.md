@@ -17,7 +17,6 @@ Paperboat runs OpenModelica as its `omc` runtime, in a container with podman or 
 2. Install Articula from Paperboat, which downloads the `omc` runtime too. `paperboat runtime pull omc` downloads it by hand.
 3. Check the key at the top of the window. It shows **OpenModelica** and its version.
 
-
 ## What you see
 
 {menu}`Settings > Articula` shows the version of `omc` and how it runs.

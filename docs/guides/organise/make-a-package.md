@@ -19,7 +19,6 @@ Do this to install your models as a library in every folder, or to share them.
 6. Choose where the package goes. In a hub it is `packages/<name>/`.
 7. Choose **Make package**.
 
-
 ## What you see
 
 The library is loaded, and a notification offers **Show in Packages** and **Save as .pbpkg…**. Your files are copied, not moved.

@@ -47,16 +47,10 @@ Articula builds the module and writes the station file. The first build takes th
 > [!note] Picture: articula-station-for-simplicial-flow
 > **Shows:** the finished flow in Simplicial, with the level on a scope.
 > **State:** the finished flow of this page in Simplicial, after a run: a set point, a PID, the station `tank` and a scope.
-> **Crop:** Simplicial's canvas with the scope.
+> **Crop:** 16:10, the canvas with the scope.
+> **Place:** Also in `tutorials/index.md`, table *Tutorials*, second row, column 2, and in `index.md`, table *Featured examples*, column 3.
 > **Alt:** A flow in Simplicial with a tank station, a controller and a scope.
 > **Caption:** The tank from Articula, controlled in Simplicial.
-
-> [!note] Picture: articula-station-for-simplicial-menu
-> **Shows:** the notch with its ⋯ menu open.
-> **State:** the model `Tank` of this page, checked; the notch open, then its **⋯** menu.
-> **Crop:** the notch and its menu.
-> **Alt:** The notch of the model with a menu that has Start in Simplicial.
-> **Caption:** The **⋯** menu of the notch starts the model in Simplicial.
 
 ## See also
 

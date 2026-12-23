@@ -1,13 +1,14 @@
 # Build a pendulum in 3D
 
-Put a body on a joint, let it swing, and hang a second one on it.
+Put a bar on a joint, let it swing, and slow it down with friction.
 
 > [!note] Picture: articula-pendulum-view
-> **Shows:** the pendulum in 3D beside the plot of its angle.
-> **State:** the model `Pendulum` at the end of the first stage, run once; the **3D** view, paused with the arm to the side; `joint.phi` ticked; the panel on **Plots**.
-> **Crop:** the 3D view and the Simulate panel.
-> **Alt:** A pendulum in the 3D view and the curve of its angle.
-> **Caption:** The last run in 3D, and the angle of the joint.
+> **Shows:** a pendulum in 3D, on its way down.
+> **State:** the model `Pendulum` at the end of the page, run once; the **3D** view, paused with the arm to the side; the transport bar visible.
+> **Crop:** 16:10, the 3D view.
+> **Place:** Also in `tutorials/index.md`, table *Tutorials*, second row, column 1, and in `index.md`, table *Featured examples*, column 2.
+> **Alt:** A pendulum in the 3D view, a bar on a joint.
+> **Caption:** The pendulum of this page: a bar that hangs on a joint and swings.
 
 > [!note] Picture: articula-pendulum-diagram
 > **Shows:** the parts of the pendulum, wired.
@@ -15,13 +16,6 @@ Put a body on a joint, let it swing, and hang a second one on it.
 > **Crop:** the diagram.
 > **Alt:** The diagram of a pendulum: the world, a joint and a body.
 > **Caption:** The world, a joint and a body: three parts make a pendulum.
-
-> [!note] Picture: articula-pendulum-double
-> **Shows:** the double pendulum of the last stage in 3D.
-> **State:** `Pendulum` at the end of the page, run once; the **3D** view, paused with the two arms at different angles.
-> **Crop:** the 3D view with its transport bar.
-> **Alt:** Two arms, one hanging from the other, in the 3D view.
-> **Caption:** A second arm on the end of the first.
 
 ## See also
 

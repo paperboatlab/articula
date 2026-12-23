@@ -16,7 +16,6 @@ Do this for a model built from `Modelica.Mechanics.MultiBody` parts.
 2. Choose the **3D** view.
 3. Choose **Play**.
 
-
 ## What you see
 
 The shapes move as the run computed them.

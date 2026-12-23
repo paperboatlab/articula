@@ -17,7 +17,6 @@ Do this to see how variables change over a run.
 4. To plot one variable against another, choose **x–y**, then tick the x variable and then the y variable.
 5. Choose **CSV** to download the series of the plot.
 
-
 ## What you see
 
 Each ticked variable is a curve. The variables list is grouped by part and shows each final value.

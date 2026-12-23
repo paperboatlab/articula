@@ -2,13 +2,6 @@
 
 Do this to put a picture of Articula in a report.
 
-> [!note] Picture: articula-take-a-screenshot-annotate
-> **Shows:** a picture of the window being annotated.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view; {menu}`View > Screenshot and annotate…`; an arrow to `inductor` and the number 1.
-> **Crop:** the annotation window.
-> **Alt:** A picture of a diagram with an arrow and a number drawn on it.
-> **Caption:** The window as a picture, with an arrow and a number.
-
 ## Steps
 
 1. Choose {menu}`View > Screenshot and annotate…`.

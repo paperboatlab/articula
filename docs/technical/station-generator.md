@@ -102,8 +102,6 @@ The export runs `paperboat module build` on the generated station before it pack
 
 ## Shapes, names and props
 
-
-
 ## The C++ you can read
 
 The station's `domain/<model>.cpp` holds the sets and equations. **View > Causal ODE (C++)** shows the same kind of source for the open model.

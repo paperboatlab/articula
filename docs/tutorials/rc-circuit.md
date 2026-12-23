@@ -5,7 +5,8 @@ You draw a voltage source charging a capacitor through a resistor, and plot the 
 > [!note] Picture: articula-rc-circuit-diagram
 > **Shows:** the finished circuit.
 > **State:** the finished model `RC` of this page in the **Diagram** view, fitted; nothing selected.
-> **Crop:** the diagram and the notch.
+> **Crop:** 16:10, the diagram.
+> **Place:** Also in `tutorials/index.md`, table *Tutorials*, column 1, and in `index.md`, table *Featured examples*, column 1.
 > **Alt:** The diagram of a circuit: a source, a resistor, a capacitor and a ground in a loop.
 > **Caption:** The finished circuit. The notch says that it is balanced.
 
@@ -33,7 +34,6 @@ You can also press {kbd}`/` on the diagram and type the name of a part.
 
 To turn a part, select it and press {kbd}`R`.
 
-
 ## Set the values
 
 1. Click the resistor and set `R` to `1k`.
@@ -49,7 +49,6 @@ A field takes SI prefixes: `1k` is 1000 and `1m` is 0.001.
 3. In the variables list, open the capacitor and tick its voltage `v`.
 
 The plot shows the voltage rising towards 5 V. The time constant is R·C = 1 s, so after one second the voltage is about 3.2 V.
-
 
 > [!note] Picture: articula-rc-circuit-plot
 > **Shows:** the voltage of the capacitor, and the list of variables.

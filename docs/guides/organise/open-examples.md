@@ -20,13 +20,6 @@ Do this to start from a working model.
 
 The copy goes into a folder with the example's name and opens in its own window.
 
-> [!note] Picture: articula-open-examples-banner
-> **Shows:** an example with its banner.
-> **State:** the example *04 DC motor* opened in place, not copied; the **Diagram** view.
-> **Crop:** the banner and the diagram below it.
-> **Alt:** A line above a diagram says that this is an example and offers to copy it.
-> **Caption:** An example is read-only. The banner copies it to a folder of yours.
-
 ## Variations
 
 - An example of a package you don't have is listed under **Examples in packages to install**. Opening one says what the package adds and offers **Install and open**.

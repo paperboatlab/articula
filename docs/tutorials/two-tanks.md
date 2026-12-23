@@ -3,11 +3,12 @@
 Write a connector, a tank and a pipe of your own, and use them in a diagram like the parts of a library.
 
 > [!note] Picture: articula-two-tanks-diagram
-> **Shows:** two tanks joined by a pipe, with their own icons.
-> **State:** the finished model `Tanks.TwoTanks` of this page in the **Diagram** view, fitted; **Files** at the left with the package `Tanks` unfolded.
-> **Crop:** Files and the diagram.
-> **Alt:** The package Tanks in Files, and the diagram of two tanks joined by a pipe.
-> **Caption:** The package `Tanks` in Files, and the model that uses its parts.
+> **Shows:** two tanks joined by a pipe, with icons drawn in the Icon view.
+> **State:** the finished model `Tanks.TwoTanks` of this page in the **Diagram** view, fitted; nothing selected.
+> **Crop:** 16:10, the diagram.
+> **Place:** Also in `tutorials/index.md`, table *Tutorials*, column 3.
+> **Alt:** The diagram of two tanks joined by a pipe.
+> **Caption:** The finished model: two tanks and a pipe, each written on this page.
 
 > [!note] Picture: articula-two-tanks-plot
 > **Shows:** the levels of the two tanks meeting.

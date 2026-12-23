@@ -18,7 +18,6 @@ Do this to run a model as a block in a Simplicial flow. You need Simplicial and 
 5. Check the path, by default `stations/<model>.pst`.
 6. Export.
 
-
 ## What you see
 
 The file is written and a notification says so. Notes in it say what the export changed or left out.

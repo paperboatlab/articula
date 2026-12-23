@@ -5,7 +5,8 @@ You write a model with an event and see the event in the plot.
 > [!note] Picture: articula-bouncing-ball-plot
 > **Shows:** the height of the ball for two runs.
 > **State:** `BouncingBall` run with `e` = 0.7, then `e` set to 0.5 under **Parameters** and **Re-simulate** pressed; `h` ticked; the panel on **Plots**.
-> **Crop:** the Simulate panel.
+> **Crop:** 16:10, the plot with its tabs.
+> **Place:** Also in `tutorials/index.md`, table *Tutorials*, column 2.
 > **Alt:** A plot of the height of a bouncing ball for two runs, the earlier one dashed.
 > **Caption:** The harder ball is dashed. The softer one comes to rest sooner.
 
@@ -43,7 +44,6 @@ The plot shows the ball falling, then bouncing lower each time. The first bounce
 4. Set `e` to `0.5` under **Parameters** and choose **Re-simulate**.
 
 The new bounces are lower. The earlier run stays on the plot, dashed.
-
 
 ## See also
 

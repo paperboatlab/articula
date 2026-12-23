@@ -8,6 +8,7 @@ Articula is an editor for Modelica, a language for models made of equations. You
 > **Shows:** the whole window with a double pendulum in 3D and the angles of its two joints.
 > **State:** the example *05 Double pendulum* copied to a folder `pendulum`, `DoublePendulum` open in the **3D** view; run once, paused at about 1.2 s; `revolute1.phi` and `revolute2.phi` ticked; the panel on **Plots**.
 > **Crop:** whole window.
+> **Place:** Also in `tutorials/index.md`, table *Examples*, row 2, column 2.
 > **Alt:** The Articula window with a double pendulum in the 3D view and two curves beside it.
 > **Caption:** The example *05 Double pendulum*: the last run in 3D, and the angles of its two joints.
 
@@ -26,7 +27,7 @@ Articula is an editor for Modelica, a language for models made of equations. You
 
 | **[[tutorials/rc-circuit\|Build an RC circuit from parts]]** | **[[tutorials/pendulum\|Build a pendulum in 3D]]** | **[[tutorials/station-for-simplicial\|Control a model in Simplicial]]** |
 | --- | --- | --- |
-| Place four parts, wire them, and plot how the capacitor charges. | Put a body on a joint, let it swing, and hang a second one on it. | Make a tank a block in a flow, and let a controller hold its level. |
+| Place four parts, wire them, and plot how the capacitor charges. | Put a bar on a joint, let it swing, and slow it down with friction. | Make a tank a block in a flow, and let a controller hold its level. |
 
 ## Related information
 

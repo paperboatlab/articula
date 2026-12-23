@@ -72,6 +72,27 @@ test("Duplicate looks for no name inside a quoted one: the literal 'L' stays bes
   assert.equal(await duplicateText(omc, "P.C", "D"), "model D\n  P.Level x = P.Level.'L';\nend D;");
 });
 
+// omc builds no instance of some classes (two records of Modelica.Media), and answers nothing at all (#504)
+test("Duplicate of a class omc has no instance of: its names and its base's are asked for one by one", async () => {
+  const omc = omcOf({
+    "list(P.C)": JSON.stringify("record C\n  extends Base;\n  Level p(min = LOW);\n  Level q = x + y + n.z;\nend C;"),
+    "getModelInstance(P.C)": "",
+    "getComponents(P.C)": '{{Level, p, "", "public"}, {Level, q, "", "public"}}',
+    "getClassNames(P.C)": "{n}",
+    "getInheritedClasses(P.C)": "{P.Base}",
+    "getComponents(P.Base)": '{{Real, x, "", "public"}, {Real, y, "", "public"}}',
+    "getClassNames(P.Base)": "{}",
+    "getInheritedClasses(P.Base)": "{}",
+    "getClassNames(P)": "{C, Base, Level, LOW, x, y, n, p, q}",
+    "getImportCount(P.C)": "0",
+    "getImportCount(P)": "0",
+  });
+  assert.equal(
+    await duplicateText(omc, "P.C", "D"),
+    "record D\n  extends P.Base;\n  P.Level p(min = P.LOW);\n  P.Level q = x + y + n.z;\nend D;",
+  );
+});
+
 test("Duplicate's default name is one no class of the workspace has", () => {
   assert.equal(freeName("MyRevolute", ["Pendulum"]), "MyRevolute");
   assert.equal(freeName("MyRevolute", ["MyRevolute", "MyRevolute2"]), "MyRevolute3");

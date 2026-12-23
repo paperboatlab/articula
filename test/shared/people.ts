@@ -12,11 +12,18 @@ export interface Someone {
   errors: string[];
 }
 
-/** `name` signs in through the hub's sign-in page and is on Articula's page. */
-export async function signIn(browser: Browser, front: Front, name: string): Promise<Someone> {
+/** `name` signs in through the hub's sign-in page and is on Articula's page. `patience`: how long the page waits for
+ *  anything; `watch` sees the page before it goes anywhere. */
+export async function signIn(
+  browser: Browser,
+  front: Front,
+  name: string,
+  { patience = 12_000, watch }: { patience?: number; watch?: (page: Page) => void } = {},
+): Promise<Someone> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
-  page.setDefaultTimeout(12_000);
+  page.setDefaultTimeout(patience);
+  watch?.(page);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(front.url);

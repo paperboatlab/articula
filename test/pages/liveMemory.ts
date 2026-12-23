@@ -2,6 +2,7 @@
 // each `window()` a page's connection to it. `await hub.settle()` delivers what is on the way.
 import { FileTextSession } from "@paperboatlab/collab/client";
 import { type Batch, OrderedSession } from "@paperboatlab/collab/core";
+import { TextPresenceRelay } from "@paperboatlab/collab/presence";
 import type { Ask } from "@paperboatlab/collab/session";
 import { fileText } from "@paperboatlab/collab/text";
 import type { Link } from "../../src/live/types.ts";
@@ -22,6 +23,8 @@ export function memoryHub(files: Record<string, string>) {
   const jobs: (() => void)[] = [];
   const hushed = new Set<string>();
 
+  // the host's own relay of carets and pointers
+  const presence = new TextPresenceRelay((scope, event) => say(scope.document, event, scope.window));
   function file(path: string) {
     const found = documents.get(path);
     if (!found) throw new Error(`No file ${path} in the hub`);
@@ -86,7 +89,7 @@ export function memoryHub(files: Record<string, string>) {
             return () => void heard.delete(fn);
           },
           publish(data) {
-            say(path, { ...data, type: "live-presence", by: id, name, color }, id);
+            presence.receive(doc.order, scope, { name, color }, doc.state.editor.doc.length, data);
             return true;
           },
         },

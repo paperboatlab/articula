@@ -102,9 +102,19 @@ void stop_with_stdin() {
 
 }  // namespace
 
-// A message for the page. Text that isn't UTF-8 (a log line, a file name) becomes U+FFFD rather than an
-// exception: nlohmann's dump() throws on it, and a throw here ended the server.
-std::string wire(const json& message) { return message.dump(-1, ' ', false, json::error_handler_t::replace); }
+namespace {
+
+// Text that isn't UTF-8 (a log line, a file name) becomes U+FFFD rather than an exception: nlohmann's dump() throws
+// on it, and a throw here ended the server.
+std::string dumped(const json& message) { return message.dump(-1, ' ', false, json::error_handler_t::replace); }
+
+}  // namespace
+
+// A message for the page; a shared hub's page gets none of the host's paths (shared.hpp).
+std::string wire(const json& message) {
+  const auto& shared = server_state().shared;
+  return shared ? dumped(guest_paths(*shared, message)) : dumped(message);
+}
 
 namespace {
 
@@ -238,9 +248,12 @@ bool elsewhere(const json& named) {
 // The same of a page's HTTP request (`x-articula-workspace`, percent-encoded): refused.
 ix::HttpResponsePtr refused_elsewhere(const ix::HttpRequestPtr& request) {
   const auto named = request->headers.find("x-articula-workspace");
-  if (named == request->headers.end() || !elsewhere(json(unescape(named->second)))) return nullptr;
+  if (named == request->headers.end()) return nullptr;
+  const auto& shared = server_state().shared;
+  const std::string root = unescape(named->second);
+  if (!elsewhere(json(shared ? host_path(*shared, root) : root))) return nullptr;
   return respond(409, "application/json",
-                 json{{"error", words("articula.msg.other-hub")}, {"msg", "articula.msg.other-hub"}}.dump());
+                 wire({{"error", words("articula.msg.other-hub")}, {"msg", "articula.msg.other-hub"}}));
 }
 
 // The token every request and upgrade of a shared server carries (shared.hpp): only its own front has it.
@@ -257,12 +270,13 @@ ix::HttpResponsePtr refused_guest(const ix::HttpRequestPtr& request, const std::
   if (!shared) return nullptr;
   const auto q = request->uri.find("?path=");
   try {
-    guest_http(*shared, request->method, path, q == std::string::npos ? "" : unescape(request->uri.substr(q + 6)));
+    guest_http(*shared, request->method, path,
+               q == std::string::npos ? "" : host_path(*shared, unescape(request->uri.substr(q + 6))));
     return nullptr;
   } catch (const Said& e) {
-    return respond(403, "application/json", json{{"error", e.what()}, {"msg", e.id}}.dump());
+    return respond(403, "application/json", wire({{"error", e.what()}, {"msg", e.id}}));
   } catch (const std::exception& e) {
-    return respond(500, "application/json", json{{"error", e.what()}}.dump());
+    return respond(500, "application/json", wire({{"error", e.what()}}));
   }
 }
 
@@ -293,21 +307,21 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
   }
   if (request->method == "GET" && path == "/api/screenshot") {
     try {
-      return respond(200, "application/json", op_screenshots().dump());
+      return respond(200, "application/json", wire(op_screenshots()));
     } catch (const std::exception& e) {
-      return respond(500, "application/json", json{{"error", e.what()}}.dump());
+      return respond(500, "application/json", wire({{"error", e.what()}}));
     }
   }
   if (request->method == "POST" && path == "/api/screenshot") {
     const auto q = request->uri.find("?name=");
     try {
       if (q == std::string::npos) throw say("articula.msg.bad-request", {{"why", "a name"}});
-      return respond(200, "application/json", op_save_screenshot(request->uri.substr(q + 6), request->body).dump());
+      return respond(200, "application/json", wire(op_save_screenshot(request->uri.substr(q + 6), request->body)));
     } catch (const Said& e) {
       return respond(e.id == "articula.msg.bad-request" ? 400 : 403, "application/json",
-                     json{{"error", e.what()}, {"msg", e.id}}.dump());
+                     wire({{"error", e.what()}, {"msg", e.id}}));
     } catch (const std::exception& e) {
-      return respond(500, "application/json", json{{"error", e.what()}}.dump());
+      return respond(500, "application/json", wire({{"error", e.what()}}));
     }
   }
   // the preview of another app's file (the kit's useFilePreview): GET /api/file?path=<in the workspace>, its bytes up
@@ -316,7 +330,9 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
     const auto q = request->uri.find("?path=");
     try {
       if (q == std::string::npos) throw say("articula.msg.bad-request", {{"why", "a path"}});
-      const std::string name = unescape(request->uri.substr(q + 6));
+      const auto& shared = server_state().shared;
+      std::string name = unescape(request->uri.substr(q + 6));
+      if (shared) name = host_path(*shared, name);
       auto response = respond(200, "application/octet-stream", workspace_file(name, (std::size_t{20} << 20) + 1));
       response->headers["X-Content-Type-Options"] = "nosniff";
       response->headers["Content-Disposition"] = "attachment";
@@ -325,9 +341,9 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
       return respond(e.id == "articula.msg.no-file"       ? 404
                      : e.id == "articula.msg.bad-request" ? 400
                                                           : 403,
-                     "application/json", json{{"error", e.what()}, {"msg", e.id}}.dump());
+                     "application/json", wire({{"error", e.what()}, {"msg", e.id}}));
     } catch (const std::exception& e) {
-      return respond(500, "application/json", json{{"error", e.what()}}.dump());
+      return respond(500, "application/json", wire({{"error", e.what()}}));
     }
   }
   if (path == "/") path = "/index.html";
@@ -479,6 +495,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
                      {"ok", false},
                      {"error", words("articula.msg.bad-request", {{"why", "a request is an object with an op"}})},
                      {"msg", "articula.msg.bad-request"}});
+  const auto& shared = server_state().shared;
+  if (shared) in = host_paths(*shared, std::move(in));
   json out{{"id", in.value("id", json())}};
   const std::string op = in.value("op", "");
   // Cancel comes on its own connection while a run holds this one; it never asks omc anything.
@@ -511,7 +529,6 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   bool restarted = false;
   // A shared hub's page is a guest (shared.hpp): what it may not do is refused before anything is read or written, and
   // what can write a .mo runs with the writer of the live text held, let go as this returns.
-  const auto& shared = server_state().shared;
   std::optional<Held> held;
   try {
     if (shared && guest_op(*shared, in)) held.emplace(*shared);
@@ -599,7 +616,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       // omc failed: the reply already says so
     }
   }
-  return wire(out);
+  return shared ? dumped(guest_paths(*shared, std::move(out), op)) : wire(out);
 }
 
 int serve_articula(int port, const fs::path& app, Omc::Options options, const fs::path& given) {

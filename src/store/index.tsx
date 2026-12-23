@@ -4,9 +4,9 @@
 
 import type { Shape } from "../viewport3d/shapes.ts";
 import type { TrashItem } from "@paperboatlab/ui/files";
-import { type SolverChoice } from "../simulate/solver.ts";
+import type { SolverChoice } from "../simulate/solver.ts";
 import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
-import { type Message } from "@paperboatlab/ui";
+import type { Message } from "@paperboatlab/ui";
 import type { Edge, Node } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -235,7 +235,7 @@ export function useStudioStore(
   omc: OmcClient,
   status: OmcStatus,
   readOnly?: string,
-): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep } {
+): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep; reread: () => void } {
   const [model, setModel] = useState<StudioModel | null>(null);
   const [dirty, setDirtyState] = useState(false);
   const dirtyNow = useRef(false); // as of the queue's last job: a save queued behind an edit sees it
@@ -996,5 +996,5 @@ export function useStudioStore(
     ],
   );
 
-  return { api, actions, error, stage };
+  return { api, actions, error, stage, reread };
 }

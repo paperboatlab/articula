@@ -24,6 +24,11 @@
       "title": "Example banner"
     },
     {
+      "id": "articula.panel.code-notice",
+      "kind": "panel",
+      "title": "This folder's code"
+    },
+    {
       "id": "articula.panel.model-needs",
       "kind": "panel",
       "title": "The model's libraries"
@@ -657,6 +662,11 @@
       "id": "articula.msg.code-not-run",
       "kind": "message",
       "title": "not done: it would run this folder's code, which runs or writes something on this computer"
+    },
+    {
+      "id": "articula.msg.code-changed",
+      "kind": "message",
+      "title": "not allowed: the code changed meanwhile"
     },
     {
       "id": "articula.msg.not-allowed",

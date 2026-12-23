@@ -20,6 +20,7 @@ export const INTERFACE = [
   { id: "articula.panel.files", kind: "panel", title: "Files" },
   { id: "articula.panel.library", kind: "panel", title: "Library" },
   { id: "articula.panel.example-banner", kind: "panel", title: "Example banner" },
+  { id: "articula.panel.code-notice", kind: "panel", title: "This folder's code" },
   { id: "articula.panel.model-needs", kind: "panel", title: "The model's libraries" },
   { id: "articula.panel.stage", kind: "panel", title: "The model: diagram, icon, 3D and text" },
   { id: "articula.panel.notch", kind: "panel", title: "Simulate and check (the notch)" },

@@ -1,0 +1,66 @@
+// What the line about a folder's code says, and which keys it has, for each who it says it to (shell/codeNotice.tsx).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CodeNotice, type HeldCode } from "../src/shell/codeNotice.tsx";
+
+const CODE: HeldCode = {
+  held: true,
+  key: "k",
+  file: "Greenhouse/package.mo",
+  path: "/lab/Greenhouse/package.mo",
+  line: 4,
+  inside: true,
+  class: "Greenhouse.readProbe",
+  changed: false,
+  shared: false,
+};
+
+/** The line's words and its keys' names, as drawn. */
+function said(more: Partial<HeldCode>) {
+  const html = renderToStaticMarkup(
+    createElement(CodeNotice, { code: { ...CODE, ...more }, onShow: () => {}, onAllow: () => {} }),
+  );
+  const text = (part: string) =>
+    part
+      .replace(/<[^>]+>/g, "")
+      .replaceAll("&#x27;", "'")
+      .trim();
+  return {
+    words: text(/<p>(.*?)<\/p>/s.exec(html)?.[1] ?? ""),
+    keys: [...html.matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map((m) => text(m[1])),
+  };
+}
+
+test("the folder's code: named by its own name and file, shown or allowed", () => {
+  assert.deepEqual(said({}), {
+    words:
+      "This folder has code that can run a program. readProbe in Greenhouse/package.mo. Until you allow it, " +
+      "the diagram is drawn without inherited parts or the values it computes.",
+    keys: ["Show code", "Allow"],
+  });
+  assert.match(said({ class: "Greenhouse.'read.it'" }).words, / 'read\.it' in /);
+});
+
+test("code that was allowed and changed since says so", () => {
+  assert.deepEqual(said({ changed: true }), {
+    words: "The code you allowed has changed. readProbe in Greenhouse/package.mo, changed outside Articula.",
+    keys: ["Show code", "Allow"],
+  });
+});
+
+test("a guest of a shared hub has no key to allow, and none to show what it can't open", () => {
+  const words =
+    "This hub has code that can run a program. readProbe in Greenhouse/package.mo. " +
+    "Only the person who shares the hub can allow it.";
+  assert.deepEqual(said({ shared: true }), { words, keys: ["Show code"] });
+  assert.deepEqual(said({ shared: true, path: "", inside: false }).keys, []);
+});
+
+test("code that couldn't be checked has nothing to allow", () => {
+  assert.deepEqual(said({ key: "", class: "", file: "", path: "" }), {
+    words: "Articula couldn't check this folder's code. It isn't evaluated.",
+    keys: [],
+  });
+});

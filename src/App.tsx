@@ -30,6 +30,7 @@ import { StudioContext, type StudioModel } from "./model/types.ts";
 import { socketOf } from "./omc/address.ts";
 import { OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
+import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Focus, Stage } from "./shell/commands.ts";
 import { docsAt, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
@@ -105,7 +106,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // URL's until the workspace is read. The store refuses every edit with these words; the views lock.
   const [example, setExample] = useState<PlaceExample | null>(opened ? { id: opened.id, name: opened.name } : null);
   const readOnly = example ? exampleWords(example.name) : undefined;
-  const { api, actions, error, stage } = useStudioStore(omc, status, readOnly);
+  const { api, actions, error, stage, reread } = useStudioStore(omc, status, readOnly);
   const [popover, setPopover] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the component dialog's part
   // library classes opened read-only (gap 08), each a lock tab (`lib:<class>`, shell/strip.ts), and the one shown (null:
@@ -423,6 +424,17 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     show,
     strip,
   });
+  // the folder's code, held back until it is allowed: one line for the folder, under an example's
+  const showCode = ({ class: cls, path, line, inside }: HeldCode) => {
+    // outside the folder: read-only, as a library's file, so the folder stays open
+    if (!inside) return openLib({ cls, file: path, line });
+    setShownLib(null);
+    setStageView("text");
+    if (path === model?.file) return setSourceLine(line);
+    pendingLine.current = line;
+    void openDocument(path, undefined, true, true);
+  };
+  const held = useCodeNotice(omc, place?.root, showCode, reread, fail);
   const {
     apps,
     describeFile,
@@ -731,7 +743,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 actions,
                 added,
                 api,
-                banner,
+                banner: held ? (
+                  <>
+                    {banner}
+                    {held}
+                  </>
+                ) : (
+                  banner
+                ),
                 canExport,
                 changed,
                 checkAll,

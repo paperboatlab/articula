@@ -1,35 +1,53 @@
-# Run
+# Run simulations
 
-Check a model, simulate it and set up how it runs.
+Check a model, run it, and run it again with other values.
 
-**Tasks**
+A simulation computes how the variables of a model change from a start time to a stop time. OpenModelica does it in two steps: it builds a program from the model, which takes a few seconds, and then runs that program, which is often much faster. That is why Articula has two keys. **Simulate** builds and runs. **Re-simulate** runs the program again with other parameter values and skips the build.
+
+A model runs when it is **balanced**, which means that it has as many equations as unknowns. Check it first when you have changed its structure; the check is quick and names what is missing.
+
+> [!note] Picture: articula-run-result
+> **Shows:** a model and the curves of its last run.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open in the **Text** view; run once; `x` and `v` ticked; the panel on **Plots**.
+> **Crop:** the model, the notch and the Simulate panel.
+> **Alt:** The text of a model and a plot of a damped oscillation.
+> **Caption:** A mass on a spring, let go 10 cm from rest: the model, and what it does in ten seconds.
+
+## Topics
+
+### Prepare
 
 ```toctree
-[[guides/run/set-up-openmodelica|Set up OpenModelica: in a container, or an omc on your computer]]
-[[guides/run/check-a-model|Check a model: find errors before a run]]
-[[guides/run/simulate|Simulate: run a model to a stop time]]
-[[guides/run/set-up-a-simulation|Set up a simulation: solver, tolerance, output and flags]]
-[[guides/run/drive-inputs|Give an input a signal: constant, step, ramp or sine]]
-[[guides/run/change-parameters|Change parameters and run again: without building again]]
-[[guides/run/fix-a-stopped-run|Find why a run stopped: the time, the variables and the line]]
+[[guides/run/set-up-openmodelica]]
+[[guides/run/check-a-model]]
 ```
 
-**Concepts**
+### Run
 
-- [[concepts/openmodelica|OpenModelica and Articula]]: who does what.
-- [[concepts/runs|Runs]]: building, re-simulating and keeping a setup.
-- [[concepts/balance|Balance]]: equations and unknowns.
+```toctree
+[[guides/run/simulate]]
+[[guides/run/change-parameters]]
+[[guides/run/drive-inputs]]
+[[guides/run/set-up-a-simulation]]
+```
 
-**Reference**
+### When a run fails
 
-- [[reference/simulation-settings|Simulation settings]]: every option of a run.
-- [[reference/results|Results]]: what a run writes.
-- [[reference/messages|Messages]]: what Articula says and what to do.
+```toctree
+[[guides/run/fix-a-stopped-run]]
+```
 
-**Examples**
+## Examples
 
-- [[tutorials/bouncing-ball|A bouncing ball]]: events and a second run.
+| Example | What it shows |
+| --- | --- |
+| [[getting-started\|Getting started with Articula]] | A first run, and a second one with another value |
+| [[tutorials/bouncing-ball\|Write a bouncing ball]] | A run with events, and two runs in one plot |
+| [[guides/run/fix-a-stopped-run\|Fix a stopped run]] | A model that stops early, and how to find the cause |
 
-## See also
+## Related information
 
-- [[guides/index|How-to guides]]
+- [[concepts/runs|Runs]]: what is built, what is kept, and what a new run needs
+- [[concepts/openmodelica|OpenModelica and Articula]]: which program does what
+- [[reference/simulation-settings|Simulation settings]]: every solver and option
+- [[guides/see-results/index|See results]]: the next step

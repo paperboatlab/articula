@@ -1,6 +1,14 @@
-# Simulate
+# Simulate a model
 
 Do this to compute how the model behaves over time.
+
+> [!note] Picture: articula-simulate-done
+> **Shows:** the notch open after a run.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once; the notch open.
+> **Labels:** 1 **Simulate**, 2 the stop time, 3 the solver, 4 the balance, 5 the **⋯** menu.
+> **Crop:** the notch, and the plot beside it.
+> **Alt:** The open notch with Simulate, the stop time and the solver, beside a plot.
+> **Caption:** The notch after a run: the time it took, and the keys for the next one.
 
 ## Steps
 
@@ -12,11 +20,6 @@ Do this to compute how the model behaves over time.
 
 A status line shows "compiling" and then "simulating" with the time passed, and at the end "completed in" so many ms. The plot shows up to three variables. The variables list holds every result.
 
-> [!note] Screenshot placeholder: articula-simulate-done
-> **Shows:** the window after a run.
-> **State:** a mass–spring–damper simulated to 5 s.
-> **Label:** 1 Simulate; 2 the model to run; 3 the stop time; 4 the solver chip; 5 the balance; 6 the plot; 7 the variables list.
-> **Crop:** whole window 1440x900. Light and dark.
 
 ## Variations
 

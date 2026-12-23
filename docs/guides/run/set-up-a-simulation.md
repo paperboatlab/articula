@@ -2,6 +2,13 @@
 
 Do this to choose the solver, the tolerance, the output or a flag of the run.
 
+> [!note] Picture: articula-set-up-a-simulation-dialog
+> **Shows:** the Simulation setup dialog on its first tab.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; {menu}`Model > Simulation setup…`; tab **General**; **Keep in the model** on.
+> **Crop:** the dialog.
+> **Alt:** The Simulation setup dialog with start and stop time, solver and tolerance.
+> **Caption:** The first tab: times, solver and tolerance.
+
 ## Steps
 
 1. Choose the solver chip in the notch, or {menu}`Model > Simulation setup…`.
@@ -11,11 +18,6 @@ Do this to choose the solver, the tolerance, the output or a flag of the run.
 5. Leave **Keep in the model** on to write the setup into the model.
 6. Choose **Done**, or **Simulate** to run at once.
 
-> [!note] Screenshot placeholder: articula-set-up-a-simulation-dialog
-> **Shows:** the Simulation setup dialog on General.
-> **State:** DASSL chosen, tolerance 1e-6, Keep in the model on.
-> **Label:** 1 the three tabs; 2 the method groups; 3 tolerance; 4 intervals; 5 Keep in the model; 6 Simulate, Defaults, Done.
-> **Crop:** the dialog. Light and dark.
 
 ## What you see
 

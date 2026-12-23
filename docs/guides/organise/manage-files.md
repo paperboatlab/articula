@@ -1,31 +1,50 @@
 # Manage files
 
-Do this to rename, copy, move or delete models in **Files**.
+Rename, copy, move and delete models in **Files**, and take any of it back.
 
-## Steps
+Files lists the classes of your folder or hub: packages with their classes inside, in the order the package gives them, and other files below. The letter in front of a class tells its kind, for example **M** for a model and **C** for a connector. {kbd}`Ctrl B` shows and hides the panel.
 
-1. Press {kbd}`Ctrl B` and choose **Files**.
-2. Open the menu of a row with a right click.
-3. Choose **Rename…**, **Duplicate…**, **Copy path** or **Move to trash**.
+## Rename, duplicate and move
 
-## What you see
+Right-click a class to open its menu.
 
-Files shows the change. A package's `package.order` is kept up to date.
+| To | Do this |
+| --- | --- |
+| Give it another name | **Rename…**. The file and the class inside it get the name together. |
+| Make a copy | **Duplicate…**, then type a name for the copy. Two classes in one folder can't share a name. |
+| Put it into a package | Drag its row onto the package. |
+| Take its path | **Copy path** |
 
-## Variations
+For several classes at once, choose them with {kbd}`Ctrl` click or {kbd}`Shift` click.
 
-- **Move into a package:** drag the class onto the package.
-- **Undo:** in Files, {kbd}`Ctrl Z` undoes a move to trash, a rename or a move; {kbd}`Ctrl Shift Z` redoes it. The last 50 steps are kept until another folder opens.
-- **Several at once:** {kbd}`Ctrl` click and {kbd}`Shift` click choose more than one.
-- **Show a tab's model in the tree:** choose **Reveal in Files** in the tab's menu.
-- **Marks:** in a folder under Git, Files marks changed and new files. A hub shows none.
+In a folder under Git, a letter at the end of a row marks a class that changed since the last commit (**M**) or that Git doesn't know yet (**U**). In a hub, Malachite keeps the history and Files shows no marks.
 
-## If it doesn't work
+## Delete, and bring back
 
-- "is already in …": a class of that name is there. Use another name.
-- An example's files cannot be changed.
+**Move to trash** in the menu, or {kbd}`Del`, takes a class out of the folder and keeps it in the trash for 30 days.
+
+- Straight after, press **Undo** in the message, or {kbd}`Ctrl Z` while Files has the focus. The last 50 steps in Files (deletes, renames, moves and new files) can be undone one by one.
+- Later, open the **⋯** menu of Files and choose **Trash (n)…**, then **Restore**. If the name was taken meanwhile, the class comes back beside the new one, as `Name (restored).mo`.
+
+> [!note] Picture: articula-manage-files-trash
+> **Shows:** the trash with two deleted models.
+> **State:** the example *03 Tank loop* copied to a folder `tank-loop`; `Control` and `Gain` moved to the trash; Files' **⋯** and **Trash (2)…**.
+> **Crop:** the dialog.
+> **Alt:** The trash with two models and keys to restore or delete them.
+> **Caption:** Deleted models stay in the trash for 30 days.
+
+**Delete forever** and **Empty trash** in the same dialog remove files for good; both ask first.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| *… is already in …: open that one, or rename yours* | The folder has a class of that name. Give yours another one. |
+| A row has no **Rename…** or **Move to trash** | The folder is an example, which is read-only. [[guides/organise/open-examples\|Copy it]] to change it. |
+| A class isn't in the trash any more | It was there for more than 30 days, or somebody emptied the trash. |
 
 ## See also
 
-- [[guides/organise/recover-from-trash|Recover from the trash]]
-- [[guides/organise/make-a-package|Make a Paperboat package]]
+- **Topics:** [[guides/organise/open-and-save|Open and save models]], [[guides/organise/make-a-package|Make a package]]
+- **Reference:** [[reference/interface#files|Files]] and [[reference/interface#trash|Trash]] in the interface
+- **Paperboat:** [Manage files](pb:paperboat/guides/organise/files), [The trash](pb:paperboat/guides/organise/trash)

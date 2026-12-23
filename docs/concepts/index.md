@@ -1,17 +1,32 @@
 # Concepts
 
-How Articula thinks about models, runs and files.
+What the things in Articula are, and why they behave as they do. Each page has a small example. If you know the physics but not Modelica, start with [[concepts/models-and-text|Models and text]].
+
+## Topics
+
+### Models
 
 ```toctree
-[[concepts/models-and-text|Models and text: the .mo file is the model]]
-[[concepts/openmodelica|OpenModelica and Articula: who does the work, and when your code runs]]
-[[concepts/balance|Balance: equations and unknowns]]
-[[concepts/runs|Runs: building, running again and keeping a setup]]
-[[concepts/workspaces|Folders and hubs: where models live]]
-[[concepts/libraries|Libraries: what a model is built from]]
-[[concepts/stations|Stations: a model packaged for Simplicial]]
+[[concepts/models-and-text]]
+[[concepts/balance]]
+[[concepts/libraries]]
 ```
 
-## See also
+### Simulation
 
-- [[guides/index|How-to guides]]
+```toctree
+[[concepts/openmodelica]]
+[[concepts/runs]]
+```
+
+### Files and other apps
+
+```toctree
+[[concepts/workspaces]]
+[[concepts/stations]]
+```
+
+## Related information
+
+- [[tutorials/index|Tutorials and examples]]
+- [Concepts of Paperboat](pb:paperboat/concepts/index)

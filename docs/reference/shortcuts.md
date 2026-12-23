@@ -1,4 +1,4 @@
-# Shortcuts
+# Keyboard shortcuts
 
 The keys of Articula. {kbd}`Ctrl` is {kbd}`Cmd` on a Mac. {kbd}`Ctrl /` opens this list in the app, except in the text editor, where it comments a line.
 

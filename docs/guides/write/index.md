@@ -1,35 +1,53 @@
-# Write
+# Write models
 
-Make a model, as a diagram of parts or as Modelica text. Both show the same `.mo` file.
+Draw a model from parts, or write it as Modelica text.
 
-**Tasks**
+A model is one class in a `.mo` file. You can look at it in several ways, and they all change the same file: the **Diagram** shows its parts and the wires between them, the **Text** shows its Modelica source, and the **Icon** shows how it looks as a part of another model. Draw when the system is built from known components, such as resistors, springs or controllers. Write text when you have the equations. Most models are a mix: small parts written as text, put together in a diagram.
+
+Everything you write in Modelica is a class. A **model** or **block** holds equations and parts, a **connector** says how parts join, a **record** groups values, a **function** computes, and a **package** keeps classes together.
+
+> [!note] Picture: articula-write-diagram
+> **Shows:** a diagram with the parts of the library beside it.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view, fitted; **Library** at the left on `Modelica.Mechanics.Rotational.Components`.
+> **Crop:** the Library and the diagram.
+> **Alt:** Library parts as cards, and the diagram of a DC motor.
+> **Caption:** Parts come from the Library at the left and are wired on the diagram.
+
+## Topics
+
+### Models and other classes
 
 ```toctree
-[[guides/write/make-a-class|Make a model or another class: a new file with a model, block, connector, record or function]]
-[[guides/write/draw-a-diagram|Draw a diagram: place parts and wire them]]
-[[guides/write/set-parameters|Set a part's parameters: give each part its values]]
-[[guides/write/edit-as-text|Write a model as text: edit the Modelica source]]
-[[guides/write/draw-an-icon|Draw an icon: draw a class's icon and place its connectors]]
-[[guides/write/choose-the-interface|Choose inputs, outputs and Paperboat parameters: say what the model shows outside]]
-[[guides/write/use-a-library-class|Start from a library class: read it, duplicate it or extend it]]
+[[guides/write/make-a-class]]
+[[guides/write/edit-as-text]]
+[[guides/write/use-a-library-class]]
 ```
 
-**Concepts**
+### Diagrams
 
-- [[concepts/models-and-text|Models and text]]: how the diagram and the text stay one model.
-- [[concepts/balance|Balance]]: why a model needs as many equations as unknowns.
+```toctree
+[[guides/write/draw-a-diagram]]
+[[guides/write/set-parameters]]
+```
 
-**Reference**
+### What others see of a model
 
-- [[reference/interface|Interface]]: every panel and dialog.
-- [[reference/shortcuts|Shortcuts]]: keys and canvas gestures.
-- [[reference/modelica-support|Modelica support]]: what of the language the editor shows and changes.
+```toctree
+[[guides/write/choose-the-interface]]
+[[guides/write/draw-an-icon]]
+```
 
-**Examples**
+## Examples
 
-- [[tutorials/rc-circuit|A circuit from library parts]]: a diagram from start to result.
-- [[tutorials/bouncing-ball|A bouncing ball]]: a model written as text.
+| Example | What it shows |
+| --- | --- |
+| [[tutorials/rc-circuit\|Build an RC circuit from parts]] | A diagram from the first part to the plot |
+| [[tutorials/bouncing-ball\|Write a bouncing ball]] | A model written as text, with an event |
+| [[tutorials/two-tanks\|Make two tanks and a pipe]] | A connector, two parts and their icons in a package of your own |
 
-## See also
+## Related information
 
-- [[guides/index|How-to guides]]
+- [[concepts/models-and-text|Models and text]]: what a model, a connector and an equation are
+- [[concepts/balance|Balanced models]]: why a model needs as many equations as unknowns
+- [[reference/modelica-support|Modelica support]]: which parts of the language each view shows and changes
+- [[reference/shortcuts|Keyboard shortcuts]]

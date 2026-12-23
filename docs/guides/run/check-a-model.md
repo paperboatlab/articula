@@ -9,15 +9,23 @@ Do this after a change, to find errors before a run.
 3. Read the result in the notch.
 4. If there are errors, open the Console with {kbd}`` Ctrl ` `` and choose the **Messages** tab.
 
-> [!note] Screenshot placeholder: articula-check-a-model-messages
-> **Shows:** the Console on its Messages tab.
-> **State:** a model with one undeclared variable, just checked.
-> **Label:** 1 the count of errors and warnings; 2 one message; 3 Check model; 4 the badge on the Console key.
-> **Crop:** whole window 1440x900. Light and dark.
+> [!note] Picture: articula-check-a-model-notch
+> **Shows:** the open notch of a model with one equation too few.
+> **State:** the model `Tank` of this page without its last equation, saved and checked; the notch open.
+> **Crop:** the notch and the lines of text above it.
+> **Alt:** The notch says under-determined by 1.
+> **Caption:** The notch counts: three unknowns, two equations.
 
 ## What you see
 
 A check mark in the notch: the model is balanced and has no errors.
+
+> [!note] Picture: articula-check-a-model-messages
+> **Shows:** an error in the Console, with its file and line.
+> **State:** the model `Tank` of this page with the misspelt name, checked; the Console on **Messages**; the error selected.
+> **Crop:** the Console.
+> **Alt:** An error card in the Console with the name that was not found and a link to its line.
+> **Caption:** A message says what is wrong and where. Its link opens the line.
 
 ## Variations
 

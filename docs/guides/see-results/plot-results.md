@@ -2,6 +2,13 @@
 
 Do this to see how variables change over a run.
 
+> [!note] Picture: articula-plot-results-xy
+> **Shows:** the velocity over the position: a spiral.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once; **+ New plot**, **x–y**, `x` across and `v` up; the panel on **Plots**.
+> **Crop:** the Simulate panel.
+> **Alt:** A plot of velocity over position: a spiral that ends at the origin.
+> **Caption:** Velocity over position. The spiral ends where the mass comes to rest.
+
 ## Steps
 
 1. Run the model.
@@ -10,11 +17,6 @@ Do this to see how variables change over a run.
 4. To plot one variable against another, choose **x–y**, then tick the x variable and then the y variable.
 5. Choose **CSV** to download the series of the plot.
 
-> [!note] Screenshot placeholder: articula-plot-results-xy
-> **Shows:** the Simulate panel with two plot tabs, the second an x–y plot.
-> **State:** an oscillator simulated twice with different damping; position ticked as x and velocity as y.
-> **Label:** 1 the plot tabs and **+**; 2 **time** and **x–y**; 3 the run chips; 4 **CSV**; 5 the variables list with its filter.
-> **Crop:** the Simulate panel. Light and dark.
 
 ## What you see
 

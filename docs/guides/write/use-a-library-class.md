@@ -2,6 +2,13 @@
 
 Do this to read a class of a library, or to make your own model from it.
 
+> [!note] Picture: articula-use-a-library-class-card
+> **Shows:** a card of the Library with its menu open.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; **Library** on `Modelica.Electrical.Analog.Basic`; the menu **⋯** of `Resistor` open.
+> **Crop:** the Library.
+> **Alt:** The card of a resistor with a menu: add, open, duplicate, extend, documentation, copy name.
+> **Caption:** The menu of a card opens the class, copies it or extends it.
+
 ## Steps
 
 1. Press {kbd}`Ctrl B` and choose the **Library** tab.

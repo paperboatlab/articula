@@ -1,6 +1,14 @@
-# Change parameters and run again
+# Run again with other values
 
 Do this to try values without building the model again.
+
+> [!note] Picture: articula-change-parameters-runs
+> **Shows:** two runs with different damping, and the changed parameter.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once, then `d` set to 2 under **Parameters** and **Re-simulate** pressed; `x` ticked; the panel on **Plots**.
+> **Labels:** 1 the runs, 2 the changed parameter, 3 **Keep in model**.
+> **Crop:** the Simulate panel.
+> **Alt:** Two oscillations in one plot, the earlier one dashed, and the parameter d below.
+> **Caption:** With four times the damping the mass comes to rest sooner. The run before is dashed.
 
 ## Steps
 

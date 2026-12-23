@@ -1,6 +1,13 @@
-# A bouncing ball
+# Write a bouncing ball
 
 You write a model with an event and see the event in the plot.
+
+> [!note] Picture: articula-bouncing-ball-plot
+> **Shows:** the height of the ball for two runs.
+> **State:** `BouncingBall` run with `e` = 0.7, then `e` set to 0.5 under **Parameters** and **Re-simulate** pressed; `h` ticked; the panel on **Plots**.
+> **Crop:** the Simulate panel.
+> **Alt:** A plot of the height of a bouncing ball for two runs, the earlier one dashed.
+> **Caption:** The harder ball is dashed. The softer one comes to rest sooner.
 
 ## Write the model
 
@@ -37,14 +44,9 @@ The plot shows the ball falling, then bouncing lower each time. The first bounce
 
 The new bounces are lower. The earlier run stays on the plot, dashed.
 
-> [!note] Screenshot placeholder: articula-bouncing-ball-plot
-> **Shows:** the plot of `h` for two runs.
-> **State:** `Ball` run with `e = 0.8` and re-simulated with `e = 0.5`, stop time 2 s.
-> **Label:** 1 the earlier run, dashed; 2 the new run; 3 the run chips.
-> **Crop:** the Simulate panel. Light and dark.
 
 ## See also
 
 - [[guides/write/edit-as-text|Write a model as text]]
-- [[guides/run/change-parameters|Change parameters and run again]]
+- [[guides/run/change-parameters|Run again with other values]]
 - [[reference/modelica-support|Modelica support]]

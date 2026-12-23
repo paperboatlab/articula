@@ -1,29 +1,44 @@
-# Organise
+# Organise models and libraries
 
-Keep models in folders and hubs, group them in packages, and manage the libraries they use.
+Keep your models in folders, and give them the libraries they need.
 
-**Tasks**
+Articula works in one folder at a time. Its models show in **Files**, and what you make from them (results, stations, exports) goes into the same folder. A hub is a folder that the other Paperboat apps can open too and that keeps a history; use one when a model belongs to a project with notes, scripts or flows. Inside a folder, a Modelica **package** groups classes that belong together.
+
+A **library** is a package that somebody else made, such as the Modelica Standard Library with its thousands of ready parts. Libraries are installed once and are there in every folder.
+
+> [!note] Picture: articula-organise-files
+> **Shows:** Files with a package unfolded.
+> **State:** the example *03 Tank loop* copied to a folder `tank-loop`; the packages `Basics` and `Basics.Interfaces` unfolded; `Loop` open in the **Diagram** view.
+> **Crop:** Files and the diagram.
+> **Alt:** A package with models, a record, a function and a connector in Files, and the diagram of its top model.
+> **Caption:** The package `Basics` in Files. The letter tells the kind of each class.
+
+## Topics
+
+### Folders and files
 
 ```toctree
-[[guides/organise/open-and-save|Open and save: folders, hubs and files]]
-[[guides/organise/open-examples|Open and copy an example: start from a working model]]
-[[guides/organise/manage-files|Manage files: rename, duplicate, move and delete]]
-[[guides/organise/recover-from-trash|Recover from the trash: undo a delete]]
-[[guides/organise/manage-libraries|Manage libraries: install, upgrade and load libraries]]
-[[guides/organise/get-a-missing-library|Get a library a model needs: what Articula offers when you open it]]
-[[guides/organise/make-a-package|Make a Paperboat package: share your models as a library]]
+[[guides/organise/open-and-save]]
+[[guides/organise/open-examples]]
+[[guides/organise/manage-files]]
 ```
 
-**Concepts**
+### Libraries and packages
 
-- [[concepts/workspaces|Folders and hubs]]: where models live.
-- [[concepts/libraries|Libraries]]: what a model uses.
+```toctree
+[[guides/organise/manage-libraries]]
+[[guides/organise/make-a-package]]
+```
 
-**Reference**
+## Examples
 
-- [[reference/formats|File formats]]: the files Articula reads and writes.
-- [[reference/interface|Interface]]: Files, Library and their dialogs.
+| Example | What it shows |
+| --- | --- |
+| [[tutorials/two-tanks\|Make two tanks and a pipe]] | A package made from an empty folder |
+| [[tutorials/index\|03 Tank loop]] | A finished package with every kind of class |
 
-## See also
+## Related information
 
-- [[guides/index|How-to guides]]
+- [[concepts/workspaces|Folders and hubs]]: where models live
+- [[concepts/libraries|Libraries]]: how a model finds the classes it uses
+- [[reference/formats|File formats]]: the files Articula reads and writes

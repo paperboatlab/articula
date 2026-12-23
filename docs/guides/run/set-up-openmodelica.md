@@ -2,6 +2,13 @@
 
 Do this once on each computer. Without OpenModelica, Articula cannot check, simulate or export.
 
+> [!note] Picture: articula-set-up-openmodelica-runtime-key
+> **Shows:** the list that the OpenModelica key opens.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; OpenModelica runs in a container; its key in the bar pressed.
+> **Crop:** the right end of the bar and the list below it.
+> **Alt:** A list with OpenModelica, its version and how it runs.
+> **Caption:** The key in the bar shows the version of OpenModelica and where it runs.
+
 Paperboat runs OpenModelica as its `omc` runtime, in a container with podman or docker. Articula can also use an `omc` installed on your computer and on your `PATH`.
 
 ## Steps
@@ -10,11 +17,6 @@ Paperboat runs OpenModelica as its `omc` runtime, in a container with podman or 
 2. Install Articula from Paperboat, which downloads the `omc` runtime too. `paperboat runtime pull omc` downloads it by hand.
 3. Check the key at the top of the window. It shows **OpenModelica** and its version.
 
-> [!note] Screenshot placeholder: articula-set-up-openmodelica-runtime-key
-> **Shows:** the top bar with the OpenModelica key.
-> **State:** OpenModelica up, no work running.
-> **Label:** 1 the OpenModelica key with its version; 2 the Console key.
-> **Crop:** the top bar. Light and dark.
 
 ## What you see
 

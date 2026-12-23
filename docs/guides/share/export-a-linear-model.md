@@ -2,6 +2,13 @@
 
 Do this to design a controller from the model's A, B, C and D matrices.
 
+> [!note] Picture: articula-export-a-linear-model-dialog
+> **Shows:** the export dialog on Linear model, with an operating point.
+> **State:** the model of this page; {kbd}`Ctrl E`; **Linear model**, language **Python**, an operating point filled in.
+> **Crop:** the dialog.
+> **Alt:** The export dialog with a language, an operating point and a time.
+> **Caption:** The operating point is where the model is made linear.
+
 ## Steps
 
 1. Open the model.

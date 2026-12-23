@@ -1,97 +1,147 @@
-# Getting started
+# Getting started with Articula
 
-In about fifteen minutes you install Articula, write a first-order model, simulate it, change a parameter and save the results.
+Articula is the Paperboat app for physical modelling. You write the equations of a system or draw it from ready parts, and Articula simulates it and plots what it does.
 
-## Install
+On this page you write a model of a cup of coffee that cools down, run it, try a better cup and save the result. It takes about ten minutes, and the first start of OpenModelica takes a few more.
 
-You need:
+> [!note] Picture: articula-getting-started-window
+> **Shows:** the whole window with a DC motor: its diagram in the middle, the speeds of rotor and load at the right.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view, fitted; run once; `load.w` and `rotor.w` ticked, nothing else; nothing selected; Source and Simulate on **Both** with **Flat model**.
+> **Labels:** 1 menu bar, 2 the folder, 3 Files and Library, 4 the views, 5 the model, 6 the notch, 7 Source and Simulate, 8 the keys at the right end of the bar (Check, Console, OpenModelica).
+> **Crop:** whole window.
+> **Alt:** The Articula window with the diagram of a DC motor and a plot of two speeds.
+> **Caption:** The example *04 DC motor* after a run: its parts in the middle, the speeds of its rotor and its load at the right.
 
-- Paperboat, which installs and starts Articula. See [Getting started (Paperboat)](pb:paperboat/getting-started).
-- OpenModelica. Paperboat runs it in a container with podman or docker, or Articula uses an `omc` installed on your computer. See [[guides/run/set-up-openmodelica|Set up OpenModelica]].
+## The Articula window
 
-1. Install Articula from the Launcher, or run `paperboat app install articula`.
-2. Make an empty folder for your models, for example `~/work`.
-3. Open Articula from the Launcher.
+The numbers are those in the picture.
 
-> [!note] Screenshot placeholder: articula-getting-started-start-page
-> **Shows:** the Articula window on its Start page, with no folder open.
-> **State:** first start on a clean profile, with no recent folders or hubs.
-> **Label:** 1 the actions to open a folder, open a file and make a new model; 2 the recent list.
-> **Crop:** whole window 1440x900. Light and dark.
+1. **Menu bar.** Every command, with its key.
+2. **Folder.** The folder or hub you work in. A hub is a folder that all Paperboat apps can open. Click it to open another one.
+3. **Files** and **Library.** The models of your folder, and the ready parts to build with.
+4. **Views.** The same model as a diagram, as an icon or as text. A model of moving bodies also has a 3D view.
+5. **Model.** The model you work on, here a motor and its load.
+6. **Notch.** The small panel at the foot of the model. It says whether the model is complete, and opens when you point at it.
+7. **Source and Simulate.** The equations of the whole model, and the plots of its runs.
+8. **Keys.** Check the model, open the Console with its messages, and see how OpenModelica runs.
 
-## The first model
+## Before you start
 
-1. Press {kbd}`Ctrl Shift O` and open your folder.
-2. If Articula asks to install the Modelica Standard Library, choose **Install**. This model does not need it, but most models do.
-3. Press {kbd}`Ctrl N`, keep the name `NewModel` and choose **Create**.
-4. Open the **Text** view of the model.
-5. Replace the text with:
+You need two things:
+
+- **Paperboat with Articula.** Paperboat's guide shows how to [install it and add an app](pb:paperboat/getting-started).
+- **OpenModelica**, the program that solves the equations. Paperboat runs it in a container and downloads it at the first start, if Podman or Docker is on the computer. [[guides/run/set-up-openmodelica|Set up OpenModelica]] has the other ways.
+
+## Make a model
+
+1. Open Articula from the Launcher.
+2. Choose **Open folder…** and pick an empty folder, for example `models`.
+3. Press {kbd}`Ctrl N`, type `Coffee` as the name and press **Create**.
+4. Choose **Text** at the top right of the model.
+5. Replace the text with this and press {kbd}`Ctrl S`:
 
 ```modelica
-model NewModel
-  "A first-order decay."
-  parameter Real k = 1 "Rate";
-  Real x(start = 1, fixed = true);
+model Coffee "A cup of coffee cools down to the temperature of the room"
+  parameter Real T_room = 20 "Temperature of the room in °C";
+  parameter Real tau = 600 "Time constant of the cup in s";
+  Real T(start = 90, fixed = true) "Temperature of the coffee in °C";
 equation
-  der(x) = -k * x;
-end NewModel;
+  der(T) = (T_room - T) / tau;
+end Coffee;
 ```
 
-6. Press {kbd}`Ctrl S`.
-7. Press {kbd}`Ctrl Shift C` to check the model.
+This is Modelica, the language Articula models are written in. The model has two **parameters**, numbers that stay the same during a run, and one **variable**, `T`, which starts at 90. Below `equation` stands the physics: the temperature changes with the rate `der(T)`, fast while the coffee is much hotter than the room and slower as it comes near.
 
-The notch at the foot of the model shows that it is balanced: it has as many equations as unknowns.
+> [!note] Picture: articula-getting-started-text
+> **Shows:** the model of this page as text, with *balanced* in the notch below it.
+> **State:** a folder `models` with the model `Coffee` of this page, typed, saved and checked with {kbd}`Ctrl Shift C`; the **Text** view; no error.
+> **Crop:** the middle of the window: tabs, text and notch.
+> **Alt:** A short Modelica model in the Text view, and a notch that says balanced.
+> **Caption:** The model as text. The notch at its foot says that it has as many equations as unknowns.
 
-> [!note] Screenshot placeholder: articula-getting-started-text
-> **Shows:** the window with `NewModel` open in the Text view.
-> **State:** the model above, saved and checked, no errors.
-> **Label:** 1 Files with `NewModel.mo`; 2 the Text view; 3 the check mark in the notch; 4 Source and Simulate on the right.
-> **Crop:** whole window 1440x900. Light and dark.
+## Run it
 
-## Simulate
+1. Point at the notch at the foot of the model. It opens.
+2. Type `3600` in the **stop** field, for one hour, and press {kbd}`Enter`.
 
-1. Press {kbd}`Ctrl R`.
+OpenModelica turns the model into a program and runs it. When it is done, the plot at the right shows `T` falling from 90 °C towards 20 °C. After ten minutes, which is `tau`, it is down to 45.8 °C.
 
-The first run builds the model, which takes longer than the next ones. When it ends, a plot shows `x` falling from 1 towards 0. After one second it is about 0.37.
+## Change it and run it again
 
-2. In the variables list, under **Parameters**, set `k` to `3`.
-3. Choose **Re-simulate**.
+A thermos cup loses its heat three times more slowly.
 
-The second run reuses the build. The plot shows the new curve, with the earlier run dashed.
+1. In the list below the plot, under **Parameters**, click `tau` and type `1800`.
+2. Press **Re-simulate** in the notch.
 
-> [!note] Screenshot placeholder: articula-getting-started-result
-> **Shows:** Source and Simulate with the plot and the variables list.
-> **State:** `NewModel` run once with `k = 1` and re-simulated with `k = 3`.
-> **Label:** 1 the plot tabs; 2 the run chips; 3 the parameter `k`; 4 the **CSV** key.
-> **Crop:** the Simulate panel. Light and dark.
+The program is built already, so the second run takes a moment. The plot shows both cups: the new run solid, the one before dashed. In the thermos cup the coffee still has 70 °C after ten minutes.
 
-## Keep the results
+> [!note] Picture: articula-getting-started-result
+> **Shows:** two cooling curves in one plot, and the parameters under it.
+> **State:** the model `Coffee` of this page run to 3600 s, then `tau` set to 1800 under **Parameters** and **Re-simulate** pressed; `T` ticked; the panel on **Plots**.
+> **Labels:** 1 the two runs, 2 the parameter `tau`, 3 the **CSV** key.
+> **Crop:** the Simulate panel.
+> **Alt:** A plot with two falling curves, the earlier one dashed, and a list of parameters below it.
+> **Caption:** The solid curve is the thermos cup, the dashed one the run before.
 
-1. In the plot, choose **CSV**.
+To make the new value part of the model, press **Keep in model** beside it.
 
-Articula downloads the series shown in the plot, as `NewModel-Plot 1.csv` or a name like it.
+## Save the result
 
-## Where to go next
+- Press {kbd}`Ctrl S` to save the model. It is one text file, `Coffee.mo`, in your folder.
+- Press **CSV** above the plot to save the curves as a table that a spreadsheet, Julia or Python can read.
 
-- [[tutorials/rc-circuit|Build a circuit from library parts]].
-- [[guides/write/draw-a-diagram|Draw a diagram]].
-- [[guides/run/set-up-a-simulation|Set up a simulation]].
+## Next steps
 
-## All the documentation
+| To | Read |
+| --- | --- |
+| Build a model from ready parts | [[tutorials/rc-circuit\|Build an RC circuit from parts]] |
+| Understand what a model is made of | [[concepts/models-and-text\|Models and text]] |
+| See more finished models | [[tutorials/index\|Tutorials and examples]] |
+| Use a model outside Articula | [[guides/share/index\|Export and share models]] |
+
+## Contents
+
+### Introduction
 
 ```toctree
 [[index]]
 [[tutorials/index]]
-[[guides/index]]
 [[concepts/index]]
-[[reference/index]]
-[[with-other-apps]]
-[[troubleshooting]]
-[[release-notes]]
-[[technical/index]]
 ```
 
-## See also
+### Topics
 
-- [[reference/interface|The window]]
-- [[concepts/models-and-text|Models and text]]
+```toctree
+[[guides/write/index]]
+[[guides/run/index]]
+[[guides/see-results/index]]
+[[guides/organise/index]]
+[[guides/share/index]]
+[[with-other-apps]]
+```
+
+### Reference
+
+```toctree
+[[reference/interface]]
+[[reference/shortcuts]]
+[[reference/commands]]
+[[reference/settings]]
+[[reference/simulation-settings]]
+[[reference/modelica-support]]
+[[reference/results]]
+[[reference/export-station]]
+[[reference/export-fmu]]
+[[reference/export-linear-model]]
+[[reference/export-equations]]
+[[reference/formats]]
+[[reference/messages]]
+[[troubleshooting]]
+[[release-notes]]
+```
+
+### For developers
+
+```toctree
+[[technical/index]]
+```

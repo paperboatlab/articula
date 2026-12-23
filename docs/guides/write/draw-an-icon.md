@@ -2,6 +2,14 @@
 
 Do this to give a class its own picture and to place its connectors on it.
 
+> [!note] Picture: articula-draw-an-icon-view
+> **Shows:** the icon of a tank in the Icon view, with its panel.
+> **State:** `Tanks.Tank` of the tutorial *Make two tanks and a pipe* in the **Icon** view; the blue rectangle of the water selected.
+> **Labels:** 1 the tools, 2 grid and snap, 3 the shape's properties, 4 the layers, 5 the connectors, 6 the icon in its real size.
+> **Crop:** the Icon view and the panel at its right.
+> **Alt:** The icon of a tank with drawing tools above it and its properties at the right.
+> **Caption:** The icon of `Tank`. The selected shape is the water.
+
 ## Steps
 
 1. Open the class and choose the **Icon** view.
@@ -11,11 +19,6 @@ Do this to give a class its own picture and to place its connectors on it.
 5. To place a connector, choose the pin tool, select the connector and click an edge.
 6. Choose **Save**.
 
-> [!note] Screenshot placeholder: articula-draw-an-icon-view
-> **Shows:** the Icon view with its right panel.
-> **State:** a block with a rectangle, a text and two connectors placed; the rectangle selected.
-> **Label:** 1 the tools; 2 the plate; 3 Shape; 4 Layers; 5 Connectors; 6 Plate size; 7 Save.
-> **Crop:** whole window 1440x900. Light and dark.
 
 ## What you see
 

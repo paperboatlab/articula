@@ -2,6 +2,13 @@
 
 Do this to write equations, algorithms or anything a diagram cannot show.
 
+> [!note] Picture: articula-edit-as-text-error
+> **Shows:** a missing semicolon marked in the text.
+> **State:** the model `Coffee` of *Getting started with Articula* in the **Text** view, with the semicolon after its equation deleted; the pointer on the marked place, so that its message shows.
+> **Crop:** the text and the message.
+> **Alt:** A line of a model underlined, with a message and a key that adds the semicolon.
+> **Caption:** The line with the mistake is marked. **Add ;** repairs it.
+
 ## Steps
 
 1. Open the model and choose the **Text** view.

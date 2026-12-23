@@ -1,4 +1,4 @@
-# Choose inputs, outputs and Paperboat parameters
+# Choose inputs and outputs
 
 Do this to say what a model takes, gives and lets Paperboat set, before you export a station.
 
@@ -12,15 +12,23 @@ Do this to say what a model takes, gives and lets Paperboat set, before you expo
 6. Under **Paperboat block**, choose the side and position of each pin.
 7. Choose **Save pins**.
 
-> [!note] Screenshot placeholder: articula-choose-the-interface-sheet
-> **Shows:** the Variables sheet on its **paperboat** tab.
-> **State:** a model with one input, one output and two parameters, one of them passed.
-> **Label:** 1 the tabs; 2 a passed parameter; 3 the block preview; 4 the pin side and position; 5 Save pins.
-> **Crop:** the sheet. Light and dark.
+> [!note] Picture: articula-choose-the-interface-pins
+> **Shows:** the block that Paperboat shows for the tank, with its pins.
+> **State:** the same model; the tab **paperboat**; `A` passed through, `k` off.
+> **Crop:** the sheet.
+> **Alt:** The block of a tank with an input at the left and an output at the right, and a list of its parameters.
+> **Caption:** The block as Simplicial draws it. Each pin has a side and a position.
 
 ## What you see
 
 The line under the block reads **Saved pin placement**.
+
+> [!note] Picture: articula-choose-the-interface-sheet
+> **Shows:** the variables of a tank, with its input and output.
+> **State:** the model `Tank` of the tutorial *Control a model in Simplicial*; {kbd}`Alt V`; the tab **variables**.
+> **Crop:** the sheet.
+> **Alt:** A list of the variables of a tank, with its entry points.
+> **Caption:** The Variables sheet lists what the model declares. Inputs and outputs are under **Entry points**.
 
 ## Variations
 

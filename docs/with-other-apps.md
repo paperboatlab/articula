@@ -1,6 +1,13 @@
-# With other apps
+# Work with other apps
 
 What Articula takes from and gives to the other Paperboat apps. All of them share folders, hubs and libraries: [Hubs (Paperboat)](pb:paperboat/concepts/hubs).
+
+> [!note] Picture: articula-with-other-apps-preview
+> **Shows:** a file of another app in the preview window.
+> **State:** a folder with a model and the results `run.csv` of a run; `run.csv` clicked in **Files**.
+> **Crop:** the preview window over the model.
+> **Alt:** A window over a diagram with the plot of a results file, and a key that opens it in its app.
+> **Caption:** A file of another app opens in a preview first.
 
 ## Paperboat and the Launcher
 

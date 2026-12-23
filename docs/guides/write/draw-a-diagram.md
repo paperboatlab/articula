@@ -12,15 +12,24 @@ Do this to build a model from parts, without typing equations.
 6. Press {kbd}`Ctrl S`.
 7. Press {kbd}`Ctrl Shift C`.
 
-> [!note] Screenshot placeholder: articula-draw-a-diagram-canvas
-> **Shows:** the Diagram view with the Library open beside it.
-> **State:** a mass, spring and damper on the canvas, two of them wired, a third wire being dragged.
-> **Label:** 1 the Library search; 2 a part card; 3 a part; 4 a wire; 5 the tools for text and shapes at the bottom left; 6 the minimap.
-> **Crop:** whole window 1440x900. Light and dark.
+> [!note] Picture: articula-draw-a-diagram-quick-add
+> **Shows:** the quick add box with a word typed.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view; the wire from `resistor.n` to `inductor.p` selected; {kbd}`/` pressed and `resistor` typed.
+> **Crop:** the box and the wire under it.
+> **Alt:** A search box over a diagram with a list of parts.
+> **Caption:** With a wire selected, the part goes into the wire.
 
 ## What you see
 
 The parts and wires are drawn, and the Text view holds the declarations and `connect` equations.
+
+> [!note] Picture: articula-draw-a-diagram-canvas
+> **Shows:** a wire selected on a diagram, with its bends.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view; the wire from `inductor.n` to `emf.p` selected.
+> **Labels:** 1 the views, 2 a part, 3 the selected wire, 4 text, rectangle and line, 5 the map of the diagram.
+> **Crop:** the diagram.
+> **Alt:** A diagram with one wire selected and handles on its bends.
+> **Caption:** Drag the handles of a selected wire to move its bends.
 
 ## Variations
 

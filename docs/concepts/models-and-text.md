@@ -2,6 +2,13 @@
 
 A model is a class in a `.mo` file. The diagram, the icon, the variables and the text are views of that one file.
 
+> [!note] Picture: articula-models-and-text-parts
+> **Shows:** a cup of coffee built from three parts.
+> **State:** the model `CoffeeParts` of this page in the **Diagram** view, fitted; nothing selected.
+> **Crop:** the diagram.
+> **Alt:** A heat capacitor, a thermal conductor and a fixed temperature, wired in a row.
+> **Caption:** The coffee, its cup and the room: three parts, two wires.
+
 ## Why
 
 The file stays plain Modelica. Other tools read it, and you can keep it under version control.

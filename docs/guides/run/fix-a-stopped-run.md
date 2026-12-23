@@ -1,6 +1,13 @@
-# Find why a run stopped
+# Fix a stopped run
 
 Do this when a run fails to start or ends early.
+
+> [!note] Picture: articula-fix-a-stopped-run-card
+> **Shows:** the card of a run that stopped early.
+> **State:** the model `Tank` of this page, run to 100 s; it stops when the tank overflows.
+> **Crop:** the Simulate panel.
+> **Alt:** A card that says that the simulation stopped, with the message of the model and three keys.
+> **Caption:** The card says when the run stopped and why. Its first key plots the variables of the condition.
 
 ## Steps
 
@@ -9,11 +16,6 @@ Do this when a run fails to start or ends early.
 3. Choose **Open line N** to go to the line it names.
 4. Choose **Show the log** to read OpenModelica's words.
 
-> [!note] Screenshot placeholder: articula-fix-a-stopped-run-card
-> **Shows:** the stopped-run card.
-> **State:** a run that stops part way, for example a division by a value that reaches zero.
-> **Label:** 1 the heading with the time; 2 Plot to that time; 3 Open line; 4 Show the log; 5 the notch's "Stopped at".
-> **Crop:** whole window 1440x900. Light and dark.
 
 ## What you see
 

@@ -1,4 +1,4 @@
-# Read the flat model and the C++
+# Read the flat model
 
 Do this to see the equations OpenModelica makes from your model, or the ordinary differential equations Articula writes for a station.
 

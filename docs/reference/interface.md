@@ -12,11 +12,13 @@ The top bar holds the menus, the folder or hub, **Check**, the **Console** key, 
 
 {kbd}`Ctrl Shift F` is **Focus mode**: the model gets the whole window. The same key brings the parts back.
 
-> [!note] Screenshot placeholder: articula-interface-window
-> **Shows:** the whole window with a model open and both side parts open.
-> **State:** a MultiBody or electrical example, simulated once.
-> **Label:** 1 menus; 2 the folder's well; 3 Check; 4 Console; 5 OpenModelica key; 6 Files and Library; 7 the model with its view switch; 8 the notch; 9 source and Simulate.
-> **Crop:** whole window 1440x900. Light and dark.
+> [!note] Picture: articula-interface-top-bar
+> **Shows:** the bar at the top of the window.
+> **State:** the hub `Furuta Lab` open with a model; no notification; at its right end the Console key without a count.
+> **Labels:** 1 the menus, 2 the hub or folder, 3 **Check**, 4 the Console, 5 OpenModelica, 6 notifications, 7 the panels.
+> **Crop:** the bar.
+> **Alt:** The bar with the menus, the hub, and the keys at its right end.
+> **Caption:** The bar.
 
 See also: [[reference/shortcuts|Shortcuts]], [[reference/commands|Commands]].
 
@@ -50,7 +52,7 @@ See also: [[guides/organise/open-examples|Open and copy an example]].
 
 The line at the top of a model that uses libraries you don't have, one row for each, with **Install**, **Update**, **Install all**, **Find in Packages…** and **Details**. **×** hides it until the file opens again.
 
-See also: [[guides/organise/get-a-missing-library|Get a library a model needs]].
+See also: [[guides/organise/manage-libraries|Install Modelica libraries]].
 
 ## The model
 
@@ -172,7 +174,7 @@ Asked before an export writes over a file: **Replace** or **Cancel**.
 
 {menu}`⋯ > Trash (n)…` in Files. **Restore**, **Delete forever** and **Empty trash**.
 
-See also: [[guides/organise/recover-from-trash|Recover from the trash]].
+See also: [[guides/organise/manage-files|Manage files]].
 
 ## Open a model
 
@@ -231,6 +233,38 @@ Asked once, with no Modelica Standard Library: **Install** or **Not now**. With 
 Shown when the page loses Articula's server. Start Articula again from the Launcher.
 
 See also: [[troubleshooting|Troubleshooting]].
+
+> [!note] Picture: articula-interface-files
+> **Shows:** Files with a package, a model with a change and other files.
+> **State:** the example *03 Tank loop* copied to a folder `tank-loop`, under Git, `Tank.mo` changed and saved; `Basics` unfolded; a folder `stations` below.
+> **Labels:** 1 the tabs, 2 the number of classes, 3 **New class…**, 4 **New package…**, 5 the menu with undo and the trash, 6 a package, 7 the kind of a class, 8 changed since the last commit.
+> **Crop:** Files.
+> **Alt:** Files with a package, letters for the kinds of class, and a mark at a changed model.
+> **Caption:** Files.
+
+> [!note] Picture: articula-interface-diagram
+> **Shows:** a diagram with the controls around it.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open and `Rotor`, a second model, as tabs; the **Diagram** view; `resistor` selected with its popover.
+> **Labels:** 1 the open models, 2 a new model, 3 the views, 4 the popover of a part, 5 help and zoom, 6 text, rectangle and line, 7 the map, 8 the notch.
+> **Crop:** the middle of the window.
+> **Alt:** A diagram with tabs above it, a popover on a part and small keys at its foot.
+> **Caption:** The model in the Diagram view.
+
+> [!note] Picture: articula-interface-notch
+> **Shows:** the open notch of a circuit without a ground.
+> **State:** the model `RC` of the tutorial *Build an RC circuit from parts* before its ground is added, checked; the notch open.
+> **Labels:** 1 **Simulate**, 2 the stop time, 3 the solver, 4 the balance, 5 a hint with its **Fix**, 6 the **⋯** menu.
+> **Crop:** the notch.
+> **Alt:** The open notch with Simulate, stop time, solver, balance and a hint with Fix: Ground.
+> **Caption:** The open notch.
+
+> [!note] Picture: articula-interface-simulate
+> **Shows:** Source and Simulate after two runs.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once, then re-simulated with `d` = 2; the panel on **Both**; two plots.
+> **Labels:** 1 source, both or plots, 2 the flat model or the C++, 3 the plots, 4 time or x–y, 5 **CSV**, 6 the runs, 7 the filter, 8 the parameters, 9 the variables.
+> **Crop:** the panel.
+> **Alt:** The flat model, a plot of two runs, and a list of variables and parameters.
+> **Caption:** Source and Simulate after two runs.
 
 ## See also
 

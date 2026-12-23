@@ -1,6 +1,13 @@
-# A circuit from library parts
+# Build an RC circuit from parts
 
 You draw a voltage source charging a capacitor through a resistor, and plot the capacitor voltage. You need the Modelica Standard Library ([[guides/organise/manage-libraries|Manage libraries]]).
+
+> [!note] Picture: articula-rc-circuit-diagram
+> **Shows:** the finished circuit.
+> **State:** the finished model `RC` of this page in the **Diagram** view, fitted; nothing selected.
+> **Crop:** the diagram and the notch.
+> **Alt:** The diagram of a circuit: a source, a resistor, a capacitor and a ground in a loop.
+> **Caption:** The finished circuit. The notch says that it is balanced.
 
 ## Make the model
 
@@ -26,11 +33,6 @@ You can also press {kbd}`/` on the diagram and type the name of a part.
 
 To turn a part, select it and press {kbd}`R`.
 
-> [!note] Screenshot placeholder: articula-rc-circuit-diagram
-> **Shows:** the Diagram view of `RC` with source, resistor, capacitor and ground, all wired in a loop.
-> **State:** the capacitor selected, its popover open.
-> **Label:** 1 the source; 2 the resistor; 3 the capacitor; 4 the ground; 5 the popover with `C`.
-> **Crop:** the stage and the popover. Light and dark.
 
 ## Set the values
 
@@ -48,11 +50,13 @@ A field takes SI prefixes: `1k` is 1000 and `1m` is 0.001.
 
 The plot shows the voltage rising towards 5 V. The time constant is R·C = 1 s, so after one second the voltage is about 3.2 V.
 
-> [!note] Screenshot placeholder: articula-rc-circuit-plot
-> **Shows:** the plot of the capacitor voltage and the variables list with `v` ticked.
-> **State:** `RC` simulated to 5 s.
-> **Label:** 1 the stop time; 2 the ticked variable; 3 the curve.
-> **Crop:** whole window 1440x900. Light and dark.
+
+> [!note] Picture: articula-rc-circuit-plot
+> **Shows:** the voltage of the capacitor, and the list of variables.
+> **State:** `RC` run to 5 s; only `capacitor.v` ticked; the panel on **Plots**.
+> **Crop:** the Simulate panel.
+> **Alt:** A plot of a voltage that rises to 5 V, and the variables below it.
+> **Caption:** The capacitor charges to 5 V. After one second it has 63 % of it.
 
 ## See also
 

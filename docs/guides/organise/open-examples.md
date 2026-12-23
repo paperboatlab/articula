@@ -1,4 +1,4 @@
-# Open and copy an example
+# Open an example
 
 Do this to start from a working model.
 
@@ -9,15 +9,23 @@ Do this to start from a working model.
 3. Run it as it is, or choose **Copy** on the line at the top to change it.
 4. Pick the folder for the copy.
 
-> [!note] Screenshot placeholder: articula-open-examples-banner
-> **Shows:** an example open, with its banner at the top of the model.
-> **State:** a Paperboat Modelica example, just opened.
-> **Label:** 1 the banner text; 2 the copy key.
-> **Crop:** whole window 1440x900. Light and dark.
+> [!note] Picture: articula-open-examples-search
+> **Shows:** the examples in the command search.
+> **State:** the package `paperboat-examples` installed; a folder open; {kbd}`Ctrl K` and `example` typed.
+> **Crop:** the search.
+> **Alt:** The command search with a list of examples.
+> **Caption:** Type the name of an example, or a word of it.
 
 ## What you see
 
 The copy goes into a folder with the example's name and opens in its own window.
+
+> [!note] Picture: articula-open-examples-banner
+> **Shows:** an example with its banner.
+> **State:** the example *04 DC motor* opened in place, not copied; the **Diagram** view.
+> **Crop:** the banner and the diagram below it.
+> **Alt:** A line above a diagram says that this is an example and offers to copy it.
+> **Caption:** An example is read-only. The banner copies it to a folder of yours.
 
 ## Variations
 

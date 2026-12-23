@@ -2,6 +2,13 @@
 
 Do this to run a model that has top-level inputs.
 
+> [!note] Picture: articula-drive-inputs-stimuli
+> **Shows:** an input with a step, and the level that follows.
+> **State:** the model `Tank` of the tutorial *Control a model in Simplicial*; its input `q_in` set to **step**; run once; `h` ticked; the panel on **Plots**.
+> **Crop:** the Simulate panel.
+> **Alt:** The row of an input with a step, above a plot of a level.
+> **Caption:** The inflow steps up, and the level follows.
+
 ## Steps
 
 1. Open the model. Each top-level input has a row of its own above the plot.
@@ -13,11 +20,6 @@ Do this to run a model that has top-level inputs.
 
 The plot shows the input and the outputs.
 
-> [!note] Screenshot placeholder: articula-drive-inputs-stimuli
-> **Shows:** the input rows above the plot.
-> **State:** a model with one Real input set to step, height 1 at 1 s, and simulated.
-> **Label:** 1 the signal; 2 its values; 3 the input on the plot.
-> **Crop:** the Simulate panel. Light and dark.
 
 ## Variations
 

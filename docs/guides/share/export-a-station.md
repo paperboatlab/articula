@@ -2,6 +2,13 @@
 
 Do this to run a model as a block in a Simplicial flow. You need Simplicial and podman or docker.
 
+> [!note] Picture: articula-export-a-station-dialog
+> **Shows:** the export dialog on Station.
+> **State:** the model `Tank` of the tutorial *Control a model in Simplicial*; {kbd}`Ctrl E`; **Station**.
+> **Crop:** the dialog.
+> **Alt:** The export dialog with the station's file and the parameters it keeps.
+> **Caption:** The station goes to the folder `stations`.
+
 ## Steps
 
 1. Open the model. Only a model or a block can be a station.
@@ -11,11 +18,6 @@ Do this to run a model as a block in a Simplicial flow. You need Simplicial and 
 5. Check the path, by default `stations/<model>.pst`.
 6. Export.
 
-> [!note] Screenshot placeholder: articula-export-a-station-dialog
-> **Shows:** the export dialog on Station.
-> **State:** `Lag` open and balanced, the default path.
-> **Label:** 1 the list of kinds; 2 the Path option; 3 where it goes; 4 In a terminal; 5 the export key.
-> **Crop:** the dialog. Light and dark.
 
 ## What you see
 

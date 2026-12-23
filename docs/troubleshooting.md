@@ -35,7 +35,7 @@ Symptom, cause and fix. Every message has its own entry in [[reference/messages|
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | A station export fails | A part a station cannot take, or no podman or docker | [[reference/export-station#what-a-station-cannot-take\|What a station cannot take]] |
-| "a library you don't have" | The model uses a library not installed | [[guides/organise/get-a-missing-library\|Get a library a model needs]] |
+| "a library you don't have" | The model uses a library not installed | [[guides/organise/manage-libraries\|Install Modelica libraries]] |
 | "the package index could not be read" | No network | Try again online |
 
 ## See also

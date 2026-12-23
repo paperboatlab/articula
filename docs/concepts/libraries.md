@@ -16,4 +16,4 @@ A model names what it needs in its `uses` annotation, so Articula can say what i
 ## See also
 
 - [[guides/organise/manage-libraries|Manage libraries]]
-- [[guides/organise/get-a-missing-library|Get a library a model needs]]
+- [[guides/organise/manage-libraries|Install Modelica libraries]]

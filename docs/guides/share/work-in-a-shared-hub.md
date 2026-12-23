@@ -2,6 +2,13 @@
 
 Do this to edit the same models with other people. The host shares a hub from their computer; guests use Articula in a browser.
 
+> [!note] Picture: articula-work-in-a-shared-hub-text
+> **Shows:** a model that two people edit, with both carets.
+> **State:** the hub `Furuta Lab` shared; Mei and Ada have the same model open in the **Text** view; seen by Mei.
+> **Crop:** the Text view.
+> **Alt:** The text of a model with the caret of another person and their name.
+> **Caption:** Mei sees where Ada types.
+
 ## Steps
 
 1. The host runs `paperboat share <hub folder>`.

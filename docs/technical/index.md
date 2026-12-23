@@ -1,4 +1,4 @@
-# Technical
+# Inside Articula
 
 Internals for contributors.
 
@@ -10,4 +10,3 @@ Internals for contributors.
 
 ## See also
 
-- [[reference/index|Reference]]

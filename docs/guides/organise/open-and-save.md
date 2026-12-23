@@ -1,4 +1,4 @@
-# Open and save
+# Open and save models
 
 Do this to work on models in a folder or a hub.
 
@@ -9,11 +9,12 @@ Do this to work on models in a folder or a hub.
 3. Edit it.
 4. Press {kbd}`Ctrl S`.
 
-> [!note] Screenshot placeholder: articula-open-and-save-files
-> **Shows:** Files with a folder open and two tabs above the model.
-> **State:** a folder with a package and two files; one tab kept, one in preview, one unsaved.
-> **Label:** 1 the folder's name and icon at the top; 2 Files; 3 the preview tab in italic; 4 the kept tab.
-> **Crop:** whole window 1440x900. Light and dark.
+> [!note] Picture: articula-open-and-save-start
+> **Shows:** the Start page with recent folders.
+> **State:** no folder open; recent: the hub `Furuta Lab`, the folders `motor`, `tank-loop` and `pendulum`.
+> **Crop:** whole window.
+> **Alt:** The Start page with keys to open a folder or a file, and a list of recent ones.
+> **Caption:** Without a folder, Articula shows its Start page.
 
 ## What you see
 

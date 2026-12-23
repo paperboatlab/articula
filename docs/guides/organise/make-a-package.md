@@ -1,6 +1,13 @@
-# Make a Paperboat package
+# Make a package
 
 Do this to install your models as a library in every folder, or to share them.
+
+> [!note] Picture: articula-make-a-package-dialog
+> **Shows:** the Make a package dialog.
+> **State:** the package `Tanks` of the tutorial *Make two tanks and a pipe* in the hub `Furuta Lab`; its row's menu, **Make a package from these…**; name `tanks`.
+> **Crop:** the dialog.
+> **Alt:** The Make a package dialog with the files, a name, a version and a licence.
+> **Caption:** What the package holds, its name, its version and its licence.
 
 ## Steps
 
@@ -12,11 +19,6 @@ Do this to install your models as a library in every folder, or to share them.
 6. Choose where the package goes. In a hub it is `packages/<name>/`.
 7. Choose **Make package**.
 
-> [!note] Screenshot placeholder: articula-make-a-package-dialog
-> **Shows:** the Make a package dialog.
-> **State:** two models chosen, name `my-tools`.
-> **Label:** 1 the files; 2 It becomes; 3 name; 4 version and licence; 5 where; 6 Install it for me now; 7 Make package.
-> **Crop:** the dialog. Light and dark.
 
 ## What you see
 

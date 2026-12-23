@@ -1,4 +1,4 @@
-# Balance
+# Balanced models
 
 A model can be simulated when it has as many equations as unknowns.
 

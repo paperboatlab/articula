@@ -1,4 +1,4 @@
-# A model as a Simplicial station
+# Control a model in Simplicial
 
 You export a first-order model with an input and an output, and run it in Simplicial. You need Simplicial installed and podman or docker, which build the station's module.
 
@@ -44,11 +44,19 @@ Articula builds the module and writes the station file. The first build takes th
 2. Choose **Start in Simplicial**.
 3. When the notch shows that the model runs in Simplicial, choose **Open in Simplicial**.
 
-> [!note] Screenshot placeholder: articula-station-for-simplicial-menu
+> [!note] Picture: articula-station-for-simplicial-flow
+> **Shows:** the finished flow in Simplicial, with the level on a scope.
+> **State:** the finished flow of this page in Simplicial, after a run: a set point, a PID, the station `tank` and a scope.
+> **Crop:** Simplicial's canvas with the scope.
+> **Alt:** A flow in Simplicial with a tank station, a controller and a scope.
+> **Caption:** The tank from Articula, controlled in Simplicial.
+
+> [!note] Picture: articula-station-for-simplicial-menu
 > **Shows:** the notch with its ⋯ menu open.
-> **State:** `Lag` open, checked and balanced, station started.
-> **Label:** 1 Export station; 2 Restart the station; 3 Open in Simplicial; 4 Stop the station.
-> **Crop:** the notch and the menu. Light and dark.
+> **State:** the model `Tank` of this page, checked; the notch open, then its **⋯** menu.
+> **Crop:** the notch and its menu.
+> **Alt:** The notch of the model with a menu that has Start in Simplicial.
+> **Caption:** The **⋯** menu of the notch starts the model in Simplicial.
 
 ## See also
 

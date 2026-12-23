@@ -2,6 +2,13 @@
 
 Do this to start a new model, block, connector, record or function.
 
+> [!note] Picture: articula-make-a-class-new-class
+> **Shows:** the New class sheet, filled in.
+> **State:** the package `Tanks` of the tutorial *Make two tanks and a pipe* open; {kbd}`Ctrl Shift N`; name `Valve`, kind **model**, package `Tanks`.
+> **Crop:** the sheet.
+> **Alt:** The New class sheet with a name, five kinds, a package and a preview of the text.
+> **Caption:** A model `Valve` in the package `Tanks`. The preview shows the text that Articula writes.
+
 ## Steps
 
 1. Open the folder or hub that should hold the file.
@@ -13,11 +20,6 @@ Do this to start a new model, block, connector, record or function.
 7. If it should extend another class, give the base class.
 8. Check the preview and choose **Create class**.
 
-> [!note] Screenshot placeholder: articula-make-a-class-new-class
-> **Shows:** the New class sheet.
-> **State:** a folder with one package open; name `Pump`, kind `block`, that package chosen.
-> **Label:** 1 name; 2 kind; 3 package; 4 base class; 5 the preview; 6 Create class.
-> **Crop:** the sheet. Light and dark.
 
 ## What you see
 

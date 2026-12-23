@@ -15,5 +15,5 @@ A built program can run again with other parameter values, so trying values is q
 
 ## See also
 
-- [[guides/run/change-parameters|Change parameters and run again]]
+- [[guides/run/change-parameters|Run again with other values]]
 - [[reference/simulation-settings|Simulation settings]]

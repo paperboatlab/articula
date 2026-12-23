@@ -1,4 +1,4 @@
-# Set a part's parameters
+# Set the parameters of a part
 
 Do this to give a part its values, or to pass a value up to the model.
 
@@ -11,15 +11,23 @@ Do this to give a part its values, or to pass a value up to the model.
 
 A field takes a number, also with an SI prefix such as `1k` or `4.7m`.
 
-> [!note] Screenshot placeholder: articula-set-parameters-popover
-> **Shows:** a part's popover on the diagram.
-> **State:** a `Resistor` selected, `R` set to `1k`.
-> **Label:** 1 the parameter field; 2 its unit; 3 the **=** key; 4 the ports.
-> **Crop:** the part and popover. Light and dark.
+> [!note] Picture: articula-set-parameters-dialog
+> **Shows:** the dialog of an inductor, with a start value.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; `inductor` double-clicked.
+> **Crop:** the dialog.
+> **Alt:** The dialog of an inductor with its inductance and the start value of its current.
+> **Caption:** A double click opens every parameter of a part, with its start values.
 
 ## What you see
 
 The part's declaration in the Text view has the value as a modifier.
+
+> [!note] Picture: articula-set-parameters-popover
+> **Shows:** the popover of a selected resistor.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view; `resistor` clicked once.
+> **Crop:** the part and its popover.
+> **Alt:** A resistor on a diagram with its values in a popover.
+> **Caption:** One click on a part shows its values. The resistance follows the model's parameter `R`.
 
 ## Variations
 
@@ -35,4 +43,4 @@ The part's declaration in the Text view has the value as a modifier.
 ## See also
 
 - [[guides/write/choose-the-interface|Choose inputs, outputs and Paperboat parameters]]
-- [[guides/run/change-parameters|Change parameters and run again]]
+- [[guides/run/change-parameters|Run again with other values]]

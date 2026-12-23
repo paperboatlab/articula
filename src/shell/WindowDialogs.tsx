@@ -40,6 +40,7 @@ import { AboutDialog } from "./AboutDialog.tsx";
 import { ConsoleDialog } from "./ConsoleDialog.tsx";
 import { LibraryModal } from "./Dialogs.tsx";
 import { failed, HELP, toast } from "./docs.ts";
+import { useIsGuest } from "./guest.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
 import { SettingsDialog } from "./SettingsDialog.tsx";
 
@@ -135,6 +136,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
     went,
   } = o;
   const { switcher, setSwitcher } = useWorkflow();
+  const guest = useIsGuest();
   return (
     <>
       {dialogs.library && (
@@ -159,7 +161,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
         <HelpScope id={HELP.libraries}>
           <PackageWindow
             title="Modelica libraries"
-            tags={[status.version || "omc", "yours, in every workspace"]}
+            tags={[status.version || "omc", guest ? "the host's" : "yours, in every workspace"]}
             onClose={() => closeDialog("packages")}
           >
             <Packages omc={omc} />

@@ -23,6 +23,7 @@ import { useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { ArticulaTransfer, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { HELP, news } from "./docs.ts";
+import { hubList, unreplaceable, useIsGuest } from "./guest.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
 import type { TrashList } from "./trash.ts";
 import type { Workspace } from "./workspace.ts";
@@ -119,6 +120,9 @@ export function OpenDialogs(o: OpenDialogsProps) {
     makeFolder: askMakeFolder,
     setAskMakeFolder,
   } = useWorkflow();
+  const guest = useIsGuest();
+  // the hub the pickers are over; a guest has only the shared one, as `hubs` is the host's
+  const picked = guest && place ? ({ id: place.root, name: place.name } as AppHub) : hub;
   return (
     <>
       {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}
@@ -153,27 +157,28 @@ export function OpenDialogs(o: OpenDialogsProps) {
           />
         </HelpScope>
       )}
-      {ask === "pickOpen" && place && hub && (
+      {ask === "pickOpen" && place && picked && (
         <HelpScope id={HELP["open-from-hub"]}>
           <OpenFile
             what="a model"
             types={["mo"]}
             kinds="Models"
-            hub={hub}
-            list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })}
+            hub={picked}
+            list={() => hubList(omc, place.root, guest)}
             describe={describeFile}
             onClose={() => setAsk(null)}
             onOpen={(path) => (setAsk(null), void openDocument(`${place.root}/${path}`))}
           />
         </HelpScope>
       )}
-      {ask === "pickSave" && place && hub && (
+      {ask === "pickSave" && place && picked && (
         <HelpScope id={HELP["save-to-hub"]}>
           <SaveFile
             what="the model"
             types={["mo"]}
-            hub={hub}
-            list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })}
+            hub={picked}
+            // a guest's Save as never replaces a file (shell/place.tsx numbers a taken name)
+            list={() => hubList(omc, place.root, guest).then((files) => (guest ? unreplaceable(files) : files))}
             name={modelFile ? baseName(modelFile) : `${model?.name}.mo`}
             onClose={() => setAsk(null)}
             onSave={(path) => (setAsk(null), void saveAsTo(`${place.root}/${path}`))}

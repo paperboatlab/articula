@@ -365,6 +365,23 @@ TEST_CASE("a guest names files of the hub only, none hidden and none through a l
   CHECK(refusal(hub.shared, {{"op", "read_file"}, {"file", (hub.outside / "Secret.mo").string()}}).empty());
 }
 
+// A guest's Save as is `open` with the text, and their example a copy into a folder.
+TEST_CASE("a guest writes no copy outside the hub, through a link or into an app's own folder", "[shared]") {
+  const Hub hub(true);
+  std::error_code linked;
+  fs::create_directory_symlink(hub.outside, hub.root / "away", linked);
+  std::vector<std::string> folders = {hub.outside.string(), hub.at("../outside"), hub.at(".paperboat"),
+                                      hub.at(".malachite")};
+  if (!linked) folders.push_back(hub.at("away"));
+  for (const std::string& folder : folders) {
+    INFO(folder);
+    CHECK(refusal(hub.shared, {{"op", "open"}, {"file", folder + "/Copy.mo"}, {"content", "model Copy end Copy;"}}) ==
+          "outside-workspace");
+    CHECK(refusal(hub.shared, {{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", folder}}) ==
+          "outside-workspace");
+  }
+}
+
 TEST_CASE("an op says whether it can write a .mo file of the hub", "[shared]") {
   const Hub hub(true);
   const auto writes = [&](const json& in) { return mo::guest_op(hub.shared, in); };

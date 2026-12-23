@@ -1,10 +1,13 @@
 // What a guest of a shared hub can't use, in one place: the controls, why each is off, and the server's ops it sends.
 // The server refuses those ops whatever the page shows (server/src/shared.cpp's table); test/guest.test.ts holds the
-// two together. The menus, Ctrl K and the keys get it through `guestCommands`, the pages through `guestWhy`.
+// two together. The menus, Ctrl K and the keys get it through `guestCommands`, the pages through `guestWhy`. And what
+// a guest has in place of the host's: the hub's file list from the page's tree, and Save as that replaces no file.
 import type { Command, MenuEntry } from "@paperboatlab/ui";
-import type { RecentEntry } from "@paperboatlab/ui/workspace";
+import type { FileEntry } from "@paperboatlab/ui/files";
+import { baseName, type RecentEntry } from "@paperboatlab/ui/workspace";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { OmcCalls } from "../omc/omc.ts";
+import { inWorkspace, type Workspace } from "./workspace.ts";
 
 /** A shared hub's guest, and whether the hub was shared with --run-code. */
 export type Guest = { run: boolean };
@@ -23,14 +26,11 @@ export const PACKAGES_WHY = "Only the host can install or upgrade libraries.";
 
 /** Each control: [why it is off, ...the server's host and run ops it sends]. A command's id, or the control's own. */
 export const CONTROLS: Record<string, [keyof typeof WHY, ...string[]]> = {
-  "file.open": ["desktop", "hub_files"],
   "file.openFolder": ["desktop", "open_folder"],
-  "file.saveAs": ["desktop", "hub_files"],
   "file.connect": ["desktop", "connect", "hubs"], // a browser has no Hubs window: the command isn't there
   "file.closeWorkspace": ["desktop", "close_workspace"],
   "recent.clear": ["host", "recent_forget"],
-  example: ["host", "example_open", "package_plan", "package_install"], // every `example:<id>`
-  "import-as": ["host", "hub_files"], // the dialog lists the files it reads with hub_files
+  "import-as": ["host", "hub_files"], // it writes into the model with omc edits, which a guest can't send
   "package.make": ["host", "package_make", "package_pack", "package_install_made", "package_install_state"],
   runtimes: ["host", "manage_runtimes"],
   "libraries.change": ["host", "packages", "package_install"], // the packages page's install and upgrade
@@ -46,6 +46,8 @@ export const CONTROLS: Record<string, [keyof typeof WHY, ...string[]]> = {
 /** The server's host ops no control sends for a guest: nothing to grey. */
 export const UNOFFERED = [
   "allow_code", // the notice has its Allow key only for who may run code (shell/codeNotice.tsx)
+  "example_open", // a guest's example is copied into the hub (example_copy), never opened on the host's computer
+  "package_plan", // nor is its package offered
   "app_open", // a guest's list of apps is Articula alone: no "Open in…" on another app's file
   "apps",
   "sessions",
@@ -57,7 +59,7 @@ export const UNOFFERED = [
 /** Why `id` is off for this window's guest; undefined: it works, as everything does on the desktop. */
 export function guestWhy(guest: Guest | undefined, id: string): string | undefined {
   if (!guest) return;
-  const off = CONTROLS[id.startsWith("example:") ? "example" : id]?.[0];
+  const off = CONTROLS[id]?.[0];
   if (off && !(off === "run" && guest.run)) return WHY[off];
 }
 
@@ -68,6 +70,9 @@ const greyed = (entry: MenuEntry, why: string | undefined): MenuEntry =>
 export function guestCommands(commands: Command[], guest: Guest | undefined): Command[] {
   if (!guest) return commands;
   return commands.map((c) => {
+    // an example is a copy in the hub for a guest, and the package one needs is the host's to install
+    if (c.id.startsWith("example:"))
+      return { ...c, label: c.label.replace(/^Open/, "Copy"), meta: c.meta?.replace(/^installs /, "needs ") };
     const why = guestWhy(guest, c.id);
     // a submenu opens whatever its command says, so its entries are greyed themselves: all, or those that are controls
     const sub = c.sub?.map((e) => (typeof e === "object" && "id" in e ? greyed(e, why ?? guestWhy(guest, e.id)) : e));
@@ -81,7 +86,47 @@ export function guestCommands(commands: Command[], guest: Guest | undefined): Co
 export const guestRecent = (recent: RecentEntry[], guest: Guest | undefined) =>
   guest ? recent.filter((e) => e.kind === "file") : recent;
 
+/** The hub's files for the kit's picker from what Files reads (`tree`), paths in the hub: the host's `hub_files` is
+ *  closed to a guest. A package folder's files that aren't .mo are not in the tree, so not here. */
+export function treeFiles({ root, entries, others = [] }: Workspace): FileEntry[] {
+  const file = (path: string, depth: number): FileEntry => ({
+    name: baseName(path),
+    path: inWorkspace(path, root),
+    kind: "file",
+    depth,
+  });
+  return [
+    ...entries.flatMap((e): FileEntry[] =>
+      e.kind === "package"
+        ? [
+            { name: e.name, path: inWorkspace(e.path, root), kind: "folder", depth: e.depth },
+            file(`${e.path}/package.mo`, e.depth + 1),
+          ]
+        : [file(e.path, e.depth)],
+    ),
+    ...others.map((o) => ({ ...o, path: inWorkspace(o.path, root) })),
+  ];
+}
+
+/** What a picker lists of the hub: the host's walk of its folders, or a guest's tree. */
+export const hubList = (omc: OmcCalls, root: string, guest: boolean): Promise<FileEntry[]> =>
+  guest ? omc.op<Workspace>("tree").then(treeFiles) : omc.op<FileEntry[]>("hub_files", { root });
+
+/** For a guest's Save as picker. The kit's offers Replace where a listed path is the one typed; a listed file's path
+ *  here carries a mark no typed one has (its folder reads the same), so nothing is ever offered to be replaced. */
+export const unreplaceable = (files: FileEntry[]) =>
+  files.map((f) => (f.kind === "file" ? { ...f, path: `${f.path}\0` } : f));
+
+/** `path`, else with -2, -3… before its extension, the first that isn't taken. */
+export function freePath(path: string, taken: ReadonlySet<string>): string {
+  const [, stem, ext = ""] = /^(.*?)(\.[^./]*)?$/.exec(path)!;
+  let free = path;
+  for (let n = 2; taken.has(free); n++) free = `${stem}-${n}${ext}`;
+  return free;
+}
+
 export const GuestContext = createContext<Guest | undefined>(undefined);
+export const useIsGuest = () => !!useContext(GuestContext);
 /** `guestWhy` of this window. */
 export const useGuestWhy = (id: string) => guestWhy(useContext(GuestContext), id);
 

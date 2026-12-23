@@ -82,7 +82,7 @@ export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPack
       runtime={status && { title: "openmodelica", tag: status.version.replace(/^OpenModelica\s*/, "") }}
       environment={
         status && {
-          path: status.path,
+          path: off ? "on the host's computer" : status.path, // the server's words are the host's own
           packages: status.libraries.map((l) => ({ name: l.name, version: l.versions.join(", ") })),
           empty: "No libraries installed.",
           actions: [

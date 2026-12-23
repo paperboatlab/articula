@@ -14,7 +14,7 @@ import {
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect } from "react";
-import { useExamples } from "../library/examples.ts";
+import { type Offer, useExamples } from "../library/examples.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
@@ -22,8 +22,9 @@ import { usePage, useWorkflow } from "../state/page.tsx";
 import type { Actions, OpenStep } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { HELP, toast } from "./docs.ts";
+import { freePath, treeFiles } from "./guest.ts";
 import { afterTabsClose, classOf, isLib, lastModel, libId, type LibTab } from "./strip.ts";
-import { type Doc, inside } from "./workspace.ts";
+import { type Doc, inside, inWorkspace, type Workspace } from "./workspace.ts";
 
 export const opened = exampleFromUrl(location.search);
 
@@ -45,6 +46,8 @@ export type PlaceOf = {
   example: PlaceExample | null;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   fileDirty: boolean;
+  /** A shared hub's guest: Save as and the examples stay in the hub. */
+  guest: boolean;
   home: string | undefined;
   leaving: RefObject<boolean>;
   leftAt: RefObject<number>;
@@ -81,6 +84,7 @@ export function usePlace(o: PlaceOf) {
     example,
     fail,
     fileDirty,
+    guest,
     home,
     leaving,
     leftAt,
@@ -292,6 +296,35 @@ export function usePlace(o: PlaceOf) {
     offerAdapter,
     footer: exampleFooter,
   } = useExamples(omc, copyTo, show, fail, state.dialogs.search);
+  /** A guest's example: a copy in a new folder of the hub, then its model; nothing opens on the host's computer. */
+  const copyIntoHub = async (id: string) => {
+    const root = place!.root;
+    const name = examples.find((x) => x.id === id)?.name ?? id;
+    const copy = await omc
+      .op<{ path: string }>("example_copy", { example: id, to: root })
+      .catch((e: Error) => fail(e, "articula.msg.example-not-copied"));
+    if (!copy) return;
+    refreshWorkspace();
+    // from here on it is in the hub: a failure is its own, never "not copied"
+    try {
+      const folder = inWorkspace(copy.path, root);
+      const files = await omc.op<Workspace>("tree").then(treeFiles);
+      const main = files.find((f) => f.path.startsWith(`${folder}/`) && f.path.endsWith(".mo"));
+      if (main) await openDocument(`${root}/${main.path}`);
+      // the Modelica Standard Library is the host's to install: an example that uses it says so where there is none
+      let message: MessageId = "articula.msg.example-in-hub";
+      if (main) {
+        const { text } = await omc.op<{ text: string }>("read_file", { file: `${root}/${main.path}` });
+        const { libraries } = await omc.op<{ libraries: { name: string }[] }>("packages", { action: "status" });
+        if (/\bModelica\./.test(text) && !libraries.some((l) => l.name === "Modelica"))
+          message = "articula.msg.example-without-modelica";
+      }
+      show(toast(message, { name, path: folder }));
+    } catch (e) {
+      fail(e as Error);
+    }
+  };
+  const needsHost = (o: Offer) => show(toast("articula.msg.example-needs", { name: o.name, package: o.pkg }));
   const banner = example && (
     <div data-help={HELP["example-banner"]} style={{ display: "contents" }}>
       <ExampleBanner
@@ -318,20 +351,53 @@ export function usePlace(o: PlaceOf) {
       : malachite && hubsWindow(place?.root)
         ? (setAsk("open"), void readHubs())
         : pickLocal();
+  const hubFiles = () => omc.op<Workspace>("tree").then(treeFiles);
+  /** A guest's Save as: a new file of the hub with the text as it stands, written as a dropped file is (`open` with
+   *  its content), which never writes over another one; a taken name is numbered. The model's own name is the file
+   *  everyone types into already. The file it is in. */
+  const saveCopy = async (path: string) => {
+    const root = place!.root;
+    const live = typeof actions.live === "object" ? actions.live : undefined;
+    const own = model!.file;
+    if (path === own) {
+      await live?.save();
+      return path;
+    }
+    const asked = inWorkspace(path, root);
+    const free = freePath(asked, new Set((await hubFiles()).map((f) => f.path)));
+    // the text everyone sees; a library's class has none, so its listing, as the desktop's Save as writes it
+    const text = live?.status().joined
+      ? live.text()
+      : own && inside(own, root)
+        ? await actions.fileText()
+        : `${await actions.source()}\n`;
+    await actions.openFile(`${root}/${free}`, text).catch(async (e: Error) => {
+      // the file is written before omc reads it: text that doesn't parse is a copy all the same
+      const written = (await hubFiles()).some((f) => f.path === free);
+      refreshWorkspace();
+      throw written ? Object.assign(e, { copyWritten: true }) : e;
+    });
+    refreshWorkspace();
+    if (free !== asked) show(toast("articula.msg.saved-numbered", { name: baseName(free), taken: baseName(asked) }));
+    return `${root}/${free}`;
+  };
   /** Save as: our picker in a hub; the system's dialog in a Paperboat window; a download in a browser. Then
    *  the new file is the one open (its workspace, when it lies outside). */
   const saveAsTo = async (path: string) => {
     const old = model?.file;
     const editor = editorHandle.current;
     try {
-      // text typed in the Text view is saved by it, as Save does (#436); onto the model's own file it is Save
-      if (editor?.dirty)
-        await editor.save(path === old ? undefined : path).catch(async (e: Error) => {
-          if (old) await backTo(old);
-          throw e;
-        });
-      else await actions.saveAs(path);
-      if (!editor?.dirty) await actions.openFile(path);
+      if (guest) path = await saveCopy(path);
+      else {
+        // text typed in the Text view is saved by it, as Save does (#436); onto the model's own file it is Save
+        if (editor?.dirty)
+          await editor.save(path === old ? undefined : path).catch(async (e: Error) => {
+            if (old) await backTo(old);
+            throw e;
+          });
+        else await actions.saveAs(path);
+        if (!editor?.dirty) await actions.openFile(path);
+      }
       await readPlace();
       // last: the save as of the diagram's changes shows the old file once more, and keeps it, before the new one
       if (old && old !== path) {
@@ -383,15 +449,17 @@ export function usePlace(o: PlaceOf) {
     closeOffer,
     closePlace,
     copyExample,
-    exampleFooter,
+    exampleFooter: guest
+      ? (sel: Parameters<typeof exampleFooter>[0]) => exampleFooter(sel) && "Its package isn't on the host's computer"
+      : exampleFooter,
     examples,
     guard,
     offerAdapter,
     leave,
     offer,
-    offerExample,
+    offerExample: guest ? needsHost : offerExample,
     openDocument,
-    openExample,
+    openExample: guest ? copyIntoHub : openExample,
     openFile,
     openFolder,
     pickFolder,

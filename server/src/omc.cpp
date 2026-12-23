@@ -1,4 +1,7 @@
 #include "articula/omc.hpp"
+#include "articula/guard.hpp"
+#include "articula/said.hpp"
+#include "articula/screen.hpp"
 #include "articula/posix.hpp"
 #include "text.hpp"
 
@@ -20,6 +23,7 @@
 #include <filesystem>
 #include <map>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -403,7 +407,7 @@ std::string_view name(OmcState state) {
 
 struct Omc::Impl {
   Options options;
-  std::mutex mutex;              // the queue: one request in flight
+  std::recursive_mutex mutex;    // the queue: one request in flight, held from its check (judge) to its answer
   int control = -1;              // the paperboatd connection: the lease lives as long as it stays open
   int runtime = -1;              // <ipc>/runtime.sock, paperboat-runtime/0
   std::atomic<int> next_id = 1;  // the queue's requests, and Cancel's runtime.cancel from another thread
@@ -429,6 +433,10 @@ struct Omc::Impl {
   static constexpr std::chrono::milliseconds kCancelWithin{5000};
   bool cancel_unsure = false;
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
+  std::optional<bool> acts;         // what judge() found of the code omc holds; unset once that may have changed
+  std::optional<std::set<std::string>> names;  // the libraries' names it holds code against; unset when omc loads
+  std::future<void> ahead;                     // the libraries' names being read
+  int sessions = 0;                            // omc sessions started
   StatusFn status_fn;
   LogFn log_fn;
   std::function<void()> daemon_fn;
@@ -623,19 +631,47 @@ struct Omc::Impl {
     }
   }
 
-  std::string call(std::string_view expr, std::chrono::milliseconds timeout) {
+  // where libraries are installed for this session: yours, the workspace's package volume and omc's home
+  std::vector<fs::path> library_places() {
     std::lock_guard lock(mutex);
+    const auto at = [&](const char* mount) { return fs::path(lease.is_object() ? lease.value(mount, "") : ""); };
+    const fs::path home = env("HOME");
+    return {at("user"), at("deps"), home.empty() ? fs::path() : home / ".openmodelica" / "libraries"};
+  }
+
+  // The names the libraries' classes are looked into by, read beside omc's own load of them.
+  void read_ahead(std::vector<fs::path> libraries) {
+    if (ahead.valid() && ahead.wait_for(0s) != std::future_status::ready) return;
+    ahead = std::async(std::launch::async, [dirs = std::move(libraries)] { screen::acting_names(dirs); });
+  }
+
+  // `check`: run with the session up, right before `expr` is sent, and again in each new session; it throws to refuse.
+  std::string call(std::string_view expr, std::chrono::milliseconds timeout, const std::function<void()>& check = {}) {
+    std::lock_guard lock(mutex);
+    if (!keeps_code(expr)) acts.reset();
+    if (expr.starts_with("loadModel(") || expr.starts_with("loadFile(")) names.reset();
     if (shutting_down) throw OmcError("omc is shutting down");
     if (state == OmcState::Failed && restarts > options.max_restarts)
       throw OmcError("omc failed: restarted " + std::to_string(restarts) + " times");
     set_state(OmcState::Checking);
     for (;;) {
+      bool checking = false;
       try {
         if (runtime < 0) {
           const bool again = started_once;
           start();
+          ++sessions;
+          acts.reset();  // what a new session loads is read from the files as they are now
+          names.reset();
           if (again)  // a restart: load what the old omc had loaded
             for (const auto& r : replay) exchange(r, timeout);
+        }
+        if (check) {
+          const int session = sessions;
+          checking = true;
+          check();
+          checking = false;
+          if (session != sessions) continue;  // omc started again under the check
         }
         cancelled = false;
         if (auto out = exchange(expr, timeout)) {
@@ -645,7 +681,11 @@ struct Omc::Impl {
           set_state(OmcState::Ready);
           return *out;
         }
+      } catch (const Said&) {
+        set_state(OmcState::Ready);
+        throw;
       } catch (const OmcError& e) {
+        if (checking) throw;  // the check's own calls have said how the session is
         // omc's own refusal (an `eval` error) leaves the session up; anything else ends it
         const bool session_ok = runtime >= 0 && std::string_view(e.what()).find("went away") == std::string_view::npos;
         if (!session_ok) stop(), set_state(OmcState::Failed, e.what());
@@ -690,7 +730,22 @@ Omc::Omc(Options options) : impl_(std::make_unique<Impl>()) { impl_->options = s
 Omc::~Omc() { impl_->stop(); }
 
 std::string Omc::call(std::string_view expr) { return call(expr, impl_->options.timeout); }
-std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) { return impl_->call(expr, timeout); }
+void Omc::judge() {
+  if (!impl_->acts)
+    impl_->acts = folder_acts(*this, installed_libraries(*this, impl_->options.project, impl_->library_places()),
+                              impl_->replay, impl_->names);
+  if (*impl_->acts) throw say("articula.msg.code-not-run");
+}
+
+std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) {
+  const std::lock_guard lock(impl_->mutex);
+  // the library's names are read beside omc's own load of it: the first model read waits the less
+  if (expr.starts_with("loadModel(Modelica"))
+    impl_->read_ahead(installed_libraries(*this, impl_->options.project, impl_->library_places()));
+  std::function<void()> check;
+  if (!asked_to_run() && !evaluates_nothing(expr)) check = [this] { judge(); };
+  return impl_->call(expr, timeout, check);
+}
 
 void Omc::shutdown() {
   std::lock_guard lock(impl_->mutex);

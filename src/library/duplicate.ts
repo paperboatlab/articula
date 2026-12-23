@@ -5,13 +5,14 @@
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 
-/** Where a name starts in Modelica text (outside strings and comments, not after a dot): [index, name]. */
+/** Where a name starts in Modelica text (outside strings, quoted names and comments, not after a dot): [index, name]. */
 export function nameStarts(text: string): [number, string][] {
   const out: [number, string][] = [];
   for (let i = 0; i < text.length; ) {
     const c = text[i];
-    if (c === '"') {
-      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+    // a string, or a quoted name (Logic.'L'): one token, no name starts inside it
+    if (c === '"' || c === "'") {
+      for (i++; i < text.length && text[i] !== c; i++) if (text[i] === "\\") i++;
       i++;
       continue;
     }
@@ -58,6 +59,9 @@ export function qualify(text: string, full: Map<string, string>): string {
     // an annotation's names (Rectangle, Line, Text…) are its own records: made full, its graphics are lost (#148)
     if (i < skip) continue;
     if (name === "annotation") skip = closeParen(text, i + name.length);
+    // an import's path is full already, and the name it declares stays: `import D = A.B;` made full was
+    // `import A.B = A.B;`, which omc can't parse
+    if (name === "import") skip = i + text.slice(i).search(/[;"]/); // up to its description or its end
     const to = full.get(name);
     if (!to) continue;
     out += text.slice(at, i) + to;

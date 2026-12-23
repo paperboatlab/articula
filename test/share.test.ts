@@ -119,6 +119,16 @@ test("the socket is passed on, and closed when the person is signed out", { skip
   await Promise.race([socket.closed, delay(4000).then(() => assert.fail("still open"))]);
 });
 
+// Node keeps a connection for the next request unless told not to, and the server closes it after one: what went out
+// on it was lost, and a guest's page now and then got no socket
+test("each request and socket has a connection of its own to the server", { skip }, async (t) => {
+  const { share, at } = await shared(t);
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await fetch(`${at}/api/file?path=a.mo`, { headers: { "x-who": "ada" } })).status, 200);
+    assert.ok(await upgrade(share.port, "/", { "x-who": "ada" }), "the socket opens");
+  }
+});
+
 test("closing the share ends the server", { skip }, async (t) => {
   const { share, at } = await shared(t);
   const { pid } = await (await fetch(at, { headers: { "x-who": "ada" } })).json();

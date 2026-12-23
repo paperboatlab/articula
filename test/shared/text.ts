@@ -7,6 +7,9 @@ import type { Someone } from "./people.ts";
 
 /** Opens `file` of the hub from Files and turns to its text. */
 export async function openText(page: Page, file: string) {
+  // The page asks omc about its libraries before it asks which hub it is in, and the socket's requests wait in turn:
+  // on a computer's first scenario the hub opens only once omc has started. Files lists it at once from then on.
+  await page.locator(".ws-well", { hasText: "Furuta Lab" }).waitFor({ timeout: 30_000 });
   // the rail names a row by its class and keys it by its path, which a guest sees from the hub's folder down
   await page.locator(`.file-row[data-path$="/${file}"]`).click();
   await page.getByRole("radio", { name: "Text" }).click();
@@ -28,11 +31,26 @@ export const textSeen = (page: Page) =>
 
 /** A new line under the first line that holds `after`, typed key by key. */
 export async function typeAfter(page: Page, after: string, words: string) {
+  await lineAfter(page, after);
+  await type(page, words);
+}
+
+/** The caret on a new line under the line with `after`. */
+export async function lineAfter(page: Page, after: string) {
   await page.locator(".stage-text .cm-line", { hasText: after }).first().click();
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
-  await page.keyboard.type(words, { delay: 30 });
 }
+
+/** `words` typed where the caret is, at a person's pace. */
+export const type = (page: Page, words: string) => page.keyboard.type(words, { delay: 30 });
+
+/** Whether everyone sees what `file` holds. */
+export const settled = (people: Someone[], file: string) =>
+  until(async () => {
+    const text = fs.readFileSync(file, "utf8");
+    return (await Promise.all(people.map((p) => textSeen(p.page)))).every((seen) => seen === text);
+  });
 
 /** Waits for `holds`, and says whether it came within `ms`. */
 export async function until(holds: () => boolean | Promise<boolean>, ms = 15_000): Promise<boolean> {

@@ -44,8 +44,6 @@ export const INTERFACE = [
   { id: "articula.dialog.replace-file", kind: "dialog", title: "Replace a file?" },
   { id: "articula.dialog.trash", kind: "dialog", title: "Trash" },
   { id: "articula.dialog.open-local", kind: "dialog", title: "Open a model" },
-  { id: "articula.dialog.connect-hub", kind: "dialog", title: "Connect to a hub" },
-  { id: "articula.dialog.new-hub", kind: "dialog", title: "New hub" },
   { id: "articula.dialog.open-from-hub", kind: "dialog", title: "Open from the hub" },
   { id: "articula.dialog.save-to-hub", kind: "dialog", title: "Save as, in the hub" },
   { id: "articula.dialog.export-to-hub", kind: "dialog", title: "Where an export goes, in the hub" },

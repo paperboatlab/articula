@@ -118,6 +118,10 @@ json op_sessions();
 
 json op_git(const json& in);
 
+// ── guard.cpp: The folder's code that evaluating would run: what holds it, and allowing it.
+json op_code(Omc& omc);
+json op_allow_code(Omc& omc, const json& in);
+
 // ── files.cpp: The workspace's files: the tree of classes, a class file made, renamed, moved or deleted with its package.order, the trash, read and save, the config file, a screenshot, data for an import.
 
 json tree_of(const fs::path& root);

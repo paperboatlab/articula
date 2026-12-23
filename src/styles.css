@@ -1746,3 +1746,17 @@ body.dragging-card .library {
 .stage-view[hidden] {
   display: none;
 }
+/* The folder's code held back (shell/codeNotice.tsx): a path or a class has no space to wrap at */
+.pb-banner.code-notice p {
+  flex-basis: 260px; /* its keys beside the words, not under them */
+  overflow-wrap: anywhere;
+}
+.code-notice b {
+  font-weight: 600;
+  color: var(--text);
+  margin-right: var(--space-1);
+}
+.code-notice code {
+  font-family: var(--font-mono);
+  color: var(--text);
+}

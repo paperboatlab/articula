@@ -71,6 +71,15 @@ export const runEnded = (run: SharedRun) => ["done", "failed", "cancelled"].incl
 /** The folder or hub the server has open, as its `workspace` op says it (no root: none, the Start page). */
 export type OpenPlace = { kind: string | null; root?: string; name?: string };
 
+/** The server's refusals to evaluate the folder's code: until it is allowed, or for a guest who may not run it. */
+const HELD = new Set(["articula.msg.code-not-run", "articula.msg.needs-run"]);
+
+/** `e` is such a refusal: nothing is wrong with the model. */
+export const isHeld = (e: unknown) => HELD.has((e as { id?: string } | null)?.id ?? "");
+
+/** The ops after which what was held back of the folder's code may no longer be. */
+const ALLOWS = new Set(["allow_code", "export", "open", "save", "simulate", "transfer"]);
+
 /** The ops that may switch the open folder or hub. */
 const MOVES = new Set(["open", "open_folder", "connect", "close_workspace"]);
 
@@ -102,6 +111,7 @@ export class OmcClient {
   private readonly onStatus: (status: OmcStatus) => void;
   private logListener: ((message: OmcLog) => void) | undefined;
   private readonly settingsListeners = new Set<(raw: unknown) => void>();
+  private readonly codeListeners = new Set<(refused: boolean) => void>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
@@ -138,6 +148,13 @@ export class OmcClient {
   onSettings(fn: (raw: unknown) => void): () => void {
     this.settingsListeners.add(fn);
     return () => void this.settingsListeners.delete(fn);
+  }
+
+  /** `fn` with true when the server won't evaluate the folder's code, and with false when that may have changed: it
+   *  was allowed, run or saved; returns stop. */
+  onCode(fn: (refused: boolean) => void): () => void {
+    this.codeListeners.add(fn);
+    return () => void this.codeListeners.delete(fn);
   }
 
   /** `fn` with each Modelica library installed, updated or removed anywhere (paperboat#258); returns stop. */
@@ -366,6 +383,8 @@ export class OmcClient {
     }
     this.waiting.delete(msg.id);
     this.placed(waiter.op, msg);
+    const refused = !msg.ok && HELD.has(msg.msg ?? "");
+    if (refused || (msg.ok && ALLOWS.has(waiter.op))) for (const fn of this.codeListeners) fn(refused);
     if (msg.ok) waiter.resolve(msg.result ?? "");
     // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205); `msg`: its
     // message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn more opens

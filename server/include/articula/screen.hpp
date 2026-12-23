@@ -5,6 +5,7 @@
 // code that runs or writes: for whoever may not see them.
 
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -20,6 +21,15 @@ std::set<std::string> acting_names(const std::vector<std::filesystem::path>& dir
 // Whether `code`, Modelica source, declares an external function or names one of `acting`. True too where its comments,
 // strings or names can't be told apart for sure.
 bool acts(std::string_view code, const std::set<std::string>& acting, bool reading = false);
+
+// Where in `code` the first thing `acts` counts is, a class with an external clause of its own before any other: the
+// class's dotted name (its `within` included; "" where none can be told). Nothing where `code` holds none.
+struct Holder {
+  std::string cls;
+  bool external;
+  int line;
+};
+std::optional<Holder> holder(std::string_view code, const std::set<std::string>& acting, bool reading = false);
 
 // The same of the Modelica file at `path`, or of every one in the folder there. Throws where they can't be read.
 bool files_act(const std::filesystem::path& path, const std::set<std::string>& acting, bool reading = false);

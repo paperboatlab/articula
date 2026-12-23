@@ -15,7 +15,6 @@
 
 #include <ixwebsocket/IXHttpClient.h>
 
-#include "articula/omc.hpp"
 #include "articula/trash.hpp"
 #include "state.hpp"
 
@@ -389,15 +388,16 @@ const std::map<std::string, Rule>& rules() {
                                         {"transfer", transfer_rule},
                                         {"trash_restore", restore_rule}};
     // trash_delete and trash_empty only take from the trash
-    for (const char* op :
-         {"about", "build_fresh", "cancel", "config", "diagram", "examples", "get_messages", "icon", "parse_text",
-          "recent", "run_result", "settings", "trash_delete", "trash_empty", "trash_list", "tree", "uses", "workspace"})
+    for (const char* op : {"about", "build_fresh", "cancel", "code", "config", "diagram", "examples", "get_messages",
+                           "icon", "parse_text", "recent", "run_result", "settings", "trash_delete", "trash_empty",
+                           "trash_list", "tree", "uses", "workspace"})
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "instantiate_model"}) rows.emplace(op, reads);
     for (const char* op : {"export", "simulate"}) rows.emplace(op, runs);
     for (const char* op : {"add_graphic", "order_icon", "save", "set_icon"}) rows.emplace(op, use_draw);
-    for (const char* op : {"app_open",
+    for (const char* op : {"allow_code",  // the host's word, and the host of a shared run is a guest too
+                           "app_open",
                            "apps",
                            "close_workspace",
                            "connect",
@@ -568,6 +568,8 @@ json guest_paths(const Shared& shared, json message, std::string_view op) {
   return message;
 }
 
+bool shared_server() { return server_state().shared.has_value(); }
+
 bool guests_may_not_run() {
   const auto& shared = server_state().shared;  // the environment no longer says once the server runs
   return shared && !shared->run;
@@ -642,58 +644,6 @@ bool reads_only(std::string_view expr) {
                                                      "uriToFilename"};
   const auto call = plain_call(expr);
   return call && reading.contains(call->function) && (call->function != "getModelInstance" || of_one_class(*call));
-}
-
-std::optional<Loaded::File> Loaded::read(const fs::path& file) {
-  std::error_code ec;
-  const auto time = fs::last_write_time(file, ec);
-  if (ec) return std::nullopt;
-  std::ifstream in(file, std::ios::binary);
-  if (!in) return std::nullopt;
-  const std::string bytes{std::istreambuf_iterator<char>(in), {}};
-  return File{time, bytes.size(), std::hash<std::string>{}(bytes)};
-}
-
-void Loaded::reading(const fs::path& file) {
-  const fs::path at = file.lexically_normal(), rel = at.lexically_relative(root_);
-  if (rel.empty() || *rel.begin() == "..") return;  // an installed library's: not the hub's to change
-  std::vector<fs::path> files{at};
-  std::error_code ec;
-  if (at.filename() == "package.mo")
-    for (fs::recursive_directory_iterator it(at.parent_path(), ec), end; it != end; it.increment(ec))
-      if (it->path().filename().string().starts_with('.')) it.disable_recursion_pending();
-      else if (it->path().extension() == ".mo" && it->path() != at) files.push_back(it->path());
-  const std::lock_guard lock(mutex_);
-  for (const fs::path& f : files)
-    if (const auto is = read(f)) files_[f] = *is;
-}
-
-void Loaded::refresh(Omc& omc) {
-  const std::lock_guard one(refreshing_);
-  std::vector<fs::path> changed;
-  {
-    const std::lock_guard lock(mutex_);
-    for (auto& [file, was] : files_) {
-      std::error_code ec;
-      const auto time = fs::last_write_time(file, ec);
-      const auto size = ec ? 0 : fs::file_size(file, ec);
-      if (ec || (time == was.time && size == was.size)) continue;
-      const auto is = read(file);
-      if (!is) continue;
-      if (is->bytes != was.bytes) changed.push_back(file);
-      was = *is;
-    }
-  }
-  // a package before what is in it: loading it reads its folder again
-  std::ranges::stable_sort(changed, {}, [](const fs::path& p) { return std::distance(p.begin(), p.end()); });
-  if (changed.empty()) return;
-  try {
-    for (const fs::path& file : changed) omc.call("loadFile(" + quote(file.string()) + ")");
-    // what omc said of a half-typed file is nobody's to read: not the Console's, not the next check's
-    omc.call("getErrorString()");
-  } catch (const std::exception& e) {
-    std::cerr << "articula: the hub's changed files were not all loaded again: " << e.what() << '\n';
-  }
 }
 
 // A `true` the writer didn't take gets no `false`: the writer counts them, and one too many would let go another op's

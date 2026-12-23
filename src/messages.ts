@@ -890,8 +890,16 @@ export const MESSAGES = msg([
     from: "server",
     title: "not done: it would run this folder's code, which runs or writes something on this computer",
     meaning:
-      "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you ask for a run: Simulate or Export.",
-    fix: "If you trust where the folder came from, Simulate runs its code.",
+      "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export.",
+    fix: "If you trust where the folder came from, allow its code, or run Simulate.",
+  },
+  {
+    id: "articula.msg.code-changed",
+    level: "error",
+    from: "server",
+    title: "not allowed: the code changed meanwhile",
+    meaning: "What you were asked to allow is no longer what the folder holds, so nothing was allowed.",
+    fix: "Look at the code again, then allow it.",
   },
   {
     id: "articula.msg.not-allowed",

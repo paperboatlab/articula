@@ -142,7 +142,7 @@ Checked with all five guides' `docs/1.0.0` exported together and `--guides` give
 
 ## Features not on main that look meant for 1.0.0
 
-Not documented: PR #497 (0.9.4), #486 (Modelica examples move into the Articula repo; this would change the example names), #469 (app.toml and index entry); issues #341 (`.pbr` results and ResultsPlot), #338 (F1 opens the docs panel), #343 (CLI through paperboat), #340, #457, #454, #448, #172, #171, #170, #169, #173, #45 (headless simulate), #40 (FMU import).
+Not documented: PR #497 (0.9.4, merged into `patch-0.9.4`, not `main`), #498 (ask before evaluating code that can run a program), #499 (a shared hub loads changed files again), #500 (CI), #486 (Modelica examples move into the Articula repo; this would change the example names), #469 (app.toml and index entry); issues #341 (`.pbr` results and ResultsPlot), #338 (F1 opens the docs panel), #343 (CLI through paperboat), #340, #457, #454, #448, #172, #171, #170, #169, #173, #45 (headless simulate), #40 (FMU import).
 
 ## Known bugs that touch what the pages say
 

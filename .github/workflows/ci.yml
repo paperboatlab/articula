@@ -1,7 +1,8 @@
 name: ci
 
 # A pull request and the merge queue run the quick jobs and `ready`, the one check a merge needs. A push to main and a run
-# started by hand (on any branch) run the slow jobs too: run it by hand before merging a change that touches them.
+# started by hand (on any branch) run the slow jobs too: run it by hand before merging a change that touches them. The
+# macOS job runs only by hand: GitHub rarely has a Mac, and a run waiting for one holds up the next.
 on:
   push:
     branches: [main]
@@ -180,7 +181,7 @@ jobs:
   # paperboatd, Podman or machine, so the [omc] tests skip
   server-macos:
     name: Server (macOS, build, tests)
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
     runs-on: macos-15
     timeout-minutes: 20
     env:

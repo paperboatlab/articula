@@ -144,10 +144,10 @@ std::vector<RunProc> run_processes(const Omc& omc) {
 }  // namespace
 
 /** Cancel: stop whatever the run has going in omc's work folder, for a second (make starts the next step), or until the
-    next run starts, whose compiler is none of this Cancel's (articula#415). In a container that is paperboatd's job
-    alone (runtime.cancel), and nothing is signalled here; natively, and with a paperboatd that can't, the run's own
-    processes are ended here. When none shows (Windows, a podman machine whose paperboatd can't, or omc itself is busy),
-    end omc's session instead. */
+    next run starts, whose compiler is none of this Cancel's (articula#415): the next run waits while a stop is on its
+    way (paperboatd takes a while to answer). In a container that is paperboatd's job alone (runtime.cancel), and nothing
+    is signalled here; natively, and with a paperboatd that can't, the run's own processes are ended here. When none
+    shows (Windows, a podman machine whose paperboatd can't, or omc itself is busy), end omc's session instead. */
 json op_cancel(Omc& omc) {
   server_state().simulate.cancelled = true;
   const auto superseded = [run = server_state().simulate.run.load()] { return server_state().simulate.run != run; };
@@ -155,18 +155,24 @@ json op_cancel(Omc& omc) {
   // paperboatd is asked until it can't (it lacks runtime.cancel, or didn't answer in time: up to 5 s), then no more
   bool ask = omc.mode() != "native";
 #ifndef _WIN32
-  for (int i = 0; i < 10 && !superseded(); ++i) {
-    const int n = ask ? omc.cancel_run() : -1;
-    if (n >= 0) {
-      stopped += n;
-    } else {
-      ask = false;
-      for (const auto& p : run_processes(omc)) stopped += ::kill(p.pid, SIGTERM) == 0;
+  for (int i = 0; i < 10; ++i) {
+    {
+      const std::lock_guard stopping(server_state().simulate.stopping);
+      if (superseded()) break;
+      const int n = ask ? omc.cancel_run() : -1;
+      if (n >= 0) {
+        stopped += n;
+      } else {
+        ask = false;
+        for (const auto& p : run_processes(omc)) stopped += ::kill(p.pid, SIGTERM) == 0;
+      }
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
-#else
-  if (ask) stopped += std::max(0, omc.cancel_run());
+#endif
+  const std::lock_guard stopping(server_state().simulate.stopping);
+#ifdef _WIN32
+  if (ask && !superseded()) stopped += std::max(0, omc.cancel_run());
 #endif
   if (stopped == 0 && !superseded()) omc.cancel();
   return json{{"stopped", stopped}};
@@ -328,8 +334,11 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   auto& runs = server_state().runs;
   // a shared hub's: one at a time, and seen by everyone (runs.hpp); none, 0, on the desktop
   const int shared = server_state().shared ? runs.begin(session.person, user_model(in), in.value("stop", 1.0)) : 0;
-  ++server_state().simulate.run;
-  server_state().simulate.cancelled = false;
+  {
+    const std::lock_guard stopping(server_state().simulate.stopping);
+    ++server_state().simulate.run;
+    server_state().simulate.cancelled = false;
+  }
   // While omc works, say whether it compiles or simulates (progress pushes for this request).
   std::jthread watch([&](std::stop_token stop) {
     if (!session.push) return;

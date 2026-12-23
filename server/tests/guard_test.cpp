@@ -4,6 +4,7 @@
 
 #include "articula/guard.hpp"
 #include "articula/screen.hpp"
+#include "../src/state.hpp"
 
 namespace screen = articula::screen;
 
@@ -575,17 +576,23 @@ end Values;
     replies.push_back(op(omc, {{"id", 3}, {"op", "omc"}, {"expr", "getModelInstance(" + model + ")"}}));
     return replies;
   };
+  // the server this process is, while it serves: none, the desktop
+  struct Serving {
+    Serving(std::optional<bool> run, const fs::path& root) {
+      if (run) mo::server_state().shared = mo::Shared{"token", *run, "", fs::canonical(root)};
+    }
+    ~Serving() { mo::server_state().shared.reset(); }
+  };
   struct Who {
     const char* who;
-    const char* token;
-    const char* run;
-    bool may;
+    std::optional<bool> run;  // a shared hub's guests may run code, or not; none: the desktop
   };
-  for (const Who& w : {Who{"the desktop", "", "", true}, Who{"a guest who may run code", "token", "1", true},
-                       Who{"a guest who may not", "token", "", false}}) {
+  for (const Who& w :
+       {Who{"the desktop", std::nullopt}, Who{"a guest who may run code", true}, Who{"a guest who may not", false}}) {
     INFO(w.who);
-    const SetEnv token("ARTICULA_SHARED_TOKEN", w.token), run("ARTICULA_SHARED_RUN", w.run);
+    const bool may = w.run.value_or(true);
     {
+      const Serving serving(w.run, dir);
       mo::Omc omc(mo::Omc::Options{.project = dir});
       REQUIRE(omc.call("loadModel(Modelica)") == "true");
       put(dir / "Reads.mo",
@@ -602,21 +609,24 @@ end Values;
         const json replies = checked(omc, model);
         for (const json& reply : replies) {
           INFO(reply.dump().substr(0, 600));
-          CHECK(reply["ok"] == w.may);
-          if (!w.may) CHECK(reply.value("msg", "") == "articula.msg.needs-run");
+          CHECK(reply["ok"] == may);
+          if (!may) CHECK(reply.value("msg", "") == "articula.msg.needs-run");
         }
         if (std::string(model) == "Reads.Line") {
-          CHECK((replies.dump().find(said) != std::string::npos) == w.may);
+          CHECK((replies.dump().find(said) != std::string::npos) == may);
         }
       }
     }
     // a table with its values in the model reads nothing: everybody's
+    const Serving serving(w.run, tables);
     mo::Omc omc(mo::Omc::Options{.project = tables});
     REQUIRE(omc.call("loadModel(Modelica)") == "true");
     REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", (tables / "Values.mo").string()}})["ok"] == true);
-    for (const json& reply : checked(omc, "Values")) {
-      INFO(reply.dump().substr(0, 600));
-      CHECK(reply["ok"] == true);
+    const json replies = checked(omc, "Values");
+    for (std::size_t i = 0; i < replies.size(); ++i) {
+      INFO(replies[i].dump().substr(0, 600));
+      // checking and flattening are runs, the host's to allow; drawing it is everybody's
+      CHECK(replies[i]["ok"] == (may || i == 2));
     }
   }
 }

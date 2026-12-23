@@ -16,6 +16,7 @@
 #include <ixwebsocket/IXHttpClient.h>
 
 #include "articula/trash.hpp"
+#include "state.hpp"
 
 namespace articula {
 
@@ -416,25 +417,22 @@ bool tell_writer(const Shared& shared, const json& said) {
   return answer && answer->errorCode == ix::HttpErrorCode::Ok && answer->statusCode / 100 == 2;
 }
 
-// ── This start ──
-
-std::string env(const char* name) {
-  const char* v = std::getenv(name);
-  return v ? v : "";
-}
-
-// Whether the host allows guests to run code (`--run-code`).
-bool may_run() { return env("ARTICULA_SHARED_RUN") == "1"; }
-
 }  // namespace
 
 std::optional<Shared> shared_from_env(const fs::path& root) {
+  const auto env = [](const char* name) {
+    const char* v = std::getenv(name);
+    return std::string(v ? v : "");
+  };
   const std::string token = env("ARTICULA_SHARED_TOKEN");
   if (token.empty()) return std::nullopt;
-  return Shared{token, may_run(), env("ARTICULA_HOLD_URL"), real_path(root)};
+  return Shared{token, env("ARTICULA_SHARED_RUN") == "1", env("ARTICULA_HOLD_URL"), real_path(root)};
 }
 
-bool guests_may_not_run() { return !env("ARTICULA_SHARED_TOKEN").empty() && !may_run(); }
+bool guests_may_not_run() {
+  const auto& shared = server_state().shared;  // the environment no longer says once the server runs
+  return shared && !shared->run;
+}
 
 bool token_matches(const Shared& shared, std::string_view given) {
   if (shared.token.empty()) return false;

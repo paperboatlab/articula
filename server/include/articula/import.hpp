@@ -117,8 +117,13 @@ std::string class_graphics(Omc& omc, const std::string& cls, const std::string& 
 
 // Quantises a sequence of `class_graphics` values (base-to-derived order) plus `ports`
 // into a token-only `IconDef` JSON object (`view.icon`).
+// `as_written` adds to each graphic "written": {"stroke": [r, g, b], "fill": [r, g, b]}, the class's own colours
+// for those of its tokens that stand for them.
 nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const std::vector<IconPort>& ports,
-                             ImportNotice& notice, IconExtent* out_extent = nullptr);
+                             ImportNotice& notice, IconExtent* out_extent = nullptr, bool as_written = false);
+
+// The graphics of `cls` and its bases as they are now, `as_written`: what set_icon is about to replace.
+nlohmann::json icon_as_written(Omc& omc, const std::string& cls);
 
 // The same annotations kept whole, for an app that draws them itself (articula#18): one layer per
 // annotation, `{extent: [x1, y1, x2, y2], g: [graphic records]}`, in Modelica coordinates.
@@ -132,9 +137,10 @@ void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPo
 // The inverse of quantise_icon (Studio's Look tab, articula/0 `set_icon`): an IconDef's `w`, `h`
 // and `g` as a Modelica `Icon(coordinateSystem(...), graphics={...})` annotation. Tokens map
 // to fixed colours, thicknesses and patterns, so importing the text again gives `g` back.
+// A graphic that keeps the stroke or fill it has in `was` (icon_as_written) keeps its colour there too (#447).
 // `ports` are not written: connector placement belongs to the components, not the icon.
 // Throws OmcError on an unknown primitive or token.
-std::string icon_annotation(const nlohmann::json& icon);
+std::string icon_annotation(const nlohmann::json& icon, const nlohmann::json& was = nlohmann::json::array());
 
 // Imports a loaded or MSL Modelica class (`Modelica.Electrical.Analog.Basic.Resistor`).
 ImportedModel import_class(Omc& omc, std::string_view class_name);

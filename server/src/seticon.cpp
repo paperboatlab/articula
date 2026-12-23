@@ -1,10 +1,11 @@
 // IconDef → Modelica Icon(graphics) (articula/0 `set_icon`), the inverse of quantise_icon in icon.cpp.
 // Every token becomes one fixed Modelica value, chosen so the importer reads it back as the same
-// token (the icon goldens round-trip). The one lossy corner: text holding {param} comes back
-// mono, as the importer always draws parameter text.
+// token (the icon goldens round-trip); a colour the person didn't change stays as the class had it.
+// The one lossy corner: text holding {param} comes back mono, as the importer always draws parameter text.
 
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include "articula/import.hpp"
 
@@ -53,9 +54,48 @@ std::string color(const std::string& stroke) {
   throw OmcError("icon: unknown stroke \"" + stroke + "\"");
 }
 
+// For each graphic of `now`, the one of `was` it came from: itself unchanged, else the same shape restyled, else one of
+// the same kind and colours, moved or resized. Null for a new one.
+std::vector<json> came_from(const json& now, const json& was) {
+  const auto whole = [](json g) {
+    g.erase("written");
+    return g;
+  };
+  const auto shape = [](json g) {
+    for (const char* key : {"written", "stroke", "fill", "weight", "dash"}) g.erase(key);
+    return g;
+  };
+  const auto look = [](const json& g) {
+    return json{g.value("t", ""), g.value("stroke", "ink"), g.value("fill", "none")};
+  };
+  std::vector<json> out(now.size());
+  std::vector<bool> used(was.size());
+  const auto match = [&](const auto& key) {
+    for (std::size_t i = 0; i < now.size(); ++i)
+      for (std::size_t j = 0; out[i].is_null() && j < was.size(); ++j)
+        if (!used[j] && key(now[i]) == key(was[j])) {
+          out[i] = was[j];
+          used[j] = true;
+        }
+  };
+  match(whole);
+  match(shape);
+  match(look);
+  return out;
+}
+
+// The colour `before` had for `key`, if the graphic keeps that token; else the token's own.
+std::string kept(const json& g, const json& before, const char* key, const char* fallback, std::string colour) {
+  if (!before.is_object() || before.value(key, std::string(fallback)) != g.value(key, std::string(fallback)) ||
+      !before.at("written").contains(key))
+    return colour;
+  const json& rgb = before.at("written").at(key);
+  return "{" + rgb.at(0).dump() + ", " + rgb.at(1).dump() + ", " + rgb.at(2).dump() + "}";
+}
+
 }  // namespace
 
-std::string icon_annotation(const json& icon) {
+std::string icon_annotation(const json& icon, const json& was) {
   const int w = icon.value("w", 1);
   const int h = icon.value("h", 1);
   if ((w != 1 && w != 2) || (h != 1 && h != 2) || (w == 2 && h == 2))
@@ -68,9 +108,11 @@ std::string icon_annotation(const json& icon) {
   std::string
       graphics;  // an icon with nothing drawn has no `graphics`: omc won't load a model that says graphics={} (#72)
   bool first = true;
-  for (const json& g : icon.at("g")) {
+  const std::vector<json> before = came_from(icon.at("g"), was);
+  for (std::size_t n = 0; n < before.size(); ++n) {
+    const json& g = icon.at("g")[n];
     const std::string t = g.value("t", "");
-    const std::string stroke = color(g.value("stroke", "ink"));
+    const std::string stroke = kept(g, before[n], "stroke", "ink", color(g.value("stroke", "ink")));
     const std::string weight = pick(g, "weight", {{"thin", "0.1"}, {"normal", "0.25"}, {"wire", "0.5"}}, "normal");
     const std::string pattern = pick(g, "dash",
                                      {{"solid", "LinePattern.Solid"},
@@ -91,7 +133,7 @@ std::string icon_annotation(const json& icon) {
                                    {"magnetic", "FillPattern.Solid"},
                                    {"rotational", "FillPattern.Solid"}},
                                   "none");
-    const std::string fill_color = pick(g, "fill",
+    const std::string token_fill = pick(g, "fill",
                                         {{"none", "{255, 255, 255}"},
                                          {"ink", "{0, 0, 0}"},
                                          {"raised", "{255, 255, 255}"},
@@ -103,6 +145,7 @@ std::string icon_annotation(const json& icon) {
                                          {"magnetic", "{194, 65, 12}"},
                                          {"rotational", "{107, 114, 128}"}},
                                         "none");
+    const std::string fill_color = kept(g, before[n], "fill", "none", token_fill);
     const std::string style = "lineColor=" + stroke + ", fillColor=" + fill_color + ", pattern=" + pattern +
                               ", fillPattern=" + fill + ", lineThickness=" + weight;
     std::string item;

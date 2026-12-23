@@ -87,11 +87,19 @@
 
 namespace articula {
 
-// What a handler may do besides answer: push a message to its client (progress), and which .mo
-// the server was started on (empty: none).
+// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`): only to say whose
+// a run is.
+struct Person {
+  std::string id, name;
+  int color = 0;
+};
+
+// What a handler may do besides answer: push a message to its client (progress), which .mo
+// the server was started on (empty: none), and in a shared hub who asks.
 struct Session {
   std::function<void(const std::string&)> push = {};
   std::filesystem::path file = {};
+  Person person = {};
 };
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).

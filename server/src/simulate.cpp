@@ -322,7 +322,12 @@ json simulate_run(Omc& omc, const json& in);  // below
 
 }  // namespace
 
+json op_run_result(const json& in) { return server_state().runs.result(in.value("run", 0)); }
+
 json op_simulate(Omc& omc, const json& in, const Session& session) {
+  auto& runs = server_state().runs;
+  // a shared hub's: one at a time, and seen by everyone (runs.hpp); none, 0, on the desktop
+  const int shared = server_state().shared ? runs.begin(session.person, user_model(in), in.value("stop", 1.0)) : 0;
   ++server_state().simulate.run;
   server_state().simulate.cancelled = false;
   // While omc works, say whether it compiles or simulates (progress pushes for this request).
@@ -337,6 +342,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
                                                 : "compiling";
       if (!stage.empty() && stage != said) {
         session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}}));
+        runs.stage(shared, stage);
         said = stage;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(150));
@@ -347,9 +353,14 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
     // "failed", and that is not a failure the user should read (#394)
     if (server_state().simulate.cancelled && result.contains("failure")) throw say("articula.msg.cancelled");
+    runs.end(shared, "done", result);
     return result;
-  } catch (const std::exception&) {
-    if (server_state().simulate.cancelled) throw say("articula.msg.cancelled");
+  } catch (const std::exception& e) {
+    if (server_state().simulate.cancelled) {
+      runs.end(shared, "cancelled");
+      throw say("articula.msg.cancelled");
+    }
+    runs.end(shared, "failed", nullptr, e.what());
     throw;
   }
 }

@@ -94,6 +94,7 @@ export function App() {
   useEffect(() => {
     // a shared hub's page finds its server again after a dropped connection
     const client = new OmcClient(SERVER, setStatus, { rejoins: inSharedHub(location.pathname) });
+    client.ahead("workspace", "tree"); // the folder and its files first
     let live = true;
     // the settings first (theme, size: the first frame has them), then the studio; the editor's old copy here goes
     writeStored("articula.editor", null);

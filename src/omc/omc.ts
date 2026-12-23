@@ -111,6 +111,8 @@ export class OmcClient {
   private readonly lineListeners = new Set<(up: boolean) => void>();
   private readonly url: string;
   private readonly waiting = new Map<number, Waiter>();
+  /** Answers asked for before anybody wanted them (`ahead`), each for the first `op` of its name. */
+  private readonly early = new Map<string, Promise<unknown>>();
   private next = 1;
   private closing = false;
   /** The root of the folder or hub this window is on ("": the Start page), which every request names: the server reads
@@ -171,6 +173,7 @@ export class OmcClient {
   private lost(): void {
     for (const w of this.waiting.values()) w.reject(new Error(GONE));
     this.waiting.clear();
+    this.early.clear();
     this.moving = 0;
     if (this.closing) return;
     if (!this.rejoins) {
@@ -295,6 +298,17 @@ export class OmcClient {
     return this.on === undefined ? {} : { "x-articula-workspace": encodeURIComponent(this.on) };
   }
 
+  /** Asks `ops` now, ahead of all the page asks as it mounts, and keeps each answer for the first `op` of its name. The
+   *  server answers one message at a time, so asked after them, the Files rail would wait for the hub list, omc's start
+   *  and the Library's lookups. */
+  ahead(...ops: string[]): void {
+    for (const op of ops) {
+      const answer = this.send({ op });
+      answer.catch(() => {}); // said to whoever takes it
+      this.early.set(op, answer);
+    }
+  }
+
   // omc's answer as text (`true`, `"…"`, `{…}`); rejects with omc's or the server's words. An edit says `of` which
   // class and file, and is refused when omc's class of that name is another file's by now.
   async call(expr: string, of?: Of): Promise<string> {
@@ -310,7 +324,9 @@ export class OmcClient {
     progress?: (stage: string, fraction: number) => void,
   ): Promise<T> {
     if ("id" in args) throw new TypeError(`${op}: "id" is the message's own, name the argument`);
-    return (await this.send({ op, ...args }, progress)) as T;
+    const early = Object.keys(args).length === 0 ? this.early.get(op) : undefined;
+    if (early) this.early.delete(op);
+    return (await (early ?? this.send({ op, ...args }, progress))) as T;
   }
 
   private async send(message: Record<string, unknown>, progress?: Waiter["progress"]): Promise<unknown> {
@@ -333,6 +349,7 @@ export class OmcClient {
   private heard(open: OpenPlace): void {
     const next = this.on === undefined || (open.root ?? "") === this.on ? null : open;
     if (next?.root === this.elsewhere?.root && !next === !this.elsewhere) return;
+    this.early.clear(); // another window switched the folder
     this.elsewhere = next;
     for (const fn of this.elsewhereListeners) fn(next);
   }
@@ -344,7 +361,9 @@ export class OmcClient {
       const result = msg.result as (OpenPlace & { workspace?: OpenPlace }) | undefined;
       const place = op === "open" ? result?.workspace : MOVES.has(op) || op === "workspace" ? result : undefined;
       if (!place || (op === "workspace" && this.on !== undefined)) return;
-      this.on = place.root ?? "";
+      const root = place.root ?? "";
+      if (this.on !== undefined && this.on !== root) this.early.clear(); // read of the folder just left
+      this.on = root;
       this.heard(place);
     } else if (msg.msg === "articula.msg.other-hub" && msg.workspace && !this.moving) this.heard(msg.workspace);
   }

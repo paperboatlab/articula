@@ -54,12 +54,6 @@ bool lookup_noise(const OmcMessage& message);
 // paperboat package <args…> ($PAPERBOAT_BIN, else paperboat on PATH): its exit code and what it said. Each word is a
 // library's name, name@version or one of paperboat's own; anything else throws OmcError.
 std::pair<int, std::string> paperboat_package(const std::vector<std::string>& args);
-// The Modelica Standard Library for you, when a first model has none (paperboat's QA of P8, B4): the index's package,
-// `paperboat package install modelica-standard-library`, so it is the version the index pins and never a loose add-on
-// in that package's way (Articula 0.3.0 added Modelica 4.1.0 loose, and the index's 4.0.0 was then refused). Indexes
-// that have no such package (before paperboat 0.5.0's): the library itself, `package add omc Modelica@4.1.0+maint.om`,
-// as before. Any other failure (offline) is returned as it is. Its exit code and what it said.
-std::pair<int, std::string> install_msl();
 // The first run's offer of the index's Modelica Standard Library (paperboat's QA of P8, B4; the owner's mockup
 // articula-msl-offer-p8-b4e1): "install" when you have none, "replace" when a Modelica of yours is in the package's way
 // (Articula 0.3.0 added 4.1.0 loose; paperboat package install --replace, paperboat#453), else "" (the package installed,
@@ -75,15 +69,10 @@ MslOffer msl_offer();
 // Not now or Keep mine (`answer`: not-now, keep-mine), kept in Paperboat's home (articula/msl-offer.txt): never asked
 // again. Install and Replace are the install every install is (the server's package_install). Anything else throws OmcError.
 void msl_decline(const std::string& answer);
-// Not now or Keep mine was answered: no offer, and a first model doesn't install the library either.
+// Not now or Keep mine was answered: no offer.
 bool msl_declined();
 // Your libraries: `paperboat package list omc --json`'s {name, version}s. Throws OmcError when it fails.
 std::vector<std::pair<std::string, std::string>> user_libraries();
-// A workspace's package volume from before 2026-12-06 kept its libraries in `dir` (omc's folders, "<name> <version>"):
-// each library's newest version there, if yours lack it, is installed for you; nothing in `dir` is removed. One that
-// can't be is written down in `tried` and not tried again from that folder. {moved, failed}, as name@version.
-std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(const std::filesystem::path& dir,
-                                                                             const std::filesystem::path& tried);
 
 class Omc {
  public:
@@ -124,7 +113,9 @@ class Omc {
 
   // Evaluates one omc expression, e.g. `checkModel(M)`, and returns omc's answer as text
   // (`true`, `"…"`, `{…}`), without the trailing newline. Starts omc on first use. Throws
-  // OmcError when omc can't start, or failed (OmcState::Failed).
+  // OmcError when omc can't start, or failed (OmcState::Failed). One that evaluates what it
+  // reads throws Said when the loaded code would run or write something then, unless a person
+  // asked for a run (guard.hpp).
   std::string call(std::string_view expr);
   std::string call(std::string_view expr, std::chrono::milliseconds timeout);
 
@@ -168,6 +159,8 @@ class Omc {
   std::string mode() const;
 
  private:
+  // throws Said when the code omc holds would run or write something when evaluated
+  void judge();
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

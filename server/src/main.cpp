@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "articula/generate.hpp"
+#include "articula/guard.hpp"
 #include "articula/import.hpp"
 #include "articula/omc.hpp"
 #include "articula/server.hpp"
@@ -125,6 +126,7 @@ int cmd_check_or_generate(std::string_view action, const std::vector<std::string
       (r.ok ? std::cout : std::cerr) << r.message << '\n';
       return r.ok ? 0 : 1;
     }
+    const mo::AskedToRun asked;  // the command asks for it: making a station runs the model's code
     const auto r = mo::generate(omc, o);
     std::cout << r.model << " -> " << r.out.string() << "/ (" << r.reason << ")\n";
     for (const auto& n : r.notices) std::cout << "  note: " << n << '\n';
@@ -244,6 +246,7 @@ int cmd_export(const std::vector<std::string_view>& args) {
     in["out"] = stem + (kind == "linear" ? lang.at(in.value("lang", "julia")) : ext.contains(kind) ? ext.at(kind) : "");
   }
   try {
+    const mo::AskedToRun asked;  // the command asks for it: an export runs the model's code
     mo::Omc omc(around(source));
     omc.call("loadModel(Modelica)");
     if (omc.call("loadFile(" + mo::quote(omc.omc_path(source.string())) + ")") != "true")

@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "ids": [
     {
       "id": "articula.page.start",
@@ -657,6 +657,11 @@
       "id": "articula.msg.save-comment",
       "kind": "message",
       "title": "{model} isn't saved: the comment {comment} would be lost"
+    },
+    {
+      "id": "articula.msg.code-not-run",
+      "kind": "message",
+      "title": "not done: it would run this folder's code, which runs or writes something on this computer"
     },
     {
       "id": "articula.msg.not-allowed",

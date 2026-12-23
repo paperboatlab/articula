@@ -1,4 +1,7 @@
 #include "articula/omc.hpp"
+#include "articula/guard.hpp"
+#include "articula/said.hpp"
+#include "articula/screen.hpp"
 #include "articula/posix.hpp"
 #include "text.hpp"
 
@@ -20,6 +23,7 @@
 #include <filesystem>
 #include <map>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -152,13 +156,6 @@ std::pair<int, std::string> paperboat_package(const std::vector<std::string>& ar
   return {code, out};
 }
 
-std::pair<int, std::string> install_msl() {
-  auto r = paperboat_package({"install", "modelica-standard-library"});
-  const bool none = r.first == 2 && (r.second.find("no package modelica-standard-library") != std::string::npos ||
-                                     r.second.find("no command") != std::string::npos);
-  return none ? paperboat_package({"add", "omc", "Modelica@4.1.0+maint.om"}) : r;
-}
-
 std::vector<std::pair<std::string, std::string>> user_libraries() {
   const auto [code, out] = paperboat_package({"list", "omc", "--json"});
   // its JSON is the last line (what the CLI said before it, on stderr, comes first)
@@ -256,78 +253,6 @@ void msl_decline(const std::string& answer) {
   if (!msl_declined()) throw OmcError("cannot write " + msl_answered().string());
 }
 
-// Where Articula notes a workspace's library from before that couldn't be installed for you: in Paperboat's home, as
-// the server keeps recent.json ($PAPERBOAT_HOME, else XDG_DATA_HOME/paperboat or ~/.local/share/paperboat).
-fs::path libraries_tried() {
-  fs::path home = !env("PAPERBOAT_HOME").empty()  ? fs::path(env("PAPERBOAT_HOME"))
-                  : !env("XDG_DATA_HOME").empty() ? fs::path(env("XDG_DATA_HOME")) / "paperboat"
-                                                  : fs::path(env("HOME")) / ".local" / "share" / "paperboat";
-  return home / "articula" / "libraries-not-moved.txt";
-}
-
-// a < b as versions: numbers as numbers (9.1.0 before 10.0.0), the rest as text
-bool version_less(const std::string& a, const std::string& b) {
-  std::size_t i = 0, j = 0;
-  while (i < a.size() && j < b.size()) {
-    if (std::isdigit(static_cast<unsigned char>(a[i])) && std::isdigit(static_cast<unsigned char>(b[j]))) {
-      std::size_t ei = i, ej = j;
-      while (ei < a.size() && std::isdigit(static_cast<unsigned char>(a[ei]))) ++ei;
-      while (ej < b.size() && std::isdigit(static_cast<unsigned char>(b[ej]))) ++ej;
-      const std::string x = a.substr(i, ei - i), y = b.substr(j, ej - j);
-      const std::string xs = x.substr(std::min(x.find_first_not_of('0'), x.size())),
-                        ys = y.substr(std::min(y.find_first_not_of('0'), y.size()));
-      if (xs.size() != ys.size()) return xs.size() < ys.size();
-      if (xs != ys) return xs < ys;
-      i = ei, j = ej;
-    } else {
-      if (a[i] != b[j]) return a[i] < b[j];
-      ++i, ++j;
-    }
-  }
-  return a.size() - i < b.size() - j;
-}
-
-std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(const fs::path& dir,
-                                                                             const fs::path& tried) {
-  std::map<std::string, std::string> newest;  // omc's folders, "<name> <version>": each library's newest version
-  std::error_code ec;
-  for (const auto& e : fs::directory_iterator(dir, ec)) {
-    const std::string f = e.path().filename().string();
-    const auto space = f.find(' ');
-    if (!e.is_directory(ec) || f.starts_with(".") || space == std::string::npos) continue;
-    const std::string name = f.substr(0, space), version = f.substr(space + 1);
-    if (const auto it = newest.find(name); it == newest.end() || version_less(it->second, version))
-      newest[name] = version;
-  }
-  std::vector<std::string> moved, failed;
-  // what couldn't move from this folder before: tried once, never again (each try rings paperboat's bell)
-  std::set<std::string> before;
-  {
-    std::ifstream in(tried);
-    for (std::string line; std::getline(in, line);) before.insert(line);
-  }
-  const auto key = [&](const std::string& spec) { return dir.string() + "\t" + spec; };
-  std::erase_if(newest, [&](const auto& lib) { return before.contains(key(lib.first + "@" + lib.second)); });
-  if (newest.empty()) return {moved, failed};
-  const auto yours = user_libraries();
-  for (const auto& [name, version] : newest) {
-    if (std::ranges::find(yours, std::pair(name, version)) != yours.end()) continue;
-    const std::string spec = name + "@" + version;
-    bool ok = false;
-    try {
-      ok = paperboat_package({"add", "omc", spec}).first == 0;
-    } catch (const OmcError&) {  // a folder name no library has: left as it is
-    }
-    (ok ? moved : failed).push_back(spec);
-    if (!ok) {
-      std::error_code mk;
-      fs::create_directories(tried.parent_path(), mk);
-      std::ofstream(tried, std::ios::app) << key(spec) << "\n";
-    }
-  }
-  return {moved, failed};
-}
-
 // `getErrorString()` as separate messages. omc writes one per line, a source span in brackets
 // when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`. A line that goes on a message's open quote goes on
 // that message: the lexer quotes the text it stopped at, newlines and all (an unterminated string).
@@ -410,7 +335,7 @@ std::string_view name(OmcState state) {
 
 struct Omc::Impl {
   Options options;
-  std::mutex mutex;              // the queue: one request in flight
+  std::recursive_mutex mutex;    // the queue: one request in flight, held from its check (judge) to its answer
   int control = -1;              // the paperboatd connection: the lease lives as long as it stays open
   int runtime = -1;              // <ipc>/runtime.sock, paperboat-runtime/0
   std::atomic<int> next_id = 1;  // the queue's requests, and Cancel's runtime.cancel from another thread
@@ -423,8 +348,8 @@ struct Omc::Impl {
   OmcState state = OmcState::Ready;
   int restarts = 0;  // in a row
   bool started_once = false;
-  bool shutting_down = false;  // a stop was asked for; never start again
-  std::atomic<bool> cancelled{false};
+  bool shutting_down = false;          // a stop was asked for; never start again
+  std::atomic<bool> cancelled{false};  // Cancel ended the call in flight: fail it, don't retry it
   // runtime.cancel (paperboat#1): the lease a running session in a container holds ("" natively or while none runs).
   // Cancel asks it on the lease's connection, from its own thread: set once the session runs, cleared before the
   // connection closes.
@@ -435,9 +360,11 @@ struct Omc::Impl {
   // late can't be read as the answer to anything else.
   static constexpr std::chrono::milliseconds kCancelWithin{5000};
   bool cancel_unsure = false;
-  bool msl_tried =
-      false;  // installed the MSL once, if you lacked it  // Cancel ended the call in flight: fail it, don't retry it
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
+  std::optional<bool> acts;         // what judge() found of the code omc holds; unset once that may have changed
+  std::optional<std::set<std::string>> names;  // the libraries' names it holds code against; unset when omc loads
+  std::future<void> ahead;                     // the libraries' names being read
+  int sessions = 0;                            // omc sessions started
   StatusFn status_fn;
   LogFn log_fn;
   std::function<void()> daemon_fn;
@@ -526,24 +453,6 @@ struct Omc::Impl {
       paths.emplace_back(lease.value("deps", ""), "/work/deps");
       // the user volume: your libraries, in every workspace (the owner, 2026-12-06); a paperboatd before it said none
       if (!lease.value("user", "").empty()) paths.emplace_back(lease.value("user", ""), "/work/user");
-      // a package volume from before kept this workspace's libraries: installed for you once, the folder's copy left as it
-      // is (it still loads first here). In the background: paperboat's events tell the page when each is in.
-      const fs::path libraries = fs::path(lease.value("deps", "")) / ".openmodelica" / "libraries";
-      static std::mutex moving_mutex;
-      static std::set<std::string> moving;
-      std::error_code ec;
-      bool first = false;
-      {
-        std::lock_guard lock(moving_mutex);
-        first = fs::is_directory(libraries, ec) && moving.insert(libraries.string()).second;
-      }
-      if (first)
-        std::thread([libraries] {
-          try {
-            move_libraries(libraries, libraries_tried());
-          } catch (const std::exception&) {  // paperboat can't be asked now: the next start of the server tries again
-          }
-        }).detach();
     }
     const fs::path sock = fs::path(lease.value("ipc", "")) / "runtime.sock";
     for (const auto until = Clock::now() + 5min;
@@ -632,19 +541,47 @@ struct Omc::Impl {
     }
   }
 
-  std::string call(std::string_view expr, std::chrono::milliseconds timeout) {
+  // where libraries are installed for this session: yours, the workspace's package volume and omc's home
+  std::vector<fs::path> library_places() {
     std::lock_guard lock(mutex);
+    const auto at = [&](const char* mount) { return fs::path(lease.is_object() ? lease.value(mount, "") : ""); };
+    const fs::path home = env("HOME");
+    return {at("user"), at("deps"), home.empty() ? fs::path() : home / ".openmodelica" / "libraries"};
+  }
+
+  // The names the libraries' classes are looked into by, read beside omc's own load of them.
+  void read_ahead(std::vector<fs::path> libraries) {
+    if (ahead.valid() && ahead.wait_for(0s) != std::future_status::ready) return;
+    ahead = std::async(std::launch::async, [dirs = std::move(libraries)] { screen::acting_names(dirs); });
+  }
+
+  // `check`: run with the session up, right before `expr` is sent, and again in each new session; it throws to refuse.
+  std::string call(std::string_view expr, std::chrono::milliseconds timeout, const std::function<void()>& check = {}) {
+    std::lock_guard lock(mutex);
+    if (!keeps_code(expr)) acts.reset();
+    if (expr.starts_with("loadModel(") || expr.starts_with("loadFile(")) names.reset();
     if (shutting_down) throw OmcError("omc is shutting down");
     if (state == OmcState::Failed && restarts > options.max_restarts)
       throw OmcError("omc failed: restarted " + std::to_string(restarts) + " times");
     set_state(OmcState::Checking);
     for (;;) {
+      bool checking = false;
       try {
         if (runtime < 0) {
           const bool again = started_once;
           start();
+          ++sessions;
+          acts.reset();  // what a new session loads is read from the files as they are now
+          names.reset();
           if (again)  // a restart: load what the old omc had loaded
             for (const auto& r : replay) exchange(r, timeout);
+        }
+        if (check) {
+          const int session = sessions;
+          checking = true;
+          check();
+          checking = false;
+          if (session != sessions) continue;  // omc started again under the check
         }
         cancelled = false;
         if (auto out = exchange(expr, timeout)) {
@@ -654,7 +591,11 @@ struct Omc::Impl {
           set_state(OmcState::Ready);
           return *out;
         }
+      } catch (const Said&) {
+        set_state(OmcState::Ready);
+        throw;
       } catch (const OmcError& e) {
+        if (checking) throw;  // the check's own calls have said how the session is
         // omc's own refusal (an `eval` error) leaves the session up; anything else ends it
         const bool session_ok = runtime >= 0 && std::string_view(e.what()).find("went away") == std::string_view::npos;
         if (!session_ok) stop(), set_state(OmcState::Failed, e.what());
@@ -699,24 +640,21 @@ Omc::Omc(Options options) : impl_(std::make_unique<Impl>()) { impl_->options = s
 Omc::~Omc() { impl_->stop(); }
 
 std::string Omc::call(std::string_view expr) { return call(expr, impl_->options.timeout); }
+void Omc::judge() {
+  if (!impl_->acts)
+    impl_->acts = folder_acts(*this, installed_libraries(*this, impl_->options.project, impl_->library_places()),
+                              impl_->replay, impl_->names);
+  if (*impl_->acts) throw say("articula.msg.code-not-run");
+}
+
 std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) {
-  std::string out = impl_->call(expr, timeout);
-  // A first model, and no Modelica Standard Library yet: installed once for you, in every workspace (paperboat's user
-  // scope: the index's package modelica-standard-library, install_msl; the network for that step only), then loaded.
-  // Not now, answered to the first run's offer: not installed behind your back (the Libraries panel still offers it)
-  if (expr == "loadModel(Modelica)" && out != "true" && !impl_->msl_tried && !msl_declined()) {
-    impl_->msl_tried = true;
-    if (impl_->log_fn)
-      impl_->log_fn({"info",
-                     "installing the Modelica Standard Library for you (the package modelica-standard-library), in "
-                     "every workspace…",
-                     "", 0, 0});
-    const auto [code, log] = install_msl();
-    if (code != 0 && impl_->log_fn)
-      impl_->log_fn({"error", "the Modelica Standard Library could not be installed: " + log, "", 0, 0});
-    out = impl_->call(expr, timeout);
-  }
-  return out;
+  const std::lock_guard lock(impl_->mutex);
+  // the library's names are read beside omc's own load of it: the first model read waits the less
+  if (expr.starts_with("loadModel(Modelica"))
+    impl_->read_ahead(installed_libraries(*this, impl_->options.project, impl_->library_places()));
+  std::function<void()> check;
+  if (!asked_to_run() && !evaluates_nothing(expr)) check = [this] { judge(); };
+  return impl_->call(expr, timeout, check);
 }
 
 void Omc::shutdown() {
@@ -732,7 +670,6 @@ void Omc::set_project(const fs::path& project, bool writable) {
   impl_->options.writable_project = writable;
   impl_->stop();
   std::erase_if(impl_->replay, [](const std::string& r) { return r.starts_with("loadFile("); });
-  impl_->msl_tried = false;
 }
 
 void Omc::cancel() {
@@ -858,8 +795,6 @@ const std::vector<std::string>& allowed_calls() {
       "isConnector",
       "getComponentModifierValue",
       "getDerivedClassModifierValue",
-      "getIconAnnotation",
-      "getDiagramAnnotation",
       "getConnectionCount",
       "getNthConnection",
       "getSimulationOptions",

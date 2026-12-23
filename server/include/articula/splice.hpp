@@ -38,6 +38,11 @@ std::size_t closing(const std::vector<Token>& code, std::size_t open);
 // comment of the class out of it: writing then would lose something.
 std::string with_class(std::string_view file, std::string_view saved, std::string_view model, std::string_view path);
 
+// `file` with only its top-level class `name`: what stands before the first class (a BOM, `within`, the file's opening
+// comments), the comments over that class, and the class. The file as it is when it holds no other class, or can't be
+// told apart into its classes.
+std::string only_class(std::string_view file, std::string_view name);
+
 // One item of a class's Icon(graphics = {...}) as its own text has it, by where it stands. What moves with it: the
 // comments on the lines before it (`lead`), the item itself (`code`) and a comment ending its line (`trail`). An empty
 // range is where such a comment would stand.

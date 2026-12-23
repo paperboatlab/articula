@@ -29,6 +29,9 @@ struct Shared {
 // This start's, from the environment; none without a token: the desktop.
 std::optional<Shared> shared_from_env(const fs::path& root);
 
+// Whether this start is a shared one whose guests may not run code.
+bool guests_may_not_run();
+
 // Whether `given` is the token, told in the same time whichever letter is wrong.
 bool token_matches(const Shared& shared, std::string_view given);
 

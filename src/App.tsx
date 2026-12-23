@@ -7,7 +7,7 @@
 // window's parts share and hands it to them: the hooks in shell/, check/ and transfer/, the page's state in state/,
 // the parts as components (TopBar, Workbench, OpenDialogs, WindowDialogs).
 
-import { DocsScope, HelpScope, type NotchHandle, useBarFit, useTheme, writeStored } from "@paperboatlab/ui";
+import { DocsScope, HelpScope, hubsWindow, type NotchHandle, useBarFit, useTheme, writeStored } from "@paperboatlab/ui";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import {
   type LoadedSettings,
@@ -27,6 +27,7 @@ import { useClassIndex } from "./library/Library.tsx";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
+import { socketOf } from "./omc/address.ts";
 import { OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import type { Focus, Stage } from "./shell/commands.ts";
@@ -65,13 +66,13 @@ import type { ShapeRun } from "./viewport3d/Viewport3D.tsx";
 function serverUrl(): string {
   const given = new URLSearchParams(location.search).get("server");
   if (given) return given;
-  return !location.host ? "ws://localhost:30472" : `ws://${location.host}`;
+  return !location.host ? "ws://localhost:30472" : socketOf(location.href);
 }
 /** The server the page works with (its socket), and the one that served the page (its HTTP: the flush), by the name
  *  the kit knows each by: one server, unless ?server= names another. Another in the place of either, and the window
  *  says so (ServerGone); nothing of the page's reaches it. */
 const SERVER = serverUrl();
-const PAGE_SERVER = SERVER === `ws://${location.host}` ? SERVER : "/";
+const PAGE_SERVER = SERVER === socketOf(location.href) ? SERVER : "/";
 
 export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
@@ -204,7 +205,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   });
   // a double-click's "added" toast (gap 08): its Remove is for the model it was made in, and it goes with that model
   const added = useRef<{ id: number; model: string; file?: string } | null>(null);
-  const { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, setHubs, spinning } = useHubs({
+  const { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, spinning } = useHubs({
     omc,
     status,
   });
@@ -365,16 +366,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     closeDocuments,
     closeOffer,
     closePlace,
-    connect,
     copyExample,
     exampleFooter,
     examples,
     guard,
+    leave,
     offerAdapter,
-    newHub,
     offer,
     offerExample,
-    openConnect,
     openDocument,
     openExample,
     openFile,
@@ -399,7 +398,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     fail,
     fileDirty,
     home,
-    hubs,
     leaving,
     leftAt,
     malachite,
@@ -416,7 +414,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setDocs,
     setExample,
     setFileOpen,
-    setHubs,
     setLibs,
     setPinned,
     setPlace,
@@ -430,7 +427,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     apps,
     describeFile,
     onDrop,
-    openInMalachite,
     openRecent,
     openSwitcher,
     preview: fileWindow,
@@ -606,7 +602,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     notes,
     offerExample,
     omc,
-    openConnect,
     openConsole,
     openDialog,
     openDocument,
@@ -677,18 +672,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               closePlace,
               commands,
               conKey,
-              connect,
               fileOpening,
               fit,
               home,
               hubs,
+              leave,
               live,
               messages,
               model,
-              newHub,
               notes,
-              openConnect,
-              openInMalachite,
               opener,
               pickFolder,
               place,
@@ -726,7 +718,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     onOpenFolder={pickFolder}
                     onOpenFile={openFile}
                     onNew={() => commands.find((c) => c.id === "file.new")?.run()}
-                    onConnect={openConnect}
+                    onConnect={hubsWindow()}
                     onRecent={openRecent}
                     onDrop={onDrop}
                   />
@@ -857,7 +849,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               actions,
               api,
               closeDialog,
-              connect,
               copyExample,
               describeFile,
               dialogs,
@@ -873,12 +864,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               makeCalls,
               model,
               modelFile,
-              newHub,
               omc,
-              openConnect,
               openDocument,
               openFolder,
-              opener,
               pickExport,
               pickLocal,
               pickMakeFolder,
@@ -920,8 +908,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               notes,
               offer,
               omc,
-              openConnect,
-              openInMalachite,
               openMessage,
               openStop,
               openTransfer,

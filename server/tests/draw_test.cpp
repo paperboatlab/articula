@@ -236,6 +236,7 @@ TEST_CASE("a modifier changes where it stands, else is added where it belongs", 
   CHECK(in_rig(setting("d.phi.start", "=3")) == but(rig, "phi.start = 1", "phi.start = 3"));
   CHECK(in_rig(setting("d.R", "=4")) == but(rig, "phi.start = 1)", "phi.start = 1, R = 4)"));
   CHECK(in_rig("setParameterValue(Rig, J, 0.2)") == but(rig, "= 0.1", "= 0.2"));
+  CHECK(in_rig(setting("J", "=0.2")) == but(rig, "= 0.1", "= 0.2"));  // a parameter, as the app sends it
   CHECK(in_rig(setting("a.phi.start", "()")) == but(rig, "start = 1, fixed = true) = 2", "fixed = true) = 2"));
   CHECK(in_rig(setting("a.R", "()")) == but(rig, "= 2, R = 3)", "= 2)"));
   CHECK(in_rig(setting("d.phi.start", "()")) == but(rig, "d(phi.start = 1)", "d"));

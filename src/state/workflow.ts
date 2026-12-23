@@ -4,8 +4,8 @@
 import type { Ask, TransferMode } from "@paperboatlab/ui";
 import type { SwitchItem } from "@paperboatlab/ui/workspace";
 
-/** Open's dialogs: Open asks, Connect, our picker over the hub, a typed path in a browser, Copy to. */
-export type AskFor = "open" | "connect" | "pickOpen" | "pickSave" | "folder" | "file" | "copyTo";
+/** Open's dialogs: Open asks, our picker over the hub, a typed path in a browser, Copy to. */
+export type AskFor = "open" | "pickOpen" | "pickSave" | "folder" | "file" | "copyTo";
 
 /** The page asks before the open work goes: what is closing, and what follows. */
 export type UnsavedAsk = { closing?: string; then: (autosave: boolean) => Promise<void> | void };

@@ -2,7 +2,7 @@
 // the documents opened and closed in it, Save as, a new hub, and an example's copy.
 /** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
  *  the page loads. Its banner tops the stage. */
-import { ExampleBanner, exampleFromUrl, examplePackage, type Log, type useToasts } from "@paperboatlab/ui";
+import { ExampleBanner, exampleFromUrl, examplePackage, hubsWindow, type Log, type useToasts } from "@paperboatlab/ui";
 import type { Hub } from "@paperboatlab/ui/hub";
 import {
   baseName,
@@ -46,7 +46,6 @@ export type PlaceOf = {
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   fileDirty: boolean;
   home: string | undefined;
-  hubs: AppHub[] | null;
   leaving: RefObject<boolean>;
   leftAt: RefObject<number>;
   malachite: boolean;
@@ -63,7 +62,6 @@ export type PlaceOf = {
   setDocs: Dispatch<SetStateAction<Doc[]>>;
   setExample: Dispatch<SetStateAction<PlaceExample | null>>;
   setFileOpen: Dispatch<SetStateAction<{ file: string; step?: OpenStep } | null>>;
-  setHubs: Dispatch<SetStateAction<AppHub[] | null>>;
   setLibs: Dispatch<SetStateAction<LibTab[]>>;
   setPinned: Dispatch<SetStateAction<ReadonlySet<string>>>;
   setPlace: Dispatch<SetStateAction<Place | null | undefined>>;
@@ -84,7 +82,6 @@ export function usePlace(o: PlaceOf) {
     fail,
     fileDirty,
     home,
-    hubs,
     leaving,
     leftAt,
     malachite,
@@ -101,7 +98,6 @@ export function usePlace(o: PlaceOf) {
     setDocs,
     setExample,
     setFileOpen,
-    setHubs,
     setLibs,
     setPinned,
     setPlace,
@@ -111,7 +107,7 @@ export function usePlace(o: PlaceOf) {
     show,
     strip,
   } = o;
-  const { setAsk, setUnsaved, setQuestion } = useWorkflow();
+  const { setAsk, setUnsaved } = useWorkflow();
   const { state } = usePage();
   /** A create/delete/duplicate changed the folder: read its tree again. */
   const refreshWorkspace = () => setWorkspaceTick((t) => t + 1);
@@ -206,9 +202,11 @@ export function usePlace(o: PlaceOf) {
   /** Before the window goes to another app (Switch app…, another app's file, Back through a morph): Unsaved asks
    *  first; Save saves (a save that fails stays here, its toast says why), Don't save leaves without the page asking
    *  again (paperboat-ui#129). Cancel stays. */
-  const settle = () =>
+  const settle = () => settled();
+  /** `settle`, naming what goes with the window when there is such a thing. */
+  const settled = (what?: string) =>
     new Promise<boolean>((ok) =>
-      guard(undefined, async (autosave) => {
+      guard(what, async (autosave) => {
         if (autosave && !(await autosaved())) return ok(false);
         // until the page goes; a morph that doesn't (its page down, Back's too, or a New window) gives the warning back
         leaving.current = true;
@@ -236,8 +234,8 @@ export function usePlace(o: PlaceOf) {
   const guard = (closing: string | undefined, then: (autosave: boolean) => Promise<void> | void) =>
     model && fileDirty ? setUnsaved({ closing, then }) : void then(true);
   const closing = place?.kind === "hub" ? "the hub" : "the folder";
-  /** Open folder, Connect, Close: the server switches; the model in the old workspace goes (asked first). */
-  // `what`: the folder or hub on its way: Start, the well and Connect to a hub say so until it is open
+  /** Open folder, Close: the server switches; the model in the old workspace goes (asked first). */
+  // `what`: the folder or hub on its way: Start and the well say so until it is open
   const switchPlace = (
     what: Omit<OpeningState, "error" | "detail"> | null,
     go: () => Promise<Place | { kind: null }>,
@@ -258,11 +256,9 @@ export function usePlace(o: PlaceOf) {
     });
   const openFolder = (path: string) =>
     switchPlace({ name: baseName(path), path }, () => omc.op("open_folder", { path }));
-  const connect = (id: string) =>
-    switchPlace({ name: hubs?.find((h) => h.id === id)?.name ?? "the hub", hub: id }, () =>
-      omc.op("connect", { hub: id }),
-    );
   const closePlace = () => switchPlace(null, () => omc.op("close_workspace"));
+  /** Before the Launcher takes this window to another hub: unsaved work is asked about, as on the way to another app. */
+  const leave = (go: () => void) => void settled(closing).then((ok) => ok && go());
   const pickFolder = () => {
     const sh = shell();
     if (!sh) return setAsk("folder");
@@ -314,10 +310,14 @@ export function usePlace(o: PlaceOf) {
     if (!sh) return setAsk("file");
     void sh.pickFile(["mo"], "Open a model").then((p) => p && void openDocument(p));
   };
-  /** File › Open file…: our picker in a hub; outside one, ask (a local file or a hub) when Malachite is here. */
+  /** File › Open file…: our picker in a hub; outside one, ask (a local file or a hub) when Malachite is here and the
+   *  Launcher can draw its Hubs window. */
   const openFile = () =>
-    place?.kind === "hub" ? setAsk("pickOpen") : malachite ? (setAsk("open"), void readHubs()) : pickLocal();
-  const openConnect = () => (setAsk("connect"), void readHubs());
+    place?.kind === "hub"
+      ? setAsk("pickOpen")
+      : malachite && hubsWindow(place?.root)
+        ? (setAsk("open"), void readHubs())
+        : pickLocal();
   /** Save as: our picker in a hub; the system's dialog in a Paperboat window; a download in a browser. Then
    *  the new file is the one open (its workspace, when it lies outside). */
   const saveAsTo = async (path: string) => {
@@ -377,38 +377,19 @@ export function usePlace(o: PlaceOf) {
       (e: Error) => fail(e, "articula.msg.not-saved"),
     );
   };
-  const newHub = () =>
-    setQuestion({
-      help: HELP["new-hub"],
-      title: "New hub",
-      label: "Name",
-      placeholder: "e.g. tank-lab",
-      ok: "Make",
-      run: (name) =>
-        omc.op<AppHub[] | null>("hub_new", { name }).then(
-          (list) => {
-            setHubs(Array.isArray(list) ? list : null);
-            const made = Array.isArray(list) ? list.find((h) => h.name === name) : undefined;
-            if (made) connect(made.id);
-          },
-          (e) => fail(e, "articula.msg.hub-not-made"),
-        ),
-    });
   return {
     banner,
     closeDocuments,
     closeOffer,
     closePlace,
-    connect,
     copyExample,
     exampleFooter,
     examples,
     guard,
     offerAdapter,
-    newHub,
+    leave,
     offer,
     offerExample,
-    openConnect,
     openDocument,
     openExample,
     openFile,

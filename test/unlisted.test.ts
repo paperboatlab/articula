@@ -36,6 +36,10 @@ test("a model in a hub's plain folder opens natively and offers station actions"
       const server = socket.connectToServer();
       socket.onMessage((raw) => {
         const request = JSON.parse(String(raw));
+        // the first run's offer of the standard library is a modal dialog, and whether it comes depends on what this
+        // computer has installed: none here
+        if (request.op === "packages" && request.action === "msl-offer")
+          return socket.send(JSON.stringify({ id: request.id, ok: true, result: { offer: "" } }));
         if (request.op !== "settings") return server.send(raw);
         socket.send(
           JSON.stringify({

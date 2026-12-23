@@ -128,10 +128,18 @@ std::string nearest_colour(const Rgb& c) {
   return token;
 }
 
+// The role a colour is exactly: what set_icon writes for a role reads back as it, rotational's grey too (#447).
+const char* role_of(const Rgb& c) {
+  for (const auto& colour : kColours)
+    if (c.r == colour.r && c.g == colour.g && c.b == colour.b) return colour.token;
+  return nullptr;
+}
+
 // Never returns "signal" (reserved for live run state). A saturated colour keeps its domain role;
 // greys still quantise to ink or muted.
 std::string quantise_stroke(const Rgb& c) {
   if (!c.valid) return "ink";
+  if (const char* role = role_of(c)) return role;
   const double lum =
       0.299 * static_cast<double>(c.r) + 0.587 * static_cast<double>(c.g) + 0.114 * static_cast<double>(c.b);
   const int max_c = std::max({c.r, c.g, c.b});
@@ -147,6 +155,7 @@ std::string quantise_fill(const Rgb& c, std::string_view pattern, ImportNotice& 
   if (p.empty() || p == "None" || p.ends_with(".None")) return "none";
   if (p != "Solid" && !p.ends_with(".Solid")) ++notice.simplified;
   if (!c.valid) return "raised";
+  if (const char* role = role_of(c)) return role;
   const int max_c = std::max({c.r, c.g, c.b});
   const int min_c = std::min({c.r, c.g, c.b});
   if (max_c - min_c > 40) return nearest_colour(c);
@@ -413,7 +422,7 @@ std::optional<nlohmann::json> art_graphic(const OmValue& raw_item) {
 }  // namespace
 
 nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const std::vector<IconPort>& ports,
-                             ImportNotice& notice, IconExtent* out_extent) {
+                             ImportNotice& notice, IconExtent* out_extent, bool as_written) {
   IconExtent final_ext{};
   for (const auto& anno : icon_annotations) final_ext = extract_extent(anno, final_ext);
   if (out_extent) *out_extent = final_ext;
@@ -431,6 +440,20 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
   }
 
   nlohmann::json g = nlohmann::json::array();
+  // `as_written` keeps beside each graphic the colours its tokens stand for, for set_icon to write back.
+  const auto add = [&](nlohmann::json prim, const Rgb& line, const Rgb& fill) {
+    if (as_written) {
+      nlohmann::json written = nlohmann::json::object();
+      if (line.valid && quantise_stroke(line) == prim.value("stroke", "ink"))
+        written["stroke"] = {line.r, line.g, line.b};
+      const std::string filled = prim.value("fill", "none");  // an unfilled graphic's fill colour shows nowhere
+      ImportNotice unused;
+      if (fill.valid && (filled == "none" || quantise_fill(fill, "Solid", unused) == filled))
+        written["fill"] = {fill.r, fill.g, fill.b};
+      prim["written"] = std::move(written);
+    }
+    g.push_back(std::move(prim));
+  };
 
   for (const auto& anno : icon_annotations) {
     const IconExtent ext = extract_extent(anno, final_ext);
@@ -501,7 +524,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
         }
         nlohmann::json prim = {{"t", "line"}, {"p", std::move(p_arr)}};
         attach_style(prim, quantise_stroke(col), quantise_weight(thick), quantise_dash(pat), "none", false);
-        g.push_back(std::move(prim));
+        add(std::move(prim), col, {});
         continue;
       }
 
@@ -548,7 +571,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
         for (const auto& pt : pts_vec) p_arr.push_back({pt[0], pt[1]});
         nlohmann::json prim = {{"t", "poly"}, {"p", std::move(p_arr)}};
         attach_style(prim, stroke, weight, quantise_dash(line_pat), fill, true);
-        g.push_back(std::move(prim));
+        add(std::move(prim), line_col, fill_col);
         continue;
       }
 
@@ -589,7 +612,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
         if (scaled_r >= 5.0) prim["corner"] = "md";
         else if (scaled_r > 0.0) prim["corner"] = "sm";
         attach_style(prim, stroke, weight, quantise_dash(line_pat), fill, true);
-        g.push_back(std::move(prim));
+        add(std::move(prim), line_col, fill_col);
         continue;
       }
 
@@ -640,7 +663,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
           prim = {{"t", "arc"}, {"x", rx}, {"y", ry}, {"w", rw}, {"h", rh}, {"a0", a0 + rot}, {"a1", a1 + rot}};
           attach_style(prim, stroke, weight, quantise_dash(line_pat), "none", false);
         }
-        g.push_back(std::move(prim));
+        add(std::move(prim), line_col, fill_col);
         continue;
       }
 
@@ -692,7 +715,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
           prim["size"] = tok_size;
         }
         if (stroke != "ink") prim["stroke"] = stroke;
-        g.push_back(std::move(prim));
+        add(std::move(prim), txt_col.valid ? txt_col : line_col, {});
         continue;
       }
 
@@ -783,6 +806,14 @@ std::string sniff_first_class(const std::string& mo_text) {
 }
 
 }  // namespace
+
+nlohmann::json icon_as_written(Omc& omc, const std::string& cls) {
+  std::set<std::string> visited;
+  std::vector<OmValue> annos;
+  collect_icon_hierarchy(omc, cls, visited, annos);
+  ImportNotice notice;
+  return quantise_icon(annos, {}, notice, nullptr, true)["g"];
+}
 
 ImportedModel import_class(Omc& omc, std::string_view class_name) {
   const std::string cls = trim(class_name);

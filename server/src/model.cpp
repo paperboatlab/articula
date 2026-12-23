@@ -283,8 +283,9 @@ json op_set_icon(Omc& omc, const json& in) {
   const std::string model = user_model(in);
   if (!in.contains("icon") || !in["icon"].is_object())
     throw say("articula.msg.bad-request", {{"why", "set_icon needs an icon"}});
-  const std::string icon = icon_annotation(in["icon"]);
+  icon_annotation(in["icon"]);                                           // refuse a bad icon before asking omc
   refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));  // set_icon is saved next
+  const std::string icon = icon_annotation(in["icon"], icon_as_written(omc, model));
   if (omc.call("addClassAnnotation(" + model + ", annotate=" + icon + ")") != "true")
     throw say("articula.msg.icon-failed", {{"omc", omc.errors()}});
   return json::object();

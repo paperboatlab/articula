@@ -235,6 +235,22 @@ std::string reordered(std::string_view text, const std::vector<Graphic>& items, 
   return out;
 }
 
+std::string only_class(std::string_view file, std::string_view name) {
+  const std::optional<Lexed> text = lex(file);
+  const auto found = text ? classes(text->code) : std::nullopt;
+  if (!found || found->size() < 2) return std::string(file);
+  const auto one = std::ranges::find(*found, name, &Class::name);
+  if (one == found->end()) return std::string(file);
+  std::string out(file.substr(0, found->front().begin));
+  if (one != found->begin()) {  // the comments over it: from the line after the class before it ends
+    const std::size_t at = file.find_first_not_of("\r\n", file.find('\n', std::prev(one)->end));
+    if (at < one->begin) out += file.substr(at, one->begin - at);
+  }
+  out += file.substr(one->begin, one->end - one->begin);
+  out += file.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
+  return out;
+}
+
 std::string with_class(std::string_view file, std::string_view saved, std::string_view model, std::string_view path) {
   const auto unplaced = [&] {
     return say("articula.msg.save-unplaced", {{"model", std::string(model)}, {"path", std::string(path)}});

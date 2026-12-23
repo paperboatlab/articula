@@ -405,6 +405,53 @@ TEST_CASE("set_icon round-trips the Wave 2 icon goldens through omc", "[articula
   }
 }
 
+TEST_CASE("set_icon leaves the colours of what the person didn't change (#447)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  const fs::path file = fs::temp_directory_path() / "Coloured.mo";
+  std::ofstream(file) << R"(model Coloured
+  annotation(Icon(graphics={
+    Rectangle(extent={{-60,40},{60,-40}}, lineColor={20,30,200}, fillColor={200,200,255},
+      fillPattern=FillPattern.Solid),
+    Line(points={{-90,-60},{90,-60}}, color={40,40,220})}));
+end Coloured;
+)";
+  CHECK(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const auto save = [&](const json& icon) {
+    const json reply = op(omc, {{"id", 2}, {"op", "set_icon"}, {"model", "Coloured"}, {"icon", icon}});
+    INFO(reply.dump());
+    REQUIRE(reply["ok"] == true);
+    REQUIRE(op(omc, {{"id", 3}, {"op", "save"}, {"model", "Coloured"}})["ok"] == true);
+    std::string text = read_text(file);
+    std::erase_if(text, [](unsigned char c) { return std::isspace(c) != 0; });
+    return text;
+  };
+  using Catch::Matchers::ContainsSubstring;
+  // move the line, save, move it again, save: the rectangle and the line keep their colours
+  json icon = mo::import_class(omc, "Coloured").icon;
+  for (const int y : {85, 90}) {
+    icon["g"][1]["p"] = {{5, y}, {95, y}};
+    const std::string text = save(icon);
+    CHECK_THAT(text, ContainsSubstring("lineColor={20,30,200},fillColor={200,200,255}"));
+    CHECK_THAT(text, ContainsSubstring("color={40,40,220}"));
+    icon = mo::import_class(omc, "Coloured").icon;
+  }
+  // the rectangle moved and resized keeps them too
+  icon["g"][0]["x"] = 10;
+  icon["g"][0]["w"] = 50;
+  CHECK_THAT(save(icon), ContainsSubstring("lineColor={20,30,200},fillColor={200,200,255}"));
+  // a new fill is written; the outline, not changed, stays
+  icon["g"][0]["fill"] = "rotational";
+  icon["g"][0]["stroke"] = "rotational";
+  save(icon);
+  icon = mo::import_class(omc, "Coloured").icon;
+  CHECK(icon["g"][0]["stroke"] == "rotational");  // and the role's own grey reads back as the role
+  CHECK(icon["g"][0]["fill"] == "rotational");
+  icon["g"][0]["fill"] = "ink";
+  CHECK_THAT(save(icon), ContainsSubstring("lineColor={107,114,128},fillColor={0,0,0}"));
+  fs::remove(file);
+}
+
 TEST_CASE("the MSL icon cache keeps its classes under its key, and starts afresh under another (#97)", "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "articula-icon-cache-test";
   fs::remove_all(dir);

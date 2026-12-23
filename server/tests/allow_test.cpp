@@ -365,7 +365,10 @@ TEST_CASE("What is evaluated is what the files say, not what omc read earlier", 
 
   // a save made while omc's text isn't the file's keeps nothing allowed
   other_then_back();
-  const json saved = ask(omc, {{"op", "save"}, {"model", "Rig"}, {"file", file.string()}});
+  json save{{"op", "save"}, {"model", "Rig"}, {"file", file.string()}};
+  CHECK(ask(omc, save).value("msg", "") == "articula.msg.changed-on-disk");  // pressed, it asks first (#420)
+  save["base"] = rig("allowed");                                             // and writes over what was asked about
+  const json saved = ask(omc, save);
   INFO(saved.dump());
   REQUIRE(saved["ok"] == true);
   CHECK(held(omc)["held"] == true);
@@ -441,8 +444,14 @@ TEST_CASE("Unsaved changes stay when their file changes outside, and can be save
   CHECK(read_text(u.file) == outside);
   u.check_kept(false);
 
-  // Save writes the window's part
-  const json saved = u.save();
+  // Save asks too (#420): nothing is written over what they haven't been asked about
+  for (const json& more : {json::object(), json{{"base", u.opened}}}) {
+    CHECK(u.save(more).value("msg", "") == "articula.msg.changed-on-disk");
+    CHECK(read_text(u.file) == outside);
+    u.check_kept(false);
+  }
+  // Keep mine writes the window's part over what they were asked about
+  const json saved = u.save({{"base", outside}});
   INFO(saved.dump());
   REQUIRE(saved["ok"] == true);
   CHECK(read_text(u.file).find("part") != std::string::npos);
@@ -489,6 +498,10 @@ TEST_CASE("A save nobody asked for never writes over a change from outside", "[a
     CHECK(now["unsaved"] == true);
     CHECK(now["gone"] == gone);
     CHECK(now["file"] == "Tank.mo");
+    if (gone) continue;
+    // nor does Save, until the person is asked (#420)
+    CHECK(ask(omc, save).value("msg", "") == "articula.msg.changed-on-disk");
+    CHECK(read_text(file) == outside);
   }
 
   // asked, it keeps the window's changes; then a save by itself writes over the file as it was last written

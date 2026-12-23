@@ -148,9 +148,10 @@ export type Actions = {
   /** Keep in the model: write the setup's annotations into the current model (an edit, saved with it). */
   keepSetup(annotations: { experiment: string; flags: string }): Promise<void>;
   dirty: boolean;
-  /** `asked`: a person pressed Save, which keeps their changes also over a file that changed outside; a save a view or
-   *  another file opening makes never does. */
-  save(file?: string, asked?: boolean): Promise<void>;
+  /** `asked`: a person pressed Save. A file that changed outside is then refused with `articula.msg.changed-on-disk`,
+   *  for them to be asked, and written only over `base`, the text they were asked about; a save a view or another file
+   *  opening makes is refused and left to the line above the diagram. */
+  save(file?: string, asked?: boolean, base?: string): Promise<void>;
   saveAs(file: string): Promise<void>;
   /** A fresh model; a bare name lands in the workspace (none: Articula's own folder). */
   newModel(name: string, file?: string): Promise<void>;
@@ -400,7 +401,7 @@ export function useStudioStore(
 
   /** Writes `m`'s file, the drawn icon with it. An icon that can't be written stays unsaved. Run it queued. */
   const write = useCallback(
-    async (m: StudioModel, file?: string, asked = false) => {
+    async (m: StudioModel, file?: string, asked = false, base?: string) => {
       const d = drawn.current?.model === m.name ? drawn.current : null;
       // only the layers' order changed, and omc holds what the file does: they move in the file's own text, which
       // set_icon and save() would write anew
@@ -420,7 +421,8 @@ export function useStudioStore(
           setDirty(true); // omc's model has it, the file not yet
           await refresh();
         }
-        await omc.op("save", { ...of, ...(file ? { file } : {}), ...(asked ? {} : { unasked: true }) });
+        const how = { ...(asked ? {} : { unasked: true }), ...(base === undefined ? {} : { base }) };
+        await omc.op("save", { ...of, ...(file ? { file } : {}), ...how });
       });
       setDirty(false);
       if (d && drawn.current === d) setDrawn(null); // drawn on while this was written: still unsaved
@@ -806,7 +808,7 @@ export function useStudioStore(
       },
       dirty: unsaved,
       live,
-      async save(file?: string, asked?: boolean) {
+      async save(file?: string, asked?: boolean, base?: string) {
         const m = current.current;
         if (!m) return;
         const target = file ?? m.file;
@@ -816,7 +818,7 @@ export function useStudioStore(
         await enqueue(async () => {
           // a clean model in place: omc would only write it again, its final newline dropped (Ctrl S in the lock tab)
           if (!destination && !dirtyNow.current && drawn.current?.model !== m.name) return;
-          await write(m, destination, asked);
+          await write(m, destination, asked, base);
           say(`Saved ${m.name}${target ? ` to ${target}` : ""}`);
         });
       },

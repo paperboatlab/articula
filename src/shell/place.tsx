@@ -111,7 +111,7 @@ export function usePlace(o: PlaceOf) {
     show,
     strip,
   } = o;
-  const { setAsk, setUnsaved } = useWorkflow();
+  const { setAsk, setUnsaved, setChanged } = useWorkflow();
   const { state } = usePage();
   /** A create/delete/duplicate changed the folder: read its tree again. */
   const refreshWorkspace = () => setWorkspaceTick((t) => t + 1);
@@ -120,10 +120,24 @@ export function usePlace(o: PlaceOf) {
     if (actions.notice.text) say(actions.notice.text, actions.notice.failed ? "error" : "info");
   }, [actions.notice]);
 
-  const saveCurrent = async (asked?: boolean) => {
+  /** `base`: the file's text a person was asked about and chose to write over. */
+  const saveCurrent = async (asked?: boolean, base?: string): Promise<void> => {
     const editor = editorHandle.current;
     if (editor?.dirty) return editor.save();
-    return actions.save(undefined, asked);
+    const file = model?.file;
+    try {
+      await actions.save(undefined, asked, base);
+    } catch (e) {
+      if ((e as { id?: string }).id !== "articula.msg.changed-on-disk" || !file) throw e;
+      // the file holds something else than the Diagram's changes were made from: which stays, as Text asks (#420)
+      const theirs = await actions.fileText();
+      const which = await new Promise<"load" | "keep" | null>((done) => setChanged({ name: baseName(file), done }));
+      setChanged(null);
+      if (which === "load") return actions.openFile(file);
+      // changed again meanwhile, it asks again
+      if (which === "keep") return saveCurrent(true, theirs);
+      throw e;
+    }
   };
 
   /** The autosave of the shown model before it is let go. False: it couldn't be written, its toast says why, and
@@ -395,6 +409,7 @@ export function usePlace(o: PlaceOf) {
             if (old) await backTo(old);
             throw e;
           });
+        else if (path === old) await saveCurrent(true);
         else await actions.saveAs(path);
         if (!editor?.dirty) await actions.openFile(path);
       }

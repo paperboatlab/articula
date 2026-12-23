@@ -1028,8 +1028,8 @@
       "params": {
         "path": "the file"
       },
-      "meaning": "The file was written after Text read it: by a save from another view, or by another program. Saving the text as it stands would take that back, so nothing was written.",
-      "fix": "Load from disk drops what you typed; Keep mine saves it over the file."
+      "meaning": "The file was written after Articula read it: by a save from another view, or by another program. Saving your text or your Diagram changes over it would take that back, so nothing was written.",
+      "fix": "Load from disk drops yours; Keep mine saves it over the file."
     },
     {
       "id": "articula.msg.changed-outside",

@@ -654,6 +654,11 @@
       "title": "Nothing changed: {why}"
     },
     {
+      "id": "articula.msg.code-not-run",
+      "kind": "message",
+      "title": "not done: it would run this folder's code, which runs or writes something on this computer"
+    },
+    {
       "id": "articula.msg.not-allowed",
       "kind": "message",
       "title": "not allowed: {call} (Studio may call only the articula/0 allow-list)"

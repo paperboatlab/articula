@@ -1022,6 +1022,14 @@
       "fix": "Make the change in the Text view."
     },
     {
+      "id": "articula.msg.code-not-run",
+      "level": "error",
+      "from": "server",
+      "title": "not done: it would run this folder's code, which runs or writes something on this computer",
+      "meaning": "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you ask for a run: Simulate or Export.",
+      "fix": "If you trust where the folder came from, Simulate runs its code."
+    },
+    {
       "id": "articula.msg.not-allowed",
       "level": "error",
       "from": "server",

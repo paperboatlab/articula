@@ -4,6 +4,7 @@
 #include "state.hpp"
 
 #include "articula/server.hpp"
+#include "articula/guard.hpp"
 #include "articula/said.hpp"
 #include "articula/trash.hpp"
 
@@ -371,6 +372,7 @@ struct Op {
   bool anywhere = false;
   bool moves = false;
   bool runs = false;
+  bool asked = false;  // a person's Simulate or Export, or a station's Run or Build: it runs the model's code
 };
 
 // An op's function as the table calls it, whatever of (omc, in, session) it takes.
@@ -451,11 +453,11 @@ const std::map<std::string, Op>& ops() {
       {"set_icon", {.run = route(op_set_icon), .disk_only = false}},
       {"order_icon", {.run = route(op_order_icon), .disk_only = false}},
       {"generate", {.run = route(op_generate), .disk_only = false}},
-      {"export", {.run = route(op_export), .disk_only = false}},
-      {"transfer", {.run = route(op_transfer), .disk_only = false}},
+      {"export", {.run = route(op_export), .disk_only = false, .asked = true}},
+      {"transfer", {.run = route(op_transfer), .disk_only = false, .asked = true}},
       {"read_data", {.run = route(op_read_data), .disk_only = true}},
       {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
-      {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true}},
+      {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
   };
   return table;
 }
@@ -537,6 +539,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
       out["result"] = omc.call(expr);
     } else if (entry) {
+      std::optional<AskedToRun> asked;
+      if (entry->asked) asked.emplace();
       out["result"] = entry->run(omc, in, session);
     } else {
       out["ok"] = false;

@@ -29,7 +29,7 @@ import type { RailTab } from "./Rail.tsx";
 import { inWorkspace } from "./workspace.ts";
 
 /** A file of the workspace as the server serves it to the preview (GET /api/file), by its path in the workspace. */
-const fileUrl = (path: string) => `/api/file?path=${encodeURIComponent(path)}`;
+const fileUrl = (path: string) => `api/file?path=${encodeURIComponent(path)}`;
 
 const self: AppEntry = { name: "articula", label: "Articula", opens: ["mo"] };
 const fullPath = (path: string) => /^(\/|~|[A-Za-z]:[\\/])/.test(path);

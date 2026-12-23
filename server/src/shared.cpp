@@ -377,8 +377,6 @@ const std::map<std::string, Rule>& rules() {
                            "connect",
                            "example_open",
                            "hub_files",
-                           "hub_new",
-                           "hub_open_malachite",
                            "hubs",
                            "make_machine",
                            "manage_runtimes",

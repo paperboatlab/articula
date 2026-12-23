@@ -1,4 +1,4 @@
-// The ways to other files and apps: a deep link's file, Open in Malachite, Show files, Switch app (Alt A),
+// The ways to other files and apps: a deep link's file, Show files, Switch app (Alt A),
 // another app's file (Files, Ctrl K: the kit's preview window, or straight to its app, as Settings says), the recent
 // list, and a .mo dropped on the Start page.
 import type { useToasts } from "@paperboatlab/ui";
@@ -10,7 +10,6 @@ import {
   type AppSession,
   baseName,
   focusFiles,
-  openInApp,
   type Opening as OpeningState,
   type RecentEntry,
   recentFor,
@@ -71,16 +70,7 @@ export function useSwitcher(o: SwitcherOf) {
     toggle,
     went,
   } = o;
-  // Open in Malachite (the well, Settings › Hub): this window morphs into Malachite on the workspace, or a new one opens,
-  // as the setting says; never a second window of the CLI's (articula#175)
-  const openInMalachite = () =>
-    place &&
-    void openInApp(
-      { app: "malachite", label: "Malachite" },
-      () => omc.op<{ url: string }>("hub_open_malachite", { root: place.root }),
-      { mode: shared.open, before: settle, path: "" },
-    ).then(went, (e) => stay(e, "articula.msg.malachite-not-opened"));
-  // the well's Files key (Show files): the rail on Files, shown, its tree focused; Switch app… (Alt A): this
+  // the well's name (Show files): the rail on Files, shown, its tree focused; Switch app… (Alt A): this
   // workspace's running apps and recent files, a file opening here or in its app (paperboat-ui#129)
   const showFiles = () => {
     setRail("files");
@@ -205,7 +195,6 @@ export function useSwitcher(o: SwitcherOf) {
     preview: preview.window,
     describeFile,
     onDrop,
-    openInMalachite,
     openRecent,
     openSwitcher,
     recentItems,

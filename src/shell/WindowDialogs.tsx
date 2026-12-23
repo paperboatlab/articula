@@ -14,6 +14,7 @@ import {
   Toasts,
   type TransferMode,
   type useToasts,
+  hubsWindow,
 } from "@paperboatlab/ui";
 import type { EditorSettings } from "@paperboatlab/ui/editor";
 import { PackageWindow } from "@paperboatlab/ui/packages";
@@ -65,8 +66,6 @@ export type WindowDialogsProps = {
   notes: ReturnType<typeof useToasts>;
   offer: Offer | null;
   omc: OmcClient;
-  openConnect: () => undefined;
-  openInMalachite: () => null | undefined;
   openMessage: (message: Message) => void;
   openStop: (f: RunFailure) => void;
   openTransfer: (mode: TransferMode, kind?: string) => void;
@@ -114,8 +113,6 @@ export function WindowDialogs(o: WindowDialogsProps) {
     notes,
     offer,
     omc,
-    openConnect,
-    openInMalachite,
     openMessage,
     openStop,
     openTransfer,
@@ -185,9 +182,8 @@ export function WindowDialogs(o: WindowDialogsProps) {
         exportWhy={exportWhy}
         onSolver={() => commands.find((c) => c.id === "solver")?.run()}
         onExport={() => openTransfer("export", "station")}
-        onConnect={openConnect}
+        onConnect={hubsWindow(place?.root)}
         onClosePlace={closePlace}
-        onMalachite={() => void openInMalachite()}
       />
       <ConsoleDialog
         triggerRef={conKey}

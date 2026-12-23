@@ -38,12 +38,45 @@ function hubs(tmp: string) {
   };
 }
 
-/** The server on alpha's Tank and a window on it. A sandbox has no Modelica library package: "Not now" to its offer. */
-async function start(h: ReturnType<typeof hubs>, tmp: string) {
+/** The server on alpha's Tank and a window on it (`init` runs in its page first). A sandbox has no Modelica library
+ *  package: "Not now" to its offer. */
+async function start(h: ReturnType<typeof hubs>, tmp: string, init?: () => void) {
   const app = await startApp(path.join(h.alpha, "Tank.mo"), tmp, { go: false });
   await otherWindow(app.port, { op: "packages", action: "msl-answer", answer: "not-now" });
+  if (init) await app.page.addInitScript(init);
   await app.page.goto(app.url);
   return app;
+}
+
+/** What a test keeps of the Launcher's side of a Paperboat window. */
+type Launcher = {
+  asked: (string | undefined)[];
+  left: boolean;
+  leave: (go: () => void) => void;
+  closeHub: () => void;
+};
+
+/** A Paperboat window as the Launcher makes one, its Hubs window's side kept for the test. */
+function paperboatWindow() {
+  const w = window as unknown as Launcher & { paperboatWindow: object };
+  w.asked = [];
+  w.left = false;
+  w.paperboatWindow = {
+    platform: "linux",
+    minimize() {},
+    toggleMaximize() {},
+    close() {},
+    onMaximized: () => () => {},
+    showHubs: (folder?: string) => w.asked.push(folder),
+    onLeave: (ask: (go: () => void) => void) => {
+      w.leave = ask;
+      return () => {};
+    },
+    onCloseHub: (run: () => void) => {
+      w.closeHub = run;
+      return () => {};
+    },
+  };
 }
 
 /** What another window asks of the server, on a connection of its own: its answer. */
@@ -199,6 +232,51 @@ test("a hub switched while a save is on its way: the save is its own hub's, whol
       assert.match(h.read(h.alpha), /k = 5/);
     }
     assert.equal(h.read(h.beta), tank("beta"));
+  } finally {
+    await close();
+  }
+});
+
+test("the hub's key asks the Launcher for its Hubs window, and unsaved work is asked about before the window goes", {
+  skip,
+  timeout: 400_000,
+}, async () => {
+  const tmp = tempDir("articula-hubs-window-");
+  const h = hubs(tmp);
+  const { page, close } = await start(h, tmp, paperboatWindow);
+  const launcher = () =>
+    page.evaluate(() => {
+      const { asked, left } = window as unknown as Launcher;
+      return { asked, left };
+    });
+  const question = page.getByRole("dialog", { name: "Save changes to Tank.mo?" });
+  const goElsewhere = () =>
+    page.evaluate(() => {
+      const w = window as unknown as Launcher;
+      w.leave(() => (w.left = true));
+    });
+  try {
+    await shown(page);
+    await page.getByRole("button", { name: "Hub: alpha · switch or close", exact: true }).click();
+    assert.deepEqual((await launcher()).asked, [h.alpha]);
+    assert.equal(await page.getByRole("dialog").count(), 0, "the page draws no window of its own");
+
+    await setK(page, "3");
+    await goElsewhere();
+    await question.getByText("Closing the hub closes Tank.mo.").waitFor();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    assert.equal((await launcher()).left, false);
+    await goElsewhere();
+    await question.getByRole("button", { name: "Save", exact: true }).click();
+    await page.waitForFunction(() => (window as unknown as Launcher).left);
+    assert.match(h.read(h.alpha), /k = 3/);
+
+    await setK(page, "5");
+    await page.evaluate(() => (window as unknown as Launcher).closeHub());
+    await question.getByRole("button", { name: "Don't save" }).click();
+    await page.getByRole("button", { name: "Connect to a hub…" }).click();
+    assert.equal((await launcher()).asked.length, 2);
+    assert.match(h.read(h.alpha), /k = 3/, "not saved");
   } finally {
     await close();
   }

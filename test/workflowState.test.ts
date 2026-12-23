@@ -5,9 +5,9 @@ import { firstPage, type PageAction, pageReducer } from "../src/state/page.tsx";
 import { NO_WORKFLOW, type WorkflowAction, workflowReducer, workflowSetters } from "../src/state/workflow.ts";
 
 test("a dialog shows while it holds what it asks for, and shuts with null", () => {
-  let s = workflowReducer(NO_WORKFLOW, { type: "workflow/show", dialog: "ask", holds: "connect" });
-  assert.equal(s.ask, "connect");
-  assert.equal(workflowReducer(s, { type: "workflow/show", dialog: "ask", holds: "connect" }), s);
+  let s = workflowReducer(NO_WORKFLOW, { type: "workflow/show", dialog: "ask", holds: "open" });
+  assert.equal(s.ask, "open");
+  assert.equal(workflowReducer(s, { type: "workflow/show", dialog: "ask", holds: "open" }), s);
   s = workflowReducer(s, { type: "workflow/show", dialog: "making", holds: ["Tank.mo", "Valve.mo"] });
   assert.deepEqual(s.making, ["Tank.mo", "Valve.mo"]);
   s = workflowReducer(s, { type: "workflow/show", dialog: "ask", holds: null });

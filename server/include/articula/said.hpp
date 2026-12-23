@@ -122,7 +122,6 @@ inline constexpr Message all[] = {
     {"articula.msg.paperboat-missing", "paperboat {what} failed; is paperboat on PATH or PAPERBOAT_BIN set?"},
     {"articula.msg.paperboat-said", "{why}"},
     {"articula.msg.settings-locked", "paperboat settings set: no answer in 10 s (another app may hold its lock)"},
-    {"articula.msg.hub-name", "a hub's name is a few words, no / or \\"},
     {"articula.msg.hub-folder-missing", "can't find the folder of {name}"},
     {"articula.msg.no-hub", "no hub {id} (paperboat hub list shows them)"},
     {"articula.msg.no-example", "no example {id}"},

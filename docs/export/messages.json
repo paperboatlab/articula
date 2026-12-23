@@ -363,30 +363,6 @@
       "fix": "Read the reason; Ctrl K lists the examples there are."
     },
     {
-      "id": "articula.msg.hub-not-made",
-      "level": "error",
-      "from": "page",
-      "title": "Couldn't make the hub",
-      "detail": "{error}",
-      "params": {
-        "error": "why"
-      },
-      "meaning": "paperboat couldn't make the hub.",
-      "fix": "Read the reason: a name taken, or a folder you can't write."
-    },
-    {
-      "id": "articula.msg.malachite-not-opened",
-      "level": "error",
-      "from": "page",
-      "title": "Couldn't open Malachite",
-      "detail": "{error}",
-      "params": {
-        "error": "why"
-      },
-      "meaning": "Malachite couldn't open the hub.",
-      "fix": "Read the reason; the Launcher installs Malachite."
-    },
-    {
       "id": "articula.msg.launcher-not-opened",
       "level": "error",
       "from": "page",
@@ -556,6 +532,18 @@
       },
       "meaning": "The model didn't build or run.",
       "fix": "Read the reason; Check (Ctrl Shift C) and the Console have more."
+    },
+    {
+      "id": "articula.msg.run-stopped-by",
+      "level": "info",
+      "from": "page",
+      "title": "{who} stopped the simulation of {model}",
+      "params": {
+        "who": "who stopped it",
+        "model": "the model"
+      },
+      "meaning": "Somebody else in the shared hub stopped your run, having been asked; nothing of it was kept.",
+      "fix": "Simulate the model again."
     },
     {
       "id": "articula.msg.simulation-cancelled",
@@ -992,6 +980,17 @@
       "fix": "Load from disk drops what you typed; Keep mine saves it over the file."
     },
     {
+      "id": "articula.msg.changed-outside",
+      "level": "error",
+      "from": "server",
+      "title": "{path} changed outside Articula: not saved",
+      "params": {
+        "path": "the file"
+      },
+      "meaning": "Another program changed or deleted the file after Articula read it, and you have changes that aren't saved. Articula saves by itself, as a view or another file opens, only over the file it read, so nothing was written.",
+      "fix": "Save keeps your changes; Open again takes the file's."
+    },
+    {
       "id": "articula.msg.save-unplaced",
       "level": "error",
       "from": "server",
@@ -1044,6 +1043,22 @@
       },
       "meaning": "A change on the diagram rewrites only the declarations, connections and annotations it is about. This one can't be made that way.",
       "fix": "Make the change in the Text view."
+    },
+    {
+      "id": "articula.msg.code-not-run",
+      "level": "error",
+      "from": "server",
+      "title": "not done: it would run this folder's code, which runs or writes something on this computer",
+      "meaning": "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export.",
+      "fix": "If you trust where the folder came from, allow its code, or run Simulate."
+    },
+    {
+      "id": "articula.msg.code-changed",
+      "level": "error",
+      "from": "server",
+      "title": "not allowed: the code changed meanwhile",
+      "meaning": "What you were asked to allow is no longer what the folder holds, so nothing was allowed.",
+      "fix": "Look at the code again, then allow it."
     },
     {
       "id": "articula.msg.not-allowed",
@@ -1619,14 +1634,6 @@
       "fix": "Try again; if it stays, restart the app that hangs."
     },
     {
-      "id": "articula.msg.hub-name",
-      "level": "error",
-      "from": "server",
-      "title": "a hub's name is a few words, no / or \\",
-      "meaning": "A hub's name can't hold slashes.",
-      "fix": "Change the name."
-    },
-    {
       "id": "articula.msg.hub-folder-missing",
       "level": "error",
       "from": "server",
@@ -1712,6 +1719,26 @@
       "title": "running code isn't allowed in this shared hub",
       "meaning": "Simulate, check, generate and export run code on the host's computer, which the host hasn't allowed.",
       "fix": "Ask the host to share the hub again with --run-code."
+    },
+    {
+      "id": "articula.msg.run-busy",
+      "level": "error",
+      "from": "server",
+      "title": "{who} is simulating {model}",
+      "params": {
+        "who": "who runs it",
+        "model": "the model"
+      },
+      "meaning": "A shared hub simulates one model at a time, and everyone sees the run.",
+      "fix": "Wait for it to end, or stop it: you are asked first when it is someone else's."
+    },
+    {
+      "id": "articula.msg.run-gone",
+      "level": "error",
+      "from": "server",
+      "title": "that run's results are gone: simulate again",
+      "meaning": "A shared hub keeps the results of the last simulation only.",
+      "fix": "Simulate the model again."
     },
     {
       "id": "articula.msg.use-draw",

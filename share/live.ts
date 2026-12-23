@@ -17,7 +17,12 @@ export type Person = { session: string; actor: string; name: string; color: numb
 /** How long holds stand if the server never says it has finished. */
 const HOLD_MS = 120_000;
 
-const hashOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 32);
+const digestOf = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
+const hashOf = (text: string) => digestOf(text).slice(0, 32);
+
+/** A write of the live text, as the server is told of it: the file from the hub's folder, and what it held before and
+ *  holds after, by digest. */
+export type Wrote = { file: string; from: string; to: string };
 
 /** Where a model of the hub that may be edited live is: a .mo file of the hub's own. */
 function model(root: string, file: string) {
@@ -48,7 +53,13 @@ async function json(req: IncomingMessage) {
   return JSON.parse(Buffer.concat(chunks).toString());
 }
 
-export function liveModels(root: string, execute: boolean, authenticate: (req: IncomingMessage) => Person | undefined) {
+export function liveModels(
+  root: string,
+  execute: boolean,
+  authenticate: (req: IncomingMessage) => Person | undefined,
+  /** Told of each write just before it is made. */
+  wrote?: (write: Wrote) => void,
+) {
   // the server's ops that are writing files now: nothing here is read or written until the last is done
   let holds = 0,
     givenUp: NodeJS.Timeout | undefined;
@@ -70,7 +81,16 @@ export function liveModels(root: string, execute: boolean, authenticate: (req: I
         workspace: root,
         path: file,
         read: () => fs.readFileSync(present(root, file), "utf8"),
-        write: (text, unchanged) => writeWhole(present(root, file), text, { within: root, check: unchanged }),
+        write(text, unchanged) {
+          const at = present(root, file);
+          const check = () => {
+            unchanged();
+            // before the file changes, so that whoever reads it after has been told
+            const name = path.relative(fs.realpathSync(root), at).split(path.sep).join("/");
+            wrote?.({ file: name, from: digestOf(fs.readFileSync(at)), to: digestOf(text) });
+          };
+          writeWhole(at, text, { within: root, check });
+        },
         keep(text) {
           const copy = path.join(root, ".paperboat/articula/recovery", hashOf(file), `${hashOf(text)}.mo`);
           try {

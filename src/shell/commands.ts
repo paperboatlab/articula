@@ -90,7 +90,8 @@ export type CommandsOf = {
     newModel: () => void;
     openFile: () => void;
     openFolder: () => void;
-    connect: () => void;
+    /** The Hubs window; undefined where no Launcher can draw it. */
+    connect?: () => void;
     save: () => void;
     saveAs: () => void;
     closeFile: () => void;

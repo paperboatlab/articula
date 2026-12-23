@@ -1,6 +1,7 @@
 // liveText.test.ts's page: the Text view of two windows on one file of an in-memory shared hub. window.liveDraw(old, new)
 // draws in the first window, as its diagram would; window.liveShow(false) takes the first window's Text view away, as
-// showing another file does; window.liveFile() is the file as the host has it.
+// showing another file does; window.liveFile() is the file as the host has it; window.liveHush() stops the host
+// answering what is typed from then on.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -25,6 +26,7 @@ declare global {
     liveDraw(old: string, insert: string): void;
     liveShow(on: boolean): void;
     liveFile(): string;
+    liveHush(): void;
   }
 }
 window.liveDraw = (old, insert) => {
@@ -32,6 +34,7 @@ window.liveDraw = (old, insert) => {
   mira.draw({ from, to: from + old.length, insert });
 };
 window.liveFile = () => hub.text(FILE);
+window.liveHush = () => hub.hush(FILE);
 
 const model = {
   name: "Arm",

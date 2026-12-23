@@ -21,10 +21,26 @@ struct Shared {
   bool run = false;      // ARTICULA_SHARED_RUN=1: the host allows running code (`--run-code`)
   std::string hold_url;  // ARTICULA_HOLD_URL: where the writer of the live text is told to wait
   fs::path root;         // the hub's folder as the disk has it: the workspace for as long as the server runs
+  std::vector<std::string> home = {};  // the host's home, each way it is written
+  // ARTICULA_LIVE_WRITES: where the writer of the live text says what it wrote, one JSON line each; none where guests
+  // may not run code
+  std::string live_writes = {};
 };
 
 // This start's, from the environment; none without a token: the desktop.
 std::optional<Shared> shared_from_env(const fs::path& root);
+
+// Whether this server is a shared one: everybody who asks it is a guest.
+bool shared_server();
+
+// Whether this start is a shared one whose guests may not run code.
+bool guests_may_not_run();
+
+// Whether this start is a shared one whose guests may run code: what they allow is kept for the share.
+bool guests_may_run();
+
+// Where the writer of the live text says what it wrote (Shared::live_writes); "" on the desktop.
+std::string live_writes_path();
 
 // Whether `given` is the token, told in the same time whichever letter is wrong.
 bool token_matches(const Shared& shared, std::string_view given);
@@ -45,6 +61,13 @@ json guest_result(const Shared& shared, const std::string& op, json result);
 
 // Whether an omc expression only reads: one call of a reading function whose arguments are names, numbers and strings.
 bool reads_only(std::string_view expr);
+
+// A guest sees paths from the hub's root only: the hub's folder is /<its name> to them, and the host's home ~.
+// A request with the hub's folder where its paths name /<its name>; nothing that goes into a file is touched.
+json host_paths(const Shared& shared, json request);
+std::string host_path(const Shared& shared, std::string path);  // one path, over HTTP
+// What goes to a guest, without the host's paths. `op`: whose reply it is, so that a file's own text goes as it is.
+json guest_paths(const Shared& shared, json message, std::string_view op = {});
 
 // The writer of the live text, held while an op writes files: {"held":true} to it before, and {"held":false} on every way
 // out of a `true` it took. It counts them, so ops side by side each hold it.

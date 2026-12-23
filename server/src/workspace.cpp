@@ -155,20 +155,6 @@ json op_hub_files(const json& in) {
   return hub_tree(root);
 }
 
-// New hub… : `paperboat hub new <name>` makes it in the default folder (Malachite's); the list again.
-json op_hub_new(const json& in) {
-  const std::string name = in.value("name", "");
-  if (name.empty() || name.size() > 64 || name[0] == '-' || name.find_first_of("/\\") != std::string::npos)
-    throw say("articula.msg.hub-name");
-  const fs::path log = fs::temp_directory_path() / "articula-hub-new.log";
-  if (run_paperboat({"hub", "new", name}, log) != 0) {
-    std::ifstream f(log);
-    std::string why((std::istreambuf_iterator<char>(f)), {});
-    throw say("articula.msg.paperboat-said", {{"why", why.empty() ? "paperboat hub new failed" : why}});
-  }
-  return op_hubs();
-}
-
 // Simplicial's page (started when it isn't running, no window: the page opens one) on a station Articula
 // started: `<its url>?station=ws://localhost:<port>`, which opens on the station's starter.
 json op_open_simplicial(const json& in) {
@@ -180,18 +166,6 @@ json op_open_simplicial(const json& in) {
   } catch (const json::exception&) {}
   if (url.empty()) throw say("articula.msg.simplicial-missing");
   return {{"url", url + "?station=ws://localhost:" + std::to_string(port)}};
-}
-
-// Open in Malachite (the well's menu, Settings › Hub): Malachite's page on the workspace (`paperboat app open malachite
-// <root> --no-open`), for the page to morph into or open as the setting says (the kit's openInApp). It opened a second
-// window and server, whatever the setting said (articula#175; QA of Morph mode, B3).
-json op_hub_open_malachite(const json& in) {
-  const std::string root = in.value("root", "");
-  if (root.empty() || !fs::is_directory(root)) throw say("articula.msg.no-folder", {{"path", root}});
-  const std::string url =
-      paperboat_json("app open malachite " + quoted_folder(root) + " --no-open", "app open").value("url", "");
-  if (url.empty()) throw say("articula.msg.app-no-page", {{"app", "Malachite"}});
-  return {{"url", url.back() == '/' ? url : url + "/"}};
 }
 
 // Manage runtimes…: the Paperboat Launcher on Runtimes › omc, started or focused (paperboat#69).
@@ -541,6 +515,8 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   fs::create_directories(file.parent_path());
   std::string written;  // the new model's text, as this open wrote it
   std::string model;
+  // a new model in the open folder is the window's own write: code that was allowed stays so (allow.hpp)
+  const auto before = new_model && !now.kind.empty() && inside(file, now.root) ? omc.may_carry() : std::nullopt;
   try {
     if (in.contains("content") && in["content"].is_string()) {
       // a dropped file lands here: never over another one of that name
@@ -576,6 +552,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
       for (fs::path d = file.parent_path(); fs::remove(d, ec) && d != made_folder; d = d.parent_path()) {}
     throw;
   }
+  if (before) omc.carry(*before);
   if (!now.example && !example_at(file)) remember("file", file, now.hub);
   return {{"file", file.string()}, {"model", model}, {"workspace", place_json(now)}};
 }

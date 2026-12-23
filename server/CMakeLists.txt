@@ -13,25 +13,33 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(ARTICULA_BUILD_TESTS "Build Catch2 tests" ON)
 
 include(FetchContent)
+include(cmake/pins.cmake)  # what it downloads, and from where (CI: a cache)
+pinned_url(json_url JSON)
 FetchContent_Declare(nlohmann_json
-  URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+  URL ${json_url}
+  URL_HASH SHA256=${PIN_JSON_SHA256}
   FIND_PACKAGE_ARGS 3.11)
+pinned_url(toml_url TOML)
 FetchContent_Declare(tomlplusplus
-  URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.4.0.tar.gz
+  URL ${toml_url}
+  URL_HASH SHA256=${PIN_TOML_SHA256}
   FIND_PACKAGE_ARGS 3.4)
 
 set(USE_TLS OFF CACHE BOOL "" FORCE)
 set(USE_ZLIB OFF CACHE BOOL "" FORCE)
 set(IXWEBSOCKET_INSTALL OFF CACHE BOOL "" FORCE)
+pinned_url(ixwebsocket_url IXWEBSOCKET)
 FetchContent_Declare(ixwebsocket SYSTEM
-  URL https://github.com/machinezone/IXWebSocket/archive/refs/tags/v12.1.0.tar.gz)
+  URL ${ixwebsocket_url}
+  URL_HASH SHA256=${PIN_IXWEBSOCKET_SHA256})
 
 FetchContent_MakeAvailable(nlohmann_json tomlplusplus ixwebsocket)
 
 # miniz (MIT), its amalgamated release: reads a .pst, a zip (export --from-pst, articula#186)
+pinned_url(miniz_url MINIZ)
 FetchContent_Declare(miniz
-  URL https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip
-  URL_HASH SHA256=ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5)
+  URL ${miniz_url}
+  URL_HASH SHA256=${PIN_MINIZ_SHA256})
 FetchContent_MakeAvailable(miniz)
 enable_language(C)
 add_library(articula_miniz STATIC ${miniz_SOURCE_DIR}/miniz.c)
@@ -48,6 +56,9 @@ endif()
 
 add_library(articula_lib
   src/omc.cpp
+  src/guard.cpp
+  src/allow.cpp
+  src/screen.cpp
   src/connectors.cpp
   src/icon.cpp
   src/seticon.cpp
@@ -68,6 +79,7 @@ add_library(articula_lib
   src/splice.cpp
   src/draw.cpp
   src/shared.cpp
+  src/runs.cpp
 )
 target_include_directories(articula_lib PUBLIC include)
 if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) behind this flag, as paperboat's
@@ -95,8 +107,10 @@ install(TARGETS articula-server RUNTIME DESTINATION bin)
 
 if(ARTICULA_BUILD_TESTS)
   enable_testing()
+  pinned_url(catch2_url CATCH2)
   FetchContent_Declare(Catch2
-    URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz
+    URL ${catch2_url}
+    URL_HASH SHA256=${PIN_CATCH2_SHA256}
     FIND_PACKAGE_ARGS 3)
   FetchContent_MakeAvailable(Catch2)
 
@@ -106,6 +120,8 @@ if(ARTICULA_BUILD_TESTS)
     tests/examples_test.cpp
     tests/files_test.cpp
     tests/git_test.cpp
+    tests/guard_test.cpp
+    tests/allow_test.cpp
     tests/generate_test.cpp
     tests/http_test.cpp
     tests/icon_test.cpp

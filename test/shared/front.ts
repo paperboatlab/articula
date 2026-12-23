@@ -29,6 +29,27 @@ export interface Front {
 const pick = (headers: IncomingHttpHeaders, keys: string[]) =>
   Object.fromEntries(keys.flatMap((key) => (headers[key] === undefined ? [] : [[key, headers[key]]])));
 
+/** Resolves when the server has answered a question only omc can, whatever the answer. `headers` are a signed-in
+ *  person's, as the gateway gives them. */
+async function omcAnswers(port: number, headers: Record<string, string>) {
+  // Node's WebSocket takes headers, which its type (the browser's) doesn't know
+  const socket = new WebSocket(`ws://${host}:${port}/`, { headers } as never);
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("omc has not answered in 45 s")), 45_000);
+      socket.onopen = () => socket.send(JSON.stringify({ id: 1, op: "omc", expr: "getVersion()" }));
+      socket.onmessage = (e) => {
+        if (JSON.parse(String(e.data)).id === 1) resolve();
+      };
+      socket.onclose = () => reject(new Error("Articula's server closed the socket before omc answered"));
+    });
+  } finally {
+    clearTimeout(timer);
+    socket.close();
+  }
+}
+
 /** The hub `root` shared as "Furuta Lab". Only in a sandbox: the app reads this computer's Paperboat data. */
 export async function startFront(root: string, { execute = false } = {}): Promise<Front> {
   if (spawnSync(path.join(process.cwd(), "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
@@ -50,6 +71,25 @@ export async function startFront(root: string, { execute = false } = {}): Promis
   if (open.status !== 401) {
     share.close();
     throw new Error(`Articula must require shared hub sign-in, and answered ${open.status}`);
+  }
+
+  // the server starts omc as soon as it is up, and a computer's first start takes longer than a page waits for its
+  // answers: nobody signs in until omc has answered
+  if (!share.standIn) {
+    const id = randomBytes(32).toString("hex");
+    sessions.set(id, { session: id, actor: id, name: "Harness", color: 1, ends: new Set() });
+    try {
+      await omcAnswers(share.port, {
+        "X-Paperboat-Gateway": token,
+        "X-Paperboat-Hub-Id": hub,
+        "X-Paperboat-Session-Id": id,
+      });
+    } catch (e) {
+      share.close();
+      throw e;
+    } finally {
+      sessions.delete(id);
+    }
   }
 
   const server = http.createServer();

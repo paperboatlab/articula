@@ -1,5 +1,10 @@
 #include "articula/omc.hpp"
+#include "articula/allow.hpp"
+#include "articula/guard.hpp"
+#include "articula/said.hpp"
+#include "articula/screen.hpp"
 #include "articula/posix.hpp"
+#include "shared.hpp"
 #include "text.hpp"
 
 #include <fcntl.h>
@@ -20,6 +25,7 @@
 #include <filesystem>
 #include <map>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -249,78 +255,6 @@ void msl_decline(const std::string& answer) {
   if (!msl_declined()) throw OmcError("cannot write " + msl_answered().string());
 }
 
-// Where Articula notes a workspace's library from before that couldn't be installed for you: in Paperboat's home, as
-// the server keeps recent.json ($PAPERBOAT_HOME, else XDG_DATA_HOME/paperboat or ~/.local/share/paperboat).
-fs::path libraries_tried() {
-  fs::path home = !env("PAPERBOAT_HOME").empty()  ? fs::path(env("PAPERBOAT_HOME"))
-                  : !env("XDG_DATA_HOME").empty() ? fs::path(env("XDG_DATA_HOME")) / "paperboat"
-                                                  : fs::path(env("HOME")) / ".local" / "share" / "paperboat";
-  return home / "articula" / "libraries-not-moved.txt";
-}
-
-// a < b as versions: numbers as numbers (9.1.0 before 10.0.0), the rest as text
-bool version_less(const std::string& a, const std::string& b) {
-  std::size_t i = 0, j = 0;
-  while (i < a.size() && j < b.size()) {
-    if (std::isdigit(static_cast<unsigned char>(a[i])) && std::isdigit(static_cast<unsigned char>(b[j]))) {
-      std::size_t ei = i, ej = j;
-      while (ei < a.size() && std::isdigit(static_cast<unsigned char>(a[ei]))) ++ei;
-      while (ej < b.size() && std::isdigit(static_cast<unsigned char>(b[ej]))) ++ej;
-      const std::string x = a.substr(i, ei - i), y = b.substr(j, ej - j);
-      const std::string xs = x.substr(std::min(x.find_first_not_of('0'), x.size())),
-                        ys = y.substr(std::min(y.find_first_not_of('0'), y.size()));
-      if (xs.size() != ys.size()) return xs.size() < ys.size();
-      if (xs != ys) return xs < ys;
-      i = ei, j = ej;
-    } else {
-      if (a[i] != b[j]) return a[i] < b[j];
-      ++i, ++j;
-    }
-  }
-  return a.size() - i < b.size() - j;
-}
-
-std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(const fs::path& dir,
-                                                                             const fs::path& tried) {
-  std::map<std::string, std::string> newest;  // omc's folders, "<name> <version>": each library's newest version
-  std::error_code ec;
-  for (const auto& e : fs::directory_iterator(dir, ec)) {
-    const std::string f = e.path().filename().string();
-    const auto space = f.find(' ');
-    if (!e.is_directory(ec) || f.starts_with(".") || space == std::string::npos) continue;
-    const std::string name = f.substr(0, space), version = f.substr(space + 1);
-    if (const auto it = newest.find(name); it == newest.end() || version_less(it->second, version))
-      newest[name] = version;
-  }
-  std::vector<std::string> moved, failed;
-  // what couldn't move from this folder before: tried once, never again (each try rings paperboat's bell)
-  std::set<std::string> before;
-  {
-    std::ifstream in(tried);
-    for (std::string line; std::getline(in, line);) before.insert(line);
-  }
-  const auto key = [&](const std::string& spec) { return dir.string() + "\t" + spec; };
-  std::erase_if(newest, [&](const auto& lib) { return before.contains(key(lib.first + "@" + lib.second)); });
-  if (newest.empty()) return {moved, failed};
-  const auto yours = user_libraries();
-  for (const auto& [name, version] : newest) {
-    if (std::ranges::find(yours, std::pair(name, version)) != yours.end()) continue;
-    const std::string spec = name + "@" + version;
-    bool ok = false;
-    try {
-      ok = paperboat_package({"add", "omc", spec}).first == 0;
-    } catch (const OmcError&) {  // a folder name no library has: left as it is
-    }
-    (ok ? moved : failed).push_back(spec);
-    if (!ok) {
-      std::error_code mk;
-      fs::create_directories(tried.parent_path(), mk);
-      std::ofstream(tried, std::ios::app) << key(spec) << "\n";
-    }
-  }
-  return {moved, failed};
-}
-
 // `getErrorString()` as separate messages. omc writes one per line, a source span in brackets
 // when it has one: `[/tmp/M.mo:18:5-18:10:writable] Error: …`. A line that goes on a message's open quote goes on
 // that message: the lexer quotes the text it stopped at, newlines and all (an unterminated string).
@@ -403,7 +337,7 @@ std::string_view name(OmcState state) {
 
 struct Omc::Impl {
   Options options;
-  std::mutex mutex;              // the queue: one request in flight
+  std::recursive_mutex mutex;    // the queue: one request in flight, held from its check (judge) to its answer
   int control = -1;              // the paperboatd connection: the lease lives as long as it stays open
   int runtime = -1;              // <ipc>/runtime.sock, paperboat-runtime/0
   std::atomic<int> next_id = 1;  // the queue's requests, and Cancel's runtime.cancel from another thread
@@ -429,6 +363,82 @@ struct Omc::Impl {
   static constexpr std::chrono::milliseconds kCancelWithin{5000};
   bool cancel_unsure = false;
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
+  // The Modelica files omc read. What it holds of one is what the file says while the file still holds what was read.
+  struct Read {
+    std::string digest;    // what the file held then
+    bool unsaved = false;  // omc holds changes of it that nobody saved: it isn't read over them
+  };
+  std::map<fs::path, Read> read_as;
+  // A shared hub whose guests may run code: what the live text wrote since the server started, by file, from what each
+  // write found to what it left (digests), and the folder's code as the last state they may go on from held it.
+  struct Live {
+    std::streamoff read = 0;  // of the writes it was told of
+    std::map<fs::path, std::multimap<std::string, std::string>> wrote;
+    std::optional<std::pair<allow::Contents, std::vector<std::string>>> from;  // the files, and the unsaved texts
+  } live;
+  std::optional<bool> acts;  // what judge() found of the code omc holds; unset once that may have changed
+  std::optional<std::set<std::string>> classes;  // the top-level classes omc holds; unset with `acts`
+  std::optional<std::set<std::string>> names;    // the libraries' names it holds code against; unset when omc loads
+  std::future<void> ahead;                       // the libraries' names being read
+  // `names`, read from `libraries` when unset: as who asks this server sees them (guests_may_not_run)
+  const std::set<std::string>& acting(const std::vector<fs::path>& libraries) {
+    if (!names) names = screen::acting_names(libraries, guests_may_not_run());
+    return *names;
+  }
+  // Takes what the live text says it wrote since this was last read; whether there was anything.
+  bool read_live() {
+    const std::string told = live_writes_path();
+    if (told.empty()) return false;
+    std::ifstream in(told, std::ios::binary);
+    in.seekg(live.read);
+    bool any = false;
+    // a line still being written waits for its end
+    for (std::string line; std::getline(in, line) && !in.eof();) {
+      live.read = in.tellg();
+      const json said = json::parse(line, nullptr, false);
+      if (!said.is_object()) continue;
+      const fs::path file = options.project / fs::path(said.value("file", ""));
+      live.wrote[file.lexically_normal()].emplace(said.value("from", ""), said.value("to", ""));
+      any = true;
+    }
+    return any;
+  }
+
+  // Whether `now` is `was` but for what the live text alone wrote over it.
+  bool written_live(const allow::Contents& was, const allow::Contents& now) const {
+    return std::ranges::equal(was, now, [&](const auto& before, const auto& after) {
+      if (before.first != after.first) return false;
+      if (before.second == after.second) return true;
+      const auto writes = live.wrote.find(before.first.lexically_normal());
+      if (writes == live.wrote.end()) return false;
+      std::set<std::string> reached = {before.second};
+      std::vector<std::string> next = {before.second};
+      while (!next.empty() && !reached.contains(after.second)) {
+        const std::string from = std::move(next.back());
+        next.pop_back();
+        const auto [first, last] = writes->second.equal_range(from);
+        for (auto one = first; one != last; ++one)
+          if (reached.insert(one->second).second) next.push_back(one->second);
+      }
+      return reached.contains(after.second);
+    });
+  }
+
+  // `now`, the folder's code, in a share whose guests may run code: whether it may be evaluated, having been allowed or
+  // written by their live text alone over a state they could go on from. One that may, or in which nothing would act, is
+  // what the next writes go on from.
+  bool follow(const FolderCode& code, const allow::Contents& now, const std::set<std::string>& acting) {
+    const std::string key = allow::key(options.project, now, code.unsaved);
+    bool may = allow::allowed(key);
+    if (!may && live.from && live.from->second == code.unsaved && written_live(live.from->first, now)) {
+      allow::allow(key, options.project, now);
+      may = true;
+    }
+    if (may || !files_would_act(options.project, code, acting)) live.from = {now, code.unsaved};
+    return may;
+  }
+
+  int sessions = 0;  // omc sessions started
   StatusFn status_fn;
   LogFn log_fn;
   std::function<void()> daemon_fn;
@@ -517,24 +527,6 @@ struct Omc::Impl {
       paths.emplace_back(lease.value("deps", ""), "/work/deps");
       // the user volume: your libraries, in every workspace (the owner, 2026-12-06); a paperboatd before it said none
       if (!lease.value("user", "").empty()) paths.emplace_back(lease.value("user", ""), "/work/user");
-      // a package volume from before kept this workspace's libraries: installed for you once, the folder's copy left as it
-      // is (it still loads first here). In the background: paperboat's events tell the page when each is in.
-      const fs::path libraries = fs::path(lease.value("deps", "")) / ".openmodelica" / "libraries";
-      static std::mutex moving_mutex;
-      static std::set<std::string> moving;
-      std::error_code ec;
-      bool first = false;
-      {
-        std::lock_guard lock(moving_mutex);
-        first = fs::is_directory(libraries, ec) && moving.insert(libraries.string()).second;
-      }
-      if (first)
-        std::thread([libraries] {
-          try {
-            move_libraries(libraries, libraries_tried());
-          } catch (const std::exception&) {  // paperboat can't be asked now: the next start of the server tries again
-          }
-        }).detach();
     }
     const fs::path sock = fs::path(lease.value("ipc", "")) / "runtime.sock";
     for (const auto until = Clock::now() + 5min;
@@ -623,29 +615,209 @@ struct Omc::Impl {
     }
   }
 
-  std::string call(std::string_view expr, std::chrono::milliseconds timeout) {
+  // exchange, noting what a loadFile reads: taken before omc reads it, so that a change meanwhile shows
+  std::optional<std::string> load(std::string_view expr, std::chrono::milliseconds timeout) {
+    allow::Contents seen;
+    if (expr.starts_with("loadFile(")) seen = allow::read_by(first_string(expr));
+    auto out = exchange(expr, timeout);
+    if (out == "true")
+      for (auto& [file, held] : seen) read_as.insert_or_assign(file.lexically_normal(), Read{std::move(held)});
+    return out;
+  }
+
+  // omc's answer to `expr`, asked with the session up and past every check: a session that gives none is an error.
+  std::string answer(std::string_view expr, std::chrono::milliseconds timeout) {
+    if (auto out = exchange(expr, timeout)) return *out;
+    throw OmcError("omc did not answer");
+  }
+
+  // The record of `file`, however it is written; null when omc read none.
+  Read* record(const fs::path& file) {
+    std::error_code ec;
+    const fs::path sought = fs::weakly_canonical(file, ec);
+    for (auto& [one, read] : read_as)
+      if (fs::weakly_canonical(one, ec) == sought) return &read;
+    return nullptr;
+  }
+
+  // After a call that changed a class: omc holds what its file doesn't, until that is saved or read again.
+  void edited(std::string_view expr, std::chrono::milliseconds timeout) {
+    const std::string cls = edited_class(expr);
+    if (cls.empty() || read_as.empty()) return;
+    const std::string source = parse_value(answer("getSourceFile(" + cls + ")", timeout)).atom;
+    if (Read* read = source.empty() ? nullptr : record(source)) read->unsaved = true;
+  }
+
+  // Whether `file` still holds what omc read of it.
+  static bool current(const fs::path& file, const Read& read) {
+    std::error_code ec;
+    return fs::exists(file, ec) && allow::digest(file) == read.digest;
+  }
+
+  // Whether reading `file` again, or letting it go, would drop what nobody saved: a package.mo stands for its folder.
+  bool holds_unsaved(const fs::path& file) const {
+    const bool package = file.filename() == "package.mo";
+    return std::ranges::any_of(read_as, [&](const auto& one) {
+      if (!one.second.unsaved) return false;
+      if (!package) return one.first == file;
+      const fs::path within = one.first.lexically_relative(file.parent_path());
+      return !within.empty() && *within.begin() != "..";
+    });
+  }
+
+  // A file omc holds something else of than it says, one with unsaved changes before any other; none where what omc
+  // holds is what the files say.
+  struct Stale {
+    fs::path file;
+    bool unsaved;
+  };
+  std::optional<Stale> stale() const {
+    std::optional<Stale> out;
+    for (const auto& [file, read] : read_as) {
+      if (current(file, read)) continue;
+      if (holds_unsaved(file)) return Stale{file, true};
+      if (!out) out = Stale{file, false};
+    }
+    return out;
+  }
+
+  using Libraries = std::function<std::vector<fs::path>()>;
+
+  // The files read that are gone: their classes go from omc too, so that they count no longer. What it holds unsaved
+  // stays, and the packages around it. The installed libraries aren't looked through: none of it is in them.
+  void forget_gone(const Libraries& libraries, std::chrono::milliseconds timeout) {
+    std::set<fs::path> gone;
+    for (const auto& [file, read] : read_as)
+      if (std::error_code ec; !fs::exists(file, ec) && !holds_unsaved(file))
+        gone.insert(fs::weakly_canonical(file, ec));
+    if (gone.empty()) return;
+    const std::vector<fs::path> installed = libraries();
+    const auto in_library = [&](const fs::path& file) {
+      return std::ranges::any_of(installed, [&](const fs::path& dir) {
+        const fs::path within = dir.empty() ? fs::path() : file.lexically_relative(dir);
+        return !within.empty() && *within.begin() != "..";
+      });
+    };
+    // a file's classes are at the top, or in a package that is a folder
+    std::vector<std::string> left;
+    const auto list = [&](const std::string& expr) {
+      for (const OmValue& cls : parse_value(answer(expr, timeout)).items) left.push_back(cls.atom);
+    };
+    list("getClassNames()");
+    while (!left.empty()) {
+      const std::string cls = std::move(left.back());
+      left.pop_back();
+      const fs::path source = parse_value(answer("getSourceFile(" + cls + ")", timeout)).atom;
+      if (std::error_code ec; gone.contains(fs::weakly_canonical(source, ec))) {
+        if (answer("deleteClass(" + cls + ")", timeout) != "true") throw OmcError("cannot unload " + cls);
+      } else if (source.filename() == "package.mo" && !in_library(source)) {
+        list("getClassNames(" + cls + ", qualified=true)");
+      }
+    }
+    std::erase_if(read_as, [&](const auto& one) {
+      std::error_code ec;
+      return !fs::exists(one.first, ec) && gone.contains(fs::weakly_canonical(one.first, ec));
+    });
+    acts.reset(), classes.reset();
+  }
+
+  // Reads again what omc holds of a file that holds something else by now, so that what is evaluated is what the files
+  // say, and lets go of the classes of one that is gone: the desktop's and a shared hub's alike. What omc holds unsaved
+  // is never read over, and a file it can't read keeps the classes read last.
+  void read_again(const Libraries& libraries, std::chrono::milliseconds timeout) {
+    std::set<fs::path> packages, files;
+    bool gone = false;
+    for (const auto& [file, read] : read_as) {
+      if (current(file, read)) continue;
+      std::error_code ec;
+      const bool there = fs::exists(file, ec);
+      gone = gone || !there;
+      // a package's own two files are read with the whole package
+      if (file.filename() == "package.mo" || file.filename() == "package.encoding") packages.insert(package_of(file));
+      else if (there) files.insert(file);
+    }
+    bool loaded = false;
+    const auto again = [&](const fs::path& file) {
+      if (file.empty() || holds_unsaved(file)) return;
+      call("loadFile(" + quote(file.string()) + ")", timeout);  // "false": what was read last stays
+      loaded = true;
+    };
+    for (const fs::path& file : packages) again(file);
+    for (const fs::path& file : files)  // a package, read first, may have taken this one in
+      if (const auto one = read_as.find(file); one != read_as.end() && !current(file, one->second)) again(file);
+    // what omc said of a half-typed file is nobody's to read: not the Console's, not the next check's
+    if (loaded) call("getErrorString()", timeout);
+    if (gone) forget_gone(libraries, timeout);
+  }
+
+  // where libraries are installed for this session: yours, the workspace's package volume and omc's home
+  std::vector<fs::path> library_places() {
     std::lock_guard lock(mutex);
+    const auto at = [&](const char* mount) { return fs::path(lease.is_object() ? lease.value(mount, "") : ""); };
+    const fs::path home = env("HOME");
+    return {at("user"), at("deps"), home.empty() ? fs::path() : home / ".openmodelica" / "libraries"};
+  }
+
+  // The names the libraries' classes are looked into by, read beside omc's own load of them.
+  void read_ahead(std::vector<fs::path> libraries) {
+    if (ahead.valid() && ahead.wait_for(0s) != std::future_status::ready) return;
+    ahead = std::async(std::launch::async, [dirs = std::move(libraries), reading = guests_may_not_run()] {
+      screen::acting_names(dirs, reading);
+    });
+  }
+
+  // `check`: run with the session up, right before `expr` is sent, and again in each new session; it throws to refuse.
+  std::string call(std::string_view expr, std::chrono::milliseconds timeout, const std::function<void()>& check = {}) {
+    std::lock_guard lock(mutex);
+    // what was judged of the code, and its class names, are forgotten once a call that may change it is through: its own
+    // check looks before it does
+    struct Forgets {
+      Impl& impl;
+      bool due;
+      ~Forgets() {
+        if (due) impl.acts.reset(), impl.classes.reset();
+      }
+    } forgets{*this, !keeps_code(expr)};
+    if (expr.starts_with("loadModel(") || expr.starts_with("loadFile(")) names.reset();
     if (shutting_down) throw OmcError("omc is shutting down");
     if (state == OmcState::Failed && restarts > options.max_restarts)
       throw OmcError("omc failed: restarted " + std::to_string(restarts) + " times");
     set_state(OmcState::Checking);
     for (;;) {
+      bool checking = false;
       try {
         if (runtime < 0) {
           const bool again = started_once;
           start();
+          ++sessions;
+          acts.reset();  // what a new session loads is read from the files as they are now
+          classes.reset();
+          names.reset();
+          read_as.clear();
           if (again)  // a restart: load what the old omc had loaded
-            for (const auto& r : replay) exchange(r, timeout);
+            for (const auto& r : replay) load(r, timeout);
+        }
+        if (check) {
+          const int session = sessions;
+          checking = true;
+          check();
+          checking = false;
+          if (session != sessions) continue;  // omc started again under the check
         }
         cancelled = false;
-        if (auto out = exchange(expr, timeout)) {
+        if (auto out = load(expr, timeout)) {
           restarts = 0;
           if ((expr.starts_with("loadModel(") || expr.starts_with("loadFile(")) && *out == "true")
             if (std::find(replay.begin(), replay.end(), expr) == replay.end()) replay.emplace_back(expr);
+          if (*out != "false") edited(expr, timeout);
           set_state(OmcState::Ready);
           return *out;
         }
+      } catch (const Said&) {
+        set_state(OmcState::Ready);
+        throw;
       } catch (const OmcError& e) {
+        if (checking) throw;  // the check's own calls have said how the session is
         // omc's own refusal (an `eval` error) leaves the session up; anything else ends it
         const bool session_ok = runtime >= 0 && std::string_view(e.what()).find("went away") == std::string_view::npos;
         if (!session_ok) stop(), set_state(OmcState::Failed, e.what());
@@ -690,7 +862,226 @@ Omc::Omc(Options options) : impl_(std::make_unique<Impl>()) { impl_->options = s
 Omc::~Omc() { impl_->stop(); }
 
 std::string Omc::call(std::string_view expr) { return call(expr, impl_->options.timeout); }
-std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) { return impl_->call(expr, timeout); }
+Omc::Held Omc::look(bool where) {
+  const std::lock_guard lock(impl_->mutex);
+  // then what reads this computer counts too, and what was allowed isn't theirs
+  const bool guests = guests_may_not_run();
+  const bool share = guests_may_run();  // what their live text writes keeps what was allowed
+  Held out;
+  try {
+    const fs::path& project = impl_->options.project;
+    const auto libraries = [&] { return installed_libraries(*this, project, impl_->library_places()); };
+    const auto acts = [&] {
+      if (!impl_->acts) impl_->acts = folder_acts(*this, libraries(), impl_->replay, impl_->names, guests);
+      return *impl_->acts;
+    };
+    // unsaved work whose file changed outside, and where that file is as the folder is written
+    const auto outside = [&](const Impl::Stale& stale) {
+      std::error_code ec;
+      out.unsaved = true;
+      out.gone = !fs::exists(stale.file, ec);
+      const fs::path within =
+          fs::weakly_canonical(stale.file, ec).lexically_relative(fs::weakly_canonical(project, ec));
+      out.file = !within.empty() && *within.begin() != ".." ? project / within : stale.file;
+    };
+    const bool fresh = !impl_->acts;
+    const bool wrote = share && impl_->read_live();
+    if (!acts()) {
+      // nothing omc holds would act: their next writes go on from here, where nothing in the files would either
+      if (share && (fresh || wrote || !impl_->live.from)) try {
+          const std::vector<fs::path> installed = libraries();
+          const FolderCode code = folder_code(*this, project, installed, impl_->replay);
+          impl_->follow(code, allow::contents(project, code.outside), impl_->acting(installed));
+        } catch (const OmcAnswerError&) {
+          throw;
+        } catch (const std::exception&) {  // not taken: their next write asks
+        }
+      // the usual folder: nothing is held back, and the line still says where unsaved work's file changed outside
+      if (where)
+        if (const auto stale = impl_->stale(); stale && stale->unsaved) outside(*stale);
+      return out;
+    }
+    // what is judged, and then evaluated, is what the files say: one changed since omc read it is read again
+    if (impl_->runtime >= 0) {
+      impl_->read_again(libraries, impl_->options.timeout);
+      if (!acts()) return out;
+    }
+    // omc holds something a file doesn't say, unsaved or unreadable: nothing of it can be allowed
+    if (const auto stale = impl_->stale()) {
+      out.held = true;
+      if (stale->unsaved) outside(*stale);
+      return out;
+    }
+    const std::vector<fs::path> installed = libraries();
+    const FolderCode code = folder_code(*this, project, installed, impl_->replay);
+    out.files = allow::contents(project, code.outside);
+    out.key = allow::key(project, out.files, code.unsaved);
+    out.held = guests || !(share ? impl_->follow(code, out.files, impl_->acting(installed)) : allow::allowed(out.key));
+    if (!where) return out;
+    out.changed = !guests && out.held && allow::changed(project, out.files);
+    const CodeAt at = code_at(project, code, impl_->acting(installed), guests);
+    out.file = at.file;
+    out.cls = at.cls;
+    out.line = at.line;
+  } catch (const OmcAnswerError&) {
+    throw;  // the session is suspect: the server starts another
+  } catch (const std::exception&) {
+    out.held = true;  // what can't be told isn't allowed
+  }
+  return out;
+}
+
+Omc::Held Omc::held_code() { return look(true); }
+
+bool Omc::allow_code(const std::string& key) {
+  const std::lock_guard lock(impl_->mutex);
+  const Held now = look(false);
+  if (key.empty() || now.key != key) return false;
+  allow::allow(key, impl_->options.project, now.files);
+  if (guests_may_run()) look(false);  // what their live text writes from here on goes on from this
+  return true;
+}
+
+void Omc::allow_code() {
+  const std::lock_guard lock(impl_->mutex);
+  if (const Held now = look(false); !now.key.empty()) {
+    allow::allow(now.key, impl_->options.project, now.files);
+    if (guests_may_run()) look(false);
+  }
+}
+
+std::optional<Omc::Before> Omc::may_carry(bool all) {
+  const std::lock_guard lock(impl_->mutex);
+  try {
+    if (guests_may_run()) look(false);  // what their live text wrote until now is taken first
+    const fs::path& project = impl_->options.project;
+    const std::vector<fs::path> libraries = installed_libraries(*this, project, impl_->library_places());
+    const FolderCode code = folder_code(*this, project, libraries, impl_->replay);
+    // carried only while omc holds what the files say: what it saves is then read from them
+    if (impl_->stale()) return std::nullopt;
+    Before before{project, {}};
+    if (all) before.files = allow::contents(project, code.outside);
+    before.allowed = files_would_act(project, code, impl_->acting(libraries));
+    if (before.allowed && !allow::allowed(allow::key(project, allow::contents(project, code.outside), code.unsaved)))
+      return std::nullopt;
+    return before;
+  } catch (const std::exception&) {
+    return std::nullopt;  // nothing is carried: it asks
+  }
+}
+
+void Omc::carry(const Before& before, const fs::path& only) {
+  const std::lock_guard lock(impl_->mutex);
+  try {
+    const fs::path& project = impl_->options.project;
+    if (project != before.project) return;  // another folder than the one asked of
+    const std::vector<fs::path> libraries = installed_libraries(*this, project, impl_->library_places());
+    // what this write wrote over omc reads, and a class it took away goes, before omc is asked what it holds
+    if (only.empty()) {
+      impl_->read_again([&] { return libraries; }, impl_->options.timeout);
+      if (impl_->stale()) return;
+    }
+    const FolderCode code = folder_code(*this, project, libraries, impl_->replay);
+    const bool acts = files_would_act(project, code, impl_->acting(libraries));
+    if (!acts && !guests_may_run()) return;
+    const allow::Contents now = allow::contents(project, code.outside);
+    if (!only.empty()) {
+      const fs::path wrote = (only.is_absolute() ? only : project / only).lexically_normal();
+      const auto written = [&](const fs::path& file) {
+        const fs::path within = file.lexically_relative(wrote);
+        return !within.empty() && *within.begin() != "..";
+      };
+      for (const auto& [file, held] : now)
+        if (const auto was = before.files.find(file);
+            !written(file) && (was == before.files.end() || was->second != held))
+          return;
+      for (const auto& [file, held] : before.files)
+        if (!written(file) && !now.contains(file)) return;
+    }
+    if (acts) allow::allow(allow::key(project, now, code.unsaved), project, now);
+    if (guests_may_run()) impl_->live.from = {now, code.unsaved};
+  } catch (const std::exception&) {  // not kept: it asks
+  }
+}
+
+void Omc::saves(const fs::path& of, bool held, const std::function<void()>& write) {
+  const std::lock_guard lock(impl_->mutex);
+  const Impl::Read* before = impl_->record(of);
+  const bool was_current = before && Impl::current(of, *before);
+  write();
+  if (Impl::Read* read = impl_->record(of)) {
+    read->unsaved = false;
+    if (held && was_current) read->digest = allow::digest(of);
+  }
+}
+
+bool Omc::changed_outside(const fs::path& file) {
+  const std::lock_guard lock(impl_->mutex);
+  const Impl::Read* read = impl_->record(file);
+  return read && !Impl::current(file, *read);
+}
+
+void Omc::read_again() {
+  const std::lock_guard lock(impl_->mutex);
+  if (impl_->runtime < 0) return;  // a new session reads the files as they are
+  try {
+    impl_->read_again([&] { return installed_libraries(*this, impl_->options.project, impl_->library_places()); },
+                      impl_->options.timeout);
+  } catch (const std::exception& e) {
+    std::cerr << "articula: the changed files were not all loaded again: " << e.what() << '\n';
+  }
+}
+
+std::vector<fs::path> Omc::read_files() {
+  const std::lock_guard lock(impl_->mutex);
+  std::vector<fs::path> out;
+  for (const auto& [file, read] : impl_->read_as)
+    if (std::error_code ec; fs::exists(file, ec)) out.push_back(file);
+  return out;
+}
+
+void Omc::took_away(const std::vector<fs::path>& before) {
+  if (before.empty()) return;
+  const std::lock_guard lock(impl_->mutex);
+  for (const fs::path& file : before)
+    if (std::error_code ec; !fs::exists(file, ec))
+      if (const auto one = impl_->read_as.find(file); one != impl_->read_as.end()) one->second.unsaved = false;
+}
+
+// Every failure to tell is a refusal too.
+void Omc::judge() {
+  if (look(false).held) throw say(guests_may_not_run() ? "articula.msg.needs-run" : "articula.msg.code-not-run");
+}
+
+// A call of a class runs it: for a run only. The app's own outer calls fit omc's functions, so omc takes its own; a
+// guest's may not fit, and omc then takes a class of that name.
+void Omc::refuse_class_call(std::string_view expr) {
+  const bool guests = guests_may_not_run();
+  std::vector<std::string> calls = calls_in(expr);
+  if (!guests && !calls.empty()) calls.erase(calls.begin());
+  if (calls.empty()) return;
+  if (!impl_->classes) {
+    std::set<std::string> held;  // asked past this check: with no arguments omc takes its own
+    for (const OmValue& cls : parse_value(impl_->call("getClassNames()", impl_->options.timeout)).items)
+      held.insert(cls.atom);
+    impl_->classes = std::move(held);
+  }
+  if (runs_a_class(calls, *impl_->classes)) throw say(guests ? "articula.msg.needs-run" : "articula.msg.code-not-run");
+}
+
+std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) {
+  const std::lock_guard lock(impl_->mutex);
+  // the library's names are read beside omc's own load of it: the first model read waits the less
+  if (expr.starts_with("loadModel(Modelica"))
+    impl_->read_ahead(installed_libraries(*this, impl_->options.project, impl_->library_places()));
+  std::function<void()> check;
+  if (!asked_to_run())
+    check = [this, expr] {
+      refuse_class_call(expr);
+      if (!evaluates_nothing(expr)) judge();
+    };
+  return impl_->call(expr, timeout, check);
+}
 
 void Omc::shutdown() {
   std::lock_guard lock(impl_->mutex);
@@ -1010,16 +1401,21 @@ std::string quote(std::string_view text) {
   return out + '"';
 }
 
+std::filesystem::path package_of(const std::filesystem::path& file) {
+  std::filesystem::path top;
+  for (auto dir = file.parent_path(); std::filesystem::exists(dir / "package.mo"); dir = dir.parent_path()) {
+    top = dir / "package.mo";
+    if (dir.parent_path() == dir) break;
+  }
+  return top;
+}
+
 // The outermost package.mo loads the whole package, subpackages included when package.order names
 // them; loading a subpackage's package.mo directly would be read as a new top-level package
 // ("expected within ;").
 void load_packages(Omc& omc, const std::filesystem::path& file, bool force) {
   namespace fs = std::filesystem;
-  fs::path top;
-  for (fs::path dir = file.parent_path(); fs::exists(dir / "package.mo"); dir = dir.parent_path()) {
-    top = dir / "package.mo";
-    if (dir.parent_path() == dir) break;
-  }
+  const fs::path top = package_of(file);
   if (top.empty()) return;
   static std::mutex mutex;
   static std::set<std::string> loaded;

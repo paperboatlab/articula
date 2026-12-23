@@ -4,9 +4,9 @@
 
 import type { Shape } from "../viewport3d/shapes.ts";
 import type { TrashItem } from "@paperboatlab/ui/files";
-import { type SolverChoice } from "../simulate/solver.ts";
+import type { SolverChoice } from "../simulate/solver.ts";
 import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
-import { type Message } from "@paperboatlab/ui";
+import type { Message } from "@paperboatlab/ui";
 import type { Edge, Node } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -18,7 +18,7 @@ import type {
   StudioApi,
   StudioModel,
 } from "../model/types.ts";
-import type { Of, OmcClient, OmcStatus } from "../omc/omc.ts";
+import type { Of, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import { restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
 import * as x from "./exprs.ts";
@@ -129,8 +129,13 @@ export type Actions = {
     failure?: RunFailure;
     messages?: Message[];
   }>;
-  /** Stop the running simulation; its simulate() rejects with "cancelled". */
-  cancelSimulate(): Promise<void>;
+  /** Stop the running simulation; its simulate() rejects with "cancelled". In a shared hub: one's own, or the run
+   *  `run`, somebody else's. */
+  cancelSimulate(run?: number): Promise<void>;
+  /** A shared hub's runs, everyone's, as they go and end; returns stop. The desktop says none. */
+  onSharedRun(fn: (run: SharedRun) => void): () => void;
+  /** What the shared run `run` answered, for a window that watched it. */
+  sharedResult(run: number): ReturnType<Actions["simulate"]>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(model: string): Promise<boolean>;
   /** A model's own setup (articula#111): its experiment(…), when it has one, and its __OpenModelica_simulationFlags(…). */
@@ -141,7 +146,9 @@ export type Actions = {
   /** Keep in the model: write the setup's annotations into the current model (an edit, saved with it). */
   keepSetup(annotations: { experiment: string; flags: string }): Promise<void>;
   dirty: boolean;
-  save(file?: string): Promise<void>;
+  /** `asked`: a person pressed Save, which keeps their changes also over a file that changed outside; a save a view or
+   *  another file opening makes never does. */
+  save(file?: string, asked?: boolean): Promise<void>;
   saveAs(file: string): Promise<void>;
   /** A fresh model; a bare name lands in the workspace (none: Articula's own folder). */
   newModel(name: string, file?: string): Promise<void>;
@@ -235,7 +242,7 @@ export function useStudioStore(
   omc: OmcClient,
   status: OmcStatus,
   readOnly?: string,
-): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep } {
+): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep; reread: () => void } {
   const [model, setModel] = useState<StudioModel | null>(null);
   const [dirty, setDirtyState] = useState(false);
   const dirtyNow = useRef(false); // as of the queue's last job: a save queued behind an edit sees it
@@ -384,7 +391,7 @@ export function useStudioStore(
 
   /** Writes `m`'s file, the drawn icon with it. An icon that can't be written stays unsaved. Run it queued. */
   const write = useCallback(
-    async (m: StudioModel, file?: string) => {
+    async (m: StudioModel, file?: string, asked = false) => {
       const d = drawn.current?.model === m.name ? drawn.current : null;
       // only the layers' order changed, and omc holds what the file does: they move in the file's own text, which
       // set_icon and save() would write anew
@@ -404,7 +411,7 @@ export function useStudioStore(
           setDirty(true); // omc's model has it, the file not yet
           await refresh();
         }
-        await omc.op("save", { ...of, ...(file ? { file } : {}) });
+        await omc.op("save", { ...of, ...(file ? { file } : {}), ...(asked ? {} : { unasked: true }) });
       });
       setDirty(false);
       if (d && drawn.current === d) setDrawn(null); // drawn on while this was written: still unsaved
@@ -746,7 +753,9 @@ export function useStudioStore(
           onStage && ((stage) => onStage(stage)),
         );
       },
-      cancelSimulate: () => omc.cancel(),
+      cancelSimulate: (run) => omc.cancel(run),
+      onSharedRun: (fn) => omc.onRun(fn),
+      sharedResult: (run) => omc.op("run_result", { run }),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
       async readSetup(model) {
         const names = async (ann: string) =>
@@ -785,7 +794,7 @@ export function useStudioStore(
       },
       dirty: unsaved,
       live,
-      async save(file?: string) {
+      async save(file?: string, asked?: boolean) {
         const m = current.current;
         if (!m) return;
         const target = file ?? m.file;
@@ -795,7 +804,7 @@ export function useStudioStore(
         await enqueue(async () => {
           // a clean model in place: omc would only write it again, its final newline dropped (Ctrl S in the lock tab)
           if (!destination && !dirtyNow.current && drawn.current?.model !== m.name) return;
-          await write(m, destination);
+          await write(m, destination, asked);
           say(`Saved ${m.name}${target ? ` to ${target}` : ""}`);
         });
       },
@@ -806,7 +815,7 @@ export function useStudioStore(
         if (!target) return;
         // Save as goes anywhere but the example (the server refuses that): a copy of the model the user keeps
         await enqueue(async () => {
-          await write(m, target);
+          await write(m, target, true);
           await refresh();
           say(`Saved ${m.name} to ${target}`);
         });
@@ -996,5 +1005,5 @@ export function useStudioStore(
     ],
   );
 
-  return { api, actions, error, stage };
+  return { api, actions, error, stage, reread };
 }

@@ -165,24 +165,30 @@ export async function startApp(
   }
 }
 
-/** One omc expression sent from `page` to the server on `port`, on a WebSocket of its own: its answer. */
-export const omcFrom = (page: Page, port: number) => (expr: string) =>
-  page.evaluate(
-    ({ port, expr }) =>
-      new Promise<string>((ok, no) => {
-        const ws = new WebSocket(`ws://127.0.0.1:${port}`);
-        ws.onopen = () => ws.send(JSON.stringify({ id: 1, op: "omc", expr }));
-        ws.onmessage = (m) => {
-          const r = JSON.parse(String(m.data));
-          if (r.id === 1) {
-            ws.close();
-            if (r.ok) ok(r.result);
-            else no(new Error(r.error));
-          }
-        };
-      }),
-    { port, expr },
-  );
+/** One request sent from `page` to the server on `port`, on a WebSocket of its own: its result. */
+export const opFrom =
+  (page: Page, port: number) =>
+  <T = unknown>(op: string, more: Record<string, unknown>): Promise<T> =>
+    page.evaluate(
+      ({ port, request }) =>
+        new Promise<unknown>((ok, no) => {
+          const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+          ws.onopen = () => ws.send(JSON.stringify({ id: 1, ...request }));
+          ws.onmessage = (m) => {
+            const r = JSON.parse(String(m.data));
+            // a run says how far it is under its own id before it answers
+            if (r.id === 1 && r.ok !== undefined) {
+              ws.close();
+              if (r.ok) ok(r.result);
+              else no(new Error(r.error));
+            }
+          };
+        }),
+      { port, request: { op, ...more } },
+    ) as Promise<T>;
+
+/** One omc expression sent from `page` to the server on `port`: its answer. */
+export const omcFrom = (page: Page, port: number) => (expr: string) => opFrom(page, port)<string>("omc", { expr });
 
 /** Ctrl as the page shows it: ⌘ on a Mac (paperboat-ui's describe, articula#265). */
 export const CTRL = process.platform === "darwin" ? "⌘" : "Ctrl";

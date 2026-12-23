@@ -22,7 +22,7 @@ const parts = {
   share: ["the app opened to a shared hub (share/gateway.ts)", () => read("share/gateway.ts") !== ""],
   guestRules: ["the guest rules in the server", () => /shared\.hpp/.test(read("server/src/server.cpp"))],
   liveRoutes: ["the live routes in share/", () => sources("share").includes("@paperboatlab/collab/file")],
-  liveText: ["live text in the Text view", () => /\bopenLive\b/.test(sources("src", "live"))],
+  liveText: ["live text in the Text view", () => /\buseLiveFile\b/.test(sources("src", "live"))],
 } satisfies Record<string, [string, () => boolean]>;
 
 export type Part = keyof typeof parts;

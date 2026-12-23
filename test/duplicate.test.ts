@@ -30,18 +30,46 @@ const ANSWERS: Record<string, string> = {
   "getNthImport(Lib.Pkg, 2)": '{"Other", "", "unqualified"}',
 };
 
-test("Duplicate makes each relative name full: a sibling, a named import, an import X.* (gap 08)", async () => {
-  const omc = {
+/** omc that knows these answers and no other. */
+const omcOf = (answers: Record<string, string>) =>
+  ({
     call: async (e: string) => {
-      if (!(e in ANSWERS)) throw new Error(`unexpected ${e}`);
-      return ANSWERS[e];
+      if (!(e in answers)) throw new Error(`unexpected ${e}`);
+      return answers[e];
     },
     op: async () => ({}),
-  } as never;
+  }) as never;
+
+test("Duplicate makes each relative name full: a sibling, a named import, an import X.* (gap 08)", async () => {
   assert.equal(
-    await duplicateText(omc, "Lib.Pkg.C", "D"),
+    await duplicateText(omcOf(ANSWERS), "Lib.Pkg.C", "D"),
     'model D "a class"\n  Lib.Pkg.Bar b "a sibling";\n  Modelica.Units.SI.Angle a;\n  Other.Baz z;\n  String s = "Bar";\nend D;',
   );
+});
+
+test("Duplicate leaves an import as it is: the name it declares, made full, can't be parsed", async () => {
+  const omc = omcOf({
+    "list(C)": JSON.stringify('model C\n  import S = Lib.Sub "short";\n  S.Part p;\nend C;'),
+    "getModelInstance(C)": JSON.stringify(JSON.stringify({ name: "C", elements: [{ $kind: "component", name: "p" }] })),
+    "getClassNames(C)": "{}",
+    "getImportCount(C)": "1",
+    "getNthImport(C, 1)": '{"Lib.Sub", "S", "named"}',
+  });
+  assert.equal(await duplicateText(omc, "C", "D"), 'model D\n  import S = Lib.Sub "short";\n  Lib.Sub.Part p;\nend D;');
+});
+
+test("Duplicate looks for no name inside a quoted one: the literal 'L' stays beside a class L", async () => {
+  const omc = omcOf({
+    "list(P.C)": JSON.stringify("model C\n  Level x = Level.'L';\nend C;"),
+    "getModelInstance(P.C)": JSON.stringify(
+      JSON.stringify({ name: "P.C", elements: [{ $kind: "component", name: "x" }] }),
+    ),
+    "getClassNames(P.C)": "{}",
+    "getClassNames(P)": "{C, L, Level}",
+    "getImportCount(P.C)": "0",
+    "getImportCount(P)": "0",
+  });
+  assert.equal(await duplicateText(omc, "P.C", "D"), "model D\n  P.Level x = P.Level.'L';\nend D;");
 });
 
 test("Duplicate's default name is one no class of the workspace has", () => {

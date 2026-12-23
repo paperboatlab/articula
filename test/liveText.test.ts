@@ -1,6 +1,7 @@
-// In a browser: the Text view of a shared hub, two windows on one file. What one types the other sees, Ctrl Z takes
-// back one's own typing only, never a drawing, and the history outlives the view; there is no Save. Needs a Chrome or
-// Chromium (set CHROME, or have one where Linux keeps it); skipped without.
+// In a browser: the Text view of a shared hub, two windows on one file. What one types the other sees, each sees where
+// the other is, Ctrl Z takes back one's own typing only, never a drawing, and the history outlives the view; there is no
+// Save, and what isn't written yet can be downloaded. Needs a Chrome or Chromium (set CHROME, or have one where Linux
+// keeps it); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -32,6 +33,16 @@ test("two windows type into one text; each takes back only its own, and a drawin
     };
     const START = "model Arm\n  Real x;\nequation\nend Arm;\n";
     await all(START, "both read the file");
+
+    // where the other is: their caret and selection, then their pointer, each with their name
+    await jonas.click();
+    await page.keyboard.press("ControlOrMeta+Home");
+    await page.keyboard.press("Shift+End");
+    await page.locator("#mira .pb-text-peer-caret[data-name=Jonas]").waitFor();
+    await page.locator("#mira .pb-text-peer-selection[data-name=Jonas]").waitFor();
+    await jonas.locator(".cm-line").nth(2).hover();
+    await page.locator("#mira .peer-pointer[data-name=Jonas]").waitFor();
+    assert.equal(await page.locator("#jonas .pb-text-peer-caret").count(), 0, "nobody sees their own");
 
     await mira.click();
     await page.keyboard.press("ControlOrMeta+End");
@@ -65,6 +76,18 @@ test("two windows type into one text; each takes back only its own, and a drawin
     await head.getByRole("status").filter({ hasText: "saved" }).waitFor();
     assert.equal(await head.getByRole("button", { name: "Save" }).count(), 0);
     assert.doesNotMatch(await head.innerText(), /unsaved/);
+
+    // while the host has not answered, the text as it stands here can be downloaded
+    assert.equal(await head.getByRole("button", { name: "Download copy" }).count(), 0);
+    await page.evaluate(() => window.liveHush());
+    await mira.click();
+    await page.keyboard.type("// unsent");
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      head.getByRole("button", { name: "Download copy" }).click(),
+    ]);
+    assert.equal(download.suggestedFilename(), "Arm.mo");
+    assert.equal(fs.readFileSync(await download.path(), "utf8").trimEnd(), (await mira.innerText()).trimEnd());
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

@@ -7,7 +7,16 @@
 // window's parts share and hands it to them: the hooks in shell/, check/ and transfer/, the page's state in state/,
 // the parts as components (TopBar, Workbench, OpenDialogs, WindowDialogs).
 
-import { DocsScope, HelpScope, type NotchHandle, useBarFit, useTheme, writeStored } from "@paperboatlab/ui";
+import {
+  DocsScope,
+  HelpScope,
+  hubsWindow,
+  type NotchHandle,
+  type NotchOwner,
+  useBarFit,
+  useTheme,
+  writeStored,
+} from "@paperboatlab/ui";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import {
   type LoadedSettings,
@@ -27,8 +36,10 @@ import { useClassIndex } from "./library/Library.tsx";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
+import { socketOf } from "./omc/address.ts";
 import { OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
+import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Focus, Stage } from "./shell/commands.ts";
 import { docsAt, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
@@ -65,13 +76,13 @@ import type { ShapeRun } from "./viewport3d/Viewport3D.tsx";
 function serverUrl(): string {
   const given = new URLSearchParams(location.search).get("server");
   if (given) return given;
-  return !location.host ? "ws://localhost:30472" : `ws://${location.host}`;
+  return !location.host ? "ws://localhost:30472" : socketOf(location.href);
 }
 /** The server the page works with (its socket), and the one that served the page (its HTTP: the flush), by the name
  *  the kit knows each by: one server, unless ?server= names another. Another in the place of either, and the window
  *  says so (ServerGone); nothing of the page's reaches it. */
 const SERVER = serverUrl();
-const PAGE_SERVER = SERVER === `ws://${location.host}` ? SERVER : "/";
+const PAGE_SERVER = SERVER === socketOf(location.href) ? SERVER : "/";
 
 export function App() {
   const [status, setStatus] = useState<OmcStatus>({ state: "checking", version: "" });
@@ -104,7 +115,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // URL's until the workspace is read. The store refuses every edit with these words; the views lock.
   const [example, setExample] = useState<PlaceExample | null>(opened ? { id: opened.id, name: opened.name } : null);
   const readOnly = example ? exampleWords(example.name) : undefined;
-  const { api, actions, error, stage } = useStudioStore(omc, status, readOnly);
+  const { api, actions, error, stage, reread } = useStudioStore(omc, status, readOnly);
   const [popover, setPopover] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the component dialog's part
   // library classes opened read-only (gap 08), each a lock tab (`lib:<class>`, shell/strip.ts), and the one shown (null:
@@ -131,6 +142,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     widest,
   } = useLayout();
   const [running, setRunning] = useState(false);
+  // a shared hub's run that this window watches: somebody else's, or one's own from another window
+  const [watched, setWatched] = useState<NotchOwner | null>(null);
+  const simulating = running || !!watched;
   const [view, setView] = useState<View>("flat");
   const [focus, setFocus] = useState<Focus>("split");
   // the stage's view of the model (#62): the diagram, the last MultiBody run in 3D, or the .mo
@@ -204,7 +218,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   });
   // a double-click's "added" toast (gap 08): its Remove is for the model it was made in, and it goes with that model
   const added = useRef<{ id: number; model: string; file?: string } | null>(null);
-  const { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, setHubs, spinning } = useHubs({
+  const { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, spinning } = useHubs({
     omc,
     status,
   });
@@ -365,16 +379,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     closeDocuments,
     closeOffer,
     closePlace,
-    connect,
     copyExample,
     exampleFooter,
     examples,
     guard,
+    leave,
     offerAdapter,
-    newHub,
     offer,
     offerExample,
-    openConnect,
     openDocument,
     openExample,
     openFile,
@@ -399,7 +411,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     fail,
     fileDirty,
     home,
-    hubs,
     leaving,
     leftAt,
     malachite,
@@ -416,7 +427,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setDocs,
     setExample,
     setFileOpen,
-    setHubs,
     setLibs,
     setPinned,
     setPlace,
@@ -426,11 +436,21 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     show,
     strip,
   });
+  // the folder's code, held back until it is allowed: one line for the folder, under an example's
+  const showCode = ({ class: cls, path, line, inside }: HeldCode) => {
+    // outside the folder: read-only, as a library's file, so the folder stays open
+    if (!inside) return openLib({ cls, file: path, line });
+    setShownLib(null);
+    setStageView("text");
+    if (path === model?.file) return setSourceLine(line);
+    pendingLine.current = line;
+    void openDocument(path, undefined, true, true);
+  };
+  const held = useCodeNotice(omc, place?.root, showCode, reread, fail, actions.openFile);
   const {
     apps,
     describeFile,
     onDrop,
-    openInMalachite,
     openRecent,
     openSwitcher,
     preview: fileWindow,
@@ -606,7 +626,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     notes,
     offerExample,
     omc,
-    openConnect,
     openConsole,
     openDialog,
     openDocument,
@@ -626,7 +645,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     recentItems,
     refreshWorkspace,
     runCheck,
-    running,
+    running: simulating,
     saveAs,
     saveCurrent,
     setEditor,
@@ -677,24 +696,21 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               closePlace,
               commands,
               conKey,
-              connect,
               fileOpening,
               fit,
               home,
               hubs,
+              leave,
               live,
               messages,
               model,
-              newHub,
               notes,
-              openConnect,
-              openInMalachite,
               opener,
               pickFolder,
               place,
               recentItems,
               runCheck,
-              running,
+              running: simulating,
               showFiles,
               status,
               toggle,
@@ -726,7 +742,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     onOpenFolder={pickFolder}
                     onOpenFile={openFile}
                     onNew={() => commands.find((c) => c.id === "file.new")?.run()}
-                    onConnect={openConnect}
+                    onConnect={hubsWindow()}
                     onRecent={openRecent}
                     onDrop={onDrop}
                   />
@@ -739,7 +755,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 actions,
                 added,
                 api,
-                banner,
+                banner: held ? (
+                  <>
+                    {banner}
+                    {held}
+                  </>
+                ) : (
+                  banner
+                ),
                 canExport,
                 changed,
                 checkAll,
@@ -805,7 +828,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 removeMany,
                 rename,
                 runCheck,
-                running,
+                running: simulating,
+                watched,
+                setWatched,
                 saveCurrent,
                 say,
                 setChanged,
@@ -857,7 +882,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               actions,
               api,
               closeDialog,
-              connect,
               copyExample,
               describeFile,
               dialogs,
@@ -873,12 +897,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               makeCalls,
               model,
               modelFile,
-              newHub,
               omc,
-              openConnect,
               openDocument,
               openFolder,
-              opener,
               pickExport,
               pickLocal,
               pickMakeFolder,
@@ -920,8 +941,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               notes,
               offer,
               omc,
-              openConnect,
-              openInMalachite,
               openMessage,
               openStop,
               openTransfer,

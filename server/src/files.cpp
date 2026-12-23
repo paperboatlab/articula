@@ -774,6 +774,11 @@ json op_save(Omc& omc, const json& in) {
     const fs::path path = fs::absolute(file);
     refuse_outside_workspace(fs::is_symlink(path, ec) ? real_path(path) : path);
   } else save_as_target(omc, fs::absolute(file));
+  // the file whose class this save writes, where it has one: what omc holds unsaved of it is written
+  const fs::path of = source.empty() ? file : source;
+  // a save nobody asked for, as a view or another file opens: never over what changed the file since omc read it
+  if (in.value("unasked", false) && in_place && !content && omc.changed_outside(of))
+    throw say("articula.msg.changed-outside", {{"path", file}});
   if (content) {
     // `base`: the file's text the new one was made from. A file that says something else by now was written by
     // another view or program, and writing over it would take that back (#418).
@@ -782,16 +787,21 @@ json op_save(Omc& omc, const json& in) {
         as_utf8(read_whole(file)) != in["base"].get<std::string>())
       throw say("articula.msg.changed-on-disk", {{"path", file}});
     if (save_as) fs::create_directories(fs::absolute(file).parent_path());
-    write_file(file, in["content"].get<std::string>());
+    omc.saves(of, false, [&] { write_file(file, in["content"].get<std::string>()); });
   } else if (!in_place) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one
     // (it may be outside the workspace omc sees: a hub's folder).
     const std::string listed = text_of(omc.call("list(" + model + ")"));
     if (listed.empty()) throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
     fs::create_directories(fs::absolute(file).parent_path());
-    write_file(file, listed + "\n");
+    omc.saves(of, false, [&] { write_file(file, listed + "\n"); });
   } else {
-    write_file(file, saved_text(omc, model, source));
+    const std::string text = saved_text(omc, model, source);
+    std::error_code ec;
+    const bool over = omc.changed_outside(of);
+    if (!fs::exists(file, ec)) fs::create_directories(fs::absolute(file).parent_path());  // deleted outside, folder too
+    omc.saves(of, true, [&] { write_file(file, text); });
+    if (over) omc.read_again();  // what was written over the change is what omc has read from here on
   }
   return {{"file", file}};
 }

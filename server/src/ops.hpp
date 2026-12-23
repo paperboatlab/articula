@@ -76,9 +76,7 @@ fs::path real_path(const fs::path& p);
 bool at_or_inside(const fs::path& path, const fs::path& root);
 json op_hubs();
 json op_hub_files(const json& in);
-json op_hub_new(const json& in);
 json op_open_simplicial(const json& in);
-json op_hub_open_malachite(const json& in);
 json op_manage_runtimes();
 // Make Podman's virtual machine (`paperboat runtime machine init`), each line it prints to `on_line`; throws paperboat's words
 // when it isn't made. The server runs it on a thread of its own (a download of 936 MB), the op "make_machine".
@@ -119,6 +117,10 @@ json op_sessions();
 // ── git.cpp: The folder's Git state, read without the folder's own settings.
 
 json op_git(const json& in);
+
+// ── guard.cpp: The folder's code that evaluating would run: what holds it, and allowing it.
+json op_code(Omc& omc);
+json op_allow_code(Omc& omc, const json& in);
 
 // ── files.cpp: The workspace's files: the tree of classes, a class file made, renamed, moved or deleted with its package.order, the trash, read and save, the config file, a screenshot, data for an import.
 
@@ -170,6 +172,7 @@ json op_cancel(Omc& omc);
 std::vector<std::string> libraries_dirs(Omc& omc);
 json op_build_fresh(Omc& omc, const json& in);
 json op_simulate(Omc& omc, const json& in, const Session& session);
+json op_run_result(const json& in);  // what a shared hub's last run answered, for who watched it
 
 // ── export.cpp: Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results), export --from-pst.
 

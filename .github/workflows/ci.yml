@@ -70,6 +70,8 @@ jobs:
             ccache-shared-
             ccache-server-
       - if: hashFiles('share/gateway.ts') != ''
+        uses: ./.github/actions/cmake-downloads
+      - if: hashFiles('share/gateway.ts') != ''
         name: Build the server
         run: |
           cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
@@ -127,6 +129,7 @@ jobs:
           restore-keys: ccache-server-
       # the Cancel tests make namespaces of their own (#425), which Ubuntu 24.04 keeps from unprivileged processes
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: ./.github/actions/cmake-downloads
       - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - run: cmake --build server/build
       - run: scripts/sandbox.sh -- server/build/articula_tests
@@ -168,6 +171,7 @@ jobs:
           restore-keys: ccache-server-
       # the Cancel tests make namespaces of their own (#425), which Ubuntu 24.04 keeps from unprivileged processes
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: ./.github/actions/cmake-downloads
       - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - run: cmake --build server/build
       - name: Tests with omc
@@ -197,6 +201,7 @@ jobs:
           path: ~/Library/Caches/ccache
           key: ccache-server-macos-${{ github.sha }}
           restore-keys: ccache-server-macos-
+      - uses: ./.github/actions/cmake-downloads
       - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - run: cmake --build server/build
       - run: scripts/sandbox.sh -- server/build/articula_tests

@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 export type Person = { session: string; actor: string; name: string; color: number };
 type Grant = { execute: boolean };
 type Authenticate = (req: IncomingMessage) => Person | undefined;
-export type Share = { port: number; close(): void };
+export type Share = { port: number; close(): void; standIn?: true };
 
 /** `mountShared` as paperboat share calls it. ARTICULA_SHARE names another build's gateway.mjs, to try its branch. */
 export async function mountArticula(root: string, grant: Grant, authenticate: Authenticate): Promise<Share> {
@@ -54,6 +54,7 @@ async function standIn(grant: Grant, authenticate: Authenticate): Promise<Share>
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   return {
+    standIn: true,
     port: (server.address() as AddressInfo).port,
     close() {
       for (const socket of sockets) socket.destroy();

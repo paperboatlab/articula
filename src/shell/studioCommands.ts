@@ -15,6 +15,7 @@ import {
   type usePanelFit,
   useShortcuts,
   type useToasts,
+  hubsWindow,
 } from "@paperboatlab/ui";
 import { useScreenshot } from "@paperboatlab/ui/annotate";
 import type { EditorSettings } from "@paperboatlab/ui/editor";
@@ -64,7 +65,6 @@ export type StudioCommandsOf = {
   notes: ReturnType<typeof useToasts>;
   offerExample: (o: Offer) => void;
   omc: OmcClient;
-  openConnect: () => undefined;
   openConsole: (tab: ConsoleTab) => void;
   openDialog: (dialog: Dialog) => void;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
@@ -87,7 +87,7 @@ export type StudioCommandsOf = {
   runCheck: (quiet?: boolean) => Promise<unknown>;
   running: boolean;
   saveAs: () => void;
-  saveCurrent: () => Promise<void>;
+  saveCurrent: (asked?: boolean) => Promise<void>;
   setEditor: (next: EditorSettings) => void;
   setFocus: Dispatch<SetStateAction<Focus>>;
   setSide: (f: (shown: boolean) => boolean) => void;
@@ -133,7 +133,6 @@ export function useStudioCommands(o: StudioCommandsOf) {
     notes,
     offerExample,
     omc,
-    openConnect,
     openConsole,
     openDialog,
     openDocument,
@@ -201,7 +200,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     folder: place?.name,
     // what screenshots/ holds already: Save offers a free name, and asks before it replaces one
     existing: async () => {
-      const r = await fetch("/api/screenshot", { headers: omc.headers });
+      const r = await fetch("api/screenshot", { headers: omc.headers });
       if (!r.ok) throw new Error(r.statusText);
       return ((await r.json()) as { files: string[] }).files;
     },
@@ -209,7 +208,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       place && !readOnly
         ? async (files) => {
             for (const f of files) {
-              const r = await fetch(`/api/screenshot?name=${f.path.replace(/^screenshots\//, "")}`, {
+              const r = await fetch(`api/screenshot?name=${f.path.replace(/^screenshots\//, "")}`, {
                 method: "POST",
                 headers: omc.headers,
                 body: f.data,
@@ -276,8 +275,8 @@ export function useStudioCommands(o: StudioCommandsOf) {
         }),
       openFile,
       openFolder: pickFolder,
-      connect: openConnect,
-      save: () => void saveCurrent().catch((e) => fail(e, "articula.msg.not-saved")),
+      connect: hubsWindow(place?.root),
+      save: () => void saveCurrent(true).catch((e) => fail(e, "articula.msg.not-saved")),
       saveAs,
       closeFile: () => model?.file && guard(undefined, (autosave) => closeDocuments([model.file!], autosave)),
       closePlace,

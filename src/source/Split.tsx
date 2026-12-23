@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { StudioModel } from "../model/types.ts";
+import { isHeld } from "../omc/omc.ts";
 import type { Actions } from "../store/index.tsx";
 import { CodeView } from "./CodeView.tsx";
 import { type EditorSettings } from "@paperboatlab/ui/editor";
@@ -17,17 +18,13 @@ const OPTIONS: { value: View; label: string }[] = [
 
 type Preview = Awaited<ReturnType<Actions["preview"]>>;
 
+/** `held`: not asked of omc, the folder's code not being allowed (shell/codeNotice.tsx). */
+type Later<T> = { value: T | null; error: string; busy: boolean; held?: boolean };
+const NOT_FLATTENED = "// Not flattened: the folder's code isn't allowed.";
+
 /** Runs `load` after the model settles; the text it returns, "…" while it runs, the words it failed with. */
-function useLater<T>(
-  model: StudioModel,
-  load: () => Promise<T>,
-  on: boolean,
-): { value: T | null; error: string; busy: boolean } {
-  const [state, setState] = useState<{ value: T | null; error: string; busy: boolean }>({
-    value: null,
-    error: "",
-    busy: false,
-  });
+function useLater<T>(model: StudioModel, load: () => Promise<T>, on: boolean): Later<T> {
+  const [state, setState] = useState<Later<T>>({ value: null, error: "", busy: false });
   const latest = useRef(load);
   latest.current = load;
   useEffect(() => {
@@ -37,7 +34,7 @@ function useLater<T>(
     const timer = window.setTimeout(() => {
       latest.current().then(
         (value) => live && setState({ value, error: "", busy: false }),
-        (e: Error) => live && setState({ value: null, error: e.message, busy: false }),
+        (e: Error) => live && setState({ value: null, error: e.message, busy: false, held: isHeld(e) }),
       );
     }, 350);
     return () => {
@@ -94,7 +91,7 @@ export function Split({
             )}
           </p>
           <CodeView
-            code={flat.value ?? (flat.error || "flattening…")}
+            code={flat.value ?? (flat.held ? NOT_FLATTENED : flat.error || "flattening…")}
             lang="mo"
             ariaLabel="Flat Modelica"
             settings={settings}

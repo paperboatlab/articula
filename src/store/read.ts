@@ -246,6 +246,10 @@ export async function readByCalls(
   const own = await omc
     .op<{ icon?: StudioModel["icon"]; connectors?: StudioModel["connectors"] }>("icon", { class: name })
     .catch(() => ({}) as { icon?: StudioModel["icon"] });
+  // its own Diagram(graphics), read without evaluating the class
+  const { art: diagram } = await omc
+    .op<{ art?: ArtLayer[] }>("diagram", { class: name })
+    .catch(() => ({ art: [] as ArtLayer[] }));
   return {
     name,
     ...(file ? { file } : {}),
@@ -255,6 +259,7 @@ export async function readByCalls(
     ...(vars.length ? { vars } : {}),
     entries,
     ...(own.icon ? { icon: own.icon } : {}),
+    ...(diagram?.length ? { diagram } : {}),
     connectors,
     ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),

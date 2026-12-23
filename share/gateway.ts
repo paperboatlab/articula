@@ -7,6 +7,7 @@ import { once } from "node:events";
 import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import net, { type AddressInfo } from "node:net";
+import os from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -23,6 +24,8 @@ type Authenticate = (req: IncomingMessage) => Person | undefined;
 const PASSED = ["content-type", "content-length", "accept", "range", "if-none-match", "x-paperboat-page"];
 const ALSO_PASSED = ["x-paperboat-server", "sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol"];
 const app = () => path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+/** How long the server has to start and give its first answer: a slow or busy computer takes its time. */
+const START_MS = 30_000;
 
 /** The server `bin/articula` would run. */
 function serverBinary() {
@@ -41,8 +44,10 @@ async function freePort() {
   return port;
 }
 
-async function listening(child: ChildProcess, port: number) {
-  for (let i = 0; i < 600 && child.exitCode === null && child.signalCode === null; i++) {
+const running = (child: ChildProcess) => child.exitCode === null && child.signalCode === null;
+
+async function listening(child: ChildProcess, port: number, until: number) {
+  while (Date.now() < until && running(child)) {
     const up = await new Promise<boolean>((resolve) => {
       const socket = net.connect(port, "127.0.0.1", () => resolve(true));
       socket.once("error", () => resolve(false));
@@ -55,17 +60,41 @@ async function listening(child: ChildProcess, port: number) {
   throw new Error("Articula's server didn't start.");
 }
 
+/** The status of the server's first answer, to a request without the token: asked until the start's time is up. */
+async function bareStatus(child: ChildProcess, port: number, until: number) {
+  while (Date.now() < until && running(child)) {
+    try {
+      const signal = AbortSignal.timeout(until - Date.now());
+      const bare = await fetch(`http://127.0.0.1:${port}/api/file`, { signal });
+      await bare.body?.cancel();
+      return bare.status;
+    } catch {
+      await delay(50);
+    }
+  }
+  throw new Error("Articula's server didn't answer. Stop sharing and share again.");
+}
+
 function send(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 }
 
-export async function mountShared(root: string, grant: Grant, authenticate: Authenticate) {
+export async function mountShared(root: string, grant: Grant, authenticate: Authenticate, startMs = START_MS) {
   const token = randomBytes(32).toString("hex");
   const server = serverBinary();
   const port = await freePort();
   /** What a person has open here, closed when they are signed out. */
   const open = new Set<{ req: IncomingMessage; session: string; close: () => void }>();
-  const models = liveModels(root, grant.execute === true, authenticate);
+  // what the live text writes, for a server whose guests may run code: what they allowed stays so through their typing
+  const told = grant.execute === true ? fs.mkdtempSync(path.join(os.tmpdir(), "articula-live-")) : "";
+  const writes = told ? path.join(told, "writes") : "";
+  const models = liveModels(root, grant.execute === true, authenticate, (write) => {
+    try {
+      if (writes) fs.appendFileSync(writes, `${JSON.stringify(write)}\n`);
+    } catch {
+      // not told: the code asks to be allowed again
+    }
+  });
   const front = http.createServer();
   front.listen(0, "127.0.0.1");
   await once(front, "listening");
@@ -76,6 +105,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
       ARTICULA_SHARED_TOKEN: token,
       ARTICULA_SHARED_RUN: grant.execute === true ? "1" : "0",
       ARTICULA_HOLD_URL: `http://127.0.0.1:${frontPort}/_hold`,
+      ARTICULA_LIVE_WRITES: writes,
     },
     // the server ends when this pipe closes, however this process ends
     stdio: ["pipe", "inherit", "inherit"],
@@ -91,6 +121,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     front.close();
     child.stdin?.end();
     child.kill();
+    if (told) fs.rmSync(told, { recursive: true, force: true });
   }
   const signedOut = setInterval(() => {
     for (const held of open) if (authenticate(held.req)?.session !== held.session) held.close();
@@ -102,11 +133,11 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     if (!closed) console.error("Articula's server stopped. Stop sharing and share again.");
   });
   try {
-    await listening(child, port);
+    const until = Date.now() + startMs;
+    await listening(child, port, until);
     // a server from before shared mode would give every guest the host's Articula
-    const bare = await fetch(`http://127.0.0.1:${port}/api/file`, { signal: AbortSignal.timeout(5000) });
-    await bare.body?.cancel();
-    if (bare.status !== 403) throw new Error("Articula's server has no rules for guests. Update Articula.");
+    if ((await bareStatus(child, port, until)) !== 403)
+      throw new Error("Articula's server has no rules for guests. Update Articula.");
   } catch (error) {
     close();
     throw error;

@@ -144,16 +144,6 @@
       "title": "Open a model"
     },
     {
-      "id": "articula.dialog.connect-hub",
-      "kind": "dialog",
-      "title": "Connect to a hub"
-    },
-    {
-      "id": "articula.dialog.new-hub",
-      "kind": "dialog",
-      "title": "New hub"
-    },
-    {
       "id": "articula.dialog.open-from-hub",
       "kind": "dialog",
       "title": "Open from the hub"
@@ -359,16 +349,6 @@
       "title": "Couldn't open the example"
     },
     {
-      "id": "articula.msg.hub-not-made",
-      "kind": "message",
-      "title": "Couldn't make the hub"
-    },
-    {
-      "id": "articula.msg.malachite-not-opened",
-      "kind": "message",
-      "title": "Couldn't open Malachite"
-    },
-    {
       "id": "articula.msg.launcher-not-opened",
       "kind": "message",
       "title": "Couldn't open the Launcher"
@@ -432,6 +412,11 @@
       "id": "articula.msg.simulate-failed",
       "kind": "message",
       "title": "Simulating {model} failed"
+    },
+    {
+      "id": "articula.msg.run-stopped-by",
+      "kind": "message",
+      "title": "{who} stopped the simulation of {model}"
     },
     {
       "id": "articula.msg.simulation-cancelled",
@@ -649,6 +634,11 @@
       "title": "{path} changed on disk: not saved"
     },
     {
+      "id": "articula.msg.changed-outside",
+      "kind": "message",
+      "title": "{path} changed outside Articula: not saved"
+    },
+    {
       "id": "articula.msg.save-unplaced",
       "kind": "message",
       "title": "{model} isn't saved: Articula can't tell which part of {path} it is, so a save could lose the rest"
@@ -672,6 +662,16 @@
       "id": "articula.msg.draw-refused",
       "kind": "message",
       "title": "Nothing changed: {why}"
+    },
+    {
+      "id": "articula.msg.code-not-run",
+      "kind": "message",
+      "title": "not done: it would run this folder's code, which runs or writes something on this computer"
+    },
+    {
+      "id": "articula.msg.code-changed",
+      "kind": "message",
+      "title": "not allowed: the code changed meanwhile"
     },
     {
       "id": "articula.msg.not-allowed",
@@ -949,11 +949,6 @@
       "title": "paperboat settings set: no answer in 10 s (another app may hold its lock)"
     },
     {
-      "id": "articula.msg.hub-name",
-      "kind": "message",
-      "title": "a hub's name is a few words, no / or \\"
-    },
-    {
       "id": "articula.msg.hub-folder-missing",
       "kind": "message",
       "title": "can't find the folder of {name}"
@@ -997,6 +992,16 @@
       "id": "articula.msg.needs-run",
       "kind": "message",
       "title": "running code isn't allowed in this shared hub"
+    },
+    {
+      "id": "articula.msg.run-busy",
+      "kind": "message",
+      "title": "{who} is simulating {model}"
+    },
+    {
+      "id": "articula.msg.run-gone",
+      "kind": "message",
+      "title": "that run's results are gone: simulate again"
     },
     {
       "id": "articula.msg.use-draw",

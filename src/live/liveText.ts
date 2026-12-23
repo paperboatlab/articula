@@ -5,6 +5,7 @@ import { history, historyField } from "@codemirror/commands";
 import { ChangeSet, EditorState, type Extension, type Text, Transaction } from "@codemirror/state";
 import { type EditorView, ViewPlugin } from "@codemirror/view";
 import { fileTextHistory, followView } from "@paperboatlab/collab/client";
+import { peerLayer } from "@paperboatlab/ui/editor/peers";
 import { type Break, formatted } from "@paperboatlab/collab/text";
 import { DrawHistory } from "./drawHistory.ts";
 import type { Link, LiveFile } from "./types.ts";
@@ -83,13 +84,25 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     }
     changed();
   });
-  const unsubscribe = session.subscribe(changed);
+  const unsubscribe = link.subscribe?.(changed) ?? session.subscribe(changed);
+  const recovery = link.recovery ?? new Set<string>();
   let revoked = false;
   link.onRevoked?.(() => {
     revoked = true;
     session.away();
     changed();
   });
+  const presence: LiveFile["presence"] = {
+    listenPresence: (fn) =>
+      socket.listenPresence((frame) => {
+        // no frame: the connection is gone, and everyone with it
+        if (!frame || frame.path === path) fn(frame);
+      }),
+    publish: (data) => {
+      const base = session.presenceBase;
+      return !!base && socket.publish({ ...base, ...data });
+    },
+  };
   const editing = (again: () => void): Extension => [
     historyField.init(() => text.field(historyField)),
     fileTextHistory(session),
@@ -113,6 +126,8 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
         },
       };
     }),
+    // who is in the file is for People, which the page shows itself
+    peerLayer(session, presence, () => {}),
   ];
   return {
     path,
@@ -145,22 +160,13 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     revoked: () => revoked,
     show: () => session.show(),
     part: () => session.part(),
-    written: () => !session.pending && session.status().head === "saved",
+    recovery,
+    written: () => !session.pending && session.status().head === "saved" && !recovery.size,
     subscribe(fn) {
       heard.add(fn);
       return () => void heard.delete(fn);
     },
-    presence: {
-      listenPresence: (fn) =>
-        socket.listenPresence((frame) => {
-          // no frame: the connection is gone, and everyone with it
-          if (!frame || frame.path === path) fn(frame);
-        }),
-      publish: (data) => {
-        const base = session.presenceBase;
-        return !!base && socket.publish({ ...base, ...data });
-      },
-    },
+    presence,
     close() {
       unwatch();
       unsubscribe();

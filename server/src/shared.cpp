@@ -16,6 +16,7 @@
 #include <ixwebsocket/IXHttpClient.h>
 
 #include "articula/trash.hpp"
+#include "state.hpp"
 
 namespace articula {
 
@@ -540,6 +541,11 @@ json guest_paths(const Shared& shared, json message, std::string_view op) {
     message["result"]["head"] = std::move(head);
   }
   return message;
+}
+
+bool guests_may_not_run() {
+  const auto& shared = server_state().shared;  // the environment no longer says once the server runs
+  return shared && !shared->run;
 }
 
 bool token_matches(const Shared& shared, std::string_view given) {

@@ -66,7 +66,7 @@ test("each action is one omc expression on the allow-list's calls", () => {
   assert.equal(x.addConnection("Circuit", "R1.n", "L1.p"), "addConnection(R1.n, L1.p, Circuit)");
   assert.equal(x.deleteConnection("Circuit", "R1.n", "L1.p"), "deleteConnection(R1.n, L1.p, Circuit)");
   assert.equal(x.setModifier("Circuit", "R1.R", "10"), "setComponentModifierValue(Circuit, R1.R, $Code(=10))");
-  assert.equal(x.setParameter("Circuit", "k", "3"), "setParameterValue(Circuit, k, 3)");
+  assert.equal(x.setParameter("Circuit", "k", "3"), "setElementModifierValue(Circuit, k, $Code(=3))");
   assert.match(
     x.updateComponent("Circuit", "Modelica.A.B", "R1", at),
     /^updateComponent\(R1, Modelica\.A\.B, Circuit, annotate=Placement/,
@@ -92,11 +92,11 @@ test("a name that is not a name never reaches omc", () => {
 test("setParam: a dotted path is a modifier, a bare one a top-level parameter, made when missing", () => {
   const m = model();
   assert.deepEqual(setParamExprs(m, "R1.R", "10"), ["setComponentModifierValue(Circuit, R1.R, $Code(=10))"]);
-  assert.deepEqual(setParamExprs(m, "k", "3"), ["setParameterValue(Circuit, k, 3)"]);
+  assert.deepEqual(setParamExprs(m, "k", "3"), ["setElementModifierValue(Circuit, k, $Code(=3))"]);
   assert.deepEqual(setParamExprs(m, "J", "0.5"), [
     "addComponent(J, Real, Circuit)",
     'setComponentProperties(Circuit, J, {false, false, false, false, false}, {"parameter"}, {false, false}, {""})',
-    "setParameterValue(Circuit, J, 0.5)",
+    "setElementModifierValue(Circuit, J, $Code(=0.5))",
   ]);
 });
 

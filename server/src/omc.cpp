@@ -3,6 +3,7 @@
 #include "articula/said.hpp"
 #include "articula/screen.hpp"
 #include "articula/posix.hpp"
+#include "shared.hpp"
 #include "text.hpp"
 
 #include <fcntl.h>
@@ -362,9 +363,10 @@ struct Omc::Impl {
   bool cancel_unsure = false;
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
   std::optional<bool> acts;         // what judge() found of the code omc holds; unset once that may have changed
-  std::optional<std::set<std::string>> names;  // the libraries' names it holds code against; unset when omc loads
-  std::future<void> ahead;                     // the libraries' names being read
-  int sessions = 0;                            // omc sessions started
+  std::optional<std::set<std::string>> classes;  // the top-level classes omc holds; unset with `acts`
+  std::optional<std::set<std::string>> names;    // the libraries' names it holds code against; unset when omc loads
+  std::future<void> ahead;                       // the libraries' names being read
+  int sessions = 0;                              // omc sessions started
   StatusFn status_fn;
   LogFn log_fn;
   std::function<void()> daemon_fn;
@@ -552,13 +554,23 @@ struct Omc::Impl {
   // The names the libraries' classes are looked into by, read beside omc's own load of them.
   void read_ahead(std::vector<fs::path> libraries) {
     if (ahead.valid() && ahead.wait_for(0s) != std::future_status::ready) return;
-    ahead = std::async(std::launch::async, [dirs = std::move(libraries)] { screen::acting_names(dirs); });
+    ahead = std::async(std::launch::async, [dirs = std::move(libraries), reading = guests_may_not_run()] {
+      screen::acting_names(dirs, reading);
+    });
   }
 
   // `check`: run with the session up, right before `expr` is sent, and again in each new session; it throws to refuse.
   std::string call(std::string_view expr, std::chrono::milliseconds timeout, const std::function<void()>& check = {}) {
     std::lock_guard lock(mutex);
-    if (!keeps_code(expr)) acts.reset();
+    // what was judged of the code, and its class names, are forgotten once a call that may change it is through: its own
+    // check looks before it does
+    struct Forgets {
+      Impl& impl;
+      bool due;
+      ~Forgets() {
+        if (due) impl.acts.reset(), impl.classes.reset();
+      }
+    } forgets{*this, !keeps_code(expr)};
     if (expr.starts_with("loadModel(") || expr.starts_with("loadFile(")) names.reset();
     if (shutting_down) throw OmcError("omc is shutting down");
     if (state == OmcState::Failed && restarts > options.max_restarts)
@@ -572,6 +584,7 @@ struct Omc::Impl {
           start();
           ++sessions;
           acts.reset();  // what a new session loads is read from the files as they are now
+          classes.reset();
           names.reset();
           if (again)  // a restart: load what the old omc had loaded
             for (const auto& r : replay) exchange(r, timeout);
@@ -641,10 +654,27 @@ Omc::~Omc() { impl_->stop(); }
 
 std::string Omc::call(std::string_view expr) { return call(expr, impl_->options.timeout); }
 void Omc::judge() {
+  const bool guests = guests_may_not_run();  // then what reads this computer counts too
   if (!impl_->acts)
     impl_->acts = folder_acts(*this, installed_libraries(*this, impl_->options.project, impl_->library_places()),
-                              impl_->replay, impl_->names);
-  if (*impl_->acts) throw say("articula.msg.code-not-run");
+                              impl_->replay, impl_->names, guests);
+  if (*impl_->acts) throw say(guests ? "articula.msg.needs-run" : "articula.msg.code-not-run");
+}
+
+// A call of a class runs it: for a run only. The app's own outer calls fit omc's functions, so omc takes its own; a
+// guest's may not fit, and omc then takes a class of that name.
+void Omc::refuse_class_call(std::string_view expr) {
+  const bool guests = guests_may_not_run();
+  std::vector<std::string> calls = calls_in(expr);
+  if (!guests && !calls.empty()) calls.erase(calls.begin());
+  if (calls.empty()) return;
+  if (!impl_->classes) {
+    std::set<std::string> held;  // asked past this check: with no arguments omc takes its own
+    for (const OmValue& cls : parse_value(impl_->call("getClassNames()", impl_->options.timeout)).items)
+      held.insert(cls.atom);
+    impl_->classes = std::move(held);
+  }
+  if (runs_a_class(calls, *impl_->classes)) throw say(guests ? "articula.msg.needs-run" : "articula.msg.code-not-run");
 }
 
 std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) {
@@ -653,7 +683,11 @@ std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) 
   if (expr.starts_with("loadModel(Modelica"))
     impl_->read_ahead(installed_libraries(*this, impl_->options.project, impl_->library_places()));
   std::function<void()> check;
-  if (!asked_to_run() && !evaluates_nothing(expr)) check = [this] { judge(); };
+  if (!asked_to_run())
+    check = [this, expr] {
+      refuse_class_call(expr);
+      if (!evaluates_nothing(expr)) judge();
+    };
   return impl_->call(expr, timeout, check);
 }
 

@@ -388,7 +388,8 @@ struct Op {
   bool anywhere = false;
   bool moves = false;
   bool runs = false;
-  bool asked = false;  // a person's Simulate or Export, or a station's Run or Build: it runs the model's code
+  bool asked = false;   // a person's Simulate or Export, or a station's Run or Build: it runs the model's code
+  bool writes = false;  // the window writes in the folder: code that was allowed stays so (allow.hpp)
 };
 
 // An op's function as the table calls it, whatever of (omc, in, session) it takes.
@@ -446,19 +447,21 @@ const std::map<std::string, Op>& ops() {
       {"example_open", {.run = route(op_example_open), .disk_only = true, .anywhere = true}},
       {"package_plan", {.run = route(op_package_plan), .disk_only = true, .anywhere = true}},
       {"example_copy", {.run = route(op_example_copy), .disk_only = true, .anywhere = true}},
-      {"create_class", {.run = route(op_create_class), .disk_only = false}},
-      {"new_package", {.run = route(op_new_package), .disk_only = false}},
-      {"duplicate_class", {.run = route(op_duplicate_class), .disk_only = false}},
-      {"rename_class", {.run = route(op_rename_class), .disk_only = false}},
-      {"delete_class", {.run = route(op_delete_class), .disk_only = false}},
-      {"move_class", {.run = route(op_move_class), .disk_only = false}},
-      {"delete_package", {.run = route(op_delete_package), .disk_only = false}},
+      {"create_class", {.run = route(op_create_class), .disk_only = false, .writes = true}},
+      {"new_package", {.run = route(op_new_package), .disk_only = false, .writes = true}},
+      {"duplicate_class", {.run = route(op_duplicate_class), .disk_only = false, .writes = true}},
+      {"rename_class", {.run = route(op_rename_class), .disk_only = false, .writes = true}},
+      {"delete_class", {.run = route(op_delete_class), .disk_only = false, .writes = true}},
+      {"move_class", {.run = route(op_move_class), .disk_only = false, .writes = true}},
+      {"delete_package", {.run = route(op_delete_package), .disk_only = false, .writes = true}},
       {"trash_list", {.run = route(op_trash_list), .disk_only = false}},
-      {"trash_restore", {.run = route(op_trash_restore), .disk_only = false}},
+      {"trash_restore", {.run = route(op_trash_restore), .disk_only = false, .writes = true}},
       {"trash_delete", {.run = route(op_trash_delete), .disk_only = false}},
       {"trash_empty", {.run = route(op_trash_empty), .disk_only = false}},
+      {"code", {.run = route(op_code), .disk_only = false}},
+      {"allow_code", {.run = route(op_allow_code), .disk_only = false}},
       {"read_file", {.run = route(op_read_file), .disk_only = false}},
-      {"save", {.run = route(op_save), .disk_only = false}},
+      {"save", {.run = route(op_save), .disk_only = false, .writes = true}},
       {"check_model", {.run = route(op_check_model), .disk_only = false}},
       {"instantiate_model", {.run = route(op_instantiate_model), .disk_only = false}},
       {"get_messages", {.run = route(op_get_messages), .disk_only = false}},
@@ -468,9 +471,9 @@ const std::map<std::string, Op>& ops() {
       {"add_graphic", {.run = route(op_add_graphic), .disk_only = false}},
       {"set_icon", {.run = route(op_set_icon), .disk_only = false}},
       {"order_icon", {.run = route(op_order_icon), .disk_only = false}},
-      {"generate", {.run = route(op_generate), .disk_only = false}},
+      {"generate", {.run = route(op_generate), .disk_only = false, .writes = true}},
       {"export", {.run = route(op_export), .disk_only = false, .asked = true}},
-      {"transfer", {.run = route(op_transfer), .disk_only = false, .asked = true}},
+      {"transfer", {.run = route(op_transfer), .disk_only = false, .asked = true, .writes = true}},
       {"read_data", {.run = route(op_read_data), .disk_only = true}},
       {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
       {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
@@ -557,8 +560,17 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = omc.call(expr);
     } else if (entry) {
       std::optional<AskedToRun> asked;
-      if (entry->asked) asked.emplace();
+      // asking after a served export, or stopping it, runs nothing
+      const auto mode = in.find("mode");
+      if (entry->asked && !(mode != in.end() && (*mode == "status" || *mode == "stop"))) {
+        asked.emplace();
+        omc.allow_code();  // whoever asks to run it has allowed it
+      }
+      const auto before = entry->writes ? omc.may_carry(entry->asked) : std::nullopt;
       out["result"] = entry->run(omc, in, session);
+      if (before && !entry->asked) omc.carry(*before);
+      else if (before && out["result"].contains("path"))  // an export, which takes long: what it wrote, and no more
+        omc.carry(*before, out["result"]["path"].get<std::string>());
     } else {
       out["ok"] = false;
       out["error"] = words(

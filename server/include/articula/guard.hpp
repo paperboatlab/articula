@@ -56,4 +56,26 @@ std::vector<std::filesystem::path> installed_libraries(Omc& omc, const std::file
 bool folder_acts(Omc& omc, const std::vector<std::filesystem::path>& libraries, const std::vector<std::string>& loaded,
                  std::optional<std::set<std::string>>& names, bool reading);
 
+// What of the folder's code omc holds that the folder's own files don't show: what it loaded from outside `project` and
+// the libraries, and the text of the classes that have no file.
+struct FolderCode {
+  std::vector<std::filesystem::path> outside;
+  std::vector<std::string> unsaved;
+};
+FolderCode folder_code(Omc& omc, const std::filesystem::path& project,
+                       const std::vector<std::filesystem::path>& libraries, const std::vector<std::string>& loaded);
+
+// Whether the folder's code, as its files are now, would run or write something when evaluated.
+bool files_would_act(const std::filesystem::path& project, const FolderCode& code, const std::set<std::string>& acting);
+
+// Where the code that does is, for the person to look at: a file with an external clause before any other (none for a
+// class that has no file), and the class in it ("" where none can be told).
+struct CodeAt {
+  std::filesystem::path file;
+  std::string cls;
+  int line = 0;  // in `file`, 0 when not told
+};
+CodeAt code_at(const std::filesystem::path& project, const FolderCode& code, const std::set<std::string>& acting,
+               bool reading);
+
 }  // namespace articula

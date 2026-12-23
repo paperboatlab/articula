@@ -1,4 +1,5 @@
 #include "articula/omc.hpp"
+#include "articula/allow.hpp"
 #include "articula/guard.hpp"
 #include "articula/said.hpp"
 #include "articula/screen.hpp"
@@ -366,7 +367,12 @@ struct Omc::Impl {
   std::optional<std::set<std::string>> classes;  // the top-level classes omc holds; unset with `acts`
   std::optional<std::set<std::string>> names;    // the libraries' names it holds code against; unset when omc loads
   std::future<void> ahead;                       // the libraries' names being read
-  int sessions = 0;                              // omc sessions started
+  // `names`, read from `libraries` when unset: as who asks this server sees them (guests_may_not_run)
+  const std::set<std::string>& acting(const std::vector<fs::path>& libraries) {
+    if (!names) names = screen::acting_names(libraries, guests_may_not_run());
+    return *names;
+  }
+  int sessions = 0;  // omc sessions started
   StatusFn status_fn;
   LogFn log_fn;
   std::function<void()> daemon_fn;
@@ -653,12 +659,97 @@ Omc::Omc(Options options) : impl_(std::make_unique<Impl>()) { impl_->options = s
 Omc::~Omc() { impl_->stop(); }
 
 std::string Omc::call(std::string_view expr) { return call(expr, impl_->options.timeout); }
+Omc::Held Omc::look(bool where) {
+  const std::lock_guard lock(impl_->mutex);
+  // then what reads this computer counts too, and what was allowed isn't theirs
+  const bool guests = guests_may_not_run();
+  Held out;
+  try {
+    const fs::path& project = impl_->options.project;
+    const auto libraries = [&] { return installed_libraries(*this, project, impl_->library_places()); };
+    if (!impl_->acts) impl_->acts = folder_acts(*this, libraries(), impl_->replay, impl_->names, guests);
+    if (!*impl_->acts) return out;  // the usual folder: nothing more is read or asked
+    const std::vector<fs::path> installed = libraries();
+    const FolderCode code = folder_code(*this, project, installed, impl_->replay);
+    out.files = allow::contents(project, code.outside);
+    out.key = allow::key(project, out.files, code.unsaved);
+    out.held = guests || !allow::allowed(out.key);
+    if (!where) return out;
+    out.changed = !guests && out.held && allow::changed(project, out.files);
+    const CodeAt at = code_at(project, code, impl_->acting(installed), guests);
+    out.file = at.file;
+    out.cls = at.cls;
+    out.line = at.line;
+  } catch (const OmcAnswerError&) {
+    throw;  // the session is suspect: the server starts another
+  } catch (const std::exception&) {
+    out.held = true;  // what can't be told isn't allowed
+  }
+  return out;
+}
+
+Omc::Held Omc::held_code() { return look(true); }
+
+bool Omc::allow_code(const std::string& key) {
+  const std::lock_guard lock(impl_->mutex);
+  const Held now = look(false);
+  if (key.empty() || now.key != key) return false;
+  allow::allow(key, impl_->options.project, now.files);
+  return true;
+}
+
+void Omc::allow_code() {
+  const std::lock_guard lock(impl_->mutex);
+  if (const Held now = look(false); !now.key.empty()) allow::allow(now.key, impl_->options.project, now.files);
+}
+
+std::optional<Omc::Before> Omc::may_carry(bool all) {
+  const std::lock_guard lock(impl_->mutex);
+  try {
+    const fs::path& project = impl_->options.project;
+    const std::vector<fs::path> libraries = installed_libraries(*this, project, impl_->library_places());
+    const FolderCode code = folder_code(*this, project, libraries, impl_->replay);
+    Before before{project, {}};
+    if (all) before.files = allow::contents(project, code.outside);
+    if (files_would_act(project, code, impl_->acting(libraries)) &&
+        !allow::allowed(allow::key(project, allow::contents(project, code.outside), code.unsaved)))
+      return std::nullopt;
+    return before;
+  } catch (const std::exception&) {
+    return std::nullopt;  // nothing is carried: it asks
+  }
+}
+
+void Omc::carry(const Before& before, const fs::path& only) {
+  const std::lock_guard lock(impl_->mutex);
+  try {
+    const fs::path& project = impl_->options.project;
+    if (project != before.project) return;  // another folder than the one asked of
+    const std::vector<fs::path> libraries = installed_libraries(*this, project, impl_->library_places());
+    const FolderCode code = folder_code(*this, project, libraries, impl_->replay);
+    if (!files_would_act(project, code, impl_->acting(libraries))) return;
+    const allow::Contents now = allow::contents(project, code.outside);
+    if (!only.empty()) {
+      const fs::path wrote = (only.is_absolute() ? only : project / only).lexically_normal();
+      const auto written = [&](const fs::path& file) {
+        const fs::path within = file.lexically_relative(wrote);
+        return !within.empty() && *within.begin() != "..";
+      };
+      for (const auto& [file, held] : now)
+        if (const auto was = before.files.find(file);
+            !written(file) && (was == before.files.end() || was->second != held))
+          return;
+      for (const auto& [file, held] : before.files)
+        if (!written(file) && !now.contains(file)) return;
+    }
+    allow::allow(allow::key(project, now, code.unsaved), project, now);
+  } catch (const std::exception&) {  // not kept: it asks
+  }
+}
+
+// Every failure to tell is a refusal too.
 void Omc::judge() {
-  const bool guests = guests_may_not_run();  // then what reads this computer counts too
-  if (!impl_->acts)
-    impl_->acts = folder_acts(*this, installed_libraries(*this, impl_->options.project, impl_->library_places()),
-                              impl_->replay, impl_->names, guests);
-  if (*impl_->acts) throw say(guests ? "articula.msg.needs-run" : "articula.msg.code-not-run");
+  if (look(false).held) throw say(guests_may_not_run() ? "articula.msg.needs-run" : "articula.msg.code-not-run");
 }
 
 // A call of a class runs it: for a run only. The app's own outer calls fit omc's functions, so omc takes its own; a

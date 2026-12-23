@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -119,6 +120,32 @@ class Omc {
   std::string call(std::string_view expr);
   std::string call(std::string_view expr, std::chrono::milliseconds timeout);
 
+  // The code omc holds, where evaluating it takes the person's word (guard.hpp, allow.hpp).
+  struct Held {
+    bool held = false;           // evaluating is refused as things are
+    std::string key;             // what allowing would allow; "" where there is nothing to allow or it can't be told
+    std::filesystem::path file;  // where the code that runs or writes is; "" for a class with no file
+    std::string cls;             // the class that holds it; "" where it can't be told
+    int line = 0;                // and its line there, 0 where it can't be told
+    bool changed = false;        // this folder's code was allowed before, and isn't as it was then
+    std::map<std::filesystem::path, std::string> files;  // what the key names (allow::Contents)
+  };
+  Held held_code();
+  // Allows the code as it is, if `key` still names it: false otherwise.
+  bool allow_code(const std::string& key);
+  // Allows the code as it is: a person asked to run it.
+  void allow_code();
+  // Asked before the window writes in the folder: something where what is there may be evaluated (none of it runs or
+  // writes, or it was allowed). carry(), once it has written, keeps it so. `all`: what each file holds is taken too, for
+  // a write that takes long.
+  struct Before {
+    std::filesystem::path project;
+    std::map<std::filesystem::path, std::string> files;
+  };
+  std::optional<Before> may_carry(bool all = false);
+  // `only`: what a long write wrote, from the project's root; nothing is kept where anything else differs.
+  void carry(const Before& before, const std::filesystem::path& only = {});
+
   // `getErrorString()` unquoted: what omc said about the calls since the last one. Drains omc's
   // buffer, so it is also what the log callback hears.
   std::string errors();
@@ -159,8 +186,10 @@ class Omc {
   std::string mode() const;
 
  private:
-  // throws Said when the code omc holds would run or write something when evaluated
+  // throws Said when the code omc holds would run or write something when evaluated, and wasn't allowed
   void judge();
+  // held_code, its `file` and `cls` only when `where`
+  Held look(bool where);
   // throws Said when `expr` calls a class, which would run it
   void refuse_class_call(std::string_view expr);
   struct Impl;

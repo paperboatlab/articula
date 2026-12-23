@@ -367,12 +367,13 @@ const std::map<std::string, Rule>& rules() {
                                         {"trash_restore", restore_rule}};
     // trash_delete and trash_empty only take from the trash
     for (const char* op :
-         {"about", "build_fresh", "cancel", "config", "diagram", "examples", "get_messages", "icon", "parse_text",
-          "recent", "settings", "trash_delete", "trash_empty", "trash_list", "tree", "uses", "workspace"})
+         {"about", "build_fresh", "cancel", "code", "config", "diagram", "examples", "get_messages", "icon",
+          "parse_text", "recent", "settings", "trash_delete", "trash_empty", "trash_list", "tree", "uses", "workspace"})
       rows.emplace(op, reads);
     for (const char* op : {"check_model", "export", "instantiate_model", "simulate"}) rows.emplace(op, runs);
     for (const char* op : {"add_graphic", "order_icon", "save", "set_icon"}) rows.emplace(op, use_draw);
-    for (const char* op : {"app_open",
+    for (const char* op : {"allow_code",  // the host's word, and the host of a shared run is a guest too
+                           "app_open",
                            "apps",
                            "close_workspace",
                            "connect",
@@ -542,6 +543,8 @@ json guest_paths(const Shared& shared, json message, std::string_view op) {
   }
   return message;
 }
+
+bool shared_server() { return server_state().shared.has_value(); }
 
 bool guests_may_not_run() {
   const auto& shared = server_state().shared;  // the environment no longer says once the server runs

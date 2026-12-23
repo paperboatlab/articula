@@ -1,0 +1,27 @@
+# Take a screenshot
+
+Do this to put a picture of Articula in a report.
+
+## Steps
+
+1. Choose {menu}`View > Screenshot and annotate…`.
+2. Choose the window, a panel or a region.
+3. Mark it up.
+4. Choose **Copy** or **Save…**.
+
+## What you see
+
+**Save…** writes into `screenshots/` in the open folder or hub.
+
+## Variations
+
+- {menu}`View > Screenshot the window to the clipboard` and {menu}`View > Retake the last screenshot` skip the choices.
+- The capture tools and the scene file are the same in every app: pb:paperboat/guides/share/take-a-screenshot.
+
+## If it doesn't work
+
+- **Save…** is greyed with no folder or hub open, and in an example. **Copy** still works.
+
+## See also
+
+- [[reference/commands|Commands]]

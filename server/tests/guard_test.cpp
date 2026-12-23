@@ -720,10 +720,9 @@ end Values;
     REQUIRE(omc.call("loadModel(Modelica)") == "true");
     REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", (tables / "Values.mo").string()}})["ok"] == true);
     const json replies = checked(omc, "Values");
-    for (std::size_t i = 0; i < replies.size(); ++i) {
-      INFO(replies[i].dump().substr(0, 600));
-      // checking and flattening are runs, the host's to allow; drawing it is everybody's
-      CHECK(replies[i]["ok"] == (may || i == 2));
+    for (const json& reply : replies) {
+      INFO(reply.dump().substr(0, 600));
+      CHECK(reply["ok"] == true);  // checked, flattened and drawn: nothing in it acts or reads this computer
     }
   }
 }

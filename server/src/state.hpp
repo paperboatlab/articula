@@ -34,6 +34,7 @@ struct Built {
 struct ServerState {
   // Set as a shared hub's server starts (shared.hpp), before any thread, and only read from then on; none: the desktop.
   std::optional<Shared> shared;
+  std::optional<Loaded> loaded;  // a shared hub's: what omc has read of it
   // The workspace (plans/2026-11-26_11-05_one_file_workflow.md): a folder, a hub, or none (the Start page), switched
   // at runtime; omc's lease follows it (its project).
   struct {

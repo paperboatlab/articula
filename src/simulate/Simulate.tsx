@@ -708,9 +708,10 @@ export function Simulate({
   };
   const running = ownRunning || !!watched;
   const now = useTicker(running);
-  // this window's runs on their way, and who else stopped one
+  // this window's runs on their way, who else stopped one, and the one a shared hub says goes
   const asking = useRef(0);
   const stoppedBy = useRef("");
+  const mineGoing = useRef<SharedRun | null>(null);
   // the Messages list, the notch, the 3D view and Export have the shown model's run; one that ends under another tab keeps to its own
   const shownModel = useRef(target);
   shownModel.current = target;
@@ -862,6 +863,7 @@ export function Simulate({
       });
     } finally {
       asking.current--;
+      mineGoing.current = null; // answered: a connection that drops takes it before this (line)
     }
   };
 
@@ -871,6 +873,7 @@ export function Simulate({
     // this window's own run is go()'s, but for who stopped it
     if (r.mine && asking.current) {
       if (r.stoppedBy) stoppedBy.current = r.stoppedBy.name;
+      mineGoing.current = runEnded(r) ? null : r;
       return;
     }
     const first = last.current.n !== r.n;
@@ -901,12 +904,13 @@ export function Simulate({
   };
   // somebody else's run: stopping it asks first. The question goes when the run does.
   const [question, setQuestion] = useState<{ n: number; ask: Ask } | null>(null);
-  // the connection was lost with a run watched: nobody here can say how it goes, so it stops turning. Back, and the
-  // server didn't say it goes still (hear), its result is asked for by its number; one the server let go says nothing
-  const cutOff = useRef<(SharedRun & { since: number }) | null>(null);
+  // the connection was lost with a run watched, or this window's own: nobody here can say how it goes, so it stops
+  // turning. Back, and the server didn't say it goes still (hear), its result is asked for by its number; one the server
+  // let go says nothing
+  const cutOff = useRef<SharedRun | null>(null);
   const line = (up: boolean) => {
     if (!up) {
-      cutOff.current = heard;
+      cutOff.current = heard ?? mineGoing.current;
       setHeard(null);
       return setQuestion(null);
     }
@@ -914,7 +918,10 @@ export function Simulate({
     cutOff.current = null;
     if (!was || !isOpen(was.model)) return;
     void acts.current.sharedResult(was.n).then(
-      (result) => latest.current.landed(was.model, result, null, undefined, was.mine ? undefined : was.who.name),
+      (result) => {
+        patch(was.model, { error: "" }); // its own request's failure, when the run was this window's
+        latest.current.landed(was.model, result, null, undefined, was.mine ? undefined : was.who.name);
+      },
       () => {},
     );
   };

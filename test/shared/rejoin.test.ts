@@ -79,11 +79,12 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
   await offline(ada.page, false);
   await completes(ada.page, "what Ada watched");
 
-  // her own: the request fails, is not sent again, and the run she finds going is watched to its end
+  // her own: the request fails and isn't sent again; the run ends while she is away and gives its result by its number
   await simulate(ada.page);
   await stopKey(ben.page).waitFor({ timeout: 30_000 });
   await offline(ada.page, true);
   await ada.page.getByText("Articula's server went away").first().waitFor();
+  await stopKey(ben.page).waitFor({ state: "detached" });
   await offline(ada.page, false);
   await completes(ada.page, "her own run");
   assert.equal(

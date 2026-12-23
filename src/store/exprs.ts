@@ -63,9 +63,9 @@ export const deleteConnection = (model: string, a: string, b: string) =>
 export const setModifier = (model: string, path: string, value: string) =>
   `setComponentModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code(=${value.trim() || "0"}))`;
 
-/** A top-level parameter's default ("J"), its binding. */
+/** A top-level parameter's default ("J"), its binding. As `$Code`: omc runs a call in a bare value as it writes it. */
 export const setParameter = (model: string, name: string, value: string) =>
-  `setParameterValue(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", name)}, ${value.trim() || "0"})`;
+  `setElementModifierValue(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", name)}, $Code(=${value.trim() || "0"}))`;
 
 /** Merges `code` into the part's modifier for an element: `(each fixed = true)` into `r_0(start = …)`, `(nominal = 0.1)`
  *  into `phi(…)`, `= 2` its binding. `code` is Modelica the user wrote: omc parses it, and the allow-list vets any call in it. */

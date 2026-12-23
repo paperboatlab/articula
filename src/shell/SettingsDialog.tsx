@@ -38,7 +38,6 @@ export function SettingsDialog({
   onExport,
   onConnect,
   onClosePlace,
-  onMalachite,
 }: {
   settings: General["settings"];
   set: General["set"];
@@ -55,9 +54,9 @@ export function SettingsDialog({
   exportWhy: string;
   onSolver: () => void;
   onExport: () => void;
-  onConnect: () => void;
+  /** The Hubs window; undefined where no Launcher can draw it. */
+  onConnect?: () => void;
   onClosePlace: () => void;
-  onMalachite: () => void;
 }) {
   const { state, dispatch } = usePage();
   const page = state.dialogs.settings;
@@ -152,24 +151,21 @@ export function SettingsDialog({
                             <span>{`\u200e${hub?.path ?? place.root}`}</span>
                           </span>
                         </SettingRow>
-                        <SettingRow label="Switch hub" hint="The open models close; unsaved changes ask first">
-                          <Key size="sm" onClick={() => (close(), onConnect())}>
-                            Switch hub…
-                          </Key>
-                        </SettingRow>
+                        {onConnect && (
+                          <SettingRow label="Switch hub" hint="The open models close; unsaved changes ask first">
+                            <Key size="sm" onClick={() => (close(), onConnect())}>
+                              Switch hub…
+                            </Key>
+                          </SettingRow>
+                        )}
                         <SettingRow label="Close hub" hint="Back to the Start page">
                           <Key size="sm" onClick={() => (close(), onClosePlace())}>
                             Close hub
                           </Key>
                         </SettingRow>
-                        <SettingRow
-                          label="The hub's own settings"
-                          hint="Its author, history and what it leaves out are set in Malachite"
-                        >
-                          <Key size="sm" icon="mark-malachite" onClick={() => (close(), onMalachite())}>
-                            Open in Malachite
-                          </Key>
-                        </SettingRow>
+                        <p className="settings-note">
+                          The hub's own settings (its author, history and what it leaves out) are set in Malachite.
+                        </p>
                       </SettingsSection>
                     </div>
                   ),

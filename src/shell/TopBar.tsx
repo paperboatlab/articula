@@ -24,6 +24,7 @@ import {
   WorkspaceWell,
 } from "@paperboatlab/ui/workspace";
 import type { RefObject } from "react";
+import { sharedPage } from "../live/hub.ts";
 import type { StudioModel } from "../model/types.ts";
 import type { OmcStatus } from "../omc/omc.ts";
 import { BarKeys } from "./BarKeys.tsx";
@@ -37,18 +38,16 @@ export type TopBarProps = {
   closePlace: () => void;
   commands: Command[];
   conKey: RefObject<HTMLButtonElement | null>;
-  connect: (id: string) => void;
   fileOpening: OpeningState | null;
   fit: ReturnType<typeof usePanelFit>;
   home: string | undefined;
   hubs: AppHub[] | null;
+  /** Before the Launcher takes this window to another hub: unsaved work is asked about, then `go`. */
+  leave: (go: () => void) => void;
   live: boolean;
   messages: Message[];
   model: StudioModel | undefined;
-  newHub: () => void;
   notes: ReturnType<typeof useToasts>;
-  openConnect: () => undefined;
-  openInMalachite: () => null | undefined;
   opener: ReturnType<typeof useOpening>;
   pickFolder: () => void;
   place: Place | null | undefined;
@@ -67,18 +66,15 @@ export function TopBar(o: TopBarProps) {
     closePlace,
     commands,
     conKey,
-    connect,
     fileOpening,
     fit,
     home,
     hubs,
+    leave,
     live,
     messages,
     model,
-    newHub,
     notes,
-    openConnect,
-    openInMalachite,
     opener,
     pickFolder,
     place,
@@ -89,6 +85,7 @@ export function TopBar(o: TopBarProps) {
     status,
     toggle,
   } = o;
+  const shared = sharedPage(globalThis.location?.pathname ?? "");
   return (
     <header ref={bar} className="bar">
       <span className="lk">
@@ -104,12 +101,10 @@ export function TopBar(o: TopBarProps) {
           hubs={hubs ?? []}
           opening={opener.opening ?? fileOpening}
           onOpenFolder={pickFolder}
-          onConnect={openConnect}
-          onClose={closePlace}
-          onSwitchHub={connect}
-          onNewHub={newHub}
-          onOpenInMalachite={openInMalachite}
-          onUseFolder={pickFolder}
+          onClose={shared ? undefined : closePlace}
+          onLeave={leave}
+          onSignOut={shared?.signOut}
+          hubData={shared?.hubData}
           onFiles={showFiles}
         />
       )}

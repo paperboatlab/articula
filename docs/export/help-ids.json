@@ -144,16 +144,6 @@
       "title": "Open a model"
     },
     {
-      "id": "articula.dialog.connect-hub",
-      "kind": "dialog",
-      "title": "Connect to a hub"
-    },
-    {
-      "id": "articula.dialog.new-hub",
-      "kind": "dialog",
-      "title": "New hub"
-    },
-    {
       "id": "articula.dialog.open-from-hub",
       "kind": "dialog",
       "title": "Open from the hub"
@@ -357,16 +347,6 @@
       "id": "articula.msg.example-not-opened",
       "kind": "message",
       "title": "Couldn't open the example"
-    },
-    {
-      "id": "articula.msg.hub-not-made",
-      "kind": "message",
-      "title": "Couldn't make the hub"
-    },
-    {
-      "id": "articula.msg.malachite-not-opened",
-      "kind": "message",
-      "title": "Couldn't open Malachite"
     },
     {
       "id": "articula.msg.launcher-not-opened",
@@ -952,11 +932,6 @@
       "id": "articula.msg.settings-locked",
       "kind": "message",
       "title": "paperboat settings set: no answer in 10 s (another app may hold its lock)"
-    },
-    {
-      "id": "articula.msg.hub-name",
-      "kind": "message",
-      "title": "a hub's name is a few words, no / or \\"
     },
     {
       "id": "articula.msg.hub-folder-missing",

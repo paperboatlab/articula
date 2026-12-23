@@ -1,8 +1,8 @@
-// The workflow's dialogs: a question, the trash, Open and Connect, the pickers over a hub, Make a package,
+// The workflow's dialogs: a question, the trash, Open, the pickers over a hub, Make a package,
 // a typed path in a browser, the unsaved work on leaving, Export and Import.
-import { AskDialog, HelpScope, type Log, type useToasts, writeStored } from "@paperboatlab/ui";
+import { AskDialog, HelpScope, hubsWindow, type Log, type useToasts, writeStored } from "@paperboatlab/ui";
 import { type FileEntry, TrashDialog } from "@paperboatlab/ui/files";
-import { ConnectHub, OpenFile, SaveFile } from "@paperboatlab/ui/hub";
+import { OpenFile, SaveFile } from "@paperboatlab/ui/hub";
 import { type MakeCalls, MakePackage } from "@paperboatlab/ui/packages";
 import {
   AskOpen,
@@ -11,7 +11,6 @@ import {
   tilde,
   TypedPath,
   Unsaved,
-  type useOpening,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
 import type { Dispatch, JSX, RefObject, SetStateAction } from "react";
@@ -32,7 +31,6 @@ export type OpenDialogsProps = {
   actions: Actions;
   api: StudioApi | null;
   closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
-  connect: (id: string) => void;
   copyExample: (to?: string) => void;
   describeFile: (e: FileEntry) => JSX.Element;
   dialogs: DialogsView;
@@ -48,12 +46,9 @@ export type OpenDialogsProps = {
   makeCalls: MakeCalls;
   model: StudioModel | undefined;
   modelFile: string;
-  newHub: () => void;
   omc: OmcClient;
-  openConnect: () => undefined;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
   openFolder: (path: string) => void;
-  opener: ReturnType<typeof useOpening>;
   pickExport: (name: string, types: string[]) => Promise<string | null>;
   pickLocal: () => void;
   pickMakeFolder: (title: string) => Promise<string | null>;
@@ -75,7 +70,6 @@ export function OpenDialogs(o: OpenDialogsProps) {
     actions,
     api,
     closeDialog,
-    connect,
     copyExample,
     describeFile,
     dialogs,
@@ -91,12 +85,9 @@ export function OpenDialogs(o: OpenDialogsProps) {
     makeCalls,
     model,
     modelFile,
-    newHub,
     omc,
-    openConnect,
     openDocument,
     openFolder,
-    opener,
     pickExport,
     pickLocal,
     pickMakeFolder,
@@ -157,19 +148,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
             types={["mo"]}
             hubs={hubs?.length ?? 0}
             onLocal={() => (setAsk(null), pickLocal())}
-            onConnect={openConnect}
-            onClose={() => setAsk(null)}
-          />
-        </HelpScope>
-      )}
-      {ask === "connect" && hubs && (
-        <HelpScope id={HELP["connect-hub"]}>
-          <ConnectHub
-            app="Articula"
-            hubs={hubs}
-            opening={opener.opening}
-            onConnect={(id) => (setAsk(null), connect(id))}
-            onNew={() => (setAsk(null), newHub())}
+            onConnect={() => (setAsk(null), hubsWindow(place?.root)?.())}
             onClose={() => setAsk(null)}
           />
         </HelpScope>

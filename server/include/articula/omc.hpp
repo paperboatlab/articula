@@ -73,11 +73,6 @@ void msl_decline(const std::string& answer);
 bool msl_declined();
 // Your libraries: `paperboat package list omc --json`'s {name, version}s. Throws OmcError when it fails.
 std::vector<std::pair<std::string, std::string>> user_libraries();
-// A workspace's package volume from before 2026-12-06 kept its libraries in `dir` (omc's folders, "<name> <version>"):
-// each library's newest version there, if yours lack it, is installed for you; nothing in `dir` is removed. One that
-// can't be is written down in `tried` and not tried again from that folder. {moved, failed}, as name@version.
-std::pair<std::vector<std::string>, std::vector<std::string>> move_libraries(const std::filesystem::path& dir,
-                                                                             const std::filesystem::path& tried);
 
 class Omc {
  public:
@@ -168,6 +163,8 @@ class Omc {
  private:
   // throws Said when the code omc holds would run or write something when evaluated
   void judge();
+  // throws Said when `expr` calls a class, which would run it
+  void refuse_class_call(std::string_view expr);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

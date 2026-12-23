@@ -145,6 +145,16 @@ const std::set<std::string_view>& quiet_symbols() {
   return symbols;
 }
 
+// The quiet symbols that read this computer's files or environment.
+const std::set<std::string_view>& reading_symbols() {
+  static const std::set<std::string_view> symbols = {
+      "ModelicaIO_readMatrixSizes",    "ModelicaIO_readRealMatrix",         "ModelicaInternal_countLines",
+      "ModelicaInternal_fullPathName", "ModelicaInternal_getNumberOfFiles", "ModelicaInternal_getcwd",
+      "ModelicaInternal_getenv",       "ModelicaInternal_getpid",           "ModelicaInternal_readDirectory",
+      "ModelicaInternal_readFile",     "ModelicaInternal_readLine",         "ModelicaInternal_stat"};
+  return symbols;
+}
+
 // ── Tokens ──────────────────────────────────────────────────────────────────
 
 struct Token {
@@ -194,6 +204,28 @@ std::optional<std::vector<Token>> tokens(std::string_view src) {
     }
   }
   return out;
+}
+
+// A name without the quotes it may be written in: in doubt it counts as the plain one too.
+std::string_view bare(std::string_view t) { return t.size() > 1 && t.front() == '\'' ? t.substr(1, t.size() - 2) : t; }
+
+// The Standard Library's tables as external objects: made with a file's name, one reads that file. The library's table
+// blocks give it none unless their `tableOnFile` says so.
+bool table_object(std::string_view t) {
+  t = bare(t);
+  return t == "ExternalCombiTimeTable" || t == "ExternalCombiTable1D" || t == "ExternalCombiTable2D";
+}
+
+// Whether the name at `i` is `tableOnFile` given anything but a plain `false`.
+bool from_file(const std::vector<Token>& t, std::size_t i) {
+  const auto is = [&](std::size_t k, std::string_view s) { return k < t.size() && t[k].text == s; };
+  if (bare(t[i].text) != "tableOnFile") return false;
+  if (is(i + 1, "(") || is(i + 1, ":=")) return true;
+  if (!is(i + 1, "=")) return false;  // read, not given
+  const std::size_t after = i + 3;
+  const bool ends = after >= t.size() || t[after].kind == 's' || is(after, ";") || is(after, ",") || is(after, ")") ||
+                    is(after, "annotation");
+  return !(is(i + 2, "false") && ends);
 }
 
 bool keyword(std::string_view t) {
@@ -331,6 +363,9 @@ struct Class {
   std::string external;      // the symbol its external clause calls
   bool extends_own = false;  // `model extends X`: it extends the inherited class of its own name
   bool doubtful = false;     // its file couldn't be read for sure
+  bool from_file = false;    // it has a table read a file
+  bool switches = false;     // it names the switch of a table's file, `tableOnFile`
+  bool makes_table = false;  // it names a table's external object other than as the type of something
 
   Class& kid(const std::string& n) {
     auto& slot = kids[n];
@@ -355,7 +390,12 @@ class Reader {
       ++i;
     }
     std::vector<Class*> open{top};
-    while (i < t_.size()) i = step(i, open);
+    while (i < t_.size()) {
+      Class& here = *open.back();
+      const std::size_t next = step(i, open);
+      tables(i, next, here);
+      i = next;
+    }
     return open.size() == 1;
   }
 
@@ -377,6 +417,19 @@ class Reader {
   // Whether the name at `i` names what is modified, `(unit = "V")`.
   bool modifier(std::size_t i, std::size_t after) const {
     return is(after, "=") && i > 0 && (is(i - 1, "(") || is(i - 1, ","));
+  }
+
+  // What the tokens from `i` to `end` have `c` do with tables.
+  void tables(std::size_t i, std::size_t end, Class& c) const {
+    for (; i < end && i < t_.size(); ++i) {
+      if (t_[i].kind != 'i') continue;
+      if (bare(t_[i].text) == "tableOnFile") {
+        c.switches = true;
+        c.from_file = c.from_file || screen::from_file(t_, i);
+      } else if (table_object(t_[i].text) && !(i > 0 && (is(i - 1, "end") || is(i - 1, "class")))) {
+        c.makes_table = c.makes_table || (i + 1 < t_.size() && t_[i + 1].kind != 'i' && t_[i + 1].kind != 's');
+      }
+    }
   }
 
   // Whether the class declared at `i` is written in a modification, `(redeclare package Medium = X)`.
@@ -513,6 +566,7 @@ class Reader {
         k = after - 1;
       }
     }
+    tables(i, k, into);
     return std::max(k, i + 1);
   }
 
@@ -668,7 +722,7 @@ bool part_of_parent(const Class& c) {
           c.parent->name.starts_with('\''));
 }
 
-std::set<std::string> reach(Class& root) {
+std::set<std::string> reach(Class& root, bool reading) {
   std::vector<Class*> classes;
   all_of(root, classes);  // a class before those in it: its bases are what their names are looked up in
   Lookup lookup(root);
@@ -691,7 +745,10 @@ std::set<std::string> reach(Class& root) {
     for (const Name& name : c->notes) note_use(name, true);
     for (const Name& name : c->bases) note_use(name, false);
     if (part_of_parent(*c)) users[c].push_back(c->parent);
-    if (c->doubtful || (!c->external.empty() && !quiet_symbols().contains(c->external))) mark(c);
+    const bool external = !c->external.empty() && (!quiet_symbols().contains(c->external) ||
+                                                   (reading && reading_symbols().contains(c->external)));
+    const bool table = reading && (c->from_file || (c->makes_table && !c->switches));
+    if (c->doubtful || external || table) mark(c);
   }
   std::set<std::string> names;
   while (!todo.empty()) {
@@ -761,7 +818,7 @@ std::string class_of(const fs::path& file) {
   return name.substr(0, name.find(' '));  // "Modelica 4.1.0"
 }
 
-std::set<std::string> build(const std::vector<fs::path>& files) {
+std::set<std::string> build(const std::vector<fs::path>& files, bool reading) {
   Class root;
   const std::vector<std::string> foreign = foreign_folders(files);
   for (const fs::path& file : files) {
@@ -781,7 +838,7 @@ std::set<std::string> build(const std::vector<fs::path>& files) {
     root.kid(class_of(file)).doubtful = true;
     for (Class* c : reader.made) c->doubtful = true;
   }
-  return reach(root);
+  return reach(root, reading);
 }
 
 // What says the files are the ones a kept list was made from: each one's path, size and time.
@@ -795,41 +852,42 @@ std::string fingerprint(const std::vector<fs::path>& files) {
 
 }  // namespace
 
-bool files_act(const fs::path& path, const std::set<std::string>& acting) {
+bool files_act(const fs::path& path, const std::set<std::string>& acting, bool reading) {
   const bool folder = fs::is_directory(path);
   const std::vector<fs::path> files =
       folder ? library_files({path}) : std::vector<fs::path>{path, path.parent_path() / "package.encoding"};
   std::vector<fs::path> there;
   std::ranges::copy_if(files, std::back_inserter(there), [](const fs::path& f) { return fs::exists(f); });
   if (!foreign_folders(there).empty()) return true;  // read in another encoding than here: in doubt
-  return std::ranges::any_of(there,
-                             [&](const fs::path& f) { return f.extension() == ".mo" && acts(slurp(f), acting); });
+  return std::ranges::any_of(
+      there, [&](const fs::path& f) { return f.extension() == ".mo" && acts(slurp(f), acting, reading); });
 }
 
-std::set<std::string> acting_names(const std::vector<fs::path>& dirs) {
+std::set<std::string> acting_names(const std::vector<fs::path>& dirs, bool reading) {
   static std::mutex mutex;
   static std::string made_from;
   static std::set<std::string> made;
   const std::lock_guard lock(mutex);
   const std::vector<fs::path> files = library_files(dirs);
-  if (std::string now = fingerprint(files); now != made_from) {
-    made = build(files);
+  if (std::string now = (reading ? "reading\n" : "\n") + fingerprint(files); now != made_from) {
+    made = build(files, reading);
     made_from = std::move(now);
   }
   return made;
 }
 
-bool acts(std::string_view code, const std::set<std::string>& acting) {
+bool acts(std::string_view code, const std::set<std::string>& acting, bool reading) {
   const auto read = tokens(code);
   if (!read) return true;
-  return std::ranges::any_of(*read, [&](const Token& t) {
-    if (t.kind != 'i') return false;
+  for (std::size_t i = 0; i < read->size(); ++i) {
+    const Token& t = (*read)[i];
+    if (t.kind != 'i') continue;
     if (t.text == "external" || t.text == omc_package) return true;
     // a quoted name is another name than the plain one; counted as it too, in doubt
-    const bool quoted = t.text.size() > 1 && t.text.front() == '\'';
-    return acting.contains(std::string(t.text)) ||
-           (quoted && acting.contains(std::string(t.text.substr(1, t.text.size() - 2))));
-  });
+    if (acting.contains(std::string(t.text)) || acting.contains(std::string(bare(t.text)))) return true;
+    if (reading && (table_object(t.text) || from_file(*read, i))) return true;
+  }
+  return false;
 }
 
 }  // namespace articula::screen

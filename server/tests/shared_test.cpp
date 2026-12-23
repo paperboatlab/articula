@@ -112,8 +112,6 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "connect",
       "example_open",
       "hub_files",
-      "hub_new",
-      "hub_open_malachite",
       "hubs",
       "make_machine",
       "manage_runtimes",

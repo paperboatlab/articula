@@ -56,7 +56,7 @@ export type OpenDialogsProps = {
   refreshWorkspace: () => void;
   restoredHere: (rel: string) => void;
   saveAsTo: (path: string) => Promise<void>;
-  saveCurrent: () => Promise<void>;
+  saveCurrent: (asked?: boolean) => Promise<void>;
   say: (text: string, level?: Log["level"]) => void;
   setLibraries: Dispatch<SetStateAction<number>>;
   show: ReturnType<typeof useToasts>["show"];
@@ -245,7 +245,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
             onSave={() => {
               const go = unsaved.then;
               setUnsaved(null);
-              void saveCurrent().then(
+              void saveCurrent(true).then(
                 () => go(true),
                 (e) => fail(e, "articula.msg.not-saved"),
               );

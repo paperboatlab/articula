@@ -126,7 +126,7 @@ export type WorkbenchProps = {
   /** A shared hub's run this window watches (Simulate's), and what hears of it. */
   watched: NotchOwner | null;
   setWatched: (owner: NotchOwner | null) => void;
-  saveCurrent: () => Promise<void>;
+  saveCurrent: (asked?: boolean) => Promise<void>;
   say: (text: string, level?: Log["level"]) => void;
   setChanged: Dispatch<SetStateAction<number>>;
   setChosenFiles: Dispatch<SetStateAction<string[]>>;

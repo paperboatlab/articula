@@ -7,6 +7,7 @@ import { once } from "node:events";
 import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import net, { type AddressInfo } from "node:net";
+import os from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -84,7 +85,16 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
   const port = await freePort();
   /** What a person has open here, closed when they are signed out. */
   const open = new Set<{ req: IncomingMessage; session: string; close: () => void }>();
-  const models = liveModels(root, grant.execute === true, authenticate);
+  // what the live text writes, for a server whose guests may run code: what they allowed stays so through their typing
+  const told = grant.execute === true ? fs.mkdtempSync(path.join(os.tmpdir(), "articula-live-")) : "";
+  const writes = told ? path.join(told, "writes") : "";
+  const models = liveModels(root, grant.execute === true, authenticate, (write) => {
+    try {
+      if (writes) fs.appendFileSync(writes, `${JSON.stringify(write)}\n`);
+    } catch {
+      // not told: the code asks to be allowed again
+    }
+  });
   const front = http.createServer();
   front.listen(0, "127.0.0.1");
   await once(front, "listening");
@@ -95,6 +105,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
       ARTICULA_SHARED_TOKEN: token,
       ARTICULA_SHARED_RUN: grant.execute === true ? "1" : "0",
       ARTICULA_HOLD_URL: `http://127.0.0.1:${frontPort}/_hold`,
+      ARTICULA_LIVE_WRITES: writes,
     },
     // the server ends when this pipe closes, however this process ends
     stdio: ["pipe", "inherit", "inherit"],
@@ -110,6 +121,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     front.close();
     child.stdin?.end();
     child.kill();
+    if (told) fs.rmSync(told, { recursive: true, force: true });
   }
   const signedOut = setInterval(() => {
     for (const held of open) if (authenticate(held.req)?.session !== held.session) held.close();

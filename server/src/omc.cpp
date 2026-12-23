@@ -949,6 +949,7 @@ std::vector<fs::path> Omc::read_files() {
 }
 
 void Omc::took_away(const std::vector<fs::path>& before) {
+  if (before.empty()) return;
   const std::lock_guard lock(impl_->mutex);
   for (const fs::path& file : before)
     if (std::error_code ec; !fs::exists(file, ec))

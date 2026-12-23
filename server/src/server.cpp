@@ -550,8 +550,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   std::optional<Held> held;
   try {
     if (shared && guest_op(*shared, in)) held.emplace(*shared);
-    // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first
-    if (shared && !errors_read && !(entry && entry->disk_only)) omc.read_again();
+    // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
+    // it is its turn (op_simulate): one that is refused waits for nothing.
+    if (shared && !errors_read && !(entry && (entry->disk_only || entry->runs))) omc.read_again();
     // an edit or a save of a class names the file the page read it from
     if (in.contains("from") && in["from"].is_string()) refuse_other_file(omc, in);
     if (errors_read) {
@@ -581,12 +582,14 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       const auto mode = in.find("mode");
       if (entry->asked && !(mode != in.end() && (*mode == "status" || *mode == "stop"))) {
         asked.emplace();
-        omc.allow_code();  // whoever asks to run it has allowed it
+        if (!shared) omc.allow_code();  // whoever asks to run it has allowed it
       }
-      auto before = entry->writes ? omc.may_carry(entry->asked) : std::nullopt;
+      // a shared hub keeps no allowance: nothing is given or carried there, and nothing waits in omc's queue for it
+      const bool carries = entry->writes && !shared;
+      auto before = carries ? omc.may_carry(entry->asked) : std::nullopt;
       // what comes back from the trash wasn't written here: allowed code stays allowed with it, and it gives nothing
       if (before && op == "trash_restore" && !before->allowed) before.reset();
-      const auto there = entry->writes ? omc.read_files() : std::vector<fs::path>{};
+      const auto there = carries ? omc.read_files() : std::vector<fs::path>{};
       out["result"] = entry->run(omc, in, session);
       omc.took_away(there);
       if (before && !entry->asked) omc.carry(*before);

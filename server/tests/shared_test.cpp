@@ -1,8 +1,10 @@
 // What a guest of a shared hub may do: every op of the server, the files a guest names, HTTP, and what writes.
 #include "support.hpp"
 
+#include <atomic>
 #include <condition_variable>
 #include <functional>
+#include <future>
 #include <regex>
 #include <utility>
 
@@ -260,6 +262,83 @@ TEST_CASE("what omc read of the hub is loaded again once it changed, and kept wh
   CHECK(logged.empty());
   write("333");
   CHECK(x() == "\"333\"");
+}
+
+TEST_CASE("while one person's run goes, another's run is refused and what the folder's code asks of omc waits",
+          "[shared][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Hub hub(true);
+  const fs::path slow = hub.root / "Slow.mo", tank = hub.root / "Tank.mo", rig = hub.root / "Rig" / "package.mo";
+  std::ofstream(slow) << "model Slow\n  Real x(start = 1, fixed = true);\n  Real y(start = 0, fixed = true);\n"
+                         "equation\n  der(x) = y;\n  der(y) = -x;\nend Slow;\n";
+  fs::create_directories(rig.parent_path());
+  // code that runs a program, another text each time this test runs: allowed only by what the test does
+  std::ofstream(rig) << "package Rig \"" << std::chrono::system_clock::now().time_since_epoch().count()
+                     << "\"\n  function Read\n    output Integer n;\n"
+                        "    external \"C\" n = system(\"touch ran\") annotation(Include=\"#include <stdlib.h>\");\n"
+                        "  end Read;\n  model M\n    Real y[Read() + 1] = {1};\n  end M;\nend Rig;\n";
+  mo::Omc omc(mo::Omc::Options{.project = hub.root});
+  struct Served {
+    ~Served() { mo::server_state().shared.reset(); }
+  } served;
+  for (const fs::path& file : {slow, tank, rig})
+    REQUIRE(omc.call("loadFile(" + mo::quote(file.string()) + ")") == "true");
+  const fs::path marker = fs::path(omc.workdir()) / "ran";
+  fs::remove(marker);
+
+  for (const bool allowed : {false, true}) {
+    INFO(allowed);
+    mo::server_state().shared.reset();
+    if (allowed) omc.allow_code();  // the host, at their desk
+    mo::server_state().shared = hub.shared;
+    std::atomic<bool> simulating = false;
+    const mo::Session ada{[&](const std::string& text) {
+                            if (json::parse(text).value("stage", "") == "simulating") simulating = true;
+                          },
+                          {},
+                          {"a1", "Ada", 2}},
+        bo{{}, {}, {"b1", "Bo", 3}};
+    const auto asks = [&](json request) {
+      return std::async(std::launch::async, [&omc, &bo, request = std::move(request)] { return op(omc, request, bo); });
+    };
+    auto run = std::async(std::launch::async, [&] {
+      return op(omc,
+                {{"id", 1},
+                 {"op", "simulate"},
+                 {"model", "Slow"},
+                 {"stop", 1e9},
+                 {"intervals", 1000000},
+                 {"tolerance", 1e-10}},
+                ada);
+    });
+    for (int i = 0; i < 1200 && !simulating; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    REQUIRE(simulating);
+
+    // another's run is refused and never started, also when a file of the hub changed meanwhile: nothing of it waits
+    // for this one to end before it is told so (its answer does, at the drain of omc's messages)
+    auto second = asks({{"id", 2}, {"op", "simulate"}, {"model", "Rig.M"}, {"stop", 1}});
+    const std::string was = read_text(tank);
+    std::ofstream(tank) << "model Tank \"typed during the run\"\nend Tank;\n";
+    auto third = asks({{"id", 3}, {"op", "simulate"}, {"model", "Rig.M"}, {"stop", 1}});
+    third.wait_for(std::chrono::seconds(3));
+    std::ofstream(tank) << was;
+    // the folder's code waits for the run as every other call does, and is then allowed or refused
+    auto read = asks({{"id", 5}, {"op", "omc"}, {"expr", "getModelInstance(Rig.M)"}});
+    CHECK(read.wait_for(std::chrono::seconds(2)) == std::future_status::timeout);
+    REQUIRE(op(omc, {{"id", 6}, {"op", "cancel"}}, ada)["ok"] == true);
+    REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+    CHECK(run.get().value("msg", "") == "articula.msg.cancelled");
+    for (std::future<json>* refused : {&second, &third}) {
+      REQUIRE(refused->wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+      CHECK(refused->get().value("msg", "") == "articula.msg.run-busy");
+    }
+    REQUIRE(read.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+    const json reply = read.get();
+    INFO(reply.dump().substr(0, 400));
+    CHECK(reply["ok"] == allowed);
+    if (!allowed) CHECK(reply.value("msg", "") == "articula.msg.code-not-run");
+    CHECK(fs::exists(marker) == allowed);
+  }
 }
 
 TEST_CASE("a guest names files of the hub only, none hidden and none through a link", "[shared]") {

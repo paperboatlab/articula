@@ -8,7 +8,7 @@ import type { ComponentInst, StudioModel } from "../src/model/types.ts";
 import type { OmcCalls } from "../src/omc/omc.ts";
 import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
-import { restoreExprs, type Graph } from "../src/store/diff.ts";
+import { asWritten, restoreExprs, type Graph } from "../src/store/diff.ts";
 import * as x from "../src/store/exprs.ts";
 import {
   addVariableExprs,
@@ -299,6 +299,36 @@ test("undo replays the difference: wires out, parts, wires in; a splice undoes a
     ["updateComponent", "setComponentModifierValue"],
   );
   assert.deepEqual(restoreExprs("M", before, before), []);
+});
+
+test("undo puts a moved part's Placement back as its class had it (#415)", () => {
+  const placement = {
+    transformation: {
+      extent: [
+        [-20.5, 0],
+        [20, 40],
+      ],
+      rotation: 90,
+    },
+    iconTransformation: {
+      origin: [0, 100],
+      extent: [
+        [-10, -10],
+        [10, 10],
+      ],
+    },
+  };
+  const at = { x: 0, y: -40, rotation: 90 as const };
+  asWritten.set(at, x.placementText(placement)!);
+  const then: Graph = { parts: { u: { class: "A.In", params: {}, placement: at } }, wires: [] };
+  const now: Graph = { parts: { u: { class: "A.In", params: {}, placement: { ...at, x: 40 } } }, wires: [] };
+  const written =
+    "annotate=Placement(transformation=transformation(extent={{-20.5, 0}, {20, 40}}, rotation=90), iconTransformation=iconTransformation(origin={0, 100}, extent={{-10, -10}, {10, 10}})))";
+  assert.deepEqual(restoreExprs("M", now, then), [`updateComponent(u, A.In, M, ${written}`]);
+  assert.deepEqual(restoreExprs("M", { parts: {}, wires: [] }, then), [`addComponent(u, A.In, M, ${written}`]);
+  // a placement written here says 90.0, and one that is no plain value isn't written back
+  assert.match(x.placementText({ visible: true, transformation: { rotation: 90 } })!, /visible=true.*rotation=90\.0/);
+  assert.equal(x.placementText({ visible: { $kind: "call" }, transformation: {} }), undefined);
 });
 
 test("undo and redo write an array variable's fixed back as `each fixed` (gap 02)", () => {

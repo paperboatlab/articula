@@ -29,6 +29,19 @@ test("undo on the canvas back to the saved state clears the unsaved mark; anothe
     await part.waitFor({ timeout: 120_000 });
     await page.waitForTimeout(1500); // the first layout settles
     assert.equal(await page.title(), "Two.mo · Articula", "saved at the start");
+    // a part dragged and put back: its Placement has no `visible`, and undo writes none in (#415)
+    const box = (await part.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 10); // no connector there
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + 110, { steps: 5 });
+    await page.mouse.up();
+    for (let i = 0; i < 80 && !(await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
+    assert.equal(await page.title(), "● Two.mo · Articula", "moved: unsaved");
+    await page.waitForTimeout(1000); // the canvas settles into one undo step
+    await page.locator(".react-flow__pane").click({ position: { x: 10, y: 10 } });
+    await page.keyboard.press("ControlOrMeta+z");
+    for (let i = 0; i < 80 && (await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
+    assert.equal(await page.title(), "Two.mo · Articula", "moved back: no mark");
     await part.click();
     const pop = page.getByRole("dialog", { name: "R parameters" });
     await pop.locator("input").first().fill("20");

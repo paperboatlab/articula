@@ -12,7 +12,8 @@ import type {
 } from "../model/types.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
-import { GRID, snap, toPx } from "./exprs.ts";
+import { asWritten } from "./diff.ts";
+import { GRID, placementText, snap, toPx } from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import type { ArtLayer } from "../model/types.ts";
 
@@ -411,6 +412,8 @@ async function fromInstance(
     Object.assign(connectors, look.connectors);
     const t = e.annotation?.Placement?.transformation;
     const placement = (t && placed(t.origin, t.extent, t.rotation)) ?? auto(index);
+    const written = t && placementText(e.annotation!.Placement!);
+    if (written) asWritten.set(placement, written);
     index++;
     const each: string[] = [];
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));

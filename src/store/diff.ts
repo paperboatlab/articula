@@ -9,6 +9,10 @@ export type PartSnap = { class: string; params: Record<string, string>; placemen
 export type WireSnap = { a: string; b: string; points?: [number, number][] };
 export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[] };
 
+/** Each placement's text as its class had it (exprs.ts placementText), to put the part back so. Beside the placement and
+ *  not in it: a step of the history is what the canvas shows, and a pin moved on the icon changes only this. */
+export const asWritten = new WeakMap<Placement, string>();
+
 const key = (w: WireSnap) => [w.a, w.b].sort().join("|");
 export const same = (p: Placement, q: Placement) =>
   p.x === q.x && p.y === q.y && p.rotation === q.rotation && !!p.mirror === !!q.mirror;
@@ -37,11 +41,12 @@ export function restoreExprs(model: string, now: Graph, then: Graph): string[] {
   for (const [name, p] of Object.entries(then.parts)) {
     const was = now.parts[name];
     if (!was) {
-      out.push(x.addComponent(model, p.class, name, p.placement));
+      out.push(x.addComponent(model, p.class, name, p.placement, asWritten.get(p.placement)));
       for (const [k, v] of Object.entries(p.params)) out.push(put(model, name, k, v, !!p.each?.includes(k), false));
       continue;
     }
-    if (!same(was.placement, p.placement)) out.push(x.updateComponent(model, p.class, name, p.placement));
+    if (!same(was.placement, p.placement))
+      out.push(x.updateComponent(model, p.class, name, p.placement, undefined, asWritten.get(p.placement)));
     for (const [k, v] of Object.entries(p.params)) {
       const each = !!p.each?.includes(k),
         wasEach = !!was.each?.includes(k);

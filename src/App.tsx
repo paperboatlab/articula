@@ -417,6 +417,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     example,
     fail,
     fileDirty,
+    guest: !!guest,
     home,
     leaving,
     leftAt,

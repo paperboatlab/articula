@@ -1,5 +1,6 @@
 // A guest's window: what only the host's computer can do is greyed and says why, running code too unless the hub was
-// shared with --run-code, and what a guest may do works.
+// shared with --run-code, and what a guest may do works: the hub's files open, Save as replaces none, and an example
+// is copied into the hub.
 // Needs: the app shared (share/), the server's guest rules, the live routes and live text in the Text view.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,9 +8,10 @@ import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { launch, tempDir } from "../browser.ts";
 import { startFront } from "./front.ts";
-import { furutaLab } from "./hub.ts";
+import { furutaLab, onDisk } from "./hub.ts";
 import { needs } from "./needs.ts";
 import { signIn } from "./people.ts";
+import { openText, textSeen, typeAfter } from "./text.ts";
 
 const DESKTOP = "Available in desktop Articula.";
 const HOST = "Only on the computer that shares this hub.";
@@ -45,9 +47,8 @@ for (const execute of [false, true])
       if (execute)
         await page.waitForFunction(() => !document.querySelector(".run-notch [aria-label=Simulate]:disabled"));
 
-      for (const item of ["Open file…", "Open folder…", "Save as…", "Close hub"])
-        assert.equal(await off(page, "file", item), DESKTOP, item);
-      assert.equal(await off(page, "file", "New model"), "");
+      for (const item of ["Open folder…", "Close hub"]) assert.equal(await off(page, "file", item), DESKTOP, item);
+      for (const item of ["New model", "Open file…", "Save as…"]) assert.equal(await off(page, "file", item), "", item);
       assert.equal(await off(page, "model", "Manage runtimes…"), HOST);
       assert.equal(await off(page, "model", "Check"), "");
       for (const [menu, item] of [
@@ -69,6 +70,8 @@ for (const execute of [false, true])
       await page.getByText("Only the host can install or upgrade libraries.").waitFor();
       await page.locator(".host-only").getByRole("button", { name: "Upgrade all" }).waitFor();
       assert.equal(await page.getByRole("button", { name: "Upgrade all" }).isDisabled(), true);
+      await page.getByText("on the host's computer").waitFor();
+      assert.equal(await page.getByText("yours, in every workspace").count(), 0);
       await page.keyboard.press("Escape");
 
       // the run key, and Ctrl R
@@ -94,3 +97,60 @@ for (const execute of [false, true])
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+test("a guest opens the hub's files, saves a copy that replaces none, and copies an example into it", {
+  skip: needs("share", "guestRules", "liveRoutes", "liveText"),
+  timeout: 180_000,
+}, async () => {
+  const tmp = tempDir("articula-shared-guest-files-");
+  const root = furutaLab(tmp);
+  const before = onDisk(root);
+  let front: Awaited<ReturnType<typeof startFront>> | undefined;
+  let browser: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    front = await startFront(root);
+    browser = await launch();
+    const { page, errors } = await signIn(browser, front, "Ada", { patience: 60_000 });
+    const picker = page.locator(".open-file");
+    const file = async (item: string) => {
+      await page.locator('[data-menu="file"]').click();
+      await page.locator(".menu-item", { hasText: item }).first().click();
+    };
+    const row = (name: string) => picker.locator(".file-row", { hasText: name }).click();
+    const shows = (words: string) => page.locator(".stage-text .cm-line", { hasText: words }).first().waitFor();
+
+    // Save as, onto a name that is taken: a numbered copy of the text as it stands, and nothing replaced
+    await openText(page, "Pendulum.mo");
+    await typeAfter(page, "model Pendulum", "// typed by a guest");
+    await file("Save as…");
+    await row("Control");
+    await row("Balance.mo");
+    assert.equal(await picker.getByRole("button", { name: "Replace" }).count(), 0);
+    await picker.getByRole("button", { name: "Save", exact: true }).click();
+    await page.locator(".toast", { hasText: "Saved as Balance-2.mo" }).waitFor();
+    const saved = onDisk(root);
+    assert.match(saved["Control/Balance-2.mo"], /model Pendulum[\s\S]*typed by a guest/);
+    assert.equal(saved["Control/Balance.mo"], before["Control/Balance.mo"]);
+
+    // Open file: the hub's files, as the tree lists them
+    await file("Open file…");
+    await row("Control");
+    await row("Balance.mo");
+    await picker.getByRole("button", { name: "Open", exact: true }).click();
+    await shows("model Balance");
+
+    // an example: a new folder of the hub, and its model
+    await page.keyboard.press("Control+k");
+    await page.getByRole("combobox").fill("Copy example: 01");
+    await page.getByRole("option", { name: /Copy example: 01/ }).click();
+    await page.locator(".toast", { hasText: "Copied 01" }).waitFor();
+    await shows("model Decay");
+    assert.match(onDisk(root)["01-decay/Decay.mo"], /model Decay/);
+    assert.ok((await textSeen(page)).includes("model Decay"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await front?.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

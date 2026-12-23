@@ -339,6 +339,26 @@
       "title": "Copied {name}"
     },
     {
+      "id": "articula.msg.example-in-hub",
+      "kind": "message",
+      "title": "Copied {name}"
+    },
+    {
+      "id": "articula.msg.example-without-modelica",
+      "kind": "message",
+      "title": "Copied {name}; the host has no Modelica library"
+    },
+    {
+      "id": "articula.msg.example-needs",
+      "kind": "message",
+      "title": "{name} needs {package}"
+    },
+    {
+      "id": "articula.msg.saved-numbered",
+      "kind": "message",
+      "title": "Saved as {name}"
+    },
+    {
       "id": "articula.msg.example-not-copied",
       "kind": "message",
       "title": "Couldn't copy the example"

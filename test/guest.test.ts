@@ -5,7 +5,15 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { DEFAULT_EDITOR_SETTINGS } from "@paperboatlab/ui/editor";
 import { articulaCommands } from "../src/shell/commands.ts";
-import { CONTROLS, guestCommands, guestRecent, UNOFFERED } from "../src/shell/guest.ts";
+import {
+  CONTROLS,
+  freePath,
+  guestCommands,
+  guestRecent,
+  treeFiles,
+  UNOFFERED,
+  unreplaceable,
+} from "../src/shell/guest.ts";
 
 /** A file of the repository: the tests run at its root (scripts/test.ts). */
 const source = (file: string) => fs.readFileSync(file, "utf8");
@@ -81,7 +89,19 @@ const commands = () =>
     shown: () => true,
     focusMode: { on: false, onToggle: () => {} },
     theme: "system",
-    examples: [{ id: "pendulum", app: "articula", kind: "model", name: "Pendulum", description: "", path: "/x.mo" }],
+    examples: [
+      { id: "pendulum", app: "articula", kind: "model", name: "Pendulum", description: "", path: "/x.mo" },
+      {
+        id: "opt/beam",
+        app: "articula",
+        kind: "model",
+        name: "Beam",
+        description: "",
+        path: null,
+        source: "index",
+        package: "optimization",
+      },
+    ],
     tabs: { current: null, preview: null },
     on: new Proxy({}, { get: () => count }) as Parameters<typeof articulaCommands>[0]["on"],
   });
@@ -92,13 +112,10 @@ test("a guest's menus and keys: greyed with the reason, and nothing runs", () =>
   const guest = guestCommands(own, { run: false });
   const at = (list: typeof own, id: string) => list.find((c) => c.id === id)!;
   const words = {
-    "file.open": "Available in desktop Articula.",
     "file.openFolder": "Available in desktop Articula.",
-    "file.saveAs": "Available in desktop Articula.",
     "file.closeWorkspace": "Available in desktop Articula.",
     runtimes: "Only on the computer that shares this hub.",
     "package.make": "Only on the computer that shares this hub.",
-    "example:pendulum": "Only on the computer that shares this hub.",
     "import-as": "Only on the computer that shares this hub.",
     simulate: "Running code needs host permission.",
     "file.export": "Running code needs host permission.",
@@ -125,13 +142,35 @@ test("a guest's menus and keys: greyed with the reason, and nothing runs", () =>
     ],
   );
   // what a guest may do stays as it was
-  for (const id of ["file.new", "file.save", "file.new-class", "model.check", "undo", "libraries", "file.settings"])
+  for (const id of [
+    "file.new",
+    "file.open",
+    "file.save",
+    "file.saveAs",
+    "file.new-class",
+    "model.check",
+    "undo",
+    "libraries",
+    "file.settings",
+  ])
     assert.equal(at(guest, id), at(own, id), id);
+  // examples are copies in the hub; a package's one says what it needs
+  assert.deepEqual(
+    ["example:pendulum", "example:opt/beam"].map((id) => [at(guest, id).label, at(guest, id).meta]),
+    [
+      ["Copy example: Pendulum", undefined],
+      ["Copy example: Beam", "needs optimization"],
+    ],
+  );
+  ran = 0;
+  at(guest, "example:pendulum").run();
+  at(guest, "example:opt/beam").run();
+  assert.equal(ran, 2);
 
   // with --run-code, running is theirs; the host's things still aren't
   const runs = guestCommands(own, { run: true });
   for (const id of ["simulate", "file.export", "export-as", "cpp"]) assert.deepEqual(at(runs, id), at(own, id), id);
-  for (const id of ["runtimes", "file.open", "example:pendulum"]) assert.equal(at(runs, id).enabled, false, id);
+  for (const id of ["runtimes", "import-as"]) assert.equal(at(runs, id).enabled, false, id);
 });
 
 test("every control of the list is one the window has", () => {
@@ -154,4 +193,47 @@ test("a guest's recent list has files only", () => {
   ];
   assert.deepEqual(guestRecent(recent, { run: false }), [recent[0]]);
   assert.equal(guestRecent(recent, undefined), recent);
+});
+
+test("a guest's picker lists the hub from the tree, and its Save as replaces no file", () => {
+  const tree = {
+    root: "/Furuta Lab",
+    entries: [
+      { name: "Parts", path: "/Furuta Lab/Parts", kind: "package" as const, depth: 0 },
+      { name: "Arm", path: "/Furuta Lab/Parts/Arm.mo", kind: "class" as const, depth: 1 },
+      { name: "Pendulum", path: "/Furuta Lab/Pendulum.mo", kind: "class" as const, depth: 0 },
+    ],
+    others: [
+      { name: "Control", path: "/Furuta Lab/Control", kind: "folder" as const, depth: 0 },
+      { name: "Balance.mo", path: "/Furuta Lab/Control/Balance.mo", kind: "file" as const, depth: 1 },
+    ],
+  };
+  const files = treeFiles(tree);
+  assert.deepEqual(
+    files.map((f) => [f.kind, f.path, f.depth]),
+    [
+      ["folder", "Parts", 0],
+      ["file", "Parts/package.mo", 1],
+      ["file", "Parts/Arm.mo", 1],
+      ["file", "Pendulum.mo", 0],
+      ["folder", "Control", 0],
+      ["file", "Control/Balance.mo", 1],
+    ],
+  );
+  // the picker offers Replace where a listed path is the one typed: no file's is, the folders' stay
+  const typed = new Set(files.map((f) => f.path));
+  assert.deepEqual(
+    unreplaceable(files)
+      .filter((f) => typed.has(f.path))
+      .map((f) => f.path),
+    ["Parts", "Control"],
+  );
+  const taken = new Set(["Pendulum.mo", "Pendulum-2.mo", "Control/Balance.mo", "v1.2/notes"]);
+  for (const [asked, free] of [
+    ["Swing.mo", "Swing.mo"],
+    ["Pendulum.mo", "Pendulum-3.mo"],
+    ["Control/Balance.mo", "Control/Balance-2.mo"],
+    ["v1.2/notes", "v1.2/notes-2"],
+  ])
+    assert.equal(freePath(asked, taken), free, asked);
 });

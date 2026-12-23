@@ -6,6 +6,7 @@ import { describe, Icon, Key, Notifications, PanelsKey, RuntimesKey, WindowKeys 
 import type { OmcStatus } from "../omc/omc.ts";
 import { logErrors } from "../state/console.ts";
 import { usePage } from "../state/page.tsx";
+import { useIsGuest } from "./guest.ts";
 
 type Panels = ComponentProps<typeof PanelsKey>;
 
@@ -37,6 +38,7 @@ export function BarKeys({
   onToggle: Panels["onToggle"];
 }) {
   const { state, dispatch } = usePage();
+  const guest = useIsGuest();
   const errors = logErrors(state.console) + messageErrors;
   const omcVersion = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
   return (
@@ -86,7 +88,7 @@ export function BarKeys({
         ]}
         footer={(close) => (
           <>
-            <span>Your libraries are in every workspace.</span>
+            <span>{guest ? "The libraries are the host's." : "Your libraries are in every workspace."}</span>
             <Key
               size="sm"
               kind="quiet"

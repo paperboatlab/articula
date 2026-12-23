@@ -1698,6 +1698,26 @@
       "fix": "Ask the host to share the hub again with --run-code."
     },
     {
+      "id": "articula.msg.run-busy",
+      "level": "error",
+      "from": "server",
+      "title": "{who} is simulating {model}",
+      "params": {
+        "who": "who runs it",
+        "model": "the model"
+      },
+      "meaning": "A shared hub simulates one model at a time, and everyone sees the run.",
+      "fix": "Wait for it to end, or stop it: you are asked first when it is someone else's."
+    },
+    {
+      "id": "articula.msg.run-gone",
+      "level": "error",
+      "from": "server",
+      "title": "that run's results are gone: simulate again",
+      "meaning": "A shared hub keeps the results of the last simulation only.",
+      "fix": "Simulate the model again."
+    },
+    {
       "id": "articula.msg.use-draw",
       "level": "error",
       "from": "server",

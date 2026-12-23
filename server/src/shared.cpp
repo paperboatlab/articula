@@ -388,9 +388,9 @@ const std::map<std::string, Rule>& rules() {
                                         {"transfer", transfer_rule},
                                         {"trash_restore", restore_rule}};
     // trash_delete and trash_empty only take from the trash
-    for (const char* op :
-         {"about", "build_fresh", "cancel", "code", "config", "diagram", "examples", "get_messages", "icon",
-          "parse_text", "recent", "settings", "trash_delete", "trash_empty", "trash_list", "tree", "uses", "workspace"})
+    for (const char* op : {"about", "build_fresh", "cancel", "code", "config", "diagram", "examples", "get_messages",
+                           "icon", "parse_text", "recent", "run_result", "settings", "trash_delete", "trash_empty",
+                           "trash_list", "tree", "uses", "workspace"})
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "instantiate_model"}) rows.emplace(op, reads);

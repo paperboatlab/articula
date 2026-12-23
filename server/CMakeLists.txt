@@ -70,6 +70,7 @@ add_library(articula_lib
   src/splice.cpp
   src/draw.cpp
   src/shared.cpp
+  src/runs.cpp
 )
 target_include_directories(articula_lib PUBLIC include)
 if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) behind this flag, as paperboat's

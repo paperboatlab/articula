@@ -132,6 +132,8 @@ inline constexpr Message all[] = {
     {"articula.msg.simplicial-missing", "Simplicial isn't installed: paperboat app install simplicial"},
     {"articula.msg.host-only", "only the host can do that, on their own computer"},
     {"articula.msg.needs-run", "running code isn't allowed in this shared hub"},
+    {"articula.msg.run-busy", "{who} is simulating {model}"},
+    {"articula.msg.run-gone", "that run's results are gone: simulate again"},
     {"articula.msg.use-draw", "a shared hub saves as you edit: a file isn't changed this way"},
     {"articula.msg.hold-failed", "the shared hub didn't pause its text: nothing was changed"},
     {"articula.msg.hub-packages", "{path}: only the host changes the hub's packages and the hubs inside it"},

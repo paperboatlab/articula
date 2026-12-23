@@ -170,6 +170,7 @@ json op_cancel(Omc& omc);
 std::vector<std::string> libraries_dirs(Omc& omc);
 json op_build_fresh(Omc& omc, const json& in);
 json op_simulate(Omc& omc, const json& in, const Session& session);
+json op_run_result(const json& in);  // what a shared hub's last run answered, for who watched it
 
 // ── export.cpp: Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results), export --from-pst.
 

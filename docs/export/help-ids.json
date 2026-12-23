@@ -1004,6 +1004,16 @@
       "title": "running code isn't allowed in this shared hub"
     },
     {
+      "id": "articula.msg.run-busy",
+      "kind": "message",
+      "title": "{who} is simulating {model}"
+    },
+    {
+      "id": "articula.msg.run-gone",
+      "kind": "message",
+      "title": "that run's results are gone: simulate again"
+    },
+    {
       "id": "articula.msg.use-draw",
       "kind": "message",
       "title": "a shared hub saves as you edit: a file isn't changed this way"

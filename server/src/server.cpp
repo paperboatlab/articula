@@ -257,6 +257,15 @@ ix::HttpResponsePtr refused_elsewhere(const ix::HttpRequestPtr& request) {
                  wire({{"error", words("articula.msg.other-hub")}, {"msg", "articula.msg.other-hub"}}));
 }
 
+// Who a page of a shared hub is, as its front says.
+Person person_of(const ix::WebSocketHttpHeaders& headers) {
+  const auto said = [&](const char* name) {
+    const auto it = headers.find(name);
+    return it == headers.end() ? std::string() : it->second;
+  };
+  return {said("X-Articula-Person"), unescape(said("X-Articula-Name")), std::atoi(said("X-Articula-Color").c_str())};
+}
+
 // The token every request and upgrade of a shared server carries (shared.hpp): only its own front has it.
 bool fronted(const ix::WebSocketHttpHeaders& headers) {
   const auto& shared = server_state().shared;
@@ -476,6 +485,7 @@ const std::map<std::string, Op>& ops() {
       {"read_data", {.run = route(op_read_data), .disk_only = true}},
       {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
       {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
+      {"run_result", {.run = route(op_run_result), .disk_only = true, .anywhere = true}},
   };
   return table;
 }
@@ -503,8 +513,13 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   const std::string op = in.value("op", "");
   // Cancel comes on its own connection while a run holds this one; it never asks omc anything.
   if (op == "cancel") {
+    // a shared hub's stops the run that goes: one's own, or the one the page names, having asked
+    const json named = in.value("run", json());
+    const bool stops =
+        !shared || server_state().runs.stop(session.person,
+                                            named.is_number_integer() ? std::optional(named.get<int>()) : std::nullopt);
     out["ok"] = true;
-    out["result"] = op_cancel(omc);
+    out["result"] = stops ? op_cancel(omc) : json{{"stopped", 0}};
     return wire(out);
   }
   const auto known = ops().find(op);
@@ -575,7 +590,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "new_package, "
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
             "move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, "
-            "add_graphic, set_icon, order_icon, generate, export, simulate, cancel"}});
+            "add_graphic, set_icon, order_icon, generate, export, simulate, run_result, cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
@@ -765,6 +780,16 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       making.running = false;
     });
   };
+  // a shared hub's pages, each by who they are (under `mutex`, with `clients`): each hears the run as its own
+  std::map<ix::WebSocket*, Person> people;
+  const auto say_run = [&](ix::WebSocket& ws, const Person& person) {
+    if (const auto said = server_state().runs.message(person)) ws.sendText(wire(*said));
+  };
+  if (shared)
+    server_state().runs.changed = [&] {
+      std::lock_guard lock(mutex);
+      for (const auto& [ws, person] : people) say_run(*ws, person);
+    };
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open &&
@@ -783,14 +808,21 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           // no key to make a machine that is being made
           if (!engine_now.is_null() && !(being_made && engine_now["event"] == "engine.machine_missing"))
             ws.sendText(wire(json{{"op", "runtime"}, {"event", engine_now}}));
+          if (shared) {
+            const Person& person = people[&ws] = person_of(msg->openInfo.headers);
+            if (server_state().runs.going()) say_run(ws, person);
+          }
         } else if (msg->type == ix::WebSocketMessageType::Close) {
           std::lock_guard lock(mutex);
           clients.erase(&ws);
+          people.erase(&ws);
         } else if (msg->type == ix::WebSocketMessageType::Message) {
+          Person person;
           {
             // a refused socket: IXWebSocket has already answered its upgrade, so what it sends still arrives here
             std::lock_guard lock(mutex);
             if (!clients.contains(&ws)) return;
+            if (const auto it = people.find(&ws); it != people.end()) person = it->second;
           }
           // Podman's machine: on a thread of its own, answered when it ends (above)
           // (a guest's is the host's to make: handle() refuses it)
@@ -800,7 +832,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             return;
           }
           // Each connection has its own callback thread; omc serialises the calls.
-          const Session session{[&ws](const std::string& text) { ws.sendText(text); }, file};
+          const Session session{[&ws](const std::string& text) { ws.sendText(text); }, file, person};
           const fs::path was = current_place().root;
           if (std::string reply = handle(omc, msg->str, session); !reply.empty()) ws.sendText(reply);
           // the open folder or hub switched: the other pages hear it
@@ -888,6 +920,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   making.thread = {};
   omc.shutdown();
   server.stop();
+  server_state().runs.changed = nullptr;  // what it tells is this scope's
   return 0;
 }
 

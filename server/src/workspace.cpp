@@ -75,7 +75,6 @@ namespace {
 
 // The .mo files under `root` and the folders that hold them, in tree order; dot-folders (.paperboat, .git) never.
 json hub_tree(const fs::path& root, std::size_t* count = nullptr) {
-  const std::set<std::string> skip = {"build", "dist", "node_modules", "__pycache__"};
   json entries = json::array();
   std::size_t mo = 0;
   std::function<void(const fs::path&, int)> walk = [&](const fs::path& dir, int depth) {
@@ -85,7 +84,7 @@ json hub_tree(const fs::path& root, std::size_t* count = nullptr) {
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
       const std::string name = e.path().filename().string();
-      if (name.empty() || name[0] == '.' || skip.contains(name)) continue;
+      if (hidden_name(name)) continue;
       (e.is_directory(ec) ? dirs : files).push_back(e.path());
     }
     std::sort(dirs.begin(), dirs.end());

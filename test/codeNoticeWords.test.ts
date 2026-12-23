@@ -16,12 +16,19 @@ const CODE: HeldCode = {
   changed: false,
   shared: false,
   may_run: true,
+  unsaved: false,
+  gone: false,
 };
 
 /** The line's words and its keys' names, as drawn. */
 function said(more: Partial<HeldCode>) {
   const html = renderToStaticMarkup(
-    createElement(CodeNotice, { code: { ...CODE, ...more }, onShow: () => {}, onAllow: () => {} }),
+    createElement(CodeNotice, {
+      code: { ...CODE, ...more },
+      onShow: () => {},
+      onAllow: () => {},
+      onOpenAgain: () => {},
+    }),
   );
   const text = (part: string) =>
     part
@@ -67,6 +74,18 @@ test("a guest of a shared hub has no key to allow, and none to show what it can'
 test("code that couldn't be checked has nothing to allow", () => {
   assert.deepEqual(said({ key: "", class: "", file: "", path: "" }), {
     words: "Articula couldn't check this folder's code. It isn't evaluated.",
+    keys: [],
+  });
+});
+
+test("a file with unsaved changes that changed or went outside says what Save and Open again do", () => {
+  const unsaved = { key: "", class: "", line: 0, unsaved: true };
+  assert.deepEqual(said(unsaved), {
+    words: "Greenhouse/package.mo changed outside Articula: Save keeps your changes, Open again takes the file's.",
+    keys: ["Open again"],
+  });
+  assert.deepEqual(said({ ...unsaved, gone: true }), {
+    words: "Greenhouse/package.mo was deleted outside Articula: Save writes it back with your changes.",
     keys: [],
   });
 });

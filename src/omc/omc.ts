@@ -61,7 +61,7 @@ const HELD = new Set(["articula.msg.code-not-run", "articula.msg.needs-run"]);
 export const isHeld = (e: unknown) => HELD.has((e as { id?: string } | null)?.id ?? "");
 
 /** The ops after which what was held back of the folder's code may no longer be. */
-const ALLOWS = new Set(["allow_code", "export", "save", "simulate", "transfer"]);
+const ALLOWS = new Set(["allow_code", "export", "open", "save", "simulate", "transfer"]);
 
 /** The ops that may switch the open folder or hub. */
 const MOVES = new Set(["open", "open_folder", "connect", "close_workspace"]);

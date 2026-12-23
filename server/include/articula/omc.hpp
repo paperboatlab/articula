@@ -128,6 +128,8 @@ class Omc {
     std::string cls;             // the class that holds it; "" where it can't be told
     int line = 0;                // and its line there, 0 where it can't be told
     bool changed = false;        // this folder's code was allowed before, and isn't as it was then
+    bool unsaved = false;        // `file` changed outside while omc holds changes of it that nobody saved
+    bool gone = false;           // and was deleted
     std::map<std::filesystem::path, std::string> files;  // what the key names (allow::Contents)
   };
   Held held_code();
@@ -135,8 +137,15 @@ class Omc {
   bool allow_code(const std::string& key);
   // Allows the code as it is: a person asked to run it.
   void allow_code();
-  // omc's own text is what was just written into `file`.
-  void wrote(const std::filesystem::path& file);
+  // The window writes what it holds of the file `of` (`write` does, there or elsewhere): none of it is unsaved after.
+  // `held`: omc's own text goes into `of`, so omc holds what it says if it did before.
+  void saves(const std::filesystem::path& of, bool held, const std::function<void()>& write);
+  // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc
+  // holds unsaved (a shared hub, before each job: the live text writes files omc knows nothing of).
+  void read_again();
+  // Asked before the window moves or deletes files, and told after: what it took away itself isn't kept unsaved.
+  std::vector<std::filesystem::path> read_files();
+  void took_away(const std::vector<std::filesystem::path>& before);
   // Asked before the window writes in the folder: something where what is there may be evaluated (none of it runs or
   // writes, or it was allowed). carry(), once it has written, keeps it so. `all`: what each file holds is taken too, for
   // a write that takes long.
@@ -170,8 +179,6 @@ class Omc {
   void on_status(StatusFn fn);
   // Called for each drained message, in order, so a server can stream omc's log.
   void on_log(LogFn fn);
-  // Hears each file omc is about to read for a `loadFile` call, before it reads it.
-  void on_loading(std::function<void(const std::filesystem::path&)> fn);
   // Called with a paperboatd that answers, before anything is asked of it: what wants to hear an acquire's own events
   // (the engine's start, which paperboatd says once, to who has subscribed) subscribes first. Set before the first call.
   void on_daemon(std::function<void()> fn);

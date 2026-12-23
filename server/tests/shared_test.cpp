@@ -240,11 +240,9 @@ TEST_CASE("what omc read of the hub is loaded again once it changed, and kept wh
   write("1");
   mo::Omc omc(mo::Omc::Options{.project = hub.root});
   struct Served {  // as a shared server is, for this test alone
-    ~Served() { mo::server_state().shared.reset(), mo::server_state().loaded.reset(); }
+    ~Served() { mo::server_state().shared.reset(); }
   } served;
   mo::server_state().shared = hub.shared;
-  mo::Loaded& loaded = mo::server_state().loaded.emplace(hub.root);
-  omc.on_loading([&](const fs::path& file) { loaded.reading(file); });
   REQUIRE(omc.call("loadFile(" + mo::quote(package.string()) + ")") == "true");
   const auto x = [&] {  // as a page asks: every job that reads classes loads again first
     return op(omc, {{"id", 1}, {"op", "omc"}, {"expr", "getParameterValue(Rig.Part, \"x\")"}})["result"];

@@ -536,8 +536,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   try {
     if (shared && guest_op(*shared, in)) held.emplace(*shared);
     // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first
-    if (auto& loaded = server_state().loaded; loaded && !errors_read && !(entry && entry->disk_only))
-      loaded->refresh(omc);
+    if (shared && !errors_read && !(entry && entry->disk_only)) omc.read_again();
     // an edit or a save of a class names the file the page read it from
     if (in.contains("from") && in["from"].is_string()) refuse_other_file(omc, in);
     if (errors_read) {
@@ -570,7 +569,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
         omc.allow_code();  // whoever asks to run it has allowed it
       }
       const auto before = entry->writes ? omc.may_carry(entry->asked) : std::nullopt;
+      const auto there = entry->writes ? omc.read_files() : std::vector<fs::path>{};
       out["result"] = entry->run(omc, in, session);
+      omc.took_away(there);
       if (before && !entry->asked) omc.carry(*before);
       else if (before && out["result"].contains("path"))  // an export, which takes long: what it wrote, and no more
         omc.carry(*before, out["result"]["path"].get<std::string>());
@@ -671,8 +672,6 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   Omc omc(std::move(options));
   if (shared) {
     stop_with_stdin();
-    Loaded& loaded = server_state().loaded.emplace(shared->root);
-    omc.on_loading([&loaded](const fs::path& file) { loaded.reading(file); });
     work_in(omc, shared_place(shared->root));  // the hub, for as long as the server runs
   } else {
     if (!given.empty()) note_launched_example(workspace_of(file.empty() ? user_path(given.string()) : file));

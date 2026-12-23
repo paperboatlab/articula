@@ -434,7 +434,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     pendingLine.current = line;
     void openDocument(path, undefined, true, true);
   };
-  const held = useCodeNotice(omc, place?.root, showCode, reread, fail);
+  const held = useCodeNotice(omc, place?.root, showCode, reread, fail, actions.openFile);
   const {
     apps,
     describeFile,

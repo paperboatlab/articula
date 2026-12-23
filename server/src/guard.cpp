@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <optional>
 
 #include "articula/allow.hpp"
@@ -41,6 +42,41 @@ std::string first_string(std::string_view expr) {
     out += expr[i];
   }
   return out;
+}
+
+std::string edited_class(std::string_view expr) {
+  // where each edit names its class, the first argument being 0
+  static const std::map<std::string_view, std::size_t> edits = {
+      {"addClassAnnotation", 0},     {"addComponent", 2},
+      {"addConnection", 2},          {"deleteComponent", 1},
+      {"deleteConnection", 2},       {"setComponentModifierValue", 0},
+      {"setComponentProperties", 0}, {"setElementModifierValue", 0},
+      {"setParameterValue", 0},      {"updateComponent", 2},
+      {"updateConnection", 0}};
+  const auto edit = edits.find(called(expr));
+  if (edit == edits.end()) return "";
+  std::size_t n = 0, start = expr.find('(') + 1;
+  int depth = 0;
+  for (std::size_t i = start; i < expr.size(); ++i) {
+    const char c = expr[i];
+    if (c == '"' || c == '\'') {
+      for (++i; i < expr.size() && expr[i] != c; ++i)
+        if (expr[i] == '\\') ++i;
+    } else if (c == '(' || c == '{' || c == '[') {
+      ++depth;
+    } else if ((c == ')' || c == '}' || c == ']') && depth > 0) {
+      --depth;
+    } else if (depth == 0 && (c == ',' || c == ')')) {
+      if (n++ == edit->second) {
+        std::string_view cls = expr.substr(start, i - start);
+        while (!cls.empty() && std::isspace(static_cast<unsigned char>(cls.front()))) cls.remove_prefix(1);
+        while (!cls.empty() && std::isspace(static_cast<unsigned char>(cls.back()))) cls.remove_suffix(1);
+        return std::string(cls);
+      }
+      start = i + 1;
+    }
+  }
+  return "";
 }
 
 AskedToRun::AskedToRun() { ++asked; }
@@ -311,7 +347,8 @@ json op_code(Omc& omc) {
           {"file", file.string()},   {"class", held.cls},
           {"changed", held.changed}, {"shared", shared_server()},
           {"path", path.string()},   {"line", held.line},
-          {"inside", inside},        {"may_run", !guests_may_not_run()}};
+          {"inside", inside},        {"may_run", !guests_may_not_run()},
+          {"unsaved", held.unsaved}, {"gone", held.gone}};
 }
 
 json op_allow_code(Omc& omc, const json& in) {

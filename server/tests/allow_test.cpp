@@ -360,3 +360,95 @@ TEST_CASE("What is evaluated is what the files say, not what omc read earlier", 
   read_model(omc, "Rig.Extra");
   CHECK_FALSE(fs::exists(work / "extra"));
 }
+
+namespace {
+
+// Rig open on its Tank, the folder's code allowed, and a part added in the window that nobody saved.
+struct Unsaved {
+  Fresh f{"unsaved"};
+  fs::path file = f.dir / "Rig" / "Tank.mo";
+  std::string opened = "within Rig;\nmodel Tank\n  Real y = time;\nend Tank;\n";
+  mo::Omc omc{mo::Omc::Options{.project = f.dir}};
+
+  Unsaved() {
+    a_rig(f.dir);
+    put(file, opened);
+    open(omc, f.dir, file);
+    REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+    REQUIRE(read_model(omc, "Rig.Tank")["ok"] == true);
+    const json added = ask(omc, {{"op", "omc"},
+                                 {"model", "Rig.Tank"},
+                                 {"from", file.string()},
+                                 {"expr", "addComponent(part, Real, Rig.Tank)"}});
+    INFO(added.dump());
+    REQUIRE(added["ok"] == true);
+  }
+  json save(json more = json::object()) {
+    more.update({{"op", "save"}, {"model", "Rig.Tank"}, {"file", file.string()}, {"from", file.string()}});
+    return ask(omc, std::move(more));
+  }
+  // nothing is evaluated, nothing can be allowed, and the window still has its part
+  void check_kept(bool gone) {
+    CHECK(read_model(omc, "Rig.Tank").value("msg", "") == "articula.msg.code-not-run");
+    const json now = held(omc);
+    CHECK(now["held"] == true);
+    CHECK(now["unsaved"] == true);
+    CHECK(now["gone"] == gone);
+    CHECK(now["file"] == "Rig/Tank.mo");
+    CHECK(now["key"] == "");
+    CHECK(omc.call("list(Rig.Tank)").find("part") != std::string::npos);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("Unsaved changes stay when their file changes outside, and can be saved", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  Unsaved u;
+  const std::string outside = "within Rig;\nmodel Tank\n  Real y = 2 * time;\nend Tank;\n";
+  put(u.file, outside);
+  u.check_kept(false);
+
+  // text typed over what was opened is asked about, and nothing is written
+  const std::string typed = "within Rig;\nmodel Tank\n  Real y = 3 * time;\nend Tank;\n";
+  CHECK(u.save({{"content", typed}, {"base", u.opened}}).value("msg", "") == "articula.msg.changed-on-disk");
+  CHECK(read_text(u.file) == outside);
+  u.check_kept(false);
+
+  // Save writes the window's part
+  const json saved = u.save();
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  CHECK(read_text(u.file).find("part") != std::string::npos);
+  const json now = held(u.omc);
+  CHECK(now["unsaved"] == false);
+  CHECK(now["changed"] == true);  // the file changed outside, so it asks again, as for any change
+  REQUIRE(ask(u.omc, {{"op", "allow_code"}, {"key", now["key"]}})["ok"] == true);
+  CHECK(read_model(u.omc, "Rig.Tank")["ok"] == true);
+
+  // and the typed text, made from what the file holds now
+  REQUIRE(u.save({{"content", typed}, {"base", read_text(u.file)}})["ok"] == true);
+  CHECK(read_text(u.file) == typed);
+}
+
+TEST_CASE("Unsaved changes stay when their file is deleted outside, and Save writes it back", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  Unsaved u;
+  fs::remove(u.file);
+  u.check_kept(true);
+  const json saved = u.save();
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  REQUIRE(fs::exists(u.file));
+  CHECK(read_text(u.file).find("part") != std::string::npos);
+  CHECK(held(u.omc)["unsaved"] == false);
+}
+
+TEST_CASE("A class the window deletes goes, whatever of it was unsaved", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  Unsaved u;
+  REQUIRE(ask(u.omc, {{"op", "delete_class"}, {"file", u.file.string()}, {"name", "Tank"}})["ok"] == true);
+  const json now = held(u.omc);
+  CHECK(now["unsaved"] == false);
+  CHECK(u.omc.call("getClassNames(Rig)").find("Tank") == std::string::npos);
+}

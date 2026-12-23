@@ -1,6 +1,7 @@
 // The open folder's code that runs or writes on this computer: omc is not asked to evaluate it until it is allowed
 // (server/src/guard.cpp). One line above the diagram, the kit's strip, for the folder and not each model: where the code
-// is, to look at, and one key to allow it. A guest of a shared hub has no such key.
+// is, to look at, and one key to allow it. A guest of a shared hub has no such key. The same line says when a file with
+// unsaved changes was changed or deleted outside, which nothing evaluates either until the person has chosen.
 import { Banner, Key } from "@paperboatlab/ui";
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 import type { OmcClient } from "../omc/omc.ts";
@@ -19,12 +20,25 @@ export type HeldCode = {
   shared: boolean;
   /** Whether who asks may run code at all: false for a guest of a hub whose host didn't allow it. */
   may_run: boolean;
+  /** `file` changed outside while omc holds changes of it that nobody saved, or was deleted (`gone`). */
+  unsaved: boolean;
+  gone: boolean;
 };
 
 /** A class's own name, the last of its path: `'a.b'` is one name. */
 const lastName = (cls: string) => cls.match(/(?:'(?:\\.|[^'\\])*'|[^.'])*$/)?.[0] ?? cls;
 
-export function CodeNotice({ code, onShow, onAllow }: { code: HeldCode; onShow: () => void; onAllow: () => void }) {
+export function CodeNotice({
+  code,
+  onShow,
+  onAllow,
+  onOpenAgain,
+}: {
+  code: HeldCode;
+  onShow: () => void;
+  onAllow: () => void;
+  onOpenAgain: () => void;
+}) {
   const name = lastName(code.class);
   const where = name && code.file ? "both" : name || code.file;
   const at =
@@ -41,9 +55,14 @@ export function CodeNotice({ code, onShow, onAllow }: { code: HeldCode; onShow: 
       className="code-notice"
       keys={
         <>
-          {code.path && (
+          {code.path && !code.unsaved && (
             <Key size="sm" onClick={onShow}>
               Show code
+            </Key>
+          )}
+          {code.path && code.unsaved && !code.gone && (
+            <Key size="sm" title="Read the file, without your unsaved changes" onClick={onOpenAgain}>
+              Open again
             </Key>
           )}
           {code.key && !code.shared && (
@@ -54,7 +73,16 @@ export function CodeNotice({ code, onShow, onAllow }: { code: HeldCode; onShow: 
         </>
       }
     >
-      {!code.key && !code.shared ? (
+      {code.unsaved ? (
+        <>
+          <b>
+            <code>{code.file}</code> {code.gone ? "was deleted" : "changed"} outside Articula:
+          </b>{" "}
+          {code.gone
+            ? "Save writes it back with your changes."
+            : "Save keeps your changes, Open again takes the file's."}
+        </>
+      ) : !code.key && !code.shared ? (
         <>
           <b>Articula couldn't check this folder's code.</b> It isn't evaluated.
         </>
@@ -82,14 +110,15 @@ export function CodeNotice({ code, onShow, onAllow }: { code: HeldCode; onShow: 
 }
 
 /** The notice for the folder `folder`, while the server holds its code back; `show`: open where the code is; `reread`:
- *  once allowed, the model is read again. It comes with the first refusal and goes once the code is allowed, by its key
- *  or by a run. */
+ *  once allowed, the model is read again; `openAgain`: read a file afresh. It comes with the first refusal and goes once
+ *  the code is allowed, by its key or by a run, or what was unsaved is saved or given up. */
 export function useCodeNotice(
   omc: OmcClient,
   folder: string | undefined,
   show: (code: HeldCode) => void,
   reread: () => void,
   fail: (e: Error) => void,
+  openAgain: (path: string) => Promise<void>,
 ): JSX.Element | null {
   const [code, setCode] = useState<HeldCode | null>(null);
   const shown = useRef(false);
@@ -134,5 +163,12 @@ export function useCodeNotice(
       },
     );
   };
-  return <CodeNotice code={code} onShow={() => show(code)} onAllow={allow} />;
+  return (
+    <CodeNotice
+      code={code}
+      onShow={() => show(code)}
+      onAllow={allow}
+      onOpenAgain={() => void openAgain(code.path).catch(fail)}
+    />
+  );
 }

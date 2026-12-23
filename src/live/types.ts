@@ -31,8 +31,8 @@ export interface LiveText {
 
 /** A file's live text as the window that shows it has it: LiveText, and what the Text view and the registry need. */
 export interface LiveFile extends LiveText {
-  /** For the one editor view that shows the text, made with `state().doc`: the view then holds the text and its history.
-   *  `again` is called when the view has to be made anew. */
+  /** For the one editor view that shows the text, made with `state().doc`: the view then holds the text and its history,
+   *  and shows the others' carets, selections and pointers. `again` is called when the view has to be made anew. */
   editing(again: () => void): Extension;
   /** Writes what was typed to the file now. */
   save(): Promise<{ saved: boolean; why?: string }>;
@@ -41,6 +41,8 @@ export interface LiveFile extends LiveText {
   /** The window shows the file again, or shows another one. */
   show(): void;
   part(): Promise<void>;
+  /** Words the file couldn't take, kept in this window until the host has them. */
+  recovery: ReadonlySet<string>;
   /** Nothing typed or drawn here still waits to be written. */
   written(): boolean;
 }
@@ -51,4 +53,7 @@ export type Link = {
   socket: PresenceChannel;
   close(): void;
   onRevoked?(fn: () => void): void;
+  /** As the session's, and hears a text appear in `recovery` or leave it. */
+  subscribe?(fn: () => void): () => void;
+  recovery?: ReadonlySet<string>;
 };

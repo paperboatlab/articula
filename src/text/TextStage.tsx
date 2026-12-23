@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { createPortal } from "react-dom";
 import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { commandKey, Dialog, Key } from "@paperboatlab/ui";
+import { commandKey, Dialog, DraftKeys, Key } from "@paperboatlab/ui";
 import { Editor as CodeEditor, type DocStates, type EditorSettings, reloadText } from "@paperboatlab/ui/editor";
 import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
@@ -203,6 +203,18 @@ function LiveStage({
             Retry save
           </Key>
         )}
+        <DraftKeys
+          size="sm"
+          // the text is written out only for a download
+          session={{
+            path: live.path,
+            get text() {
+              return live.text();
+            },
+            status: () => live.status(),
+          }}
+          recovery={live.recovery}
+        />
         <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(live.text())}>
           Copy
         </Key>

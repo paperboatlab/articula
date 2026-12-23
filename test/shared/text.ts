@@ -7,6 +7,9 @@ import type { Someone } from "./people.ts";
 
 /** Opens `file` of the hub from Files and turns to its text. */
 export async function openText(page: Page, file: string) {
+  // The page asks omc about its libraries before it asks which hub it is in, and the socket's requests wait in turn:
+  // on a computer's first scenario the hub opens only once omc has started. Files lists it at once from then on.
+  await page.locator(".ws-well", { hasText: "Furuta Lab" }).waitFor({ timeout: 30_000 });
   // the rail names a row by its class and keys it by its path, which a guest sees from the hub's folder down
   await page.locator(`.file-row[data-path$="/${file}"]`).click();
   await page.getByRole("radio", { name: "Text" }).click();

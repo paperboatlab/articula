@@ -712,29 +712,48 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     return 1;
   }
   ix::HttpServer server(port, "127.0.0.1");
-  // Recursive: sending to a client that has just gone away runs its Close handler on this same
-  // thread, which takes the lock again. The send loop walks a copy for the same reason.
-  std::recursive_mutex mutex;
-  std::set<ix::WebSocket*> clients;
+  // `mutex` guards the pages and what a new one is told, and nothing is sent while it is held. A send that finds its
+  // page gone runs that socket's Close handler, which takes `mutex` with the socket's state locked; so does the socket's
+  // own thread as it closes: sent under `mutex`, the two waited for each other and no page was answered again. `sending`
+  // is held by each push to pages, so all hear them in one order and a new page its hello first. A Close handler never
+  // takes it. Order: `sending`, then `mutex`.
+  std::mutex mutex, sending;
+  struct Page {
+    std::shared_ptr<ix::WebSocket> socket;  // held, so a push can send to it after letting `mutex` go
+    Person person;                          // who, in a shared hub
+  };
+  std::map<ix::WebSocket*, Page> clients;
   // What paperboatd said of the engine that still holds: a start with no end, a start that failed, a missing machine.
   // omc starts as the server does, before any page is there, so each socket is told as it connects (julix#308). Under
-  // `mutex` with `clients`: a page hears an event here or as it is sent to all, never both.
+  // `mutex` with `clients`, and changed by a push under `sending`: a page hears an event here or as it is sent to all,
+  // never both.
   json engine_now;
 
-  omc.on_status([&](OmcState state, const std::string& version) {
-    const std::string text = status(state, version, omc.mode(), omc.error());
+  const auto open_pages = [&] {
     std::lock_guard lock(mutex);
-    for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
-  });
+    std::vector<Page> now;
+    for (const auto& [_, page] : clients) now.push_back(page);
+    return now;
+  };
+  // `text` to every page but `but`; push() for a caller that doesn't hold `sending`
+  const auto send_all = [&](const std::string& text, const ix::WebSocket* but = nullptr) {
+    for (const Page& page : open_pages())
+      if (page.socket.get() != but) page.socket->sendText(text);
+  };
+  const auto push = [&](const std::string& text, const ix::WebSocket* but = nullptr) {
+    std::lock_guard order(sending);
+    send_all(text, but);
+  };
+
+  omc.on_status(
+      [&](OmcState state, const std::string& version) { push(status(state, version, omc.mode(), omc.error())); });
   // omc's own messages, as they are drained: the Console's live log in every client.
   omc.on_log([&](const OmcMessage& message) {
     json one{{"op", "log"}, {"level", message.level}, {"text", message.text}};
     if (!message.file.empty()) one["file"] = message.file;
     if (message.line > 0) one["line"] = message.line;
     if (message.column > 0) one["column"] = message.column;
-    const std::string text = wire(one);
-    std::lock_guard lock(mutex);
-    for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
+    push(wire(one));
   });
   server.setOnConnectionCallback(
       [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
@@ -756,10 +775,15 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     bool running = false;
     std::jthread thread;
   } making;
-  // `text` to `ws` if it is still a client: `clients` is guarded by `mutex`, and a closing socket leaves it first
+  // `text` to `ws` if it is still a client
   const auto send_to = [&](ix::WebSocket* ws, const std::string& text) {
-    std::lock_guard lock(mutex);
-    if (clients.contains(ws)) ws->sendText(text);
+    std::lock_guard order(sending);
+    std::shared_ptr<ix::WebSocket> socket;
+    {
+      std::lock_guard lock(mutex);
+      if (const auto it = clients.find(ws); it != clients.end()) socket = it->second.socket;
+    }
+    if (socket) socket->sendText(text);
   };
   const auto make_machine_asked = [&](ix::WebSocket& ws, const json& id) {
     std::lock_guard lock(making.mutex);
@@ -799,15 +823,14 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       making.running = false;
     });
   };
-  // a shared hub's pages, each by who they are (under `mutex`, with `clients`): each hears the run as its own
-  std::map<ix::WebSocket*, Person> people;
+  // each page of a shared hub hears the run as its own
   const auto say_run = [&](ix::WebSocket& ws, const Person& person) {
     if (const auto said = server_state().runs.message(person)) ws.sendText(wire(*said));
   };
   if (shared)
     server_state().runs.changed = [&] {
-      std::lock_guard lock(mutex);
-      for (const auto& [ws, person] : people) say_run(*ws, person);
+      std::lock_guard order(sending);
+      for (const Page& page : open_pages()) say_run(*page.socket, page.person);
     };
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
@@ -815,33 +838,39 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             (!this_computer(msg->openInfo.headers, port) || !fronted(msg->openInfo.headers))) {
           ws.close(4403, "only for this computer's own page");  // never a client: what it sends is never run
         } else if (msg->type == ix::WebSocketMessageType::Open) {
-          bool being_made = false;  // the machine, now: `making.mutex` is taken before `mutex`, never inside it
+          bool being_made = false;  // the machine, now: `making.mutex` is taken alone, before the others
           {
             std::lock_guard lock(making.mutex);
             being_made = making.running;
           }
-          std::lock_guard lock(mutex);
-          clients.insert(&ws);
+          Page page;
+          for (const auto& socket : server.getClients())  // the server holds it before it says Open
+            if (socket.get() == &ws) page.socket = socket;
+          if (shared) page.person = person_of(msg->openInfo.headers);
+          std::lock_guard order(sending);
+          json engine;
+          {
+            std::lock_guard lock(mutex);
+            clients.emplace(&ws, page);
+            engine = engine_now;
+          }
           ws.sendText(wire({{"type", "server"}, {"id", server_id()}}));  // who it is, first (ServerHello)
           ws.sendText(status(omc.state(), omc.version(), omc.mode(), omc.error()));
           // no key to make a machine that is being made
-          if (!engine_now.is_null() && !(being_made && engine_now["event"] == "engine.machine_missing"))
-            ws.sendText(wire(json{{"op", "runtime"}, {"event", engine_now}}));
-          if (shared) {
-            const Person& person = people[&ws] = person_of(msg->openInfo.headers);
-            if (server_state().runs.going()) say_run(ws, person);
-          }
+          if (!engine.is_null() && !(being_made && engine["event"] == "engine.machine_missing"))
+            ws.sendText(wire(json{{"op", "runtime"}, {"event", engine}}));
+          if (shared && server_state().runs.going()) say_run(ws, page.person);
         } else if (msg->type == ix::WebSocketMessageType::Close) {
           std::lock_guard lock(mutex);
           clients.erase(&ws);
-          people.erase(&ws);
         } else if (msg->type == ix::WebSocketMessageType::Message) {
           Person person;
           {
             // a refused socket: IXWebSocket has already answered its upgrade, so what it sends still arrives here
             std::lock_guard lock(mutex);
-            if (!clients.contains(&ws)) return;
-            if (const auto it = people.find(&ws); it != people.end()) person = it->second;
+            const auto it = clients.find(&ws);
+            if (it == clients.end()) return;
+            person = it->second.person;
           }
           // Podman's machine: on a thread of its own, answered when it ends (above)
           // (a guest's is the host's to make: handle() refuses it)
@@ -855,12 +884,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           const fs::path was = current_place().root;
           if (std::string reply = handle(omc, msg->str, session); !reply.empty()) ws.sendText(reply);
           // the open folder or hub switched: the other pages hear it
-          if (current_place().root != was) {
-            const std::string text = wire({{"op", "workspace"}, {"workspace", op_workspace()}});
-            std::lock_guard lock(mutex);
-            for (auto* other : std::set<ix::WebSocket*>(clients))
-              if (other != &ws) other->sendText(text);
-          }
+          if (current_place().root != was) push(wire({{"op", "workspace"}, {"workspace", op_workspace()}}), &ws);
         }
       });
   if (auto [ok, error] = server.listen(); !ok) {
@@ -874,19 +898,20 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       [&](const json& change) {
         json m = change;
         m["op"] = "packages";
-        const std::string text = wire(m);
-        std::lock_guard lock(mutex);
-        for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
+        push(wire(m));
       },
       // the engine's news (Podman starting, its machine missing…): every page says it, once, through the kit's toasts
       [&](const json& event) {
         const std::string name = event.value("event", "");
         const std::string text = wire(json{{"op", "runtime"}, {"event", event}});
-        std::lock_guard lock(mutex);
-        if (name == "engine.starting" || name == "engine.start_failed" || name == "engine.machine_missing")
-          engine_now = event;
-        else if (name == "engine.started" || name == "engine.machine_made") engine_now = nullptr;
-        for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
+        std::lock_guard order(sending);
+        {
+          std::lock_guard lock(mutex);
+          if (name == "engine.starting" || name == "engine.start_failed" || name == "engine.machine_missing")
+            engine_now = event;
+          else if (name == "engine.started" || name == "engine.machine_made") engine_now = nullptr;
+        }
+        send_all(text);
       },
       [&] {  // paperboatd went: what it said may no longer hold
         std::lock_guard lock(mutex);
@@ -896,7 +921,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   omc.on_daemon(packages->subscriber(std::chrono::seconds(2)));
   server.start();
   // settings.json changed (any app, the Launcher, a hand edit): every page hears it as it is now
-  // the server's own thread: it uses this scope's clients and lock, so it is joined before they go
+  // the server's own thread: it uses this scope's clients and locks, so it is joined before they go
   std::atomic<bool> stop_watch{false};
   std::thread watch([&] {
     fs::file_time_type seen{};
@@ -910,9 +935,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       if (ec || (t == seen && z == size)) continue;
       seen = t, size = z;
       if (first || shared) continue;  // a guest's settings stay in the browser
-      const std::string text = wire({{"op", "settings"}, {"settings", op_settings()}});
-      std::lock_guard lock(mutex);
-      for (auto* ws : std::set<ix::WebSocket*>(clients)) ws->sendText(text);
+      push(wire({{"op", "settings"}, {"settings", op_settings()}}));
     }
   });
   std::cout << "Articula server (articula/0) on ws://localhost:" << port

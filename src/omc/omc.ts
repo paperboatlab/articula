@@ -83,9 +83,19 @@ export type OpArgs = Record<string, unknown> & { id?: never };
 /** The two calls the store makes; tests give it a fake. */
 export type OmcCalls = Pick<OmcClient, "call" | "op">;
 
+/** A request the server can no longer answer. */
+const GONE = "Articula's server went away";
+
 export class OmcClient {
   status: OmcStatus = { state: "checking", version: "" };
-  private readonly ws: WebSocket;
+  /** The socket in use: none while one that was let go is not replaced yet. */
+  private ws: WebSocket | undefined;
+  /** A shared hub's page, whose socket opens again when it is lost; the desktop's never does. */
+  private readonly rejoins: boolean;
+  /** Lost and not back yet: nothing is sent. */
+  private cut = false;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private readonly lineListeners = new Set<(up: boolean) => void>();
   private readonly url: string;
   private readonly waiting = new Map<number, Waiter>();
   private next = 1;
@@ -97,7 +107,7 @@ export class OmcClient {
   private moving = 0;
   private elsewhere: OpenPlace | null = null;
   private readonly elsewhereListeners = new Set<(open: OpenPlace | null) => void>();
-  private readonly open: Promise<void>;
+  private open: Promise<void>;
 
   private readonly onStatus: (status: OmcStatus) => void;
   private logListener: ((message: OmcLog) => void) | undefined;
@@ -116,22 +126,90 @@ export class OmcClient {
    *  window says so (ServerGone). */
   private stopWatch: (() => void) | undefined;
 
-  constructor(url: string, onStatus: (status: OmcStatus) => void = () => {}) {
+  constructor(url: string, onStatus: (status: OmcStatus) => void = () => {}, { rejoins = false } = {}) {
     this.onStatus = onStatus;
     this.url = url;
-    this.ws = new WebSocket(url);
+    this.rejoins = rejoins;
+    const first = this.dial();
     this.open = new Promise((resolve, reject) => {
-      this.ws.addEventListener("open", () => resolve(), { once: true });
-      this.ws.addEventListener("error", () => reject(new Error(`no Articula server at ${url}`)), { once: true });
+      first.addEventListener("open", () => resolve(), { once: true });
+      first.addEventListener("error", () => reject(new Error(`no Articula server at ${url}`)), { once: true });
     });
-    this.ws.addEventListener("message", (event) => this.receive(String(event.data)));
-    this.ws.addEventListener("close", () => {
-      for (const w of this.waiting.values()) w.reject(new Error("Articula's server went away"));
-      this.waiting.clear();
-      if (!this.closing) this.setStatus({ state: "failed", version: this.status.version });
-      // the server went (its session stopped): this socket doesn't come back, and another server may take the port
-      if (!this.closing && !serverReplaced(url)) this.stopWatch = watchServer(url);
-    });
+    if (rejoins) globalThis.addEventListener?.("offline", this.drop);
+  }
+
+  private dial(): WebSocket {
+    const ws = (this.ws = new WebSocket(this.url));
+    ws.addEventListener("message", (event) => ws === this.ws && this.receive(String(event.data)));
+    ws.addEventListener("close", () => ws === this.ws && this.lost());
+    return ws;
+  }
+
+  /** The browser lost the network: the socket may not say so for minutes, so it is let go now. */
+  private readonly drop = (): void => {
+    const ws = this.ws;
+    if (!ws) return;
+    this.ws = undefined;
+    ws.close();
+    this.lost();
+  };
+
+  private lost(): void {
+    for (const w of this.waiting.values()) w.reject(new Error(GONE));
+    this.waiting.clear();
+    this.moving = 0;
+    if (this.closing) return;
+    if (!this.rejoins) {
+      // the desktop: the server went (its session stopped): this socket doesn't come back, and another server may take
+      // the port
+      this.setStatus({ state: "failed", version: this.status.version });
+      if (!serverReplaced(this.url)) this.stopWatch = watchServer(this.url);
+      return;
+    }
+    if (serverReplaced(this.url)) return;
+    // a shared hub's page lost its line, which is no news of OpenModelica: only the server says that it stopped. No
+    // call of this page is on its way either
+    if (this.status.state === "checking" && this.status.version) this.setStatus({ ...this.status, state: "ready" });
+    if (!this.cut) {
+      this.cut = true;
+      this.going = undefined;
+      for (const fn of this.lineListeners) fn(false);
+    }
+    this.redial();
+  }
+
+  private redial(): void {
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => (globalThis.navigator?.onLine === false ? this.redial() : this.dial()), 1000);
+  }
+
+  /** The next try at once, somebody asked (the banner's Try now). */
+  tryNow(): void {
+    if (!this.cut || this.closing) return;
+    clearTimeout(this.retry);
+    const old = this.ws;
+    this.dial();
+    old?.close();
+  }
+
+  /** The same server again. */
+  private back(): void {
+    this.cut = false;
+    this.open = Promise.resolve();
+    // answered after all the server says to a new socket (its status, the run that goes): only then is the line up
+    void this.send({ op: "workspace" }).then(
+      () => {
+        for (const fn of this.lineListeners) fn(true);
+      },
+      () => {},
+    );
+  }
+
+  /** A shared hub's page: `fn` with false as the line to the server is lost, and with true once the same server is
+   *  back and has said what goes on; returns stop. */
+  onLine(fn: (up: boolean) => void): () => void {
+    this.lineListeners.add(fn);
+    return () => void this.lineListeners.delete(fn);
   }
 
   /** `fn` with settings.json as it is, each time it changes; returns stop. */
@@ -219,12 +297,14 @@ export class OmcClient {
     const workspace = this.on;
     const op = String(message.op);
     await this.open;
+    // not kept for later: nothing is sent behind its asker's back
+    if (this.cut) throw new Error(GONE);
     const id = this.next++;
     if (MOVES.has(op)) this.moving++;
     return new Promise((resolve, reject) => {
       this.waiting.set(id, { op, resolve, reject, progress });
       // last: nothing in the message can stand for them
-      this.ws.send(JSON.stringify({ ...message, ...(workspace === undefined ? {} : { workspace }), id }));
+      this.ws!.send(JSON.stringify({ ...message, ...(workspace === undefined ? {} : { workspace }), id }));
     });
   }
 
@@ -290,7 +370,9 @@ export class OmcClient {
   close(): void {
     this.closing = true;
     this.stopWatch?.();
-    this.ws.close();
+    clearTimeout(this.retry);
+    globalThis.removeEventListener?.("offline", this.drop);
+    this.ws?.close();
   }
 
   private receive(text: string): void {
@@ -304,6 +386,7 @@ export class OmcClient {
     if (hello.type === "server") {
       // who the server is, first (the kit's ServerHello)
       if (typeof hello.id === "string" && !heardServer(this.url, hello.id)) this.close();
+      else if (this.cut) this.back();
       return;
     }
     if (msg.op === "status" && msg.state) {

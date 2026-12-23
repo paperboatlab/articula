@@ -134,6 +134,8 @@ export type Actions = {
   cancelSimulate(run?: number): Promise<void>;
   /** A shared hub's runs, everyone's, as they go and end; returns stop. The desktop says none. */
   onSharedRun(fn: (run: SharedRun) => void): () => void;
+  /** A shared hub's connection, lost and back (OmcClient.onLine); returns stop. */
+  onSharedLine(fn: (up: boolean) => void): () => void;
   /** What the shared run `run` answered, for a window that watched it. */
   sharedResult(run: number): ReturnType<Actions["simulate"]>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
@@ -597,6 +599,8 @@ export function useStudioStore(
   // in a shared hub: what the host wrote of the live text is read back into the model
   const reread = useCallback(() => void enqueue(() => own(refresh)).catch(() => {}), [enqueue, own, refresh]);
   const live = useLiveFile(omc, model?.file, reread);
+  // back after a dropped connection: the live text returns by itself, maybe before the server can be asked
+  useEffect(() => omc.onLine?.((up) => void (up && reread())), [omc, reread]);
 
   const actions = useMemo<Actions>(
     () => ({
@@ -753,6 +757,7 @@ export function useStudioStore(
       },
       cancelSimulate: (run) => omc.cancel(run),
       onSharedRun: (fn) => omc.onRun(fn),
+      onSharedLine: (fn) => omc.onLine(fn),
       sharedResult: (run) => omc.op("run_result", { run }),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
       async readSetup(model) {

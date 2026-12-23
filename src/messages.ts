@@ -450,6 +450,15 @@ export const MESSAGES = msg([
     fix: "Read the reason; Check (Ctrl Shift C) and the Console have more.",
   },
   {
+    id: "articula.msg.run-stopped-by",
+    level: "info",
+    from: "page",
+    title: "{who} stopped the simulation of {model}",
+    params: { who: "who stopped it", model: "the model" },
+    meaning: "Somebody else in the shared hub stopped your run, having been asked; nothing of it was kept.",
+    fix: "Simulate the model again.",
+  },
+  {
     id: "articula.msg.simulation-cancelled",
     level: "info",
     from: "page",

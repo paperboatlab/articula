@@ -6,6 +6,7 @@ import {
   type Log,
   type MenuEntry,
   type NotchHandle,
+  type NotchOwner,
   Spinner,
   Split as Gutter,
   type TransferMode,
@@ -122,6 +123,9 @@ export type WorkbenchProps = {
   rename: (entry: WorkspaceEntry) => void;
   runCheck: (quiet?: boolean) => Promise<unknown>;
   running: boolean;
+  /** A shared hub's run this window watches (Simulate's), and what hears of it. */
+  watched: NotchOwner | null;
+  setWatched: (owner: NotchOwner | null) => void;
   saveCurrent: () => Promise<void>;
   say: (text: string, level?: Log["level"]) => void;
   setChanged: Dispatch<SetStateAction<number>>;
@@ -240,6 +244,8 @@ export function Workbench(o: WorkbenchProps) {
     rename,
     runCheck,
     running,
+    watched,
+    setWatched,
     saveCurrent,
     say,
     setChanged,
@@ -430,6 +436,7 @@ export function Workbench(o: WorkbenchProps) {
                   onExport={place ? () => openTransfer("export", "station") : undefined}
                   onLog={say}
                   running={running}
+                  owner={watched ?? undefined}
                   checking={checking}
                   onCheck={() => void runCheck()}
                   onSlot={setSimSlot}
@@ -454,6 +461,7 @@ export function Workbench(o: WorkbenchProps) {
                   lastCheck,
                   model,
                   onRunning,
+                  onWatch: setWatched,
                   openStop,
                   readOnly,
                   setChanged,

@@ -1,7 +1,7 @@
 // The right card, beside the stage. On the Diagram, Text and 3D tabs it is Simulate: the source above and the plots
 // below (Focus picks Source, Both or Plots). On the Icon tab it holds the icon editor's tools (icon/IconPanel). The
 // kit's Panel keeps both mounted, so each comes back as it was: its scroll, what is typed, a run's plots.
-import { type Message, Panel, Segmented, type usePanelFit, type useToasts } from "@paperboatlab/ui";
+import { type Message, type NotchOwner, Panel, Segmented, type usePanelFit, type useToasts } from "@paperboatlab/ui";
 import type { EditorSettings } from "@paperboatlab/ui/editor";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { IconHead, IconPanel } from "../icon/IconPanel.tsx";
@@ -30,6 +30,7 @@ export type SimulatePanelProps = {
   lastCheck: { reply: string; messages: Message[] } | null;
   model: StudioModel;
   onRunning: (r: boolean) => void;
+  onWatch: (owner: NotchOwner | null) => void;
   openStop: (f: RunFailure) => void;
   readOnly: string | undefined;
   setChanged: Dispatch<SetStateAction<number>>;
@@ -60,6 +61,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     lastCheck,
     model,
     onRunning,
+    onWatch,
     openStop,
     readOnly,
     setChanged,
@@ -114,6 +116,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
                 models={shownDocs.map((d) => d.name)}
                 onToast={show}
                 onRunningChange={onRunning}
+                onWatch={onWatch}
                 onChanged={setChanged}
                 readOnly={readOnly}
                 waits={textWaits}

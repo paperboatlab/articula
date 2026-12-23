@@ -414,6 +414,11 @@
       "title": "Simulating {model} failed"
     },
     {
+      "id": "articula.msg.run-stopped-by",
+      "kind": "message",
+      "title": "{who} stopped the simulation of {model}"
+    },
+    {
       "id": "articula.msg.simulation-cancelled",
       "kind": "message",
       "title": "Simulation cancelled"

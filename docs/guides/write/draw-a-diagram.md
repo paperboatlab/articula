@@ -1,27 +1,6 @@
 # Draw a diagram
 
-Do this to build a model from parts, without typing equations.
-
-## Steps
-
-1. Open the model and choose the **Diagram** view.
-2. Press {kbd}`Ctrl B` and choose the **Library** tab.
-3. Search for a part and drag it onto the diagram.
-4. Add the other parts the same way.
-5. Drag from a connector of one part to a connector of another to wire them.
-6. Press {kbd}`Ctrl S`.
-7. Press {kbd}`Ctrl Shift C`.
-
-> [!note] Picture: articula-draw-a-diagram-quick-add
-> **Shows:** the quick add box with a word typed.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view; the wire from `resistor.n` to `inductor.p` selected; {kbd}`/` pressed and `resistor` typed.
-> **Crop:** the box and the wire under it.
-> **Alt:** A search box over a diagram with a list of parts.
-> **Caption:** With a wire selected, the part goes into the wire.
-
-## What you see
-
-The parts and wires are drawn, and the Text view holds the declarations and `connect` equations.
+On a diagram you build a model from finished parts. You place the parts and join their connectors with wires; every part brings its own equations, and every wire adds the ones that join them. Articula writes all of it into the model's text.
 
 > [!note] Picture: articula-draw-a-diagram-canvas
 > **Shows:** a wire selected on a diagram, with its bends.
@@ -31,27 +10,77 @@ The parts and wires are drawn, and the Text view holds the declarations and `con
 > **Alt:** A diagram with one wire selected and handles on its bends.
 > **Caption:** Drag the handles of a selected wire to move its bends.
 
-## Variations
+## Place a part
 
-- **Add a part by name:** press {kbd}`/` and type. With a wire selected, the part goes into that wire.
-- **Double-click** a part in the Library to place it. A notification offers **Remove**.
-- **Turn or flip:** {kbd}`R` turns clockwise, {kbd}`Shift R` counter-clockwise, {kbd}`F` flips left to right, {kbd}`Alt F` top to bottom.
-- **Copy a part:** select it and press {kbd}`Ctrl D`.
-- **Remove:** select and press {kbd}`Delete`.
-- **Select several:** hold {kbd}`Ctrl` and click.
-- **Array connectors:** drop a wire on one and pick the element. Choose a new element to make the array one longer.
-- **Text and shapes:** use the tools at the bottom left to put text, a rectangle or a line on the diagram.
+1. Choose **Diagram** at the top right of the model (1).
+2. Press {kbd}`Ctrl B` and choose the **Library** tab.
+3. Type a word in the search field, for example `inductor`, and drag the card onto the diagram.
 
-Parts in a `protected` section are not drawn. The notch's **⋯** menu says how many are not drawn as declared. Arrays are drawn as stacks, and conditional parts are dashed with their condition.
+A double click on the card, or **Add** on it, places the part for you, and the message that follows has **Remove**. When you know what a part is called, press {kbd}`/` on the diagram, type the name and press {kbd}`Enter`.
 
-## If it doesn't work
+A new part gets a letter and a number for a name: a resistor becomes `R1`, a capacitor `C1`, the next resistor `R2`. To give it a longer name, change it in the text, everywhere it is used.
 
-- The Library has no parts: see [[guides/organise/manage-libraries|Manage libraries]].
-- The change is refused: the notification says why. See [[reference/messages|Messages]].
-- An example does not change: it is read-only.
+## Join two parts
+
+Drag from a connector of one part to a connector of the other. The wire takes the colour of what runs through it: blue for electricity, grey for turning shafts, green for sliding parts, red for heat. In the text it is one line:
+
+```modelica
+connect(resistor.n, inductor.p);
+```
+
+You can run several wires to one connector. They meet in one point, as in a circuit.
+
+Only connectors of the same kind fit together. When two don't, Articula draws no wire and says why, for example *an output joins only an input*. To read a voltage, a speed or a temperature as a signal, place a sensor between the part and the signal, such as `VoltageSensor` or `SpeedSensor`.
+
+Click a wire to select it (3). Its bends get handles that you can drag.
+
+## Put a part into a wire
+
+> [!note] Picture: articula-draw-a-diagram-quick-add
+> **Shows:** the quick add box with a word typed.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view; the wire from `resistor.n` to `inductor.p` selected; {kbd}`/` pressed and `resistor` typed.
+> **Crop:** the box and the wire under it.
+> **Alt:** A search box over a diagram with a list of parts.
+> **Caption:** With a wire selected, the part goes into the wire.
+
+Select a wire, press {kbd}`/` and type the name of the part. The line under the list says what is going to happen, here *Insert R1: resistor.n -> p, n -> inductor.p*. {kbd}`Enter` cuts the wire, places the part and joins both ends to it. When a part doesn't fit into the wire, the line says why.
+
+## Arrange the diagram
+
+Drag a part to move it. These keys work on the selected parts; hold {kbd}`Ctrl` and click to select more than one:
+
+| Key | What it does |
+| --- | --- |
+| {kbd}`R`, {kbd}`Shift R` | Turns the part to the right, to the left |
+| {kbd}`F`, {kbd}`Alt F` | Flips it left to right, top to bottom |
+| {kbd}`Ctrl D` | Makes a copy with the same values |
+| {kbd}`Delete` | Removes the part and its wires, or the selected wire |
+| {kbd}`Ctrl Z` | Takes back the last change |
+
+The wheel zooms, and dragging the empty diagram moves it. The keys at the foot of the diagram zoom too, and fit the whole model into the view.
+
+With the three tools at the foot (4) you write a text, or draw a rectangle or a line, for example a frame around the electrical side of a motor. Choose the tool, then click on the diagram.
+
+## Arrays and optional parts
+
+Some parts stand for more than one, or are there only sometimes. The diagram shows both:
+
+- An **array** of parts, such as three equal cells of a battery, is drawn as a stack with its size, `[3]`. Drop a wire on a connector that is an array and choose the element. The last choice adds a new one, so a sum block grows with each wire you bring to it.
+- A **conditional** part has a dashed outline and its condition, such as `if useHeatPort`. When the condition is false, the part isn't in the model, and its label starts with *off*.
+- A part in a `protected` section isn't drawn. The menu **⋯** of the notch says how many are hidden; the text shows them.
+
+A part that you declared as text, without a place, stands in a row with the others until you drag it where you want it.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| The Library has no parts | The Modelica Standard Library isn't installed: [[guides/organise/manage-libraries\|Install Modelica libraries]]. |
+| Parts can't be moved | The model is an example, which is read-only. Copy it to a folder of your own: [[guides/organise/open-examples\|Open an example]]. |
+| A part that the text declares isn't on the diagram | It stands in a `protected` section. The notch's menu **⋯** says how many such parts there are. |
 
 ## See also
 
-- [[guides/write/set-parameters|Set a part's parameters]]
-- [[concepts/models-and-text|Models and text]]
-- [[reference/shortcuts|Shortcuts]]
+- **Topics:** [[guides/write/set-parameters|Set the parameters of a part]], [[tutorials/rc-circuit|Build an RC circuit from parts]]
+- **Concepts:** [[concepts/models-and-text|Models and text]]
+- **Reference:** [[reference/shortcuts|Keyboard shortcuts]]

@@ -1,26 +1,8 @@
 # Set the parameters of a part
 
-Do this to give a part its values, or to pass a value up to the model.
+A part from a library comes with default values, and most models need others. You type them on the diagram, beside the part. A value is a number, or the name of a parameter of your model, so that one number sets several parts and can be changed before a run.
 
-## Steps
-
-1. On the diagram, click the part.
-2. In the popover beside it, type a value in a parameter's field.
-3. Click elsewhere to close the popover.
-4. Press {kbd}`Ctrl S`.
-
-A field takes a number, also with an SI prefix such as `1k` or `4.7m`.
-
-> [!note] Picture: articula-set-parameters-dialog
-> **Shows:** the dialog of an inductor, with a start value.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; `inductor` double-clicked.
-> **Crop:** the dialog.
-> **Alt:** The dialog of an inductor with its inductance and the start value of its current.
-> **Caption:** A double click opens every parameter of a part, with its start values.
-
-## What you see
-
-The part's declaration in the Text view has the value as a modifier.
+## Type a value
 
 > [!note] Picture: articula-set-parameters-popover
 > **Shows:** the popover of a selected resistor.
@@ -29,18 +11,57 @@ The part's declaration in the Text view has the value as a modifier.
 > **Alt:** A resistor on a diagram with its values in a popover.
 > **Caption:** One click on a part shows its values. The resistance follows the model's parameter `R`.
 
-## Variations
+1. Click the part.
+2. Type the value in its field. `1000` and `1k` mean the same: a field reads the prefixes p, n, u, m, k, M, G and T.
+3. Press {kbd}`Enter`, or click somewhere else.
 
-- **All parameters, by tab and group:** double-click the part. The dialog follows the class's `Dialog` annotations. Its **Modifiers** field takes any Modelica modification. Choose **OK**.
-- **Use a model parameter:** choose **=** next to the field, then pick a variable or type a new name and choose **New**. **public** makes the new variable a Station property; **private** keeps it inside the model.
-- **Array of parts:** set the value for each element, or one per element.
-- **Expose a port:** in the popover's **Ports**, add a causal port as a model input or output.
+A parameter whose name is grey has the default of the class. In the text, a value you set stands in brackets after the name of the part:
 
-## If it doesn't work
+```modelica
+Modelica.Electrical.Analog.Sources.StepVoltage source(V = 10, startTime = 0.1);
+```
 
-- "Not a number": write `1000`, `1k` or `4.7m`, or use the dialog's **Modifiers** field for an expression.
+## Use a parameter of the model
+
+The motor in the picture has its data at the top of the model, where you find and change them in one place. Each part takes its value from there:
+
+```modelica
+  parameter Modelica.Units.SI.Resistance R = 1 "Armature resistance";
+  Modelica.Electrical.Analog.Basic.Resistor resistor(R = R);
+```
+
+In `resistor(R = R)` the first `R` belongs to the resistor, the second to the model.
+
+Choose **=** beside a field to join it to a parameter. The list shows the parameters of the model; pick one, or type the name of a new one, choose **public** or **private**, and press **New**. A public parameter can be changed before a run and becomes a property of an exported station. A private one stays inside the model. **×** takes the link away and leaves the number.
+
+## Set start values and everything else
+
+> [!note] Picture: articula-set-parameters-dialog
+> **Shows:** the dialog of an inductor, with a start value.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; `inductor` double-clicked.
+> **Crop:** the dialog.
+> **Alt:** The dialog of an inductor with its inductance and the start value of its current.
+> **Caption:** A double click opens every parameter of a part, with its start values.
+
+Double-click the part to open all its parameters, in the tabs and groups that its authors chose, each with a few words of explanation. **×** beside a value goes back to that of the class.
+
+Some variables also have a **start** value. A run begins there when **fixed** is on, as for the current of the inductor in the picture. With **fixed** off, the number is only a first guess, and OpenModelica may choose another start.
+
+**Modifiers**, at the foot, takes what has no field of its own, written as in Modelica. For example, `i(nominal = 10)` tells the solver that the current is about ten ampere. Below it stands the line that goes into the text. **OK** writes all your changes as one step that {kbd}`Ctrl Z` takes back; **Cancel** drops them.
+
+## Set the values of an array
+
+For an array of parts, the popover asks how to read a value: **each** gives every element the same one, **per element** has a field for each.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| *Not a number: write 1000, 1k or 4.7m.* | The field takes numbers. For a formula such as `2 * R`, open the dialog with a double click. |
+| A field shows an expression that you can't change | It was written in the text. Change it there. |
+| The notch says that a parameter *needs a value* | The class has no default for it. Click the part and type one. |
 
 ## See also
 
-- [[guides/write/choose-the-interface|Choose inputs, outputs and Paperboat parameters]]
-- [[guides/run/change-parameters|Run again with other values]]
+- **Topics:** [[guides/run/change-parameters|Run again with other values]], [[guides/share/import-data|Import parameters and data]]
+- **Concepts:** [[concepts/models-and-text|Models and text]]

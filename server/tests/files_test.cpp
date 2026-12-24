@@ -30,6 +30,33 @@ TEST_CASE("the text editor reads a .mo as UTF-8; a Latin-1 one shows, and never 
   fs::remove_all(dir);
 }
 
+// The Text view reads its file on a connection of its own while omc works on a big model: the disk answers, not omc.
+TEST_CASE("read_file answers while omc is busy", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-busy-" + std::to_string(getpid()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "Slow.mo";
+  std::ofstream(file) << "model Slow\n  Real x[400];\nequation\n  for i in 1:400 loop\n"
+                         "    der(x[i]) = sum(i * j * x[j] for j in 1:400);\n  end for;\nend Slow;\n";
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  using clock = std::chrono::steady_clock;
+  const auto began = clock::now();
+  clock::time_point done;
+  std::jthread work([&] {
+    op(omc, {{"op", "instantiate_model"}, {"model", "Slow"}});
+    done = clock::now();
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const json read = op(omc, {{"op", "read_file"}, {"file", file.string()}});
+  const auto answered = clock::now();
+  work.join();
+  CHECK(read["result"]["text"].get<std::string>().starts_with("model Slow"));
+  CHECK((answered - began) * 2 < done - began);
+  fs::remove_all(dir);
+}
+
 TEST_CASE("tree lists the workspace's classes and packages", "[articula]") {
 #ifndef _WIN32
   const Store store;

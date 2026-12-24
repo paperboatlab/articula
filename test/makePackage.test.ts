@@ -3,14 +3,15 @@
 // what it becomes (a Modelica library, the package's module name) and, in a hub, its packages/ first; Make package runs
 // `package make`, then `package install --from` it, the session loads the library, and one toast says how it went.
 // A name you have a package of already is warned of (the dry run's `installed`), and Add files… offers the folder's
-// other .mo files unticked (articula#225).
+// other .mo files unticked (articula#225). A folder of that name in the place you chose is warned of before Make.
 // PB_SHOTS=<dir> keeps the menu and the dialog in light and dark, against the mockup (make-package-p7-3a9f).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { buildPage, launch, skipPage } from "./browser.ts";
+import { buildPage, dist, launch, skipBuilt, skipPage } from "./browser.ts";
+import { openTank, reply } from "./tank.ts";
 
 test("Make a package from these…: two models chosen in Files, made in the hub, installed and loaded", {
   skip: skipPage,
@@ -124,5 +125,55 @@ test("Make a package from these…: two models chosen in Files, made in the hub,
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a folder of that name in the place you chose is said from ~ and warned of, and Make is off", {
+  skip: skipBuilt,
+  timeout: 120_000,
+}, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    const asked: { name: string; to?: string }[] = [];
+    // the App over a stand-in for the server: a hub, the home folder, and a mytools in ~/Packages alone
+    await openTank(page, dist, (m) => {
+      if (m.op === "workspace") return { kind: "hub", root: "/w", name: "Furuta Lab", hub: "h_w" };
+      if (m.op === "recent") return { version: 1, recent: [], home: "/home/ada" };
+      if (m.op !== "package_make") return reply(m);
+      const { name, to } = m as unknown as { name: string; to?: string };
+      asked.push({ name, to });
+      const file = "/w/Tank.mo",
+        folder = `${to ?? "/w/packages"}/${name}`;
+      return {
+        name,
+        folder,
+        there: folder === "/home/ada/Packages/mytools",
+        files: [{ file, kind: "modelica-library", label: "Modelica library", by: "runtime omc" }],
+        addons: [{ kind: "modelica-library", name: "Mytools", files: [file] }],
+        installed: null,
+      };
+    });
+    const row = page.getByRole("treeitem", { name: /\bTank\b/ });
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Make a package from these/ }).click();
+    const dialog = page.locator(".make-package"),
+      make = dialog.getByRole("button", { name: "Make package" });
+    await dialog.getByRole("textbox", { name: "Name" }).fill("mytools");
+    await dialog.getByText("In this hub: Furuta Lab/packages/mytools").waitFor();
+    await dialog.getByText("Mytools", { exact: true }).waitFor(); // what it becomes: the dry run has answered
+    assert.equal(await dialog.locator(".make-taken").count(), 0);
+    await dialog.getByRole("button", { name: "Choose…" }).click();
+    await page.getByRole("textbox", { name: "The folder's path" }).fill("~/Packages");
+    await page.keyboard.press("Enter");
+    await dialog.getByText("~/Packages/mytools").waitFor();
+    await dialog.getByText("mytools is already in this folder.").waitFor();
+    assert.deepEqual(asked.at(-1), { name: "mytools", to: "/home/ada/Packages" });
+    assert.equal(await make.isDisabled(), true);
+    await dialog.getByRole("textbox", { name: "Name" }).fill("newtools");
+    await dialog.locator(".make-taken").waitFor({ state: "detached" });
+    assert.equal(await make.isDisabled(), false);
+  } finally {
+    await browser.close();
   }
 });

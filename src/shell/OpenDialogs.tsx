@@ -202,6 +202,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
             paths={making}
             root={place.root}
             hub={place.kind === "hub" ? place.name : undefined}
+            home={home}
             lead={MAKE_LEAD}
             licenceHint={makeLicenceHint}
             calls={makeCalls}

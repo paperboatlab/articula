@@ -5,7 +5,7 @@
 // message selects its line. The App routes Save and document switches through the
 // registered handle. Its keys: Save (Mod-s, which Vim's and Helix's `:w` runs) and the App's, ahead of the mode.
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
@@ -361,16 +361,21 @@ function FileStage({
     };
   }, [model.file]);
 
+  // before the page can take a key: with an effect alone, the last text took typing for a moment
+  useLayoutEffect(() => {
+    if (active) setBehind(true);
+  }, [active, actions.dirty, model.file]);
   // when Text comes to show, after a save of another view, on the window's return, and every so often
   useEffect(() => {
     if (!active) return;
+    let live = true; // an earlier read says nothing of the edit whose save this one waits for
     const tick = () => void (document.visibilityState === "visible" && look());
-    setBehind(true);
     // a turn later: the App has by then asked for the save of another view's edit, and the read comes after it
-    const first = setTimeout(() => void look().then(() => setBehind(false)));
+    const first = setTimeout(() => void look().then(() => live && setBehind(false)));
     const timer = setInterval(tick, LOOK_MS);
     window.addEventListener("focus", tick);
     return () => {
+      live = false;
       clearTimeout(first);
       clearInterval(timer);
       window.removeEventListener("focus", tick);

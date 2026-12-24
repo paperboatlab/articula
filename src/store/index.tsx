@@ -372,6 +372,7 @@ export function useStudioStore(
     [setDrawn, states],
   );
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const changes = useRef<Promise<unknown>>(Promise.resolve()); // the queue as far as its last job that may change a file
 
   const say = useCallback((words: string, failed?: boolean) => setNotice(words ? { text: words, failed } : QUIET), []);
   const locked = useRef(readOnly);
@@ -386,6 +387,13 @@ export function useStudioStore(
 
   // One edit at a time: the queue keeps an undo replay and a drag from interleaving.
   const enqueue = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
+    const next = queue.current.then(job, job);
+    queue.current = next.catch(() => undefined);
+    changes.current = queue.current;
+    return next;
+  }, []);
+  /** A job in the same queue that only asks omc: the model's file is as it was, so reading it waits for none. */
+  const ask = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
     const next = queue.current.then(job, job);
     queue.current = next.catch(() => undefined);
     return next;
@@ -976,7 +984,7 @@ export function useStudioStore(
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
         // queued behind edits: generating reloads the file, so a half-saved edit must not be in flight
-        return enqueue(() =>
+        return ask(() =>
           omc.op<{ path: "ode"; reason: string; files?: Record<string, string>; notices?: string[] }>("generate", {
             source: m.file,
             model: m.name,
@@ -987,14 +995,14 @@ export function useStudioStore(
       checkModel() {
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
-        return enqueue(() =>
+        return ask(() =>
           omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", {
             model: m.name,
           }),
         );
       },
       checkClass(name) {
-        return enqueue(() =>
+        return ask(() =>
           omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", {
             model: name,
           }),
@@ -1003,12 +1011,12 @@ export function useStudioStore(
       flatModel() {
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
-        return enqueue(() =>
-          omc.op<{ text: string; messages?: Message[] }>("instantiate_model", { model: m.name }),
-        ).then((r) => {
-          if (!r.text) throw new Error(r.messages?.[0]?.text ?? "omc could not flatten this model");
-          return r.text;
-        });
+        return ask(() => omc.op<{ text: string; messages?: Message[] }>("instantiate_model", { model: m.name })).then(
+          (r) => {
+            if (!r.text) throw new Error(r.messages?.[0]?.text ?? "omc could not flatten this model");
+            return r.text;
+          },
+        );
       },
       simulate(stop, inputs = {}, solver, onStage, model = current.current?.name, more = {}) {
         if (!model) return Promise.reject(new Error("no model"));
@@ -1178,7 +1186,9 @@ export function useStudioStore(
       fileText() {
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
-        return enqueue(() => omc.op<{ text: string }>("read_file", { file: m.file }).then((r) => r.text));
+        const file = m.file;
+        // after what was asked before and may write it (an edit's save, #418), not after what only asks omc
+        return changes.current.then(() => omc.readFile(file));
       },
       parseText(text) {
         const m = current.current;

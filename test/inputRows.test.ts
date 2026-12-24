@@ -7,7 +7,14 @@ import path from "node:path";
 import { test } from "node:test";
 import { buildPage, launch, shot, skipPage } from "./browser.ts";
 
-type Win = { held: Record<string, number[]>; read: () => void; runs: unknown[] };
+type Win = {
+  held: Record<string, number[]>;
+  read: () => void;
+  show: (on: boolean) => void;
+  runs: unknown[];
+  asked: number;
+  refuse: boolean;
+};
 
 test("an input's row shows its start value, and a 0 somebody types is sent", {
   skip: skipPage,
@@ -55,6 +62,63 @@ test("an input's row shows its start value, and a 0 somebody types is sent", {
     assert.deepEqual(await run(), { u: { kind: "constant", k: 0 }, v: { kind: "constant", k: 42 } });
     await shows("u value", "0");
     await shows("v value", "42");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the server is asked for the inputs' values only while their rows show, once the edits pause", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-inputrows-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("inputRows", dir);
+    const page = await browser.newPage();
+    await page.goto(url);
+    const asked = () => page.evaluate(() => (window as unknown as Win).asked);
+    const askedNow = (n: number) => page.waitForFunction((k) => (window as unknown as Win).asked === k, n);
+    const read = (times = 1) =>
+      page.evaluate(async (n) => {
+        for (let i = 0; i < n; i++) {
+          (window as unknown as Win).read();
+          await new Promise((ok) => setTimeout(ok, 100));
+        }
+      }, times);
+    const show = (on: boolean) => page.evaluate((o) => (window as unknown as Win).show(o), on);
+    const still = () => page.waitForTimeout(1500); // longer than the pause after an edit
+    await askedNow(1);
+
+    // edits one after another: one question, after the last
+    await read(8);
+    assert.equal(await asked(), 1, "not while the edits go on");
+    await askedNow(2);
+    await still();
+    assert.equal(await asked(), 2);
+
+    // out of sight nothing is asked; back in sight once, and not again for the same model
+    await show(false);
+    await read(2);
+    await still();
+    assert.equal(await asked(), 2, "not while the rows are out of sight");
+    await show(true);
+    await askedNow(3);
+    await show(false);
+    await show(true);
+    await still();
+    assert.equal(await asked(), 3, "not twice for one state of the model");
+
+    // refused, as the folder's code isn't allowed: asked again after the run that allows it
+    await page.evaluate(() => void ((window as unknown as Win).refuse = true));
+    await read();
+    await askedNow(4);
+    await still();
+    assert.equal(await asked(), 4);
+    await page.evaluate(() => void ((window as unknown as Win).refuse = false));
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    await askedNow(5);
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

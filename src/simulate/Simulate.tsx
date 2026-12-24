@@ -182,6 +182,9 @@ export function outputWarnings(model: StudioModel, balanced?: boolean): string[]
 const KINDS: Stimulus["kind"][] = ["constant", "step", "ramp", "sine"];
 const K_LABEL: Record<Stimulus["kind"], string> = { constant: "value", step: "height", ramp: "slope", sine: "amp" };
 
+/** How long the model stays as it is before the inputs' values are asked for again. */
+const EDITS_PAUSE = 800;
+
 /** One row per top-level input: what drives it in this local run (nothing is exported). `held`: what the run holds one
  *  at that has no stimulus yet. */
 function Stimuli({
@@ -608,7 +611,10 @@ export function Simulate({
   slot,
   waits,
   balanced,
+  inView = true,
 }: {
+  /** Whether the pane can be seen: false in a folded panel, behind the icon tools and with the focus on Source. */
+  inView?: boolean;
   /** The last Check balanced the model (the notch's badge): no output is called unwired. */
   balanced?: boolean;
   /** Why Simulate waits (the Text view's text doesn't parse, gap 09): its key greys and says so. */
@@ -690,16 +696,6 @@ export function Simulate({
   // stimuli and warnings read the current model; another one runs with its inputs as they start
   const inputs = own ? model.entries.filter((e) => e.kind === "input").map((e) => e.name) : [];
   const [held, setHeld] = useState<Record<string, number[]>>({});
-  useEffect(() => setHeld({}), [model.name]);
-  useEffect(() => {
-    let live = true;
-    if (inputs.length)
-      void acts.current.heldInputs?.(model.name).then(
-        (h) => live && setHeld(h),
-        () => undefined,
-      );
-    return () => void (live = false);
-  }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
   const warnings = own ? outputWarnings(model, balanced) : [];
   // each model's runs, overrides and last failure (articula#146): a run's reply lands in the model it ran, and a tab
   // shows its own; the runs kept for the plots (articula#119) are each a chip that shows or hides it
@@ -755,6 +751,31 @@ export function Simulate({
       );
     return () => void (live = false);
   }, [changes.length > 0, model, runVersion, target]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what the run holds the inputs at, for their rows. omc does nothing else while it works that out, seconds for a large
+  // model: asked while the rows are shown, once the edits pause, and once for a model as it is.
+  const rowsShown = inView && inputs.length > 0;
+  const askedOf = useRef<StudioModel | null>(null);
+  const lastAsked = useRef("");
+  useEffect(() => {
+    askedOf.current = null;
+    setHeld({});
+  }, [model.name]);
+  useEffect(() => {
+    if (!rowsShown || askedOf.current === model) return;
+    const pause = setTimeout(
+      () => {
+        askedOf.current = model;
+        lastAsked.current = model.name;
+        void acts.current.heldInputs?.(model.name).then(
+          (h) => askedOf.current === model && setHeld(h),
+          // refused, or edited meanwhile: asked again as the model is read again or a run ends
+          () => void (askedOf.current === model && (askedOf.current = null)),
+        );
+      },
+      lastAsked.current === model.name ? EDITS_PAUSE : 0,
+    );
+    return () => clearTimeout(pause);
+  }, [model, rowsShown, runVersion]);
   const pending = fresh ? changes : [];
   useEffect(() => onChanged?.(pending.length), [pending.length, onChanged]);
   const ticket = useRef(0);

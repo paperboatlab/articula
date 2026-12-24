@@ -50,6 +50,7 @@
 #endif
 
 #include "articula/generate.hpp"
+#include "articula/guard.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
 #include "text.hpp"
@@ -261,12 +262,17 @@ struct Drop {
   Omc& omc;
   std::string cls;
   ~Drop() {
-    if (!cls.empty()) omc.call("deleteClass(" + cls + ")");
+    if (cls.empty()) return;
+    try {
+      omc.call("deleteClass(" + cls + ")");
+    } catch (const std::exception&) {  // omc went away, and the class with it
+    }
   }
 };
 
 // The start values of `inputs` as numbers, true, false or an enumeration's value: omc works out what is calculated from
-// parameters, in a class that extends the model and has it evaluate them.
+// parameters, in a class that extends the model and has it evaluate them. Only right after a call that evaluated the
+// model, with omc kept since (Omc::alone).
 std::vector<Declared> with_starts_evaluated(Omc& omc, const std::string& model, std::vector<Declared> inputs) {
   std::string asked;
   for (std::size_t n = 0; n < inputs.size(); ++n) {
@@ -277,6 +283,9 @@ std::vector<Declared> with_starts_evaluated(Omc& omc, const std::string& model, 
              (enumeration ? "Integer(" + i.start + ")" : i.start) + " annotation(Evaluate = true);\n";
   }
   if (asked.empty()) return inputs;
+  // that call was judged (guard.hpp), and these are the model's own words; judged by itself, their class would be code
+  // that nobody has allowed
+  const AskedToRun judged;
   const std::string name = "ArticulaStartValues";
   const Drop drop{omc, name};
   if (omc.call("loadString(" + quote("model " + name + "\n  extends " + model + ";\n" + asked + "end " + name + ";\n") +
@@ -292,6 +301,7 @@ std::vector<Input> top_inputs(Omc& omc, const std::string& model) {
   std::vector<Input> out;
   std::set<std::string> seen;
   if (!may_have_inputs(omc, model, seen)) return out;
+  const auto alone = omc.alone();
   const auto written = declared_inputs(text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))));
   const auto declared = with_starts_evaluated(omc, model, written);
   json instance;
@@ -327,21 +337,6 @@ std::vector<Input> top_inputs(Omc& omc, const std::string& model) {
   omc.errors();  // the run says them again
   return out;
 }
-
-}  // namespace
-
-/** What a run holds each Real, Integer and Boolean input at while no stimulus is set, for its row: {"u": [5]}, an array's
-    elements in order, 1 for true. */
-json op_inputs(Omc& omc, const json& in) {
-  json held = json::object();
-  for (const auto& i : top_inputs(omc, user_model(in))) {
-    const auto v = i.value == "true" ? 1.0 : i.value == "false" ? 0.0 : parse_num(i.value);
-    if (!i.type.empty() && v) held[i.base].push_back(*v);
-  }
-  return json{{"inputs", held}};
-}
-
-namespace {
 
 // --- a run's processes -------------------------------------------------------------------------
 // omc compiles a model (make, gcc, ld) and runs its executable in its own work folder. Natively
@@ -542,6 +537,32 @@ bool build_fresh(Omc& omc, const std::string& model) {
 }  // namespace
 
 json op_build_fresh(Omc& omc, const json& in) { return json{{"fresh", build_fresh(omc, user_model(in))}}; }
+
+/** What a run holds each Real, Integer and Boolean input at while no stimulus is set, for its row: {"u": [5]}, an array's
+    elements in order, 1 for true. Worked out once for the code as omc holds it: a large model takes omc seconds, and
+    each window that shows the rows asks. */
+json op_inputs(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  const auto alone = omc.alone();
+  omc.judge();  // an answer kept from who may run the code is for no one else
+  const std::string state = std::to_string(server_state().workspace.opened) + " " + build_fingerprint(omc);
+  auto& simulate = server_state().simulate;
+  {
+    const std::lock_guard lock(simulate.held_mutex);
+    if (const auto it = simulate.held.find(model); it != simulate.held.end() && it->second.first == state)
+      return json{{"inputs", it->second.second}};
+  }
+  json held = json::object();
+  for (const auto& i : top_inputs(omc, model)) {
+    const auto v = i.value == "true" ? 1.0 : i.value == "false" ? 0.0 : parse_num(i.value);
+    if (!i.type.empty() && v) held[i.base].push_back(*v);
+  }
+  if (!held.empty()) {  // none may be for want of a library, which is no part of the state
+    const std::lock_guard lock(simulate.held_mutex);
+    simulate.held[model] = {state, held};
+  }
+  return json{{"inputs", held}};
+}
 
 namespace {
 

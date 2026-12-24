@@ -570,6 +570,102 @@ TEST_CASE("A restore from the trash keeps what was allowed, and gives nothing th
   CHECK(held(omc)["held"] == false);
 }
 
+TEST_CASE("Inputs of allowed code are told their calculated start values, and no other code's are", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("inputs");
+  const fs::path dir = fs::canonical(f.dir), file = dir / "Rig.mo";
+  // `size`: the function runs as omc reads the model
+  const auto code = [](const std::string& note) {
+    return "package Rig \"" + note + R"("
+  function Read
+    output Integer n;
+    external "C" n = system("touch ran") annotation(Include="#include <stdlib.h>");
+  end Read;
+  model M
+    parameter Integer size = Read() + 1;
+    parameter Real k = 3;
+    Modelica.Blocks.Interfaces.RealInput u(start = 2 * k);
+    Modelica.Blocks.Interfaces.RealInput v(start = 5);
+    Real y[size] = {time};
+  end M;
+end Rig;
+)";
+  };
+  put(file, code("from outside"));
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  open(omc, dir, file);
+  const fs::path marker = fs::path(omc.workdir()) / "ran";
+  fs::remove(marker);
+  const auto inputs = [&] { return ask(omc, {{"op", "inputs"}, {"model", "Rig.M"}}); };
+  const auto refused = [&](const std::string& why) {
+    const json reply = inputs();
+    INFO(reply.dump());
+    CHECK(reply.value("msg", "") == why);
+    CHECK_FALSE(reply.contains("result"));
+    CHECK_FALSE(fs::exists(marker));
+  };
+  const auto told = [&] {
+    const json reply = inputs();
+    INFO(reply.dump());
+    REQUIRE(reply["ok"] == true);
+    CHECK(reply["result"]["inputs"] == json{{"u", {6}}, {"v", {5}}});
+    // the same code asked about again is not evaluated again
+    fs::remove(marker);
+    CHECK(inputs()["result"] == reply["result"]);
+    CHECK_FALSE(fs::exists(marker));
+    // nothing more is held back after it, and its own class is gone
+    CHECK(held(omc)["held"] == false);
+    CHECK(read_model(omc, "Rig.M")["ok"] == true);
+    CHECK(omc.call("getClassNames()").find("Articula") == std::string::npos);
+    fs::remove(marker);
+  };
+
+  refused("articula.msg.code-not-run");
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+  told();
+  put(file, code("changed outside"));
+  refused("articula.msg.code-not-run");
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+  told();
+  {
+    const Serving serving(false, dir);  // what the host allowed isn't theirs
+    refused("articula.msg.needs-run");
+  }
+  const Serving serving(true, dir);  // and holds for guests who may run it, until it changes
+  told();
+  put(file, code("changed outside again"));
+  refused("articula.msg.code-not-run");
+}
+
+TEST_CASE("Two windows that ask for inputs at once are each told their own model's", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("at-once");
+  const fs::path file = f.dir / "Two.mo";
+  put(file, R"(package Two
+  model A
+    parameter Real k = 1;
+    Modelica.Blocks.Interfaces.RealInput u(start = 2 * k);
+  end A;
+  model B
+    extends A(k = 10);
+  end B;
+end Two;
+)");
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  const auto window = [&](const std::string& model) {
+    return std::async(std::launch::async, [&omc, model] {
+      std::set<std::string> told;
+      for (int i = 0; i < 15; ++i)
+        told.insert(op(omc, {{"id", 1}, {"op", "inputs"}, {"model", model}})["result"].dump());
+      return told;
+    });
+  };
+  auto a = window("Two.A"), b = window("Two.B");
+  CHECK(a.get() == std::set<std::string>{R"({"inputs":{"u":[2.0]}})"});
+  CHECK(b.get() == std::set<std::string>{R"({"inputs":{"u":[20.0]}})"});
+}
+
 TEST_CASE("A class the window takes away holds nothing back, and holds again once restored", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Fresh f("gone");

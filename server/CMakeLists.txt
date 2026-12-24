@@ -31,7 +31,8 @@ set(IXWEBSOCKET_INSTALL OFF CACHE BOOL "" FORCE)
 pinned_url(ixwebsocket_url IXWEBSOCKET)
 FetchContent_Declare(ixwebsocket SYSTEM
   URL ${ixwebsocket_url}
-  URL_HASH SHA256=${PIN_IXWEBSOCKET_SHA256})
+  URL_HASH SHA256=${PIN_IXWEBSOCKET_SHA256}
+  PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-ixwebsocket.cmake)
 
 FetchContent_MakeAvailable(nlohmann_json tomlplusplus ixwebsocket)
 

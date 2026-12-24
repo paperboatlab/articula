@@ -605,12 +605,13 @@ export function useStudioStore(
           setDirty(true); // omc's model has it, the file not yet
           await refresh();
         }
-        // parts only moved, deleted or put back: the file keeps its own text, where omc would lay the class out anew.
+        // parts only moved, deleted or put back, a parameter made private: the file keeps its own text, where omc would
+        // lay the class out anew.
         // The last move of each says where it stands: one that was undone changes nothing
+        const keeps = /^(update|delete|setComponentProperties)/;
         const last = new Map<Step | string, string | object | undefined>();
         for (const step of journal.current) {
-          const call =
-            "expr" in step ? /^(update|delete)/.exec(step.expr)?.input : "back" in step ? step.back : undefined;
+          const call = "expr" in step ? keeps.exec(step.expr)?.input : "back" in step ? step.back : undefined;
           const key = (typeof call === "string" && /^updateComponent\(\w+,/.exec(call)?.[0]) || step;
           last.delete(key);
           last.set(key, call);

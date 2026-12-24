@@ -340,10 +340,12 @@ bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::
 // updateComponent writes the annotation anew. A move or a Delete is made in the class's text where omc has no call for
 // it: a Placement after `constrainedby` is the part's (#539), and omc says there is none; a Delete that omc's call leaves
 // undone (goes_in_text); and in a class that goes back to `public` its calls would move the other parts' declarations
-// too (#545).
+// too (#545). So is a parameter made private or public: omc's call takes the other names of its statement along and
+// leaves them there as well, and drops `final`, `inner` and `outer` (#591).
 std::string page_call(Omc& omc, const std::string& expr) {
   static const std::regex moves(R"(^\s*updateComponent\(\s*(\w+)\s*,[^,]*,\s*([\w.]+)\s*,)");
   static const std::regex deletes(R"(^\s*delete(Component|Connection)\()");
+  static const std::regex hides(R"(^\s*setComponentProperties\()");
   static const std::regex asks(R"(^\s*getElementAnnotation\(\s*([\w.]+)\.(\w+)\s*\)\s*$)");
   const auto in_text = [&](const std::string& model, const std::string& text) -> std::string {
     const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
@@ -351,6 +353,10 @@ std::string page_call(Omc& omc, const std::string& expr) {
     return "true";
   };
   std::smatch m;
+  if (std::regex_search(expr, hides)) {
+    const std::string model = edited_class(expr);
+    return in_text(model, drawn(within(model) + listing(omc, model), model, {expr}));
+  }
   if (std::regex_search(expr, m, deletes)) {
     const std::string model = edited_class(expr);
     std::string text;

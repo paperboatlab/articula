@@ -47,6 +47,7 @@
 #include <unistd.h>
 #endif
 
+#include "articula/draw.hpp"
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
@@ -263,6 +264,18 @@ std::pair<std::size_t, std::size_t> named(std::string_view s, std::size_t from, 
 }
 
 }  // namespace
+
+// One of the page's calls to omc. A part that is moved keeps what else its annotation says (#533), where omc's own
+// updateComponent writes the annotation anew.
+std::string page_call(Omc& omc, const std::string& expr) {
+  static const std::regex moves(R"(^\s*updateComponent\(\s*(\w+)\s*,[^,]*,\s*([\w.]+)\s*,)");
+  std::smatch m;
+  if (!std::regex_search(expr, m, moves)) return omc.call(expr);
+  const std::string part = m[2].str() + "." + m[1].str();
+  const std::string now = text_of(omc.call("getElementAnnotation(" + part + ")"));
+  if (now.empty()) return omc.call(expr);  // no component of the class's own: omc says so
+  return omc.call("setElementAnnotation(" + part + ", $Code(" + placed(now, expr) + "))");
+}
 
 // T, ▭, ╱ on the canvas (gap 05): a graphic on the model's Diagram. addClassAnnotation replaces the Diagram and keeps the
 // class's other annotations, so the Diagram goes back as its source has it (the class's text from omc) with the graphic

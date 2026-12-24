@@ -641,6 +641,7 @@ bool reads_only(std::string_view expr) {
                                                      "getDerivedClassModifierValue",
                                                      "getDiagramAnnotation",
                                                      "getDocumentationAnnotation",
+                                                     "getElementAnnotation",
                                                      "getErrorString",
                                                      "getIconAnnotation",
                                                      "getImportCount",

@@ -20,12 +20,12 @@ import type {
 } from "../model/types.ts";
 import type { Of, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
-import { restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
+import { asWritten, keepPlaces, restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { useLiveFile } from "../live/hub.ts";
 import type { LiveFile } from "../live/types.ts";
-import { forgetClasses, readModel } from "./read.ts";
+import { forgetClasses, movedPlace, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
   addVariableExprs,
@@ -48,6 +48,8 @@ export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number;
 type PartNode = Node<{ part: PartSnap }>;
 /** A change omc holds and the file doesn't: an edit, or a graphic drawn. */
 type Step = { expr: string } | { draw: { tool: "text" | "rect" | "line"; x: number; y: number } };
+/** What an edit sends: a call, or a part moved to `to`, whose call is made from its Placement as it is then. */
+type Edit = string | { part: string; class: string; to: Placement };
 type WireEdge = Edge<{ a: string; b: string; points?: [number, number][] }>;
 
 /** What the canvas, library and quick-add do beyond the StudioApi the other views see. */
@@ -310,7 +312,9 @@ export function useStudioStore(
     if (!m) return;
     const next = await readModel(omc, m.name, m.file, looks.current);
     // another model shown while this one was read stays
-    if (current.current === m) setModel(next);
+    if (current.current !== m) return;
+    keepPlaces(m, next);
+    setModel(next);
   }, [omc, setModel]);
 
   /** The model's file loaded into omc again, and the journal made again on it: omc lost the class (another folder or
@@ -354,11 +358,30 @@ export function useStudioStore(
     [omc, own],
   );
 
+  /** The part's Placement as its class has it now, kept for an undo to put it back as it is written. */
+  const placeOf = useCallback(
+    async (of: Of, part: string) => {
+      const annotation = await own(() => omc.call(`getElementAnnotation(${of.model}.${part})`, of));
+      const written = x.recordIn(String(parseValue(annotation)), "Placement");
+      const at = current.current?.components.find((c) => c.name === part)?.placement;
+      if (at) asWritten.set(at, written);
+      return written;
+    },
+    [omc, own],
+  );
+
   /** omc's words for a failed call: what it said since the last one. `of`: the class and file edited. */
   const run = useCallback(
-    async (exprs: string[], of: Of | undefined) => {
+    async (edits: Edit[], of: Of | undefined) => {
       if (of && !dirtyNow.current && baseline.current === null) baseline.current = await textOfModel(of);
-      for (const expr of exprs) {
+      for (const one of edits) {
+        // a part that leaves its place: how that was written, for the move and for its undo
+        const part = typeof one === "string" ? /^(?:update|delete)Component\((\w+),/.exec(one)?.[1] : one.part;
+        const written = part && of ? await placeOf(of, part) : "";
+        const expr =
+          typeof one === "string"
+            ? one
+            : x.updateComponent(of!.model, one.class, one.part, one.to, undefined, movedPlace(written, one.to));
         const answer = await own(() => omc.call(expr, of));
         if (answer === "false" || answer === "") {
           const why = (await omc.call("getErrorString()").catch(() => ""))
@@ -377,11 +400,11 @@ export function useStudioStore(
       changed.current = now;
       setDirty(was === null || now === null || now !== was);
     },
-    [omc, own, refresh, textOfModel, setDirty],
+    [omc, own, placeOf, refresh, textOfModel, setDirty],
   );
 
   const edit = useCallback(
-    (exprs: string[]) => {
+    (exprs: Edit[]) => {
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
@@ -421,7 +444,20 @@ export function useStudioStore(
           setDirty(true); // omc's model has it, the file not yet
           await refresh();
         }
-        const how = { ...(asked ? {} : { unasked: true }), ...(base === undefined ? {} : { base }) };
+        // parts only moved: the file keeps its own text, where omc would lay the class out anew. The last move of each
+        // says where it stands: one that was undone changes nothing
+        const last = new Map(
+          journal.current.map((step) => {
+            const expr = "expr" in step ? step.expr : "";
+            return [/^updateComponent\((\w+),/.exec(expr)?.[1], expr];
+          }),
+        );
+        const moves = !d && !file && last.size > 0 && !last.has(undefined);
+        const how = {
+          ...(asked ? {} : { unasked: true }),
+          ...(base === undefined ? {} : { base }),
+          ...(moves ? { calls: [...last.values()] } : {}),
+        };
         await omc.op("save", { ...of, ...(file ? { file } : {}), ...how });
       });
       setDirty(false);
@@ -621,7 +657,7 @@ export function useStudioStore(
         const m = current.current;
         const part = m?.components.find((c) => c.name === partName);
         if (!m || !part || same(part.placement, to)) return;
-        await edit([x.updateComponent(m.name, part.class, partName, to)]).catch(() => undefined);
+        await edit([{ part: partName, class: part.class, to }]).catch(() => undefined);
       },
       async modify(partName, edits, each, items) {
         const m = current.current;

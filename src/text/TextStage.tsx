@@ -31,8 +31,9 @@ const FOCUSABLE = EditorView.editable.of(true);
 
 /** The editor's lines end in "\n", whatever the file's do. */
 const lines = (s: string) => s.replace(/\r\n?/g, "\n");
-/** How often Text reads the file while it shows: another program's change has no other way to say itself. */
-const LOOK_MS = 1500;
+/** How often Text reads the file: another program's change has no other way to say itself. A large one, whose reading
+ *  took `took` ms, is read less often. */
+const lookAfter = (took: number) => Math.min(Math.max(1500, 20 * took), 10_000);
 
 /** What omc says of the text, marked in it and told to `onMessages` on a pause in typing; and the last check's messages
  *  for this file while `isChecked`: the text is the one that was checked. */
@@ -98,7 +99,7 @@ function useLineSelect(view: EditorView | null, line: number | undefined) {
 type Props = {
   model: StudioModel;
   actions: Actions;
-  /** Text is the view shown: it then follows the file on disk (#418). */
+  /** Text is the view shown. It follows the file on disk (#418), and so do the other views through it (#615). */
   active: boolean;
   line?: number;
   /** The app's shown theme, for the editor's "ui" setting. */
@@ -300,6 +301,14 @@ function FileStage({
   const [theirs, setTheirs] = useState<string | null>(null);
   const declined = useRef<string | null>(null); // "Not now": not asked again until a save, or another change
   const looks = useRef<Promise<unknown>>(Promise.resolve()); // one read at a time, in the order asked
+  const follow = useRef(actions.follow);
+  follow.current = actions.follow;
+  const missed = useRef(0); // the looks in a row that found no file
+  const took = useRef(0); // the last reading of the file, in ms
+  const shows = useRef(active);
+  shows.current = active;
+  // while another view shows, what omc said as that view read the file: a large text isn't parsed twice
+  const told = useRef<{ text: string; said: Promise<Message[] | null> }>(undefined);
   // just shown, or another view's edit just saved: the text takes no typing until it has been read again
   const [behind, setBehind] = useState(false);
   /** The file's text becomes the editor's: only what differs is replaced, so the caret and scroll stay. */
@@ -312,20 +321,29 @@ function FileStage({
     setSaved(disk);
     if (viewNow.current) reloadText(viewNow.current, disk);
   }, []);
-  /** Reads the file again: with nothing typed it is shown; with unsaved text, a change asks. */
+  /** Reads the file again: with nothing typed it is shown, here and by the diagram and the icon; with unsaved text, a
+   *  change asks. */
   const look = useCallback(() => {
     const file = nowFile.current;
     const next = looks.current.then(async () => {
       if (nowText.current === null) return;
       try {
         await turns.current; // a save on its way: what it writes is no change from elsewhere
+        const began = performance.now();
         const disk = await read.current();
-        if (nowFile.current !== file || nowText.current === null || disk === nowSaved.current) return;
+        took.current = performance.now() - began;
+        if (nowFile.current !== file || nowText.current === null) return;
+        const back = missed.current > 1;
+        missed.current = 0;
+        if (disk === nowSaved.current) return back ? void follow.current() : undefined;
         const typed = lines(nowText.current);
-        if (typed === lines(nowSaved.current) || typed === lines(disk)) take(disk);
-        else if (disk !== declined.current) setTheirs(disk);
+        if (typed === lines(nowSaved.current) || typed === lines(disk)) {
+          take(disk);
+          told.current = { text: lines(disk), said: follow.current() };
+        } else if (disk !== declined.current) setTheirs(disk);
       } catch {
-        // gone or unreadable: a save says so
+        // gone or unreadable, and not for the moment this window or another program moves it
+        if (nowFile.current === file && ++missed.current === 2) void follow.current();
       }
     });
     looks.current = next;
@@ -333,7 +351,8 @@ function FileStage({
   }, [take]);
   // checked on a pause, not only on Save: marks where omc says, the same as cards in Messages
   const lint = useTextMarks(view, {
-    parse: (value) => parse.current(value),
+    parse: async (value) =>
+      (!shows.current && value === told.current?.text ? await told.current.said : null) ?? (await parse.current(value)),
     onMessages: (messages) => said.current?.(messages),
     checked,
     file: model.file,
@@ -365,19 +384,27 @@ function FileStage({
   useLayoutEffect(() => {
     if (active) setBehind(true);
   }, [active, actions.dirty, model.file]);
-  // when Text comes to show, after a save of another view, on the window's return, and every so often
+  // when Text comes to show, after a save of another view, on the window's return, and every so often; for the other
+  // views too, unless they have something unsaved (#615)
   useEffect(() => {
-    if (!active) return;
+    if (!active && actions.dirty) return;
     let live = true; // an earlier read says nothing of the edit whose save this one waits for
     const tick = () => void (document.visibilityState === "visible" && look());
     // a turn later: the App has by then asked for the save of another view's edit, and the read comes after it
     const first = setTimeout(() => void look().then(() => live && setBehind(false)));
-    const timer = setInterval(tick, LOOK_MS);
+    let timer: ReturnType<typeof setTimeout>;
+    const later = () => {
+      timer = setTimeout(async () => {
+        if (document.visibilityState === "visible") await look();
+        if (live) later();
+      }, lookAfter(took.current));
+    };
+    later();
     window.addEventListener("focus", tick);
     return () => {
       live = false;
       clearTimeout(first);
-      clearInterval(timer);
+      clearTimeout(timer);
       window.removeEventListener("focus", tick);
     };
   }, [active, actions.dirty, model.file, look]);

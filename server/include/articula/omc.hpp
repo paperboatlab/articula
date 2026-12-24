@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -162,6 +163,8 @@ class Omc {
   };
   void made(const std::filesystem::path& file, Edit edit);
   Edits edits(const std::filesystem::path& file);
+  // The edits made of `file` are taken back, every one: omc holds nothing of it that its file didn't say.
+  void took_back(const std::filesystem::path& file);
   // Whether `file`, which omc read, holds something else by now or is gone.
   bool changed_outside(const std::filesystem::path& file);
   // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc
@@ -191,6 +194,9 @@ class Omc {
   std::vector<OmcMessage> messages();
   // The messages from the last drain, without asking omc again.
   std::vector<OmcMessage> last_messages() const;
+  // The top-level classes omc held when it was last asked for them (`getClassNames()`, which each page's Library asks as
+  // it opens and as something is loaded). Never waits for omc.
+  std::set<std::string> last_classes() const;
   // `getErrorString()` as the last drain saw it; clears the cache (a client's read).
   std::string take_errors();
   // Forgets the last drain, so a new operation starts with a clean read.

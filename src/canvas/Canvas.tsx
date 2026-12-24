@@ -62,7 +62,7 @@ import {
 import { DRAG_TYPE } from "../library/Library.tsx";
 import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
-import { arrayEnd, freeSpot } from "../store/plans.ts";
+import { arrayEnd } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts";
@@ -333,10 +333,10 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       x: (rect?.left ?? 0) + (rect?.width ?? 0) / 2,
       y: (rect?.top ?? 0) + (rect?.height ?? 0) / 2,
     });
-    return { x: snap(p.x), y: snap(p.y), rotation: 0 as const };
+    return { x: snap(p.x), y: snap(p.y) };
   };
-  const place = (cls: string, at = freeSpot(model, centre())) =>
-    void actions.place(cls, at).then((name) => api.select([name]));
+  const place = (cls: string, at = centre(), dropped = false) =>
+    void actions.place(cls, at, dropped).then((name) => name && api.select([name]));
 
   const onDrop = (e: DragEvent) => {
     const cls = e.dataTransfer.getData(DRAG_TYPE);
@@ -344,7 +344,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     if (locked) return void (e.preventDefault(), actions.say(api.readOnly!, true));
     e.preventDefault();
     const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-    place(cls, { x: snap(p.x), y: snap(p.y), rotation: 0 });
+    place(cls, { x: snap(p.x), y: snap(p.y) }, true);
   };
 
   const pathFor = (nodeId: string, handle: string | null) => {

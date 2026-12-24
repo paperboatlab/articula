@@ -142,6 +142,7 @@ json op_config();
 json op_read_file(Omc& omc, const json& in);
 json op_move_class(const json& in);
 json op_save(Omc& omc, const json& in);
+json op_catch_up(Omc& omc, const json& in);
 trash::Folder trash_here();
 json trash_keep();
 json op_screenshots();
@@ -199,6 +200,7 @@ json op_transfer(Omc& omc, const json& in, const Session& session);
 
 // ── packages.cpp: Libraries through `paperboat package`: the Libraries panel, what a model uses, check and install, Make a package.
 
+std::map<std::string, std::string> owned_libraries();
 json op_packages(Omc& omc, const json& in);
 json op_uses(Omc& omc, const json& in);
 json op_package_check(const json& in);

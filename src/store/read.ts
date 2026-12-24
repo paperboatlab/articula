@@ -235,8 +235,10 @@ const defaultsOf = new Map<string, Promise<Record<string, string>>>();
 // A class's restriction never changes under Studio; one lookup per class for the session.
 const typeCache = new Map<string, boolean>();
 
-/** The per-class caches above, emptied (a test reads the same classes two ways). */
-export const forgetClasses = () => (defaultsOf.clear(), typeCache.clear());
+/** The per-class caches above without the classes `which` names, or emptied (a test reads the same classes two ways). */
+export function forgetClasses(which = (_cls: string) => true) {
+  for (const cache of [defaultsOf, typeCache]) for (const cls of cache.keys()) if (which(cls)) cache.delete(cls);
+}
 
 /** A class's numeric parameters and what they are when not set (`C`: its `start`, 1), so an unset C still shows and edits. */
 export function classDefaults(omc: OmcCalls, cls: string): Promise<Record<string, string>> {

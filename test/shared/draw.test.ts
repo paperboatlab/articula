@@ -281,6 +281,39 @@ test("each edit of the diagram is in the file and on the other's diagram, and on
   }
 });
 
+test("parts one adds right after another each have a name and a place of their own (#626)", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { ada, ben, close, errors, disk } = await twoOnRig();
+  try {
+    const before = disk();
+    await ada.getByRole("tab", { name: "Library" }).click();
+    await ada.getByPlaceholder("Search components, ports, domains…").fill("Lab.Amp");
+    const card = ada.locator(".library-card", { has: ada.getByTitle("Lab.Amp", { exact: true }) });
+    for (let i = 0; i < 3; i++) await card.dblclick();
+    const added = () =>
+      [...disk().matchAll(/^ {2}Lab\.Amp (\w+) annotation\(.*(?:\n.*)?(origin ?= ?\{[^}]*\})/gm)].map((m) => [
+        m[1],
+        m[2],
+      ]);
+    assert.ok(await until(() => added().length === 3), disk());
+    assert.deepEqual(new Set(added().map(([name]) => name)), new Set(["A1", "A2", "A3"]));
+    assert.equal(new Set(added().map(([, place]) => place)).size, 3, disk());
+    assert.ok(await until(async () => (await ben.locator(".react-flow__node").count()) === 6), "Ben sees all of them");
+    assert.deepEqual(await seen(ben), await seen(ada));
+    await ada.locator(".canvas").focus();
+    for (let left = 2; left >= 0; left--) {
+      await ada.keyboard.press("ControlOrMeta+z");
+      assert.ok(await until(() => added().length === left), disk());
+    }
+    assert.equal(disk(), before);
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
 test("the icon one draws is in the file and on the other's screen, with everything else as it was", {
   skip,
   timeout: 120_000,
@@ -315,9 +348,16 @@ test("the icon one draws is in the file and on the other's screen, with everythi
       await shapes(page).first().waitFor();
     }
     // a rectangle, and a pin somewhere else: saved, it is in the file beside the plate, and Ben has it
+    const unsaved = (p: Page, is: boolean) => until(async () => (await p.title()).startsWith("●") === is);
     await box(ada, [20, 20], [60, 40]);
-    assert.ok(await until(async () => (await ada.title()).startsWith("●")), "drawn, not saved");
+    assert.ok(await unsaved(ada, true), "drawn, not saved");
     assert.equal(disk(), before);
+    // Ctrl Z takes back what isn't saved, and Ctrl Shift Z brings it again (#610)
+    await ada.waitForTimeout(400);
+    await ada.keyboard.press("ControlOrMeta+z");
+    assert.ok((await until(async () => (await shapes(ada).count()) === 1)) && (await unsaved(ada, false)));
+    await ada.keyboard.press("ControlOrMeta+Shift+z");
+    assert.ok((await until(async () => (await shapes(ada).count()) === 2)) && (await unsaved(ada, true)));
     const pin = (await stage(ada).locator(".icon-port").first().boundingBox())!;
     await drag(ada, { x: pin.x + pin.width / 2, y: pin.y + pin.height / 2 }, await at(ada, 1, 25));
     await save(ada);
@@ -328,13 +368,15 @@ test("the icon one draws is in the file and on the other's screen, with everythi
     assert.equal(drawn.replace(one, "").replace(pinned, ""), before, "nothing else changed");
     assert.ok(await until(async () => (await shapes(ben).count()) === 2), "Ben sees it");
 
-    // Ctrl Z has nothing here: the diagram's steps aren't seen
+    // Ctrl Z has nothing here now: a saved icon is a step of the text, and the diagram's steps aren't seen
     await ada.keyboard.press("ControlOrMeta+z");
     await ada.waitForTimeout(500);
     assert.equal(disk(), drawn);
 
     // both move the same shape: the second to save is told, and saves again to keep their own
     const move = async (p: Page, by: number) => drag(p, await at(p, 20, 30), await at(p, 20, 30 + by)); // by its edge: it has no fill
+    await box(ada, [5, 60], [15, 80]);
+    await ada.waitForTimeout(400);
     await move(ada, 20);
     await move(ben, 40);
     await save(ben);
@@ -346,9 +388,19 @@ test("the icon one draws is in the file and on the other's screen, with everythi
       .click();
     await ada.getByText(/Not saved: somebody else changed the same shapes/).waitFor();
     assert.equal(disk(), bens);
+    // hers are steps over his by now: the move taken back, the shape is where he has it
+    const places = (p: Page) =>
+      shapes(p).evaluateAll((all) => all.map((e) => `${e.getAttribute("x")} ${e.getAttribute("y")}`));
+    const [his, hers] = [await places(ben), await places(ada)];
+    assert.equal(hers.length, 3);
+    await ada.keyboard.press("ControlOrMeta+z");
+    assert.ok(await until(async () => (await places(ada)).slice(0, 2).join() === his.join()), `${await places(ada)}`);
+    assert.equal((await places(ada))[2], hers[2], "what she drew before it stays");
+    await ada.keyboard.press("ControlOrMeta+Shift+z");
+    assert.ok(await until(async () => (await places(ada)).join() === hers.join()), `${await places(ada)}`);
     await save(ada);
     assert.ok(await until(() => disk() !== bens));
-    assert.equal((disk().match(/Rectangle\(/g) ?? []).length, 2);
+    assert.equal((disk().match(/Rectangle\(/g) ?? []).length, 3);
     assert.ok(disk().includes(PLATE));
 
     // in the text it is a step like any other

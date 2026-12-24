@@ -3,6 +3,7 @@
 // it takes back that change alone (paperboat-ui#654). One that the server refuses isn't counted (paperboat-ui#656). Needs
 // the built page (npm run build), the built server (npm run build:server), omc (paperboat's omc runtime) and a Chrome or
 // Chromium; skipped without.
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -27,15 +28,13 @@ test("Ctrl Z while omc works: twice in a row, before a change shows, and refused
   try {
     const node = page.locator('.react-flow__node[data-id="g"]');
     const value = page.getByRole("dialog", { name: "g parameters" }).getByLabel("g.k", { exact: true });
-    /** The dialog's value is `k`, and stays it: an undo that comes after it would change it again. */
+    /** The dialog's value comes to be `k` and stays it: omc may still be at a change, or at an undo after it. */
     const shows = async (k: string) => {
-      await page.waitForFunction(
-        (k) => document.querySelector<HTMLInputElement>('[role=dialog] input[aria-label="g.k"]')?.value === k,
-        k,
-        { timeout: 20_000 },
-      );
-      await page.waitForTimeout(700);
-      if ((await value.inputValue()) !== k) throw new Error(`g.k is ${await value.inputValue()}, not ${k}`);
+      for (let i = 0, stays = 0; i < 250 && stays < 10; i++) {
+        await page.waitForTimeout(100);
+        stays = (await value.inputValue()) === k ? stays + 1 : 0;
+      }
+      assert.equal(await value.inputValue(), k);
     };
     await node.waitFor({ timeout: 120_000 });
     await node.click();

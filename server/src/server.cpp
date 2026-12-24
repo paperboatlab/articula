@@ -473,6 +473,7 @@ const std::map<std::string, Op>& ops() {
       {"allow_code", {.run = route(op_allow_code), .disk_only = false}},
       {"read_file", {.run = route(op_read_file), .disk_only = true}},
       {"save", {.run = route(op_save), .disk_only = false, .writes = true}},
+      {"catch_up", {.run = route(op_catch_up), .disk_only = false}},
       {"check_model", {.run = route(op_check_model), .disk_only = false}},
       {"instantiate_model", {.run = route(op_instantiate_model), .disk_only = false}},
       {"get_messages", {.run = route(op_get_messages), .disk_only = false}},
@@ -616,13 +617,14 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "open_simplicial, manage_runtimes, make_machine, examples, example_open, example_copy, create_class, "
             "new_package, "
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
-            "move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, "
+            "move_class, read_file, save, catch_up, check_model, instantiate_model, get_messages, parse_text, icon, "
+            "diagram, "
             "put_back, add_graphic, set_icon, generate, export, simulate, run_result, cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
     out["ok"] = true;
-    if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]));
+    if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]), omc.last_classes());
     if (held && (op == "rename_class" || op == "move_class"))
       held->moved(in.value("file", ""), out["result"].value("file", ""));
   } catch (const Said& e) {
@@ -905,10 +907,15 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       [&](const json& change) {
         json m = change;
         m["op"] = "packages";
-        push(wire(m));
+        const auto told = shared ? guest_news(*shared, m, omc.last_classes()) : std::optional(m);
+        if (told) push(wire(*told));
       },
       // the engine's news (Podman starting, its machine missing…): every page says it, once, through the kit's toasts
-      [&](const json& event) {
+      [&](const json& news) {
+        const json m{{"op", "runtime"}, {"event", news}};
+        const auto told = shared ? guest_news(*shared, m) : std::optional(m);
+        if (!told) return;
+        const json event = told->at("event");
         const std::string name = event.value("event", "");
         std::lock_guard lock(mutex);
         if (name == "engine.starting" || name == "engine.start_failed" || name == "engine.machine_missing")

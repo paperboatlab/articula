@@ -92,3 +92,51 @@ test("Simulation setup (#111): Output and Simulation flags beside the solver, ke
     await close();
   }
 });
+
+test("a model's experiment is the setup it opens with, and a choice kept in this browser stays, the file as it was", {
+  skip,
+  timeout: 600_000,
+}, async () => {
+  const tmp = tempDir("articula-setup-own-");
+  const file = path.join(tmp, "work", "Decay.mo"),
+    text = MODEL.replace("end Decay", "  annotation(experiment(StopTime = 1, Interval = 0.05));\nend Decay");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, text);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const dlg = page.getByRole("dialog", { name: "Simulation setup" });
+    const intervals = dlg.getByRole("textbox", { name: "Output intervals" }),
+      heun = dlg.getByRole("radio", { name: /Heun/ }),
+      keep = dlg.getByRole("switch", { name: "Keep in the model" });
+    const open = async () => {
+      await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
+        timeout: 180_000,
+      });
+      await openNotch(page);
+      await page.locator(".notch-full .run-solver").click();
+      await dlg.waitFor();
+    };
+    await open();
+    assert.equal(await intervals.inputValue(), "20");
+    await shot(page, "setup-own");
+    // not in the model: another solver and more intervals
+    await keep.click();
+    await heun.click();
+    await intervals.fill("40");
+    await intervals.press("Tab");
+    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.waitFor({ state: "detached" });
+    await page.reload();
+    await open();
+    assert.equal(await keep.getAttribute("aria-checked"), "false");
+    assert.equal(await heun.getAttribute("aria-checked"), "true");
+    assert.equal(await intervals.inputValue(), "40");
+    await dlg.getByRole("button", { name: "Simulate", exact: true }).click();
+    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
+      timeout: 300_000,
+    });
+    assert.equal(fs.readFileSync(file, "utf8"), text);
+  } finally {
+    await close();
+  }
+});

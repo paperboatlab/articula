@@ -698,6 +698,53 @@ TEST_CASE("A class is read again from its file when something else wrote it, unl
   CHECK(state() == "gone");
 }
 
+TEST_CASE("An edit that was undone doesn't come back, and leaves the file to be followed (#624)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("undone");
+  const fs::path file = f.dir / "Tank.mo";
+  const auto tank = [](const std::string& k, const std::string& typed, const std::string& h = "h=2") {
+    return "model Tank\n  parameter Real k = " + k + "; // by hand\n  parameter Real " + h + ";\n" + typed +
+           "end Tank;\n";
+  };
+  put(file, tank("1", ""));
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  const json of = {{"model", "Tank"}, {"from", file.string()}};
+  const auto run = [&](json request) {
+    request.update(of);
+    const json reply = ask(omc, request);
+    INFO(request.dump() << " -> " << reply.dump());
+    REQUIRE(reply["ok"] == true);
+    return reply["result"];
+  };
+  const auto list = [&] { return mo::parse_value(omc.call("list(Tank)")).atom; };
+  const auto set = [&](const std::string& name, const std::string& value) {
+    const std::string call = "setElementModifierValue(Tank, " + name + ", $Code(=" + value + "))";
+    run({{"op", "omc"}, {"expr", call}});
+    return call;
+  };
+  const auto undo = [&](const std::string& was, const json& calls) {
+    json back = {{"op", "put_back"}, {"was", was}, {"after", list()}, {"calls", calls}};
+    back["parts"] = back["wires"] = json::array();
+    CHECK(run(back)["own"] == true);
+  };
+  const std::string first = list();
+  set("k", "3");
+  undo(first, json::array());
+  put(file, tank("1", "  Real one;\n"));
+  CHECK(held(omc)["unsaved"] == false);
+  CHECK(run({{"op", "catch_up"}})["state"] == "read");
+
+  // of two edits one was undone: the other alone goes into what somebody else wrote
+  const std::string call = set("h", "5"), second = list();
+  set("k", "3");
+  undo(second, json::array({call}));
+  put(file, tank("1", "  Real one;\n  Real two;\n"));
+  CHECK(held(omc)["unsaved"] == true);
+  CHECK(run({{"op", "save"}, {"calls", json::array({call})}})["others"] == true);
+  CHECK(read_text(file) == tank("1", "  Real one;\n  Real two;\n", "h=5"));
+}
+
 TEST_CASE("What is typed while omc reads a large file is no reason to ask at the next save (#615)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Fresh f("typing");

@@ -907,6 +907,8 @@ json op_save(Omc& omc, const json& in) {
   // somebody removed, renamed or moved it since: written again once the person was asked, who then names no text (#639)
   const bool again = in.contains("base") && in["base"].is_null();
   if (!there && !again && (in_place || (content && !save_as))) throw say("articula.msg.file-removed", {{"path", file}});
+  json out{{"file", file}};
+  if (!there) out["made"] = true;
   if (content) {
     // A file that says something else by now was written by another view or program, and writing over it would take
     // that back (#418).
@@ -921,16 +923,17 @@ json op_save(Omc& omc, const json& in) {
     fs::create_directories(fs::absolute(file).parent_path());
     omc.saves(of, false, [&] { write_file(file, listed + "\n"); });
   } else {
-    const std::string text = text_to_save(omc, model, source, in.value("calls", json()));
+    std::string text = text_to_save(omc, model, source, in.value("calls", json()));
+    std::string was = there ? read_whole(file) : "";
     const bool over = omc.changed_outside(of);
     // never over a change from outside before the person is asked (#420)
     if (over && says_other()) throw say("articula.msg.changed-on-disk", {{"path", file}});
     if (!there) fs::create_directories(fs::absolute(file).parent_path());
     omc.saves(of, true, [&] { write_file(file, text); });
     if (over) omc.read_again();  // what was written over the change is what omc has read from here on
+    out["was"] = kept_text(std::move(was));
+    out["now"] = kept_text(std::move(text));
   }
-  json out{{"file", file}};
-  if (!there) out["made"] = true;
   return out;
 }
 

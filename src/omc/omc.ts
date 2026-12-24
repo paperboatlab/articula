@@ -404,7 +404,7 @@ export class OmcClient {
   /**
    * Has omc read the Modelica Standard Library, where it hasn't yet: a part's icon asks for it. Aside, as that takes
    * seconds in which this window asks for other things. Nobody asked for it, so what omc says of it meanwhile (that it
-   * can't reach the package index, or finds no library) is told in the Console as information, not as errors.
+   * finds no library) is told in the Console as information, not as an error.
    */
   async readLibrary(): Promise<void> {
     this.unasked++;
@@ -432,6 +432,7 @@ export class OmcClient {
         if (m.id === 0) done(m);
       };
       side.onerror = () => done();
+      side.onclose = () => done(); // lost before the answer
       setTimeout(() => done(), within);
     });
   }
@@ -515,7 +516,7 @@ export class OmcClient {
     }
     if (msg.op === "log" && msg.text !== undefined) {
       const log: OmcLog = {
-        level: this.unasked ? "info" : (msg.level ?? "info"),
+        level: this.unasked && !msg.file ? "info" : (msg.level ?? "info"), // one with a file is about a model
         text: msg.text,
         ...(msg.file ? { file: msg.file } : {}),
         ...(msg.line !== undefined ? { line: msg.line } : {}),

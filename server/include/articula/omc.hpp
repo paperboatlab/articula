@@ -51,6 +51,9 @@ std::vector<OmcMessage> parse_messages(std::string_view raw);  // getErrorString
 // "Class X not found in scope <TOP>.": what a lookup by name says of a class omc hasn't loaded (the page asks
 // whether a package is loaded so); never about a model, whose lookups name its own scope
 bool lookup_noise(const OmcMessage& message);
+// omc looks for its package index each time it loads a library, and says as an error that it can't reach it: its
+// container has no network, on purpose. Nobody asked for the index there (an install runs an omc of its own, `script`)
+bool index_lookup(const OmcMessage& message);
 
 // Modelica libraries are yours, in every workspace (the owner, 2026-12-06): paperboat's packages in its user scope, what
 // `paperboat package add|list omc` installs and lists, so `paperboat addon list` and `package status` show them too.
@@ -163,6 +166,8 @@ class Omc {
   };
   void made(const std::filesystem::path& file, Edit edit);
   Edits edits(const std::filesystem::path& file);
+  // An undo has left the class `cls` of `file` with the edits `made` and no other.
+  void left(const std::filesystem::path& file, const std::string& cls, const std::vector<Edit>& made);
   // The edits made of `file` are taken back, every one: omc holds nothing of it that its file didn't say.
   void took_back(const std::filesystem::path& file);
   // Whether `file`, which omc read, holds something else by now or is gone.

@@ -781,6 +781,115 @@ TEST_CASE("a parameter made private moves alone with all it says, and no other b
   CHECK(op(omc, {{"op", "omc"}, {"expr", call("n", true)}})["msg"] == "articula.msg.draw-refused");
 }
 
+TEST_CASE("a parameter with a comment on its line is made private, and no other byte changes (#625)",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path file = store.base / "ws" / "Rig.mo";
+  fs::create_directories(file.parent_path());
+  const std::string own = "  parameter Real mass=0.1; // both\n", before = "model Rig   \"by hand\"\n",
+                    after = "  parameter Real  g=9.81,  n=2; /* two\n     lines */\n  Real x; // read\n",
+                    rest = "equation\n  x = mass*g;   // here\nend Rig;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto call = [](const std::string& name, bool hide) {
+    return "setComponentProperties(Rig, " + name + ", {false, false, false, " + (hide ? "true" : "false") +
+           ", false}, {\"parameter\"}, {false, false}, {\"\"})";
+  };
+  for (const std::string eol : {"\n", "\r\n"}) {
+    const auto lines = [&](const std::string& text) { return std::regex_replace(text, std::regex("\n"), eol); };
+    put(file, lines(before + own + after + "\n" + rest));
+    run({{"op", "open"}, {"file", file.string()}});
+    for (const bool hide : {true, false}) {
+      CHECK(run({{"op", "omc"}, {"expr", call("mass", hide)}}) == "true");
+      run({{"op", "save"}, {"model", "Rig"}, {"calls", {call("mass", hide)}}});
+      CHECK(read_text(file) == lines(before + after + (hide ? "\nprotected\n" + own : own + "\n") + rest));
+    }
+  }
+}
+
+TEST_CASE("an undo of a saved edit, and its redo, leave the file as it was written (#624)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path file = store.base / "ws" / "Lab.mo";
+  fs::create_directories(file.parent_path());
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto list = [&] { return mo::parse_value(omc.call("list(Lab.Rig)")).atom; };
+  const auto but = [](std::string from, const std::string& old, const std::string& now) {
+    REQUIRE(from.find(old) != std::string::npos);
+    return from.replace(from.find(old), old.size(), now);
+  };
+  const std::string load = "setElementModifierValue(Lab.Rig, mass, $Code(=0.5))",
+                    more = "setElementModifierValue(Lab.Rig, g, $Code(=1))";
+  // an undo past a save
+  const auto past = [](const json& on, const json& file, const json& calls) {
+    json out = json::object();
+    out["on"] = on, out["file"] = file, out["calls"] = calls;
+    return out;
+  };
+  for (const std::string eol : {"\n", "\r\n"}) {
+    const std::string text = std::regex_replace(
+        std::string(
+            "package Lab\n  model Rig   \"by hand\"\n    parameter Real mass = 0.1; // both\n"
+            "    parameter Real g=9.81,  h = 2;\n\n\n  end Rig;\n  model Other   Real o=1; end Other;\nend Lab;\n"),
+        std::regex("\n"), eol);
+    const std::string heavy = but(text, "mass = 0.1", "mass = 0.5"), both = but(heavy, "g=9.81", "g=1");
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    const auto save = [&](const json& calls) { return run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", calls}}); };
+    const auto edit = [&](const std::string& call) { CHECK(run({{"op", "omc"}, {"expr", call}}) == "true"); };
+    // back from what omc has now to `was`, which the file's own text with `calls` says or doesn't
+    const auto back = [&](const std::string& was, const json& calls) {
+      json ask = {{"op", "put_back"}, {"model", "Lab.Rig"},     {"from", file.string()},  {"was", was},
+                  {"after", list()},  {"parts", json::array()}, {"wires", json::array()}, {"calls", calls}};
+      const bool own = run(ask)["own"];
+      CHECK(list() == was);
+      return own;
+    };
+    const std::string first = list();
+    // undone and redone before any save
+    edit(load);
+    const std::string second = list();
+    CHECK(back(first, json::array()));
+    CHECK(back(second, json::array({load})));
+    const json one = save(json::array({load}));
+    CHECK(read_text(file) == heavy);
+    // undone after the save, and made again after that one
+    const json undone = json::array({past(one["was"], one["now"], json::array())});
+    CHECK(back(first, undone));
+    save(undone);
+    CHECK(read_text(file) == text);
+    CHECK(back(second, json::array({load})));
+    const json again = save(json::array({load}));
+    CHECK(read_text(file) == heavy);
+    // another edit saved over it, and the first of the two taken back alone
+    edit(more);
+    const std::string third = list();
+    const json two = save(json::array({more}));
+    CHECK(read_text(file) == both);
+    const json alone = json::array({past(again["was"], two["now"], json::array({more}))});
+    CHECK(back(but(third, "0.5", "0.1"), alone));
+    save(alone);
+    CHECK(read_text(file) == but(text, "g=9.81", "g=1"));
+    // calls that don't say what omc then has, and a save the server doesn't know: the file is laid out by omc
+    CHECK_FALSE(back(first, json::array({load})));
+    CHECK_FALSE(back(third, json::array({past("gone", two["now"], json::array())})));
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+  }
+}
+
 TEST_CASE("a parameter gets a new name wherever its model reads it, and no other byte changes (#592)",
           "[articula][omc]") {
   using Catch::Matchers::ContainsSubstring;

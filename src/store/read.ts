@@ -402,9 +402,7 @@ export async function readByCalls(
     params,
     ...(vars.length ? { vars } : {}),
     entries,
-    ...(own.icon ? { icon: own.icon } : {}),
-    ...(own.bases ? { iconBases: own.bases } : {}),
-    ...iconExtentOf(own),
+    ...iconOf(own),
     ...(diagram?.length ? { diagram } : {}),
     connectors,
     ...(undrawn.hidden ? { undrawn } : {}),
@@ -431,6 +429,16 @@ function iconExtentOf(own: OwnIcon, written?: number[][]): Pick<StudioModel, "ic
     Math.max(y1, y2),
   ];
   return iconExtent.join() === plateExtent(own.icon).join() ? {} : { iconExtent };
+}
+
+/** The model's icon as the server's `icon` answered it, for either way of reading a model. `iconBases`: how the shapes of
+ *  its base classes, the first ones in it, are written; without them set_icon takes those for the class's own. */
+function iconOf(own: OwnIcon, written?: number[][]): Pick<StudioModel, "icon" | "iconBases" | "iconExtent"> {
+  return {
+    ...(own.icon ? { icon: own.icon } : {}),
+    ...(own.bases ? { iconBases: own.bases } : {}),
+    ...iconExtentOf(own, written),
+  };
 }
 
 /** A parameter of the model's own, its value `raw` as the .mo writes it. */
@@ -655,8 +663,7 @@ async function fromInstance(
     params,
     ...(vars.length ? { vars } : {}),
     entries,
-    ...(own.icon ? { icon: own.icon } : {}),
-    ...iconExtentOf(own, inst.annotation?.Icon?.coordinateSystem?.extent),
+    ...iconOf(own, inst.annotation?.Icon?.coordinateSystem?.extent),
     connectors,
     ...(diagram.length ? { diagram } : {}),
     ...(undrawn.hidden ? { undrawn } : {}),

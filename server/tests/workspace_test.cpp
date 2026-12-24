@@ -372,8 +372,7 @@ TEST_CASE("an edit or a save names the file its class was read from", "[articula
   const std::vector<json> asked = {
       {{"op", "omc"}, {"expr", "addComponent(probe, Real, Tank)"}},
       {{"op", "add_graphic"}, {"tool", "rect"}, {"x", 0}, {"y", 0}},
-      {{"op", "set_icon"}, {"icon", icon}},
-      {{"op", "order_icon"}, {"was", json::array()}, {"order", json::array()}},
+      {{"op", "set_icon"}, {"icon", {{"was", icon}, {"now", icon}}}},
       {{"op", "save"}},
   };
   for (json request : asked) {

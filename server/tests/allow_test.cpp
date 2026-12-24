@@ -562,6 +562,15 @@ TEST_CASE("A save puts the window's edits into what another program wrote meanwh
   CHECK(read_text(file).find("typed") == std::string::npos);
   CHECK(read_text(file).ends_with("end Lab;\r\n// the end\r\n"));
 
+  // the icon drawn here, and typing there
+  const json shape = {{"t", "rect"}, {"x", 20}, {"y", 20}, {"w", 60}, {"h", 60}};
+  const json icon = {{"was", {{"g", json::array()}}}, {"now", {{"g", {shape}}}}};
+  REQUIRE(ask(omc, {{"op", "set_icon"}, {"model", "Lab.Tank"}, {"from", file.string()}, {"icon", icon}})["ok"] == true);
+  put(file, "// meanwhile\r\n" + read_text(file));
+  CHECK(save()["result"]["others"] == true);
+  CHECK(read_text(file).starts_with("// meanwhile\r\npackage Lab"));
+  CHECK(read_text(file).find("Icon(graphics = {Rectangle(extent = {{-60, -60}, {60, 60}}") != std::string::npos);
+
   // a part moved here, and its name's line changed there: both. Moved there, too: it asks
   const auto move = [&](const std::string& to) {
     edit("Lab.Pump", "updateComponent(p, Real, Lab.Pump, annotate=Placement(visible=true, " + to + "))");

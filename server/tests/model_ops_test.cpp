@@ -838,31 +838,8 @@ end Filtered;
   CHECK(kept("(x", "mat", driven) == kept("", "mat", driven));
 }
 
-TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)",
-          "[articula]") {
-  const std::string text = R"mo(model Mixer "a \"note\" annotation(Diagram(graphics = {}))"
-  // annotation(Diagram(graphics = {Line()}))
-  parameter Real R0 = 10;
-  Modelica.Blocks.Math.Gain k annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));
-  annotation(
-    experiment(StopTime = 2),
-    Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash)}));
-end Mixer;)mo";
-  const std::string line = mo::new_graphic("line", 0.4, -0.2);
-  CHECK(line == "Line(points = {{0, 0}, {70, 0}})");
-  CHECK(
-      mo::diagram_with(text, line) ==
-      R"(Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash), Line(points = {{0, 0}, {70, 0}})}))");
-  // a Diagram without graphics, none, no annotation at all
-  CHECK(mo::diagram_with("model M\n  annotation(Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}})));\nend M;",
-                         line) ==
-        "Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}}), graphics = {Line(points = {{0, 0}, {70, 0}})})");
-  CHECK(mo::diagram_with("model M\n  annotation(experiment(StopTime = 1));\nend M;", line) ==
-        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
-  CHECK(mo::diagram_with("model M\n  Real x annotation(Dialog(group = \"g\"));\nend M;", line) ==
-        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
-  CHECK(mo::diagram_with("model M\n  annotation(Diagram(graphics = {}));\nend M;", line) ==
-        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+TEST_CASE("T, ▭, ╱ add a graphic where the page asks for it (gap 05)", "[articula]") {
+  CHECK(mo::new_graphic("line", 0.4, -0.2) == "Line(points = {{0, 0}, {70, 0}})");
   CHECK(mo::new_graphic("text", 1, 2) == R"(Text(extent = {{1, 2}, {61, -8}}, textString = "A note"))");
   CHECK(mo::new_graphic("rect", 10.4, -20) == "Rectangle(extent = {{10, -20}, {70, -55}})");
   CHECK_THROWS(mo::new_graphic("system", 0, 0));

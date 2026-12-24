@@ -781,6 +781,97 @@ TEST_CASE("a parameter made private moves alone with all it says, and no other b
   CHECK(op(omc, {{"op", "omc"}, {"expr", call("n", true)}})["msg"] == "articula.msg.draw-refused");
 }
 
+TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#433)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string by_hand =
+      "package Lab\n  // the filter\n  model Low \"by hand\"\n    parameter Real k=1.50; // gain\n    Real   x,y;\n"
+      "  equation\n    x = k; y=x; // on\n    annotation (experiment(StopTime=1), // a run\n"
+      "      Icon(coordinateSystem(preserveAspectRatio=false), graphics={\n"
+      "        Rectangle(extent={{-80,80},{80,-80}}, lineColor={0,0,127}), // the frame\n"
+      "        Line(points={{-60.5,60},{-60.5,-55},{65,-55}}, color={28,108,200}),\n"
+      "        Text(extent={{-100,-82},{100,-100}}, textString=\"%name\")}));\n  end Low;\n"
+      "  model Other\n    Real o=1; // kept\n  end Other;\nend Lab;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto but = [](std::string from, const std::string& old, const std::string& now) {
+    REQUIRE(from.find(old) != std::string::npos);
+    return from.replace(from.find(old), old.size(), now);
+  };
+  for (const bool windows : {false, true}) {
+    INFO(windows);
+    const auto as_file = [&](const std::string& text) {
+      return windows ? "\xEF\xBB\xBF" + std::regex_replace(text, std::regex("\n"), "\r\n") : text;
+    };
+    const fs::path file = ws / "Lab.mo";
+    put(file, as_file(by_hand));
+    run({{"op", "open"}, {"file", file.string()}});
+    json calls = json::array(), old = json::array();
+    const auto draw = [&](const std::string& what, const auto& change) {
+      const json was = run({{"op", "icon"}, {"class", "Lab.Low"}})["icon"];
+      json now = was;
+      for (std::size_t i = 0; i < now["g"].size(); ++i) now["g"][i]["from"] = i;
+      change(now["g"]);
+      const json icon = {{"was", was}, {"now", now}, {"old", old}};
+      for (const json& one : run({{"op", "set_icon"}, {"model", "Lab.Low"}, {"icon", icon}, {"calls", calls}})["gone"])
+        old.push_back(one);
+      calls.push_back({{"icon", icon}});
+      INFO(what);
+    };
+    const auto saved = [&] {
+      run({{"op", "save"}, {"model", "Lab.Low"}, {"calls", calls}});
+      calls = json::array();
+      return read_text(file);
+    };
+    // moved and in another colour, and one more
+    draw("moved", [](json& g) { g[1]["p"] = {{25, 20}, {25, 80}, {90, 80}}; });
+    std::string want = but(by_hand, "{-60.5,60},{-60.5,-55},{65,-55}", "{-50.5,60},{-50.5,-55},{75,-55}");
+    CHECK(saved() == as_file(want));
+    draw("red", [](json& g) { g[0]["stroke"] = "thermal"; });
+    want = but(want, "{0,0,127}", "{185, 28, 28}");
+    CHECK(saved() == as_file(want));
+    // back to what they were, both at once: the file as it was
+    draw("back", [](json& g) {
+      g[0]["stroke"] = "translational";
+      g[1]["p"] = {{20, 20}, {20, 80}, {85, 80}};
+    });
+    CHECK(saved() == as_file(by_hand));
+
+    // with other edits nobody saved: a parameter, a part, a graphic on the diagram
+    const std::string set = "setElementModifierValue(Lab.Low, k, $Code(=2))", add = "addComponent(z, Real, Lab.Low)";
+    for (const std::string& call : {set, add}) {
+      run({{"op", "omc"}, {"expr", call}});
+      calls.push_back(call);
+    }
+    const json rect = {{"tool", "rect"}, {"x", 0}, {"y", 0}};
+    json graphic = rect;
+    graphic.update({{"op", "add_graphic"}, {"model", "Lab.Low"}, {"calls", calls}});
+    run(graphic);
+    calls.push_back({{"graphic", rect}});
+    draw("less", [](json& g) { g.erase(1); });
+    CHECK(run({{"op", "omc"}, {"expr", "getParameterValue(Lab.Low, k)"}}) == "\"2\"");
+    want = but(but(by_hand, "k=1.50", "k=2"),
+               "        Line(points={{-60.5,60},{-60.5,-55},{65,-55}}, color={28,108,200}),\n", "");
+    want = but(want, "    Real   x,y;\n", "    Real   x,y;\n    Real z;\n");
+    want = but(want, "\"%name\")})", "\"%name\")}), Diagram(graphics = {Rectangle(extent = {{0, 0}, {60, -35}})})");
+    CHECK(saved() == as_file(want));
+
+    // edits the page can't name: omc's text is written, with all of it
+    run({{"op", "omc"}, {"expr", "setElementModifierValue(Lab.Low, k, $Code(=3))"}});
+    draw("moved", [](json& g) { g[0]["x"] = 20; });
+    const std::string all = saved();
+    CHECK(all.find("k = 3") != std::string::npos);
+    CHECK(all.find("extent = {{-60, 80}, {100, -80}}") != std::string::npos);
+  }
+}
+
 TEST_CASE("a text save over a file that changed since it was read is refused (#418)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;

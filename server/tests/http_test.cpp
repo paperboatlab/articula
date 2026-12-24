@@ -1088,4 +1088,35 @@ TEST_CASE("a closed connection's number is no other's while its thread may still
   CHECK(::fcntl(ends[0], F_GETFD) == -1);
   ::close(ends[1]);
 }
+
+// Shut like that, the connection is found closed by both threads at once, and each writes why. What says it to the
+// server gets a copy of the reason: it was the text itself, which the other thread was writing.
+TEST_CASE("why a page's connection closed stays as it was said while another thread closes it too", "[server]") {
+  int ends[2];
+  REQUIRE(::socketpair(AF_UNIX, SOCK_STREAM, 0, ends) == 0);
+  const std::string upgrade =
+      "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+      "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+  REQUIRE(::send(ends[1], upgrade.data(), upgrade.size(), 0) == static_cast<ssize_t>(upgrade.size()));
+  auto socket = std::make_unique<ix::Socket>(ends[0]);
+  std::string error;
+  REQUIRE(socket->init(error));
+  ix::WebSocketTransport page;
+  REQUIRE(page.connectToSocket(std::move(socket), 10, false).success);
+  std::string said, later;
+  std::thread other;
+  page.setOnCloseCallback([&](uint16_t, const std::string& why, size_t, bool) {
+    if (other.joinable()) return;  // the other thread's own close
+    said = why;
+    other = std::thread([&] { page.close(1000, "the other thread's reason"); });
+    for (int i = 0; i < 30 && why == said; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    later = why;
+  });
+  ::close(ends[1]);  // the page is gone
+  page.dispatch(page.poll(), [](const std::string&, size_t, bool, ix::WebSocketTransport::MessageKind) {});
+  REQUIRE(other.joinable());
+  other.join();
+  CHECK(said == "Abnormal closure");
+  CHECK(later == said);
+}
 #endif

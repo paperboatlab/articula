@@ -29,10 +29,13 @@ set(USE_TLS OFF CACHE BOOL "" FORCE)
 set(USE_ZLIB OFF CACHE BOOL "" FORCE)
 set(IXWEBSOCKET_INSTALL OFF CACHE BOOL "" FORCE)
 pinned_url(ixwebsocket_url IXWEBSOCKET)
+# the patch's checksum is in its command: a changed patch reaches a build folder that has the one before
+set(ixwebsocket_patch ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-ixwebsocket.cmake)
+file(SHA256 ${ixwebsocket_patch} ixwebsocket_patch_sha256)
 FetchContent_Declare(ixwebsocket SYSTEM
   URL ${ixwebsocket_url}
   URL_HASH SHA256=${PIN_IXWEBSOCKET_SHA256}
-  PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-ixwebsocket.cmake)
+  PATCH_COMMAND ${CMAKE_COMMAND} -DPATCH=${ixwebsocket_patch_sha256} -P ${ixwebsocket_patch})
 
 FetchContent_MakeAvailable(nlohmann_json tomlplusplus ixwebsocket)
 

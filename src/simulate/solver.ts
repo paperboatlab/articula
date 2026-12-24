@@ -203,11 +203,20 @@ export const OPTIONS: SolverOptionInfo[] = [
 
 export const DEFAULTS: Record<string, number> = { tolerance: 1e-6, intervals: 500, start: 0 };
 
-// "squero" is Articula's name from before, kept so the settings a browser saved still load
-const key = (model: string) => `squero-solver:${model}`;
+const key = (model: string) => `articula-solver:${model}`;
+
+/** A choice saved under "squero", Articula's name from before, moves to today's name, once. */
+function moveOld(model: string): void {
+  const old = `squero-solver:${model}`;
+  const saved = localStorage.getItem(old);
+  if (saved === null) return;
+  if (localStorage.getItem(key(model)) === null) localStorage.setItem(key(model), saved);
+  localStorage.removeItem(old);
+}
 
 export function loadSolver(model: string): SolverChoice {
   try {
+    moveOld(model);
     const v = JSON.parse(localStorage.getItem(key(model)) ?? "null") as SolverChoice | null;
     if (v && SOLVERS.some((s) => s.id === v.method)) return v;
   } catch {

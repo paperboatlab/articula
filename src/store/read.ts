@@ -12,7 +12,8 @@ import type {
 } from "../model/types.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
-import { GRID, snap, toPx } from "./exprs.ts";
+import { asWritten } from "./diff.ts";
+import { COMMENT, GRID, placeIn, placementAnnotation, placementText, recordIn, snap, toPx, toUnits } from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import type { ArtLayer } from "../model/types.ts";
 
@@ -61,6 +62,107 @@ function placed(
     rotation: (((turn % 360) + 360) % 360) as Placement["rotation"],
     ...(flipX !== flipY ? { mirror: true } : {}),
   };
+}
+
+/** What a transformation's text says in numbers. `placed`: it has an origin of its own. */
+type Transformation = { origin: Pair; extent: [Pair, Pair]; turn: number; placed: boolean };
+type Pair = [number, number];
+
+/** The arguments of `record`, `transformation(…)`, once `change` has changed its numbers: one that stays is as it was
+ *  written. Null when it gives no extent. */
+function changed(record: string, change: (t: Transformation) => void): string | null {
+  const args = new Map<string, string>();
+  const list = record.slice(record.indexOf("(") + 1, -1).replace(new RegExp(COMMENT, "g"), "");
+  for (const [, key, value] of list.matchAll(/(\w+)\s*=\s*(.*?)\s*(?=,\s*\w+\s*=|$)/gs)) args.set(key!, value!);
+  const numbers = (key: string) => {
+    const of = args
+      .get(key)
+      ?.split(/[{},\s]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (of?.some((v) => !Number.isFinite(v)))
+      throw new Error("This part's Placement holds more than numbers: change it in the Text view");
+    return of;
+  };
+  const extent = numbers("extent");
+  if (extent?.length !== 4) return null;
+  const t: Transformation = {
+    origin: (numbers("origin") ?? [0, 0]) as Pair,
+    extent: [extent.slice(0, 2) as Pair, extent.slice(2) as Pair],
+    turn: numbers("rotation")?.[0] ?? 0,
+    placed: args.has("origin"),
+  };
+  change(t);
+  const pair = (p: Pair) => `{${p.map((v) => String(+v.toFixed(6))).join(", ")}}`;
+  const put = (key: string, now: number[], text: string) => {
+    const was = numbers(key) ?? now.map(() => 0);
+    if (now.some((v, i) => v !== was[i])) args.set(key, text);
+  };
+  put("origin", t.origin, pair(t.origin));
+  put("extent", t.extent.flat(), `{${t.extent.map(pair).join(", ")}}`);
+  put("rotation", [t.turn], Number.isInteger(t.turn) ? t.turn.toFixed(1) : String(+t.turn.toFixed(6)));
+  return [...args].map(([key, value]) => `${key}=${value}`).join(", ");
+}
+
+const middle = ([[x1, y1], [x2, y2]]: [Pair, Pair]): Pair => [(x1 + x2) / 2, (y1 + y2) / 2];
+
+/** Where its extent's middle stands: turned round the origin. */
+function centre({ origin, extent, turn }: Transformation): Pair {
+  const [cx, cy] = middle(extent);
+  const a = (turn * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(a), Math.sin(a)];
+  return [origin[0] + cx * cos - cy * sin, origin[1] + cx * sin + cy * cos];
+}
+
+/** Moves its origin, or its extent where it has neither an origin nor a turn. */
+function shift(t: Transformation, dx: number, dy: number) {
+  const by = ([x, y]: Pair): Pair => [x + dx, y + dy];
+  if (t.placed || t.turn) t.origin = by(t.origin);
+  else t.extent = [by(t.extent[0]), by(t.extent[1])];
+}
+
+/** `placement`, a part's Placement as its class has it, with the part's place moved to `to`: what an updateComponent
+ *  gives. Only the origin (or, without one, the extent's position), the turn and a mirrored extent change; the size, and
+ *  a number that stays, are as they were written (#533). A part with no place yet gets one of the usual size. */
+export function movedPlace(placement: string, to: Placement): string {
+  const place = changed(recordIn(placement, "transformation"), (t) => {
+    const from = placed(t.origin, t.extent, t.turn)!;
+    const [cx, cy] = middle(t.extent);
+    const [tx, ty] = toUnits(to.x, to.y);
+    const dx = to.x === from.x ? 0 : tx - t.origin[0] - cx;
+    const dy = to.y === from.y ? 0 : ty - t.origin[1] - cy;
+    const [[x1, y1], [x2, y2]] = t.extent;
+    if (!!from.mirror !== !!to.mirror)
+      t.extent = [
+        [x2, y1],
+        [x1, y2],
+      ];
+    const more = to.rotation - placed(t.origin, t.extent, t.turn)!.rotation;
+    if (more && (cx || cy)) {
+      // a turn goes round the origin: it moves to the part's centre first, or the part would swing round the corner
+      t.origin = centre(t);
+      t.extent = t.extent.map(([x, y]) => [x - cx, y - cy]) as [Pair, Pair];
+    }
+    if (more) [t.turn, t.placed] = [(((t.turn + more) % 360) + 360) % 360, true];
+    shift(t, dx, dy);
+  });
+  return place === null ? placeIn(placementAnnotation(to)) : `Placement(transformation(${place}))`;
+}
+
+const OUT = { left: [-1, 0], right: [1, 0], top: [0, 1], bottom: [0, -1] } as const;
+
+/** `placement` with the connector moved on its class's icon, to `to` on the edge `side`: what an updateComponent gives.
+ *  Its size and turn stay, and how far it stood out of the icon's `extent` (#535). Without an iconTransformation it stood
+ *  there as on the diagram, and gets one like it. */
+export function movedOnIcon(placement: string, to: Pair, side: keyof typeof OUT, extent: number[]): string {
+  const [x1, y1, x2, y2] = extent as [number, number, number, number];
+  const own = recordIn(placement, "iconTransformation") || recordIn(placement, "transformation");
+  const place = changed(own, (t) => {
+    const [x, y] = centre(t);
+    const out = Math.max(0, x1 - x, x - x2, y1 - y, y - y2);
+    shift(t, to[0] + OUT[side][0] * out - x, to[1] + OUT[side][1] * out - y);
+  });
+  return `Placement(iconTransformation(${place ?? `origin={${to.join(", ")}}, extent={{-10, -10}, {10, 10}}`}))`;
 }
 
 /** A wire's bends from `getNthConnectionAnnotation`: `{Line(true, {0,0}, 0, {{x,y},…}, …)}`, ends dropped. */
@@ -244,8 +346,8 @@ export async function readByCalls(
   // getSimulationOptions: {startTime, stopTime, tolerance, numberOfIntervals, interval}
   const stopTime = Number(atom(list(parseValue(await omc.call(`getSimulationOptions(${name})`).catch(() => "{}")))[1]));
   const own = await omc
-    .op<{ icon?: StudioModel["icon"]; connectors?: StudioModel["connectors"] }>("icon", { class: name })
-    .catch(() => ({}) as { icon?: StudioModel["icon"] });
+    .op<OwnIcon & { connectors?: StudioModel["connectors"] }>("icon", { class: name })
+    .catch((): OwnIcon => ({}));
   // its own Diagram(graphics), read without evaluating the class
   const { art: diagram } = await omc
     .op<{ art?: ArtLayer[] }>("diagram", { class: name })
@@ -259,11 +361,33 @@ export async function readByCalls(
     ...(vars.length ? { vars } : {}),
     entries,
     ...(own.icon ? { icon: own.icon } : {}),
+    ...iconExtentOf(own),
     ...(diagram?.length ? { diagram } : {}),
     connectors,
     ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
   };
+}
+
+type OwnIcon = { icon?: StudioModel["icon"]; art?: ArtLayer[] };
+
+/** The coordinates an icon's drawing is saved in (the server's set_icon): [x1, y1, x2, y2]. */
+export const plateExtent = ({ w = 1, h = 1 }: { w?: number; h?: number } = {}) =>
+  [-100 * w, -100 * h, 100 * w, 100 * h] as [number, number, number, number];
+
+/** The icon's own coordinate system, where it isn't the usual one: `written`, else that of its drawing, which a base
+ *  class may give. */
+function iconExtentOf(own: OwnIcon, written?: number[][]): Pick<StudioModel, "iconExtent"> {
+  const e = written?.flat() ?? own.art?.at(-1)?.extent;
+  if (e?.length !== 4 || !e.every(Number.isFinite)) return {};
+  const [x1, y1, x2, y2] = e as [number, number, number, number];
+  const iconExtent: StudioModel["iconExtent"] = [
+    Math.min(x1, x2),
+    Math.min(y1, y2),
+    Math.max(x1, x2),
+    Math.max(y1, y2),
+  ];
+  return iconExtent.join() === plateExtent(own.icon).join() ? {} : { iconExtent };
 }
 
 async function readParams(
@@ -303,7 +427,11 @@ type Inst = {
   name: string;
   restriction?: string;
   elements?: Element[];
-  annotation?: { experiment?: { StopTime?: number }; Diagram?: { graphics?: unknown[] } };
+  annotation?: {
+    experiment?: { StopTime?: number };
+    Icon?: { coordinateSystem?: { extent?: number[][] } };
+    Diagram?: { graphics?: unknown[] };
+  };
   connections?: { lhs: Cref; rhs: Cref; annotation?: { Line?: { points?: number[][] } } }[];
 };
 
@@ -411,6 +539,8 @@ async function fromInstance(
     Object.assign(connectors, look.connectors);
     const t = e.annotation?.Placement?.transformation;
     const placement = (t && placed(t.origin, t.extent, t.rotation)) ?? auto(index);
+    const written = t ? placementText(e.annotation!.Placement!) : "";
+    if (written !== undefined) asWritten.set(placement, written);
     index++;
     const each: string[] = [];
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));
@@ -456,9 +586,7 @@ async function fromInstance(
   const values = new Map(params.map((p) => [p.id, String(p.default)]));
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
   const stopTime = stopTimeOf(inst) ?? 1;
-  const own = await omc
-    .op<{ icon?: StudioModel["icon"] }>("icon", { class: name })
-    .catch(() => ({}) as { icon?: StudioModel["icon"] });
+  const own = await omc.op<OwnIcon>("icon", { class: name }).catch((): OwnIcon => ({}));
   // its own Diagram(graphics), when it has any: the server's `diagram` reads them as it reads a class's Icon
   const diagram = inst.annotation?.Diagram?.graphics?.length
     ? (await omc.op<{ art: ArtLayer[] }>("diagram", { class: name }).catch(() => ({ art: [] }))).art
@@ -472,6 +600,7 @@ async function fromInstance(
     ...(vars.length ? { vars } : {}),
     entries,
     ...(own.icon ? { icon: own.icon } : {}),
+    ...iconExtentOf(own, inst.annotation?.Icon?.coordinateSystem?.extent),
     connectors,
     ...(diagram.length ? { diagram } : {}),
     ...(undrawn.hidden ? { undrawn } : {}),

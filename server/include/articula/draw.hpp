@@ -16,4 +16,9 @@ namespace articula {
 // isn't there) and articula.msg.draw-refused (it can't be done in place).
 std::string drawn(std::string_view text, std::string_view model, const std::vector<std::string>& calls);
 
+// The same rule for omc's own copy of the class: the annotation of a component, `(Placement(…), Dialog(…))` as omc's
+// getElementAnnotation gives it, with the place the page's updateComponent `call` gives (#533). omc's own updateComponent
+// drops what the call doesn't say: the part's place on the icon, a `visible`, a Dialog.
+std::string placed(std::string_view annotation, std::string_view call);
+
 }  // namespace articula

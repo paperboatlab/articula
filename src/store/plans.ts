@@ -6,6 +6,7 @@ import { syncPortsWithEntries } from "../icon/look.ts";
 import type { Connection, StudioModel } from "../model/types.ts";
 import * as x from "./exprs.ts";
 import { movedOnIcon, plateExtent } from "./read.ts";
+import { freshName } from "./splice.ts";
 import { endOf, hasWire, portOf, split, wireError } from "./wires.ts";
 
 /** "R1.R" sets a part's modifier; "J" a top-level parameter's default, made (public) first when it isn't there. */
@@ -226,6 +227,28 @@ export function freeSpot(
     if (!taken(p)) return { ...p, rotation: 0 };
   }
   return { ...start, rotation: 0 };
+}
+
+/** A copy beside each of the parts `names`, with its modifiers, as one edit; and what the copies are called. */
+export function duplicateExprs(model: StudioModel, names: string[]): { exprs: string[]; made: string[] } {
+  const parts = [...model.components];
+  const exprs: string[] = [];
+  const made: string[] = [];
+  for (const { class: cls, placement, params } of model.components.filter((c) => names.includes(c.name))) {
+    const { rotation, mirror } = placement;
+    const spot = freeSpot({ ...model, components: parts }, { x: placement.x + 40, y: placement.y + 40 });
+    const name = freshName(
+      cls,
+      parts.map((c) => c.name),
+    );
+    const at = { ...spot, rotation, mirror };
+    exprs.push(x.addComponent(model.name, cls, name, at));
+    for (const [param, value] of Object.entries(params))
+      exprs.push(x.setModifier(model.name, `${name}.${param}`, value));
+    parts.push({ name, class: cls, params, placement: at, ports: [] });
+    made.push(name);
+  }
+  return { exprs, made };
 }
 
 /** The edits as omc calls, one per changed row: "" goes back to the class's value (the modifier removed). `each`:

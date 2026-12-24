@@ -19,6 +19,9 @@ export interface LiveText {
   /** False when there is no drawing to take back, or someone changed its lines since: then nothing happens. */
   undoDraw(): boolean;
   redoDraw(): boolean;
+  /** Whether there is a drawing to take back, or to make again: someone may have changed its lines since. */
+  canUndoDraw(): boolean;
+  canRedoDraw(): boolean;
   /** With the file's own line ends. */
   text(): string;
   /** Until `joined`, the text is empty and takes no edits. */

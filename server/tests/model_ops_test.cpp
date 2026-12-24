@@ -962,3 +962,40 @@ TEST_CASE("a run started right after a Cancel works (#415)", "[articula][omc]") 
   CHECK(cancel.get()["ok"] == true);
   fs::remove_all(dir);
 }
+
+TEST_CASE("draw answers a live text with the diagram's edits in it, and writes nothing (#517)", "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-draw-op-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Rig.mo";
+  std::ofstream(file) << "model Rig\nend Rig;\n";  // the live text is ahead of the file
+  mo::Omc omc(in_tmp());
+  const auto draw = [&](const json& text, const json& edit, const char* model = "Rig") {
+    return op(omc,
+              {{"id", 1}, {"op", "draw"}, {"path", file.string()}, {"model", model}, {"text", text}, {"edit", edit}},
+              mo::Session{{}, file});
+  };
+  const std::string live = "model Rig\r\n  Amp a; // Ben's\r\nend Rig;\r\n";
+  const json made = draw(live, {{"exprs",
+                                 {"setComponentModifierValue(Rig, a.k, $Code(=2))",
+                                  "addComponent(b, Lab.Amp, Rig, annotate=Placement(visible=true, "
+                                  "transformation=transformation(origin={0, 0})))"}}});
+  INFO(made.dump());
+  REQUIRE(made["ok"] == true);
+  CHECK(made["result"] == json{{"text",
+                                "model Rig\r\n  Amp a(k = 2); // Ben's\r\n  Lab.Amp b annotation(\r\n    Placement("
+                                "visible = true, transformation(origin = {0, 0})));\r\nend Rig;\r\n"}});
+  CHECK(read_text(file) == "model Rig\nend Rig;\n");
+
+  const json one = {{"exprs", {"deleteComponent(a, Rig)"}}};
+  CHECK(draw("model Rig\n  Amp a", one)["msg"] == "articula.msg.does-not-parse");
+  CHECK(draw("model Rig\nend Rig;\n", one)["msg"] == "articula.msg.draw-gone");
+  CHECK(draw(live, {{"exprs", {"loadFile(\"/etc/passwd\")"}}})["msg"] == "articula.msg.draw-refused");
+  CHECK(draw(live, one, "Modelica.Blocks")["msg"] == "articula.msg.bad-request");
+  for (const json& edit : {json(), json(1), json::object(), json{{"exprs", "deleteComponent(a, Rig)"}},
+                           json{{"exprs", {1}}}, json{{"exprs", std::vector<std::string>(1001, "a")}}})
+    CHECK(draw(live, edit)["msg"] == "articula.msg.bad-request");
+  for (const json& text : {json(), json(1), json(std::string((std::size_t{8} << 20) + 1, ' '))})
+    CHECK(draw(text, one)["msg"] == "articula.msg.bad-request");
+  fs::remove_all(dir);
+}

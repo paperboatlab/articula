@@ -24,7 +24,7 @@ function table() {
   const host = new Set<string>();
   const run = new Set<string>();
   const add = (rule: string, op: string) => {
-    if (rule === "host" || rule === "allows") host.add(op);
+    if (rule === "host" || rule === "allows" || rule === "use_draw") host.add(op);
     if (rule === "runs") run.add(op);
   };
   for (const [, list, rule] of cpp.matchAll(/for \(const char\* op : \{([^}]*)\}\)\s*rows\.emplace\(op, (\w+)\);/g))
@@ -33,7 +33,7 @@ function table() {
   // the rows that are functions: what their rule asks for
   for (const [, op, name] of cpp.matchAll(/\{"(\w+)", (\w+_rule)\}/g)) {
     const body = new RegExp(`bool ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`).exec(cpp)![0];
-    for (const [, rule] of body.matchAll(/\b(host|runs)\(shared, in\)/g)) add(rule, op);
+    for (const [, rule] of body.matchAll(/\b(host|runs|use_draw)\(shared, in\)/g)) add(rule, op);
   }
   return { host, run };
 }

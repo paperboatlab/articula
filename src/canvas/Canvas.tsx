@@ -60,6 +60,7 @@ import {
   type DragEvent,
 } from "react";
 import { DRAG_TYPE } from "../library/Library.tsx";
+import { useGuestWhy } from "../shell/guest.ts";
 import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
 import { arrayEnd, freeSpot } from "../store/plans.ts";
@@ -200,6 +201,8 @@ type Props = {
 export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const { model, selection } = api;
   const locked = !!api.readOnly; // rotate, flip, delete and the rest go through the store, which refuses them
+  const guestWhy = useGuestWhy("diagram.draw");
+  const drawOff = api.readOnly ?? guestWhy;
   // a wire dropped on an array port: the picker for its element, at the port
   const [pick, setPick] = useState<
     (NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; at: ActionPoint }) | null
@@ -388,24 +391,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
 
   const duplicateSelected = useCallback(async () => {
     if (!selection.length) return;
-    const newNames: string[] = [];
-    for (const name of selection) {
-      const part = model.components.find((c) => c.name === name);
-      if (part) {
-        const spot = freeSpot(model, { x: part.placement.x + 40, y: part.placement.y + 40 });
-        const placedName = await actions.place(part.class, {
-          ...spot,
-          rotation: part.placement.rotation,
-          mirror: part.placement.mirror,
-        });
-        for (const [k, v] of Object.entries(part.params)) {
-          await api.setParam(`${placedName}.${k}`, v);
-        }
-        newNames.push(placedName);
-      }
-    }
-    if (newNames.length) api.select(newNames);
-  }, [selection, model, actions, api]);
+    const made = await actions.duplicate(selection);
+    if (made.length) api.select(made);
+  }, [selection, actions, api]);
 
   const deleteSelected = useCallback(() => {
     if (wire || selection.length) {
@@ -559,8 +547,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                       key={t}
                       size="sm"
                       aria-pressed={tool === t}
-                      disabled={locked}
-                      title={locked ? api.readOnly : `${what}: then a click on the diagram`}
+                      disabled={!!drawOff}
+                      title={drawOff ?? `${what}: then a click on the diagram`}
                       aria-label={what}
                       onClick={() => setTool(tool === t ? null : t)}
                     >

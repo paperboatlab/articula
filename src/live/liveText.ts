@@ -1,7 +1,7 @@
 // One file's live text in a window, over collab's session: the text with this person's text history, the diagram history
 // beside it (drawHistory.ts), and the window's presence for the file. The others' changes move both histories and are in
 // neither.
-import { history, historyField } from "@codemirror/commands";
+import { history, historyField, redo, undo } from "@codemirror/commands";
 import { ChangeSet, EditorState, type Extension, type Text, Transaction } from "@codemirror/state";
 import { type EditorView, ViewPlugin } from "@codemirror/view";
 import { fileTextHistory, followView } from "@paperboatlab/collab/client";
@@ -66,7 +66,10 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     changed();
   };
   const step = (back: ReturnType<DrawHistory["undo"]>) => {
-    if (!back) return false;
+    if (!back) {
+      changed(); // a step whose lines somebody changed is let go
+      return false;
+    }
     apply(back.changes);
     send(back.changes, back.breaks);
     return true;
@@ -154,6 +157,8 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     },
     undoDraw: () => joined() && step(draws.undo()),
     redoDraw: () => joined() && step(draws.redo()),
+    canUndoDraw: () => draws.has(undo),
+    canRedoDraw: () => draws.has(redo),
     text: () => session.text,
     status: () => session.status(),
     save: () => session.save(),

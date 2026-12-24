@@ -3,6 +3,7 @@
 /** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
  *  the page loads. Its banner tops the stage. */
 import { ExampleBanner, exampleFromUrl, examplePackage, hubsWindow, type Log, type useToasts } from "@paperboatlab/ui";
+import type { DocStates } from "@paperboatlab/ui/editor";
 import type { Hub } from "@paperboatlab/ui/hub";
 import {
   baseName,
@@ -41,6 +42,7 @@ export type AppHub = Hub & { root: string };
 export type PlaceOf = {
   actions: Actions;
   current: string | null;
+  docStates: DocStates;
   docs: Doc[];
   editorHandle: RefObject<TextEditorHandle | null>;
   example: PlaceExample | null;
@@ -79,6 +81,7 @@ export function usePlace(o: PlaceOf) {
   const {
     actions,
     current,
+    docStates,
     docs,
     editorHandle,
     example,
@@ -400,6 +403,8 @@ export function usePlace(o: PlaceOf) {
   const saveAsTo = async (path: string) => {
     const old = model?.file;
     const editor = editorHandle.current;
+    const from = guest || old === path ? undefined : old;
+    if (from) docStates.rename(from, path); // the new file takes its place, and its undo
     try {
       if (guest) path = await saveCopy(path);
       else {
@@ -420,6 +425,7 @@ export function usePlace(o: PlaceOf) {
         setDocs((list) => list.filter((d) => d.file !== old));
       }
     } catch (e) {
+      if (from) docStates.rename(path, from);
       const id =
         e instanceof Error && "copyWritten" in e ? "articula.msg.save-as-copy-written" : "articula.msg.not-saved";
       fail(e as Error, id);

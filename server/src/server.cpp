@@ -577,11 +577,14 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
           "addComponent",      "deleteComponent",           "addConnection",
           "deleteConnection",  "setComponentModifierValue", "setElementModifierValue",
           "setParameterValue", "setComponentProperties",    "updateComponent",
-          "updateConnection",  "addClassAnnotation"};
+          "updateConnection",  "addClassAnnotation",        "renameComponentInClass"};
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
-      out["result"] = page_call(omc, expr);
+      const std::string answer = page_call(omc, expr), cls = edited_class(expr);
+      if (!cls.empty() && answer != "false" && !answer.empty())
+        omc.made(text_of(omc.call("getSourceFile(" + cls + ")")), {cls, expr});
+      out["result"] = answer;
     } else if (entry) {
       std::optional<AskedToRun> asked;
       // asking after a served export, or stopping it, runs nothing
@@ -599,6 +602,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       const auto there = carries ? omc.read_files() : std::vector<fs::path>{};
       out["result"] = entry->run(omc, in, session);
       omc.took_away(there);
+      // a save that took in what another program wrote meanwhile: that wasn't written here
+      if (out["result"].contains("others")) before.reset();
       if (before && !entry->asked) omc.carry(*before);
       else if (before && out["result"].contains("path"))  // an export, which takes long: what it wrote, and no more
         omc.carry(*before, out["result"]["path"].get<std::string>());

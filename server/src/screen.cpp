@@ -15,6 +15,8 @@
 #include <optional>
 #include <stdexcept>
 
+#include "articula/splice.hpp"
+
 namespace articula::screen {
 
 namespace {
@@ -226,19 +228,6 @@ bool from_file(const std::vector<Token>& t, std::size_t i) {
   const bool ends = after >= t.size() || t[after].kind == 's' || is(after, ";") || is(after, ",") || is(after, ")") ||
                     is(after, "annotation");
   return !(is(i + 2, "false") && ends);
-}
-
-bool keyword(std::string_view t) {
-  static const std::set<std::string_view> words = {
-      "algorithm",    "and",           "annotation",  "block",     "break",      "class",     "connect",  "connector",
-      "constant",     "constrainedby", "der",         "discrete",  "each",       "else",      "elseif",   "elsewhen",
-      "encapsulated", "end",           "enumeration", "equation",  "expandable", "extends",   "external", "false",
-      "final",        "flow",          "for",         "function",  "if",         "import",    "impure",   "in",
-      "initial",      "inner",         "input",       "loop",      "model",      "not",       "operator", "or",
-      "outer",        "output",        "package",     "parameter", "partial",    "protected", "public",   "pure",
-      "record",       "redeclare",     "replaceable", "return",    "stream",     "then",      "true",     "type",
-      "when",         "while",         "within"};
-  return words.contains(t);
 }
 
 bool class_kind(std::string_view t) {

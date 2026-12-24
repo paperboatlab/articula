@@ -4,6 +4,7 @@
 #include "articula/said.hpp"
 #include "articula/screen.hpp"
 #include "articula/posix.hpp"
+#include "articula/write.hpp"
 #include "shared.hpp"
 #include "text.hpp"
 
@@ -346,6 +347,7 @@ struct Omc::Impl {
   json lease;
   // host folder → the path omc sees (the lease's mounts); empty natively, where they are the same
   std::vector<std::pair<std::string, std::string>> paths;
+  // read by any thread (a window that opens): written under state_mutex
   fs::path workdir;
   std::string version;
   std::string backend;
@@ -370,6 +372,7 @@ struct Omc::Impl {
   struct Read {
     std::string digest;    // what the file held then
     bool unsaved = false;  // omc holds changes of it that nobody saved: it isn't read over them
+    Edits edits = {};      // and which, of which text
   };
   std::map<fs::path, Read> read_as;
   // A shared hub whose guests may run code: what the live text wrote since the server started, by file, from what each
@@ -533,8 +536,11 @@ struct Omc::Impl {
       if (!options.writable_project) args["readonly"] = true;
     }
     lease = control_call("acquire", args);
-    backend = lease.value("backend", "");
-    workdir = lease.value("work", "");
+    {
+      std::lock_guard lock(state_mutex);
+      backend = lease.value("backend", "");
+      workdir = lease.value("work", "");
+    }
     paths.clear();
     if (backend != "native") {  // the manifest's default mounts (paperboat/docs/control.md)
       if (!options.project.empty()) paths.emplace_back(fs::absolute(options.project).string(), "/work/project");
@@ -555,7 +561,10 @@ struct Omc::Impl {
     json hello;
     if (!read_frame(hello, Clock::now() + 2min) || hello.value("type", "") != "hello")
       throw OmcError("omc said no hello");
-    version = hello["runtime"].value("version", "");
+    {
+      std::lock_guard lock(state_mutex);
+      version = hello["runtime"].value("version", "");
+    }
     started_once = true;
     exchange("cd(" + quote(workdir.string()) + ")",
              options.timeout);  // builds and results land in the lease's work folder
@@ -638,8 +647,19 @@ struct Omc::Impl {
     if (expr.starts_with("loadFile(")) seen = allow::read_by(first_string(expr));
     auto out = exchange(expr, timeout);
     if (out == "true")
-      for (auto& [file, held] : seen) read_as.insert_or_assign(file.lexically_normal(), Read{std::move(held)});
+      for (auto& [file, held] : seen) {
+        Read& read = read_as.insert_or_assign(file.lexically_normal(), Read{std::move(held)}).first->second;
+        keep_text(file, read);
+      }
     return out;
+  }
+
+  // The text omc read, of a file of the project: a library's isn't edited.
+  void keep_text(const fs::path& file, Read& read) const {
+    const fs::path within = file.lexically_relative(options.project);
+    if (within.empty() || *within.begin() == "..") return;
+    std::string text = read_whole(file);
+    if (allow::sha256(text) == read.digest) read.edits.text = std::move(text);
   }
 
   // omc's answer to `expr`, asked with the session up and past every check: a session that gives none is an error.
@@ -1028,13 +1048,28 @@ void Omc::saves(const fs::path& of, bool held, const std::function<void()>& writ
   write();
   if (Impl::Read* read = impl_->record(of)) {
     read->unsaved = false;
-    if (held && was_current) read->digest = allow::digest(of);
+    read->edits = {};
+    if (held && was_current) {
+      read->digest = allow::digest(of);
+      impl_->keep_text(of, *read);
+    }
   }
 }
 
 void Omc::holds_unsaved(const fs::path& file) {
   const std::lock_guard lock(impl_->mutex);
   if (Impl::Read* read = impl_->record(file)) read->unsaved = true;
+}
+
+void Omc::made(const fs::path& file, Edit edit) {
+  const std::lock_guard lock(impl_->mutex);
+  if (Impl::Read* read = impl_->record(file)) read->edits.made.push_back(std::move(edit));
+}
+
+Omc::Edits Omc::edits(const fs::path& file) {
+  const std::lock_guard lock(impl_->mutex);
+  const Impl::Read* read = impl_->record(file);
+  return read ? read->edits : Edits{};
 }
 
 bool Omc::changed_outside(const fs::path& file) {
@@ -1182,14 +1217,23 @@ OmcState Omc::state() const {
   std::lock_guard lock(impl_->state_mutex);
   return impl_->state;
 }
-std::string Omc::version() const { return impl_->version; }
+std::string Omc::version() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->version;
+}
 std::string Omc::error() const {
   std::lock_guard lock(impl_->state_mutex);
   return impl_->failure;
 }
 void Omc::on_status(StatusFn fn) { impl_->status_fn = std::move(fn); }
-std::string Omc::workdir() const { return impl_->workdir.string(); }
-std::string Omc::mode() const { return impl_->backend; }
+std::string Omc::workdir() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->workdir.string();
+}
+std::string Omc::mode() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->backend;
+}
 std::string Omc::omc_path(const std::string& host) const { return impl_->to_omc(host); }
 std::string Omc::host_path(const std::string& omc) const { return impl_->from_omc(omc); }
 
@@ -1278,6 +1322,7 @@ const std::vector<std::string>& allowed_calls() {
       "getParameterValue",  // read-only: the canvas
       "setParameterValue",
       "setComponentProperties",
+      "renameComponentInClass",  // made in the class's text (page_call): omc's own leaves the old name in modifiers
       "updateComponent",
       "updateConnection",
       "setElementModifierValue",  // the component dialog: an array's `each fixed`, merged into its modifier

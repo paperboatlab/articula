@@ -47,12 +47,11 @@ std::string first_string(std::string_view expr) {
 std::string edited_class(std::string_view expr) {
   // where each edit names its class, the first argument being 0
   static const std::map<std::string_view, std::size_t> edits = {
-      {"addClassAnnotation", 0},     {"addComponent", 2},
-      {"addConnection", 2},          {"deleteComponent", 1},
-      {"deleteConnection", 2},       {"setComponentModifierValue", 0},
-      {"setComponentProperties", 0}, {"setElementModifierValue", 0},
-      {"setElementAnnotation", 0},   {"setParameterValue", 0},
-      {"updateComponent", 2},        {"updateConnection", 0}};
+      {"addClassAnnotation", 0},        {"addComponent", 2},           {"addConnection", 2},
+      {"deleteComponent", 1},           {"deleteConnection", 2},       {"renameComponentInClass", 0},
+      {"setComponentModifierValue", 0}, {"setComponentProperties", 0}, {"setElementModifierValue", 0},
+      {"setElementAnnotation", 0},      {"setParameterValue", 0},      {"updateComponent", 2},
+      {"updateConnection", 0}};
   const auto edit = edits.find(called(expr));
   if (edit == edits.end()) return "";
   std::size_t n = 0, start = expr.find('(') + 1;
@@ -207,6 +206,7 @@ const std::set<std::string_view>& reading_functions() {
                                                    "parseString",
                                                    "readFile",
                                                    "regularFileExists",
+                                                   "renameComponentInClass",
                                                    "save",
                                                    "saveTotalModel",
                                                    "setCommandLineOptions",

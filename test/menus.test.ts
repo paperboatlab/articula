@@ -208,6 +208,19 @@ test("the splash says Podman is starting while its machine starts, and the engin
   assert.equal(engineSaid({ event: "runtime.emulated" }, starting), starting);
 });
 
+test("Ctrl K: a command's row says what the command says, and its menu", () => {
+  const save = {
+    ...searchCommand(() => {}),
+    id: "x",
+    quiet: false,
+    menu: "file",
+    description: "Starts a new, empty model.",
+  };
+  const [row] = commandItems([save]);
+  assert.equal(row.description, "Starts a new, empty model.");
+  assert.equal(row.menu, "File");
+});
+
 test("Ctrl K: Open example: <name> for each example, in no menu, Enter opens it (paperboat#72)", () => {
   const opened: string[] = [];
   const examples = [

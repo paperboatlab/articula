@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -193,6 +194,9 @@ class Omc {
   std::vector<OmcMessage> messages();
   // The messages from the last drain, without asking omc again.
   std::vector<OmcMessage> last_messages() const;
+  // The top-level classes omc held when it was last asked for them (`getClassNames()`, which each page's Library asks as
+  // it opens and as something is loaded). Never waits for omc.
+  std::set<std::string> last_classes() const;
   // `getErrorString()` as the last drain saw it; clears the cache (a client's read).
   std::string take_errors();
   // Forgets the last drain, so a new operation starts with a clean read.

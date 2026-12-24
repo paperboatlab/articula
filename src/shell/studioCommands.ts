@@ -33,7 +33,6 @@ import type { ConsoleTab } from "../state/console.ts";
 import type { Dialog } from "../state/dialogs.ts";
 import { type PageState, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
-import { freeSpot } from "../store/plans.ts";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { articulaCommands, type Focus, type Stage, showSource } from "./commands.ts";
 import { f1Key, HELP, keyWords } from "./docs.ts";
@@ -368,7 +367,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
   add.current = (cls) => {
     if (!model || !api) return;
     setStageView("diagram");
-    void actions.place(cls, freeSpot(model)).then((name) => api.select([name]));
+    void actions.place(cls).then((name) => name && api.select([name]));
   };
   const off = !model ? "open a model first" : api?.readOnly;
   const parts = useMemo<SearchItem[]>(

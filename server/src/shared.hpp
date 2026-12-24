@@ -5,6 +5,7 @@
 // shared.cpp; what isn't listed there is the host's.
 
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -56,8 +57,13 @@ std::vector<std::string> guest_rows();
 // and the screenshots. Throws the refusal for anything else.
 void guest_http(const Shared& shared, std::string_view method, std::string_view path, const std::string& name = {});
 
-// What of an op's result a guest gets: `recent` keeps the hub's own entries, without the host's home.
-json guest_result(const Shared& shared, const std::string& op, json result);
+// What of an op's result a guest gets: `recent` keeps the hub's own entries, without the host's home; `examples` those
+// of Paperboat and of the hub; `packages` the libraries a guest may hear of (`loaded`: the classes omc holds).
+json guest_result(const Shared& shared, const std::string& op, json result, const std::set<std::string>& loaded = {});
+
+// What of a push to every page a guest hears: a change of the libraries for those they may hear of; of the container
+// engine which engine or runtime, and how it is going. None: nothing of it is theirs.
+std::optional<json> guest_news(const Shared& shared, json message, const std::set<std::string>& loaded = {});
 
 // Whether an omc expression only reads: one call of a reading function whose arguments are names, numbers and strings.
 bool reads_only(std::string_view expr);

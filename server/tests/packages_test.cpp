@@ -221,9 +221,9 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
   CHECK(done["line"] == "installing buildings 10.0.0");
   const json refused = wait(op(omc, {{"op", "package_install"}, {"package", "ibpsa"}, {"version", "3.0.1"}}));
   CHECK(refused["state"] == "failed");
-  CHECK(
-      refused["error"] ==
-      "paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\n");  // its words, not its progress
+  // all it said, its steps too: the page picks the line that says why
+  CHECK(refused["error"] ==
+        "resolving\npaperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\n");
   // words that would be an option or a path: refused, and the CLI never asked
   CHECK(op(omc, {{"op", "package_install"}, {"package", "--from"}, {"version", "1.0.0"}})["ok"] == false);
   CHECK(op(omc, {{"op", "package_install"}, {"package", "ibpsa"}, {"version", "../x"}})["ok"] == false);

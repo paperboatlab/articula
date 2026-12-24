@@ -9,7 +9,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MslOffer } from "../../src/library/MslOffer.tsx";
 
-type Shown = { id: number; title: string; detail?: string; state?: string };
+type Shown = { id: number; title: string; detail?: string; state?: string; actions?: { label: string }[] };
 declare global {
   interface Window {
     calls: string[];
@@ -21,6 +21,9 @@ document.documentElement.dataset.app = "articula";
 window.calls = [];
 window.toasts = [];
 const mode = new URLSearchParams(location.search).get("mode") ?? "install";
+// all that paperboat said, as the server sends it: its step, then why
+const IN_ITS_WAY =
+  "checking modelica-standard-library against your packages (modelica)…\npaperboat: ModelicaServices is in its way:\nyours is 4.1.0\n";
 const adds = [{ what: "Modelica library", name: "Modelica 4.0.0+maint.om" }];
 
 const omc = {
@@ -48,9 +51,7 @@ const omc = {
       window.calls.push(`package_install_state ${args.job}`);
       await new Promise((r) => setTimeout(r, 100));
       return (
-        mode === "replace"
-          ? { state: "failed", line: "", error: "paperboat: ModelicaServices is in its way" }
-          : { state: "done", line: "", error: "" }
+        mode === "replace" ? { state: "failed", line: "", error: IN_ITS_WAY } : { state: "done", line: "", error: "" }
       ) as T;
     }
     throw new Error(`no op ${op}`);

@@ -281,6 +281,39 @@ test("each edit of the diagram is in the file and on the other's diagram, and on
   }
 });
 
+test("parts one adds right after another each have a name and a place of their own (#626)", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { ada, ben, close, errors, disk } = await twoOnRig();
+  try {
+    const before = disk();
+    await ada.getByRole("tab", { name: "Library" }).click();
+    await ada.getByPlaceholder("Search components, ports, domains…").fill("Lab.Amp");
+    const card = ada.locator(".library-card", { has: ada.getByTitle("Lab.Amp", { exact: true }) });
+    for (let i = 0; i < 3; i++) await card.dblclick();
+    const added = () =>
+      [...disk().matchAll(/^ {2}Lab\.Amp (\w+) annotation\(.*(?:\n.*)?(origin ?= ?\{[^}]*\})/gm)].map((m) => [
+        m[1],
+        m[2],
+      ]);
+    assert.ok(await until(() => added().length === 3), disk());
+    assert.deepEqual(new Set(added().map(([name]) => name)), new Set(["A1", "A2", "A3"]));
+    assert.equal(new Set(added().map(([, place]) => place)).size, 3, disk());
+    assert.ok(await until(async () => (await ben.locator(".react-flow__node").count()) === 6), "Ben sees all of them");
+    assert.deepEqual(await seen(ben), await seen(ada));
+    await ada.locator(".canvas").focus();
+    for (let left = 2; left >= 0; left--) {
+      await ada.keyboard.press("ControlOrMeta+z");
+      assert.ok(await until(() => added().length === left), disk());
+    }
+    assert.equal(disk(), before);
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
 test("the icon one draws is in the file and on the other's screen, with everything else as it was", {
   skip,
   timeout: 120_000,

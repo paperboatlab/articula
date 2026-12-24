@@ -61,7 +61,7 @@ std::string color(const std::string& stroke) {
 // A graphic as two are compared: as the page sends one nobody touched. It may name a default token, makes a flat shape
 // 5 wide or high, and rounds an arc's angles (sanitizePrim in src/icon/look.ts).
 json plain(json g) {
-  for (const char* key : {"written", "inherited"}) g.erase(key);
+  for (const char* key : {"written", "inherited", "place"}) g.erase(key);
   for (const auto& [key, token] : std::initializer_list<std::pair<const char*, const char*>>{
            {"stroke", "ink"}, {"weight", "normal"}, {"dash", "solid"}, {"fill", "none"}, {"font", "sans"}})
     if (g.value(key, "") == token) g.erase(key);
@@ -73,7 +73,7 @@ json plain(json g) {
 }
 
 // For each graphic of `now`, the one of `was` it came from: itself unchanged, else the same shape restyled, else one of
-// the same kind and colours, moved or resized. Null for a new one.
+// the same kind and colours, moved or resized; with its `place` there. Null for a new one.
 std::vector<json> came_from(const json& now, const json& was) {
   const auto shape = [](const json& g) {
     json out = plain(g);
@@ -90,6 +90,7 @@ std::vector<json> came_from(const json& now, const json& was) {
       for (std::size_t j = 0; out[i].is_null() && j < was.size(); ++j)
         if (!used[j] && key(now[i]) == key(was[j])) {
           out[i] = was[j];
+          out[i]["place"] = j;
           used[j] = true;
         }
   };
@@ -123,10 +124,16 @@ std::string icon_annotation(const json& icon, const json& was) {
   std::string
       graphics;  // an icon with nothing drawn has no `graphics`: omc won't load a model that says graphics={} (#72)
   bool first = true;
+  std::size_t bases = 0;  // the place after the last shape left to a base
   const std::vector<json> before = came_from(icon.at("g"), was);
   for (std::size_t n = 0; n < before.size(); ++n) {
     const json& g = icon.at("g")[n];
-    if (before[n].is_object() && before[n].value("inherited", false) && plain(g) == plain(before[n])) continue;
+    // a base's shapes are drawn first, in their order: one that is now over a shape written here is written too
+    if (before[n].is_object() && before[n].value("inherited", false) && plain(g) == plain(before[n]) && first &&
+        before[n]["place"] >= bases) {
+      bases = before[n]["place"].get<std::size_t>() + 1;
+      continue;
+    }
     const std::string t = g.value("t", "");
     const std::string stroke = kept(g, before[n], "stroke", "ink", color(g.value("stroke", "ink")));
     const std::string weight = pick(g, "weight", {{"thin", "0.1"}, {"normal", "0.25"}, {"wire", "0.5"}}, "normal");

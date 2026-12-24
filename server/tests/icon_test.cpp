@@ -471,6 +471,9 @@ TEST_CASE("set_icon writes only the class's own shapes, however often it is save
   model Bare
     extends Base;
   end Bare;
+  model Under
+    extends Base;
+  end Under;
   model Copied
     extends Base;
     annotation(Icon(graphics={Line(points={{-90,0},{90,0}}, color={40,40,220})}));
@@ -512,6 +515,23 @@ end Inherits;
     CHECK(read("Own")["g"] == icon["g"]);
     CHECK(save("Own", read("Own")) == first);
   }
+
+  // a base's shape brought over the class's own, and one recoloured under the others: drawn in the order asked for
+  const auto kinds = [](const json& g) {
+    std::string out;
+    for (const json& shape : g) out += shape["t"].get<std::string>() + " ";
+    return out;
+  };
+  icon = read("Own");
+  std::swap(icon["g"][2], icon["g"][3]);
+  const std::string over = save("Own", icon);
+  CHECK(kinds(read("Own")["g"]) == "line rect arc text arc ");
+  CHECK(save("Own", read("Own")) == over);
+  icon = read("Under");
+  icon["g"][1]["fill"] = "thermal";
+  const std::string under = save("Under", icon);
+  CHECK(kinds(read("Under")["g"]) == "line rect arc rect arc ");
+  CHECK(save("Under", read("Under")) == under);
 
   // nothing of its own: a shape drawn and taken away again leaves no graphics
   icon = read("Bare");

@@ -4,6 +4,7 @@
 
 import type { Placement } from "../model/types.ts";
 import * as x from "./exprs.ts";
+import type { Change } from "./journal.ts";
 
 export type PartSnap = { class: string; params: Record<string, string>; placement: Placement; each?: string[] };
 export type WireSnap = { a: string; b: string; points?: [number, number][] };
@@ -13,20 +14,19 @@ type Parts = { components: { name: string; placement: Placement }[] };
 export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[]; params: Record<string, ParamSnap> };
 
 /** An edit of this window, for its undo (#538): the class's text before it and after it, as omc lists it, what the class
- *  had, and what was sent. A step of the history knows a part's class, values and place, and nothing else of its
- *  declaration. `anew`: `isAnew` of something in it. */
-export type Edited = {
+ *  had, and what it did to the journal. A step of the history knows a part's class, values and place, and nothing else
+ *  of its declaration. `anew`: `isAnew` of something in it. */
+export type Edited = Change & {
   was: string;
   after: string | null;
   had: Graph;
-  sent: object[];
   anew: boolean;
 };
 /** A part moved to `to`; `as`: how its Placement was written there, for an undo to put back (undefined: not known). */
 export type Move = { part: string; class: string; to: Placement; as?: string };
 /** Parts, parameters and wires that an edit took, back as the statements they were; none named: the whole class is what
- *  it was before that edit. */
-export type Back = { of: Edited; parts: string[]; wires: [string, string][] };
+ *  it was before that edit. `changes`: what is taken back for it, the last one first. */
+export type Back = { of: Edited; changes: Change[]; parts: string[]; wires: [string, string][] };
 /** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, or what an
  *  edit took. */
 export type Edit = string | Move | Back;
@@ -197,7 +197,7 @@ export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edi
     });
     if (!parts.length && !wires.length && !values.length) continue;
     const names = [...parts, ...values.map(([name]) => name)];
-    out.push({ of, parts: names, wires: wires.filter(x.isNamed).map((w) => [w.a, w.b]) });
+    out.push({ of, changes: [of], parts: names, wires: wires.filter(x.isNamed).map((w) => [w.a, w.b]) });
     Object.assign(params, Object.fromEntries(values));
     for (const name of parts) here[name] = of.had.parts[name]!;
     for (const w of wires) nowWires.set(key(w), w);
@@ -233,23 +233,31 @@ export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edi
 
 /** The edits of an undo or a redo to `then`. `text`: the class's now. Where only `edited` made the one of the other, and
  *  something was written anew for it, it is the class's text as it was: omc's calls leave a declaration in another place,
- *  without its `final`, an empty `protected`, or an empty `equation` after the first wire (#583, #415). */
-export function goBack(model: string, now: Graph, then: Graph, text: string | null, edited: Edited[]): Edit[] {
+ *  without its `final`, an empty `protected`, or an empty `equation` after the first wire (#583, #415). So it is where
+ *  `saved` says that some of it is in the file (#624). */
+export function goBack(
+  model: string,
+  now: Graph,
+  then: Graph,
+  text: string | null,
+  edited: Edited[],
+  saved: (changes: Change[]) => boolean = () => false,
+): Edit[] {
   const edits = restoreExprs(model, now, then, edited);
   if (!edits.length) return edits;
   let anew = edits.some(isAnew);
   let after = text;
   let next = now;
-  const sent: object[] = [];
+  const changes: Change[] = [];
   for (const one of edited) {
     if (one.after === null || one.after !== after) break;
     // it changed what no step holds, as the simulation setup kept in the model: that stays
     if (one.was !== after && !restoreExprs(model, one.had, next).length) break;
     next = one.had;
     anew ||= one.anew;
-    sent.push(...one.sent);
+    changes.push(one);
     if (!restoreExprs(model, one.had, then).length)
-      return anew ? [{ of: { ...one, after: text, sent }, parts: [], wires: [] }] : edits;
+      return anew || saved(changes) ? [{ of: { ...one, after: text }, changes, parts: [], wires: [] }] : edits;
     after = one.was;
   }
   return edits;

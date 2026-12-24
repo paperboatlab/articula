@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -48,6 +49,7 @@
 #include <unistd.h>
 #endif
 
+#include "articula/allow.hpp"
 #include "articula/draw.hpp"
 #include "articula/generate.hpp"
 #include "articula/guard.hpp"
@@ -272,11 +274,31 @@ std::string icon_in(const std::string& text, const std::string& model, const jso
   return with_icon(text, model, change, &gone);
 }
 
-// `text` with one edit of the page's: its call to omc, what put_back was given, a graphic or an icon it drew.
+// The texts kept_text keeps, the last one last, by their digest
+std::mutex kept_mutex;
+std::deque<std::pair<std::string, std::string>> kept;
+
+std::string kept_as(const std::string& name) {
+  const std::lock_guard lock(kept_mutex);
+  const auto one = std::ranges::find(kept, name, &std::pair<std::string, std::string>::first);
+  if (one == kept.end()) throw say("articula.msg.draw-refused", {{"why", "that save is too long ago"}});
+  return one->second;
+}
+
+// `text` with one edit of the page's: its call to omc, what put_back was given, an undo of what was saved, a graphic or
+// an icon it drew.
 std::string with_call(const std::string& text, const std::string& model, const json& call, json& gone) {
   if (call.is_string()) return drawn(text, model, {call});
+  if (call.contains("on")) {
+    const auto now = text_with(kept_as(call["on"]), model, call.at("calls"));
+    if (!now) throw say("articula.msg.draw-refused", {{"why", "the text before that save doesn't take it"}});
+    return carried(text, kept_as(call.at("file")), *now);
+  }
   if (call.contains("graphic")) return with_graphic(text, model, "Diagram", graphic_of(call["graphic"]));
   if (call.contains("icon")) return icon_in(text, model, call["icon"], gone);
+  // the class as omc listed it: no text of the file's says that
+  if (call.at("parts").empty() && call.at("wires").empty())
+    throw say("articula.msg.draw-refused", {{"why", "an undo that the file's text doesn't know"}});
   return put_back(text, within(model) + call.at("was").get<std::string>(), model,
                   call.at("parts").get<std::vector<std::string>>(),
                   call.at("wires").get<std::vector<std::pair<std::string, std::string>>>());
@@ -284,8 +306,19 @@ std::string with_call(const std::string& text, const std::string& model, const j
 
 }  // namespace
 
+std::string kept_text(std::string text) {
+  constexpr std::size_t most = 100, bytes = std::size_t{64} << 20;
+  std::string name = allow::sha256(text);
+  const std::lock_guard lock(kept_mutex);
+  std::erase_if(kept, [&](const auto& one) { return one.first == name; });
+  kept.emplace_back(name, std::move(text));
+  std::size_t all = 0;
+  for (const auto& one : kept) all += one.second.size();
+  for (; kept.size() > 2 && (kept.size() > most || all > bytes); kept.pop_front()) all -= kept.front().second.size();
+  return name;
+}
+
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls) {
-  if (!calls.is_array()) return std::nullopt;
   try {
     return text_with(read_whole(source), model, calls);
   } catch (const Said&) {}  // the file is gone
@@ -293,6 +326,7 @@ std::optional<std::string> file_with(const std::string& source, const std::strin
 }
 
 std::optional<std::string> text_with(std::string text, const std::string& model, const json& calls) {
+  if (!calls.is_array()) return std::nullopt;
   json gone = json::array();
   try {
     text = drawn(text, model, {});
@@ -304,6 +338,24 @@ std::optional<std::string> text_with(std::string text, const std::string& model,
 }
 
 namespace {
+
+// The text of the file `source` as omc read it, or as the last save left it, and as the file has it where that isn't
+// known
+std::string text_read(Omc& omc, const std::string& source) {
+  std::string text = omc.edits(source).text;
+  return text.empty() ? read_whole(source) : text;
+}
+
+// That text with `edits`, each of its class
+std::optional<std::string> read_with(Omc& omc, const std::string& source, const std::vector<Omc::Edit>& edits) {
+  std::optional<std::string> text;
+  try {
+    text = text_read(omc, source);
+  } catch (const Said&) {}  // the file is gone
+  for (const auto& [cls, call] : edits)
+    if (text) text = text_with(std::move(*text), cls, json::array({call}));
+  return text;
+}
 
 // Makes omc's class `cls`, of the file `source`, what `text` says. Answers its listing.
 std::string load(Omc& omc, const std::string& cls, const std::string& source, const std::string& text) {
@@ -323,7 +375,7 @@ bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::
   };
   if (file) {
     try {
-      if (load(omc, cls, source, alone(as_read(as_utf8(*file)), cls)) == text) return true;
+      if (same_but_comments(load(omc, cls, source, alone(as_read(as_utf8(*file)), cls)), text)) return true;
     } catch (const Said&) {}  // the class isn't in it
   }
   if (listing(omc, cls) != text) load_text();
@@ -344,7 +396,9 @@ std::string page_call(Omc& omc, const std::string& expr) {
   static const std::regex asks(R"(^\s*getElementAnnotation\(\s*([\w.]+)\.(\w+)\s*\)\s*$)");
   const auto in_text = [&](const std::string& model, const std::string& text) -> std::string {
     const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
-    hold(omc, model, text.substr(within(model).size()), file_with(source, model, json::array({expr})));
+    std::vector<Omc::Edit> edits = omc.edits(source).made;
+    edits.push_back({model, expr});
+    hold(omc, model, text.substr(within(model).size()), read_with(omc, source, edits));
     return "true";
   };
   std::smatch m;
@@ -381,7 +435,8 @@ std::string page_call(Omc& omc, const std::string& expr) {
 // Ctrl Z after a Delete (#538): the components `parts` and the connections `wires` of `was`, the class's text before
 // it, back as the statements they were, where omc's calls would make new ones of what the canvas knows. `after` is the
 // text the Delete left: where it is still that, the class is `was` again. `calls`: the edits the class then has that
-// its file hasn't. `own` in the answer: the file's own text with those edits says all of it.
+// its file hasn't. `own` in the answer: the file's own text with those edits says all of it, and they are what a save
+// writes.
 json op_put_back(Omc& omc, const json& in) {
   const std::string model = user_model(in);
   std::vector<std::string> parts;
@@ -398,8 +453,13 @@ json op_put_back(Omc& omc, const json& in) {
   const std::string now = listing(omc, model), was = in["was"], name = short_name(model);
   const bool same = in.contains("after") && in["after"] == now;
   const std::string text = same ? alone(was, name) : put_back(now, was, name, parts, wires);
-  const bool own = hold(omc, model, text, file_with(source, model, in.value("calls", json())));
-  omc.made(source, {model, {{"was", was}, {"parts", parts}, {"wires", wires}}});
+  const json calls = in.value("calls", json());
+  std::vector<Omc::Edit> left;
+  if (calls.is_array())
+    for (const json& call : calls) left.push_back({model, call});
+  const bool own = hold(omc, model, text, calls.is_array() ? read_with(omc, source, left) : std::nullopt);
+  if (own) omc.left(source, model, left);
+  else omc.made(source, {model, {{"was", was}, {"parts", parts}, {"wires", wires}}});
   return {{"own", own}};
 }
 

@@ -1089,6 +1089,16 @@ Omc::Edits Omc::edits(const fs::path& file) {
   return read ? read->edits : Edits{};
 }
 
+void Omc::left(const fs::path& file, const std::string& cls, const std::vector<Edit>& made) {
+  const std::lock_guard lock(impl_->mutex);
+  Impl::Read* read = impl_->record(file);
+  if (!read) return;
+  std::vector<Edit>& all = read->edits.made;
+  std::erase_if(all, [&](const Edit& one) { return one.cls == cls; });
+  all.insert(all.end(), made.begin(), made.end());
+  read->unsaved = !all.empty();
+}
+
 void Omc::took_back(const fs::path& file) {
   const std::lock_guard lock(impl_->mutex);
   if (Impl::Read* read = impl_->record(file)) read->unsaved = false, read->edits.made.clear();

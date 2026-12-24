@@ -216,13 +216,12 @@ export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edi
   return out;
 }
 
-/** The edits of an undo or a redo to `then`. `text`: the class's now. For another parameter of the model it is the class's
- *  text as it was, where only `edited` made the one of the other (#583): omc's calls leave a declaration in another place,
- *  without its `final`, or an empty `protected`. */
+/** The edits of an undo or a redo to `then`. `text`: the class's now. Where only `edited` made the one of the other, and
+ *  something was written anew for it, it is the class's text as it was: omc's calls leave a declaration in another place,
+ *  without its `final`, an empty `protected`, or an empty `equation` after the first wire (#583, #415). */
 export function goBack(model: string, now: Graph, then: Graph, text: string | null, edited: Edited[]): Edit[] {
   const edits = restoreExprs(model, now, then, edited);
-  if (Object.keys({ ...now.params, ...then.params }).every((name) => sameParam(now.params[name], then.params[name])))
-    return edits;
+  if (!edits.length) return edits;
   let anew = edits.some(isAnew);
   let after = text;
   const sent: object[] = [];

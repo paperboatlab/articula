@@ -423,7 +423,7 @@ test("undo sets, adds and removes the model's own parameters (#583)", () => {
   ]);
 });
 
-test("undo of a parameter puts the class's text back while only this window has changed it (#583)", () => {
+test("undo puts the class's text back while only this window has changed it (#583)", () => {
   const [one, two, three] = ["1", "2", "3"].map((v) => own({ k: real(v) })) as [Graph, Graph, Graph];
   const edit = (was: string, after: string, had: Graph, anew = true): Edited => ({
     ...{ model: "M", was, after, had, anew },
@@ -441,6 +441,13 @@ test("undo of a parameter puts the class's text back while only this window has 
     "setElementModifierValue(M, k, $Code(=1))",
   ]);
   assert.deepEqual(goBack("M", two, two, "b", [first]), []);
+
+  // the first wire: omc's call leaves an empty `equation` (#415)
+  const wired = { ...one, wires: [{ a: "a.y", b: "b.u" }] };
+  assert.deepEqual(goBack("M", wired, one, "b", [first]), whole(first));
+  // a Delete writes nothing anew: its undo keeps the file's own text
+  const cut = edit("b", "c", wired, false);
+  assert.deepEqual(goBack("M", one, wired, "c", [cut]), restoreExprs("M", one, wired, [cut]));
 });
 
 test("a step of the undo keeps what somebody else has done to a parameter (#583)", () => {

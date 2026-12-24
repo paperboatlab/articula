@@ -836,6 +836,41 @@ bool saved_into(Omc& omc, const fs::path& file) {
 
 }  // namespace
 
+// The class `model` as its file has it by now, which another window, another program or a guest of the hub wrote (#615):
+// omc reads the file again. {state}: "read"; "same", when omc has it already; "kept", when it can't: the file is half
+// typed, or a window has unsaved edits of it, which its next save joins (saved_into); "gone", the file or the class in it.
+// `messages`: what omc says of a text it can't read, as parse_text has them.
+json op_catch_up(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  const fs::path file = text_of(omc.call("getSourceFile(" + model + ")"));
+  const auto is = [](const char* state) { return json{{"state", state}, {"messages", json::array()}}; };
+  std::error_code ec;
+  if (file.empty()) return is("same");
+  if (!fs::is_regular_file(file, ec)) return is("gone");
+  const std::string text = as_read(as_utf8(read_whole(file)));
+  const auto unread = [&](bool whole) {
+    const std::string found = omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")");
+    json out = is(whole || parse_value(found).items.empty() ? "kept" : "gone");
+    out["messages"] = messages_json(omc.messages());
+    return out;
+  };
+  try {
+    alone(text, model);
+  } catch (const Said&) {  // omc says whether it can't be read, or is a text without the class
+    return unread(false);
+  }
+  if (!omc.changed_outside(file)) return is("same");
+  // edits that were all undone are none to keep
+  const Omc::Edits edits = omc.edits(file);
+  std::optional<std::string> now = edits.text;
+  for (const auto& [cls, call] : edits.made)
+    if (now) now = text_with(*now, cls, json::array({call}));
+  if (!edits.made.empty() && now == edits.text) omc.took_back(file);
+  omc.read_again();
+  // written again while omc read it: what it read is new all the same
+  return omc.edits(file).text == edits.text && omc.changed_outside(file) ? unread(true) : is("read");
+}
+
 json op_save(Omc& omc, const json& in) {
   const std::string model = user_model(in);
   std::string file = in.value("file", "");

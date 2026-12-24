@@ -142,6 +142,7 @@ json op_config();
 json op_read_file(Omc& omc, const json& in);
 json op_move_class(const json& in);
 json op_save(Omc& omc, const json& in);
+json op_catch_up(Omc& omc, const json& in);
 trash::Folder trash_here();
 json trash_keep();
 json op_screenshots();

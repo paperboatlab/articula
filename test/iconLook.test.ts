@@ -22,6 +22,7 @@ import {
   snapTo5,
   syncPortsWithEntries,
   updatePrimTokens,
+  samePlaces,
 } from "../src/icon/look.ts";
 import { createFakeStudio } from "./fake.ts";
 
@@ -216,4 +217,13 @@ test("a parameter's new name goes into the texts of the icon that say it, and in
   const icon: IconDef = { g: [text("k = {k}, {kk}, k"), text("{j}{k}"), { t: "rect", x: 0, y: 0, w: 10, h: 10 }] };
   const now = renamedIn(icon, new Map([["k", "gain"]]));
   assert.deepEqual(now.g, [text("k = {gain}, {kk}, k"), text("{j}{gain}"), icon.g[2]]);
+});
+
+test("the chosen shapes are the same ones once the drawing is read again (#615)", () => {
+  const [a, b, c] = [10, 20, 30].map((x): Prim => ({ t: "rect", x, y: 0, w: 5, h: 5 }));
+  const wide: Prim = { t: "rect", x: 20, y: 0, w: 50, h: 5 };
+  assert.deepEqual(samePlaces([a!, b!], [c!, a!, b!], [0, 1]), [1, 2], "one comes before them");
+  assert.deepEqual(samePlaces([a!, b!, c!], [a!, c!], [1, 2]), [1], "one is gone");
+  assert.deepEqual(samePlaces([a!, b!, c!], [a!, wide, c!], [1]), [1], "changed where it is");
+  assert.deepEqual(samePlaces([a!, a!], [a!, a!], [1]), [1], "two alike");
 });

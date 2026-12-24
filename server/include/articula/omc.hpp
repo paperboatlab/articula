@@ -163,6 +163,8 @@ class Omc {
   };
   void made(const std::filesystem::path& file, Edit edit);
   Edits edits(const std::filesystem::path& file);
+  // The edits made of `file` are taken back, every one: omc holds nothing of it that its file didn't say.
+  void took_back(const std::filesystem::path& file);
   // Whether `file`, which omc read, holds something else by now or is gone.
   bool changed_outside(const std::filesystem::path& file);
   // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc

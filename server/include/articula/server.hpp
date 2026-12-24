@@ -50,6 +50,8 @@
 //   config    {}                                → {path, text|null}  the user's articula.toml, null when absent
 //   config_write {text}                        → {path}             write it, making the folder
 //   save      {model}                           → {file}             `save(model)`: the model's own .mo
+//   catch_up  {model}                           → {state, messages}  the class's file, which another program wrote, read
+//                                                  again: "read", "same", "kept" (half typed, unsaved edits) or "gone"
 //   icon      {class}                           → {icon, connectors, notice}
 //                                                  the imported look of a class (`paperboat modelica icon`)
 //   set_icon  {model, icon: {was, now, bases?, extent?, old?}, calls?}

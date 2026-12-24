@@ -82,7 +82,7 @@ export const isHeld = (e: unknown) => HELD.has((e as { id?: string } | null)?.id
 const SAID_ABOVE = new Set([...HELD, "articula.msg.changed-outside"]);
 
 /** The ops after which what was held back of the folder's code may no longer be. */
-const ALLOWS = new Set(["allow_code", "export", "open", "save", "simulate", "transfer"]);
+const ALLOWS = new Set(["allow_code", "catch_up", "export", "open", "save", "simulate", "transfer"]);
 
 /** The ops that may switch the open folder or hub. */
 const MOVES = new Set(["open", "open_folder", "connect", "close_workspace"]);

@@ -179,8 +179,7 @@ TEST_CASE("a change that can't be made in place is refused, and says why", "[dra
   CHECK(refusal(tank, "Tank", moving("nothing")) == "articula.msg.draw-gone");
   CHECK(refusal(tank, "Tank", "deleteComponent(h, Other)") == "articula.msg.draw-refused");
   CHECK(refusal(tank, "Other", "deleteComponent(h, Other)") == "articula.msg.draw-gone");
-  CHECK(refusal(tank, "Tank", "addClassAnnotation(Tank, annotate=experiment(StopTime=1))") ==
-        "articula.msg.draw-refused");
+  CHECK(refusal(tank, "Tank", "addClassAnnotation(Tank, annotate=Icon(graphics={}))") == "articula.msg.draw-refused");
   CHECK(refusal("model E\n  extends B;\nend E;\n", "E", "deleteComponent(x, E)") == "articula.msg.draw-refused");
   for (const std::string broken : {"model A\n  Real x(start = 1;\nend A;\n", "model A\n  Real x;\n",
                                    "model A\n  Real x;\nend B;\n", "model A \"open\nend A;\n"}) {
@@ -420,6 +419,15 @@ TEST_CASE("the changed text is the model omc's own call makes", "[omc][draw]") {
     REQUIRE(there.find("error evaluating") == std::string::npos);
     CHECK(read(mo::drawn(plain, "Tank", {call}), "") == there);
   }
+  // a kept simulation setup: what the new one doesn't say goes, as omc has it
+  const std::string timed =
+      but(plain, "Documentation(info", "experiment(StopTime = 3, Tolerance = 1e-3), Documentation(info");
+  const std::string setup = "addClassAnnotation(Tank, annotate=experiment(StartTime=0, StopTime=5, Interval=0.01))";
+  const auto kept = [&](const std::string& text, const std::string& call) {
+    read(text, call);
+    return omc.call("getSimulationOptions(Tank)") + omc.call("getAnnotationNamedModifiers(Tank, \"experiment\")");
+  };
+  CHECK(kept(mo::drawn(timed, "Tank", {setup}), "") == kept(timed, setup));
   // omc's deleteComponent does nothing to one of several names in a statement: here omc only reads what is left
   for (const std::string name : {"spare", "last"}) {
     INFO(name);
@@ -733,4 +741,219 @@ TEST_CASE("changed connections and modifiers are the model omc's own calls make"
     CHECK(read(mo::drawn(plain, "Rig", calls), {}) == there);
   }
   CHECK(read(mo::drawn(rig, "Rig", {setting("b.R", "=5")}), {}).find("b.R = 5.0") != std::string::npos);
+}
+
+namespace {
+
+const std::string low_pass = R"(// Filters
+package Lab
+  connector In = input Real;
+  model LowPass   "First order"
+    parameter Real T=0.1;   // seconds
+  equation
+    annotation (experiment(StopTime=1, __Lab_note = "a, b"), // a run
+      Icon(coordinateSystem(preserveAspectRatio=false), graphics={
+        Rectangle(extent={{-80,80},{80,-80}}, lineColor={0,0,127}, radius = 10), // the frame
+        // the axes
+        Line(points={{-60.5,60},{-60.5,-55},{65,-55}}, color={28,108,200},
+             arrow = {Arrow.Filled, Arrow.None}),
+        Text(extent={{-100,-82},{100,-100}}, textString="%name"),
+        Ellipse(origin={10,20}, rotation=90, extent={{-20,15},{10,-15}}, fillPattern=FillPattern.Sphere, fillColor={255,0,0}) // decays
+      }));
+  end LowPass;
+  model Pump end Pump;
+end Lab;
+)";
+
+// what the page has of it: %name draws nothing there
+const json shapes = json::parse(R"([
+  {"t": "rect", "x": 10, "y": 10, "w": 80, "h": 80, "corner": "md", "stroke": "translational"},
+  {"t": "line", "p": [[20, 20], [20, 80], [85, 80]], "stroke": "fluid"},
+  {"t": "ellipse", "x": 50, "y": 35, "w": 15, "h": 15, "fill": "thermal"}
+])");
+
+// The icon as it is drawn on from `was`: each shape knows which one it was
+json begun(const json& was) {
+  json now = {{"g", was}};
+  for (std::size_t i = 0; i < was.size(); ++i) now["g"][i]["from"] = i;
+  return now;
+}
+
+std::string with(const json& now, const std::string& text = low_pass, const std::string& model = "Lab.LowPass",
+                 const json& was = shapes) {
+  return mo::with_icon(text, model, {.was = {{"g", was}}, .now = now});
+}
+
+const std::string rect = R"(Rectangle(extent={{-80,80},{80,-80}}, lineColor={0,0,127}, radius = 10), // the frame)";
+const std::string line = R"(        // the axes
+        Line(points={{-60.5,60},{-60.5,-55},{65,-55}}, color={28,108,200},
+             arrow = {Arrow.Filled, Arrow.None}),
+)";
+const std::string ellipse =
+    R"(        Ellipse(origin={10,20}, rotation=90, extent={{-20,15},{10,-15}}, fillPattern=FillPattern.Sphere, fillColor={255,0,0}))";
+const json square = {{"t", "rect"}, {"x", 40}, {"y", 40}, {"w", 20}, {"h", 20}, {"fill", "raised"}};
+const std::string squared =
+    "Rectangle(extent = {{-20, -20}, {20, 20}}, lineColor = {0, 0, 0}, fillColor = {255, 255, 255}, pattern = "
+    "LinePattern.Solid, fillPattern = FillPattern.Solid, lineThickness = 0.25, radius = 0)";
+
+}  // namespace
+
+TEST_CASE("a change of an icon's shape writes what changed of it and nothing else (#433)", "[draw]") {
+  json now = begun(shapes);
+  CHECK(with(now) == low_pass);
+
+  now["g"][0]["stroke"] = "thermal";
+  now["g"][0]["weight"] = "wire";
+  now["g"][2]["fill"] = "ink";  // a fill keeps its pattern
+  CHECK(with(now) == but(but(low_pass, "lineColor={0,0,127}, radius = 10",
+                             "lineColor={185, 28, 28}, radius = 10, lineThickness = 0.5"),
+                         "fillColor={255,0,0}", "fillColor={0, 0, 0}"));
+
+  // moved: by as much as on the page, with its origin where it has one
+  now = begun(shapes);
+  now["g"][1]["p"] = {{25, 20}, {25, 80}, {90, 80}};
+  now["g"][2]["y"] = 40;
+  CHECK(with(now) == but(but(low_pass, "{{-60.5,60},{-60.5,-55},{65,-55}}", "{{-50.5,60},{-50.5,-55},{75,-55}}"),
+                         "origin={10,20}", "origin={10,10}"));
+  // one corner, one point
+  now = begun(shapes);
+  now["g"][0]["w"] = 70;
+  now["g"][1]["p"][2] = {85, 50};
+  CHECK(with(now) == but(but(low_pass, "{{-80,80},{80,-80}}", "{{-80,80},{60,-80}}"), "{65,-55}", "{65,5}"));
+
+  now = begun(shapes);
+  now["g"][2]["fill"] = "none";
+  CHECK(with(now) == but(low_pass, "FillPattern.Sphere", "FillPattern.None"));
+
+  // an argument more is written as the others are, whatever the words of its text
+  const std::string said =
+      "model M\n  annotation(Icon(graphics={Text(extent={{-40,60},{40,40}}, textString=\"k = %k\")}));\nend M;\n";
+  const json its = {{{"t", "text"}, {"x", 50}, {"y", 25}, {"s", "k = {k}"}, {"font", "mono"}}};
+  now = begun(its);
+  now["g"][0]["stroke"] = "thermal";
+  CHECK(with(now, said, "M", its) == but(said, "%k\"", "%k\", textColor={185, 28, 28}"));
+}
+
+TEST_CASE("an icon's shape comes, goes and changes places in its text (#433)", "[draw]") {
+  json now = begun(shapes);
+  now["g"].push_back(square);
+  CHECK(with(now) == but(low_pass, "fillColor={255,0,0}) // decays\n",
+                         "fillColor={255,0,0}), // decays\n        " + squared + "\n"));
+  now = begun(shapes);
+  now["g"].insert(now["g"].begin() + 1, square);
+  CHECK(with(now) == but(low_pass, line, "        " + squared + ",\n" + line));
+
+  now = begun(shapes);
+  now["g"].erase(2);
+  CHECK(with(now) == but(but(low_pass, "\"%name\"),", "\"%name\")"), ellipse + " // decays", "        // decays"));
+  now = begun(shapes);
+  now["g"].erase(0);
+  CHECK(with(now) == but(low_pass, rect, "// the frame"));
+
+  now = begun(shapes);
+  std::swap(now["g"][0], now["g"][1]);
+  const std::string both = "        " + rect + "\n" + line;
+  CHECK(with(now) == but(low_pass, both, line + "        " + rect + "\n"));
+
+  // a copy is one more
+  now = begun(shapes);
+  now["g"].push_back(now["g"][0]);
+  CHECK(with(now).find("Rectangle", with(now).find("// decays")) != std::string::npos);
+
+  // all of them: what draws nothing stays, and `graphics` goes with the last
+  now = {{"g", json::array()}};
+  CHECK(with(now) == but(but(but(low_pass, rect, "// the frame"), line, "        // the axes\n"),
+                         "\"%name\"),\n" + ellipse + " //", "\"%name\")\n        //"));
+  const std::string one =
+      "model M\n  Real x;\n  annotation(Icon(graphics = {Line(points = {{0, 0}, {50, 0}})}));\nend M;\n";
+  const json its = {{{"t", "line"}, {"p", {{50, 50}, {75, 50}}}}};
+  CHECK(with(now, one, "M", its) == "model M\n  Real x;\nend M;\n");
+}
+
+TEST_CASE("an icon is drawn in a class that has none, and in one of one line (#433)", "[draw]") {
+  const json now = {{"g", {square}}};
+  const std::string icon = "Icon(graphics = {" + squared + "})";
+  CHECK(with(now, "model M\r\n  Real x;\r\nend M;\r\n", "M", json::array()) ==
+        "model M\r\n  Real x;\r\n  annotation(" + icon + ");\r\nend M;\r\n");
+  CHECK(with(now, low_pass, "Lab.In", json::array()) ==
+        but(low_pass, "input Real;", "input Real annotation(" + icon + ");"));
+  CHECK(with(now, "model M annotation(Icon(), experiment(StopTime = 1)); end M;", "M", json::array()) ==
+        "model M annotation(" + icon + ", experiment(StopTime = 1)); end M;");
+  const std::string crlf =
+      "model M\r\n  annotation(Icon(graphics = {\r\n    Line(points = {{0, 0}, {50, 0}})}));\r\nend M;\r\n";
+  json more = begun({{{"t", "line"}, {"p", {{50, 50}, {75, 50}}}}});
+  more["g"].push_back(square);
+  CHECK(with(more, crlf, "M", {{{"t", "line"}, {"p", {{50, 50}, {75, 50}}}}}) ==
+        but(crlf, "{50, 0}})}", "{50, 0}}),\r\n    " + squared + "}"));
+}
+
+TEST_CASE("an icon on a wider plate keeps its shapes where they are on it (#433)", "[draw]") {
+  json now = begun(shapes);
+  now["w"] = 2;
+  const std::string wide = with(now);
+  CHECK(wide.find("coordinateSystem(preserveAspectRatio=false, extent = {{-200, -100}, {200, 100}})") !=
+        std::string::npos);
+  CHECK(wide.find("Rectangle(extent={{-160,80},{160,-80}}, lineColor={0,0,127}, radius = 24") != std::string::npos);
+  now = begun(shapes);
+  CHECK(mo::with_icon(wide, "Lab.LowPass", {.was = {{"w", 2}, {"g", shapes}}, .now = {{"w", 2}, {"g", now["g"]}}}) ==
+        wide);
+}
+
+TEST_CASE("a change of an icon leaves what somebody else changed of it (#433)", "[draw]") {
+  // another person drew a shape and moved the ellipse since the page read the icon
+  const std::string theirs = but(but(low_pass, "        Text(", "        Line(points={{0,0},{0,50}}),\n        Text("),
+                                 "origin={10,20}", "origin={30,20}");
+  json now = begun(shapes);
+  now["g"][0]["stroke"] = "thermal";
+  CHECK(with(now, theirs) == but(theirs, "{0,0,127}", "{185, 28, 28}"));
+  for (const bool gone : {false, true}) {
+    now = begun(shapes);
+    if (gone) now["g"].erase(2);
+    else now["g"][2]["fill"] = "ink";
+    try {
+      with(now, theirs);
+      FAIL("it changed another shape");
+    } catch (const mo::Said& e) {
+      CHECK(e.id == "articula.msg.draw-gone");
+    }
+  }
+  // a base's shapes come first, and stay its own; one that is changed is written here, in its own colours
+  json with_base = shapes;
+  with_base.insert(with_base.begin(),
+                   json({{"t", "text"}, {"x", 50}, {"y", 50}, {"s", "u"}, {"stroke", "electrical"}}));
+  now = begun(with_base);
+  const auto drawn = [&] {
+    return mo::with_icon(low_pass, "Lab.LowPass",
+                         {.was = {{"g", with_base}}, .now = now, .bases = {{{"stroke", {0, 0, 255}}}}});
+  };
+  CHECK(drawn() == low_pass);
+  now["g"][0]["x"] = 60;
+  CHECK(drawn() == but(low_pass, rect,
+                       "Text(extent = {{-60, -20}, {100, 20}}, textString = \"u\", fontSize = 12, textColor = {0, 0, "
+                       "255}, fontName = \"Arial\"),\n        " +
+                           rect));
+}
+
+TEST_CASE("a graphic is added to the diagram's, and a setup is kept, where the class says them (#517)", "[draw]") {
+  const std::string note = "Text(extent = {{0, 0}, {60, -10}}, textString = \"A note\")";
+  const auto noted = [&](const std::string& text, const std::string& model) {
+    return mo::with_graphic(text, model, "Diagram", note);
+  };
+  CHECK(noted("model M\n  Real x;\nend M;\n", "M") ==
+        "model M\n  Real x;\n  annotation(Diagram(graphics = {" + note + "}));\nend M;\n");
+  const std::string has =
+      "model M\n  annotation(Diagram(graphics={\n    Line(points={{0,0},{1,1}}) // a wire\n  }));\nend M;\n";
+  CHECK(noted(has, "M") == but(has, "{1,1}}) // a wire", "{1,1}}), // a wire\n    " + note));
+  CHECK(noted(low_pass, "Lab.LowPass").find("}), Diagram(graphics = {" + note + "}));") != std::string::npos);
+
+  const auto kept = [](const std::string& text, const std::string& model, const std::string& what) {
+    return mo::drawn(text, model, {"addClassAnnotation(" + model + ", annotate=" + what + ")"});
+  };
+  CHECK(kept(low_pass, "Lab.LowPass", "experiment(StartTime=0, StopTime=1, Tolerance=1e-6, Interval=0.002)") ==
+        but(low_pass, "experiment(StopTime=1, __Lab_note = \"a, b\")",
+            "experiment(StopTime=1, StartTime = 0, Tolerance = 1e-6, Interval = 0.002)"));
+  CHECK(kept("model M\nend M;\n", "M", "__OpenModelica_simulationFlags(s=\"dassl\", lv=\"LOG_STATS\")") ==
+        "model M\n  annotation(__OpenModelica_simulationFlags(s = \"dassl\", lv = \"LOG_STATS\"));\nend M;\n");
+  CHECK(refusal("model M\nend M;\n", "M", "addClassAnnotation(M, annotate=Icon(graphics={}))") ==
+        "articula.msg.draw-refused");
 }

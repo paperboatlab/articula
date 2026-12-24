@@ -3,6 +3,7 @@
 // into the text it is sent; server/tests has the real one, test/shared/draw.test.ts the two together.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { undo, undoDepth } from "@codemirror/commands";
 import { drawLive } from "../src/live/draw.ts";
 import { liveText } from "../src/live/liveText.ts";
 import type { LiveText } from "../src/live/types.ts";
@@ -36,7 +37,8 @@ async function furuta(text = RIG, meanwhile: (ben: LiveText, turn: number) => un
     const without = String(said.text).replace(/ {2}Amp b.*;\r?\n/, "");
     return { text: without.replace(/ {2}connect\(a\.y, b\.u\);\r?\n/, "") };
   };
-  const draw = () => drawLive({ op } as unknown as OmcCalls, ada, "/lab/Rig.mo", "Rig", ["deleteComponent(b, Rig)"]);
+  const draw = (how?: "typed") =>
+    drawLive({ op } as unknown as OmcCalls, ada, "/lab/Rig.mo", "Rig", { exprs: ["deleteComponent(b, Rig)"] }, how);
   return { hub, ada, ben, asked, draw, file: () => hub.text("Rig.mo") };
 }
 const type = (live: LiveText, after: string, insert: string) =>
@@ -87,6 +89,21 @@ test("what another person types on other lines while the server answers stays", 
   ada.undoDraw();
   await hub.settle();
   assert.equal(file(), typed(RIG));
+});
+
+test("what the diagram doesn't show, as an icon, is a step of the text's history and none of the diagram's", async () => {
+  const written = RIG.replaceAll("\n", "\r\n");
+  const { hub, ada, draw, file } = await furuta(written);
+  type(ada, "Real x", " = 1");
+  await draw("typed");
+  await hub.settle();
+  const typed = (text: string) => text.replace("Real x", "Real x = 1");
+  assert.equal(file(), typed(DRAWN).replaceAll("\n", "\r\n"));
+  assert.deepEqual([ada.canUndoDraw(), ada.canRedoDraw(), undoDepth(ada.state())], [false, false, 2]);
+  // Ctrl Z in the Text view: the drawing alone
+  undo({ state: ada.state(), dispatch: (tr) => ada.dispatch(tr) });
+  await hub.settle();
+  assert.equal(file(), typed(RIG).replaceAll("\n", "\r\n"));
 });
 
 test("on the same lines the drawing is asked for again, with what was typed", async () => {

@@ -29,6 +29,7 @@ import {
   entryExprs,
   freeSpot,
   iconPortExprs,
+  newNames,
   removeEntryExprs,
   removeExprs,
   setParamExprs,
@@ -1018,3 +1019,10 @@ for (const [fx, most] of [
     assert.deepEqual(await readModel(refusing, fx.model, file, new Map()), byCalls);
   });
 }
+
+test("a parameter with another name is known by its place among the others", () => {
+  const has = (...ids: string[]) => ({ ...model(), params: ids.map((id) => ({ id, default: 1 })) }) as StudioModel;
+  assert.deepEqual([...newNames(has("k", "j"), has("gain", "j"))], [["k", "gain"]]);
+  for (const now of [has("j", "k"), has("k", "j", "i"), has("j"), has("k", "j")])
+    assert.equal(newNames(has("k", "j"), now).size, 0);
+});

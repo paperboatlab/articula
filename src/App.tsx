@@ -122,10 +122,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // URL's until the workspace is read. The store refuses every edit with these words; the views lock.
   const [example, setExample] = useState<PlaceExample | null>(opened ? { id: opened.id, name: opened.name } : null);
   const readOnly = example ? exampleWords(example.name) : undefined;
+  // the stage's view of the model (#62): the diagram, the last MultiBody run in 3D, or the .mo
+  const [stageView, setStageView] = useState<Stage>("diagram");
   // the window's kept editor states (paperboat-ui#205): each file's text keeps its undo, cursor and scroll while
   // another shows, and its diagram its undo; another folder or hub keeps none of this one's
   const [docStates] = useState(() => new DocStates());
-  const { api, actions, error, stage, reread } = useStudioStore(omc, status, readOnly, docStates);
+  const { api, actions, error, stage, reread } = useStudioStore(omc, status, readOnly, docStates, stageView === "icon");
   const guest = useGuest(omc, inSharedHub(location.pathname));
   const [popover, setPopover] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the component dialog's part
@@ -158,8 +160,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const simulating = running || !!watched;
   const [view, setView] = useState<View>("flat");
   const [focus, setFocus] = useState<Focus>("split");
-  // the stage's view of the model (#62): the diagram, the last MultiBody run in 3D, or the .mo
-  const [stageView, setStageView] = useState<Stage>("diagram");
   // the workspace and its open documents (#43): the rail lists the folder, the tabs switch files
   const [docs, setDocs] = useState<Doc[]>([]);
   const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());

@@ -57,6 +57,21 @@ test("undo on the canvas back to the saved state clears the unsaved mark; anothe
     await page.keyboard.press("ControlOrMeta+Shift+z");
     for (let i = 0; i < 80 && !(await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
     assert.equal(await page.title(), "● Two.mo · Articula", "redone: unsaved again");
+    // on the Icon tab Ctrl Z would take back what nobody sees there (#433): it does nothing, nor does Edit ▸ Undo
+    await page.waitForTimeout(1000);
+    await page.getByRole("radio", { name: "Icon", exact: true }).click();
+    await page.locator(".icon-stage").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.locator('[data-menu="edit"]').click();
+    assert.equal(await page.getByRole("menuitem", { name: /^Undo/ }).getAttribute("aria-disabled"), "true");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(1500);
+    assert.equal(await page.title(), "● Two.mo · Articula", "still there");
+    await page.getByRole("radio", { name: "Diagram", exact: true }).click();
+    await page.locator(".react-flow__pane").click({ position: { x: 10, y: 10 } });
+    await page.keyboard.press("ControlOrMeta+z");
+    for (let i = 0; i < 80 && (await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
+    assert.equal(await page.title(), "Two.mo · Articula", "and taken back on the Diagram tab");
   } finally {
     await close();
   }

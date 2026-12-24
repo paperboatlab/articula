@@ -1,8 +1,15 @@
 // One file's live text in a window, over collab's session: the text with this person's text history, the diagram history
 // beside it (drawHistory.ts), and the window's presence for the file. The others' changes move both histories and are in
 // neither.
-import { history, historyField, redo, undo } from "@codemirror/commands";
-import { ChangeSet, EditorState, type Extension, type Text, Transaction } from "@codemirror/state";
+import { history, historyField, isolateHistory, redo, undo } from "@codemirror/commands";
+import {
+  ChangeSet,
+  EditorState,
+  type Extension,
+  type Text,
+  Transaction,
+  type TransactionSpec,
+} from "@codemirror/state";
 import { type EditorView, ViewPlugin } from "@codemirror/view";
 import { fileTextHistory, followView } from "@paperboatlab/collab/client";
 import { peerLayer } from "@paperboatlab/ui/editor/peers";
@@ -132,24 +139,25 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     // who is in the file is for People, which the page shows itself
     peerLayer(session, presence, () => {}),
   ];
+  const typed = (spec: TransactionSpec) => {
+    if (shown) return shown.dispatch(spec);
+    const tr = text.update(spec);
+    text = tr.state;
+    if (!tr.docChanged) return changed();
+    draws.other(tr.changes);
+    send(tr.changes, keptEnds(tr.changes, tr.startState.doc, session.state.endings));
+  };
   return {
     path,
     state: current,
     editing,
-    dispatch(spec) {
-      if (!joined()) return;
-      if (shown) return shown.dispatch(spec);
-      const tr = text.update(spec);
-      text = tr.state;
-      if (!tr.docChanged) return changed();
-      draws.other(tr.changes);
-      send(tr.changes);
-    },
-    draw(spec) {
+    dispatch: (spec) => joined() && typed(spec),
+    draw(spec, how) {
       if (!joined()) return;
       const { doc } = current();
       const changes = minimal(current().changes(spec), doc);
       if (changes.empty) return;
+      if (how === "typed") return typed({ changes, annotations: isolateHistory.of("full") });
       const breaks = keptEnds(changes, doc, session.state.endings);
       apply(changes);
       draws.draw(changes);

@@ -987,6 +987,42 @@ TEST_CASE("draw answers a live text with the diagram's edits in it, and writes n
                                 "visible = true, transformation(origin = {0, 0})));\r\nend Rig;\r\n"}});
   CHECK(read_text(file) == "model Rig\nend Rig;\n");
 
+  // a graphic of the diagram's tools, and the icon as it was read and as it is drawn, with a pin's place
+  const std::string icon =
+      "model Rig\r\n  In u;\r\n  annotation(Icon(graphics = {\r\n    Rectangle(extent = {{-100, 100}, {100, -100}}), "
+      "// "
+      "the plate\r\n    Line(points = {{-80, 0}, {80, 0}})}));\r\nend Rig;\r\n";
+  const json note = draw(icon, {{"graphic", {{"tool", "rect"}, {"x", 10}, {"y", 20}}}});
+  INFO(note.dump());
+  REQUIRE(note["ok"] == true);
+  const std::string noted = note["result"]["text"];
+  CHECK(noted.starts_with(icon.substr(0, icon.find("}));"))));
+  CHECK(noted.find("Diagram(graphics = {Rectangle(") != std::string::npos);
+  const json plate = {{"t", "rect"}, {"x", 0}, {"y", 0}, {"w", 100}, {"h", 100}};
+  const json line = {{"t", "line"}, {"p", {{10, 50}, {90, 50}}}};
+  json moved = {{"t", "line"}, {"p", {{10, 60}, {90, 60}}}, {"from", 1}}, stays = plate;
+  stays["from"] = 0;
+  const json drawing = {{"was", {{"g", {plate, line}}}}, {"now", {{"g", {stays, moved}}}}};
+  const json both = draw(icon, {{"exprs",
+                                 {"updateComponent(u, In, Rig, annotate=Placement(visible=true, "
+                                  "transformation=transformation(origin={0, 0})))"}},
+                                {"icon", drawing}});
+  INFO(both.dump());
+  REQUIRE(both["ok"] == true);
+  std::string wants = icon;
+  wants.replace(wants.find("{{-80, 0}, {80, 0}}"), 19, "{{-80, -20}, {80, -20}}");
+  wants.replace(wants.find("In u"), 4,
+                "In u annotation(\r\n    Placement(visible = true, transformation(origin = {0, 0})))");
+  CHECK(both["result"]["text"] == wants);
+  // somebody else has moved that line since
+  std::string theirs = icon;
+  theirs.replace(theirs.find("{{-80, 0}, {80, 0}}"), 19, "{{-80, 40}, {80, 40}}");
+  CHECK(draw(theirs, {{"icon", drawing}})["msg"] == "articula.msg.draw-gone");
+  for (const json& edit :
+       {json{{"graphic", {{"tool", "rect"}}}}, json{{"icon", {{"was", {{"g", {plate}}}}}}}, json{{"icon", 1}},
+        json{{"icon", {{"was", {{"g", {plate}}}}, {"now", {{"g", std::vector<json>(2001, plate)}}}}}}})
+    CHECK(draw(icon, edit)["msg"] == "articula.msg.bad-request");
+
   const json one = {{"exprs", {"deleteComponent(a, Rig)"}}};
   CHECK(draw("model Rig\n  Amp a", one)["msg"] == "articula.msg.does-not-parse");
   CHECK(draw("model Rig\nend Rig;\n", one)["msg"] == "articula.msg.draw-gone");

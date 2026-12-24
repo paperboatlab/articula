@@ -120,10 +120,16 @@ test("the diagram and the icon follow the file, and the zoom, the picked part an
     const layers = page.locator('[aria-label="Layers"] > .item-row');
     await layers.first().waitFor();
     assert.equal(await layers.count(), 1);
+    const picked = page.locator('[aria-label="Layers"] > .item-row[aria-selected="true"]');
+    await layers.first().click();
+    const shape = (await picked.innerText()).trim().split("\n")[0]!;
     write(rig().replace("graphics = {", "graphics = {Line(points = {{-50, 0}, {50, 0}}), "));
     await until("the new layer shows", async () => (await layers.count()) === 2);
+    assert.equal(await picked.count(), 1);
+    assert.match(await picked.innerText(), new RegExp(shape), "the picked shape is the one it was");
     await view("Diagram");
-    await node(page, "c").click({ position: { x: 14, y: 8 } });
+    await node(page, "c").dblclick({ position: { x: 14, y: 8 } });
+    await dialog.waitFor();
     write(
       rig({ more: `\n  Modelica.Blocks.Math.Gain e(k = 4) ${at(0, 60)};` })
         .replace(/.*Gain c.*\n/, "")
@@ -131,6 +137,7 @@ test("the diagram and the icon follow the file, and the zoom, the picked part an
     );
     await node(page, "e").waitFor({ timeout: 20_000 });
     assert.equal(await node(page, "c").count(), 0);
+    assert.equal(await dialog.count(), 0, "the dialog of a part that is gone closes");
     await page.keyboard.press("Delete"); // of nothing: the picked part went
     await page.waitForTimeout(500);
     assert.ok(!(await marked()));
@@ -276,7 +283,7 @@ test("code that comes from outside asks to be allowed, and again when it changes
     await notice.getByText("The code you allowed has changed.").waitFor({ timeout: 30_000 });
     write(whole());
     await notice.waitFor({ state: "detached", timeout: 30_000 });
-    assert.equal(await place("d"), still);
+    await until("the parts are back", async () => (await place("d")) === still);
     assert.ok(!(await marked()));
   } finally {
     await close();

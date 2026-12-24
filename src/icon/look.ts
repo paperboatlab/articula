@@ -423,6 +423,15 @@ export function updatePrimTokens(
   return sanitizePrim(next as Prim);
 }
 
+/** The places in `now` of the shapes at `which` in `was`, once the drawing was read again: a shape that is as it was, or
+ *  changed in its place, stays chosen; one that is gone doesn't. */
+export function samePlaces(was: readonly Shape[], now: readonly Shape[], which: readonly number[]): number[] {
+  const key = (p: Shape | undefined) => p && JSON.stringify({ ...p, id: undefined });
+  const all = now.map(key);
+  const places = which.map((i) => (key(was[i]) === all[i] ? i : all.indexOf(key(was[i]))));
+  return places.flatMap((at, n) => (at >= 0 ? [at] : was.length === now.length ? [which[n]!] : []));
+}
+
 export function removePrimAt(icon: IconDef, index: number): IconDef {
   return {
     ...icon,

@@ -292,7 +292,13 @@ std::string set_out(const std::string& text, const std::string& again) {
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls) {
   if (!calls.is_array()) return std::nullopt;
   try {
-    return drawn(read_whole(source), model, calls.get<std::vector<std::string>>());
+    std::string text = drawn(read_whole(source), model, {});
+    for (const json& call : calls)
+      text = call.is_string() ? drawn(text, model, {call})
+                              : put_back(text, within(model) + call.at("was").get<std::string>(), model,
+                                         call.at("parts").get<std::vector<std::string>>(),
+                                         call.at("wires").get<std::vector<std::pair<std::string, std::string>>>());
+    return text;
   } catch (const Said&) {  // it can't be done in the text
   } catch (const json::exception&) {}
   return std::nullopt;
@@ -319,13 +325,29 @@ bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::
 }
 
 // One of the page's calls to omc. A part that is moved keeps what else its annotation says (#533), where omc's own
-// updateComponent writes the annotation anew. The move is made in the class's text where omc has no call for it: a
-// Placement after `constrainedby` is the part's (#539), and omc says there is none; and in a class that goes back to
-// `public` its call would move the other parts' declarations too (#545).
+// updateComponent writes the annotation anew. A move or a Delete is made in the class's text where omc has no call for
+// it: a Placement after `constrainedby` is the part's (#539), and omc says there is none; its deleteComponent leaves one
+// of several names in a statement there, and says it is gone (#564); and in a class that goes back to `public` its
+// calls would move the other parts' declarations too (#545).
 std::string page_call(Omc& omc, const std::string& expr) {
   static const std::regex moves(R"(^\s*updateComponent\(\s*(\w+)\s*,[^,]*,\s*([\w.]+)\s*,)");
+  static const std::regex deletes(R"(^\s*deleteComponent\(\s*(\w+)\s*,\s*([\w.]+)\s*\)\s*$)");
   static const std::regex asks(R"(^\s*getElementAnnotation\(\s*([\w.]+)\.(\w+)\s*\)\s*$)");
+  const auto in_text = [&](const std::string& model, const std::string& text) -> std::string {
+    const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+    hold(omc, model, text.substr(within(model).size()), file_with(source, model, json::array({expr})));
+    return "true";
+  };
   std::smatch m;
+  if (std::regex_search(expr, m, deletes)) {
+    const std::string part = m[1], model = m[2];
+    std::string text;
+    try {
+      const std::string was = within(model) + listing(omc, model);
+      if (one_of_several(was, model, part) || goes_public(was, model)) text = drawn(was, model, {expr});
+    } catch (const Said&) {}  // text that isn't read here
+    return text.empty() ? omc.call(expr) : in_text(model, text);
+  }
   const bool move = std::regex_search(expr, m, moves);
   if (!move && !std::regex_search(expr, m, asks)) return omc.call(expr);
   const std::string part = m[move ? 1 : 2], model = m[move ? 2 : 1], of = model + "." + part;
@@ -339,9 +361,7 @@ std::string page_call(Omc& omc, const std::string& expr) {
   } catch (const Said&) {}  // text that isn't read here
   if (!move) return after.empty() ? answer : quote(after);
   if (text.empty()) return omc.call("setElementAnnotation(" + of + ", $Code(" + placed(now, expr) + "))");
-  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
-  hold(omc, model, text.substr(within(model).size()), file_with(source, model, json::array({expr})));
-  return "true";
+  return in_text(model, text);
 }
 
 // Ctrl Z after a Delete (#538): the components `parts` and the connections `wires` of `was`, the class's text before

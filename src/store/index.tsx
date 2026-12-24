@@ -493,19 +493,22 @@ export function useStudioStore(
           setDirty(true); // omc's model has it, the file not yet
           await refresh();
         }
-        // parts only moved: the file keeps its own text, where omc would lay the class out anew. The last move of each
-        // says where it stands: one that was undone changes nothing
-        const last = new Map(
-          journal.current.map((step) => {
-            const expr = "expr" in step ? step.expr : "";
-            return [/^updateComponent\((\w+),/.exec(expr)?.[1], expr];
-          }),
-        );
-        const moves = !d && !file && last.size > 0 && !last.has(undefined);
+        // parts only moved, deleted or put back: the file keeps its own text, where omc would lay the class out anew.
+        // The last move of each says where it stands: one that was undone changes nothing
+        const last = new Map<Step | string, string | object | undefined>();
+        for (const step of journal.current) {
+          const call =
+            "expr" in step ? /^(update|delete)/.exec(step.expr)?.input : "back" in step ? step.back : undefined;
+          const key = (typeof call === "string" && /^updateComponent\(\w+,/.exec(call)?.[0]) || step;
+          last.delete(key);
+          last.set(key, call);
+        }
+        const calls = [...last.values()];
+        const kept = !d && !file && calls.length > 0 && !calls.includes(undefined);
         const how = {
           ...(asked ? {} : { unasked: true }),
           ...(base === undefined ? {} : { base }),
-          ...(moves ? { calls: [...last.values()] } : {}),
+          ...(kept ? { calls } : {}),
         };
         await omc.op("save", { ...of, ...(file ? { file } : {}), ...how });
       });

@@ -265,6 +265,47 @@ end Rig;)";
   CHECK(refused(was, {}, {{"a[2].y", "b.u"}}) == "articula.msg.draw-gone");
 }
 
+TEST_CASE("an undo of a Delete puts one of several names back among the others of its statement (#564)", "[draw]") {
+  // as omc lists a class
+  const std::string was =
+      "model Rig\n  // three\n  final Gain a(k = 1) \"one\", b[2](each k = 2) if on annotation(\n    Dialog(tab = "
+      "\"x\")), c;\n  // after\n  Real q;\nequation\n  q = 1;\nend Rig;";
+  const std::string a = "a(k = 1) \"one\"", b = "b[2](each k = 2) if on annotation(\n    Dialog(tab = \"x\"))";
+  const auto without = [&](const std::vector<std::string>& names) {
+    std::string out = was;
+    for (const std::string& name : names) out = mo::drawn(out, "Rig", {"deleteComponent(" + name + ", Rig)"});
+    return out;
+  };
+  const auto back = [&](const std::string& now, const std::vector<std::string>& parts) {
+    return mo::put_back(now, was, "Rig", parts, {});
+  };
+  for (const std::vector<std::string>& names :
+       {std::vector<std::string>{"a"}, {"b"}, {"c"}, {"a", "b"}, {"c", "a"}, {"b", "c"}, {"a", "b", "c"}}) {
+    INFO(names.size() << " " << names[0]);
+    CHECK(without(names).find("Gain " + names[0]) == std::string::npos);
+    CHECK(back(without(names), names) == was);
+  }
+  // the others went meanwhile, or are declared another way: a statement of its own, where that one stood
+  const std::string alone = "  // three\n  final Gain " + b + ";\n  // after\n";
+  CHECK(back("model Rig\n  // three\n  // after\n  Real q;\nend Rig;", {"b"}) ==
+        "model Rig\n" + alone + "  Real q;\nend Rig;");
+  CHECK(back("model Rig\n  // three\n  // after\n  Real q;\n  Gain a, c;\nend Rig;", {"b"}) ==
+        "model Rig\n" + alone + "  Real q;\n  Gain a, c;\nend Rig;");
+  CHECK_THROWS_AS(back(was, {"b"}), mo::Said);  // the name is taken
+  // what stood after the statement finds it, though its first name is gone
+  CHECK(back(but(without({"a"}), "  // after\n  Real q;\n", "  // after\n"), {"q"}) == without({"a"}));
+
+  // into the file's own text, further in and with its line endings; and the first of a section
+  const std::string file =
+      "within Lab;\r\npackage P\r\n    model Rig\r\n      final  Gain a(k=1), c; // three\r\n"
+      "    protected\r\n    equation\r\n    end Rig;\r\nend P;\r\n";
+  CHECK(mo::put_back(file, "within Lab.P;\n" + was, "Lab.P.Rig", {"b"}, {}) ==
+        but(file, "a(k=1), c", "a(k=1), b[2](each k = 2) if on annotation(\r\n        Dialog(tab = \"x\")), c"));
+  const std::string hidden = "within Lab.P;\nmodel Rig\nprotected\n  Gain z annotation(\n    Dialog());\nend Rig;";
+  CHECK(mo::put_back(file, hidden, "Lab.P.Rig", {"z"}, {}) ==
+        but(file, "protected", "protected\r\n      Gain z annotation(\r\n        Dialog());"));
+}
+
 TEST_CASE("a class is taken out of its file with its words on the lines they have", "[draw]") {
   const std::string file =
       "\xEF\xBB\xBFwithin Lab;\n// over A\nmodel A\n  Real x;\nend A; // after A\n// over P\npackage P\n"

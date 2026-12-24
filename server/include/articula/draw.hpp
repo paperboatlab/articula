@@ -30,10 +30,14 @@ std::string place_after(std::string_view text, std::string_view model, std::stri
 // changes the annotation of one (#545).
 bool goes_public(std::string_view text, std::string_view model);
 
+// Whether the statement that declares `part` in the class `model` of `text` declares others too: `Gain c, d;`. omc's
+// deleteComponent takes nothing out of one, and answers as if it had (#564).
+bool one_of_several(std::string_view text, std::string_view model, std::string_view part);
+
 // An undo of a Delete (#538): `now`, omc's listing of the class `name`, with the components `parts` and the
 // connections `wires` of `was`, its listing before they went. Each is the statement it was: dimensions, condition,
 // prefixes, description, annotation, comments. It goes after the one it stood after, or the nearest before it that is
-// still there.
+// still there; one of several names in a statement goes back among the others (#564).
 //
 // Throws articula.msg.draw-gone (`was` has no such statement, or a connection's end is gone) and
 // articula.msg.draw-refused (another component has the name by now).

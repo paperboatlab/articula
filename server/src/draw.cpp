@@ -916,24 +916,44 @@ std::string moved(const std::string& text, std::string_view model, const Call& c
 
 // --- an undo of a Delete ---
 
+// How much further in the word `i` of `c` stands than the word `was` of `old`
+std::string further_in(const Code& c, std::size_t i, const Code& old, std::size_t was) {
+  const std::string is_in = indent(c, c.begin(i)), was_in = indent(old, old.begin(was));
+  return is_in.starts_with(was_in) ? is_in.substr(was_in.size()) : "";
+}
+
+// `lines` with each line after the first set in by `margin`
+std::string set_in(std::string lines, const std::string& margin) {
+  for (std::size_t at = 0; (at = lines.find('\n', at)) != none; ++at) lines.insert(at + 1, margin);
+  return lines;
+}
+
 // The statement of `old`, a listing of omc's, that begins at the word `first` of its class `was`, in the class `now` of
 // `c`, a later listing: after the nearest piece before it in its section that is there too, and the comments between
-// the two. Nullopt: its section isn't there.
-std::optional<std::string> put(const Code& c, const Class& now, const Code& old, const Class& was, std::size_t first) {
-  const auto words = [](const Code& in, const Piece& p) {
-    return p.name.empty() ? in.joined(p.first, p.semi + 1) : std::string(p.name);
+// the two. `says`: what is put there, where that isn't all of the statement. Nullopt: its section isn't there.
+std::optional<std::string> put(const Code& c, const Class& now, const Code& old, const Class& was, std::size_t first,
+                               std::string_view says = {}) {
+  const auto is = [&](const Piece& p, const Piece& before) {
+    if (before.name.empty())
+      return p.name.empty() && c.joined(p.first, p.semi + 1) == old.joined(before.first, before.semi + 1);
+    const Clause& clause = *std::ranges::find(was.clauses, before.first, &Clause::first);
+    return std::ranges::any_of(clause.names, [&](const Part& one) {  // the first of them may be gone
+      const Clause* there = declaration(now, one.name).first;
+      return there && there->first == p.first;
+    });
   };
   const std::size_t of =
       static_cast<std::size_t>(std::ranges::find(was.pieces, first, &Piece::first) - was.pieces.begin());
   const Piece& piece = was.pieces.at(of);
+  if (says.empty()) says = old.text.substr(old.begin(first), old.end(piece.semi) - old.begin(first));
   for (std::size_t i = of; i-- > 0;) {
     const Piece& before = was.pieces[i];
     if (before.section != piece.section) continue;
-    const std::string says = words(old, before);
     const auto there = i == 0 ? now.pieces.begin() : std::ranges::find_if(now.pieces, [&](const Piece& p) {
-      return p.section == piece.section && words(c, p) == says;
+      return p.section == piece.section && is(p, before);
     });
     if (there == now.pieces.end()) continue;
+    const std::string further = further_in(c, there->first, old, before.first);
     std::size_t at = c.end(there->semi);
     auto next = std::ranges::lower_bound(c.lexed.comments, at, {}, &Token::at);
     for (const Token& comment : old.lexed.comments) {
@@ -941,15 +961,45 @@ std::optional<std::string> put(const Code& c, const Class& now, const Code& old,
       if (next == c.lexed.comments.end() || c.text.substr(at, next->at - at).find_first_not_of(" \t\r\n") != none)
         break;
       if (next->text != comment.text) continue;  // of a statement that is gone
-      at = next->at + next->text.size();
+      at = next->at + next->text.size() - (next->text.ends_with('\r') ? 1 : 0);
       ++next;
     }
     return std::string(c.text.substr(0, at))
-        .append(newline(c) + indent(old, old.begin(first)))
-        .append(old.text.substr(old.begin(first), old.end(piece.semi) - old.begin(first)))
+        .append(newline(c) + further + indent(old, old.begin(first)))
+        .append(set_in(std::string(says), further))
         .append(c.text.substr(at));
   }
   return std::nullopt;
+}
+
+// The name `i` of the statement `clause` of `old`, for a `now` that hasn't all of the statement: beside the nearest of
+// its other names that is there still, or in a statement of its own. The comments among the names stayed when it went.
+std::optional<std::string> put_name(const Code& c, const Class& now, const Code& old, const Class& was,
+                                    const Clause& clause, std::size_t i) {
+  const auto between = [](const Code& in, std::size_t from, std::size_t to) {  // the bytes, without the comments
+    std::string out;
+    std::size_t at = from;
+    for (const Token& comment : in.lexed.comments) {
+      if (comment.at < from || comment.at >= to) continue;
+      out += in.text.substr(at, comment.at - at);
+      at = comment.at + comment.text.size();
+    }
+    return out.append(in.text.substr(at, to - at));
+  };
+  const std::vector<Part>& names = clause.names;
+  const std::string says = between(old, old.begin(names[i].first), old.end(names[i].end - 1));
+  const std::string type = old.joined(clause.first, names[0].first);
+  for (std::size_t n = 1; n < names.size(); ++n) {
+    const std::size_t k = i + n < names.size() ? i + n : names.size() - 1 - n;  // those after it, then those before it
+    const auto [there, at] = declaration(now, names[k].name);
+    if (!there || there->hidden != clause.hidden || c.joined(there->first, there->names[0].first) != type) continue;
+    const std::size_t from = k < i ? c.end(there->names[at].end - 1) : c.begin(there->names[at].first);
+    const std::string put_in = set_in(says, further_in(c, there->first, old, clause.first));
+    return replaced(c, from, from, k < i ? ", " + put_in : put_in + ", ");
+  }
+  return put(c, now, old, was, clause.first,
+             between(old, old.begin(clause.first), old.begin(names[0].first)) + says +
+                 between(old, old.end(names.back().end - 1), old.end(clause.semi)));
 }
 
 // The calls that are written into the text: each with the place of its argument that names the class, and how many
@@ -1008,6 +1058,13 @@ bool goes_public(std::string_view text, std::string_view model) {
   return std::ranges::any_of(cls.pieces, [&](const Piece& p) { return c.at(p.first) == "public"; });
 }
 
+bool one_of_several(std::string_view text, std::string_view model, std::string_view part) {
+  const Code c(text);
+  const Class cls = class_of(c, model);
+  const Clause* clause = declaration(cls, part).first;
+  return clause && clause->names.size() > 1;
+}
+
 std::string place_after(std::string_view text, std::string_view model, std::string_view part) {
   const Code c(text);
   const Class cls = class_of(c, model);
@@ -1031,7 +1088,10 @@ std::string drawn(std::string_view text, std::string_view model, const std::vect
 std::string put_back(std::string_view now, std::string_view was, std::string_view name,
                      const std::vector<std::string>& parts,
                      const std::vector<std::pair<std::string, std::string>>& wires) {
-  const Code old(was);
+  std::string before(was);
+  if (now.find("\r\n") != none && was.find('\r') == none)  // a file's text, and omc's listing
+    for (std::size_t at = 0; (at = before.find('\n', at)) != none; at += 2) before.insert(at, 1, '\r');
+  const Code old(before);
   const Class cls = class_of(old, name);
   std::string out(now);
   for (const std::string& part : parts)
@@ -1039,15 +1099,21 @@ std::string put_back(std::string_view now, std::string_view was, std::string_vie
   for (const auto& [a, b] : wires)
     if (std::ranges::none_of(cls.connects, [&](const Connect& w) { return joins(w, a, b); })) throw no_wire(cls, a, b);
   for (const Clause& clause : cls.clauses) {
-    if (std::ranges::none_of(clause.names, [&](const Part& p) { return std::ranges::count(parts, p.name) > 0; }))
-      continue;
-    const Code c(out);
-    const Class there = class_of(c, name);
-    for (const Part& p : clause.names)
-      if (declaration(there, p.name).first) throw refused(p.name + " is taken");
-    std::optional<std::string> put_there = put(c, there, old, cls, clause.first);
-    if (!put_there) throw gone("protected");
-    out = std::move(*put_there);
+    const auto went = [&](const Part& p) { return std::ranges::count(parts, p.name) > 0; };
+    const bool all = std::ranges::all_of(clause.names, went);
+    for (std::size_t i = 0; i < clause.names.size(); ++i) {
+      if (!went(clause.names[i])) continue;
+      const Code c(out);
+      const Class there = class_of(c, name);
+      for (const Part& p : clause.names)
+        if ((all || p.name == clause.names[i].name) && declaration(there, p.name).first)
+          throw refused(p.name + " is taken");
+      std::optional<std::string> put_there =
+          all ? put(c, there, old, cls, clause.first) : put_name(c, there, old, cls, clause, i);
+      if (!put_there) throw gone("protected");
+      out = std::move(*put_there);
+      if (all) break;
+    }
   }
   for (const Connect& wire : cls.connects) {
     if (std::ranges::none_of(wires, [&](const auto& w) { return joins(wire, w.first, w.second); })) continue;

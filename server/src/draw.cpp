@@ -1002,6 +1002,12 @@ std::string placed(std::string_view annotation, std::string_view call) {
   return replaced_place(std::string(annotation), Call(call), [](const Code&) { return std::size_t{0}; });
 }
 
+bool goes_public(std::string_view text, std::string_view model) {
+  const Code c(text);
+  const Class cls = class_of(c, model);
+  return std::ranges::any_of(cls.pieces, [&](const Piece& p) { return c.at(p.first) == "public"; });
+}
+
 std::string place_after(std::string_view text, std::string_view model, std::string_view part) {
   const Code c(text);
   const Class cls = class_of(c, model);

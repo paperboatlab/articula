@@ -26,6 +26,10 @@ std::string placed(std::string_view annotation, std::string_view call);
 // gives the part its place (#539): omc counts it the constraint's, and says the part has none. "" for any other part.
 std::string place_after(std::string_view text, std::string_view model, std::string_view part);
 
+// Whether the class `model` of `text` says `public` again. omc puts such a class's public elements together as it
+// changes the annotation of one (#545).
+bool goes_public(std::string_view text, std::string_view model);
+
 // An undo of a Delete (#538): `now`, omc's listing of the class `name`, with the components `parts` and the
 // connections `wires` of `was`, its listing before they went. Each is the statement it was: dimensions, condition,
 // prefixes, description, annotation, comments. It goes after the one it stood after, or the nearest before it that is

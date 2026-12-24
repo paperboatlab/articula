@@ -262,6 +262,39 @@ test("undo of a Delete gives a part and its wire back as they were declared, and
   }
 });
 
+test("a move in a class that goes back to public, with comments in it, changes its place and no other byte (#545)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-public-");
+  const file = path.join(tmp, "work", "Kept.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, KEPT);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const node = page.locator('.react-flow__node[data-id="c"]');
+    await node.waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500); // the first layout settles
+    const undo = () => page.keyboard.press("ControlOrMeta+z");
+    for (const act of [() => dragRight(page, node), undo, () => dragRight(page, node)]) {
+      await act();
+      await markOf(page, act !== undo); // the undo leaves the class as the file has it
+      await page.waitForTimeout(1000); // the canvas settles into one undo step
+    }
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    assert.equal(fs.readFileSync(file, "utf8"), KEPT.replace("{{80,-20},{120,20}}", "{{130,-20},{170,20}}"));
+    await undo();
+    await markOf(page, true);
+    await page.waitForTimeout(1000);
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    assert.equal(fs.readFileSync(file, "utf8"), KEPT);
+  } finally {
+    await close();
+  }
+});
+
 test("undo of a move keeps a size that was typed in the text after it (#540)", { skip, timeout: 300_000 }, async () => {
   const tmp = tempDir("articula-sized-");
   const file = path.join(tmp, "work", "Rig.mo");

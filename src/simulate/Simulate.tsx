@@ -540,11 +540,7 @@ function Variables({
                   })
                 }
               >
-                <Icon
-                  className="caret"
-                  name={words.length > 0 || open.has(g) ? "chevron-down" : "chevron-right"}
-                  size={12}
-                />
+                <Icon className="caret" name={words.length > 0 || open.has(g) ? "chevron-down" : "chevron-right"} />
                 {g}
                 <small>{names.filter((n) => picks.includes(n)).length || ""}</small>
                 <small className="vc">{names.length}</small>

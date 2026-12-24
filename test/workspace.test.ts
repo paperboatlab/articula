@@ -40,6 +40,22 @@ test("a folder's other files come after its classes, a package's before the next
   assert.deepEqual(names(others), ["Pkg", "A", "Sub", "B", "notes.md", "Resources", "arm.csv", "Quick", "README.md"]);
   assert.deepEqual(names([other("/w/last.md", "file", 0)]), ["Pkg", "A", "Sub", "B", "Quick", "last.md"]);
   assert.deepEqual(names(), ["Pkg", "A", "Sub", "B", "Quick"]);
+
+  // Modelica files only: of the other ones, a .mo file in a plain folder, and that folder (#448)
+  const loose = [
+    ...others.slice(0, 3),
+    other("/w/data", "folder", 0, 5),
+    other("/w/data/run.csv", "file", 1, 5),
+    other("/w/loose", "folder", 0, 5),
+    other("/w/loose/deep", "folder", 1, 5),
+    other("/w/loose/deep/Valve.mo", "file", 2, 5),
+    other("/w/loose/a.txt", "file", 1, 5),
+    other("/w/README.md", "file", 0, 5),
+  ];
+  assert.deepEqual(
+    treeRows({ root: "/w", entries, others: loose }, true).map((e) => e.name),
+    ["Pkg", "A", "Sub", "B", "Quick", "loose", "deep", "Valve.mo"],
+  );
 });
 
 test("documents open once and keep their order", () => {

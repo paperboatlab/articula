@@ -1,12 +1,13 @@
 // A window's start: the server answers one message at a time, so the folder and its files are asked for before the hub
-// list, omc's start and the Library's lookups. The second test needs the built page and server, omc (paperboat's omc
+// list, omc's start and the Library's lookups. The last test needs the built page and server, omc (paperboat's omc
 // runtime) and a Chrome or Chromium; it is skipped without them.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { OmcClient } from "../src/omc/omc.ts";
-import { shot, skipServer, startApp, tempDir } from "./browser.ts";
+import { dist, launch, shot, skipBuilt, skipServer, startApp, tempDir } from "./browser.ts";
+import { HELD, openTank, reply } from "./tank.ts";
 
 const skip = skipServer("filesFirst.test.ts", { omc: true });
 
@@ -74,6 +75,25 @@ test("what is asked ahead goes first and is kept for the first to ask, until the
   }
 });
 
+test("a folder that takes long to list holds no window back: it is drawn, and says that it opens", {
+  skip: skipBuilt,
+  timeout: 60_000,
+}, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    // as the server does: one answer after another, so nothing after the listing while the folder is walked (and with
+    // settings that are yet to be moved from articula.toml, as on a machine's first start)
+    let walking = false;
+    const respond = (m: { op: string }) => ((walking ||= m.op === "tree") ? HELD : reply(m));
+    await openTank(page, dist, respond, "", undefined, false);
+    await page.locator(".win.studio").waitFor({ timeout: 10_000 });
+    assert.ok(walking, "the listing is asked for");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a window lists its folder's files before omc has started and before the hub list", {
   skip,
   timeout: 180_000,
@@ -111,10 +131,9 @@ test("a window lists its folder's files before omc has started and before the hu
       assert.ok(Date.now() < until, "omc never answered");
       await app.page.waitForTimeout(100);
     }
-    assert.deepEqual(
-      asked.slice(0, 2).map((m) => m.op),
-      ["workspace", "tree"],
-    );
+    const settings = ["settings", "config", "settings_write"]; // the window shows nothing without them
+    const others = asked.map((m) => m.op).filter((op) => !settings.includes(op));
+    assert.deepEqual(others.slice(0, 2), ["workspace", "tree"]);
     assert.ok(answered("tree") < answered("omc"), "the files waited for omc");
     assert.ok(answered("tree") < answered("hubs"), "the files waited for the hub list");
     assert.equal(asked.filter((m) => m.op === "tree").length, 1, "what the window shows is that first answer");

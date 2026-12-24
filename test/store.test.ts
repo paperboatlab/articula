@@ -441,6 +441,9 @@ test("undo of a parameter puts the class's text back while only this window has 
     "setElementModifierValue(M, k, $Code(=1))",
   ]);
   assert.deepEqual(goBack("M", two, two, "b", [first]), []);
+  // this window kept the simulation setup in the model since then: no step has it, and it stays
+  const setup = edit("c", "e", three);
+  assert.deepEqual(goBack("M", three, two, "e", [setup, second, first]), alone);
 });
 
 test("a step of the undo keeps what somebody else has done to a parameter (#583)", () => {

@@ -225,9 +225,13 @@ export function goBack(model: string, now: Graph, then: Graph, text: string | nu
     return edits;
   let anew = edits.some(isAnew);
   let after = text;
+  let next = now;
   const sent: object[] = [];
   for (const one of edited) {
     if (one.after === null || one.after !== after) break;
+    // it changed what no step holds, as the simulation setup kept in the model: that stays
+    if (one.was !== after && !restoreExprs(model, one.had, next).length) break;
+    next = one.had;
     anew ||= one.anew;
     sent.push(...one.sent);
     if (!restoreExprs(model, one.had, then).length)

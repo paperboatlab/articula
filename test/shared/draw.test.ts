@@ -45,6 +45,8 @@ equation
   connect(a.y, b.u); // one after the other
 end Rig;
 `,
+  "data/gains.toml": "k = 6.5\n",
+  "data/ramp.csv": "time,u,y\n0,0,1\n1,.5,2\n",
 };
 
 /** The hub, with Ada and Ben on the diagram of Rig. */
@@ -123,6 +125,21 @@ async function press(page: Page, part: string, key: string) {
   await page.keyboard.press(key);
 }
 
+/** Import ▸ `kind`, with the file it finds in the hub, once the dialog has read it and shows `read` of it. */
+async function importInto(page: Page, kind: string, read: string | RegExp, more?: () => Promise<unknown>) {
+  await page.locator('[data-menu="model"]').click();
+  await page.locator(".menu-item", { hasText: "Import" }).first().hover();
+  await page.getByRole("menuitem", { name: kind }).click();
+  await more?.();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(read).waitFor();
+  await dialog
+    .getByRole("button", { name: /^Import\b/ })
+    .last()
+    .click();
+  await dialog.waitFor({ state: "hidden" });
+}
+
 const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   [
     "a move",
@@ -155,6 +172,20 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
     },
     /Amp a\(k=7\) {2}annotation/,
   ],
+  [
+    "an import of parameters",
+    (p) =>
+      importInto(p, "Parameters", /k +1 +→ 6\.5/, async () => {
+        await p.getByRole("button", { name: "Into", exact: true }).click();
+        await p.getByRole("menu", { name: "Into" }).getByText("b", { exact: true }).click();
+      }),
+    /Amp b\(k = 6\.5\) annotation/,
+  ],
+  [
+    "an import of a table",
+    (p) => importInto(p, "Data table", "Time is the first (time)"),
+    /CombiTimeTable table\(tableOnFile = false, table = \[0, 0, 1; 1, 0\.5, 2\], columns = \{2\}/,
+  ],
 ];
 
 test("each edit of the diagram is in the file and on the other's diagram, and one Ctrl Z takes it back", {
@@ -183,7 +214,7 @@ test("each edit of the diagram is in the file and on the other's diagram, and on
           // a comment is never lost, whatever goes
           for (const words of ["// by hand", "// the first", "// one after the other"])
             assert.ok(disk().includes(words), words);
-          if (what !== "a parameter") await both(false);
+          if (!what.includes("parameter")) await both(false);
         } finally {
           await ada.locator(".canvas").focus();
           await ada.keyboard.press("ControlOrMeta+z");
@@ -192,6 +223,30 @@ test("each edit of the diagram is in the file and on the other's diagram, and on
         await both(true);
       });
     assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("an import reads no file outside the hub", { skip, timeout: 60_000 }, async () => {
+  const { ada, close, file } = await twoOnRig();
+  const secret = path.join(file, "../../../secret.toml");
+  try {
+    fs.writeFileSync(secret, "k = 1\n");
+    const read = (name: string) =>
+      ada.evaluate(
+        (name) =>
+          new Promise<{ msg?: string; result?: { text: string } }>((ok, no) => {
+            const socket = new WebSocket(location.href.replace(/^http/, "ws"));
+            socket.onopen = () => socket.send(JSON.stringify({ id: 1, op: "read_data", file: name }));
+            socket.onmessage = ({ data }) => JSON.parse(data).id === 1 && ok(JSON.parse(data));
+            socket.onclose = () => no(new Error("the socket closed"));
+          }),
+        name,
+      );
+    assert.equal((await read("data/gains.toml")).result?.text, "k = 6.5\n");
+    for (const name of ["../secret.toml", "data/../../secret.toml", secret])
+      assert.equal((await read(name)).msg, "articula.msg.outside-workspace", name);
   } finally {
     await close();
   }

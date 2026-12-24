@@ -30,7 +30,6 @@ export const CONTROLS: Record<string, [keyof typeof WHY, ...string[]]> = {
   "file.connect": ["desktop", "connect", "hubs"], // a browser has no Hubs window: the command isn't there
   "file.closeWorkspace": ["desktop", "close_workspace"],
   "recent.clear": ["host", "recent_forget"],
-  "import-as": ["host", "hub_files"],
   "package.make": ["host", "package_make", "package_pack", "package_install_made", "package_install_state"],
   runtimes: ["host", "manage_runtimes"],
   "libraries.change": ["host", "packages", "package_install"], // the packages page's install and upgrade

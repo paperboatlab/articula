@@ -171,6 +171,15 @@ std::optional<std::vector<Graphic>> icon_graphics(std::string_view text, std::st
   if (icon == code.size()) return std::nullopt;
   const std::size_t list = argument(code, icon, "graphics", "{");
   if (list == code.size()) return std::nullopt;
+  return list_items(text, code[list].at);
+}
+
+std::optional<std::vector<Graphic>> list_items(std::string_view text, std::size_t open) {
+  const std::optional<Lexed> lexed = lex(text);
+  if (!lexed) return std::nullopt;
+  const std::vector<Token>& code = lexed->code;
+  const auto at = [&](std::size_t i) { return i < code.size() ? code[i].text : std::string_view(); };
+  const auto list = static_cast<std::size_t>(std::ranges::find(code, open, &Token::at) - code.begin());
   const std::size_t list_end = closing(code, list);
   if (list_end == code.size()) return std::nullopt;
 

@@ -173,6 +173,7 @@ struct Block {  // an `if`, a `for` or a `when`
 struct Nested {  // a class in another, or in a file
   std::string_view name;
   std::size_t first, body, semi;  // its first word, past the prefixes of an element; where its body begins; its end
+  bool brief = false;             // `connector In = input Real;`: it has no body, and begins after the `=`
 };
 
 struct Class {
@@ -188,6 +189,7 @@ struct Class {
   std::size_t elements_end = none;            // where no public element can stand any more
   std::size_t sections = none;                // where no element can: equations and on
   std::size_t tail = none;                    // `external`, its annotation, or its `end`
+  std::size_t note = none;                    // the `(` of its annotation
   std::vector<Connect> connects;              // each, inside a block too
   std::vector<Block> blocks;
   std::size_t statement = none, statement_semi = none;                  // the last of the statements read
@@ -296,6 +298,7 @@ Class body(const Code& c, std::size_t i, bool file, int depth = 0) {
       out.elements_end = std::min(out.elements_end, i);
       if (w != "protected") out.sections = std::min(out.sections, i);
     }
+    if (note) out.note = i + 1;
     if (w == "external" || note) out.tail = std::min(out.tail, i);
     else if (starts_section(c, i)) out.pieces.push_back({i, i, w == "protected" ? 'h' : w[0], {}});
     if (w == "public" || w == "protected") {
@@ -325,6 +328,9 @@ Class body(const Code& c, std::size_t i, bool file, int depth = 0) {
         const std::string_view name = c.at(j++);
         if (c.at(j) == "=") {
           semi = find(c, j, {";"});
+          std::size_t first = i;
+          while (prefixes_a_component(c.at(first))) ++first;
+          out.classes.push_back({name, first, j + 1, semi, true});
         } else {
           if (c.at(j) == "(") j = closer(c, j) + 1;  // `model extends X(…)`
           while (c.at(j).starts_with('"') || c.at(j) == "+") ++j;
@@ -356,8 +362,18 @@ Class body(const Code& c, std::size_t i, bool file, int depth = 0) {
   return out;
 }
 
-// The class `model` of the file: its `within` and the classes it is nested in name it
-Class class_of(const Code& c, std::string_view model) {
+// A class of one line, which has only an annotation to change
+Class brief(const Code& c, const Nested& cls) {
+  Class out;
+  out.end = cls.semi;
+  const std::size_t note = find(c, cls.body, {"annotation", ";"});
+  if (c.at(note) == "annotation" && c.at(note + 1) == "(") out.note = note + 1;
+  return out;
+}
+
+// The class `model` of the file: its `within` and the classes it is nested in name it. `noted`: only its annotation is
+// asked for, which a class of one line has, too.
+Class class_of(const Code& c, std::string_view model, bool noted = false) {
   Class at = body(c, 0, true);
   std::string_view left = model;
   if (!at.within.empty()) {
@@ -368,10 +384,10 @@ Class class_of(const Code& c, std::string_view model) {
     const std::string_view name = left.substr(0, left.find('.'));
     left.remove_prefix(std::min(left.size(), name.size() + 1));
     const auto it = std::ranges::find(at.classes, name, &Nested::name);
-    if (it == at.classes.end()) throw gone(model);
+    if (it == at.classes.end() || (it->brief && !(noted && left.empty()))) throw gone(model);
     const std::size_t from = file && it == at.classes.begin() ? 0 : c.begin(it->first), past = c.end(it->semi);
     const std::size_t next = std::next(it) == at.classes.end() ? c.text.size() : c.begin(std::next(it)->first);
-    at = body(c, it->body, false);
+    at = it->brief ? brief(c, *it) : body(c, it->body, false);
     at.from = from;
     if (file) at.more = c.text.substr(past, next - past);
   }
@@ -1086,7 +1102,22 @@ constexpr Written written_calls[] = {{"addComponent", 2, 4},
                                      {"setComponentModifierValue", 0, 3},
                                      {"setElementModifierValue", 0, 3},
                                      {"setParameterValue", 0, 3},
-                                     {"setComponentProperties", 0, 6}};
+                                     {"setComponentProperties", 0, 6},
+                                     {"addClassAnnotation", 0, 2}};
+
+// addClassAnnotation, as Simulation setup keeps a setup in the model: what the class says of the same name says that
+std::string with_note(const std::string& text, std::string_view model, const Call& call) {
+  const Part note = call.annotation(1);
+  if (note.open == none || (note.name != "experiment" && note.name != "__OpenModelica_simulationFlags"))
+    throw refused("only a simulation setup is kept so");
+  const std::string with = written(call.code, note);
+  const Code c(text);
+  const Class cls = class_of(c, model);
+  if (cls.note != none)
+    for (const Part& old : arguments(c, cls.note))
+      if (old.name == note.name && old.open != none && old.value == none) return refreshed(c, old, with);
+  return noted(text, model, {note.name}, with);
+}
 
 std::string made(const std::string& text, std::string_view model, std::string_view expr) {
   const Call call(expr);
@@ -1097,6 +1128,7 @@ std::string made(const std::string& text, std::string_view model, std::string_vi
   const Code c(text);
   const Class cls = class_of(c, model);
   if (call.name == "addComponent") return added(c, cls, call);
+  if (call.name == "addClassAnnotation") return with_note(text, model, call);
   if (call.name == "updateComponent") return moved(text, model, call);
   if (call.name == "deleteComponent") return removed(c, cls, model, call);
   if (call.name == "addConnection") return connected(c, cls, call);
@@ -1121,6 +1153,64 @@ std::string made(const std::string& text, std::string_view model, std::string_vi
 }
 
 }  // namespace
+
+std::string noted(std::string_view text, std::string_view model, const std::vector<std::string>& path,
+                  const std::string& with) {
+  const Code c(text);
+  const Class cls = class_of(c, model, true);
+  const auto around = [&](std::size_t from) {  // `with` in what the class has not of the path
+    std::string out = with;
+    for (std::size_t n = path.size() - 1; n-- > from;) out = path[n] + "(" + out + ")";
+    return out;
+  };
+  if (cls.note == none && c.at(cls.end) == ";")
+    return replaced(c, c.begin(cls.end), c.begin(cls.end), " annotation(" + around(0) + ")");
+  if (cls.note == none)
+    return before(c, cls, cls.end, [&](const std::string&) { return "annotation(" + around(0) + ");"; });
+  std::size_t open = cls.note;
+  for (std::size_t n = 0; n + 1 < path.size(); ++n) {
+    const std::vector<Part> list = arguments(c, open);
+    const auto at = std::ranges::find(list, path[n], &Part::name);
+    if (at == list.end() || at->open == none) return with_argument(c, open, path[n], around(n));
+    open = at->open;
+  }
+  return with_argument(c, open, path.back(), with);
+}
+
+std::string unnoted(std::string_view text, std::string_view model, const std::vector<std::string>& path) {
+  const Code c(text);
+  const Class cls = class_of(c, model, true);
+  std::vector<std::vector<Part>> lists;  // what stands beside each name of the path
+  std::vector<std::size_t> at;           // and which of them it is
+  for (std::size_t open = cls.note; open != none && at.size() < path.size(); open = lists.back()[at.back()].open) {
+    lists.push_back(arguments(c, open));
+    const auto one = std::ranges::find(lists.back(), path[at.size()], &Part::name);
+    if (one == lists.back().end()) break;
+    at.push_back(static_cast<std::size_t>(one - lists.back().begin()));
+  }
+  if (at.size() < path.size()) return std::string(text);
+  for (std::size_t n = at.size(); n-- > 0;)
+    if (lists[n].size() > 1) return without_item(c, lists[n], at[n]);
+  if (c.at(cls.end) == ";") return replaced(c, c.end(cls.note - 2), c.end(closer(c, cls.note)), "");
+  return without_statement(c, cls.note - 1, find(c, cls.note, {";"}));
+}
+
+std::optional<std::pair<std::size_t, std::size_t>> noted_at(std::string_view text, std::string_view model,
+                                                            const std::vector<std::string>& path) {
+  const Code c(text);
+  std::size_t open = class_of(c, model, true).note;
+  for (std::size_t n = 0; open != none; ++n) {
+    const std::vector<Part> list = arguments(c, open);
+    const auto at = std::ranges::find(list, path[n], &Part::name);
+    if (at == list.end()) break;
+    if (n + 1 == path.size()) {
+      if (at->value == none) break;
+      return std::pair{c.begin(at->value), c.end(at->value_end - 1)};
+    }
+    open = at->open;
+  }
+  return std::nullopt;
+}
 
 std::string placed(std::string_view annotation, std::string_view call) {
   return replaced_place(std::string(annotation), Call(call), [](const Code&) { return std::size_t{0}; });

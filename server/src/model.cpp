@@ -5,6 +5,7 @@
 #include "state.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -192,6 +193,7 @@ json op_icon(Omc& omc, const json& in) {
   const ImportedModel imp = import_class(omc, cls);
   json out = imp.to_json();
   out["art"] = imp.art;
+  if (!imp.bases.empty() && !is_msl(cls)) out["bases"] = imp.bases;
   if (is_msl(cls)) {
     std::lock_guard lock(cache_mutex);
     cache[cls] = out;
@@ -426,14 +428,32 @@ json op_add_graphic(Omc& omc, const json& in) {
 // what differs (#517). Nothing is read, loaded or written, so a guest may ask it.
 json op_draw(const json& in) {
   constexpr std::size_t most = std::size_t{8} << 20;  // of a live text (collab's LIMIT)
-  const json edit = in.value("edit", json()), text = in.value("text", json());
-  const json exprs = edit.is_object() ? edit.value("exprs", json()) : json();
-  if (!text.is_string() || !exprs.is_array() || exprs.size() > 1000 ||
-      !std::ranges::all_of(exprs, [](const json& expr) { return expr.is_string(); }))
-    throw say("articula.msg.bad-request", {{"why", "draw needs a text, and edit.exprs"}});
-  if (text.get_ref<const std::string&>().size() > most)
-    throw say("articula.msg.bad-request", {{"why", "the text is too long to draw in"}});
-  return {{"text", drawn(text.get<std::string>(), user_model(in), exprs.get<std::vector<std::string>>())}};
+  const std::string model = user_model(in);
+  try {
+    std::string text = in.at("text");
+    const json& edit = in.at("edit");
+    const json exprs = edit.value("exprs", json::array());
+    if (text.size() > most) throw say("articula.msg.bad-request", {{"why", "the text is too long to draw in"}});
+    if (exprs.size() > 1000 || !(edit.contains("exprs") || edit.contains("graphic") || edit.contains("icon")))
+      throw say("articula.msg.bad-request", {{"why", "draw needs an edit: exprs, graphic or icon"}});
+    text = drawn(text, model, exprs.get<std::vector<std::string>>());
+    if (edit.contains("graphic")) {
+      const json& g = edit["graphic"];
+      text = with_graphic(text, model, "Diagram", new_graphic(g.at("tool"), g.at("x"), g.at("y")));
+    }
+    if (edit.contains("icon")) {
+      const json& icon = edit["icon"];
+      IconEdit change{.was = icon.at("was"), .now = icon.at("now"), .bases = icon.value("bases", json::array())};
+      if (change.was.at("g").size() > 2000 || change.now.at("g").size() > 2000)
+        throw say("articula.msg.bad-request", {{"why", "the icon has too many shapes to draw"}});
+      const auto side = icon.value("extent", std::array<double, 4>{-100, -100, 100, 100});
+      change.extent = {side[0], side[1], side[2], side[3]};
+      text = with_icon(text, model, change);
+    }
+    return {{"text", text}};
+  } catch (const json::exception&) {
+    throw say("articula.msg.bad-request", {{"why", "draw needs a text and an edit of it"}});
+  }
 }
 
 json op_set_icon(Omc& omc, const json& in) {

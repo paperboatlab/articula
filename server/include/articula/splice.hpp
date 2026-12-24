@@ -57,6 +57,9 @@ struct Graphic {
 // there are none, or the text can't be told apart.
 std::optional<std::vector<Graphic>> icon_graphics(std::string_view text, std::string_view name);
 
+// The items of the list whose `{` is the byte `open` of `text`.
+std::optional<std::vector<Graphic>> list_items(std::string_view text, std::size_t open);
+
 // `text` with the item `from[i]` in the place of item `i`, for every item, and every other byte as it was. A `//`
 // comment that lands where code follows it gets the line break it needs.
 std::string reordered(std::string_view text, const std::vector<Graphic>& items, const std::vector<std::size_t>& from);

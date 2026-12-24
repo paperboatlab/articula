@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("libraryStart.test.ts", { omc: true });
-const PARTS = ["Revolute", "SpeedSensor", "Resistor"];
+const PARTS = ["Revolute", "World", "SpeedSensor"]; // World has a class inside of it (#640)
 
 test("a fresh start on a folder finds every part of the library, with no model opened and no reload", {
   skip,
@@ -35,7 +35,7 @@ test("a fresh start on a folder finds every part of the library, with no model o
       let own: WebSocket; // the window's own connection: the first that asks for anything
       WebSocket.prototype.send = function (data) {
         own ??= this;
-        if (!String(data).includes('"op":"icon"')) return send.call(this, data);
+        if (!String(data).includes('"load":true')) return send.call(this, data);
         Object.assign(window, { aside: this !== own });
         void held.then(() => send.call(this, data));
       };
@@ -46,6 +46,7 @@ test("a fresh start on a folder finds every part of the library, with no model o
     const search = page.getByLabel("Search components");
     const cards = page.locator(".lib-cards-col");
     const rows = page.locator("#pb-search-list [role=option]");
+    const row = (part: string) => rows.filter({ hasText: new RegExp(`^${part}\\s*Mechanics`) }).first(); // its package after it
     const errors = page.locator(".bar .badge.bad");
 
     // while it is read
@@ -73,7 +74,7 @@ test("a fresh start on a folder finds every part of the library, with no model o
     for (const part of PARTS) {
       await page.keyboard.press("ControlOrMeta+k");
       await page.keyboard.type(part);
-      await rows.filter({ hasText: part }).first().waitFor();
+      await row(part).waitFor();
       assert.equal(await rows.filter({ hasText: reading }).count(), 0);
       await page.keyboard.press("Escape");
     }
@@ -90,7 +91,7 @@ test("a fresh start on a folder finds every part of the library, with no model o
     for (const part of PARTS) {
       await page.keyboard.press("/");
       await page.keyboard.type(part);
-      await rows.filter({ hasText: part }).first().waitFor();
+      await row(part).waitFor();
       await page.keyboard.press("Escape");
       await page.locator(".canvas").focus();
     }

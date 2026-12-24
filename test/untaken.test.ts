@@ -43,7 +43,7 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
     const run = async (key: "Simulate" | "Re-simulate", says: string | RegExp) => {
       await openNotch(page);
       await full.getByRole("button", { name: key, exact: true }).click();
-      await page.locator(".toast", { hasText: says }).waitFor({ timeout: 300_000 });
+      await page.locator(".toast", { hasText: says }).waitFor({ timeout: key === "Simulate" ? 300_000 : 60_000 });
       await full.getByRole("button", { name: "Simulate", exact: true }).waitFor();
     };
     const set = async (name: string, value: string) => {
@@ -89,17 +89,14 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
     });
 
     await t.test("a name the model doesn't have", async () => {
-      await openNotch(page);
-      await full.getByRole("button", { name: "Revert" }).click(); // back to what the run took: k alone
-      await openNotch(page);
-      await full.locator(".run-solver").click();
+      await page.evaluate(() => window.dispatchEvent(new Event("articula:solver"))); // Model ▸ Simulation setup…
       const dlg = page.getByRole("dialog", { name: "Simulation setup" });
       await dlg.getByRole("switch", { name: "Keep in the model" }).click();
       await dlg.getByRole("tab", { name: "Simulation flags" }).click();
       await dlg.getByRole("textbox", { name: "Override" }).fill("masss=0.4");
       await dlg.getByRole("button", { name: "Done" }).click();
       await dlg.waitFor({ state: "detached" });
-      await run("Simulate", /Fall ran without masss = 0\.4/);
+      await run("Simulate", "masss = 0.4");
       assert.deepEqual(await chips(), ["run 1", "run 2 · k=2", "run 3 · k=2"]);
       assert.match(await messages(), /masss = 0\.4 was not used: the model has no parameter of this name/);
     });

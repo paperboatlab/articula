@@ -35,19 +35,50 @@ export function placementAnnotation(at: Placement, onIcon?: [number, number]): s
   return `Placement(visible=true, transformation=transformation(origin={${num(x)}, ${num(y)}}, extent=${extent}${at.rotation ? `, rotation=${at.rotation.toFixed(1)}` : ""})${icon})`;
 }
 
+/** A part's Placement as its class has it, from getModelInstance's JSON, to put it back as it was: its own size, its place
+ *  on the icon, and a `visible` only where it had one. Undefined when it holds more than numbers and booleans. */
+export function placementText(placement: Record<string, unknown>): string | undefined {
+  // the JSON says 90 for `90.0` too, which is how the placements written here (they have a `visible`) say it
+  const real = placement.visible === true;
+  const text = (v: unknown, key: string): string => {
+    if (typeof v === "boolean") return String(v);
+    if (typeof v === "number") return real && key === "rotation" && Number.isInteger(v) ? v.toFixed(1) : String(v);
+    if (Array.isArray(v)) return `{${v.map((one) => text(one, key)).join(", ")}}`;
+    if (key === "transformation" || key === "iconTransformation") return `${key}(${fields(v as object)})`;
+    throw new Error(`no plain value: ${key}`);
+  };
+  const fields = (of: object) =>
+    Object.entries(of)
+      .map(([key, v]) => `${check(NAME, "a field", key)}=${text(v, key)}`)
+      .join(", ");
+  try {
+    return `Placement(${fields(placement)})`;
+  } catch {
+    return undefined;
+  }
+}
+
 export function linePoints(points: [number, number][]): string {
   return `Line(points={${points.map(([x, y]) => `{${num(toUnits(x, y)[0])}, ${num(toUnits(x, y)[1])}}`).join(", ")}})`;
 }
 
-export const addComponent = (model: string, cls: string, name: string, at: Placement) =>
-  `addComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)}, annotate=${placementAnnotation(at)})`;
+/** `written`: the Placement's own text (placementText), for a part put back as it was. */
+export const addComponent = (model: string, cls: string, name: string, at: Placement, written?: string) =>
+  `addComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)}, annotate=${written ?? placementAnnotation(at)})`;
 
 /** A component with no diagram placement: a top-level parameter's declaration. */
 export const addPlain = (model: string, cls: string, name: string) =>
   `addComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)})`;
 
-export const updateComponent = (model: string, cls: string, name: string, at: Placement, onIcon?: [number, number]) =>
-  `updateComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)}, annotate=${placementAnnotation(at, onIcon)})`;
+export const updateComponent = (
+  model: string,
+  cls: string,
+  name: string,
+  at: Placement,
+  onIcon?: [number, number],
+  written?: string,
+) =>
+  `updateComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)}, annotate=${written ?? placementAnnotation(at, onIcon)})`;
 
 export const deleteComponent = (model: string, name: string) =>
   `deleteComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a model name", model)})`;

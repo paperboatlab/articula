@@ -63,8 +63,8 @@ import { endOf, split } from "./wires.ts";
 export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number; t0?: number; f?: number };
 
 /** A step of the undo history: the model as this window's change left it, with how many of the others' changes (`Theirs`)
- *  it has in it. The later ones go into it when an undo goes back to it. */
-type Own = { graph: Graph; theirs: number };
+ *  it has in it. The later ones go into it when an undo goes back to it. `of`: the history it is a step of. */
+type Own = { graph: Graph; theirs: number; of: number };
 /** What the undo history of one file's class goes by, beside the steps that the kit has: the last step of this window's
  *  own, what others changed, in order, and what an undo puts back from: this window's edits, and the texts it saved, which
  *  may have taken a part too. The last edit first, and as many as the history has steps. */
@@ -326,7 +326,8 @@ export function useStudioStore(
   const [ready, setReady] = useState(false);
   const looks = useRef<IconCache>(new Map());
   const current = useRef<StudioModel | null>(null);
-  const ledger = useRef<Ledger>({ mine: { graph: NOTHING, theirs: 0 }, theirs: [], edited: [] });
+  const ledger = useRef<Ledger>({ mine: { graph: NOTHING, theirs: 0, of: 0 }, theirs: [], edited: [] });
+  const histories = useRef(0);
   /** Keeps it beside the kit's steps while another model shows: a move or the trash of the file reaches both. */
   const leave = useRef<() => void>(undefined);
   const keepEdited = useCallback((one: Edited) => {
@@ -354,7 +355,7 @@ export function useStudioStore(
       if (!same) {
         leave.current?.(); // under the name its file has by now
         const key = `${historyOf(next)}#own`;
-        const none: Ledger = { mine: { graph: to, theirs: 0 }, theirs: [], edited: [] };
+        const none: Ledger = { mine: { graph: to, theirs: 0, of: ++histories.current }, theirs: [], edited: [] };
         const data = (next && states?.take<Ledger>(key, "")?.data) ?? none;
         ledger.current = data;
         leave.current = next ? states?.attach(key, () => ({ text: "", data })) : undefined;
@@ -362,7 +363,7 @@ export function useStudioStore(
       const { mine, theirs } = ledger.current;
       const from = theirs.length > mine.theirs ? theirs.at(-1)!.to : mine.graph;
       const changed = JSON.stringify(from) !== JSON.stringify(to);
-      if (step || (own && changed)) ledger.current.mine = { graph: to, theirs: theirs.length };
+      if (step || (own && changed)) ledger.current.mine = { graph: to, theirs: theirs.length, of: mine.of };
       // one entry between two own steps: what somebody changed and took back is nothing
       else if (changed && theirs.length > mine.theirs) theirs.push({ from: theirs.pop()!.from, to });
       else if (changed) theirs.push({ from, to });
@@ -597,6 +598,8 @@ export function useStudioStore(
 
   const edit = useCallback(
     (exprs: Edit[], back?: Own) => {
+      // a key just as another model opens: the step is still one of the model before (#607)
+      if (back && back.of !== ledger.current.mine.of) return Promise.resolve();
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;

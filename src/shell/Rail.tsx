@@ -1,8 +1,8 @@
 // The left card (REBRAND card panels): Files (the workspace's classes and packages, then its other folders and files)
 // and Library (the component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
 // FileTree; a class row shows its kind as a letter.
-import { Icon, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
-import { useRef, type ReactNode } from "react";
+import { Icon, readStored, Spinner, Tabs, writeStored, type MenuEntry } from "@paperboatlab/ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FilesPanel, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { makeItem } from "@paperboatlab/ui/packages";
 import { MAKE_WHY, makeFiles } from "../library/make.ts";
@@ -149,10 +149,15 @@ export function Rail({
   children: ReactNode;
 }) {
   const tree = useRef<FileTreeHandle>(null);
+  // off until the person turns it on, then kept between visits, as which cards are hidden (#448)
+  const [modelicaOnly, setModelicaOnly] = useState(
+    () => readStored("articula.modelicaOnly", (v): v is boolean => typeof v === "boolean") ?? false,
+  );
+  useEffect(() => writeStored("articula.modelicaOnly", modelicaOnly), [modelicaOnly]);
   const why = useGuestWhy("package.make"); // making one is the host's
   const makeOff = why ? { disabled: true, why } : {};
   const mark = (cls: string) => (marks[cls] === undefined ? undefined : marks[cls] ? "✓" : "✗");
-  const entries: FileEntry[] = (workspace ? treeRows(workspace) : []).flatMap((entry): FileEntry[] => {
+  const entries: FileEntry[] = (workspace ? treeRows(workspace, modelicaOnly) : []).flatMap((entry): FileEntry[] => {
     // another folder or file: read only, no glyph (the kit's icon for the file's type)
     if (isOther(entry)) return [{ path: entry.path, name: entry.name, depth: entry.depth, kind: entry.kind }];
     const inner = nested[entry.path];
@@ -294,6 +299,11 @@ export function Rail({
             { value: "library", label: "Library" },
           ]}
         />
+      }
+      filter={
+        tab === "files"
+          ? { label: "Modelica files only", on: modelicaOnly, toggle: () => setModelicaOnly((on) => !on) }
+          : undefined
       }
       collapseAll={tab === "files" ? () => tree.current?.collapseAll() : undefined}
       actions={

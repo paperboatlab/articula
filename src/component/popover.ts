@@ -95,7 +95,7 @@ export async function commitParamValue(
 }
 
 /** A variable dragged from the sheet onto a parameter field. */
-export const VAR_DRAG = "application/x-squero-variable";
+export const VAR_DRAG = "application/x-articula-variable";
 
 /**
  * Binds `componentName.paramId` to the top-level variable `topParamName` (`R = R_load`): the

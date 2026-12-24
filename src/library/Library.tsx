@@ -20,8 +20,8 @@ import {
   type ComponentPortSummary,
 } from "./classes.ts";
 
-/** A library class dragged onto the canvas. ("squero" is Articula's name from before; the type only has to match.) */
-export const DRAG_TYPE = "application/x-squero-class";
+/** A library class dragged onto the canvas. */
+export const DRAG_TYPE = "application/x-articula-class";
 
 type Props = {
   omc: OmcClient;

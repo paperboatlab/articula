@@ -1246,6 +1246,7 @@ const std::vector<std::string>& allowed_calls() {
       "uriToFilename",     // read-only: where a modelica:// URI points (an import writes a file as one)
       "getComponentModifierNames",
       "getNthConnectionAnnotation",
+      "getElementAnnotation",  // read-only: a part's Placement as it is written, to move it and to put it back
       "getParameterNames",
       "getParameterValue",  // read-only: the canvas
       "setParameterValue",

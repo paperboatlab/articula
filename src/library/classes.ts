@@ -274,10 +274,15 @@ export function makeComponentItem(full: string, comment = ""): ComponentCardItem
   };
 }
 
-/**
- * Instant fuzzy scoring for component items matching Paperboat's Browser.tsx.
- * Matches short names, full paths, categories, descriptions, and port IDs.
- */
+/** Two classes in the package tree's order: a package's own before those of the packages in it, then the alphabet. */
+function treeOrder(a: string, b: string): number {
+  const [one, two] = [a.split("."), b.split(".")];
+  const at = one.findIndex((part, i) => part !== two[i]);
+  const deeper = (path: string[]) => Number(path.length - 1 > at);
+  return deeper(one) - deeper(two) || a.localeCompare(b);
+}
+
+/** The parts of `category` that `query` finds, by their names, paths, packages, descriptions and ports. */
 export function searchComponents(items: ComponentCardItem[], query: string, category = "All"): ComponentCardItem[] {
   const q = query.trim().toLowerCase();
   const byCategory = (it: ComponentCardItem) =>
@@ -287,7 +292,7 @@ export function searchComponents(items: ComponentCardItem[], query: string, cate
 
   const filtered = items.filter(byCategory);
   if (!q) return filtered;
-  // the kit's rank: the short name, then the full path, then the rest; shorter names first, then by path
+  // the kit's rank: by the short name, then by all the rest; shorter names first, then the tree's order
   return rank(
     filtered,
     q,
@@ -302,7 +307,7 @@ export function searchComponents(items: ComponentCardItem[], query: string, cate
         ...(it.ports?.map((p) => p.class ?? "") ?? []),
       ].filter((x): x is string => !!x),
     ],
-    { tie: (a, b) => a.name.length - b.name.length || a.full.localeCompare(b.full) },
+    { tie: (a, b) => a.name.length - b.name.length || treeOrder(a.full, b.full) },
   );
 }
 
@@ -391,7 +396,7 @@ async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {
   );
 }
 
-/** Matches of `query` among `names` by short name first, then by path: "res" finds Resistor. */
+/** Matches of `query` among `names` by short name first, then by path, one typo forgiven: "res" finds Resistor. */
 export function search(names: string[], query: string, limit = 40): string[] {
   if (!query.trim()) return [];
   return rank(names, query, (n) => [n.slice(n.lastIndexOf(".") + 1), n], { limit, tie: (a, b) => a.length - b.length });

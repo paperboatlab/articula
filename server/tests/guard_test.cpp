@@ -475,6 +475,11 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
       {"deleteConnection", "a.k, added.k, " + m},
       {"updateConnection", m + ", \"a.k\", \"added.k\", annotate=$Code(())"},
       {"updateComponent", "added, Guarded.Part, " + m},
+      {"getElementAnnotation", m + ".a"},
+      {"setElementAnnotation", m + ".a, $Code((Placement(visible=Guarded.Own() > 0)))"},
+      {"diffModelicaFileListings", mo::quote("model D Real y[Guarded.Own()]; end D;") + ", " +
+                                       mo::quote("model D Real y[Guarded.Own() + 1]; end D;") +
+                                       ", OpenModelica.Scripting.DiffFormat.plain"},
       {"deleteComponent", "added, " + m},
       {"setComponentModifierValue", m + ", a.k, $Code(=Guarded.Own())"},
       {"setElementModifierValue", m + ", a.k, $Code(=Guarded.Own())"},

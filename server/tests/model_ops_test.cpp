@@ -317,6 +317,32 @@ end Lag;
   fs::remove_all(dir);
 }
 
+TEST_CASE("the icon of a class whose part others look for by its name says that name (#643)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-inner-" + std::to_string(getpid()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "Lab.mo";
+  std::ofstream(file) << R"(package Lab
+  model Sky annotation(defaultComponentName = "sky", defaultComponentPrefixes = "inner"); end Sky;
+  model Valve annotation(defaultComponentName = "valve"); end Valve;
+end Lab;
+)";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{[](const std::string&) {}, file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto inner = [&](const char* cls) {
+    const json said = op(omc, {{"id", 2}, {"op", "icon"}, {"class", cls}}, session);
+    INFO(said.dump().substr(0, 400));
+    REQUIRE(said["ok"] == true);
+    return said["result"].value("inner", "none");
+  };
+  CHECK(inner("Lab.Sky") == "sky");
+  CHECK(inner("Lab.Valve") == "none");
+  CHECK(inner("Modelica.Mechanics.MultiBody.World") == "world");
+  CHECK(inner("Modelica.Electrical.Analog.Basic.Resistor") == "none");
+  fs::remove_all(dir);
+}
+
 TEST_CASE("the parts of a package: a model with a class inside of it is one, a package isn't (#640)",
           "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");

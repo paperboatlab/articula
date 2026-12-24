@@ -194,6 +194,9 @@ json op_icon(Omc& omc, const json& in) {
   json out = imp.to_json();
   out["art"] = imp.art;
   if (!imp.bases.empty() && !is_msl(cls)) out["bases"] = imp.bases;
+  // a part that others look for by a name, as those of MultiBody look for a `world`: that name (#643)
+  if (text_of(omc.call("getDefaultComponentPrefixes(" + cls + ")")).find("inner") != std::string::npos)
+    out["inner"] = text_of(omc.call("getDefaultComponentName(" + cls + ")"));
   if (is_msl(cls)) {
     std::lock_guard lock(cache_mutex);
     cache[cls] = out;

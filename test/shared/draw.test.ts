@@ -53,6 +53,11 @@ block Sense "A sensor"
     Text(extent={{-40,60},{40,40}}, textString="k = %k")}));
 end Sense;
 `,
+  "Lab/Sky.mo": `within Lab;
+model Sky "The weather, which every part looks for as sky"
+  annotation(defaultComponentName="sky", defaultComponentPrefixes="inner");
+end Sky;
+`,
   "data/gains.toml": "k = 6.5\n",
   "data/ramp.csv": "time,u,y\n0,0,1\n1,.5,2\n",
 };
@@ -157,6 +162,13 @@ async function graphic(page: Page, tool: string) {
   await page.mouse.click(part!.x, (part!.y + part!.height + canvas!.y + canvas!.height) / 2);
 }
 
+/** The part `cls`, from the Library. */
+async function add(page: Page, cls: string) {
+  await page.getByRole("tab", { name: "Library" }).click();
+  await page.getByPlaceholder("Search components, ports, domains…").fill(cls);
+  await page.locator(".library-card", { has: page.getByTitle(cls, { exact: true }) }).dblclick();
+}
+
 const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   [
     "a move",
@@ -165,15 +177,8 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   ],
   ["a turn", (p) => press(p, "b", "r"), /Amp b annotation \(Placement\(transformation\(.*rotation = 270\.0/],
   ["a wire", async (p) => drag(p, await port(p, "b", "y"), await port(p, "c", "u")), /^ {2}connect\(b\.y, c\.u\);$/m],
-  [
-    "a part",
-    async (p) => {
-      await p.getByRole("tab", { name: "Library" }).click();
-      await p.getByPlaceholder("Search components, ports, domains…").fill("Lab.Amp");
-      await p.locator(".library-card", { has: p.getByTitle("Lab.Amp", { exact: true }) }).dblclick();
-    },
-    /^ {2}Lab\.Amp A1 annotation\(/m,
-  ],
+  ["a part", (p) => add(p, "Lab.Amp"), /^ {2}Lab\.Amp A1 annotation\(/m],
+  ["a part that others look for by its name (#643)", (p) => add(p, "Lab.Sky"), /^ {2}inner Lab\.Sky sky annotation\(/m],
   [
     "a Delete",
     (p) => press(p, "b", "Delete"),

@@ -284,6 +284,11 @@ test("names: R1, R2 for resistors, L for inductors, the first free number", () =
   assert.equal(freshName("Modelica.Electrical.Analog.Basic.Resistor", ["R1", "G1"]), "R2");
   assert.equal(freshName("Modelica.Electrical.Analog.Basic.Inductor", []), "L1");
   assert.equal(freshName("Modelica.Mechanics.Rotational.Components.Inertia", ["I1", "I2"]), "I3");
+  // the name others look for it by, while it is free (#643)
+  assert.equal(freshName("Modelica.Mechanics.MultiBody.World", ["W1"], "world"), "world");
+  assert.equal(freshName("Modelica.Mechanics.MultiBody.World", ["world"], "world"), "W1");
+  assert.equal(freshName("Lab.Sky", [], ""), "S1");
+  assert.equal(freshName("Lab.Sky", [], "the sky"), "S1");
 });
 
 test("undo replays the difference: wires out, parts, wires in; a splice undoes as one step", () => {

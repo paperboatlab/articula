@@ -10,7 +10,7 @@ Every command of Articula, as its menus have them, and the commands for a termin
 | Command | What it does |
 | --- | --- |
 | **Model › Load a library…** | Loads a library by its name or its `package.mo`, for this window: [[guides/organise/manage-libraries\|Install Modelica libraries]] |
-| **Model › Export as** | Opens the export dialog on one of its kinds: [[guides/share/index\|Share and export]] |
+| **Model › Export as** | Opens the export dialog on one of its kinds: [[guides/share/index\|Export and share models]] |
 | **Model › Import** | Brings in **Parameters**, a **Data table** or **A, B, C, D matrices**: [[guides/share/import-data\|Import parameters and data]] |
 | **Model › Show the flat model** | Writes out all equations of the model: [[guides/see-results/read-the-flat-model\|Read the flat model]] |
 | **Model › Messages** | Shows what the last check and the last run said |
@@ -206,5 +206,5 @@ Open the second address in a browser. Without `--port`, Articula takes the port 
 
 ## See also
 
-- **Topics:** [[guides/run/check-a-model|Check a model]], [[guides/share/index|Share and export]]
+- **Topics:** [[guides/run/check-a-model|Check a model]], [[guides/share/index|Export and share models]]
 - **Reference:** [[reference/shortcuts|Keyboard shortcuts]], [Commands of `paperboat`](pb:paperboat/reference/commands)

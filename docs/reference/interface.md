@@ -239,7 +239,7 @@ The list of what the model declares, and its look as a Paperboat block. {kbd}`Al
 | **Paperboat block** | The block that Simplicial draws, with a side and a position from 0 to 100 for each pin |
 | **Save pins** | Writes the places of the pins into the model |
 
-Task: [[guides/write/choose-the-interface|Choose inputs, outputs and Paperboat parameters]].
+Task: [[guides/write/choose-the-interface|Choose inputs and outputs]].
 
 ## Search
 

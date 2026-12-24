@@ -42,6 +42,6 @@ The same model with the same setup gives the same curves again. For this, the se
 
 ## See also
 
-- **Topics:** [[guides/run/simulate|Run a model]], [[guides/run/change-parameters|Run again with other values]], [[guides/run/fix-a-stopped-run|Fix a stopped run]]
+- **Topics:** [[guides/run/simulate|Simulate a model]], [[guides/run/change-parameters|Run again with other values]], [[guides/run/fix-a-stopped-run|Fix a stopped run]]
 - **Concepts:** [[concepts/openmodelica|OpenModelica and Articula]]
 - **Reference:** [[reference/simulation-settings|Simulation settings]]

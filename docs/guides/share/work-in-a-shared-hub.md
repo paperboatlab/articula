@@ -60,6 +60,6 @@ What you can't do is grey and says why. Your settings, such as the theme and the
 
 ## See also
 
-- **Topics:** [[guides/organise/open-and-save|Open and save models]], [[guides/run/simulate|Run a model]]
+- **Topics:** [[guides/organise/open-and-save|Open and save models]], [[guides/run/simulate|Simulate a model]]
 - **Concepts:** [[concepts/workspaces|Folders and hubs]]
 - **Paperboat:** [Share a hub](pb:paperboat/guides/hubs/share)

@@ -142,7 +142,6 @@ json op_config();
 json op_read_file(Omc& omc, const json& in);
 json op_move_class(const json& in);
 json op_save(Omc& omc, const json& in);
-json op_order_icon(Omc& omc, const json& in);
 trash::Folder trash_here();
 json trash_keep();
 json op_screenshots();
@@ -169,7 +168,8 @@ json op_diagram(Omc& omc, const json& in);
 json op_components(Omc& omc, const json& in);
 std::string page_call(Omc& omc, const std::string& expr);
 // The text of the file `source`, which has the class `model`, with the page's edits `calls` made in it: its calls to omc,
-// and what put_back was given for an undo of a Delete. Nullopt: they can't be made there.
+// what put_back was given for an undo of a Delete, `{graphic}` as add_graphic has it and `{icon}` as set_icon. Nullopt:
+// they can't be made there.
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls);
 std::optional<std::string> text_with(std::string text, const std::string& model, const json& calls);
 // Makes omc's class `cls` what `text` says, its own listing of the class with a change that no call of omc's makes. The

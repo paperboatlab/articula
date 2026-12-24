@@ -52,17 +52,19 @@ function meet(a: ChangeSet, b: ChangeSet) {
 export type LiveEdit = { exprs?: string[]; graphic?: { tool: string; x: number; y: number }; icon?: IconEdit };
 
 /** An icon as it was read (`was`, with what else the reading said of it) and as it is now: each shape that was in `was`
- *  says its place there, `from`. */
+ *  says its place there, `from`. `old`: words that shapes of it had, the last ones last: one that is brought back to what
+ *  it was has them again. */
 export type IconEdit = {
   was: IconDef;
   now: IconDef;
   bases?: object[];
   extent: [number, number, number, number];
+  old?: string[];
 };
 
 /** Makes `edit` to the class `model` in the live text of `file`, as one drawing (`how`: as LiveText.draw has it). What
  *  others typed while the server answered stays: the drawing moves along with it, or is asked for again where it is on
- *  the same lines. */
+ *  the same lines. Answers the words of the icon's shapes that have others now. */
 export async function drawLive(
   omc: OmcCalls,
   live: LiveText,
@@ -77,12 +79,14 @@ export async function drawLive(
   for (let turn = 0; turn < 3; turn++) {
     joined();
     const { doc } = live.state();
-    const { text } = await omc.op<{ text: string }>("draw", { path: file, model, text: live.text(), edit });
+    const ask = { path: file, model, text: live.text(), edit };
+    const { text, gone = [] } = await omc.op<{ text: string; gone?: string[] }>("draw", ask);
     joined();
     const drawing = between(doc, Text.of(text.replace(/^\ufeff/, "").split(/\r\n?|\n/)));
     const since = between(doc, live.state().doc);
     if (meet(drawing, since)) continue;
-    return live.draw(drawing.map(since), how);
+    live.draw(drawing.map(since), how);
+    return gone;
   }
   throw new Error("Nothing changed: somebody else is changing the same lines");
 }

@@ -37,7 +37,7 @@ import {
 } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
-import { drawLive, type LiveModel, useDraws } from "../live/draw.ts";
+import { drawLive, type IconEdit, type LiveModel, useDraws } from "../live/draw.ts";
 import { useLiveFile } from "../live/hub.ts";
 import type { LiveFile } from "../live/types.ts";
 import { forgetClasses, movedPlace, placedBack, plateExtent, readModel } from "./read.ts";
@@ -56,7 +56,7 @@ import {
   renameVariableExprs,
   setParamExprs,
 } from "./plans.ts";
-import { drawnOn, drawnOver, layerOrder, numbered, renamedIn, sanitizeIconDef } from "../icon/look.ts";
+import { drawnOn, drawnOver, numbered, renamedIn, sanitizeIconDef } from "../icon/look.ts";
 import { endOf, split } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
@@ -67,18 +67,31 @@ export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number;
 type Own = { graph: Graph; theirs: number; of: number };
 /** What the undo history of one file's class goes by, beside the steps that the kit has: the last step of this window's
  *  own, what others changed, in order, and what an undo puts back from: this window's edits, and the texts it saved, which
- *  may have taken a part too. The last edit first, and as many as the history has steps. */
-type Ledger = { mine: Own; theirs: Theirs[]; edited: Edited[] };
+ *  may have taken a part too. The last edit first, and as many as the history has steps. `shapes`: the words that shapes
+ *  of its icon had before, the last ones last, for one that is brought back to what it was (#433). */
+type Ledger = { mine: Own; theirs: Theirs[]; edited: Edited[]; shapes: string[] };
 /** The history a model has: its file's and its class's, as a file can have several classes and two files one of a name. */
 const historyOf = (m?: StudioModel | null) => (m ? `${m.file ?? ""}#${m.name}` : undefined);
 type OwnNode = Node<Own>;
 const NO_EDGES: Edge[] = [];
 const NOTHING: Graph = { parts: {}, wires: [], params: {} };
-/** A change omc holds and the file doesn't: an edit, or a graphic drawn. */
+/** A change omc holds and the file doesn't: an edit, a graphic drawn, the icon as drawn. */
 type Step =
   | { expr: string }
-  | { draw: { tool: "text" | "rect" | "line"; x: number; y: number } }
+  | { graphic: { tool: "text" | "rect" | "line"; x: number; y: number } }
+  | { icon: IconEdit }
   | { back: Omit<Back, "of"> & Pick<Edited, "was" | "after"> };
+/** `steps` as the server makes them in the file's own text, for an edit or a save after them. The last move of each part
+ *  says where it stands: one that was undone changes nothing. */
+function callsOf(steps: Step[]): (string | object)[] {
+  const last = new Map<Step | string, string | object>();
+  for (const step of steps) {
+    const key = ("expr" in step && /^updateComponent\(\w+,/.exec(step.expr)?.[0]) || step;
+    last.delete(key);
+    last.set(key, "expr" in step ? step.expr : "back" in step ? step.back : step);
+  }
+  return [...last.values()];
+}
 
 /** What the canvas, library and quick-add do beyond the StudioApi the other views see. */
 export type Notice = { text: string; failed?: boolean };
@@ -342,7 +355,7 @@ export function useStudioStore(
   const [ready, setReady] = useState(false);
   const looks = useRef<IconCache>(new Map());
   const current = useRef<StudioModel | null>(null);
-  const ledger = useRef<Ledger>({ mine: { graph: NOTHING, theirs: 0, of: 0 }, theirs: [], edited: [] });
+  const ledger = useRef<Ledger>({ mine: { graph: NOTHING, theirs: 0, of: 0 }, theirs: [], edited: [], shapes: [] });
   const histories = useRef(0);
   /** Keeps it beside the kit's steps while another model shows: a move or the trash of the file reaches both. */
   const leave = useRef<() => void>(undefined);
@@ -371,7 +384,12 @@ export function useStudioStore(
       if (!same) {
         leave.current?.(); // under the name its file has by now
         const key = `${historyOf(next)}#own`;
-        const none: Ledger = { mine: { graph: to, theirs: 0, of: ++histories.current }, theirs: [], edited: [] };
+        const none: Ledger = {
+          mine: { graph: to, theirs: 0, of: ++histories.current },
+          theirs: [],
+          edited: [],
+          shapes: [],
+        };
         const data = (next && states?.take<Ledger>(key, "")?.data) ?? none;
         ledger.current = data;
         leave.current = next ? states?.attach(key, () => ({ text: "", data })) : undefined;
@@ -465,9 +483,11 @@ export function useStudioStore(
     await omc.op("open", { file: m.file });
     const of = { model: m.name, from: m.file };
     let lost = 0;
-    for (const step of journal.current) {
-      if ("draw" in step) await omc.op("add_graphic", { ...of, ...step.draw });
-      else if ("back" in step) await omc.op("put_back", { ...of, ...step.back }).catch(() => lost++);
+    for (const [i, step] of journal.current.entries()) {
+      const calls = callsOf(journal.current.slice(0, i));
+      if ("graphic" in step) await omc.op("add_graphic", { ...of, ...step.graphic, calls });
+      else if ("icon" in step) await omc.op("set_icon", { ...of, ...step, calls }).catch(() => lost++);
+      else if ("back" in step) await omc.op("put_back", { ...of, ...step.back, calls }).catch(() => lost++);
       else if (/^(false)?$/.test(await omc.call(step.expr, of))) lost++;
     }
     if (lost)
@@ -595,9 +615,8 @@ export function useStudioStore(
           const back = { ...what, was: gone.was, after: gone.after };
           // not saved since: without that edit, the changes are the file's own text with these calls in it
           const left = journal.current.filter((step) => !gone.sent.includes(step));
-          const calls = left.flatMap((step) => ("expr" in step ? [step.expr] : []));
           const saved = gone.sent.length > 0 && left.length === journal.current.length;
-          const ask = { ...of, ...back, ...(!saved && calls.length === left.length ? { calls } : {}) };
+          const ask = { ...of, ...back, ...(saved ? {} : { calls: callsOf(left) }) };
           const kept = await own(() => omc.op<{ own: boolean }>("put_back", ask));
           still();
           if (kept.own) journal.current = left;
@@ -658,8 +677,9 @@ export function useStudioStore(
     [change, failed, run, say, writable],
   );
 
-  /** The drawn icon `d` into the shared hub's live text: what was changed in it and nothing else. */
-  const drawIconLive = useCallback(
+  /** The drawn icon `d` into the class, in omc or in the shared hub's live text: what was changed in it and nothing
+   *  else. */
+  const putIcon = useCallback(
     async (m: StudioModel, d: NonNullable<typeof drawn.current>) => {
       const was = d.of.icon ?? NO_ICON;
       const clean = sanitizeIconDef(d.icon, m.entries);
@@ -670,15 +690,32 @@ export function useStudioStore(
           setDrawn({ model: of.name, of, icon: drawnOver(icon, now.icon, of.icon ?? NO_ICON) });
       };
       let made = false;
+      const isIn = (gone: string[]) => {
+        made = true;
+        const { shapes } = ledger.current;
+        ledger.current.shapes = [...shapes.filter((words) => !gone.includes(words)), ...gone].slice(-50);
+      };
       try {
-        await inLive(async (text) => {
-          const at = { model: m.name, from: m.file };
-          const exprs = await iconPortExprs({ ...m, icon: d.of.icon }, clean, (part) => placeOf(at, part), true);
-          const extent = d.of.iconExtent ?? plateExtent(d.of.icon);
-          const icon = { was, now: drawnOn(was, clean), bases: d.of.iconBases ?? [], extent };
-          await drawLive(omc, text, m.file!, m.name, { exprs, icon }, "typed");
-          made = true;
-        });
+        const at = { model: m.name, from: m.file };
+        const exprs = await iconPortExprs({ ...m, icon: d.of.icon }, clean, (part) => placeOf(at, part));
+        const icon: IconEdit = {
+          ...{ was, now: drawnOn(was, clean), bases: d.of.iconBases ?? [] },
+          ...{ extent: d.of.iconExtent ?? plateExtent(d.of.icon), old: ledger.current.shapes },
+        };
+        if (live)
+          await inLive(async (text) => isIn(await drawLive(omc, text, m.file!, m.name, { exprs, icon }, "typed")));
+        else {
+          const set = () => omc.op<{ gone: string[] }>("set_icon", { ...at, icon, calls: callsOf(journal.current) });
+          isIn((await own(set)).gone);
+          journal.current.push({ icon });
+          setDirty(true); // omc's model has it, the file not yet
+          for (const expr of exprs) {
+            await own(() => omc.call(expr, at));
+            journal.current.push({ expr });
+          }
+          changed.current = await textOfModel(at);
+          await refresh();
+        }
       } catch (e) {
         if ((e as { id?: string }).id !== "articula.msg.draw-gone") throw e;
         await own(refresh);
@@ -691,59 +728,33 @@ export function useStudioStore(
         else if (made) goOn(d.icon); // drawn on while this was written
       }
     },
-    [omc, inLive, own, placeOf, refresh, setDrawn],
+    [omc, live, inLive, own, placeOf, refresh, setDirty, setDrawn, textOfModel],
   );
 
-  /** Writes `m`'s file, the drawn icon with it. An icon that can't be written stays unsaved. Run it queued. */
+  /** Writes `m`'s file, the drawn icon with it. What can't be written stays unsaved. Run it queued. */
   const write = useCallback(
     async (m: StudioModel, file?: string, asked = false, base?: string) => {
       const d = drawn.current?.model === m.name ? drawn.current : null;
-      // a shared hub's text has every other edit already
-      if (live) return d ? drawIconLive(m, d) : undefined;
-      // only the layers' order changed, and omc holds what the file does: they move in the file's own text, which
-      // set_icon and save() would write anew
-      const order = d && m.icon && !file && !dirtyNow.current ? layerOrder(m.icon, d.icon, m.entries) : null;
-      const of = { model: m.name, from: m.file };
-      if (order && (await own(() => omc.op<{ done: boolean }>("order_icon", { ...of, was: m.icon!.g, order }))).done) {
-        await refresh();
-        if (drawn.current === d) setDrawn(null);
-        return;
-      }
-      // one step: the icon is in omc only until the save, so a save on a class loaded again draws it again
-      const { others } = await own(async () => {
-        if (d) {
-          const clean = sanitizeIconDef(d.icon, m.entries);
-          const moved = await iconPortExprs(m, clean, (part) => placeOf(of, part));
-          await omc.op("set_icon", { ...of, icon: clean });
-          for (const expr of moved) await omc.call(expr, of);
-          setDirty(true); // omc's model has it, the file not yet
-          await refresh();
-        }
-        // parts only moved, deleted or put back, a parameter made private or renamed: the file keeps its own text, where
-        // omc would lay the class out anew.
-        // The last move of each says where it stands: one that was undone changes nothing
-        const keeps = /^(update|delete|rename|setComponentProperties)/;
-        const last = new Map<Step | string, string | object | undefined>();
-        for (const step of journal.current) {
-          const call = "expr" in step ? keeps.exec(step.expr)?.input : "back" in step ? step.back : undefined;
-          const key = (typeof call === "string" && /^updateComponent\(\w+,/.exec(call)?.[0]) || step;
-          last.delete(key);
-          last.set(key, call);
-        }
-        const calls = [...last.values()];
-        const kept = !d && !file && calls.length > 0 && !calls.includes(undefined);
-        const how = {
+      if (d) await putIcon(m, d);
+      if (live) return; // a shared hub's text has every other edit already
+      const { others } = await own(() =>
+        omc.op<{ others?: boolean }>("save", {
+          ...{ model: m.name, from: m.file },
           ...(asked ? {} : { unasked: true }),
           ...(base === undefined ? {} : { base }),
-          ...(kept ? { calls } : {}),
-        };
-        return omc.op<{ others?: boolean }>("save", { ...of, ...(file ? { file } : {}), ...how });
+          // what the file's own text takes, where omc would lay the class out anew
+          ...(file ? { file } : { calls: callsOf(journal.current) }),
+        }),
+      ).catch((e) => {
+        // the class has the drawing and the file doesn't: the Icon tab still has it to save
+        const now = current.current;
+        if (d && !drawn.current && now?.icon) setDrawn({ model: now.name, icon: numbered(now.icon), of: now });
+        throw e;
       });
       setDirty(false);
-      if (d && drawn.current === d) setDrawn(null); // drawn on while this was written: still unsaved
       if (others) await refresh(); // the file has what another program wrote, too (a guest of a shared hub's typing)
     },
-    [omc, live, drawIconLive, own, placeOf, refresh, setDirty, setDrawn],
+    [omc, live, putIcon, own, refresh, setDirty],
   );
 
   // Open the server's model once the connection is up; none: the Start page or the folder alone. The reading is of
@@ -994,10 +1005,12 @@ export function useStudioStore(
               // the server writes the graphic into the Diagram as its source has it
               const draw = { tool, x: at, y };
               if (live) return inLive((text) => drawLive(omc, text, m.file!, m.name, { graphic: draw }));
-              await own(() => omc.op("add_graphic", { model: m.name, from: m.file, ...draw }));
+              const add = () =>
+                omc.op("add_graphic", { model: m.name, from: m.file, ...draw, calls: callsOf(journal.current) });
+              await own(add);
               const text = await textOfModel({ model: m.name, from: m.file });
               if (!shows({ model: m.name, from: m.file })) return;
-              journal.current.push({ draw });
+              journal.current.push({ graphic: draw });
               changed.current = text;
               setDirty(true);
               await refresh();

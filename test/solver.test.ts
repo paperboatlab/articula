@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  forOmc,
   fromAnnotations,
   loadSolver,
   overridesOf,
@@ -112,4 +113,39 @@ test("Simulation setup kept in the model (#111): the annotations it writes, and 
   assert.match(setupAnnotations({ method: "dassl", flags: '-x=a"b' }, 1).flags, /x="a\\"b"/);
   assert.equal(classAnnotation("Decay", ann.experiment), `addClassAnnotation(Decay, annotate=${ann.experiment})`);
   assert.throws(() => classAnnotation("Decay", "Icon(graphics={})"), /not a setup annotation/);
+});
+
+test("a fixed-step method goes to OpenModelica, and into the model, as GBODE's, and comes back under its own name", () => {
+  const heun: SolverChoice = { method: "heun", intervals: 20, flags: "-noRestart" };
+  assert.deepEqual(forOmc(heun), { method: "gbode", intervals: 20, flags: "-gbm=heun -gbctrl=const -noRestart" });
+  assert.equal(forOmc({ method: "impeuler" }).flags, "-gbm=impl_euler -gbctrl=const");
+  const cvode: SolverChoice = { method: "cvode", flags: "-noRestart" };
+  assert.equal(forOmc(cvode), cvode);
+  assert.equal(
+    setupAnnotations(heun, 1).flags,
+    '__OpenModelica_simulationFlags(s="gbode", gbm="heun", gbctrl="const", noRestart="()")',
+  );
+  const read = (flags: Record<string, string>) => fromAnnotations({ method: "dassl" }, { flags })?.solver;
+  assert.deepEqual(read({ s: "gbode", gbm: "heun", gbctrl: "const", noRestart: "()" }), {
+    method: "heun",
+    flags: "-noRestart",
+  });
+  // a model from before, and GBODE as somebody set it up themselves
+  assert.deepEqual(read({ s: "trapezoid" }), { method: "trapezoid", flags: undefined });
+  assert.deepEqual(read({ s: "gbode", gbm: "heun" }), { method: "gbode", flags: "-gbm=heun" });
+  assert.deepEqual(read({ s: "gbode", gbm: "esdirk3", gbctrl: "const" }), {
+    method: "gbode",
+    flags: "-gbm=esdirk3 -gbctrl=const",
+  });
+});
+
+test("a model's experiment sets what it names and no more, and a choice that is only in this browser goes before it", () => {
+  const mine: SolverChoice = { method: "ida", tolerance: 1e-8 };
+  const read = { experiment: { stop: 4, intervals: 20 } };
+  assert.deepEqual(fromAnnotations(mine, read), { stop: 4, solver: { ...mine, intervals: 20 } });
+  assert.deepEqual(fromAnnotations({ ...mine, browser: true }, read), { stop: 4, solver: { ...mine, browser: true } });
+  // more intervals than a run can show: from the experiment alone not all of them, from a setup that was kept all
+  const fine = { experiment: { intervals: 200_000 } };
+  assert.equal(fromAnnotations(mine, fine)?.solver.intervals, 10_000);
+  assert.equal(fromAnnotations(mine, { ...fine, flags: { s: "euler" } })?.solver.intervals, 200_000);
 });

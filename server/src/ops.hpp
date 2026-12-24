@@ -170,10 +170,13 @@ json op_diagram(Omc& omc, const json& in);
 json op_components(Omc& omc, const json& in);
 std::string page_call(Omc& omc, const std::string& expr);
 // The text of the file `source`, which has the class `model`, with the page's edits `calls` made in it: its calls to omc,
-// what put_back was given for an undo of a Delete, `{graphic}` as add_graphic has it and `{icon}` as set_icon. Nullopt:
-// they can't be made there.
+// what put_back was given for an undo of a Delete, `{graphic}` as add_graphic has it and `{icon}` as set_icon. And
+// `{on, file, calls}`, an undo of what was saved: what the text `on` is with `calls`, for what `file` is; both are texts
+// a save gave the names of (kept_text). Nullopt: they can't be made there.
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls);
 std::optional<std::string> text_with(std::string text, const std::string& model, const json& calls);
+// Keeps a file's text as it is before or after a save, the last ones, for an undo past that save. Answers its name.
+std::string kept_text(std::string text);
 // Makes omc's class `cls` what `text` says, its own listing of the class with a change that no call of omc's makes. The
 // class keeps its file and its place in its package. True when the text `file` of its file says the same: omc has then
 // read that, and says a message's line as the file has it.

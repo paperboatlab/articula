@@ -166,6 +166,8 @@ class Omc {
   };
   void made(const std::filesystem::path& file, Edit edit);
   Edits edits(const std::filesystem::path& file);
+  // An undo has left the class `cls` of `file` with the edits `made` and no other.
+  void left(const std::filesystem::path& file, const std::string& cls, const std::vector<Edit>& made);
   // The edits made of `file` are taken back, every one: omc holds nothing of it that its file didn't say.
   void took_back(const std::filesystem::path& file);
   // Whether `file`, which omc read, holds something else by now or is gone.

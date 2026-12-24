@@ -7,6 +7,7 @@
 #include <array>
 #include <cctype>
 #include <initializer_list>
+#include <sstream>
 #include <utility>
 
 #include "articula/said.hpp"
@@ -1380,6 +1381,45 @@ bool goes_in_text(std::string_view text, std::string_view model, std::string_vie
   const Clause* clause = declaration(cls, a).first;
   return clause &&
          (clause->names.size() > 1 || std::ranges::any_of(cls.connects, [&](const Connect& w) { return is_at(w, a); }));
+}
+
+std::string carried(std::string_view text, std::string_view from, std::string_view to) {
+  if (text == from) return std::string(to);
+  // the one place that differs: how much is the same before it, and after it
+  const auto place = [&](std::string_view now) {
+    const std::size_t least = std::min(from.size(), now.size());
+    std::size_t start = 0, end = 0;
+    while (start < least && from[start] == now[start]) ++start;
+    while (end < least - start && from[from.size() - 1 - end] == now[now.size() - 1 - end]) ++end;
+    return std::pair(start, end);
+  };
+  const auto [start, end] = place(to);
+  const auto [their_start, their_end] = place(text);
+  if (from.size() - end < their_start)
+    return std::string(to.substr(0, to.size() - end)).append(text.substr(from.size() - end));
+  if (from.size() - their_end < start)
+    return std::string(text.substr(0, text.size() - (from.size() - start))).append(to.substr(start));
+  throw refused("somebody else changed the same place");
+}
+
+bool same_but_comments(std::string_view one, std::string_view other) {
+  if (one == other) return true;
+  const auto a = lex(one), b = lex(other);
+  const auto same = [](const Token& x, const Token& y) { return x.text == y.text; };
+  if (!a || !b || !std::ranges::equal(a->code, b->code, same)) return false;
+  // omc sets the later lines of a comment further in
+  const auto words = [](const Lexed& of) {
+    std::vector<std::string> out;
+    for (const Token& comment : of.comments) {
+      std::istringstream in{std::string(comment.text)};
+      std::string all;
+      for (std::string word; in >> word;) all += word + " ";
+      out.push_back(std::move(all));
+    }
+    std::ranges::sort(out);
+    return out;
+  };
+  return words(*a) == words(*b);
 }
 
 std::string place_after(std::string_view text, std::string_view model, std::string_view part) {

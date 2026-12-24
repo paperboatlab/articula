@@ -306,6 +306,30 @@ TEST_CASE("an undo of a Delete puts one of several names back among the others o
         but(file, "protected", "protected\r\n      Gain z annotation(\r\n        Dialog());"));
 }
 
+TEST_CASE("an undo of what was saved leaves what somebody else wrote since (#624)", "[draw]") {
+  const std::string was = "a = 1;\r\nb = 2;\r\nc = 3;\r\n", saved = but(was, "b = 2", "b = 20");
+  CHECK(mo::carried(saved, saved, was) == was);
+  CHECK(mo::carried("// first\r\n" + saved, saved, was) == "// first\r\n" + was);
+  CHECK(mo::carried(saved + "// last\r\n", saved, was) == was + "// last\r\n");
+  CHECK(mo::carried(but(saved, "c = 3;\r\n", ""), saved, was) == but(was, "c = 3;\r\n", ""));
+  CHECK(mo::carried(saved, saved, saved) == saved);
+  // the same place, or one inside the other
+  for (const std::string& theirs :
+       {but(saved, "b = 20", "b = 21"), but(saved, "b = 20;\r\n", ""), but(saved, "b = 20", ""), std::string()})
+    CHECK_THROWS_AS(mo::carried(theirs, saved, was), mo::Said);
+}
+
+TEST_CASE("two texts of a class are the same wherever their comments stand (#625)", "[draw]") {
+  const std::string one = "model A\n  parameter Real a = 1;\n  // both, of  two\n  Real b \"// no\";\nend A;\n",
+                    other = "model A\r\n  parameter Real a=1; Real b \"// no\"; // both, of two\r\nend A;";
+  CHECK(mo::same_but_comments(one, other));
+  CHECK_FALSE(mo::same_but_comments(one, but(other, "both", "all")));
+  CHECK_FALSE(mo::same_but_comments(one, but(other, "// both, of two", "")));
+  CHECK_FALSE(mo::same_but_comments(one, but(other, "// no", "// yes")));
+  CHECK_FALSE(mo::same_but_comments(one, but(other, "a=1", "a=2")));
+  CHECK_FALSE(mo::same_but_comments(one, "model A \"never closed"));
+}
+
 TEST_CASE("a class is taken out of its file with its words on the lines they have", "[draw]") {
   const std::string file =
       "\xEF\xBB\xBFwithin Lab;\n// over A\nmodel A\n  Real x;\nend A; // after A\n// over P\npackage P\n"

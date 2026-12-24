@@ -46,6 +46,7 @@ import {
   addVariableExprs,
   duplicateExprs,
   entryExprs,
+  freeSpot,
   connectExprs,
   iconPortExprs,
   newNames,
@@ -132,8 +133,8 @@ export type Actions = {
   /** Redraws a wire through `points` (its bends, a end first). */
   bend(wire: Connection, points: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[]): Promise<void>;
-  /** Places `cls` at `at` with a fresh name; returns the name. */
-  place(cls: string, at: Placement): Promise<string>;
+  /** Adds a part `cls` in the free spot nearest to `from`, `dropped` there or not; returns its name, null when it can't. */
+  place(cls: string, from?: { x: number; y: number }, dropped?: boolean): Promise<string | null>;
   /** A copy beside each of these parts; returns the copies' names. */
   duplicate(names: string[]): Promise<string[]>;
   /** The splice plan for `cls` into `wire`, or the words why not. */
@@ -659,14 +660,20 @@ export function useStudioStore(
     },
     [enqueue, refresh],
   );
+  /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it. */
   const edit = useCallback(
-    (exprs: Edit[]) => {
+    (exprs: Edit[] | ((now: StudioModel) => Edit[])) => {
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
+      const inItsTurn = async () => {
+        if (typeof exprs !== "function") return run(exprs, of);
+        const asked = m ? exprs(shows(of) ? current.current! : m) : [];
+        return asked.length ? run(asked, of) : "";
+      };
       return locked.current
         ? writable()
-        : change(() => run(exprs, of)).then(
+        : change(inItsTurn).then(
             (words) => say(words),
             (e: Error) => {
               failed(e);
@@ -674,7 +681,7 @@ export function useStudioStore(
             },
           );
     },
-    [change, failed, run, say, writable],
+    [change, failed, run, say, shows, writable],
   );
 
   /** The drawn icon `d` into the class, in omc or in the shared hub's live text: what was changed in it and nothing
@@ -1044,20 +1051,26 @@ export function useStudioStore(
         }
         setSelection([]);
       },
-      async place(cls, at) {
-        const m = current.current!;
-        const partName = freshName(
-          cls,
-          m.components.map((c) => c.name),
+      async place(cls, from, dropped) {
+        let name: string | null = null;
+        return edit((m) => {
+          name = freshName(
+            cls,
+            m.components.map((c) => c.name),
+          );
+          return [x.addComponent(m.name, cls, name, freeSpot(m, from, dropped))];
+        }).then(
+          () => name,
+          () => null,
         );
-        await edit([x.addComponent(m.name, cls, partName, at)]).catch(() => undefined);
-        return partName;
       },
       async duplicate(names) {
-        const m = current.current;
-        if (!m) return [];
-        const { exprs, made } = duplicateExprs(m, names);
-        return edit(exprs).then(
+        let made: string[] = [];
+        return edit((m) => {
+          const copies = duplicateExprs(m, names);
+          made = copies.made;
+          return copies.exprs;
+        }).then(
           () => made,
           () => [],
         );

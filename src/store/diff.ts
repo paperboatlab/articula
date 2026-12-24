@@ -14,6 +14,8 @@ export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[] };
  *  had, and what was sent. A step of the history knows a part's class, values and place, and nothing else of its
  *  declaration. */
 export type Deleted = { model: string; file?: string; was: string; after: string | null; had: Graph; sent: object[] };
+/** A part moved to `to`; `as`: how its Placement was written there, for an undo to put back (undefined: not known). */
+export type Move = { part: string; class: string; to: Placement; as?: string };
 /** Parts and wires a Delete took, back as the statements they were. */
 export type Back = { of: Deleted; parts: string[]; wires: [string, string][] };
 
@@ -26,13 +28,13 @@ const key = (w: WireSnap) => [w.a, w.b].sort().join("|");
 export const same = (p: Placement, q: Placement) =>
   p.x === q.x && p.y === q.y && p.rotation === q.rotation && !!p.mirror === !!q.mirror;
 
-/** The model read again: a part that stayed keeps the Placement it had, which the steps of the history hold, with its
- *  text as it is now. */
-export function keepPlaces(before: Parts, now: Parts) {
+/** The model read again: a part that stayed, or that an undo put back where `step` has it, keeps the Placement it had
+ *  there, which the steps of the history hold, with its text as it is now. */
+export function keepPlaces(before: Parts, now: Parts, step?: Graph) {
   const were = new Map(before.components.map((c) => [c.name, c.placement]));
   for (const c of now.components) {
-    const was = were.get(c.name);
-    if (!was || !same(was, c.placement)) continue;
+    const was = [step?.parts[c.name]?.placement, were.get(c.name)].find((p) => p && same(p, c.placement));
+    if (!was) continue;
     asWritten.set(was, asWritten.get(c.placement));
     c.placement = was;
   }
@@ -53,10 +55,13 @@ function put(model: string, part: string, k: string, v: string, each: boolean, w
 }
 
 /** `deleted`: this window's Deletes of the model, the last one first. A part none of them took is made anew. */
-export function restoreExprs(model: string, now: Graph, then: Graph): string[];
-export function restoreExprs(model: string, now: Graph, then: Graph, deleted: Deleted[]): (string | Back)[];
-export function restoreExprs(model: string, now: Graph, then: Graph, deleted: Deleted[] = []): (string | Back)[] {
-  const out: (string | Back)[] = [];
+export function restoreExprs(
+  model: string,
+  now: Graph,
+  then: Graph,
+  deleted: Deleted[] = [],
+): (string | Move | Back)[] {
+  const out: (string | Move | Back)[] = [];
   const thenWires = new Map(then.wires.map((w) => [key(w), w]));
   const nowWires = new Map(now.wires.map((w) => [key(w), w]));
   // a wire that must change bends is deleted and added again
@@ -84,10 +89,7 @@ export function restoreExprs(model: string, now: Graph, then: Graph, deleted: De
       for (const [k, v] of Object.entries(p.params)) out.push(put(model, name, k, v, !!p.each?.includes(k), false));
       continue;
     }
-    if (!same(was.placement, p.placement)) {
-      const place = written === undefined ? undefined : x.placeIn(written);
-      out.push(x.updateComponent(model, p.class, name, p.placement, place));
-    }
+    if (!same(was.placement, p.placement)) out.push({ part: name, class: p.class, to: p.placement, as: written });
     for (const [k, v] of Object.entries(p.params)) {
       const each = !!p.each?.includes(k),
         wasEach = !!was.each?.includes(k);

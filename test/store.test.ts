@@ -24,7 +24,7 @@ import {
   removeExprs,
   setParamExprs,
 } from "../src/store/plans.ts";
-import { bendsOf, forgetClasses, placementOf, readByCalls, readModel } from "../src/store/read.ts";
+import { bendsOf, forgetClasses, placedBack, placementOf, readByCalls, readModel } from "../src/store/read.ts";
 import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
 import { wireError } from "../src/store/wires.ts";
 
@@ -290,14 +290,15 @@ test("undo replays the difference: wires out, parts, wires in; a splice undoes a
     },
     wires: before.wires,
   };
-  assert.deepEqual(
-    restoreExprs("M", before, edited).map((e) => e.split("(")[0]),
-    ["updateComponent", "setComponentModifierValue"],
-  );
-  assert.deepEqual(
-    restoreExprs("M", edited, before).map((e) => e.split("(")[0]),
-    ["updateComponent", "setComponentModifierValue"],
-  );
+  const move = (to: Placement) => ({ part: "R1", class: "A.Res", to, as: undefined });
+  assert.deepEqual(restoreExprs("M", before, edited), [
+    move(edited.parts.R1!.placement),
+    "setComponentModifierValue(M, R1.R, $Code(=5))",
+  ]);
+  assert.deepEqual(restoreExprs("M", edited, before), [
+    move(before.parts.R1!.placement),
+    "setComponentModifierValue(M, R1.R, $Code(()))",
+  ]);
   assert.deepEqual(restoreExprs("M", before, before), []);
 });
 
@@ -323,14 +324,17 @@ test("undo puts a moved part's Placement back as its class had it (#415)", () =>
   const then: Graph = { parts: { u: { class: "A.In", params: {}, placement: at } }, wires: [] };
   const now: Graph = { parts: { u: { class: "A.In", params: {}, placement: { ...at, x: 40 } } }, wires: [] };
   const place = "transformation(extent={{-20.5, 0}, {20, 40}}, rotation=90)";
+  assert.deepEqual(restoreExprs("M", now, then), [
+    { part: "u", class: "A.In", to: at, as: x.placementText(placement) },
+  ]);
   // a move back gives the place alone: the server keeps the rest as it is
-  assert.deepEqual(restoreExprs("M", now, then), [`updateComponent(u, A.In, M, annotate=Placement(${place}))`]);
+  assert.equal(placedBack("", undefined, at, x.placementText(placement)), `Placement(${place})`);
   assert.deepEqual(restoreExprs("M", { parts: {}, wires: [] }, then), [
     `addComponent(u, A.In, M, annotate=Placement(transformation=${place}, iconTransformation=iconTransformation(origin={0, 100}, extent={{-10, -10}, {10, 10}})))`,
   ]);
   // it had no Placement: none is left
   asWritten.set(at, "");
-  assert.deepEqual(restoreExprs("M", now, then), ["updateComponent(u, A.In, M, annotate=Placement())"]);
+  assert.equal(placedBack("", undefined, at, ""), "Placement()");
   // a placement written here says 90.0, and one that is no plain value isn't written back
   assert.match(x.placementText({ visible: true, transformation: { rotation: 90 } })!, /visible=true.*rotation=90\.0/);
   assert.equal(x.placementText({ visible: { $kind: "call" }, transformation: {} }), undefined);
@@ -344,7 +348,9 @@ test("undo puts back the Placement of its own step, though the part stood there 
   const [first, turned, again] = [0, 90, 0].map((rotation) => ({ x: 0, y: 0, rotation }) as Placement);
   asWritten.set(first!, "Placement(transformation(extent={{-60,-20},{-20,20}}))");
   asWritten.set(again!, "Placement(transformation(extent={{-20,-20},{20,20}}, origin={-40, 0}, rotation=0.0))");
-  assert.match(restoreExprs("M", graph(turned!), graph(first!))[0]!, /extent=\{\{-60,-20\},\{-20,20\}\}\)\)\)$/);
+  assert.deepEqual(restoreExprs("M", graph(turned!), graph(first!)), [
+    { part: "u", class: "A.In", to: first, as: "Placement(transformation(extent={{-60,-20},{-20,20}}))" },
+  ]);
   // read again where it stayed: the step's own Placement, with the text it has now
   const read = { x: 0, y: 0, rotation: 0 } as Placement;
   asWritten.set(read, "Placement(transformation(extent={{-60,-20},{-20,20}}), iconTransformation(origin={0,100}))");
@@ -352,6 +358,26 @@ test("undo puts back the Placement of its own step, though the part stood there 
   keepPlaces({ components: [{ name: "u", placement: first! }] }, now);
   assert.equal(now.components[0]!.placement, first);
   assert.match(asWritten.get(first!)!, /iconTransformation/);
+  // and read again after an undo, that of the step gone back to
+  const back = { components: [{ name: "u", placement: { ...read } }] };
+  keepPlaces({ components: [{ name: "u", placement: turned! }] }, back, graph(again!));
+  assert.equal(back.components[0]!.placement, again);
+});
+
+test("undo of a move keeps a size that was changed after it (#540)", () => {
+  const place = (extent: string) => `Placement(transformation(extent=${extent}))`;
+  const [first, dragged, typed] = ["{{-60,-20},{-20,20}}", "{{-20, -20}, {20, 20}}", "{{-40,-40},{40,40}}"].map(place);
+  const from = placementOf("Placement(true,-,-,-20.0,-20.0,20.0,20.0,-,-,-,-,-,-,-)")!;
+  const to = { ...from, x: -80 };
+  assert.equal(placedBack(dragged!, from, to, first), first);
+  assert.equal(placedBack(typed!, from, to, first), place("{{-80, -40}, {0, 40}}"));
+  // moved too, by another window; and how it was written there isn't known
+  assert.equal(placedBack(place("{{100,0},{140,40}}"), from, to, first), place("{{-60, -20}, {-20, 20}}"));
+  assert.equal(placedBack(dragged!, from, to, undefined), place("{{-60, -20}, {-20, 20}}"));
+  // it stood there with no Placement, and has one of another size since it was dragged
+  assert.equal(placedBack(dragged!, from, to, ""), "Placement()");
+  assert.equal(placedBack(typed!, from, to, ""), place("{{-80, -40}, {0, 40}}"));
+  assert.throws(() => placedBack(place("{{-a,-a},{a,a}}"), from, to, first), /Text view/);
 });
 
 test("undo of a Delete names the records of a Placement, as omc's addComponent wants them", () => {
@@ -385,7 +411,7 @@ test("undo of a Delete puts back what it took as it was, and sets what the step 
   assert.deepEqual(restoreExprs("M", { parts: { c: gain(200) }, wires: [] }, then, [last, first]), [
     { of: last, parts: ["b"], wires: [["b.y", "c.u"]] },
     { of: first, parts: ["a"], wires: [["a.y", "b.u"]] },
-    `updateComponent(b, B.Gain, M, annotate=${x.placementAnnotation(at(100))})`,
+    { part: "b", class: "B.Gain", to: at(100), as: undefined },
     "setComponentModifierValue(M, b.k, $Code(=1))",
   ]);
   // a wire with other bends than it had, and a part no Delete here took, are made anew
@@ -546,6 +572,19 @@ test("reading a model: parts with place, modifiers and ports, wires, top-level p
   assert.ok(m.connectors.PositivePin);
   assert.equal(m.undrawn, undefined); // everything the canvas drew is declared as written
   assert.equal(m.stopTime, 3); // experiment(StopTime = 3), what Simulate starts from (#32)
+});
+
+test("an outer part is read once, though omc's instance has an inner one it made for it", async () => {
+  const omc = fake();
+  const outer = { $kind: "component", name: "R1", type: "Modelica.Electrical.Analog.Basic.Resistor" };
+  const inst = { name: "M", elements: [outer, { ...outer, prefixes: { inner: true }, generated: true }] };
+  const call = async (expr: string) =>
+    expr.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(inst)) : omc.call(expr);
+  const m = await readModel({ ...omc, call }, "M", "/tmp/M.mo", new Map());
+  assert.deepEqual(
+    m.components.map((c) => c.name),
+    ["R1"],
+  );
 });
 
 test("reading a model says how many of its components are read, as it goes (#97)", async () => {

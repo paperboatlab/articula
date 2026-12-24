@@ -710,8 +710,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     work_in(omc, shared_place(shared->root));  // the hub, for as long as the server runs
   } else {
     if (!given.empty()) note_launched_example(workspace_of(file.empty() ? user_path(given.string()) : file));
-    if (!file.empty()) work_in(omc, place_of_file(file));
-    else if (!given.empty()) op_open_folder(omc, {{"path", given.string()}});
+    try {
+      if (!file.empty()) work_in(omc, place_of_file(file));
+      else if (!given.empty()) op_open_folder(omc, {{"path", given.string()}});
+    } catch (const Said& e) {  // a hub whose hub.toml can't be read (paperboat#751)
+      std::cerr << "articula: " << e.what() << '\n';
+      return 1;
+    }
   }
   // port 0: Articula's home port 30472, else the first free one of 30500..30599 (further folders)
   if (port == 0 && !listening(30472)) port = 30472;

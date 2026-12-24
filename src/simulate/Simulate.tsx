@@ -68,6 +68,7 @@ import type { Actions, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../notch/notch.ts";
 import { runEnded, type SharedRun } from "../omc/omc.ts";
 import { HELP, toast } from "../shell/docs.ts";
+import { useGuestWhy } from "../shell/guest.ts";
 
 const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: { show: true } };
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -656,12 +657,14 @@ export function Simulate({
   const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(target));
   // kept in the model (articula#111): its experiment(…) and simulation flags, read back when it opens; on unless the
   // model is an example's (else this browser's)
-  const [keep, setKeep] = useState(!readOnly);
+  const guestWhy = useGuestWhy("setup.keep");
+  const keepOff = readOnly ?? guestWhy;
+  const [keep, setKeep] = useState(!keepOff);
   const acts = useRef(actions);
   acts.current = actions;
   useEffect(() => {
     let live = true;
-    setSolverState(loadSolver(target)), setKeep(!readOnly);
+    setSolverState(loadSolver(target)), setKeep(!keepOff);
     void acts.current.readSetup?.(target).then(
       (read) => {
         const got = live && fromAnnotations(loadSolver(target), read);
@@ -682,7 +685,7 @@ export function Simulate({
   }, [solverOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeSetup = () => {
     setSolverOpen(false);
-    if (!keep || !own || readOnly) return;
+    if (!keep || !own || keepOff) return;
     const now = setupAnnotations(solver, Number(stop));
     if (JSON.stringify(now) !== opened.current)
       void actions.keepSetup(now).catch((e: Error) => patch(target, { error: e.message }));
@@ -1198,11 +1201,11 @@ export function Simulate({
           ]}
           foot={
             <div className="setup-keep">
-              <label>
+              <label title={keepOff}>
                 <Switch
                   label="Keep in the model"
-                  checked={keep && !readOnly}
-                  disabled={!own || !!readOnly}
+                  checked={keep && !keepOff}
+                  disabled={!own || !!keepOff}
                   onChange={setKeep}
                 />
                 <span>

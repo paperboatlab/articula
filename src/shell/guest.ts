@@ -30,7 +30,7 @@ export const CONTROLS: Record<string, [keyof typeof WHY, ...string[]]> = {
   "file.connect": ["desktop", "connect", "hubs"], // a browser has no Hubs window: the command isn't there
   "file.closeWorkspace": ["desktop", "close_workspace"],
   "recent.clear": ["host", "recent_forget"],
-  "import-as": ["host", "hub_files"], // it writes into the model with omc edits, which a guest can't send
+  "import-as": ["host", "hub_files"],
   "package.make": ["host", "package_make", "package_pack", "package_install_made", "package_install_state"],
   runtimes: ["host", "manage_runtimes"],
   "libraries.change": ["host", "packages", "package_install"], // the packages page's install and upgrade
@@ -41,6 +41,10 @@ export const CONTROLS: Record<string, [keyof typeof WHY, ...string[]]> = {
   "file.export": ["run", "transfer"], // Export…, and every Export station…
   "export-as": ["run", "transfer"],
   cpp: ["run", "generate"],
+  // edits the server has no words for in the live text yet (articula#517)
+  "diagram.draw": ["desktop", "add_graphic"], // T, ▭ and ╱
+  "icon.edit": ["desktop", "set_icon", "order_icon"], // the Icon tab, and the Paperboat block's pins
+  "setup.keep": ["desktop", "omc"], // Simulation setup's Keep in the model: a class annotation
 };
 
 /** The server's host ops no control sends for a guest: nothing to grey. */
@@ -55,6 +59,8 @@ export const UNOFFERED = [
   "open_packages", // behind the missing-library and Make notices, which a guest never gets
   "package_check",
   "settings_write", // a guest's settings stay in their browser (shell/settings.ts)
+  "put_back", // an undo goes by the live text (live/draw.ts)
+  "save", // the share writes the live text as it changes
 ];
 
 /** Why `id` is off for this window's guest; undefined: it works, as everything does on the desktop. */

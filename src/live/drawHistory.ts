@@ -123,6 +123,21 @@ export class DrawHistory {
   redo() {
     return this.step(redo);
   }
+  /** Whether there is a drawing for `command` (undo or redo) to go to, past the steps that change nothing. */
+  has(command: typeof undo) {
+    for (let state = this.state; ; ) {
+      let tr: Transaction | undefined;
+      command({
+        state,
+        dispatch: (next) => {
+          tr = next;
+        },
+      });
+      if (!tr) return false;
+      if (tr.effects.some((e) => e.is(changedLines) && e.value.length)) return true;
+      state = tr.state;
+    }
+  }
   private step(command: typeof undo): { changes: ChangeSet; breaks: Break[] } | null {
     for (;;) {
       let tr: Transaction | undefined;

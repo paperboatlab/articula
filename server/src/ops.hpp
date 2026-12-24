@@ -178,6 +178,7 @@ std::optional<std::string> text_with(std::string text, const std::string& model,
 bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::optional<std::string>& file);
 json op_put_back(Omc& omc, const json& in);
 json op_add_graphic(Omc& omc, const json& in);
+json op_draw(const json& in);
 json op_set_icon(Omc& omc, const json& in);
 json op_generate(Omc& omc, const json& in, const Session& session);
 

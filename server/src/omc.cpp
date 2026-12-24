@@ -368,8 +368,9 @@ struct Omc::Impl {
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
   // The Modelica files omc read. What it holds of one is what the file says while the file still holds what was read.
   struct Read {
-    std::string digest;    // what the file held then
-    bool unsaved = false;  // omc holds changes of it that nobody saved: it isn't read over them
+    std::string digest;            // what the file held then
+    bool unsaved = false;          // omc holds changes of it that nobody saved: it isn't read over them
+    std::vector<Edit> edits = {};  // and which
   };
   std::map<fs::path, Read> read_as;
   // A shared hub whose guests may run code: what the live text wrote since the server started, by file, from what each
@@ -1028,6 +1029,7 @@ void Omc::saves(const fs::path& of, bool held, const std::function<void()>& writ
   write();
   if (Impl::Read* read = impl_->record(of)) {
     read->unsaved = false;
+    read->edits.clear();
     if (held && was_current) read->digest = allow::digest(of);
   }
 }
@@ -1035,6 +1037,17 @@ void Omc::saves(const fs::path& of, bool held, const std::function<void()>& writ
 void Omc::holds_unsaved(const fs::path& file) {
   const std::lock_guard lock(impl_->mutex);
   if (Impl::Read* read = impl_->record(file)) read->unsaved = true;
+}
+
+void Omc::made(const fs::path& file, Edit edit) {
+  const std::lock_guard lock(impl_->mutex);
+  if (Impl::Read* read = impl_->record(file)) read->edits.push_back(std::move(edit));
+}
+
+std::vector<Omc::Edit> Omc::edits(const fs::path& file) {
+  const std::lock_guard lock(impl_->mutex);
+  const Impl::Read* read = impl_->record(file);
+  return read ? read->edits : std::vector<Edit>{};
 }
 
 bool Omc::changed_outside(const fs::path& file) {

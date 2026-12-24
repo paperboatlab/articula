@@ -171,6 +171,7 @@ std::string page_call(Omc& omc, const std::string& expr);
 // The text of the file `source`, which has the class `model`, with the page's edits `calls` made in it: its calls to omc,
 // and what put_back was given for an undo of a Delete. Nullopt: they can't be made there.
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls);
+std::optional<std::string> text_with(std::string text, const std::string& model, const json& calls);
 // Makes omc's class `cls` what `text` says, its own listing of the class with a change that no call of omc's makes. The
 // class keeps its file and its place in its package. True when the text `file` of its file says the same: omc has then
 // read that, and says a message's line as the file has it.

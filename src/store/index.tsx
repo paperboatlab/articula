@@ -544,7 +544,7 @@ export function useStudioStore(
         return;
       }
       // one step: the icon is in omc only until the save, so a save on a class loaded again draws it again
-      await own(async () => {
+      const { others } = await own(async () => {
         if (d) {
           const clean = sanitizeIconDef(d.icon, m.entries);
           const moved = await iconPortExprs(m, clean, (part) => placeOf(of, part));
@@ -570,10 +570,11 @@ export function useStudioStore(
           ...(base === undefined ? {} : { base }),
           ...(kept ? { calls } : {}),
         };
-        await omc.op("save", { ...of, ...(file ? { file } : {}), ...how });
+        return omc.op<{ others?: boolean }>("save", { ...of, ...(file ? { file } : {}), ...how });
       });
       setDirty(false);
       if (d && drawn.current === d) setDrawn(null); // drawn on while this was written: still unsaved
+      if (others) await refresh(); // the file has what another program wrote, too (a guest of a shared hub's typing)
     },
     [omc, own, placeOf, refresh, setDirty, setDrawn],
   );

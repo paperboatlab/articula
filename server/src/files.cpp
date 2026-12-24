@@ -785,6 +785,24 @@ std::string text_to_save(Omc& omc, const std::string& model, const std::string& 
   return diff == plain ? *own : saved;
 }
 
+// The edits of the classes in `file` that nobody saved, made in the text it holds by now: another program, or a guest of
+// a hub that is shared, wrote it since omc read it, and neither's work is lost (#517). False: they can't be made there.
+bool saved_into(Omc& omc, const fs::path& file) {
+  const std::vector<Omc::Edit> edits = omc.edits(file);
+  std::error_code ec;
+  for (int turn = 0; !edits.empty() && turn < 5 && fs::exists(file, ec); ++turn) {
+    const std::string was = read_whole(file);
+    std::optional<std::string> text = was;
+    for (const auto& [cls, call] : edits)
+      if (!(text = text_with(*text, cls, json::array({call})))) return false;
+    if (read_whole(file) != was) continue;  // written again meanwhile
+    omc.saves(file, true, [&] { write_file(file, *text); });
+    omc.read_again();
+    return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 json op_save(Omc& omc, const json& in) {
@@ -807,11 +825,13 @@ json op_save(Omc& omc, const json& in) {
   } else save_as_target(omc, fs::absolute(file));
   // the file whose class this save writes, where it has one: what omc holds unsaved of it is written
   const fs::path of = source.empty() ? file : source;
+  // `base`: the file's text the new one was made from, or that a person was asked about and chose to write over
+  const bool based = in.contains("base") && in["base"].is_string();
+  if (in_place && !content && !based && omc.changed_outside(of) && saved_into(omc, of))
+    return {{"file", file}, {"others", true}};
   // a save nobody asked for, as a view or another file opens: never over what changed the file since omc read it
   if (in.value("unasked", false) && in_place && !content && omc.changed_outside(of))
     throw say("articula.msg.changed-outside", {{"path", file}});
-  // `base`: the file's text the new one was made from, or that a person was asked about and chose to write over
-  const bool based = in.contains("base") && in["base"].is_string();
   const auto says_other = [&] {
     std::error_code ec;
     return fs::exists(file, ec) && !(based && as_utf8(read_whole(file)) == in["base"].get<std::string>());

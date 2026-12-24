@@ -392,7 +392,8 @@ TEST_CASE("What is evaluated is what the files say, not what omc read earlier", 
 
 namespace {
 
-// Rig open on its Tank, the folder's code allowed, and a part added in the window that nobody saved.
+// Rig open on its Tank, the folder's code allowed, and a part and a line on the diagram that nobody saved. Drawn on the
+// diagram, it can't be put into a text another program wrote (what can: "A save puts the window's edits into…").
 struct Unsaved {
   Fresh f{"unsaved"};
   fs::path file = f.dir / "Rig" / "Tank.mo";
@@ -411,6 +412,8 @@ struct Unsaved {
                                  {"expr", "addComponent(part, Real, Rig.Tank)"}});
     INFO(added.dump());
     REQUIRE(added["ok"] == true);
+    REQUIRE(ask(omc, {{"op", "add_graphic"}, {"model", "Rig.Tank"}, {"tool", "line"}, {"x", 0}, {"y", 0}})["ok"] ==
+            true);
   }
   json save(json more = json::object()) {
     more.update({{"op", "save"}, {"model", "Rig.Tank"}, {"file", file.string()}, {"from", file.string()}});
@@ -479,6 +482,8 @@ TEST_CASE("A save nobody asked for never writes over a change from outside", "[a
                       {"model", "Tank"},
                       {"from", file.string()},
                       {"expr", "addComponent(" + part + ", Real, Tank)"}})["ok"] == true);
+    // drawn on the diagram: can't be put into a text another program wrote
+    REQUIRE(ask(omc, {{"op", "add_graphic"}, {"model", "Tank"}, {"tool", "line"}, {"x", 0}, {"y", 0}})["ok"] == true);
   };
   const json save = {{"op", "save"}, {"model", "Tank"}, {"file", file.string()}, {"from", file.string()}};
   json unasked = save;
@@ -513,6 +518,59 @@ TEST_CASE("A save nobody asked for never writes over a change from outside", "[a
   INFO(by_itself.dump());
   REQUIRE(by_itself["ok"] == true);
   CHECK(read_text(file).find("second") != std::string::npos);
+}
+
+TEST_CASE("A save puts the window's edits into what another program wrote meanwhile (#517)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("both");
+  const fs::path file = f.dir / "Lab.mo";
+  const auto lab = [](const std::string& typed) {
+    return "package Lab\r\n  model Tank\r\n    parameter Real k = 1; // by hand\r\n" + typed +
+           "  end Tank;\r\n  model Pump\r\n    Real y=time;\r\n  end Pump;\r\nend Lab;\r\n";
+  };
+  put(file, lab(""));
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  const auto edit = [&](const std::string& model, const std::string& expr) {
+    REQUIRE(ask(omc, {{"op", "omc"}, {"model", model}, {"from", file.string()}, {"expr", expr}})["ok"] == true);
+  };
+  const auto save = [&](json more = json::object()) {
+    more.update({{"op", "save"}, {"model", "Lab.Tank"}, {"file", file.string()}, {"from", file.string()}});
+    return ask(omc, std::move(more));
+  };
+
+  // two windows' edits, of two classes of the file, and typing in it
+  edit("Lab.Tank", "setElementModifierValue(Lab.Tank, k, $Code(=2))");
+  edit("Lab.Pump", "addComponent(p, Real, Lab.Pump)");
+  put(file, lab("    Real typed; // meanwhile\r\n"));
+  const json saved = save();
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  CHECK(saved["result"]["others"] == true);
+  std::string both = lab("    Real typed; // meanwhile\r\n");
+  both.replace(both.find("k = 1"), 5, "k = 2");
+  const std::string now = read_text(file);
+  CHECK(now.starts_with(both.substr(0, both.find("  model Pump"))));
+  CHECK(now.find("    Real y=time;\r\n    Real p;\r\n") != std::string::npos);
+  CHECK(omc.call("list(Lab.Tank)").find("typed") != std::string::npos);
+  CHECK(held(omc)["unsaved"] == false);
+
+  // a save by itself does, too; and nothing is left to put in twice
+  edit("Lab.Tank", "deleteComponent(typed, Lab.Tank)");
+  put(file, now + "// the end\r\n");
+  REQUIRE(save({{"unasked", true}})["ok"] == true);
+  CHECK(read_text(file).find("typed") == std::string::npos);
+  CHECK(read_text(file).ends_with("end Lab;\r\n// the end\r\n"));
+
+  // what it would change is gone, or the text is half typed: it asks, and writes nothing
+  edit("Lab.Tank", "setElementModifierValue(Lab.Tank, k, $Code(=3))");
+  std::string gone = lab("");
+  gone.erase(gone.find("    parameter"), std::string("    parameter Real k = 1; // by hand\r\n").size());
+  for (const std::string& other : {gone, lab("    Real half")}) {
+    put(file, other);
+    CHECK(save().value("msg", "") == "articula.msg.changed-on-disk");
+    CHECK(read_text(file) == other);
+  }
 }
 
 TEST_CASE("Unsaved changes stay when their file is deleted outside, and Save writes it back", "[articula][omc]") {

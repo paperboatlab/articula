@@ -100,6 +100,48 @@ test("cross-app files follow the setting and named app actions open directly", {
   }
 });
 
+test("a results file goes to the app that wrote it, which Paperboat says", {
+  skip: skipBuilt,
+  timeout: 60_000,
+}, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const asked: unknown[] = [];
+    let read = 0;
+    await openTank(page, dist, (message) => {
+      switch (message.op) {
+        case "apps":
+          return [
+            { name: "articula", label: "Articula", installed: true, opens: ["mo"], views: ["pbr"] },
+            { name: "simplicial", label: "Simplicial", installed: true, opens: ["psf"], views: ["pbr"] },
+          ];
+        case "tree":
+          return {
+            ...(reply(message) as object),
+            others: [{ name: "swing.pbr", path: `${root}/swing.pbr`, kind: "file", depth: 0 }],
+          };
+        case "results_app":
+          asked.push(message);
+          return { app: "simplicial" };
+        default:
+          return reply(message);
+      }
+    });
+    await page.route("**/api/file?*", (route) => {
+      read++;
+      return route.fulfill({ body: "PK" });
+    });
+    await page.getByRole("treeitem", { name: "swing.pbr" }).click();
+    await page.locator(".pb-preview").getByRole("button", { name: "Open in Simplicial" }).waitFor({ timeout: 5000 });
+    assert.equal(asked.length, 1);
+    assert.match(JSON.stringify(asked[0]), /"path":"swing.pbr"/);
+    assert.ok(read <= 1, "the page reads the file for its preview at most, never for its app");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Delete on a read-only filename containing # never deletes the matching class", { skip: skipBuilt }, async () => {
   const browser = await launch();
   try {

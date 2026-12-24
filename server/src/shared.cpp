@@ -423,6 +423,7 @@ const std::map<std::string, Rule>& rules() {
                            "package_pack",
                            "package_plan",
                            "recent_forget",
+                           "results_app",
                            "sessions",
                            "settings_write"})
       rows.emplace(op, host);

@@ -7,7 +7,7 @@ import {
   focusCommand,
   helpCommand,
   transferMenu,
-  SEARCH_CHORD,
+  searchCommand,
   type Command,
   type Example,
   type MenuEntry,
@@ -305,16 +305,6 @@ export function articulaCommands(c: CommandsOf): Command[] {
 
     // View
     {
-      id: "view.search",
-      label: "Command search…",
-      menu: "view",
-      group: "search",
-      shortcut: "Ctrl K",
-      chord: SEARCH_CHORD,
-      quiet: true,
-      run: c.on.search,
-    },
-    {
       id: "rail",
       label: "Files and library",
       menu: "view",
@@ -413,6 +403,7 @@ export function articulaCommands(c: CommandsOf): Command[] {
     ),
     // Help…: F1 is the window's own key (App: the docs' page of the focused panel or dialog, else Help), so the
     // command has the key's words but no chord of its own
+    searchCommand(c.on.search),
     { ...helpCommand(c.on.help), chord: undefined, keyDoes: F1_DOES, menu: "help" },
     // Ctrl / in the text editor is its toggle comment: the key opens Settings only from outside it
     {

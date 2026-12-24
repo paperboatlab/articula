@@ -309,7 +309,7 @@ function FileStage({
     setTheirs(null);
     setText(disk);
     setSaved(disk);
-    if (viewNow.current) reloadText(viewNow.current, lines(disk));
+    if (viewNow.current) reloadText(viewNow.current, disk);
   }, []);
   /** Reads the file again: with nothing typed it is shown; with unsaved text, a change asks. */
   const look = useCallback(() => {
@@ -336,7 +336,7 @@ function FileStage({
     onMessages: (messages) => said.current?.(messages),
     checked,
     file: model.file,
-    isChecked: (doc) => doc.toString() === saved,
+    isChecked: (doc) => doc.toString() === lines(saved),
   });
 
   useEffect(() => {

@@ -81,7 +81,7 @@ test("a card dragged wider stops at the widest that fits, and folds none (#415)"
 }, async () => {
   const browser = await launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    let page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await openTank(page, dist);
     const settle = () => page.waitForTimeout(900); // the panels' slide
     await settle();
@@ -127,6 +127,14 @@ test("a card dragged wider stops at the widest that fits, and folds none (#415)"
     await settle();
     await drag(`${SHEET} > .panel-handle`, -500);
     await fits("Variables dragged wider", FILES, SHEET);
+
+    // over Simulate, at the widths a new window has
+    page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await openTank(page, dist);
+    await page.getByRole("button", { name: "Show Variables" }).click();
+    await settle();
+    await drag(`${SHEET} > .panel-handle`, -500);
+    await fits("Variables dragged wider over Simulate", FILES, SIMULATE, SHEET);
   } finally {
     await browser.close();
   }

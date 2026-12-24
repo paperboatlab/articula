@@ -952,16 +952,31 @@ namespace {
 // a link that leads out of it or stands in the file's place. Written whole (write_file).
 constexpr std::size_t kShotMax = std::size_t{32} << 20;  // a 4K window as PNG is well under it
 
-}  // namespace
-
-// A file of the workspace as it is on disk, its first `most` bytes (GET /api/file, the preview of another app's file):
-// only inside the open folder or hub, never through a link.
-std::string workspace_file(const std::string& path, std::size_t most) {
+// A file of the workspace the page names: only inside the open folder or hub, never through a link.
+fs::path file_in_workspace(const std::string& path) {
   const fs::path root = workspace_root();
   if (root.empty()) throw say("articula.msg.no-folder-open");
-  const fs::path file = refuse_outside_workspace(fs::path(path).is_absolute() ? fs::path(path) : root / path);
+  fs::path file = refuse_outside_workspace(fs::path(path).is_absolute() ? fs::path(path) : root / path);
   std::error_code ec;
   if (!fs::is_regular_file(file, ec)) throw say("articula.msg.no-file", {{"path", file.string()}});
+  return file;
+}
+
+}  // namespace
+
+// The app that wrote a results file (.pbr), which opens it: Paperboat reads the file, here and in no page. {} when the
+// file doesn't say.
+json op_results_app(const json& in) {
+  const fs::path file = file_in_workspace(in.value("path", ""));
+  const json said = paperboat_json("pbr inspect " + quoted_folder(file.string()), "pbr inspect");
+  const json app = said.value("/head/origin/app"_json_pointer, json());
+  return app.is_string() ? json{{"app", app}} : json::object();
+}
+
+// A file of the workspace as it is on disk, its first `most` bytes (GET /api/file, the preview of another app's file).
+std::string workspace_file(const std::string& path, std::size_t most) {
+  const fs::path file = file_in_workspace(path);
+  std::error_code ec;
   const auto size = fs::file_size(file, ec);
   std::ifstream in(file, std::ios::binary);
   if (ec || !in) throw say("articula.msg.no-file", {{"path", file.string()}});

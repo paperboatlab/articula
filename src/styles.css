@@ -931,11 +931,6 @@ body.dragging-card .library {
   top: 18px;
   color: var(--accent-text);
 }
-.canvas .port-pick {
-  position: absolute;
-  z-index: 40;
-  min-width: 220px;
-}
 /* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
 .canvas .react-flow__viewport-portal {
   z-index: -1;
@@ -1634,12 +1629,7 @@ body.dragging-card .library {
 .opening-log .error {
   color: var(--danger-text);
 }
-/* a library class (gap 08): its card's menu, its text read-only under a banner, Extend… */
-.lib-card-menu {
-  position: fixed;
-  z-index: 120;
-  min-width: 240px;
-}
+/* a library class (gap 08): its text read-only under a banner, Extend… */
 .lib-class {
   flex: 1;
   min-height: 0;

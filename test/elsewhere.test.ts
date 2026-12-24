@@ -74,7 +74,7 @@ async function standIn(page: Page, { mine = MINE, reading }: { mine?: typeof MIN
     },
     "",
     (ws) => {
-      s.socket = ws;
+      s.socket ??= ws; // the window's own, which hears of a switch; a later one only reads a file aside
     },
     !reading,
   );

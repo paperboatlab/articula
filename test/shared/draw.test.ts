@@ -85,7 +85,8 @@ async function twoOnRig() {
   }
 }
 
-/** The diagram as this person sees it: each part with its place and the sides of its ports, and the wires. */
+/** The diagram as this person sees it: each part with its place and the sides of its ports, the wires, and what is
+ *  drawn beside them. */
 const seen = (page: Page) =>
   page
     .locator(".react-flow")
@@ -96,6 +97,7 @@ const seen = (page: Page) =>
             `${n.dataset.id} ${n.style.transform} ${[...n.querySelectorAll<HTMLElement>(".react-flow__handle")].map((h) => `${h.dataset.handleid} ${h.dataset.handlepos}`).sort()}`,
         ),
         ...[...flow.querySelectorAll<HTMLElement>(".react-flow__edge")].map((e) => `${e.dataset.id}`),
+        ...[...flow.querySelectorAll(".diagram-art")].map((art) => art.innerHTML.replace(/dia[\w-]+/g, "")),
       ].sort(),
     );
 
@@ -139,6 +141,13 @@ async function importInto(page: Page, kind: string, read: string | RegExp, more?
     .last()
     .click();
   await dialog.waitFor({ state: "hidden" });
+}
+
+/** One of the diagram's own tools, then a click under the parts. */
+async function graphic(page: Page, tool: string) {
+  await page.getByRole("button", { name: tool, exact: true }).click();
+  const [canvas, part] = [await page.locator(".react-flow").boundingBox(), await node(page, "b").boundingBox()];
+  await page.mouse.click(part!.x, (part!.y + part!.height + canvas!.y + canvas!.height) / 2);
 }
 
 const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
@@ -188,6 +197,25 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
     /CombiTimeTable table\(tableOnFile = false, table = \[0, 0, 1; 1, 0\.5, 2\], columns = \{2\}/,
   ],
   [
+    "a text on it",
+    (p) => graphic(p, "Text on the diagram"),
+    /^ {2}annotation\(\s*Diagram\(graphics = \{Text\(.*A note/m,
+  ],
+  ["a rectangle on it", (p) => graphic(p, "Rectangle"), /Diagram\(graphics = \{Rectangle\(/],
+  ["a line on it", (p) => graphic(p, "Line"), /Diagram\(graphics = \{Line\(/],
+  [
+    "a simulation setup",
+    async (p) => {
+      await p.locator('[data-menu="simulate"], [data-menu="model"]').first().click();
+      await p.getByRole("menuitem", { name: "Simulation setup" }).click();
+      const setup = p.getByRole("dialog", { name: "Simulation setup" });
+      await setup.getByRole("tab", { name: "Simulation flags" }).click();
+      await setup.getByRole("textbox", { name: "Override" }).fill("k=3");
+      await setup.getByRole("button", { name: "Done" }).click();
+    },
+    /experiment\(StartTime = 0, StopTime = 1.*\)[\s\S]*override = "k=3"/,
+  ],
+  [
     "a parameter made private",
     async (p) => {
       await p.getByRole("button", { name: "Show Variables" }).click();
@@ -224,7 +252,7 @@ test("each edit of the diagram is in the file and on the other's diagram, and on
           // a comment is never lost, whatever goes
           for (const words of ["// by hand", "// the first", "// one after the other"])
             assert.ok(disk().includes(words), words);
-          if (!what.includes("parameter")) await both(false);
+          if (!/parameter|setup/.test(what)) await both(false);
         } finally {
           await ada.locator(".canvas").focus();
           await ada.keyboard.press("ControlOrMeta+z");
@@ -232,6 +260,87 @@ test("each edit of the diagram is in the file and on the other's diagram, and on
         assert.ok(await until(() => disk() === before), `Ctrl Z after ${what} leaves\n${disk()}`);
         await both(true);
       });
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("the icon one draws is in the file and on the other's screen, with everything else as it was", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const { ada, ben, close, errors, file: rig } = await twoOnRig();
+  const file = path.join(path.dirname(rig), "Amp.mo");
+  const disk = () => fs.readFileSync(file, "utf8");
+  const before = disk();
+  const stage = (p: Page) => p.locator(".icon-stage");
+  const shapes = (p: Page) => stage(p).locator("rect:not(.icon-port):not(.studio-look-sel-box):not(.icon-handle)");
+  const at = async (p: Page, x: number, y: number) => {
+    const box = (await stage(p).boundingBox())!;
+    return { x: box.x + (box.width * x) / 100, y: box.y + (box.height * y) / 100 };
+  };
+  const box = async (p: Page, from: [number, number], to: [number, number]) => {
+    await p.getByRole("button", { name: "rect", exact: true }).first().click();
+    await drag(p, await at(p, ...from), await at(p, ...to));
+    await p.getByRole("button", { name: "select", exact: true }).first().click();
+  };
+  const save = async (p: Page) => {
+    await p
+      .getByRole("button", { name: /^Saved?$/ })
+      .first()
+      .click();
+    await p.waitForFunction(() => !document.title.startsWith("● "));
+  };
+  const PLATE = "Rectangle(extent = {{-100, 100}, {100, -100}})";
+  try {
+    for (const page of [ada, ben]) {
+      await page.locator('.file-row[data-path$="/Amp.mo"]').click();
+      await page.getByRole("radio", { name: "Icon", exact: true }).click();
+      await shapes(page).first().waitFor();
+    }
+    // a rectangle, and a pin somewhere else: saved, it is in the file beside the plate, and Ben has it
+    await box(ada, [20, 20], [60, 40]);
+    assert.ok(await until(async () => (await ada.title()).startsWith("●")), "drawn, not saved");
+    assert.equal(disk(), before);
+    const pin = (await stage(ada).locator(".icon-port").first().boundingBox())!;
+    await drag(ada, { x: pin.x + pin.width / 2, y: pin.y + pin.height / 2 }, await at(ada, 1, 25));
+    await save(ada);
+    const one = /, Rectangle\(extent = \{\{-60, 20\}, \{20, 60\}\}, .*\)(?=\}\)\);)/;
+    assert.ok(await until(() => one.test(disk())), disk());
+    const drawn = disk();
+    const pinned = ", iconTransformation(origin = {-100, 50}, extent = {{-10, -10}, {10, 10}})";
+    assert.equal(drawn.replace(one, "").replace(pinned, ""), before, "nothing else changed");
+    assert.ok(await until(async () => (await shapes(ben).count()) === 2), "Ben sees it");
+
+    // Ctrl Z has nothing here: the diagram's steps aren't seen
+    await ada.keyboard.press("ControlOrMeta+z");
+    await ada.waitForTimeout(500);
+    assert.equal(disk(), drawn);
+
+    // both move the same shape: the second to save is told, and saves again to keep their own
+    const move = async (p: Page, by: number) => drag(p, await at(p, 20, 30), await at(p, 20, 30 + by)); // by its edge: it has no fill
+    await move(ada, 20);
+    await move(ben, 40);
+    await save(ben);
+    const bens = disk();
+    assert.notEqual(bens, drawn);
+    await ada
+      .getByRole("button", { name: /^Saved?$/ })
+      .first()
+      .click();
+    await ada.getByText(/Not saved: somebody else changed the same shapes/).waitFor();
+    assert.equal(disk(), bens);
+    await save(ada);
+    assert.ok(await until(() => disk() !== bens));
+    assert.equal((disk().match(/Rectangle\(/g) ?? []).length, 2);
+    assert.ok(disk().includes(PLATE));
+
+    // in the text it is a step like any other
+    await ada.getByRole("radio", { name: "Text", exact: true }).click();
+    await ada.locator(".cm-content").first().click();
+    await ada.keyboard.press("ControlOrMeta+z");
+    assert.ok(await until(() => disk() === bens), disk());
     assert.deepEqual(errors(), []);
   } finally {
     await close();

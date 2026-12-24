@@ -5,14 +5,19 @@ import { iconValid, type IconDef, type Prim } from "@paperboatlab/ui/canvas";
 import {
   addPrimToIcon,
   applyPlateSize,
+  begun,
   buildLinkedBlockDef,
+  drawnOn,
+  drawnOver,
   movePrimBy,
+  numbered,
   PLATE_SIZES,
   plateSizeKey,
   PRIM_KINDS,
   removePrimAt,
   sanitizeIconDef,
   setPortPlacement,
+  type Shape,
   snapTo5,
   syncPortsWithEntries,
   updatePrimTokens,
@@ -165,4 +170,42 @@ test("look: off-grid raw primitive coordinates are sanitized onto the 5-unit gri
     ],
   });
   assert.deepEqual(clean.g[1], { t: "rect", x: 10, y: 20, w: 65, h: 40, corner: "sm" });
+});
+
+const box = (x: number, more: object = {}): Prim => ({ t: "rect", x, y: 10, w: 20, h: 20, ...more });
+const bare = (icon: IconDef) => icon.g.map(({ id: _, ...p }: Shape) => p);
+
+test("look: each shape drawn says where it was in the icon, and one that didn't change is as it was read", () => {
+  const was: IconDef = { w: 1, h: 1, g: [box(0, { stroke: "ink" }), box(12), box(40)] };
+  const began = begun(was);
+  const [a, b, c] = sanitizeIconDef(began).g as [Prim, Prim, Prim];
+  // the last one in front moved and copied, the first one gone, one new
+  const drawn = numbered({ ...began, g: [movePrimBy(c, 5, 0), b, box(60), c] });
+  assert.equal(new Set(drawn.g.map((p: Shape) => p.id)).size, 4, "a copy is a shape of its own");
+  assert.deepEqual(JSON.parse(JSON.stringify(drawnOn(was, drawn))), {
+    w: 1,
+    h: 1,
+    g: [{ ...box(45), from: 2 }, { ...box(12), from: 1 }, box(60), box(40)],
+  });
+  assert.equal(numbered(drawn).g[0], drawn.g[0], "a shape keeps its number");
+  assert.ok(a);
+});
+
+test("look: a drawing goes on over the icon somebody else has changed by now", () => {
+  const was: IconDef = { w: 1, h: 1, g: [box(0), box(20), box(40), box(60)] };
+  const began = begun(was);
+  const g = began.g as [Prim, Prim, Prim, Prim];
+  // mine: the second moved, the third gone, one new
+  const mine = numbered({ ...began, g: [g[0], movePrimBy(g[1], 0, 30), g[3], box(80)] });
+  const moved = { ...box(20), y: 40 };
+  // the others moved the first and the second: the first is theirs, the second mine
+  const over = drawnOver(was, mine, { w: 1, h: 1, g: [box(5), box(25), box(40), box(60)] });
+  assert.deepEqual(bare(over), [box(5), moved, box(60), box(80)]);
+  assert.deepEqual(
+    drawnOn({ w: 1, h: 1, g: [box(5), box(25), box(40), box(60)] }, over).g.map((p) => (p as { from?: number }).from),
+    [0, 1, 3, undefined],
+  );
+  // one of theirs more, and the second gone: mine stays as a new shape
+  const more = drawnOver(was, mine, { w: 1, h: 1, g: [box(0), box(40), box(60), box(10)] });
+  assert.deepEqual(bare(more), [box(0), moved, box(60), box(80), box(10)]);
 });

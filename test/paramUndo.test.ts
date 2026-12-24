@@ -97,11 +97,7 @@ test("undo and redo of the model's own parameters: set, added, renamed, removed 
         .click();
     await edits(
       ["made private", () => hide("R"), /protected\s+final parameter Modelica\.Units\.SI\.Resistance R/],
-      [
-        "made private, one of two",
-        () => hide("k"),
-        /parameter Real j = 2 .*protected.*parameter Real k = 1\.50;/s,
-      ],
+      ["made private, one of two", () => hide("k"), /parameter Real j = 2 .*protected.*parameter Real k = 1\.50;/s],
     );
     // what a save writes then is what was there
     const save = async () => {

@@ -105,6 +105,7 @@ struct Input {
   bool boolean = false;
   std::string held;      // an enumeration's value it is held at (a Digital signal's '0'); a stimulus drives the others
   std::size_t dims = 0;  // of an array
+  bool own = true;       // the model's, not a base's
 };
 
 // Adds the inputs `cls` has, its bases' too: a RealInput or other ...Input connector, or `input Real u`. True when each
@@ -119,7 +120,7 @@ bool list_inputs(Omc& omc, const std::string& cls, const std::string& model, std
     if (c.size() < 12 || c[3].atom == "protected") continue;
     const std::string type = c[0].atom, name = type.substr(type.rfind('.') + 1);
     if (!name.ends_with("Input") && c[10].atom != "input") continue;
-    out[c[1].atom] = {name == "BooleanInput" || type == "Boolean", "", c[11].size()};
+    out[c[1].atom] = {name == "BooleanInput" || type == "Boolean", "", c[11].size(), cls == model};
     plain = plain && cls == model && simple.contains(name) && c[11].size() == 0;
   }
   for (const auto& base : parse_value(omc.call("getInheritedClasses(" + cls + ")")).items)
@@ -134,12 +135,19 @@ const json& elements_of(const json& cls) {
   return at == cls.end() || !at->is_array() ? none : *at;
 }
 
-// The component `name` of a class there, its own or a base's; null when it has none.
-const json* component_of(const json& cls, const std::string& name) {
+// The component `name` of a class there, its own or a base's; null when it has none. `started`: it has a start value.
+const json* component_of(const json& cls, const std::string& name, bool& started) {
+  const json::json_pointer modifiers("/modifiers");
   for (const json& e : elements_of(cls)) {
-    if (e.value("$kind", "") == "component" && e.value("name", "") == name) return &e;
+    if (e.value("$kind", "") == "component" && e.value("name", "") == name) {
+      started = e.contains(modifiers / "start");
+      return &e;
+    }
     if (e.value("$kind", "") == "extends" && e.contains("baseClass"))
-      if (const json* c = component_of(e["baseClass"], name)) return c;
+      if (const json* c = component_of(e["baseClass"], name, started)) {
+        started = started || e.contains(modifiers / name / "start");
+        return c;
+      }
   }
   return nullptr;
 }
@@ -158,8 +166,9 @@ std::string basic_type(const json& type, std::string literal = "") {
   return "";
 }
 
-// The model's top-level inputs that nothing in it drives.
-std::map<std::string, Input> top_inputs(Omc& omc, const std::string& model) {
+// The model's top-level inputs that nothing in it drives, `given` those with a stimulus. None where omc runs the model
+// right by itself: it holds an input at its start value, else at 0.
+std::map<std::string, Input> top_inputs(Omc& omc, const std::string& model, const json& given) {
   std::map<std::string, Input> out;
   std::set<std::string> visited;
   if (list_inputs(omc, model, model, visited, out)) return out;
@@ -167,9 +176,12 @@ std::map<std::string, Input> top_inputs(Omc& omc, const std::string& model) {
   const std::string said = omc.call("getModelInstance(" + model + ")");
   if (trim(said).empty()) return {};  // a model omc can't instantiate: the run says why
   const json instance = json::parse(text_of(said), nullptr, false);
+  bool drive = false;
   std::erase_if(out, [&](auto& entry) {
-    const json* c = component_of(instance, entry.first);
-    if (!c || !c->contains("type") || c->value("condition", json()) == false || c->contains("value")) return true;
+    bool started = false;
+    const json* c = component_of(instance, entry.first, started);
+    if (!c || !c->contains("type") || c->value("condition", json()) == false) return true;
+    if (c->contains("value")) return drive = true;  // omc drops the value of an input of the model it runs
     const json& type = (*c)["type"];
     // a variable of a type that is only named ...Input
     if (c->value(json::json_pointer("/prefixes/direction"), "") != "input" &&
@@ -179,9 +191,13 @@ std::map<std::string, Input> top_inputs(Omc& omc, const std::string& model) {
     if (basic.empty() || basic == "String" || basic == "Clock") return true;
     entry.second.boolean = basic == "Boolean";
     entry.second.dims = c->value(json::json_pointer("/dims/typed"), json::array()).size();
-    if (basic != "Real" && basic != "Integer" && basic != "Boolean") entry.second.held = basic;
+    const bool number = basic == "Real" || basic == "Integer" || basic == "Boolean";
+    if (!number) entry.second.held = basic;
+    // 0, where omc holds an enumeration without a start value, is none of its values
+    drive = drive || (number ? entry.second.own || given.contains(entry.first) : !started);
     return false;
   });
+  if (!drive) out.clear();
   return out;
 }
 
@@ -512,8 +528,8 @@ json simulate_run(Omc& omc, const json& in) {
 
   // Top-level inputs have nothing driving them on their own: simulate a harness that holds the
   // model as `m` and feeds each input its stimulus (0 unless given), then name things as the model does.
-  const auto inputs = top_inputs(omc, model);
   const json given = in.value("inputs", json::object());
+  const auto inputs = top_inputs(omc, model, given);
   const std::string harness = "ArticulaSimHarness";
   const std::string prefix = inputs.empty() ? "" : "m.";
   if (!inputs.empty()) {

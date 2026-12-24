@@ -488,6 +488,15 @@ TEST_CASE("an input of a base class, an array and a Digital signal are driven in
   block Bound
     extends Sum(w = 3);
   end Bound;
+  block Started
+    extends Sum(u(start = 5));
+  end Started;
+  model Late
+    extends Modelica.Electrical.Digital.Delay.TransportDelay(delayTime = 0.1);
+  end Late;
+  block Still
+    extends Modelica.Blocks.Math.BooleanToReal;
+  end Still;
 end Driven;
 )";
   mo::Omc omc(in_tmp());
@@ -509,6 +518,11 @@ end Driven;
   CHECK(ends("Levels", {"y[1]", "y[2]"}, {{"x", {{"kind", "constant"}, {"k", 1}}}}) == std::vector<double>{4, 4});
   // what `extends` gives a value keeps it, and one that is switched off is left alone
   CHECK(ends("Bound", {"u", "w", "z", "s"}) == std::vector<double>{0, 3, 0, 3});
+  // with nothing to drive, a run is omc's own: an input stays at its start value, and an output that stays 0 is listed
+  CHECK(ends("Started", {"u", "s"}) == std::vector<double>{5, 5});
+  CHECK(ends("Late", {"x", "y"}) == std::vector<double>{1, 1});  // 'U', the library's start value
+  CHECK(ends("Still", {"u", "y"}) == std::vector<double>{0, 0});
+  CHECK(ends("Still", {"u", "y"}, {{"u", {{"kind", "step"}, {"t0", 0.5}}}}) == std::vector<double>{1, 1});
   fs::remove(file);
 }
 

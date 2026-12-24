@@ -3,7 +3,7 @@
 
 import { ActionMenu, type ActionPoint, Icon, Key, RemoveKey } from "@paperboatlab/ui";
 import { BlockIcon } from "@paperboatlab/ui/canvas";
-import { type IconDef, type IconPort } from "@paperboatlab/ui/canvas";
+import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { OmcClient } from "../omc/omc.ts";
 import { IconArt } from "../icon/art.tsx";
@@ -314,7 +314,7 @@ function TreeNode({
           aria-hidden="true"
           onClick={() => setOpen((o) => !o)}
         >
-          {!leaf && <Icon name={open ? "chevron-down" : "chevron-right"} size={12} />}
+          {!leaf && <Icon name={open ? "chevron-down" : "chevron-right"} />}
         </button>
         <button
           type="button"
@@ -429,7 +429,7 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
       <div className="lib-tree-col">
         <div className="lib-search-bar">
           <span className="well">
-            <Icon name="search" size={14} />
+            <Icon name="search" />
             <input
               placeholder="Search components, ports, domains…"
               value={query}

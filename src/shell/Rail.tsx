@@ -36,7 +36,7 @@ function Glyph({ entry }: { entry: WorkspaceEntry }) {
   if (entry.kind === "package")
     return (
       <span className="ck pkg">
-        <Icon name="package" size={14} />
+        <Icon name="package" />
       </span>
     );
   const kind = entry.classKind ?? "class";

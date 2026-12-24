@@ -471,7 +471,7 @@ const std::map<std::string, Op>& ops() {
       {"trash_empty", {.run = route(op_trash_empty), .disk_only = false}},
       {"code", {.run = route(op_code), .disk_only = false}},
       {"allow_code", {.run = route(op_allow_code), .disk_only = false}},
-      {"read_file", {.run = route(op_read_file), .disk_only = false}},
+      {"read_file", {.run = route(op_read_file), .disk_only = true}},
       {"save", {.run = route(op_save), .disk_only = false, .writes = true}},
       {"check_model", {.run = route(op_check_model), .disk_only = false}},
       {"instantiate_model", {.run = route(op_instantiate_model), .disk_only = false}},

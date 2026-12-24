@@ -30,11 +30,16 @@ test("Vim and Helix in the Text view: i inserts, :w saves the .mo, Articula's ke
   fs.writeFileSync(path.join(tmp, "examples", "golden.py"), "");
   fs.writeFileSync(path.join(ex, "example.toml"), 'app = "articula"\nname = "Tank"\n');
   fs.writeFileSync(path.join(ex, "Tank.mo"), MODEL);
-  // `paperboat settings set` (paperboat#229) as the CLI does it, the rest the installed one's (omc, the examples)
+  // a Paperboat home of its own: the keys chosen here go into settings.json, which every window of that home follows at
+  // once, so in the tests' common one a test that types beside this one had its text read as Vim's or Helix's commands
   const real = spawnSync("sh", ["-c", "command -v paperboat"], { encoding: "utf8" }).stdout.trim(),
     cli = path.join(tmp, "paperboat");
-  const home = process.env.PAPERBOAT_HOME!,
+  const home = path.join(tmp, "home"),
     settingsFile = path.join(home, "settings.json");
+  fs.mkdirSync(path.join(home, "articula"), { recursive: true });
+  fs.writeFileSync(path.join(home, "articula", "msl-offer.txt"), "not-now\n"); // no question about the library in the way
+  // `paperboat settings set` (paperboat#229) as the CLI does it, the rest the installed one's (omc, the examples), which
+  // keeps the common home
   fs.writeFileSync(
     cli,
     `#!/bin/sh
@@ -46,12 +51,13 @@ const p = JSON.parse(fs.readFileSync(0, "utf8")), fill = p.$fill; delete p.$fill
 for (const [k, v] of Object.entries(p)) if (!fill || !(k in s)) s[k] = v;   // as the CLI does ($fill: only what is missing)
 s.rev = (s.rev || 0) + 1;
 fs.writeFileSync(f + ".t", JSON.stringify(s)); fs.renameSync(f + ".t", f); console.log(JSON.stringify(s));'; fi
-exec ${JSON.stringify(real)} "$@"
+PAPERBOAT_HOME=${JSON.stringify(process.env.PAPERBOAT_HOME)} exec ${JSON.stringify(real)} "$@"
 `,
     { mode: 0o755 },
   );
   const env = {
     ...process.env,
+    PAPERBOAT_HOME: home,
     XDG_CONFIG_HOME: conf,
     PAPERBOAT_EXAMPLES_DIR: path.join(tmp, "examples"),
     ARTICULA_WORKSPACE: path.join(tmp, "articula"),

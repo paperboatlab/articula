@@ -346,6 +346,7 @@ struct Omc::Impl {
   json lease;
   // host folder → the path omc sees (the lease's mounts); empty natively, where they are the same
   std::vector<std::pair<std::string, std::string>> paths;
+  // read by any thread (a window that opens): written under state_mutex
   fs::path workdir;
   std::string version;
   std::string backend;
@@ -533,8 +534,11 @@ struct Omc::Impl {
       if (!options.writable_project) args["readonly"] = true;
     }
     lease = control_call("acquire", args);
-    backend = lease.value("backend", "");
-    workdir = lease.value("work", "");
+    {
+      std::lock_guard lock(state_mutex);
+      backend = lease.value("backend", "");
+      workdir = lease.value("work", "");
+    }
     paths.clear();
     if (backend != "native") {  // the manifest's default mounts (paperboat/docs/control.md)
       if (!options.project.empty()) paths.emplace_back(fs::absolute(options.project).string(), "/work/project");
@@ -555,7 +559,10 @@ struct Omc::Impl {
     json hello;
     if (!read_frame(hello, Clock::now() + 2min) || hello.value("type", "") != "hello")
       throw OmcError("omc said no hello");
-    version = hello["runtime"].value("version", "");
+    {
+      std::lock_guard lock(state_mutex);
+      version = hello["runtime"].value("version", "");
+    }
     started_once = true;
     exchange("cd(" + quote(workdir.string()) + ")",
              options.timeout);  // builds and results land in the lease's work folder
@@ -1182,14 +1189,23 @@ OmcState Omc::state() const {
   std::lock_guard lock(impl_->state_mutex);
   return impl_->state;
 }
-std::string Omc::version() const { return impl_->version; }
+std::string Omc::version() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->version;
+}
 std::string Omc::error() const {
   std::lock_guard lock(impl_->state_mutex);
   return impl_->failure;
 }
 void Omc::on_status(StatusFn fn) { impl_->status_fn = std::move(fn); }
-std::string Omc::workdir() const { return impl_->workdir.string(); }
-std::string Omc::mode() const { return impl_->backend; }
+std::string Omc::workdir() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->workdir.string();
+}
+std::string Omc::mode() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->backend;
+}
 std::string Omc::omc_path(const std::string& host) const { return impl_->to_omc(host); }
 std::string Omc::host_path(const std::string& omc) const { return impl_->from_omc(omc); }
 

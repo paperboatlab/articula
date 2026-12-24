@@ -365,7 +365,7 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
           aria-expanded={!collapsed.has("model")}
           onClick={() => toggle("model")}
         >
-          <Icon className="caret" name={collapsed.has("model") ? "chevron-right" : "chevron-down"} size={12} />
+          <Icon className="caret" name={collapsed.has("model") ? "chevron-right" : "chevron-down"} />
           model variables
           <span className="lbl">{shownVars.length}</span>
         </button>
@@ -384,7 +384,7 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
           aria-expanded={!collapsed.has("components")}
           onClick={() => toggle("components")}
         >
-          <Icon className="caret" name={collapsed.has("components") ? "chevron-right" : "chevron-down"} size={12} />
+          <Icon className="caret" name={collapsed.has("components") ? "chevron-right" : "chevron-down"} />
           components
           <span className="lbl">{shownComponents.length}</span>
         </button>
@@ -405,7 +405,7 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
                   aria-expanded={!collapsed.has(c.name)}
                   onClick={() => toggle(c.name)}
                 >
-                  <Icon className="caret" name={collapsed.has(c.name) ? "chevron-right" : "chevron-down"} size={12} />
+                  <Icon className="caret" name={collapsed.has(c.name) ? "chevron-right" : "chevron-down"} />
                   {c.name}
                   <span className="var-type">{shortName(c.class)}</span>
                 </button>

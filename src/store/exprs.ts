@@ -24,15 +24,11 @@ export const toUnits = (x: number, y: number): [number, number] => [x / PX_PER_U
 /** Modelica units to canvas px. */
 export const toPx = (x: number, y: number): [number, number] => [x * PX_PER_UNIT + 0, -y * PX_PER_UNIT + 0];
 
-/** `onIcon`: where the part sits on the model's own icon (Modelica units), for a top-level port. */
 /** omc drops an integer `rotation=90` without a word: it has to be a Real, `90.0`. */
-export function placementAnnotation(at: Placement, onIcon?: [number, number]): string {
+export function placementAnnotation(at: Placement): string {
   const [x, y] = toUnits(at.x, at.y);
   const extent = at.mirror ? "{{10, -10}, {-10, 10}}" : "{{-10, -10}, {10, 10}}";
-  const icon = onIcon
-    ? `, iconTransformation=iconTransformation(extent={{${num(onIcon[0] - 10)}, ${num(onIcon[1] - 10)}}, {${num(onIcon[0] + 10)}, ${num(onIcon[1] + 10)}}})`
-    : "";
-  return `Placement(visible=true, transformation=transformation(origin={${num(x)}, ${num(y)}}, extent=${extent}${at.rotation ? `, rotation=${at.rotation.toFixed(1)}` : ""})${icon})`;
+  return `Placement(visible=true, transformation=transformation(origin={${num(x)}, ${num(y)}}, extent=${extent}${at.rotation ? `, rotation=${at.rotation.toFixed(1)}` : ""}))`;
 }
 
 /** A part's Placement as its class has it, from getModelInstance's JSON, to put it back as it was: its own size, its place
@@ -94,15 +90,8 @@ export const addPlain = (model: string, cls: string, name: string) =>
   `addComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)})`;
 
 /** The server changes only the place that is given, and keeps what else the part's annotation says (#533). */
-export const updateComponent = (
-  model: string,
-  cls: string,
-  name: string,
-  at: Placement,
-  onIcon?: [number, number],
-  written?: string,
-) =>
-  `updateComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)}, annotate=${written ?? placementAnnotation(at, onIcon)})`;
+export const updateComponent = (model: string, cls: string, name: string, at: Placement, written?: string) =>
+  `updateComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)}, annotate=${written ?? placementAnnotation(at)})`;
 
 export const deleteComponent = (model: string, name: string) =>
   `deleteComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a model name", model)})`;

@@ -381,7 +381,7 @@ export function useStudioStore(
         const expr =
           typeof one === "string"
             ? one
-            : x.updateComponent(of!.model, one.class, one.part, one.to, undefined, movedPlace(written, one.to));
+            : x.updateComponent(of!.model, one.class, one.part, one.to, movedPlace(written, one.to));
         const answer = await own(() => omc.call(expr, of));
         if (answer === "false" || answer === "") {
           const why = (await omc.call("getErrorString()").catch(() => ""))
@@ -439,8 +439,9 @@ export function useStudioStore(
       await own(async () => {
         if (d) {
           const clean = sanitizeIconDef(d.icon, m.entries);
+          const moved = await iconPortExprs(m, clean, (part) => placeOf(of, part));
           await omc.op("set_icon", { ...of, icon: clean });
-          for (const expr of iconPortExprs(m, clean)) await omc.call(expr, of);
+          for (const expr of moved) await omc.call(expr, of);
           setDirty(true); // omc's model has it, the file not yet
           await refresh();
         }
@@ -463,7 +464,7 @@ export function useStudioStore(
       setDirty(false);
       if (d && drawn.current === d) setDrawn(null); // drawn on while this was written: still unsaved
     },
-    [omc, own, refresh, setDirty, setDrawn],
+    [omc, own, placeOf, refresh, setDirty, setDrawn],
   );
 
   // Open the server's model once the connection is up; none: the Start page or the folder alone. The reading is of

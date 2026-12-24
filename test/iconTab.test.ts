@@ -167,10 +167,66 @@ test("a connector's pin is dragged to another place and another side", { skip, t
     // and it is a change to save, which moves the connector on the block
     await page.locator(".panel.simside .panel-head").getByRole("button", { name: "Save" }).click();
     await page.waitForFunction(() => !document.title.startsWith("● "), undefined, { timeout: 60_000 });
-    assert.doesNotMatch(
-      fs.readFileSync(file, "utf8"),
-      /RealInput u annotation\(Placement\(transformation\(extent = \{\{-120, -10\}/,
+    // on the block alone, in the size it had there: its place on the diagram stays
+    assert.match(
+      fs.readFileSync(file, "utf8").replace(/\s+/g, " "),
+      /RealInput u annotation\( Placement\(transformation\(extent = \{\{-120, -10\}, \{-100, 10\}\}\), iconTransformation\(extent = \{\{-60, -120\}, \{-40, -100\}\}\)\)\);/,
     );
+  } finally {
+    await close();
+  }
+});
+
+test("a save of the icon leaves a connector's place on the diagram, its size and its turn as they are (#535)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-icon-keeps-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  const file = path.join(work, "Plant.mo");
+  // larger than usual on the diagram, off its grid, smaller and turned on the icon; the other has no place there
+  const u =
+    'Dialog(group = "x"), Placement(visible = true, transformation(origin = {-123, 0}, extent = {{-20, -20}, {20, 20}}), iconTransformation(origin = {0, 110}, extent = {{-15, -15}, {15, 15}}, rotation = 270))';
+  const y = "Placement(transformation(extent = {{100, -20}, {140, 20}}))";
+  fs.writeFileSync(
+    file,
+    `model Plant
+  Modelica.Blocks.Interfaces.RealInput u annotation(${u});
+  Modelica.Blocks.Interfaces.RealOutput y annotation(${y});
+equation
+  y = u;
+  annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}), Line(points = {{-60, 0}, {60, 0}})}));
+end Plant;
+`,
+  );
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const panel = page.locator(".panel.simside");
+    /** The annotations of u and y in the file, once it is saved. */
+    const saved = async () => {
+      await panel.locator(".panel-head").getByRole("button", { name: "Save" }).click();
+      await page.waitForFunction(() => !document.title.startsWith("● "), undefined, { timeout: 60_000 });
+      const text = fs.readFileSync(file, "utf8").replace(/\s+/g, " ");
+      return [...text.matchAll(/Real(?:In|Out)put [uy] annotation\( ?(.*?)\);/g)].map((m) => m[1]);
+    };
+    await page.getByRole("radio", { name: "Icon" }).click({ timeout: 120_000 });
+    // the drawing alone
+    await page.locator('[aria-label="Layers"] > .item-row').first().click({ timeout: 60_000 });
+    await panel.getByRole("radio", { name: "stroke: red" }).click();
+    assert.deepEqual(await saved(), [u, y]);
+    assert.match(fs.readFileSync(file, "utf8"), /185, 28, 28/, "the line is red in the file");
+
+    // u moved from the top of the block to its left side
+    const pin = page.locator(".icon-port").first();
+    const stage = (await page.locator(".icon-stage").boundingBox())!;
+    const from = (await pin.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(stage.x, stage.y + stage.height * 0.25, { steps: 8 });
+    await page.mouse.up();
+    assert.equal(await page.getByRole("button", { name: "u side" }).innerText(), "left");
+    assert.deepEqual(await saved(), [u.replace("origin = {0, 110}", "origin = {-110, 50}"), y]);
   } finally {
     await close();
   }

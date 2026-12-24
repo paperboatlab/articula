@@ -38,13 +38,13 @@ export function placementOf(text: Val | undefined): Placement | null {
   );
 }
 
-/** The numbers each Placement was read from, for an undo to tell whether the part's was changed since (#540); to six
- *  digits, which is what getModelInstance gives. */
-const asRead = new WeakMap<Placement, string>();
+/** The numbers each Placement was read from, for an undo to tell whether the part's was changed since (#540). */
+const asRead = new WeakMap<Placement, number[]>();
 const numbers = (origin: number[], extent: number[][], rotation: number) =>
-  JSON.stringify([origin, extent, rotation], (_, v) =>
-    typeof v !== "number" ? v : Number.isFinite(v) ? +v.toPrecision(6) : 0,
-  );
+  [...origin, ...extent.flat(), rotation].map((v) => (Number.isFinite(v) ? v : 0));
+/** getModelInstance gives six digits of a number. */
+const alike = (a?: number[], b?: number[]) =>
+  a === b || (!!a && !!b && a.every((v, i) => Math.abs(v - b[i]!) <= 1e-5 * Math.abs(v)));
 
 /** A transformation's origin, extent and rotation (any may be missing) → the plate's centre in px; an MSL-style
  *  `extent` with no `origin` sits at the extent's centre. An extent drawn right to left is a mirror; one drawn top to
@@ -169,13 +169,14 @@ export function movedPlace(placement: string, to: Placement): string {
  *  its Placement of now was changed since the part came to `from`, in the text or in another window, that one is moved
  *  to `to`: a size typed meanwhile stays (#540). */
 export function placedBack(placement: string, from: Placement | undefined, to: Placement, written?: string): string {
-  let now: string | undefined;
+  let now: number[] | undefined;
   try {
     changed(recordIn(placement, "transformation"), (t) => (now = numbers(t.origin, t.extent, t.turn)));
   } catch {
     // it holds more than numbers
   }
-  return written !== undefined && now === (from && asRead.get(from)) ? placeIn(written) : movedPlace(placement, to);
+  const kept = alike(now, from && asRead.get(from));
+  return written !== undefined && kept ? placeIn(written) : movedPlace(placement, to);
 }
 
 /** The way out of a block at each of its sides, and its angle. */

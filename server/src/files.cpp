@@ -785,18 +785,49 @@ std::string text_to_save(Omc& omc, const std::string& model, const std::string& 
   return diff == plain ? *own : saved;
 }
 
+// What an edit took out of `was` and what it put there: whole words, and all of the {…} they stand in.
+std::pair<std::string_view, std::string_view> replaced(std::string_view was, std::string_view now) {
+  const std::size_t least = std::min(was.size(), now.size());
+  std::size_t end = 0, start = 0;  // how much is the same after it, and before it
+  while (end < least && was[was.size() - 1 - end] == now[now.size() - 1 - end]) ++end;
+  while (start < least - end && was[start] == now[start]) ++start;
+  const auto out = [&](std::string_view text) { return text.substr(start, text.size() - start - end); };
+  const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; };
+  const auto starts = [&](std::string_view text) { return !text.empty() && word(text.front()); };
+  const auto ends = [&](std::string_view text) { return !text.empty() && word(text.back()); };
+  if (starts(out(was)) || starts(out(now)))
+    while (start > 0 && word(was[start - 1])) --start;
+  if (ends(out(was)) || ends(out(now)))
+    while (end > 0 && word(was[was.size() - end])) --end;
+  // the braces around it, however many, up to the argument or the statement it is in
+  int left = 0, right = 0;
+  for (std::size_t at = start; at > 0 && !std::strchr("();=\"", was[at - 1]); --at) {
+    if (was[at - 1] == '}') ++left;
+    if (was[at - 1] == '{' && --left < 0) start = at - 1, left = 0;
+  }
+  for (std::size_t at = end; at > 0 && !std::strchr("();=\"", was[was.size() - at]); --at) {
+    if (was[was.size() - at] == '{') ++right;
+    if (was[was.size() - at] == '}' && --right < 0) end = at - 1, right = 0;
+  }
+  return {out(was), out(now)};
+}
+
 // The edits of the classes in `file` that nobody saved, made in the text it holds by now: another program, or a guest of
-// a hub that is shared, wrote it since omc read it, and neither's work is lost (#517). False: they can't be made there.
+// a hub that is shared, wrote it since omc read it, and neither's work is lost (#517). False: they can't be made there,
+// or what one changes was changed there, too.
 bool saved_into(Omc& omc, const fs::path& file) {
-  const std::vector<Omc::Edit> edits = omc.edits(file);
+  const Omc::Edits edits = omc.edits(file);
   std::error_code ec;
-  for (int turn = 0; !edits.empty() && turn < 5 && fs::exists(file, ec); ++turn) {
+  for (int turn = 0; !edits.text.empty() && !edits.made.empty() && turn < 5 && fs::exists(file, ec); ++turn) {
     const std::string was = read_whole(file);
-    std::optional<std::string> text = was;
-    for (const auto& [cls, call] : edits)
-      if (!(text = text_with(*text, cls, json::array({call})))) return false;
+    std::string mine = edits.text, text = was;
+    for (const auto& [cls, call] : edits.made) {
+      auto here = text_with(mine, cls, json::array({call})), there = text_with(text, cls, json::array({call}));
+      if (!here || !there || (*there != text && replaced(mine, *here) != replaced(text, *there))) return false;
+      mine = std::move(*here), text = std::move(*there);
+    }
     if (read_whole(file) != was) continue;  // written again meanwhile
-    omc.saves(file, true, [&] { write_file(file, *text); });
+    omc.saves(file, true, [&] { write_file(file, text); });
     omc.read_again();
     return true;
   }

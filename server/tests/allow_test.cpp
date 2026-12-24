@@ -562,11 +562,41 @@ TEST_CASE("A save puts the window's edits into what another program wrote meanwh
   CHECK(read_text(file).find("typed") == std::string::npos);
   CHECK(read_text(file).ends_with("end Lab;\r\n// the end\r\n"));
 
-  // what it would change is gone, or the text is half typed: it asks, and writes nothing
+  // a part moved here, and its name's line changed there: both. Moved there, too: it asks
+  const auto move = [&](const std::string& to) {
+    edit("Lab.Pump", "updateComponent(p, Real, Lab.Pump, annotate=Placement(visible=true, " + to + "))");
+  };
+  move("transformation(extent={{-10,-10},{10,10}})");
+  REQUIRE(save()["ok"] == true);
+  const std::string placed = read_text(file), extent = "{{-10, -10}, {10, 10}}";
+  INFO(placed);
+  const auto with = [&](const std::string& old, const std::string& text) {
+    std::string out = placed;
+    REQUIRE(out.find(old) != std::string::npos);
+    return out.replace(out.find(old), old.size(), text);
+  };
+  move("transformation(extent={{10,-10},{30,10}})");
+  put(file, with("Real p", "Real p(start = 4)"));
+  REQUIRE(save()["ok"] == true);
+  CHECK(read_text(file) == [&] {
+    std::string out = with("Real p", "Real p(start = 4)");
+    return out.replace(out.find(extent), extent.size(), "{{10, -10}, {30, 10}}");
+  }());
+  put(file, placed);
+  REQUIRE(ask(omc, {{"op", "omc"}, {"model", "Lab.Pump"}, {"from", file.string()}, {"expr", "list(Lab.Pump)"}})["ok"] ==
+          true);
+  move("transformation(extent={{10,-10},{30,10}})");
+  const std::string moved = with(extent, "{{-10, 10}, {10, 30}}");
+  put(file, moved);
+  CHECK(save().value("msg", "") == "articula.msg.changed-on-disk");
+  CHECK(read_text(file) == moved);
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);  // Load from disk
+
+  // what it would change is changed there or gone, or the text is half typed: it asks, and writes nothing
   edit("Lab.Tank", "setElementModifierValue(Lab.Tank, k, $Code(=3))");
   std::string gone = lab("");
   gone.erase(gone.find("    parameter"), std::string("    parameter Real k = 1; // by hand\r\n").size());
-  for (const std::string& other : {gone, lab("    Real half")}) {
+  for (const std::string& other : {lab(""), gone, lab("    Real half")}) {
     put(file, other);
     CHECK(save().value("msg", "") == "articula.msg.changed-on-disk");
     CHECK(read_text(file) == other);

@@ -154,9 +154,14 @@ class Omc {
     std::string cls;
     nlohmann::json call;
   };
-  // Those omc took of the classes in `file` since it was read or saved, in order, from every window.
+  // Those omc took of the classes in `file` since it was read or saved, in order, from every window, and the text it held
+  // then: empty where that isn't known.
+  struct Edits {
+    std::string text;
+    std::vector<Edit> made;
+  };
   void made(const std::filesystem::path& file, Edit edit);
-  std::vector<Edit> edits(const std::filesystem::path& file);
+  Edits edits(const std::filesystem::path& file);
   // Whether `file`, which omc read, holds something else by now or is gone.
   bool changed_outside(const std::filesystem::path& file);
   // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc

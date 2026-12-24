@@ -4,6 +4,7 @@
 #include "articula/said.hpp"
 #include "articula/screen.hpp"
 #include "articula/posix.hpp"
+#include "articula/write.hpp"
 #include "shared.hpp"
 #include "text.hpp"
 
@@ -368,9 +369,9 @@ struct Omc::Impl {
   std::vector<std::string> replay;  // loadModel / loadFile calls that succeeded
   // The Modelica files omc read. What it holds of one is what the file says while the file still holds what was read.
   struct Read {
-    std::string digest;            // what the file held then
-    bool unsaved = false;          // omc holds changes of it that nobody saved: it isn't read over them
-    std::vector<Edit> edits = {};  // and which
+    std::string digest;    // what the file held then
+    bool unsaved = false;  // omc holds changes of it that nobody saved: it isn't read over them
+    Edits edits = {};      // and which, of which text
   };
   std::map<fs::path, Read> read_as;
   // A shared hub whose guests may run code: what the live text wrote since the server started, by file, from what each
@@ -639,8 +640,19 @@ struct Omc::Impl {
     if (expr.starts_with("loadFile(")) seen = allow::read_by(first_string(expr));
     auto out = exchange(expr, timeout);
     if (out == "true")
-      for (auto& [file, held] : seen) read_as.insert_or_assign(file.lexically_normal(), Read{std::move(held)});
+      for (auto& [file, held] : seen) {
+        Read& read = read_as.insert_or_assign(file.lexically_normal(), Read{std::move(held)}).first->second;
+        keep_text(file, read);
+      }
     return out;
+  }
+
+  // The text omc read, of a file of the project: a library's isn't edited.
+  void keep_text(const fs::path& file, Read& read) const {
+    const fs::path within = file.lexically_relative(options.project);
+    if (within.empty() || *within.begin() == "..") return;
+    std::string text = read_whole(file);
+    if (allow::sha256(text) == read.digest) read.edits.text = std::move(text);
   }
 
   // omc's answer to `expr`, asked with the session up and past every check: a session that gives none is an error.
@@ -1029,8 +1041,11 @@ void Omc::saves(const fs::path& of, bool held, const std::function<void()>& writ
   write();
   if (Impl::Read* read = impl_->record(of)) {
     read->unsaved = false;
-    read->edits.clear();
-    if (held && was_current) read->digest = allow::digest(of);
+    read->edits = {};
+    if (held && was_current) {
+      read->digest = allow::digest(of);
+      impl_->keep_text(of, *read);
+    }
   }
 }
 
@@ -1041,13 +1056,13 @@ void Omc::holds_unsaved(const fs::path& file) {
 
 void Omc::made(const fs::path& file, Edit edit) {
   const std::lock_guard lock(impl_->mutex);
-  if (Impl::Read* read = impl_->record(file)) read->edits.push_back(std::move(edit));
+  if (Impl::Read* read = impl_->record(file)) read->edits.made.push_back(std::move(edit));
 }
 
-std::vector<Omc::Edit> Omc::edits(const fs::path& file) {
+Omc::Edits Omc::edits(const fs::path& file) {
   const std::lock_guard lock(impl_->mutex);
   const Impl::Read* read = impl_->record(file);
-  return read ? read->edits : std::vector<Edit>{};
+  return read ? read->edits : Edits{};
 }
 
 bool Omc::changed_outside(const fs::path& file) {

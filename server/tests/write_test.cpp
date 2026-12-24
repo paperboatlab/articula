@@ -431,6 +431,81 @@ TEST_CASE("a save of moves alone changes their Placements and no other byte (#53
   CHECK_THAT(omc.call("getElementAnnotation(Rig.n)"), ContainsSubstring("{{0, 0}, {20, 20}}"));
 }
 
+TEST_CASE("an undo of a Delete gives the class back as it was (#538)", "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  // in a package beside another class, goes back to public, and with a comment and a description over two lines
+  const std::string by_hand =
+      "package Lab\n  // the rig\n  replaceable model Rig \"by hand\"\n    /* over a,\n         two lines */\n"
+      "    Real a[3](start={1, /* tuned */ 2,3}) if true \"the\n  three\" annotation (Dialog(group=\"x\"));\n"
+      "  protected\n    Real p;\n  public\n    Real b=1.50; // same line\n  equation\n    p = 1;\n"
+      "    for i in 1:1 loop\n      connect(a, b); // inside\n    end for;\n  end Rig;\n"
+      "  model Other\n    Real o=1;\n  end Other;\nend Lab;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto list = [&](const std::string& cls) { return mo::parse_value(omc.call("list(" + cls + ")")).atom; };
+  const auto line = [&] { return mo::parse_value(omc.call("getClassInformation(Lab.Rig)"))[7].atom; };
+  for (const bool windows : {false, true}) {
+    const std::string text = windows ? "\xEF\xBB\xBF" + std::regex_replace(by_hand, std::regex("\n"), "\r\n") : by_hand;
+    const fs::path file = ws / "Lab.mo";
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    const std::string whole = list("Lab"), was = list("Lab.Rig");
+    const auto deleted = [&] {
+      for (const char* call : {"deleteConnection(a, b, Lab.Rig)", "deleteComponent(a, Lab.Rig)"})
+        CHECK(run({{"op", "omc"}, {"expr", call}}) == "true");
+      const std::string after = list("Lab.Rig");
+      CHECK_THAT(after, !ContainsSubstring("Real a[") && !ContainsSubstring("connect(a, b)"));
+      return json{{"op", "put_back"},
+                  {"model", "Lab.Rig"},
+                  {"from", file.string()},
+                  {"was", was},
+                  {"after", after},
+                  {"parts", json::array({"a"})},
+                  {"wires", json::array({json::array({"a", "b"})})}};
+    };
+    // the file says all of it: omc has the class from there, and its lines
+    json back = deleted();
+    back["calls"] = json::array();
+    CHECK(run(back)["own"] == true);
+    CHECK(list("Lab") == whole);
+    CHECK(line() == "3");
+    // saved meanwhile, it doesn't: the class is the same, from the text it had
+    back = deleted();
+    CHECK(run(back)["own"] == false);
+    CHECK(list("Lab") == whole);
+    // the other class changed, and this one: both stay
+    back = deleted();
+    run({{"op", "omc"}, {"expr", "setElementModifierValue(Lab.Other, o, $Code(=2))"}});
+    run({{"op", "omc"}, {"expr", "setElementModifierValue(Lab.Rig, b, $Code(=7))"}});
+    CHECK(op(omc, back)["msg"] == "articula.msg.draw-refused");  // no place is known for what stood in a loop
+    back["wires"] = json::array();
+    CHECK(run(back)["own"] == false);
+    CHECK_THAT(list("Lab.Other"), ContainsSubstring("o = 2"));
+    CHECK_THAT(list("Lab.Rig"), ContainsSubstring("b = 7") &&
+                                    ContainsSubstring("Real a[3](start = {1, /* tuned */2, 3}) if true \"the"));
+    CHECK(read_text(file) == text);  // nothing of it is written
+    // it is unsaved work: a file that changes outside is not read over it
+    put(file, text + "// changed\n");
+    omc.read_again();
+    CHECK_THAT(list("Lab.Rig"), ContainsSubstring("b = 7"));
+  }
+  const json bad = op(omc, {{"op", "put_back"},
+                            {"model", "Lab.Rig"},
+                            {"was", "model Rig end Rig;"},
+                            {"parts", {"a"}},
+                            {"wires", json::array()}});
+  CHECK(bad["msg"] == "articula.msg.draw-gone");
+}
+
 TEST_CASE("a text save over a file that changed since it was read is refused (#418)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;

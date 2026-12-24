@@ -148,24 +148,38 @@ struct Clause {  // `parameter Real a = 1, b;`
   std::vector<Part> names;
 };
 
+struct Piece {  // an element or a statement, or the word a section begins with; the first stands for the class's head
+  std::size_t first, semi;
+  char section;           // `p`ublic, protected (`h`), `e`quation, initial (`i`), `a`lgorithm
+  std::string_view name;  // the first a declaration declares
+};
+
 struct Connect {
   std::size_t first, semi;
   std::string a, b;
 };
 
+struct Nested {  // a class in another, or in a file
+  std::string_view name;
+  std::size_t first, body, semi;  // its first word, past the prefixes of an element; where its body begins; its end
+};
+
 struct Class {
   std::string within;  // of a file
   bool inherits = false;
+  std::size_t from = 0;       // the byte its text begins at: 0 for the first of a file, whose comments are over it
+  std::string_view more;      // the comments after it in a file, which are the class's to omc
+  std::vector<Piece> pieces;  // but for `external` and the annotation
   std::vector<Clause> clauses;
-  std::vector<std::pair<std::string_view, std::size_t>> classes;  // nested: each one's name, and where its body begins
-  std::size_t last = none, last_semi = none;                      // its last public element
-  std::size_t kept = none, kept_semi = none;                      // its last protected one
-  std::size_t elements_end = none;                                // where no public element can stand any more
-  std::size_t sections = none;                                    // where no element can: equations and on
-  std::size_t tail = none;                                        // `external`, its annotation, or its `end`
-  std::vector<Connect> connects;                                  // outside every `if`, `for` and `when`
-  bool connects_inside = false;                                   // one is inside
-  std::size_t statement = none, statement_semi = none;            // the last of the statements read
+  std::vector<Nested> classes;
+  std::size_t last = none, last_semi = none;                            // its last public element
+  std::size_t kept = none, kept_semi = none;                            // its last protected one
+  std::size_t elements_end = none;                                      // where no public element can stand any more
+  std::size_t sections = none;                                          // where no element can: equations and on
+  std::size_t tail = none;                                              // `external`, its annotation, or its `end`
+  std::vector<Connect> connects;                                        // outside every `if`, `for` and `when`
+  bool connects_inside = false;                                         // one is inside
+  std::size_t statement = none, statement_semi = none;                  // the last of the statements read
   std::size_t equations = none, equation = none, equation_semi = none;  // the last `equation`, and its last one
   std::size_t end = none;                                               // its `end`
 };
@@ -211,7 +225,10 @@ std::size_t past_statements(const Code& c, std::size_t i, Class& cls, int depth)
       else cls.connects.push_back(connect_at(c, i));
     }
     i = find(c, i, {";"});  // a plain statement's end, or the `;` after `end if`
-    if (depth == 0) cls.statement = first, cls.statement_semi = i;
+    if (depth == 0) {
+      cls.statement = first, cls.statement_semi = i;
+      cls.pieces.push_back({first, i, cls.pieces.back().section, {}});
+    }
     ++i;
   }
 }
@@ -252,6 +269,7 @@ Class body(const Code& c, std::size_t i, bool file, int depth = 0) {
   if (depth > deepest) throw broken();
   Class out;
   bool hidden = false;
+  if (!file) out.pieces.push_back({i - 1, i - 1, 'p', {}});
   while (i < c.size() && (file || c.at(i) != "end")) {
     const std::string_view w = c.at(i);
     const bool note = w == "annotation" && c.at(i + 1) == "(";
@@ -260,6 +278,7 @@ Class body(const Code& c, std::size_t i, bool file, int depth = 0) {
       if (w != "protected") out.sections = std::min(out.sections, i);
     }
     if (w == "external" || note) out.tail = std::min(out.tail, i);
+    else if (starts_section(c, i)) out.pieces.push_back({i, i, w == "protected" ? 'h' : w[0], {}});
     if (w == "public" || w == "protected") {
       hidden = w == "protected";
       ++i;
@@ -290,15 +309,19 @@ Class body(const Code& c, std::size_t i, bool file, int depth = 0) {
         } else {
           if (c.at(j) == "(") j = closer(c, j) + 1;  // `model extends X(…)`
           while (c.at(j).starts_with('"') || c.at(j) == "+") ++j;
-          out.classes.emplace_back(name, j);
           const std::size_t end = body(c, j, false, depth + 1).end;
           if (c.at(end + 1) != name) throw broken();
           semi = find(c, end, {";"});
+          std::size_t first = i;
+          while (prefixes_a_component(c.at(first))) ++first;  // `replaceable`, `inner`: the element's, not the class's
+          out.classes.push_back({name, first, j, semi});
         }
       } else {
         out.clauses.push_back(clause_at(c, i, hidden));
         semi = out.clauses.back().semi;
       }
+      const bool declares = !out.clauses.empty() && out.clauses.back().first == i;
+      out.pieces.push_back({i, semi, hidden ? 'h' : 'p', declares ? c.at(out.clauses.back().names[0].first) : ""});
       if (hidden) out.kept = i, out.kept_semi = semi;
       else out.last = i, out.last_semi = semi;
       i = semi + 1;
@@ -322,12 +345,16 @@ Class class_of(const Code& c, std::string_view model) {
     if (!left.starts_with(at.within + ".")) throw gone(model);
     left.remove_prefix(at.within.size() + 1);
   }
-  while (!left.empty()) {
+  for (bool file = true; !left.empty(); file = false) {
     const std::string_view name = left.substr(0, left.find('.'));
     left.remove_prefix(std::min(left.size(), name.size() + 1));
-    const auto it = std::ranges::find(at.classes, name, &std::pair<std::string_view, std::size_t>::first);
+    const auto it = std::ranges::find(at.classes, name, &Nested::name);
     if (it == at.classes.end()) throw gone(model);
-    at = body(c, it->second, false);
+    const std::size_t from = file && it == at.classes.begin() ? 0 : c.begin(it->first), past = c.end(it->semi);
+    const std::size_t next = std::next(it) == at.classes.end() ? c.text.size() : c.begin(std::next(it)->first);
+    at = body(c, it->body, false);
+    at.from = from;
+    if (file) at.more = c.text.substr(past, next - past);
   }
   return at;
 }
@@ -530,7 +557,7 @@ std::string before(const Code& c, const Class& cls, std::size_t word, const Stat
 std::string added(const Code& c, const Class& cls, const Call& call) {
   const std::string name = call.arg(0), type = call.arg(1);
   if (!is_name(name) || !is_path(type)) throw refused("that is no component");
-  if (declaration(cls, name).first || std::ranges::any_of(cls.classes, [&](const auto& n) { return n.first == name; }))
+  if (declaration(cls, name).first || std::ranges::find(cls.classes, name, &Nested::name) != cls.classes.end())
     throw refused(name + " is taken");
   const auto statement = [&](const std::string& margin) {
     std::string out = type + " " + name;
@@ -556,21 +583,9 @@ bool joins(const Connect& wire, const std::string& a, const std::string& b) {
   return (wire.a == a && wire.b == b) || (wire.a == b && wire.b == a);
 }
 
-std::string connected(const Code& c, const Class& cls, const Call& call) {
-  for (const std::size_t i : {std::size_t{0}, std::size_t{1}}) {
-    if (!call.is_connector(i)) throw refused("that is no connection");
-    const std::string part(call.code.at(call.args[i].first));
-    if (!declaration(cls, part).first && !cls.inherits) throw gone(part);
-  }
-  const std::string a = call.arg(0), b = call.arg(1);
-  if (std::ranges::any_of(cls.connects, [&](const Connect& w) { return joins(w, a, b); })) return std::string(c.text);
-  const auto statement = [&](const std::string& margin) {
-    std::string out = "connect(" + a + ", " + b + ")";
-    if (call.args.size() > 3)
-      out += " annotation(" + newline(c) + margin + "  " + record(call.code, call.annotation(3)) + ")";
-    return out + ";";
-  };
-  // at the end of the last `equation` section, as omc adds one; with none, in one made for it
+// A statement at the end of the last `equation` section, as omc adds one; with none, in one made for it
+template <class Statement>
+std::string in_equations(const Code& c, const Class& cls, const Statement& statement) {
   if (cls.equation != none) return after(c, cls.equation_semi, indent(c, c.begin(cls.equation)), statement);
   const std::string margin = indent(c, c.begin(cls.end));
   if (cls.equations != none) return after(c, cls.equations, margin + "  ", statement);
@@ -580,6 +595,27 @@ std::string connected(const Code& c, const Class& cls, const Call& call) {
   return replaced(c, at, at, margin + "equation" + newline(c) + margin + "  " + statement(margin + "  ") + newline(c));
 }
 
+std::string connected(const Code& c, const Class& cls, const Call& call) {
+  for (const std::size_t i : {std::size_t{0}, std::size_t{1}}) {
+    if (!call.is_connector(i)) throw refused("that is no connection");
+    const std::string part(call.code.at(call.args[i].first));
+    if (!declaration(cls, part).first && !cls.inherits) throw gone(part);
+  }
+  const std::string a = call.arg(0), b = call.arg(1);
+  if (std::ranges::any_of(cls.connects, [&](const Connect& w) { return joins(w, a, b); })) return std::string(c.text);
+  return in_equations(c, cls, [&](const std::string& margin) {
+    std::string out = "connect(" + a + ", " + b + ")";
+    if (call.args.size() > 3)
+      out += " annotation(" + newline(c) + margin + "  " + record(call.code, call.annotation(3)) + ")";
+    return out + ";";
+  });
+}
+
+Said no_wire(const Class& cls, const std::string& a, const std::string& b) {
+  return cls.connects_inside ? refused("that connection may be inside a loop or a condition")
+                             : gone("connect(" + a + ", " + b + ")");
+}
+
 std::string disconnected(std::string text, std::string_view model, const std::string& a, const std::string& b) {
   for (bool found = false;; found = true) {
     const Code c(text);
@@ -587,8 +623,7 @@ std::string disconnected(std::string text, std::string_view model, const std::st
     const auto wire = std::ranges::find_if(cls.connects, [&](const Connect& w) { return joins(w, a, b); });
     if (wire == cls.connects.end()) {
       if (found) return text;
-      if (cls.connects_inside) throw refused("that connection may be inside a loop or a condition");
-      throw gone("connect(" + a + ", " + b + ")");
+      throw no_wire(cls, a, b);
     }
     text = without_statement(c, wire->first, wire->semi);
   }
@@ -856,6 +891,44 @@ std::string moved(const std::string& text, std::string_view model, const Call& c
       " annotation(" + newline(c) + indent(c, c.begin(decl.first)) + "  " + record(call.code, placement) + ")");
 }
 
+// --- an undo of a Delete ---
+
+// The statement of `old`, a listing of omc's, that begins at the word `first` of its class `was`, in the class `now` of
+// `c`, a later listing: after the nearest piece before it in its section that is there too, and the comments between
+// the two. Nullopt: its section isn't there.
+std::optional<std::string> put(const Code& c, const Class& now, const Code& old, const Class& was, std::size_t first) {
+  const auto words = [](const Code& in, const Piece& p) {
+    return p.name.empty() ? in.joined(p.first, p.semi + 1) : std::string(p.name);
+  };
+  const std::size_t of =
+      static_cast<std::size_t>(std::ranges::find(was.pieces, first, &Piece::first) - was.pieces.begin());
+  const Piece& piece = was.pieces.at(of);
+  for (std::size_t i = of; i-- > 0;) {
+    const Piece& before = was.pieces[i];
+    if (before.section != piece.section) continue;
+    const std::string says = words(old, before);
+    const auto there = i == 0 ? now.pieces.begin() : std::ranges::find_if(now.pieces, [&](const Piece& p) {
+      return p.section == piece.section && words(c, p) == says;
+    });
+    if (there == now.pieces.end()) continue;
+    std::size_t at = c.end(there->semi);
+    auto next = std::ranges::lower_bound(c.lexed.comments, at, {}, &Token::at);
+    for (const Token& comment : old.lexed.comments) {
+      if (comment.at < old.end(before.semi) || comment.at > old.begin(first)) continue;
+      if (next == c.lexed.comments.end() || c.text.substr(at, next->at - at).find_first_not_of(" \t\r\n") != none)
+        break;
+      if (next->text != comment.text) continue;  // of a statement that is gone
+      at = next->at + next->text.size();
+      ++next;
+    }
+    return std::string(c.text.substr(0, at))
+        .append(newline(c) + indent(old, old.begin(first)))
+        .append(old.text.substr(old.begin(first), old.end(piece.semi) - old.begin(first)))
+        .append(c.text.substr(at));
+  }
+  return std::nullopt;
+}
+
 // The calls that are written into the text: each with the place of its argument that names the class, and how many
 // arguments it takes at most
 struct Written {
@@ -916,6 +989,58 @@ std::string drawn(std::string_view text, std::string_view model, const std::vect
     throw refused("the change would leave text that can't be read");
   }
   return out;
+}
+
+std::string put_back(std::string_view now, std::string_view was, std::string_view name,
+                     const std::vector<std::string>& parts,
+                     const std::vector<std::pair<std::string, std::string>>& wires) {
+  const Code old(was);
+  const Class cls = class_of(old, name);
+  std::string out(now);
+  for (const std::string& part : parts)
+    if (!declaration(cls, part).first) throw gone(part);
+  for (const auto& [a, b] : wires)
+    if (std::ranges::none_of(cls.connects, [&](const Connect& w) { return joins(w, a, b); })) throw no_wire(cls, a, b);
+  for (const Clause& clause : cls.clauses) {
+    if (std::ranges::none_of(clause.names, [&](const Part& p) { return std::ranges::count(parts, p.name) > 0; }))
+      continue;
+    const Code c(out);
+    const Class there = class_of(c, name);
+    for (const Part& p : clause.names)
+      if (declaration(there, p.name).first) throw refused(p.name + " is taken");
+    std::optional<std::string> put_there = put(c, there, old, cls, clause.first);
+    if (!put_there) throw gone("protected");
+    out = std::move(*put_there);
+  }
+  for (const Connect& wire : cls.connects) {
+    if (std::ranges::none_of(wires, [&](const auto& w) { return joins(wire, w.first, w.second); })) continue;
+    const Code c(out);
+    const Class there = class_of(c, name);
+    if (std::ranges::any_of(there.connects, [&](const Connect& w) { return joins(w, wire.a, wire.b); })) continue;
+    for (const std::string& end : {wire.a, wire.b})
+      if (const std::string part = end.substr(0, end.find_first_of(".["));
+          !declaration(there, part).first && !there.inherits)
+        throw gone(part);
+    const std::size_t from = old.begin(wire.first);
+    std::optional<std::string> put_there = put(c, there, old, cls, wire.first);
+    out = put_there ? std::move(*put_there) : in_equations(c, there, [&](const std::string&) {
+      return std::string(old.text.substr(from, old.end(wire.semi) - from));
+    });
+  }
+  return out;
+}
+
+std::string alone(std::string_view text, std::string_view model) {
+  const Code c(text);
+  const Class cls = class_of(c, model);
+  std::string out;
+  if (cls.from > 0) {
+    const std::size_t dot = model.rfind('.');
+    if (dot != none) out = "within " + std::string(model.substr(0, dot)) + ";";
+    out.append(static_cast<std::size_t>(std::ranges::count(c.text.substr(0, cls.from), '\n')), '\n');
+    out += indent(c, cls.from);
+  }
+  return out.append(c.text.substr(cls.from, c.end(cls.end + 1) - cls.from)).append(";").append(cls.more);
 }
 
 }  // namespace articula

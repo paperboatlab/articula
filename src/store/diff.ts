@@ -10,6 +10,13 @@ export type WireSnap = { a: string; b: string; points?: [number, number][] };
 type Parts = { components: { name: string; placement: Placement }[] };
 export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[] };
 
+/** A Delete, for its undo (#538): the class's text before it and after it, as omc lists it, the parts and wires the class
+ *  had, and what was sent. A step of the history knows a part's class, values and place, and nothing else of its
+ *  declaration. */
+export type Deleted = { model: string; file?: string; was: string; after: string | null; had: Graph; sent: object[] };
+/** Parts and wires a Delete took, back as the statements they were. */
+export type Back = { of: Deleted; parts: string[]; wires: [string, string][] };
+
 /** Each placement's text as its class had it, to put the part back so; "": it had none. By the placement of a step, not
  *  by where it is: a part turned four times stands where it began, written another way. Beside the placement and not in
  *  it: a step of the history is what the canvas shows, and a pin moved on the icon changes only this. */
@@ -45,16 +52,32 @@ function put(model: string, part: string, k: string, v: string, each: boolean, w
   );
 }
 
-export function restoreExprs(model: string, now: Graph, then: Graph): string[] {
-  const out: string[] = [];
+/** `deleted`: this window's Deletes of the model, the last one first. A part none of them took is made anew. */
+export function restoreExprs(model: string, now: Graph, then: Graph): string[];
+export function restoreExprs(model: string, now: Graph, then: Graph, deleted: Deleted[]): (string | Back)[];
+export function restoreExprs(model: string, now: Graph, then: Graph, deleted: Deleted[] = []): (string | Back)[] {
+  const out: (string | Back)[] = [];
   const thenWires = new Map(then.wires.map((w) => [key(w), w]));
   const nowWires = new Map(now.wires.map((w) => [key(w), w]));
   // a wire that must change bends is deleted and added again
   const dropped = now.wires.filter((w) => !thenWires.has(key(w)) || bends(thenWires.get(key(w))!) !== bends(w));
   for (const w of dropped) out.push(x.deleteConnection(model, w.a, w.b));
   for (const name of Object.keys(now.parts)) if (!then.parts[name]) out.push(x.deleteComponent(model, name));
+  // back first, as they were when they went; what the step says otherwise is set below
+  const here = { ...now.parts };
+  for (const of of deleted) {
+    const parts = Object.keys(then.parts).filter((name) => !here[name] && of.had.parts[name]);
+    const wires = of.had.wires.filter((w) => {
+      const wanted = nowWires.has(key(w)) ? undefined : thenWires.get(key(w));
+      return wanted && bends(wanted) === bends(w);
+    });
+    if (!parts.length && !wires.length) continue;
+    out.push({ of, parts, wires: wires.map((w) => [w.a, w.b]) });
+    for (const name of parts) here[name] = of.had.parts[name]!;
+    for (const w of wires) nowWires.set(key(w), w);
+  }
   for (const [name, p] of Object.entries(then.parts)) {
-    const was = now.parts[name];
+    const was = here[name];
     const written = asWritten.get(p.placement);
     if (!was) {
       out.push(x.addComponent(model, p.class, name, p.placement, written || undefined));

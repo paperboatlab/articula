@@ -51,6 +51,7 @@
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
+#include "articula/write.hpp"
 #include "text.hpp"
 
 namespace articula {
@@ -275,6 +276,74 @@ std::string page_call(Omc& omc, const std::string& expr) {
   const std::string now = text_of(omc.call("getElementAnnotation(" + part + ")"));
   if (now.empty()) return omc.call(expr);  // no component of the class's own: omc says so
   return omc.call("setElementAnnotation(" + part + ", $Code(" + placed(now, expr) + "))");
+}
+
+namespace {
+
+std::string listing(Omc& omc, const std::string& model) { return text_of(omc.call("list(" + model + ")")); }
+
+// omc sets the later lines of a comment or a description further in each time it lists them: `text`, a listing, with
+// each line as far out as `again`, the listing of what `text` was read as, has put it in.
+std::string set_out(const std::string& text, const std::string& again) {
+  const auto blank = [](const std::string& line) { return std::min(line.find_first_not_of(' '), line.size()); };
+  std::istringstream lines(text), later(again);
+  std::string out;
+  for (std::string line, one; std::getline(lines, line); out += line + "\n") {
+    if (blank(line) == line.size()) continue;
+    while (std::getline(later, one) && blank(one) == one.size()) {}
+    const std::size_t was = blank(line), is = blank(one);
+    if (is > was && line.substr(was) == one.substr(is)) line.erase(0, std::min(was, is - was));
+  }
+  return out;
+}
+
+// omc's class `model` made what `text` says, its own listing of the class with a change that no call of omc's makes.
+// The class keeps its file and its place in its package. True when the file with the page's edits `calls` in it says
+// the same: omc has then read that, and says a message's line as the file has it.
+bool hold(Omc& omc, const std::string& model, const std::string& text, const json& calls) {
+  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+  const auto load = [&](const std::string& what) {
+    if (omc.call("loadString(" + quote(what) + ", " + quote(source) + ", \"UTF-8\", false)") != "true")
+      throw say("articula.msg.draw-failed", {{"omc", omc.errors()}});
+    omc.holds_unsaved(source);
+    return listing(omc, model);
+  };
+  const std::size_t dot = model.rfind('.');
+  const std::string within = dot == std::string::npos ? "" : "within " + model.substr(0, dot) + ";\n";
+  std::string kept = within + text;
+  if (const std::string again = load(kept); again != text) load(kept = within + set_out(text, again));
+  if (!calls.is_array()) return false;
+  try {
+    const std::string file = as_read(as_utf8(read_whole(source)));
+    if (load(alone(drawn(file, model, calls.get<std::vector<std::string>>()), model)) == text) return true;
+  } catch (const Said&) {  // a call that can't be made in the text
+  } catch (const json::exception&) {}
+  load(kept);
+  return false;
+}
+
+}  // namespace
+
+// Ctrl Z after a Delete (#538): the components `parts` and the connections `wires` of `was`, the class's text before
+// it, back as the statements they were, where omc's calls would make new ones of what the canvas knows. `after` is the
+// text the Delete left: where it is still that, the class is `was` again. `calls`: the edits the class then has that
+// its file hasn't. `own` in the answer: the file's own text with those edits says all of it.
+json op_put_back(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  std::vector<std::string> parts;
+  std::vector<std::pair<std::string, std::string>> wires;
+  try {
+    in.at("parts").get_to(parts);
+    in.at("wires").get_to(wires);
+    in.at("was").get_ref<const std::string&>();
+  } catch (const json::exception&) {
+    throw say("articula.msg.bad-request", {{"why", "put_back needs was, parts and wires"}});
+  }
+  refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));
+  const std::string now = listing(omc, model), was = in["was"], name = short_name(model);
+  const bool same = in.contains("after") && in["after"] == now;
+  const std::string text = same ? alone(was, name) : put_back(now, was, name, parts, wires);
+  return {{"own", hold(omc, model, text, in.value("calls", json()))}};
 }
 
 // T, ▭, ╱ on the canvas (gap 05): a graphic on the model's Diagram. addClassAnnotation replaces the Diagram and keeps the

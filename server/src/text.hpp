@@ -74,6 +74,13 @@ inline std::string unquote_all(std::string s) {
   return s;
 }
 
+// A .mo file's text as omc reads it: no BOM and no CR.
+inline std::string as_read(std::string text) {
+  if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
+  std::erase(text, '\r');
+  return text;
+}
+
 // A class's last name: Modelica.Blocks.Sources.Step → Step.
 inline std::string short_name(std::string_view cls) {
   const auto dot = cls.rfind('.');

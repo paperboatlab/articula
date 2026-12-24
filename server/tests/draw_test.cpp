@@ -172,6 +172,82 @@ TEST_CASE("classes, statements or names nested past any model are refused, not f
   CHECK(refusal("model A\nend A;\n", "A", "addComponent(x, a" + times(".a") + ", A)") == "articula.msg.does-not-parse");
 }
 
+TEST_CASE("an undo of a Delete puts each statement back where it stood (#538)", "[draw]") {
+  using Wires = std::vector<std::pair<std::string, std::string>>;
+  // as omc lists a class: a statement a line, comments on lines of their own
+  const std::string was = R"(model Rig "a rig"
+  // first
+  Gain a[3](k = {1, /* tuned */2, 3}) if useA "the first gains" annotation(
+    Dialog(group = "x"));
+  // over b
+  replaceable Gain b(k = 2) constrainedby SISO "swap me";
+  // under b
+  Gain c;
+protected
+  // over p
+  inner Gain p;
+  Real q;
+equation
+  // wires
+  connect(a[1].y, b.u) "a wire" annotation(
+    Line(points = {{0, 0}, {1, 1}}, color = {255, 0, 0}));
+  // under it
+  q = 1;
+  connect(b.y, c.u);
+end Rig;)";
+  const std::string a = was.substr(was.find("  Gain a["), was.find("  // over b") - was.find("  Gain a["));
+  const std::string b = "  replaceable Gain b(k = 2) constrainedby SISO \"swap me\";\n";
+  const std::string p = "  inner Gain p;\n", q = "  Real q;\n";
+  const std::string ab = was.substr(was.find("  connect(a["), was.find("  // under it") - was.find("  connect(a["));
+  const std::string bc = "  connect(b.y, c.u);\n";
+  const auto back = [&](const std::string& now, const std::vector<std::string>& parts, const Wires& wires) {
+    return mo::put_back(now, was, "Rig", parts, wires);
+  };
+  CHECK(back(but(but(was, a, ""), ab, ""), {"a"}, {{"b.u", "a[1].y"}}) == was);
+  CHECK(back(but(but(but(was, b, ""), ab, ""), bc, ""), {"b"}, {{"a[1].y", "b.u"}, {"b.y", "c.u"}}) == was);
+  CHECK(back(but(but(was, a, ""), b, ""), {"b", "a"}, {}) == was);
+  CHECK(back(but(but(was, p, ""), q, ""), {"p", "q"}, {}) == was);
+  CHECK(back(but(was, "  Gain c;\n", ""), {"c"}, {}) ==
+        but(but(was, "  Gain c;\n", ""), "  // under b\n", "  // under b\n  Gain c;\n"));
+
+  // what changed meanwhile stays: another part, a value, a comment
+  const std::string later =
+      but(but(was, "Gain c;", "Gain c(k = 7);\n  parameter Real v = 3;"), "// first", "// the first");
+  CHECK(back(but(later, b, ""), {"b"}, {}) == later);
+  // with the one before it gone too, it goes after the nearest that is there, under its own comment
+  const std::string without = but(but(was, a, ""), ab, "");
+  CHECK(back(but(without, b, ""), {"b"}, {}) == without);
+  CHECK(back("model Rig\n  Gain b, c;\nend Rig;", {}, {{"b.y", "c.u"}}) ==
+        "model Rig\n  Gain b, c;\nequation\n  connect(b.y, c.u);\nend Rig;");
+  CHECK(back(was, {}, {{"b.y", "c.u"}}) == was);  // there again already
+
+  const auto refused = [&](const std::string& now, const std::vector<std::string>& parts, const Wires& wires) {
+    try {
+      back(now, parts, wires);
+    } catch (const mo::Said& e) {
+      return e.id;
+    }
+    return std::string();
+  };
+  CHECK(refused(was, {"a"}, {}) == "articula.msg.draw-refused");
+  CHECK(refused(but(was, a, ""), {"nothing"}, {}) == "articula.msg.draw-gone");
+  CHECK(refused("model Rig\n  Real z;\nend Rig;", {"p"}, {}) == "articula.msg.draw-gone");  // no `protected` for it
+  CHECK(refused("model Rig\n  Gain c;\nend Rig;", {}, {{"b.y", "c.u"}}) == "articula.msg.draw-gone");
+  CHECK(refused(was, {}, {{"a[2].y", "b.u"}}) == "articula.msg.draw-gone");
+}
+
+TEST_CASE("a class is taken out of its file with its words on the lines they have", "[draw]") {
+  const std::string file =
+      "\xEF\xBB\xBFwithin Lab;\n// over A\nmodel A\n  Real x;\nend A; // after A\n// over P\npackage P\n"
+      "  // over B\n  replaceable partial model B \"b\"\n    Real y;\n  end B constrainedby A;\nend P;\n";
+  CHECK(mo::alone(file, "Lab.A") ==
+        "\xEF\xBB\xBFwithin Lab;\n// over A\nmodel A\n  Real x;\nend A; // after A\n// over P\n");
+  CHECK(mo::alone(file, "Lab.P.B") ==
+        "within Lab.P;" + std::string(8, '\n') + "  partial model B \"b\"\n    Real y;\n  end B;");
+  CHECK(mo::alone(file, "Lab.P") == "within Lab;" + std::string(6, '\n') + file.substr(file.find("package P")));
+  CHECK(mo::alone("model A end A;", "A") == "model A end A;");
+}
+
 TEST_CASE("the changed text is the model omc's own call makes", "[omc][draw]") {
   if (!have_omc()) SKIP("omc not installed");
   mo::Omc omc(in_tmp());

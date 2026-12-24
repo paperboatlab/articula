@@ -20,7 +20,16 @@ import type {
 } from "../model/types.ts";
 import type { Of, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
-import { asWritten, keepPlaces, restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
+import {
+  asWritten,
+  keepPlaces,
+  restoreExprs,
+  same,
+  type Back,
+  type Deleted,
+  type Graph,
+  type PartSnap,
+} from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { useLiveFile } from "../live/hub.ts";
@@ -47,9 +56,13 @@ export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number;
 
 type PartNode = Node<{ part: PartSnap }>;
 /** A change omc holds and the file doesn't: an edit, or a graphic drawn. */
-type Step = { expr: string } | { draw: { tool: "text" | "rect" | "line"; x: number; y: number } };
-/** What an edit sends: a call, or a part moved to `to`, whose call is made from its Placement as it is then. */
-type Edit = string | { part: string; class: string; to: Placement };
+type Step =
+  | { expr: string }
+  | { draw: { tool: "text" | "rect" | "line"; x: number; y: number } }
+  | { back: Omit<Back, "of"> & Pick<Deleted, "was" | "after"> };
+/** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, or what a
+ *  Delete took. */
+type Edit = string | { part: string; class: string; to: Placement } | Back;
 type WireEdge = Edge<{ a: string; b: string; points?: [number, number][] }>;
 
 /** What the canvas, library and quick-add do beyond the StudioApi the other views see. */
@@ -257,6 +270,12 @@ export function useStudioStore(
   const journal = useRef<Step[]>([]);
   /** The model's text after the last of them. */
   const changed = useRef<string | null>(null);
+  /** What an undo puts back from: this window's Deletes, and the texts it saved, which may have taken a part too. The
+   *  last one first. */
+  const deleted = useRef<Deleted[]>([]);
+  const keepDeleted = useCallback((one: Deleted) => {
+    deleted.current = [one, ...deleted.current].slice(0, 50);
+  }, []);
   const setDirty = useCallback((d: boolean) => {
     dirtyNow.current = d;
     if (!d) {
@@ -328,6 +347,7 @@ export function useStudioStore(
     let lost = 0;
     for (const step of journal.current) {
       if ("draw" in step) await omc.op("add_graphic", { ...of, ...step.draw });
+      else if ("back" in step) await omc.op("put_back", { ...of, ...step.back }).catch(() => lost++);
       else if (/^(false)?$/.test(await omc.call(step.expr, of))) lost++;
     }
     if (lost)
@@ -373,8 +393,25 @@ export function useStudioStore(
   /** omc's words for a failed call: what it said since the last one. `of`: the class and file edited. */
   const run = useCallback(
     async (edits: Edit[], of: Of | undefined) => {
-      if (of && !dirtyNow.current && baseline.current === null) baseline.current = await textOfModel(of);
+      const had = current.current;
+      const deletes = edits.some((one) => typeof one === "string" && one.startsWith("delete"));
+      const first = !dirtyNow.current && baseline.current === null;
+      const before = of && (first || deletes) ? await textOfModel(of) : null;
+      if (first) baseline.current = before;
+      const sent: Step[] = [];
       for (const one of edits) {
+        if (typeof one !== "string" && "of" in one) {
+          const { of: gone, ...what } = one;
+          const back = { ...what, was: gone.was, after: gone.after };
+          // not saved since: without the Delete, the changes are the file's own text with these calls in it
+          const left = journal.current.filter((step) => !gone.sent.includes(step));
+          const calls = left.flatMap((step) => ("expr" in step ? [step.expr] : []));
+          const whole = left.length + gone.sent.length === journal.current.length && calls.length === left.length;
+          const ask = { ...of, ...back, ...(whole ? { calls } : {}) };
+          if ((await own(() => omc.op<{ own: boolean }>("put_back", ask))).own) journal.current = left;
+          else journal.current.push({ back });
+          continue;
+        }
         // a part that leaves its place: how that was written, for the move and for its undo
         const part = typeof one === "string" ? /^(?:update|delete)Component\((\w+),/.exec(one)?.[1] : one.part;
         const written = part && of ? await placeOf(of, part) : "";
@@ -390,17 +427,21 @@ export function useStudioStore(
             .trim();
           throw new Error(why || `omc refused ${expr.slice(0, expr.indexOf("("))}`);
         }
-        journal.current.push({ expr });
+        const step = { expr };
+        journal.current.push(step);
+        if (expr.startsWith("delete")) sent.push(step);
       }
       setDirty(true);
       await refresh();
       // dirty while the model differs from what was saved: an undo back to it leaves the dot (#252)
       const was = baseline.current;
       const now = was !== null && of ? await textOfModel(of) : null;
+      if (deletes && had && before !== null)
+        keepDeleted({ model: had.name, file: had.file, was: before, after: now, had: asGraph(had), sent });
       changed.current = now;
       setDirty(was === null || now === null || now !== was);
     },
-    [omc, own, placeOf, refresh, textOfModel, setDirty],
+    [omc, own, placeOf, refresh, textOfModel, setDirty, keepDeleted],
   );
 
   const edit = useCallback(
@@ -546,7 +587,8 @@ export function useStudioStore(
         parts: Object.fromEntries(n.map((p) => [p.id, p.data.part])),
         wires: e.map((w) => ({ a: w.data!.a, b: w.data!.b, ...(w.data!.points ? { points: w.data!.points } : {}) })),
       };
-      void edit(restoreExprs(m.name, asGraph(m), then)).catch(() => undefined);
+      const mine = deleted.current.filter((d) => d.model === m.name && d.file === m.file);
+      void edit(restoreExprs(m.name, asGraph(m), then, mine)).catch(() => undefined);
     });
   }, [edit]);
   const history = useUndo<PartNode, WireEdge>(
@@ -974,6 +1016,7 @@ export function useStudioStore(
                 throw Object.assign(e, { notWritten: true });
               });
             }
+            const was = as ? null : await textOfModel({ model: m.name, from: m.file });
             const into = as ? { file: as, save_as: true } : { file: m.file, base };
             await omc.op("save", { model: m.name, ...into, content: text }).catch((e: Error) => {
               throw Object.assign(e, { notWritten: true });
@@ -988,6 +1031,7 @@ export function useStudioStore(
               if (as) throw Object.assign(new Error((e as Error).message), { copyWritten: true });
               throw e;
             }
+            if (was !== null) keepDeleted({ model: m.name, file: m.file, was, after: null, had: asGraph(m), sent: [] });
             setModel(next);
             setDirty(false);
             setSelection([]);
@@ -1054,6 +1098,8 @@ export function useStudioStore(
       reload,
       live,
       setModel,
+      textOfModel,
+      keepDeleted,
     ],
   );
 

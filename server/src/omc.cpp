@@ -1032,6 +1032,11 @@ void Omc::saves(const fs::path& of, bool held, const std::function<void()>& writ
   }
 }
 
+void Omc::holds_unsaved(const fs::path& file) {
+  const std::lock_guard lock(impl_->mutex);
+  if (Impl::Read* read = impl_->record(file)) read->unsaved = true;
+}
+
 bool Omc::changed_outside(const fs::path& file) {
   const std::lock_guard lock(impl_->mutex);
   const Impl::Read* read = impl_->record(file);

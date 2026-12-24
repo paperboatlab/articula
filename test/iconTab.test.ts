@@ -167,17 +167,17 @@ test("a connector's pin is dragged to another place and another side", { skip, t
     // and it is a change to save, which moves the connector on the block
     await page.locator(".panel.simside .panel-head").getByRole("button", { name: "Save" }).click();
     await page.waitForFunction(() => !document.title.startsWith("● "), undefined, { timeout: 60_000 });
-    // on the block alone, in the size it had there: its place on the diagram stays
+    // on the block alone, in the size it had there and turned with its side: its place on the diagram stays
     assert.match(
       fs.readFileSync(file, "utf8").replace(/\s+/g, " "),
-      /RealInput u annotation\( Placement\(transformation\(extent = \{\{-120, -10\}, \{-100, 10\}\}\), iconTransformation\(extent = \{\{-60, -120\}, \{-40, -100\}\}\)\)\);/,
+      /RealInput u annotation\( Placement\(transformation\(extent = \{\{-120, -10\}, \{-100, 10\}\}\), iconTransformation\(extent = \{\{-10, -10\}, \{10, 10\}\}, origin = \{-50, -110\}, rotation = 90\.0\)\)\);/,
     );
   } finally {
     await close();
   }
 });
 
-test("a save of the icon leaves a connector's place on the diagram, its size and its turn as they are (#535)", {
+test("a save of the icon leaves a connector's size and its place on the diagram, and turns it with its side", {
   skip,
   timeout: 300_000,
 }, async () => {
@@ -185,9 +185,10 @@ test("a save of the icon leaves a connector's place on the diagram, its size and
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
   const file = path.join(work, "Plant.mo");
-  // larger than usual on the diagram, off its grid, smaller and turned on the icon; the other has no place there
+  // larger than usual on the diagram, off its grid, smaller and turned on the icon, with an iconVisible, which omc doesn't
+  // evaluate; the other has no place there
   const u =
-    'Dialog(group = "x"), Placement(visible = true, transformation(origin = {-123, 0}, extent = {{-20, -20}, {20, 20}}), iconTransformation(origin = {0, 110}, extent = {{-15, -15}, {15, 15}}, rotation = 270))';
+    'Dialog(group = "x"), Placement(visible = true, transformation(origin = {-123, 0}, extent = {{-20, -20}, {20, 20}}), iconTransformation(origin = {0, 110}, extent = {{-15, -15}, {15, 15}}, rotation = 270), iconVisible = true)';
   const y = "Placement(transformation(extent = {{100, -20}, {140, 20}}))";
   fs.writeFileSync(
     file,
@@ -217,7 +218,8 @@ end Plant;
     assert.deepEqual(await saved(), [u, y]);
     assert.match(fs.readFileSync(file, "utf8"), /185, 28, 28/, "the line is red in the file");
 
-    // u moved from the top of the block to its left side
+    // u moved from the top of the block to its left side: it still points into the block
+    assert.equal(await page.getByRole("button", { name: "u side" }).innerText(), "top");
     const pin = page.locator(".icon-port").first();
     const stage = (await page.locator(".icon-stage").boundingBox())!;
     const from = (await pin.boundingBox())!;
@@ -226,7 +228,10 @@ end Plant;
     await page.mouse.move(stage.x, stage.y + stage.height * 0.25, { steps: 8 });
     await page.mouse.up();
     assert.equal(await page.getByRole("button", { name: "u side" }).innerText(), "left");
-    assert.deepEqual(await saved(), [u.replace("origin = {0, 110}", "origin = {-110, 50}"), y]);
+    assert.deepEqual(await saved(), [
+      u.replace("origin = {0, 110}", "origin = {-110, 50}").replace("rotation = 270", "rotation = 0.0"),
+      y,
+    ]);
   } finally {
     await close();
   }

@@ -184,7 +184,7 @@ export async function iconPortExprs(
     const old = was.ports?.find((p) => p.id === port.id);
     const to = onEdge(port, plateExtent(icon));
     if (old?.side === port.side && onEdge(old, extent).join() === to.join()) continue;
-    const place = movedOnIcon(await written(part.name), to, port.side, extent);
+    const place = movedOnIcon(await written(part.name), old?.side ?? port.side, port.side, to, extent);
     out.push(x.updateComponent(model.name, part.class, part.name, part.placement, place));
   }
   return out;

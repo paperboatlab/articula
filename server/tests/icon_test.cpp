@@ -328,7 +328,8 @@ TEST_CASE("live omc importer matches MSL goldens and resolves array, if, and fal
 
   model Wall
     extends BaseShell;
-    MyHeatNode port_b annotation(Placement(iconTransformation(extent = {{90, -10}, {110, 10}})));
+    MyHeatNode port_b annotation(Dialog(group = "x"), Placement(visible = true,
+      iconTransformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 270), iconVisible = true));
   end Wall;
 end CustomThermal;
 )";
@@ -341,6 +342,7 @@ end CustomThermal;
   REQUIRE(wall.icon["ports"].size() == 2);
   CHECK(wall.icon["ports"][0]["id"] == "port_a");
   CHECK(wall.icon["ports"][1]["id"] == "port_b");
+  CHECK(wall.icon["ports"][1]["side"] == "top");  // omc evaluates no Placement with `iconVisible`
   fs::remove_all(tmp);
 }
 

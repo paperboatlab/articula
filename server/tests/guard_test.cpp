@@ -511,7 +511,6 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
       {"getExtendsModifierNames", m + ", Guarded.Part"},
       {"getExtendsModifierValue", m + ", Guarded.Part, k"},
       {"getModelInstanceAnnotation", m + ", {\"Icon\", \"Diagram\"}"},
-      {"getNthComponentCondition", m + ", 1"},
       {"getNthConnection", m + ", 1"},
       {"getNthConnectionAnnotation", m + ", 1"},
       {"getNthImport", "Guarded.Renamed, 1"},
@@ -538,8 +537,8 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
         "updateComponent(more, Guarded.Part, " + m + ", annotate=Placement(visible=" + own + " > 0))",
         "addConnection(a.k, more.k, " + m + ", annotate=Line(points={{" + own + ", 0}, {1, 1}}))",
         "updateConnection(" + m + ", \"a.k\", \"more.k\", annotate=Line(points={{" + own + ", 0}, {1, 1}}))",
-        "addClassAnnotation(" + m + ", annotate=experiment(StopTime=" + own + "))", "getSimulationOptions(" + m + ")",
-        "getComponentAnnotations(" + m + ")"}) {
+        "addClassAnnotation(" + m + ", annotate=experiment(StopTime=" + own + "))",
+        "getSimulationOptions(" + m + ")"}) {
     INFO(expr);
     CHECK(articula::evaluates_nothing(expr));
     omc.call(expr);
@@ -547,8 +546,8 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
   }
   // and each of the folder's classes by the calls that read one
   for (const char* cls : {"Guarded", "Guarded.External", "Guarded.Library", "Guarded.Renamed.M", "Guarded.Own"})
-    for (const char* name : {"getClassInformation", "getComponents", "getComponentAnnotations", "getClassRestriction",
-                             "getParameterNames", "getInheritedClasses", "getSimulationOptions", "list"}) {
+    for (const char* name : {"getClassInformation", "getComponents", "getClassRestriction", "getParameterNames",
+                             "getInheritedClasses", "getSimulationOptions", "list"}) {
       INFO(name << "(" << cls << ")");
       omc.call(std::string(name) + "(" + cls + ")");
       CHECK_FALSE(marker.ran());

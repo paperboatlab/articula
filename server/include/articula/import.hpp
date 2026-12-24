@@ -15,6 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "articula/draw.hpp"
 #include "articula/omc.hpp"
 
 namespace articula {
@@ -102,6 +103,9 @@ nlohmann::json to_json(const ImportNotice& notice);
 
 // Parses a Modelica call atom `Name(a, b, ...)` using `parse_value` on its argument tuple.
 std::optional<std::pair<std::string, OmValue>> parse_call(std::string_view atom);
+
+// The components of the class `cls` as omc has its text (draw.hpp); none where that can't be read.
+std::vector<Declared> declared_in(Omc& omc, const std::string& cls);
 
 // Extracts `Placement(iconTransformation / transformation)` from one component's annotation list.
 bool parse_placement(const OmValue& annotations, RawPort& port);

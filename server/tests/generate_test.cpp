@@ -147,7 +147,7 @@ TEST_CASE("generate picks the ODE path when it can and says why when it can't", 
   Modelica.Blocks.Interfaces.RealInput u;
   Modelica.Blocks.Interfaces.RealOutput y(unit = "m");
   Real x(start = 1, fixed = true, unit = "m");
-  Real rate = k * x annotation(__paperboat(probe = true));
+  Real rate = k * x annotation(__paperboat(probe = true)), twice = 2 * rate;  // the first of the two (#575)
 protected
   parameter Real g = 1 "a private variable: computed inside, not a prop";
 equation

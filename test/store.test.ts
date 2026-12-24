@@ -8,7 +8,7 @@ import type { ComponentInst, Placement, StudioModel } from "../src/model/types.t
 import type { OmcCalls } from "../src/omc/omc.ts";
 import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
-import { asWritten, keepPlaces, restoreExprs, type Deleted, type Graph } from "../src/store/diff.ts";
+import { asWritten, keepPlaces, restoreExprs, withTheirs, type Deleted, type Graph } from "../src/store/diff.ts";
 import * as x from "../src/store/exprs.ts";
 import {
   addVariableExprs,
@@ -323,6 +323,59 @@ test("undo replays the difference: wires out, parts, wires in; a splice undoes a
   assert.deepEqual(restoreExprs("M", before, before), []);
 });
 
+test("a step of the undo keeps what somebody else has changed since (#566)", () => {
+  const part = (x: number, params: Record<string, string> = {}, each?: string[]) => ({
+    ...{ class: "A.Gain", params, placement: { x, y: 0, rotation: 0 as const } },
+    ...(each ? { each } : {}),
+  });
+  const wire = (a: string, b: string, ...points: [number, number][]) => ({
+    a,
+    b,
+    ...(points.length ? { points } : {}),
+  });
+  const step: Graph = { parts: { a: part(0, { k: "1" }), b: part(100) }, wires: [wire("a.y", "b.u")] };
+  // this window has since moved `a` and added `c`: what others then found and left
+  const from: Graph = { parts: { a: part(50, { k: "1" }), b: part(100), c: part(200) }, wires: step.wires };
+  const after = (to: Graph) => withTheirs(step, [{ from, to }]);
+  const but = (parts: Graph["parts"], wires = from.wires): Graph => ({ parts: { ...from.parts, ...parts }, wires });
+  assert.deepEqual(after(from), step, "nothing of theirs");
+
+  // a value set, dropped, or made `each`; the place is this window's
+  assert.deepEqual(after(but({ a: part(50, { k: "7" }) })).parts.a, part(0, { k: "7" }));
+  assert.deepEqual(after(but({ a: part(50) })).parts.a, part(0));
+  assert.deepEqual(after(but({ a: part(50, { k: "1" }, ["k"]) })).parts.a, part(0, { k: "1" }, ["k"]));
+  // a place; another class
+  assert.deepEqual(after(but({ a: part(80, { k: "1" }) })).parts.a, part(80, { k: "1" }));
+  const other = { ...part(50), class: "A.Sum" };
+  assert.deepEqual(after(but({ a: other })).parts.a, other);
+
+  // a part deleted takes its wires; one added comes with its own
+  const { b: _gone, ...left } = from.parts;
+  assert.deepEqual(after({ parts: left, wires: [] }), { parts: { a: step.parts.a }, wires: [] });
+  const added = after(but({ d: part(300) }, [...from.wires, wire("d.y", "a.u")]));
+  assert.deepEqual(added.parts.d, part(300));
+  assert.deepEqual(added.wires, [wire("a.y", "b.u"), wire("d.y", "a.u")]);
+  // a wire deleted, and one bent
+  assert.deepEqual(after(but({}, [])).wires, []);
+  const bent = [wire("a.y", "b.u", [0, 0], [0, 40], [100, 40])];
+  assert.deepEqual(after(but({}, bent)).wires, bent);
+
+  // the part this window has added stays once somebody else has wired it or set it
+  assert.deepEqual(after(but({}, [...from.wires, wire("b.y", "c.u")])).parts.c, part(200));
+  assert.deepEqual(after(but({ c: part(200, { k: "5" }) })).parts.c, part(200, { k: "5" }));
+  assert.equal(after(but({ a: part(50) })).parts.c, undefined);
+
+  // two of theirs, with a change of this window's between: the last word on each
+  const [one, two] = [but({ a: part(50, { k: "7" }) }), but({ a: part(50, { k: "8" }) })];
+  assert.deepEqual(
+    withTheirs(step, [
+      { from, to: one },
+      { from: one, to: two },
+    ]).parts.a,
+    part(0, { k: "8" }),
+  );
+});
+
 test("undo puts a moved part's Placement back as its class had it (#415)", () => {
   const placement = {
     transformation: {
@@ -388,7 +441,7 @@ test("undo puts back the Placement of its own step, though the part stood there 
 test("undo of a move keeps a size that was changed after it (#540)", () => {
   const place = (extent: string) => `Placement(transformation(extent=${extent}))`;
   const [first, dragged, typed] = ["{{-60,-20},{-20,20}}", "{{-20, -20}, {20, 20}}", "{{-40,-40},{40,40}}"].map(place);
-  const from = placementOf("Placement(true,-,-,-20.0,-20.0,20.0,20.0,-,-,-,-,-,-,-)")!;
+  const from = placementOf(place("{{-20,-20},{20,20}}"))!;
   const to = { ...from, x: -80 };
   assert.equal(placedBack(dragged!, from, to, first), first);
   assert.equal(placedBack(typed!, from, to, first), place("{{-80, -40}, {0, 40}}"));
@@ -400,7 +453,7 @@ test("undo of a move keeps a size that was changed after it (#540)", () => {
   assert.equal(placedBack(typed!, from, to, ""), place("{{-80, -40}, {0, 40}}"));
   assert.throws(() => placedBack(place("{{-a,-a},{a,a}}"), from, to, first), /Text view/);
   // off the grid: getModelInstance says 46.6666, and the text all of it
-  const off = placementOf("Placement(true,-,-,46.6666,-46.0,93.3333,0.6667,-,-,-,-,-,-,-)")!;
+  const off = placementOf(place("{{46.6666,-46},{93.3333,0.6667}}"))!;
   assert.equal(placedBack(place("{{46.66665, -46}, {93.33335, 0.6667}}"), off, to, first), first);
 });
 
@@ -489,13 +542,14 @@ test("an array's parameters: each, or per element; undo writes `each` back as it
 });
 
 test("a placement's flipped extent: right to left is a mirror, top to bottom a mirror turned half round, both a half turn", () => {
-  const at = (extent: string, rotation = "0.0") => placementOf(`Placement(true,0.0,0.0,${extent},${rotation},-,-)`);
-  assert.deepEqual(at("10.0,-10.0,-10.0,10.0"), { x: 0, y: 0, rotation: 0, mirror: true });
-  assert.deepEqual(at("-10.0,10.0,10.0,-10.0"), { x: 0, y: 0, rotation: 180, mirror: true });
-  assert.deepEqual(at("10.0,10.0,-10.0,-10.0"), { x: 0, y: 0, rotation: 180 });
+  const at = (extent: string, rotation = 0) =>
+    placementOf(`(Placement(transformation(extent=${extent},rotation=${rotation})))`);
+  assert.deepEqual(at("{{10,-10},{-10,10}}"), { x: 0, y: 0, rotation: 0, mirror: true });
+  assert.deepEqual(at("{{-10,10},{10,-10}}"), { x: 0, y: 0, rotation: 180, mirror: true });
+  assert.deepEqual(at("{{10,10},{-10,-10}}"), { x: 0, y: 0, rotation: 180 });
   // flipped first, then turned (Modelica's order): a top-to-bottom flip turned 90 is a mirror turned 270
-  assert.deepEqual(at("-10.0,10.0,10.0,-10.0", "90.0"), { x: 0, y: 0, rotation: 270, mirror: true });
-  assert.deepEqual(at("10.0,-10.0,-10.0,10.0", "90.0"), { x: 0, y: 0, rotation: 90, mirror: true });
+  assert.deepEqual(at("{{-10,10},{10,-10}}", 90), { x: 0, y: 0, rotation: 270, mirror: true });
+  assert.deepEqual(at("{{10,-10},{-10,10}}", 90), { x: 0, y: 0, rotation: 90, mirror: true });
 });
 
 test("omc's answers read as data, and a placement as the plate's centre", () => {
@@ -506,22 +560,14 @@ test("omc's answers read as data, and a placement as the plate's centre", () => 
   assert.deepEqual(parseValue("{Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)}"), [
     "Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)",
   ]);
-  assert.deepEqual(placementOf("Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,90.0,-,-)"), {
-    x: 80,
-    y: 40,
-    rotation: 90,
-  });
-  assert.deepEqual(placementOf("Placement(true,0.0,0.0,10.0,-10.0,-10.0,10.0,-,-,-)"), {
-    x: 0,
-    y: 0,
-    rotation: 0,
-    mirror: true,
-  });
-  assert.equal(placementOf("Placement(true,1,2)"), null);
-  assert.deepEqual(
-    placementOf("Placement(true,-,-,-60.0,30.0,-40.0,50.0,-,-,-,-,-,-,-,)"),
-    placementOf("Placement(true,-50.0,40.0,-10.0,-10.0,10.0,10.0,-,-)"),
-  );
+  const at = (says: string) => placementOf(`(Dialog(group="x"),Placement(visible=true,transformation(${says})))`);
+  const plain = "extent={{-10,-10},{10,10}}";
+  assert.deepEqual(at(`origin={40,-20},${plain},rotation=90`), { x: 80, y: 40, rotation: 90 });
+  assert.deepEqual(at("extent={{10,-10},{-10,10}}"), { x: 0, y: 0, rotation: 0, mirror: true });
+  assert.deepEqual(at("extent={{-60,30},{-40,50}}"), at(`origin={-50,40},${plain}`));
+  for (const none of ["", '(Dialog(group="x"))', "(Placement(iconTransformation(extent={{-1,-1},{1,1}})))"])
+    assert.equal(placementOf(none), null);
+  assert.equal(at("extent={{-w,-w},{w,w}}"), null); // more than numbers: it stands where one with no Placement does
   assert.deepEqual(
     bendsOf("{Line(true, {0.0, 0.0}, 0, {{0, 0}, {20, 0}, {20, 20}, {40, 20}}, {0, 0, 0}, LinePattern.Solid)}"),
     [
@@ -539,14 +585,9 @@ function fake(): OmcCalls {
       /^getComponents\(/,
       '{{Modelica.Electrical.Analog.Basic.Resistor, R1, "", "public", false}, {Modelica.Electrical.Analog.Basic.Ground, G, "", "public", false}, {Real, k, "", "public", false}, {Real, h, "", "protected", false}}',
     ],
-    [
-      /^getComponentAnnotations\(/,
-      '{{Dialog("General","x",true,-,-), Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,-,-)}, {}, {}}',
-    ],
     [/^getConnectionCount\(/, "1"],
     [/^getNthConnection\(M, 1\)/, '{"R1.p", "G.p", ""}'],
     [/^getNthConnectionAnnotation\(/, "false"],
-    [/^getNthComponentCondition\(/, '""'],
     [/^getComponentModifierNames\(M, "R1"\)/, '{"R"}'],
     [/^getComponentModifierNames\(/, "{}"],
     [/^getComponentModifierValue\(M, R1\.R\)/, '"10"'],
@@ -563,6 +604,10 @@ function fake(): OmcCalls {
       return hit[1];
     },
     async op<T>(name: string, args: Record<string, unknown> = {}) {
+      if (name === "components") {
+        const place = '(Dialog(group="x"),Placement(transformation(origin={40,-20},extent={{-10,-10},{10,10}})))';
+        return ["R1", "G", "k", "h"].map((n) => ({ name: n, condition: "", annotation: n === "R1" ? place : "" })) as T;
+      }
       assert.equal(name, "icon");
       const cls = String(args.class);
       return {
@@ -622,22 +667,20 @@ test("reading a model says how many of its components are read, as it goes (#97)
   ]);
 });
 
-test("drawn as declared: an array keeps its size, a conditional its condition; a protected part is counted hidden", async () => {
+test("drawn as declared: an array keeps its size, a conditional its condition, each its place; a protected part is counted hidden", async () => {
   const answers: [RegExp, string][] = [
     [
       /^getComponents\(/,
       '{{A.Resistor, R1, "", "public", false, false, false, false, "unspecified", "none", "unspecified", {3}}, ' +
         '{A.Ground, G, "", "public", false, false, false, false, "unspecified", "none", "unspecified", {}}, ' +
         '{A.Ground, Gp, "", "protected", false, false, false, false, "unspecified", "none", "unspecified", {}}, ' +
-        '{Real, k, "", "public", false, false, false, false, "parameter", "none", "unspecified", {}}}',
+        '{Real, k, "", "public", false, false, false, false, "parameter", "none", "unspecified", {}}, ' +
+        '{A.Ground, G, "", "public", false, false, false, false, "unspecified", "none", "unspecified", {}}}',
     ],
-    [/^getComponentAnnotations\(/, "{{}, {}, {}, {}}"],
     [/^getConnectionCount\(/, "0"],
     [/^getComponentModifierNames\(/, "{}"],
     [/^getClassRestriction\(/, '"model"'],
     [/^getParameterNames\(/, "{}"],
-    [/^getNthComponentCondition\(X, 1\)/, '"if useR"'],
-    [/^getNthComponentCondition\(X, 2\)/, '""'],
   ];
   const omc = {
     async call(expr: string) {
@@ -646,6 +689,13 @@ test("drawn as declared: an array keeps its size, a conditional its condition; a
       return hit[1];
     },
     async op<T>(name: string, args: Record<string, unknown> = {}) {
+      if (name === "components")
+        return [
+          { name: "k", condition: "", annotation: "" },
+          { name: "G", condition: "", annotation: "(Placement(transformation(extent={{10,-10},{30,10}})))" },
+          { name: "R1", condition: "useR", annotation: "(Placement(transformation(extent={{-30,-10},{-10,10}})))" },
+          { name: "G", condition: "", annotation: "(Placement(transformation(extent={{50,-10},{70,10}})))" },
+        ] as T;
       assert.equal(name, "icon");
       return { icon: String(args.class).endsWith("Ground") ? Ground : Resistor, connectors } as T;
     },
@@ -653,10 +703,15 @@ test("drawn as declared: an array keeps its size, a conditional its condition; a
   const m = await readModel(omc, "X", undefined, new Map());
   assert.deepEqual(
     m.components.map((c) => c.name),
-    ["R1", "G"],
+    ["R1", "G", "G"],
   );
   assert.deepEqual([m.components[0].dims, m.components[0].condition], [["3"], { text: "useR", on: true }]);
   assert.deepEqual([m.components[1].dims, m.components[1].condition], [undefined, undefined]);
+  // each by its name, in whatever order they come; one declared twice has both its places (#575)
+  assert.deepEqual(
+    m.components.map((c) => c.placement.x),
+    [-40, 40, 120],
+  );
   assert.deepEqual(m.undrawn, { hidden: 1 });
 });
 
@@ -780,7 +835,7 @@ import oddRead from "./fixtures/read/Odd.json";
 import chuaRead from "./fixtures/read/Chua.json";
 import brokenRead from "./fixtures/read/Broken.json";
 
-// Odd: 9, one getNthComponentCondition for G's condition's text (gap 05: drawn with it)
+// Odd: 9, one of them `components` for G's condition's text (gap 05: drawn with it)
 for (const [fx, most] of [
   [oddRead, 9],
   [chuaRead, 2],

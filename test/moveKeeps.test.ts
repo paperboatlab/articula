@@ -428,6 +428,57 @@ test("a move in a class that goes back to public, with comments in it, changes i
   }
 });
 
+/** Half written, with a typo in the name of its base class: omc can't make an instance of it. */
+const HALF = `model Half
+  extends Modelica.Blocks.Icons.Blok;
+  parameter Boolean on = true;
+  Modelica.Blocks.Math.Gain c(k = 1) annotation(Placement(transformation(extent={{-80,-10},{-60,10}}))), d(k = 2) annotation(Placement(transformation(extent={{60,-10},{80,10}})));
+  Modelica.Blocks.Math.Gain f if on annotation(Placement(transformation(extent={{60,-60},{80,-40}})));
+end Half;
+`;
+
+test("in a half-written model, the parts of one statement stand at their own places, and a move and its undo keep them (#575)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-half-");
+  const file = path.join(tmp, "work", "Half.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, HALF);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const node = (id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+    await node("c").waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500); // the first layout settles
+    const left = async (id: string) => (await node(id).boundingBox())!.x;
+    assert.ok((await left("c")) < (await left("d")), "c is on the left");
+    assert.deepEqual(
+      await Promise.all(
+        ["c", "d", "f"].map((id) =>
+          node(id)
+            .getByText(/^(if|off:)/)
+            .allInnerTexts(),
+        ),
+      ),
+      [[], [], ["if on"]],
+    );
+    await dragRight(page, node("c"));
+    await markOf(page, true);
+    await page.waitForTimeout(1000); // the canvas settles into one undo step
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    assert.equal(fs.readFileSync(file, "utf8"), HALF.replace("{{-80,-10},{-60,10}}", "{{-30,-10},{-10,10}}"));
+    await page.keyboard.press("ControlOrMeta+z");
+    await markOf(page, true);
+    await page.waitForTimeout(1000);
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    assert.equal(fs.readFileSync(file, "utf8"), HALF);
+  } finally {
+    await close();
+  }
+});
+
 test("undo of a move keeps a size that was typed in the text after it (#540)", { skip, timeout: 300_000 }, async () => {
   const tmp = tempDir("articula-sized-");
   const file = path.join(tmp, "work", "Rig.mo");

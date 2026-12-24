@@ -71,8 +71,9 @@ export async function drawLive(omc: OmcCalls, live: LiveText, file: string, mode
 export function useDraws(live: LiveModel | undefined, undo: () => void, redo: () => void) {
   const text = typeof live === "object" ? live : undefined;
   const subscribe = useCallback((fn: () => void) => text?.subscribe(fn) ?? (() => {}), [text]);
-  const canUndo = useSyncExternalStore(subscribe, () => !!text?.canUndoDraw());
-  const canRedo = useSyncExternalStore(subscribe, () => !!text?.canRedoDraw());
+  const [some, more] = [() => !!text?.canUndoDraw(), () => !!text?.canRedoDraw()];
+  const canUndo = useSyncExternalStore(subscribe, some, some);
+  const canRedo = useSyncExternalStore(subscribe, more, more);
   const shown = usePanelShown();
   useEffect(() => {
     if (!text || !shown) return;

@@ -4,7 +4,7 @@
 
 import type { Shape } from "../viewport3d/shapes.ts";
 import type { TrashItem } from "@paperboatlab/ui/files";
-import type { SolverChoice } from "../simulate/solver.ts";
+import { forOmc, type ModelSetup, readSetup, type SolverChoice } from "../simulate/solver.ts";
 import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
 import type { Message } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
@@ -20,7 +20,7 @@ import type {
   StudioModel,
 } from "../model/types.ts";
 import type { Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { parseValue } from "../omc/parse.ts";
 import {
   asWritten,
   goBack,
@@ -224,11 +224,8 @@ export type Actions = {
   /** What a run holds each input at while it has no stimulus: its start value, else 0 (1 for true), one for each element
    *  of an array. */
   heldInputs(model: string): Promise<Record<string, number[]>>;
-  /** A model's own setup (articula#111): its experiment(…), when it has one, and its __OpenModelica_simulationFlags(…). */
-  readSetup(model: string): Promise<{
-    experiment?: { start: number; stop: number; tolerance: number; intervals: number };
-    flags?: Record<string, string>;
-  }>;
+  /** A model's own setup (articula#111): its experiment(…) and its __OpenModelica_simulationFlags(…), each when it has one. */
+  readSetup(model: string): Promise<ModelSetup>;
   /** Keep in the model: write the setup's annotations into the current model (an edit, saved with it). */
   keepSetup(annotations: { experiment: string; flags: string }): Promise<void>;
   dirty: boolean;
@@ -1313,7 +1310,7 @@ export function useStudioStore(
             model,
             stop,
             inputs,
-            ...solver,
+            ...(solver && forOmc(solver)),
             ...(Object.keys(overrides).length ? { overrides } : {}),
             ...(rerun ? { rerun } : {}),
           },
@@ -1334,31 +1331,7 @@ export function useStudioStore(
         if (current.current !== as) throw new Error("edited since");
         return (await omc.op<{ inputs: Record<string, number[]> }>("inputs", { model })).inputs;
       },
-      async readSetup(model) {
-        const names = async (ann: string) =>
-          list(parseValue(await omc.call(`getAnnotationNamedModifiers(${model}, "${ann}")`).catch(() => "{}")))
-            .map(atom)
-            .filter(Boolean);
-        const out: Awaited<ReturnType<Actions["readSetup"]>> = {};
-        if ((await names("experiment")).length) {
-          // getSimulationOptions: {startTime, stopTime, tolerance, numberOfIntervals, interval}, the annotation's or omc's defaults
-          const [start, stop, tolerance, intervals] = list(
-            parseValue(await omc.call(`getSimulationOptions(${model})`)),
-          ).map((v) => Number(atom(v)));
-          out.experiment = { start, stop, tolerance, intervals };
-        }
-        const flags = await names("__OpenModelica_simulationFlags");
-        if (flags.length) {
-          out.flags = {};
-          for (const f of flags)
-            out.flags[f] = atom(
-              parseValue(
-                await omc.call(`getAnnotationModifierValue(${model}, "__OpenModelica_simulationFlags", "${f}")`),
-              ),
-            );
-        }
-        return out;
-      },
+      readSetup: (model) => readSetup((expr) => omc.call(expr), model),
       keepSetup(annotations) {
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));

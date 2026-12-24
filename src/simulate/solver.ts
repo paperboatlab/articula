@@ -2,7 +2,8 @@
 // kept per model in localStorage, or in the model itself (articula#111): `experiment(…)` and
 // `__OpenModelica_simulationFlags(…)`, as OMEdit keeps them.
 
-import { type SolverInfo, type SolverOptionInfo } from "./SolverSettings.tsx";
+import { atom, list, parseValue } from "../omc/parse.ts";
+import type { SolverInfo, SolverOptionInfo } from "./SolverSettings.tsx";
 
 export type SolverChoice = {
   method: string;
@@ -21,7 +22,24 @@ export type SolverChoice = {
   lv?: string[];
   override?: string;
   flags?: string;
+  /** Set without Keep in the model: it stays in this browser, and goes before the model's own setup. */
+  browser?: boolean;
 };
+
+/** The fixed-step methods as OpenModelica's GBODE names them (-gbm). It has heun, impeuler and trapezoid there only
+ *  since 1.27, and says that rungekutta on its own goes too; the steps are the same, one for each output interval. */
+const GBM: Record<string, string> = {
+  rungekutta: "rungekutta",
+  heun: "heun",
+  impeuler: "impl_euler",
+  trapezoid: "trapezoid",
+};
+
+/** The setup as OpenModelica runs it: a fixed-step method through GBODE, with its flags before the setup's own. */
+export function forOmc(v: SolverChoice): SolverChoice {
+  const gbm = GBM[v.method];
+  return gbm ? { ...v, method: "gbode", flags: `-gbm=${gbm} -gbctrl=const ${v.flags ?? ""}`.trim() } : v;
+}
 
 /** The log streams Simulation setup offers (-lv). */
 export const LOGS = [
@@ -49,9 +67,11 @@ export function overridesOf(text = ""): Record<string, number> {
   return out;
 }
 
-/** The model's annotations for a setup and a stop time: what Keep in the model writes. */
-export function setupAnnotations(v: SolverChoice, stop: number): { experiment: string; flags: string } {
-  const start = v.start ?? DEFAULTS.start,
+/** The model's annotations for a setup and a stop time: what Keep in the model writes, in OpenModelica's own names, so
+ *  that OMEdit runs it too. */
+export function setupAnnotations(choice: SolverChoice, stop: number): { experiment: string; flags: string } {
+  const v = forOmc(choice),
+    start = v.start ?? DEFAULTS.start,
     intervals = v.intervals ?? DEFAULTS.intervals,
     tolerance = v.tolerance ?? DEFAULTS.tolerance;
   const flags: [string, string][] = [["s", v.method]];
@@ -77,24 +97,57 @@ export function setupAnnotations(v: SolverChoice, stop: number): { experiment: s
   };
 }
 
-/** A setup from the model's annotations (what omc reads back), over `base`; null when the model has neither. */
-export function fromAnnotations(
-  base: SolverChoice,
-  read: {
-    experiment?: { start: number; stop: number; tolerance: number; intervals: number };
-    flags?: Record<string, string>;
-  },
-): { solver: SolverChoice; stop?: number } | null {
+/** A model's own setup as omc reads it back: what its experiment(…) names, and its simulation flags. */
+export type ModelSetup = {
+  experiment?: { start?: number; stop?: number; tolerance?: number; intervals?: number };
+  flags?: Record<string, string>;
+};
+
+/** Reads a model's own setup from omc, asked with `call`. */
+export async function readSetup(call: (expr: string) => Promise<string>, model: string): Promise<ModelSetup> {
+  const values = async (expr: string) => list(parseValue(await call(expr))).map(atom);
+  // for an annotation the model doesn't have, omc's answer is empty: no value to read
+  const names = (annotation: string) =>
+    values(`getAnnotationNamedModifiers(${model}, "${annotation}")`).catch((): string[] => []);
+  const out: ModelSetup = {};
+  const named = await names("experiment");
+  if (named.length) {
+    // {startTime, stopTime, tolerance, numberOfIntervals, interval}: the annotation's, else omc's own
+    const [start, stop, tolerance, intervals] = (await values(`getSimulationOptions(${model})`)).map(Number);
+    out.experiment = {
+      ...(named.includes("StartTime") && { start }),
+      ...(named.includes("StopTime") && { stop }),
+      ...(named.includes("Tolerance") && { tolerance }),
+      ...((named.includes("Interval") || named.includes("NumberOfIntervals")) && intervals >= 1 && { intervals }),
+    };
+  }
+  const annotation = "__OpenModelica_simulationFlags";
+  for (const f of await names(annotation))
+    (out.flags ??= {})[f] = atom(
+      parseValue(await call(`getAnnotationModifierValue(${model}, "${annotation}", "${f}")`)),
+    );
+  return out;
+}
+
+/** The most output intervals a model gets from its experiment(…) alone. */
+const MOST = 10_000;
+
+/** A setup from the model's annotations, over `base`; null when the model has neither. */
+export function fromAnnotations(base: SolverChoice, read: ModelSetup): { solver: SolverChoice; stop?: number } | null {
   if (!read.experiment && !read.flags) return null;
-  const v: SolverChoice = { ...base };
-  if (read.experiment)
-    Object.assign(v, {
-      start: read.experiment.start,
-      tolerance: read.experiment.tolerance,
-      intervals: Math.round(read.experiment.intervals),
-    });
+  const { stop, ...given } = read.experiment ?? {};
+  if (base.browser) return { solver: base, stop };
+  // Some of the library's examples ask for 200000 intervals and more: with their hundreds of variables neither the
+  // server nor the page holds such a run. An experiment alone gets as many as they hold; a setup that was kept, all.
+  if (given.intervals && !read.flags) given.intervals = Math.min(given.intervals, MOST);
+  const v: SolverChoice = { ...base, ...given };
+  const { s, gbm, gbctrl } = read.flags ?? {};
+  // GBODE at a constant step with a method of the list (what forOmc sends): that method
+  const fixed = s === "gbode" && gbctrl === "const" && Object.keys(GBM).find((m) => GBM[m] === gbm);
+  if (fixed) v.method = fixed;
   const more: string[] = [];
   for (const [k, x] of Object.entries(read.flags ?? {})) {
+    if (fixed && (k === "s" || k === "gbm" || k === "gbctrl")) continue;
     if (k === "s" && SOLVERS.some((s) => s.id === x)) v.method = x;
     else if (k === "iim" && (x === "symbolic" || x === "none")) v.iim = x;
     else if (k === "lv") v.lv = x.split(",").filter(Boolean);
@@ -105,7 +158,7 @@ export function fromAnnotations(
     else more.push(x === "()" ? `-${k}` : `-${k}=${x}`);
   }
   if (read.flags) v.flags = more.join(" ") || undefined;
-  return { solver: v, ...(read.experiment ? { stop: read.experiment.stop } : {}) };
+  return { solver: v, stop };
 }
 
 export const SOLVERS: SolverInfo[] = [

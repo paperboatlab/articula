@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -27,6 +28,7 @@
 #include <vector>
 #ifndef _WIN32
 #include <cstdio>
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -48,6 +50,7 @@
 #include <toml++/toml.hpp>
 #include <miniz.h>
 #include <ixwebsocket/IXNetSystem.h>
+#include <ixwebsocket/IXSocket.h>
 #include <ixwebsocket/IXWebSocket.h>
 
 namespace mo = articula;

@@ -309,7 +309,7 @@ bool git_rule(const Shared& shared, const json& in) {
   return false;
 }
 
-// Track 5's op: it writes nothing.
+// The diagram's edit in the live text, which the page changes itself: it writes nothing.
 bool draw_rule(const Shared& shared, const json& in) {
   hub_model(shared, in.value("path", ""));
   return false;

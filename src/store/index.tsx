@@ -33,12 +33,14 @@ import {
 } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
+import { drawLive, type LiveModel, useDraws } from "../live/draw.ts";
 import { useLiveFile } from "../live/hub.ts";
 import type { LiveFile } from "../live/types.ts";
 import { forgetClasses, movedPlace, placedBack, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
   addVariableExprs,
+  duplicateExprs,
   entryExprs,
   connectExprs,
   iconPortExprs,
@@ -106,6 +108,8 @@ export type Actions = {
   remove(names: string[], wires: Connection[]): Promise<void>;
   /** Places `cls` at `at` with a fresh name; returns the name. */
   place(cls: string, at: Placement): Promise<string>;
+  /** A copy beside each of these parts; returns the copies' names. */
+  duplicate(names: string[]): Promise<string[]>;
   /** The splice plan for `cls` into `wire`, or the words why not. */
   planSplice(wire: Connection, cls: string): Promise<{ line: string; apply(): Promise<void> } | { why: string }>;
   undo(): void;
@@ -113,7 +117,7 @@ export type Actions = {
   canUndo: boolean;
   canRedo: boolean;
   /** In a shared hub, the shown model's file as live text: the Text view's, in place of reading and saving it. */
-  live?: LiveFile | "wait" | "outside";
+  live?: LiveModel;
   /** .mo text of the model, for the split view. */
   source(): Promise<string>;
   /** checkModel: its balance and every message omc left, for the Console and Messages panel. */
@@ -399,9 +403,53 @@ export function useStudioStore(
     [omc, own],
   );
 
+  // in a shared hub: what the host wrote of the live text is read back into the model
+  const reread = useCallback(() => void enqueue(() => own(refresh)).catch(() => {}), [enqueue, own, refresh]);
+  const live = useLiveFile(omc, model?.file, reread);
+  // back after a dropped connection: the live text returns by itself, maybe before the server can be asked
+  useEffect(() => omc.onLine?.((up) => void (up && reread())), [omc, reread]);
+
+  /** `one` as its call: a part's move is written from its Placement as its class has it now. */
+  const callOf = useCallback(
+    async (one: string | Move, of: Of | undefined) => {
+      // a part that leaves its place: how that was written, for the move and for its undo
+      const part = typeof one === "string" ? /^(?:update|delete)Component\((\w+),/.exec(one)?.[1] : one.part;
+      const written = part && of ? await placeOf(of, part) : "";
+      if (typeof one === "string") return one;
+      const from = current.current?.components.find((c) => c.name === part)?.placement;
+      const place = "as" in one ? placedBack(written, from, one.to, one.as) : movedPlace(written, one.to);
+      return x.updateComponent(of!.model, one.class, one.part, one.to, place);
+    },
+    [placeOf],
+  );
+
+  /** `change` made in the shared hub's live text, then written and read back. */
+  const inLive = useCallback(
+    async (change: (text: LiveFile) => unknown) => {
+      if (live === "outside") throw new Error("Nothing changed: this file is not in the shared hub");
+      if (!live || live === "wait") throw new Error("Nothing changed: the shared hub doesn't answer");
+      await change(live);
+      const { saved, why } = await live.save();
+      await own(refresh);
+      if (!saved) throw new Error(`Not in the file yet: ${why ?? "the shared hub doesn't answer"}`);
+    },
+    [live, own, refresh],
+  );
+
   /** omc's words for a failed call: what it said since the last one. `of`: the class and file edited. */
   const run = useCallback(
-    async (edits: Edit[], of: Of | undefined, step?: Graph) => {
+    async (asked: Edit[], of: Of | undefined, step?: Graph) => {
+      // a move to where the part is by now changes nothing: told here, as the edits asked for before it may have moved it
+      const stays = (one: Move) =>
+        current.current?.components.some((c) => c.name === one.part && same(c.placement, one.to));
+      const edits = asked.filter((one) => typeof one === "string" || "of" in one || !stays(one));
+      if (asked.length && !edits.length && !step) return;
+      if (live && of?.from) {
+        const { model: cls, from } = of;
+        const exprs: string[] = [];
+        for (const one of edits) if (typeof one === "string" || !("of" in one)) exprs.push(await callOf(one, of));
+        return inLive((text) => drawLive(omc, text, from, cls, exprs));
+      }
       const had = current.current;
       const deletes = edits.some((one) => typeof one === "string" && one.startsWith("delete"));
       const first = !dirtyNow.current && baseline.current === null;
@@ -421,15 +469,7 @@ export function useStudioStore(
           else journal.current.push({ back });
           continue;
         }
-        // a part that leaves its place: how that was written, for the move and for its undo
-        const part = typeof one === "string" ? /^(?:update|delete)Component\((\w+),/.exec(one)?.[1] : one.part;
-        const written = part && of ? await placeOf(of, part) : "";
-        let expr = one as string;
-        if (typeof one !== "string") {
-          const from = current.current?.components.find((c) => c.name === part)?.placement;
-          const place = "as" in one ? placedBack(written, from, one.to, one.as) : movedPlace(written, one.to);
-          expr = x.updateComponent(of!.model, one.class, one.part, one.to, place);
-        }
+        const expr = await callOf(one, of);
         const answer = await own(() => omc.call(expr, of));
         if (answer === "false" || answer === "") {
           const why = (await omc.call("getErrorString()").catch(() => ""))
@@ -452,7 +492,7 @@ export function useStudioStore(
       changed.current = now;
       setDirty(was === null || now === null || now !== was);
     },
-    [omc, own, placeOf, refresh, textOfModel, setDirty, keepDeleted],
+    [omc, live, inLive, own, callOf, refresh, textOfModel, setDirty, keepDeleted],
   );
 
   const edit = useCallback(
@@ -617,13 +657,28 @@ export function useStudioStore(
       replay();
     },
     model?.name,
+    !live,
   );
   // useUndo hands out new functions every render; the actions keep one pair
   const steps = useRef(history);
   steps.current = history;
-  const undo = useCallback(() => steps.current.undo(), []);
-  const redo = useCallback(() => steps.current.redo(), []);
-  const { canUndo, canRedo } = history;
+  /** A shared hub's: this person's own drawings, in the live text's history. */
+  const again = useCallback(
+    (which: "undoDraw" | "redoDraw") =>
+      void enqueue(() =>
+        inLive((text) => {
+          if (!text[which === "undoDraw" ? "canUndoDraw" : "canRedoDraw"]()) return; // pressed once more than there is
+          if (!text[which]()) throw new Error("Nothing changed: somebody else has changed those lines since");
+        }),
+      ).then(
+        () => setNotice(QUIET),
+        (e: Error) => setNotice({ text: e.message, failed: true }),
+      ),
+    [enqueue, inLive],
+  );
+  const undo = useCallback(() => (live ? again("undoDraw") : steps.current.undo()), [live, again]);
+  const redo = useCallback(() => (live ? again("redoDraw") : steps.current.redo()), [live, again]);
+  const { canUndo, canRedo } = useDraws(live, undo, redo) ?? history;
 
   // --- the StudioApi ---
   const api = useMemo<StudioApi | null>(() => {
@@ -700,12 +755,6 @@ export function useStudioStore(
 
   const unsaved = dirty || (!!icon && icon.model === model?.name);
 
-  // in a shared hub: what the host wrote of the live text is read back into the model
-  const reread = useCallback(() => void enqueue(() => own(refresh)).catch(() => {}), [enqueue, own, refresh]);
-  const live = useLiveFile(omc, model?.file, reread);
-  // back after a dropped connection: the live text returns by itself, maybe before the server can be asked
-  useEffect(() => omc.onLine?.((up) => void (up && reread())), [omc, reread]);
-
   const actions = useMemo<Actions>(
     () => ({
       notice,
@@ -713,7 +762,7 @@ export function useStudioStore(
       async move(partName, to) {
         const m = current.current;
         const part = m?.components.find((c) => c.name === partName);
-        if (!m || !part || same(part.placement, to)) return;
+        if (!m || !part) return;
         await edit([{ part: partName, class: part.class, to }]).catch(() => undefined);
       },
       async modify(partName, edits, each, items) {
@@ -781,6 +830,15 @@ export function useStudioStore(
         );
         await edit([x.addComponent(m.name, cls, partName, at)]).catch(() => undefined);
         return partName;
+      },
+      async duplicate(names) {
+        const m = current.current;
+        if (!m) return [];
+        const { exprs, made } = duplicateExprs(m, names);
+        return edit(exprs).then(
+          () => made,
+          () => [],
+        );
       },
       async planSplice(wire, cls) {
         const m = current.current!;

@@ -404,6 +404,20 @@ json op_add_graphic(Omc& omc, const json& in) {
   return json::object();
 }
 
+// The diagram's edits in the text a page has of a model's file: a shared hub's live text, which the page then changes by
+// what differs (#517). Nothing is read, loaded or written, so a guest may ask it.
+json op_draw(const json& in) {
+  constexpr std::size_t most = std::size_t{8} << 20;  // of a live text (collab's LIMIT)
+  const json edit = in.value("edit", json()), text = in.value("text", json());
+  const json exprs = edit.is_object() ? edit.value("exprs", json()) : json();
+  if (!text.is_string() || !exprs.is_array() || exprs.size() > 1000 ||
+      !std::ranges::all_of(exprs, [](const json& expr) { return expr.is_string(); }))
+    throw say("articula.msg.bad-request", {{"why", "draw needs a text, and edit.exprs"}});
+  if (text.get_ref<const std::string&>().size() > most)
+    throw say("articula.msg.bad-request", {{"why", "the text is too long to draw in"}});
+  return {{"text", drawn(text.get<std::string>(), user_model(in), exprs.get<std::vector<std::string>>())}};
+}
+
 json op_set_icon(Omc& omc, const json& in) {
   const std::string model = user_model(in);
   if (!in.contains("icon") || !in["icon"].is_object())

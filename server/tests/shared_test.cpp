@@ -134,7 +134,7 @@ TEST_CASE("every op of the server has a row in the guest's table", "[shared]") {
   const std::string source = read_text(fs::path(ARTICULA_TEST_DATA) / ".." / ".." / "src" / "server.cpp");
   // the table of ops(), and the ones answered beside it
   static const std::regex name(R"re(\{"([a-z_]+)", \{\.run|(?:\bop|\["op"\]) == "([a-z_]+)")re");
-  std::set<std::string> server{"draw"};  // the diagram's edit: its row is here before the server has it
+  std::set<std::string> server;
   for (std::sregex_iterator it(source.begin(), source.end(), name), end; it != end; ++it)
     server.insert((*it)[1].matched ? (*it)[1].str() : (*it)[2].str());
   REQUIRE(server.size() > 60);  // the reading of server.cpp still finds them

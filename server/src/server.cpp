@@ -480,6 +480,7 @@ const std::map<std::string, Op>& ops() {
       {"diagram", {.run = route(op_diagram), .disk_only = false}},
       {"put_back", {.run = route(op_put_back), .disk_only = false}},
       {"add_graphic", {.run = route(op_add_graphic), .disk_only = false}},
+      {"draw", {.run = route(op_draw), .disk_only = true}},
       {"set_icon", {.run = route(op_set_icon), .disk_only = false}},
       {"order_icon", {.run = route(op_order_icon), .disk_only = false}},
       {"generate", {.run = route(op_generate), .disk_only = false, .writes = true}},

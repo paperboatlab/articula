@@ -239,6 +239,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
         <HelpScope id={HELP.search}>
           <Search
             items={searchItems}
+            app="articula"
             footer={(sel) =>
               sel?.group === "Parts" && !sel.disabled && !sel.description ? (
                 <PartSays key={sel.id} omc={omc} cls={sel.id} />

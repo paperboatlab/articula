@@ -1,6 +1,6 @@
 // In a browser: Ctrl K in the built page (tank.ts stands in for the server, with four parts in its library). With
 // nothing typed it is the first steps; a part is found by the word people use, says what it is in its library's own
-// words, and Enter puts it in the model. Needs a Chrome or Chromium (set CHROME); skipped without.
+// words, and Enter puts it in the model; then it is there under Lately. Needs a Chrome or Chromium (set CHROME); skipped without.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dist, launch, shot, skipBuilt } from "./browser.ts";
@@ -45,6 +45,16 @@ test("Ctrl K finds a part by the word people use, says what it is, and Enter add
           return name.textContent!.trim();
         }),
       );
+    // the names of the rows under a heading
+    const under = (heading: string) =>
+      page.locator("#pb-search-list").evaluate((list, heading) => {
+        const out: string[] = [];
+        let on = false;
+        for (const e of list.querySelectorAll(".search-group, [role=option]"))
+          if (e.matches(".search-group")) on = e.textContent === heading;
+          else if (on) out.push(e.children[1].firstChild!.textContent!.trim());
+        return out;
+      }, heading);
     const box = page.locator(".search-box").getByRole("combobox");
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("option", { name: "Resistor" }).waitFor();
@@ -62,6 +72,12 @@ test("Ctrl K finds a part by the word people use, says what it is, and Enter add
     await box.waitFor({ state: "detached" });
     for (let i = 0; i < 50 && !added.length; i++) await page.waitForTimeout(100);
     assert.match(added[0] ?? "", /^addComponent\(\w+, Modelica\.Electrical\.Analog\.Basic\.Ground, Tank, /);
+
+    await page.keyboard.press("ControlOrMeta+k");
+    await box.waitFor();
+    assert.deepEqual(await under("Lately"), ["Ground"], "the part just added comes back");
+    assert.deepEqual(await under("First steps"), ["Resistor", "Simulate", "Libraries…", "Help…"]);
+    await shoot("search-lately");
     assert.deepEqual(errors, [], "no error in the page");
   } finally {
     await browser.close();

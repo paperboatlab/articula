@@ -17,25 +17,35 @@ Everything you write in Modelica is a class. A **model** or **block** holds equa
 
 ### Models and other classes
 
-```toctree
+```toctree hidden
 [[guides/write/make-a-class]]
 [[guides/write/edit-as-text]]
 [[guides/write/use-a-library-class]]
 ```
 
+- [[guides/write/make-a-class|Make a model or another class]]: start a new file, or add a class to a package
+- [[guides/write/edit-as-text|Write a model as text]]: type equations, with help for the names, and see a mistake at its line
+- [[guides/write/use-a-library-class|Start from a library class]]: read how a library part is made, then extend it or copy it
+
 ### Diagrams
 
-```toctree
+```toctree hidden
 [[guides/write/draw-a-diagram]]
 [[guides/write/set-parameters]]
 ```
 
+- [[guides/write/draw-a-diagram|Draw a diagram]]: place parts, join them with wires and arrange them
+- [[guides/write/set-parameters|Set the parameters of a part]]: type a value beside the part, or join it to a parameter of the model
+
 ### What others see of a model
 
-```toctree
+```toctree hidden
 [[guides/write/choose-the-interface]]
 [[guides/write/draw-an-icon]]
 ```
+
+- [[guides/write/choose-the-interface|Choose inputs and outputs]]: decide which signals and values another program can reach
+- [[guides/write/draw-an-icon|Draw an icon]]: give the model the picture that it has on other diagrams and in Simplicial
 
 ## Examples
 

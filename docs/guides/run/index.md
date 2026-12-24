@@ -18,25 +18,35 @@ A model runs when it is **balanced**, which means that it has as many equations 
 
 ### Prepare
 
-```toctree
+```toctree hidden
 [[guides/run/set-up-openmodelica]]
 [[guides/run/check-a-model]]
 ```
 
+- [[guides/run/set-up-openmodelica|Set up OpenModelica]]: see what your computer needs, and whether the solver is ready
+- [[guides/run/check-a-model|Check a model]]: find wrong names and missing equations before a run
+
 ### Run
 
-```toctree
+```toctree hidden
 [[guides/run/simulate]]
 [[guides/run/change-parameters]]
 [[guides/run/drive-inputs]]
 [[guides/run/set-up-a-simulation]]
 ```
 
+- [[guides/run/simulate|Simulate a model]]: compute the curves from a start time to a stop time
+- [[guides/run/change-parameters|Run again with other values]]: try another value in a moment, and see both runs in one plot
+- [[guides/run/drive-inputs|Give an input a signal]]: drive a model that has inputs with a step, a ramp or a sine
+- [[guides/run/set-up-a-simulation|Set up a simulation]]: choose the solver, how exact it is and how many points you get
+
 ### When a run fails
 
-```toctree
+```toctree hidden
 [[guides/run/fix-a-stopped-run]]
 ```
+
+- [[guides/run/fix-a-stopped-run|Fix a stopped run]]: find out why a run ended early, and repair the model
 
 ## Examples
 

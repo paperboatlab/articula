@@ -3,3 +3,16 @@ title = "Articula docs"
 icon = "icon.png"
 margin = "fill"
 start = "getting-started.md"
+accent = "blue"
+# the pictures in shots/ are taken at twice the size at which they show
+shots_scale = 2
+
+[[links]]
+title = "Paperboat Lab"
+icon = "mark-paperboat"
+url = "https://paperboatlab.org/"
+
+[[links]]
+title = "Articula on GitHub"
+icon = "github"
+url = "https://github.com/paperboatlab/articula"

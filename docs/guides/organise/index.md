@@ -18,18 +18,25 @@ A **library** is a package that somebody else made, such as the Modelica Standar
 
 ### Folders and files
 
-```toctree
+```toctree hidden
 [[guides/organise/open-and-save]]
 [[guides/organise/open-examples]]
 [[guides/organise/manage-files]]
 ```
 
+- [[guides/organise/open-and-save|Open and save models]]: open a folder or a hub, and save what you changed
+- [[guides/organise/open-examples|Open an example]]: look at a finished model, or copy it and start from there
+- [[guides/organise/manage-files|Manage files]]: rename, copy, move and delete models, and get a deleted one back
+
 ### Libraries and packages
 
-```toctree
+```toctree hidden
 [[guides/organise/manage-libraries]]
 [[guides/organise/make-a-package]]
 ```
+
+- [[guides/organise/manage-libraries|Install Modelica libraries]]: get more ready parts, for every folder and hub
+- [[guides/organise/make-a-package|Make a package]]: turn your own models into a library, for yourself or for others
 
 ## Examples
 

@@ -6,17 +6,21 @@ Articula is a window in the browser and a small server beside it. The mathematic
 
 ## Topics
 
-```toctree
-[[technical/architecture|Architecture: the window, the server and OpenModelica, and how to build them]]
-[[technical/files|What the server reads and writes: the rules for your files]]
-[[technical/station-generator|The station generator: how a model becomes a C++ program]]
+```toctree hidden
+[[technical/architecture]]
+[[technical/files]]
+[[technical/station-generator]]
 ```
+
+- [[technical/architecture|Architecture]]: the window, the server and OpenModelica, and how to build them
+- [[technical/files|What the server reads and writes]]: the rules for your files
+- [[technical/station-generator|The station generator]]: how a model becomes a C++ program
 
 ## Write the guide
 
 The folder `docs` of the [repository](https://github.com/paperboatlab/articula) is a hub. You can open it in Malachite, or change its Markdown files in any editor. [Write docs](pb:paperboat/develop/writing-docs) has what is the same for all guides, such as links, keys and pictures. Three things are special in Articula:
 
-**The start page** is `getting-started.md`, as `docs/.paperboat/reader.toml` says. The `index.md` of each folder lists its pages, and a new page needs a line there.
+**The start page** is `getting-started.md`, as `docs/.paperboat/reader.toml` says. The `index.md` of each folder names its pages twice: in a hidden block `toctree`, which makes the contents at the left, and in a list with a few words on each page. A new page needs a line in both.
 
 **Lists that come from the code.** The keys, the commands, the settings and the messages are drawn from `docs/export`, which `npm run docs:export` writes. Run it after you change a menu, a key, a setting, a panel or a message. The checks fail when it is out of date.
 

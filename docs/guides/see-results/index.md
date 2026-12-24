@@ -18,17 +18,23 @@ When a result surprises you, the flat model helps: it is the list of all equatio
 
 ### Curves and motion
 
-```toctree
+```toctree hidden
 [[guides/see-results/plot-results]]
 [[guides/see-results/view-in-3d]]
 ```
 
+- [[guides/see-results/plot-results|Plot results]]: choose the curves, read values from them and compare runs
+- [[guides/see-results/view-in-3d|Watch a model in 3D]]: play the motion of a model with moving bodies
+
 ### Equations and pictures
 
-```toctree
+```toctree hidden
 [[guides/see-results/read-the-flat-model]]
 [[guides/see-results/take-a-screenshot]]
 ```
+
+- [[guides/see-results/read-the-flat-model|Read the flat model]]: see every equation that OpenModelica solves, in one list
+- [[guides/see-results/take-a-screenshot|Take a screenshot]]: make a picture for a report, with numbers and arrows on it
 
 ## Examples
 

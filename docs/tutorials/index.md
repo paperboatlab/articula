@@ -12,7 +12,7 @@ Each tutorial builds one model step by step and shows what you see on the way. S
 | **[[tutorials/pendulum\|Build a pendulum in 3D]]** | **[[tutorials/station-for-simplicial\|Control a model in Simplicial]]** | |
 | Put a bar on a joint, let it swing, and slow it down with friction. | Make a tank a block in a flow, and let a controller hold its level. | |
 
-```toctree
+```toctree hidden
 [[tutorials/rc-circuit]]
 [[tutorials/bouncing-ball]]
 [[tutorials/two-tanks]]

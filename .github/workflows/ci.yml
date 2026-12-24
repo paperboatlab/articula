@@ -98,9 +98,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: hub
-        uses: paperboatlab/malachite/.github/actions/hub-site@v0.14.0
+        uses: paperboatlab/malachite/.github/actions/hub-site@v0.16.0
         with:
-          malachite: v0.14.0 # with the action's tag above: a bump changes both
+          malachite: v0.16.0 # with the action's tag above: a bump changes both
           hub: docs
           check: true
           artifact: docs

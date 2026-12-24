@@ -18,18 +18,19 @@ import type {
   StudioApi,
   StudioModel,
 } from "../model/types.ts";
-import type { Of, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
+import type { Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import {
   asWritten,
   keepPlaces,
   restoreExprs,
   same,
+  withTheirs,
   type Back,
   type Deleted,
   type Graph,
   type Move,
-  type PartSnap,
+  type Theirs,
 } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
@@ -57,7 +58,11 @@ import { endOf, split } from "./wires.ts";
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
 export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number; t0?: number; f?: number };
 
-type PartNode = Node<{ part: PartSnap }>;
+/** A step of the undo history: the model as this window's change left it, with how many of the others' changes (`Theirs`)
+ *  it has in it. The later ones go into it when an undo goes back to it. */
+type Own = { graph: Graph; theirs: number };
+type OwnNode = Node<Own>;
+const NO_EDGES: Edge[] = [];
 /** A change omc holds and the file doesn't: an edit, or a graphic drawn. */
 type Step =
   | { expr: string }
@@ -66,7 +71,6 @@ type Step =
 /** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, or what a
  *  Delete took. */
 type Edit = string | Move | Back;
-type WireEdge = Edge<{ a: string; b: string; points?: [number, number][] }>;
 
 /** What the canvas, library and quick-add do beyond the StudioApi the other views see. */
 export type Notice = { text: string; failed?: boolean };
@@ -309,11 +313,28 @@ export function useStudioStore(
   const [ready, setReady] = useState(false);
   const looks = useRef<IconCache>(new Map());
   const current = useRef<StudioModel | null>(null);
+  /** What others changed of the model shown, in order, and the last step of this window's own history. */
+  const theirs = useRef<Theirs[]>([]);
+  const mine = useRef<Own>({ graph: { parts: {}, wires: [] }, theirs: 0 });
   /** Shows `next`, and `current` has it at once: a queued job runs before React renders, and must not find the model
-   *  that was shown before. `step`: the one of the history an undo has gone back to. */
-  const setModel = useCallback((next: StudioModel | null, step?: Graph) => {
+   *  that was shown before. `own`: this window's edit, or the step of the history an undo has gone back to; without it,
+   *  what is new was changed elsewhere, and is no step (#566). */
+  const setModel = useCallback((next: StudioModel | null, own?: true | Graph) => {
     const was = current.current;
-    if (next && next.name === was?.name) keepPlaces(was, next, step); // the history is by name too
+    const all = theirs.current;
+    if (next && next.name === was?.name) {
+      const step = own === true ? undefined : own;
+      keepPlaces(was, next, step); // the history is by name too
+      const [from, to] = [asGraph(was), asGraph(next)];
+      const changed = JSON.stringify(from) !== JSON.stringify(to);
+      if (step || (own && changed)) mine.current = { graph: to, theirs: all.length };
+      // one entry between two own steps: what somebody changed and took back is nothing
+      else if (changed && all.length > mine.current.theirs) all.push({ from: all.pop()!.from, to });
+      else if (changed) all.push({ from, to });
+    } else {
+      theirs.current = [];
+      mine.current = { graph: next ? asGraph(next) : { parts: {}, wires: [] }, theirs: 0 };
+    }
     current.current = next;
     setShown(next);
   }, []);
@@ -337,16 +358,32 @@ export function useStudioStore(
     return next;
   }, []);
 
-  const refresh = useCallback(
-    async (step?: Graph) => {
-      const m = current.current;
-      if (!m) return;
-      const next = await readModel(omc, m.name, m.file, looks.current);
-      // another model shown while this one was read stays
-      if (current.current !== m) return;
-      setModel(next, step);
+  /** Each model's text as omc had it when it was read: another text later is somebody else's change. */
+  const texts = useRef(new WeakMap<StudioModel, string | null>());
+  const read = useCallback(
+    async (calls: OmcCalls, name: string, file?: string, onPart?: Parameters<typeof readModel>[4]) => {
+      const text = await calls.call(`list(${name})`, { model: name, from: file }).then(
+        (t) => String(parseValue(t)),
+        () => null,
+      );
+      const m = await readModel(calls, name, file, looks.current, onPart);
+      texts.current.set(m, text);
+      return m;
     },
-    [omc, setModel],
+    [],
+  );
+
+  /** The model read again (`own`: as `setModel` has it), and its text. */
+  const refresh = useCallback(
+    async (own?: true | Graph) => {
+      const m = current.current;
+      if (!m) return null;
+      const next = await read(omc, m.name, m.file);
+      // another model shown while this one was read stays
+      if (current.current === m) setModel(next, own);
+      return texts.current.get(next) ?? null;
+    },
+    [omc, read, setModel],
   );
 
   /** The model's file loaded into omc again, and the journal made again on it: omc lost the class (another folder or
@@ -389,6 +426,18 @@ export function useStudioStore(
         () => null,
       ),
     [omc, own],
+  );
+
+  /** The class's text, before this window changes it: what another window has changed by now is read first, so that it
+   *  is not taken for this one's (#566). */
+  const catchUp = useCallback(
+    async (of: Of) => {
+      const text = await textOfModel(of);
+      const m = current.current;
+      if (text !== null && m?.name === of.model && texts.current.get(m) !== text) await refresh();
+      return text;
+    },
+    [refresh, textOfModel],
   );
 
   /** The part's Placement as its class has it now, kept for an undo to put it back as it is written. */
@@ -436,24 +485,33 @@ export function useStudioStore(
     [live, own, refresh],
   );
 
-  /** omc's words for a failed call: what it said since the last one. `of`: the class and file edited. */
+  /** omc's words for a failed call: what it said since the last one. `of`: the class and file edited. `back`: the step
+   *  an undo or a redo goes to, which makes the edits. Answers what to say of it. */
   const run = useCallback(
-    async (asked: Edit[], of: Of | undefined, step?: Graph) => {
+    async (asked: Edit[], of: Of | undefined, back?: Own) => {
       // a move to where the part is by now changes nothing: told here, as the edits asked for before it may have moved it
       const stays = (one: Move) =>
         current.current?.components.some((c) => c.name === one.part && same(c.placement, one.to));
-      const edits = asked.filter((one) => typeof one === "string" || "of" in one || !stays(one));
-      if (asked.length && !edits.length && !step) return;
+      const due = () => asked.filter((one) => typeof one === "string" || "of" in one || !stays(one));
       if (live && of?.from) {
         const { model: cls, from } = of;
         const exprs: string[] = [];
-        for (const one of edits) if (typeof one === "string" || !("of" in one)) exprs.push(await callOf(one, of));
-        return inLive((text) => drawLive(omc, text, from, cls, exprs));
+        for (const one of due()) if (typeof one === "string" || !("of" in one)) exprs.push(await callOf(one, of));
+        if (exprs.length) await inLive((text) => drawLive(omc, text, from, cls, exprs));
+        return "";
       }
+      const before = of ? await catchUp(of) : null;
+      let edits = due();
+      if (asked.length && !edits.length) return "";
       const had = current.current;
+      if (back && (!had || had.name !== of?.model)) return ""; // another model shows since
+      const step = back && withTheirs(back.graph, theirs.current.slice(back.theirs));
+      if (step && had) {
+        const gone = deleted.current.filter((d) => d.model === had.name && d.file === had.file);
+        edits = restoreExprs(had.name, asGraph(had), step, gone);
+      }
       const deletes = edits.some((one) => typeof one === "string" && one.startsWith("delete"));
       const first = !dirtyNow.current && baseline.current === null;
-      const before = of && (first || deletes) ? await textOfModel(of) : null;
       if (first) baseline.current = before;
       const sent: Step[] = [];
       for (const one of edits) {
@@ -483,35 +541,35 @@ export function useStudioStore(
         if (expr.startsWith("delete")) sent.push(made);
       }
       setDirty(true);
-      await refresh(step);
+      const now = await refresh(step ?? true);
       // dirty while the model differs from what was saved: an undo back to it leaves the dot (#252)
       const was = baseline.current;
-      const now = was !== null && of ? await textOfModel(of) : null;
       if (deletes && had && before !== null)
         keepDeleted({ model: had.name, file: had.file, was: before, after: now, had: asGraph(had), sent });
       changed.current = now;
       setDirty(was === null || now === null || now !== was);
+      return step && !edits.length ? "Nothing to take back: it was changed elsewhere since" : "";
     },
-    [omc, live, inLive, own, callOf, refresh, textOfModel, setDirty, keepDeleted],
+    [omc, live, inLive, own, callOf, refresh, catchUp, setDirty, keepDeleted],
   );
 
   const edit = useCallback(
-    (exprs: Edit[], step?: Graph) => {
+    (exprs: Edit[], back?: Own) => {
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
       return locked.current
         ? writable()
-        : enqueue(() => run(exprs, of, step)).then(
-            () => setNotice(QUIET),
+        : enqueue(() => run(exprs, of, back)).then(
+            (words) => say(words, true), // on the canvas: that Ctrl Z did nothing
             (e: Error) => {
               setNotice({ text: e.message, failed: true });
-              void enqueue(() => refresh()); // omc may have applied some of it; show what it has
+              void enqueue(() => refresh(true)); // omc may have applied some of it; show what it has
               throw e;
             },
           );
     },
-    [enqueue, run, refresh, writable],
+    [enqueue, run, refresh, say, writable],
   );
 
   /** Writes `m`'s file, the drawn icon with it. An icon that can't be written stays unsaved. Run it queued. */
@@ -579,11 +637,10 @@ export function useStudioStore(
         left = here.left;
         if (opened.file && opened.model) {
           setStage({ step: "read", model: opened.model, file: opened.file });
-          const m = await readModel(
+          const m = await read(
             here.calls,
             opened.model,
             opened.file,
-            looks.current,
             (done, of) =>
               live && setStage({ step: "read", model: opened.model!, file: opened.file!, part: [done, of] }),
           );
@@ -609,53 +666,13 @@ export function useStudioStore(
   }, [omc, setModel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- undo over the model's parts and wires ---
-  const nodes = useMemo<PartNode[]>(
-    () =>
-      (model?.components ?? []).map((c) => ({
-        id: c.name,
-        position: { x: c.placement.x, y: c.placement.y },
-        data: {
-          part: { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) },
-        },
-      })),
-    [model],
-  );
-  const edges = useMemo<WireEdge[]>(
-    () =>
-      (model?.connections ?? []).map((c) => ({
-        id: `${c.a}|${c.b}`,
-        source: split(c.a).part,
-        target: split(c.b).part,
-        data: { a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) },
-      })),
-    [model],
-  );
-  const wanted = useRef<{ nodes?: PartNode[]; edges?: WireEdge[] }>({});
-  const replay = useCallback(() => {
-    queueMicrotask(() => {
-      const { nodes: n, edges: e } = wanted.current;
-      const m = current.current;
-      if (!n || !e || !m) return;
-      wanted.current = {};
-      const then: Graph = {
-        parts: Object.fromEntries(n.map((p) => [p.id, p.data.part])),
-        wires: e.map((w) => ({ a: w.data!.a, b: w.data!.b, ...(w.data!.points ? { points: w.data!.points } : {}) })),
-      };
-      const mine = deleted.current.filter((d) => d.model === m.name && d.file === m.file);
-      void edit(restoreExprs(m.name, asGraph(m), then, mine), then).catch(() => undefined);
-    });
-  }, [edit]);
-  const history = useUndo<PartNode, WireEdge>(
-    nodes,
-    edges,
-    (v) => {
-      wanted.current.nodes = v as PartNode[];
-      replay();
-    },
-    (v) => {
-      wanted.current.edges = v as WireEdge[];
-      replay();
-    },
+  // --- one node of the kit's canvas is the whole model, as this window's last change left it ---
+  const canvas = useMemo<OwnNode[]>(() => [{ id: "model", position: { x: 0, y: 0 }, data: mine.current }], [model]); // eslint-disable-line react-hooks/exhaustive-deps
+  const history = useUndo<OwnNode, Edge>(
+    canvas,
+    NO_EDGES,
+    (to) => void edit([], (to as OwnNode[])[0]!.data).catch(() => undefined),
+    () => undefined,
     model?.name,
     !live,
   );
@@ -1023,7 +1040,7 @@ export function useStudioStore(
         await writable(); // a bare name lands in the workspace: the example
         await enqueue(async () => {
           const opened = await omc.op<{ file: string; model: string }>("open", { file: target });
-          const m = await readModel(omc, opened.model, opened.file, looks.current);
+          const m = await read(omc, opened.model, opened.file);
           setModel(m);
           setDirty(false);
           setDrawn(null);
@@ -1098,7 +1115,7 @@ export function useStudioStore(
                 throw Object.assign(e, { notWritten: true });
               });
             }
-            const was = as ? null : await textOfModel({ model: m.name, from: m.file });
+            const was = as ? null : await catchUp({ model: m.name, from: m.file });
             const into = as ? { file: as, save_as: true } : { file: m.file, base };
             await omc.op("save", { model: m.name, ...into, content: text }).catch((e: Error) => {
               throw Object.assign(e, { notWritten: true });
@@ -1107,14 +1124,14 @@ export function useStudioStore(
             let next: StudioModel;
             try {
               opened = await omc.op<{ file: string; model: string }>("open", { file: into.file });
-              next = await readModel(omc, opened.model, opened.file, looks.current);
+              next = await read(omc, opened.model, opened.file);
             } catch (e) {
               // Save as has already written the copy; a malformed file can fail only when omc opens it.
               if (as) throw Object.assign(new Error((e as Error).message), { copyWritten: true });
               throw e;
             }
             if (was !== null) keepDeleted({ model: m.name, file: m.file, was, after: null, had: asGraph(m), sent: [] });
-            setModel(next);
+            setModel(next, true);
             setDirty(false);
             setSelection([]);
             say(`Saved ${opened.model}`);
@@ -1130,10 +1147,10 @@ export function useStudioStore(
             { file: target, ...(content ? { content } : {}) },
             (step) => (step === "omc" || step === "library" || step === "file") && onStep?.({ step }),
           );
-          const read = (part?: [number, number]) =>
+          const reading = (part?: [number, number]) =>
             onStep?.({ step: "read", model: opened.model, file: opened.file, ...(part ? { part } : {}) });
-          read();
-          const m = await readModel(omc, opened.model, opened.file, looks.current, (done, of) => read([done, of]));
+          reading();
+          const m = await read(omc, opened.model, opened.file, (done, of) => reading([done, of]));
           setModel(m);
           setDirty(false);
           setDrawn(null);

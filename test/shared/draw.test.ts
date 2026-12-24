@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
+import { PX_PER_UNIT } from "../../src/store/exprs.ts";
 import { launch, tempDir } from "../browser.ts";
 import { startFront } from "./front.ts";
 import { needs } from "./needs.ts";
@@ -210,6 +211,12 @@ test("one draws while the other types: both stay, and each Ctrl Z takes back one
       await act();
       assert.ok(await until(() => place.exec(disk())![0] !== was), "c has another place in the file");
     };
+    // where c stands on Ada's diagram, and where the file has it: the same once the page has read the file again
+    const top = async () =>
+      Number(/translate\([^,]*, (-?[\d.]+)px/.exec((await node(ada, "c").getAttribute("style"))!)![1]);
+    const low = () => Number(/\{\{50, ?(-?\d+)/.exec(place.exec(disk())![0])![1]);
+    const [top0, low0] = [await top(), low()];
+    const read = () => until(async () => (await top()) === top0 - (low() - low0) * PX_PER_UNIT);
     await openText(ben, "Rig.mo");
     await typeAfter(ben, "// by hand", "// B");
     const typing = type(ben, "en types this while Ada moves the parts about, and he has a lot to say");
@@ -221,10 +228,12 @@ test("one draws while the other types: both stay, and each Ctrl Z takes back one
     await ben.keyboard.press("Enter");
     await type(ben, "Real slow");
     assert.ok(await until(() => disk().includes("Real slow")));
+    assert.ok(await read(), "Ada's diagram has her last move as the file does");
     const [half, shown] = [disk(), await seen(ada)];
     await move(ada, "c", 60);
     await ada.getByRole("alert").filter({ hasText: "Nothing changed: the text has an error" }).waitFor();
-    assert.ok(await until(async () => (await seen(ada)).join() === shown.join()));
+    await until(async () => (await seen(ada)).join() === shown.join());
+    assert.deepEqual(await seen(ada), shown);
     assert.equal(disk(), half);
     await type(ben, " = time;");
     assert.ok(await until(() => disk().includes("Real slow = time;")));

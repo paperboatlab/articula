@@ -12,6 +12,8 @@ The list is grouped by part, because most variables belong to one. Run *06 Speed
 2. Tick `w` under **speed**.
 3. Clear the filter, open **setpoint** and tick `y`.
 
+![[data/speed.csv]]
+
 The set point jumps to 10 rad/s at half a second. The shaft gets there after 1.8 seconds, goes a little too far, to 10.7, and settles.
 
 Why does it take that long? Press **+** for a new plot and tick `tau` under **torque**. The torque stands at 5 N·m, the most that the controller may give, until 1.76 seconds. The shaft can't speed up faster than that.

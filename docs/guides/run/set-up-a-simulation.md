@@ -28,17 +28,17 @@ A **solver** is the method that steps through time. **DASSL**, the default, chan
 | To see whether a surprise comes from the solver | Another solver. When two agree, it is the model |
 | The same steps as a controller or a real-time simulator | A fixed-step solver, such as **Runge–Kutta 4** or **Euler** |
 
-A fixed-step solver takes exactly one step for each output interval, and has no tolerance. Whether the steps are short enough is up to you. For the mass on its spring, with 500 intervals over ten seconds, the difference is large:
+A fixed-step solver takes exactly one step for each output interval, and has no tolerance. Whether the steps are short enough is up to you. This is the mass on its spring, with 500 intervals over ten seconds:
 
-| Solver | Position after 10 s |
-| --- | --- |
-| DASSL, tolerance 1e-6 | 0.00822 m |
-| Runge–Kutta 4 | 0.00823 m |
-| Euler | 0.0220 m |
+![[data/solvers.csv]]
+
+*The position of the mass. With Euler it seems to swing longer than it does.*
+
+Euler takes the speed at the start of each step for the whole step, and the small error of every step adds up. After ten seconds it is at 0.0220 m, and DASSL at 0.0082 m. Runge–Kutta 4 also looks at the middle and the end of the step. Its curve lies on that of DASSL: the two are never more than about a hundredth of a millimetre apart.
 
 ## Set the tolerance
 
-**Tolerance** is the error that DASSL, IDA, CVODE and GBODE may make in a step, relative to the value. The default 1e-6 is right for most models. To see how exact a result is, run once more with 1e-8 and compare: digits that stay the same can be trusted. The position in the table moves from 0.00822 m to 0.00823 m, so its first two digits were right.
+**Tolerance** is the error that DASSL, IDA, CVODE and GBODE may make in a step, relative to the value. The default 1e-6 is right for most models. To see how exact a result is, run once more with 1e-8 and compare: digits that stay the same can be trusted. The last position of the mass moves from 0.00822 m to 0.00823 m, so its first two digits were right.
 
 ## Choose what the result holds
 

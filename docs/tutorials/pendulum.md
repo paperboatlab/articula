@@ -71,7 +71,13 @@ Friction acts between the two sides of the joint. The joint shows its axle only 
 4. Click `D1` and change `d` to `1`.
 5. Point at the notch, type `10` in the **stop** field and press {kbd}`Ctrl R`.
 
-The arm still swings through, but only to −2.72 rad, which is −156°, and each swing is smaller than the last. After ten seconds it hangs almost straight down, at −1.59 rad or −91°.
+The arm still swings through, but only to −2.72 rad, which is −156°, and each swing is smaller than the last:
+
+![[data/pendulum.csv]]
+
+*The angle `phi` of the joint, swinging free and with the damper.*
+
+After ten seconds it hangs almost straight down, at −1.59 rad or −91°.
 
 This is the model you have built, without the places on the diagram:
 

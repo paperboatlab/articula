@@ -102,13 +102,13 @@ The level rises faster than before, and then stops at 0.819 m. This controller o
 
 6. Set **ki** of the PID to `0.001` and run again.
 
-The PID now also adds up what has been missing so far. This sum keeps the pump open when the level is right.
+The PID now also adds up what has been missing so far. This sum keeps the pump open when the level is right. These are the three runs together:
 
 ![[data/tank-controlled.csv]]
 
-*The level with the controller. For the first 20 seconds the pump gives all it can, 20 litres a second.*
+*The level with the constant flow of the first test, with **kp** alone, and with **kp** and **ki**.*
 
-The water stands at 0.9 m after 51 seconds, where the constant flow took 202, and at 1.000 m at the end.
+For the first 20 seconds the pump gives all it can, 20 litres a second. The water stands at 0.9 m after 51 seconds, where the constant flow took 202, and at 1.000 m at the end.
 
 ## Enlarge the drain
 

@@ -34,6 +34,12 @@ J = 0.1 kg m2: 18 rad/s after 1.02 s
 J = 0.2 kg m2: 18 rad/s after 1.94 s
 ```
 
+Plotted, the three runs look like this:
+
+![[data/loads.csv]]
+
+*The speed of the load after the voltage is switched on. The heavier the load, the longer it takes.*
+
 The names are those of the model. `J_load` is one of its parameters, `load.w` the speed of the part `load`. You can set the parameters that the model declares itself; those of its parts are fixed when you export.
 
 ## Choose the kind

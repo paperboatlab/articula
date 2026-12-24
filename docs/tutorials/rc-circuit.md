@@ -85,7 +85,9 @@ Press **+** beside **Plot 1** for a second plot and tick `i` under `C1`. The cur
 
 ## Change a part
 
-Click `R1` on the diagram, change `R` to `2k`, and press {kbd}`Ctrl R` again. Go back to **Plot 1** and click the chip **run 1** below it. Now both runs are in the plot, the earlier one dashed.
+Click `R1` on the diagram, change `R` to `2k`, and press {kbd}`Ctrl R` again. Go back to **Plot 1** and click the chip **run 1** below it. Now both runs are in the plot, the earlier one dashed:
+
+![[data/rc-circuit.csv]]
 
 With twice the resistance the capacitor needs twice as long: it has 1.97 V after one second and 4.59 V after five.
 

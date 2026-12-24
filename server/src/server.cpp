@@ -582,6 +582,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
       const std::string answer = page_call(omc, expr), cls = edited_class(expr);
+      if (!cls.empty() && answer.starts_with("Error occurred building AST")) throw say("articula.msg.value-not-read");
       if (!cls.empty() && answer != "false" && !answer.empty())
         omc.made(text_of(omc.call("getSourceFile(" + cls + ")")), {cls, expr});
       out["result"] = answer;

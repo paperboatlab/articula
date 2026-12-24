@@ -243,7 +243,8 @@ class Omc {
 
 // Whether `expr` may come from a Studio client over articula/0: one call to a function on the
 // allow-list, whose nested calls are allow-listed too or are annotation
-// records (capitalised: Placement(…), Line(…)) or their `transformation`s. No `;`, no `:=`.
+// records (capitalised: Placement(…), Line(…)) or their `transformation`s. No `:=`, and a `;` only between the rows
+// of a matrix, [0, 1; -2, -3].
 bool allowed(std::string_view expr);
 const std::vector<std::string>& allowed_calls();
 

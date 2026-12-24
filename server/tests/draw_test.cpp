@@ -138,6 +138,12 @@ TEST_CASE("a move changes the Placement that stands after constrainedby (#539)",
 TEST_CASE("a new component goes after the last public element", "[draw]") {
   CHECK(in_tank("addComponent(R2, R, Tank, " + at + ")") ==
         but(tank, "// trailing", "// trailing\n  R R2 annotation(\n    Placement(visible = true, " + placed + "));"));
+  // with its values in the same call (Import ▸), a matrix by its rows
+  const std::string space = "modification=$Code((A = [0, 1; -2, -3], B = [0; 1]))";
+  CHECK(mo::drawn("model E end E;", "E", {"addComponent(s, S.Space, E, " + space + ")"}) ==
+        "model E S.Space s(A = [0, 1; -2, -3], B = [0; 1]); end E;");
+  CHECK(in_tank("addComponent(R2, R, Tank, modification=$Code((R = 2)), " + at + ")") ==
+        but(in_tank("addComponent(R2, R, Tank, " + at + ")"), "R R2 ", "R R2(R = 2) "));
   CHECK(mo::drawn("model E \"d\"\nend E;\n", "E", {"addComponent(x, Real, E)"}) ==
         "model E \"d\"\n  Real x;\nend E;\n");
   CHECK(mo::drawn("model E end E;", "E", {"addComponent(x, Real, E)"}) == "model E Real x; end E;");
@@ -175,6 +181,14 @@ TEST_CASE("a delete takes the declaration and keeps every comment", "[draw]") {
 TEST_CASE("a change that can't be made in place is refused, and says why", "[draw]") {
   CHECK(refusal(tank, "Tank", "addComponent(h, Real, Tank)") == "articula.msg.draw-refused");
   CHECK(refusal(tank, "Tank", "addComponent(R, Real, Tank)") == "articula.msg.draw-refused");
+  // a value is one value, whatever it holds: no second statement behind a `;`, no bracket more or less
+  for (const std::string& value : {"[0, 1; 2, 3]; Real y", "[0, 1; 2, 3]) annotation(x = (1)", "[1; 2)]", "[1; 2",
+                                   "1; 2", "[1; 2] /* ; */", "[1; 2], q = 3"}) {
+    INFO(value);
+    CHECK(refusal(tank, "Tank", "setComponentModifierValue(Tank, drain.R, $Code(=" + value + "))") != "");
+    CHECK(refusal(tank, "Tank", "addComponent(s, S, Tank, modification=$Code(=" + value + "))") != "");
+  }
+  CHECK(refusal(tank, "Tank", "addComponent(s, S, Tank, " + at + ", modification=$Code((A = 1)))") != "");
   CHECK(refusal(tank, "Tank", "deleteComponent(nothing, Tank)") == "articula.msg.draw-gone");
   CHECK(refusal(tank, "Tank", moving("nothing")) == "articula.msg.draw-gone");
   CHECK(refusal(tank, "Tank", "deleteComponent(h, Other)") == "articula.msg.draw-refused");
@@ -436,6 +450,7 @@ TEST_CASE("the changed text is the model omc's own call makes", "[omc][draw]") {
               "// old place\n      iconTransformation(extent = {{1, 1}, {2, 2}})", "visible = true"),
           " /* kept for later */", "");
   for (const std::string& call : {moving("drain"), moving("fill"), "addComponent(R2, R, Tank, " + at + ")",
+                                  "addComponent(R2, R, Tank, modification=$Code((R = 2)), " + at + ")",
                                   std::string("addComponent(x, Real, Tank)"), std::string("deleteComponent(J, Tank)"),
                                   std::string("deleteComponent(z, Tank)")}) {
     INFO(call);

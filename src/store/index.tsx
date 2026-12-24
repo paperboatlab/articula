@@ -1056,8 +1056,7 @@ export function useStudioStore(
       },
       async addComponent(cls, partName, at, wires = [], mods = {}) {
         await edit([
-          x.addComponent(name, cls, partName, at),
-          ...Object.entries(mods).map(([param, value]) => x.setModifier(name, `${partName}.${param}`, value)),
+          x.addComponent(name, cls, partName, at, { mods }),
           ...wires.map(([a, b]) => x.addConnection(name, a, b)),
         ]);
       },

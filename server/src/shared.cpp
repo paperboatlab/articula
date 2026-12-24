@@ -627,24 +627,19 @@ void guest_http(const Shared& shared, std::string_view method, std::string_view 
 
 namespace {
 
-// The Modelica libraries a guest may hear of: omc's own, those omc has loaded, those of Paperboat and of the hub
-// (GuestList), and those a file of the hub asks for, by its `uses` or by the package in hub.toml that brings them.
+// The Modelica libraries a guest may hear of: omc's own, those omc has loaded, those Paperboat tells them of (GuestList),
+// and those a file of the hub asks for, by its `uses` or by the package in hub.toml that brings them.
 class GuestLibraries {
  public:
   GuestLibraries(const Shared& shared, const std::set<std::string>& loaded)
       : root_(shared.root), loaded_(loaded), known_(GuestList::ask(shared.root)) {}
-  bool operator()(const std::string& library) {
+  // `brings`: the package it comes in, where that is known: a package with one library has no row for the library.
+  bool operator()(const std::string& library, std::string brings = {}) {
     static const std::set<std::string> own = {"Modelica", "ModelicaServices", "Complex", "ModelicaReference"};
     if (own.contains(library) || loaded_.contains(library) || known_.library(library)) return true;
-    if (!used_) {
-      used_ = libraries_used(root_);
-      asked_ = packages_asked_for(root_);
-      if (!known_.told() && !asked_.empty()) owned_ = owned_libraries();
-    }
-    if (used_->contains(library)) return true;
-    std::set<std::string> packages = known_.packages_of(library);
-    if (const auto owner = owned_.find(library); owner != owned_.end()) packages.insert(owner->second);
-    return std::ranges::any_of(packages, [&](const std::string& name) { return asked_.contains(name); });
+    if (!used_) used_ = libraries_used(root_), asked_ = packages_asked_for(root_), owned_ = owned_libraries();
+    if (const auto owner = owned_.find(library); brings.empty() && owner != owned_.end()) brings = owner->second;
+    return used_->contains(library) || package(brings);
   }
   bool package(const std::string& name) const { return known_.package(name) || asked_.contains(name); }
 
@@ -699,17 +694,17 @@ json guest_result(const Shared& shared, const std::string& op, json result, cons
 std::optional<json> guest_news(const Shared& shared, json message, const std::set<std::string>& loaded) {
   if (message.value("op", "") == "packages") {
     GuestLibraries named(shared, loaded);
+    const std::string package = message["package"].is_object() ? message["package"].value("name", "") : "";
     bool any = false;
     for (const char* key : {"added", "removed"}) {
       json kept = json::array();
       for (const json& library : message.value(key, json::array()))
-        if (named(library.value("name", ""))) kept.push_back(library);
+        if (named(library.value("name", ""), package)) kept.push_back(library);
       any = any || !kept.empty();
       message[key] = std::move(kept);
     }
     if (!any) return std::nullopt;
-    if (message["package"].is_object() && !named.package(message["package"].value("name", "")))
-      message["package"] = nullptr;
+    if (!named.package(package)) message["package"] = nullptr;
     return message;
   }
   // The engine's news: why it failed, the folder it ran for and what the host added to it are the host's, and so is a

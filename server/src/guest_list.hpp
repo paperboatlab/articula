@@ -1,12 +1,10 @@
 #pragma once
 
-// What a guest of a shared hub may be told its host has: what is Paperboat's (it ships with Paperboat or is in
-// Paperboat's own index) and what is the hub's own. Anything else is the host's and isn't named, unless a file of the
-// hub asks for it. Paperboat says where each thing is from (`paperboat list --json`); one without that list, before
-// 0.16, tells nothing apart, and nothing is taken for Paperboat's. The share decides its own answers by the same rule
-// (paperboat's apps/share/src/guest.ts).
+// What a guest of a shared hub may be told its host has. Paperboat decides it (`paperboat list --guest <hub folder>`):
+// what ships with Paperboat or is in Paperboat's own index, and what the hub's own packages bring. One that doesn't know
+// the option, before 0.16, tells nothing apart, and nothing is taken for Paperboat's. What a file of the hub asks for is
+// told as well, whoever's it is.
 
-#include <map>
 #include <set>
 #include <string>
 
@@ -16,8 +14,8 @@ namespace articula {
 
 class GuestList {
  public:
-  // `rows`: what `paperboat list --json` printed, anything else for none.
-  GuestList(const json& rows, const fs::path& hub);
+  // `rows`: what the command printed, anything else for none.
+  explicit GuestList(const json& rows);
   static GuestList ask(const fs::path& hub);
 
   bool told() const { return told_; }  // there was a list
@@ -27,13 +25,10 @@ class GuestList {
   bool package(const std::string& name) const { return packages_.contains(name); }
   bool library(const std::string& name) const { return libraries_.contains(name); }
   bool runtime(const std::string& id) const { return runtimes_.contains(id.substr(0, id.find('@'))); }
-  // The packages, whoever's, that bring a library.
-  std::set<std::string> packages_of(const std::string& library) const;
 
  private:
   bool told_ = false;
   std::set<std::string> examples_, packages_, libraries_, runtimes_;
-  std::multimap<std::string, std::string> brought_by_;  // library → package
 };
 
 // The packages hub.toml asks for: the names in its [packages].

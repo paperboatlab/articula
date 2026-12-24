@@ -9,7 +9,7 @@ import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
 import type { Message } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
 import type { Edge, Node } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   Connection,
   ExportMode,
@@ -305,6 +305,9 @@ export type OpenStep =
 export const exampleWords = (name: string) =>
   `${name} is an example: it opens read-only. Copy it to a folder to change it`;
 
+/** An undo's step is made in the model whose history it is of, and another one shows by now (#607). */
+const LEFT = new Error("another model shows");
+
 /** Whether a `saveText` failed because the text never reached the file, not because omc can't read what was written. */
 export const notWritten = (e: Error) => "notWritten" in e;
 
@@ -587,15 +590,13 @@ export function useStudioStore(
         if (exprs.length) await inLive((text) => drawLive(omc, text, from, cls, { exprs }));
         return "";
       }
-      /** Whether the model it is for still shows, asked before anything is noted of it: the journal, the undo and that
-       *  something isn't saved are the shown model's. After Don't save it is another one: a change says so, an undo
-       *  does nothing. */
+      /** The model it is for still shows, asked before anything is noted of it: the journal, the undo and that something
+       *  isn't saved are the shown model's. After Don't save it is another one: a change says so, an undo isn't made. */
       const still = () => {
-        if (!shows(of) && !back) throw new Error(`Not changed: ${of?.model ?? "the model"} doesn't show any more`);
-        return shows(of);
+        if (!shows(of)) throw back ? LEFT : new Error(`Not changed: ${of?.model ?? "the model"} doesn't show any more`);
       };
       const before = of ? await catchUp(of) : null;
-      if (!still()) return "";
+      still();
       let edits = due();
       if (asked.length && !edits.length) return "";
       const had = current.current;
@@ -617,7 +618,7 @@ export function useStudioStore(
           const saved = gone.sent.length > 0 && left.length === journal.current.length;
           const ask = { ...of, ...back, ...(saved ? {} : { calls: callsOf(left) }) };
           const kept = await own(() => omc.op<{ own: boolean }>("put_back", ask));
-          if (!still()) return "";
+          still();
           if (kept.own) journal.current = left;
           else note({ back });
           continue;
@@ -631,12 +632,12 @@ export function useStudioStore(
             .trim();
           throw new Error(why || `omc refused ${expr.slice(0, expr.indexOf("("))}`);
         }
-        if (!still()) return "";
+        still();
         note({ expr });
       }
       setDirty(true);
       const now = await refresh(step ?? true);
-      if (!still()) return "";
+      still();
       // dirty while the model differs from what was saved: an undo back to it leaves the dot (#252)
       const was = baseline.current;
       if (had && before !== null)
@@ -651,25 +652,29 @@ export function useStudioStore(
     [omc, live, inLive, own, callOf, refresh, catchUp, setDirty, keepEdited],
   );
 
+  const failed = useCallback(
+    (e: Error) => {
+      setNotice({ text: e.message, failed: true });
+      void enqueue(() => refresh(true)); // omc may have applied some of it; show what it has
+    },
+    [enqueue, refresh],
+  );
   const edit = useCallback(
-    (exprs: Edit[], back?: Own) => {
-      // a key just as another model opens: the step is still one of the model before (#607)
-      if (back && back.of !== ledger.current.mine.of) return Promise.resolve();
+    (exprs: Edit[]) => {
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
       return locked.current
         ? writable()
-        : change(() => run(exprs, of, back)).then(
-            (words) => say(words, true), // on the canvas: that Ctrl Z did nothing
+        : change(() => run(exprs, of)).then(
+            (words) => say(words),
             (e: Error) => {
-              setNotice({ text: e.message, failed: true });
-              void enqueue(() => refresh(true)); // omc may have applied some of it; show what it has
+              failed(e);
               throw e;
             },
           );
     },
-    [change, enqueue, run, refresh, say, writable],
+    [change, failed, run, say, writable],
   );
 
   /** The drawn icon `d` into the class, in omc or in the shared hub's live text: what was changed in it and nothing
@@ -803,14 +808,46 @@ export function useStudioStore(
     () => [{ id: "model", position: { x: 0, y: 0 }, data: ledger.current.mine }],
     [model],
   ); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The step an undo or a redo goes to, in its turn (`inTurn`). Rejects when it isn't made: the history has it still. */
+  const goTo = async ([one]: OwnNode[]) => {
+    await writable();
+    const m = current.current;
+    try {
+      if (!m || one!.data.of !== ledger.current.mine.of) throw LEFT;
+      say(await run([], { model: m.name, from: m.file }, one!.data), true); // on the canvas: that Ctrl Z did nothing
+    } catch (e) {
+      if (e !== LEFT) failed(e as Error);
+      throw e;
+    }
+  };
+  const seen = useRef<StudioModel | null>(null);
+  const unseen = useRef<(() => void)[]>([]);
+  useLayoutEffect(() => {
+    seen.current = model;
+    for (const drawn of unseen.current.splice(0)) drawn();
+  }, [model]);
+  /** An undo or a redo is a job of the queue: it goes back from what the edits before it have made (paperboat-ui#654),
+   *  once that is drawn, as the history knows no other. */
+  const inTurn = useCallback(
+    (go: () => Promise<void>) => {
+      const { canUndo, canRedo } = steps.current;
+      const any = canUndo || canRedo || dirtyNow.current || changingNow.current; // else it changes nothing
+      void (any ? change : enqueue)(async () => {
+        while (seen.current !== current.current) await new Promise<void>((drawn) => unseen.current.push(drawn));
+        await go();
+      });
+    },
+    [change, enqueue],
+  );
   const history = useUndo<OwnNode, Edge>(
     canvas,
     NO_EDGES,
-    (to) => void edit([], (to as OwnNode[])[0]!.data).catch(() => undefined),
+    goTo,
     () => undefined,
     historyOf(model),
     !live && !drawing,
     states,
+    inTurn,
   );
   // useUndo hands out new functions every render; the actions keep one pair
   const steps = useRef(history);

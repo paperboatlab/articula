@@ -95,7 +95,7 @@ test("the first run's Modelica Standard Library offer: Install, Replace, Not now
     ]);
     // refused: paperboat's words, and yours is still there
     assert.deepEqual(await toasts(), [
-      "failed: modelica-standard-library wasn't installed · paperboat: ModelicaServices is in its way · yours is kept",
+      "failed: modelica-standard-library wasn't installed · ModelicaServices is in its way · yours is kept",
     ]);
 
     // Not now (or Esc) and Keep mine: answered once, so the server never asks again

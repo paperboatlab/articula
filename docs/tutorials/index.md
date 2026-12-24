@@ -26,7 +26,7 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 
 > [!note] Picture: articula-tutorials-decay
 > **Shows:** one curve that falls from 1 to 0.
-> **State:** the example *01 First-order decay*, run once; only the plot of `x`.
+> **State:** the example *01 First-order decay*, 500 output intervals in **Simulation setup**; run once; only the plot of `x`.
 > **Crop:** 16:10, for the gallery.
 > **Place:** table *Examples*, row 1, column 1.
 > **Alt:** A plot of an exponential decay.

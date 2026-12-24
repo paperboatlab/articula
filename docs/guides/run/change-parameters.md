@@ -4,7 +4,7 @@ After a first run you can try other parameter values without building the model 
 
 > [!note] Picture: articula-change-parameters-runs
 > **Shows:** two runs with different damping, and the changed parameter.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once, then `d` set to 2 under **Parameters** and **Re-simulate** pressed; `x` ticked; the panel on **Plots**.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; 500 output intervals in **Simulation setup**; run once, then `d` set to 2 under **Parameters** and **Re-simulate** pressed; `x` ticked; the panel on **Plots**.
 > **Labels:** 1 the runs, 2 the changed parameter, 3 **Keep in model**.
 > **Crop:** the Simulate panel.
 > **Alt:** Two oscillations in one plot, the earlier one dashed, and the parameter d below.
@@ -35,6 +35,13 @@ Articula keeps the last six runs of a model. Each has a chip under the plot with
 ## When the model is built again
 
 Some changes go deeper than a number, and the next run builds the program again. That is so when you change the text or the diagram, the start or stop time, the number of output intervals, the tolerance, the signal of an input, or what the result holds. **Re-simulate** notices this by itself.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| *Tanks ran without n = 4* | OpenModelica can't change this value in a program that is built, and the line below the message says why: it sets the size of an array, it is final, or it is worked out from other values. The run has the model's own value. Press **Keep in model**, then {kbd}`Ctrl R`: the model is built with the new one. |
+| *n takes a whole number, not 2.5* | The parameter is an Integer. Type a whole number. |
 
 ## See also
 

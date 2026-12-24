@@ -6,7 +6,7 @@ Articula is an editor for Modelica, a language for models made of equations. You
 
 > [!note] Picture: articula-overview-window
 > **Shows:** the whole window with a double pendulum in 3D and the angles of its two joints.
-> **State:** the example *05 Double pendulum* copied to a folder `pendulum`, `DoublePendulum` open in the **3D** view; run once, paused at about 1.2 s; `revolute1.phi` and `revolute2.phi` ticked; the panel on **Plots**.
+> **State:** the example *05 Double pendulum* copied to a folder `pendulum`, `DoublePendulum` open in the **3D** view; 500 output intervals in **Simulation setup**; run once, paused at about 1.2 s; `revolute1.phi` and `revolute2.phi` ticked; the panel on **Plots**.
 > **Crop:** whole window.
 > **Place:** Also in `tutorials/index.md`, table *Examples*, row 2, column 2.
 > **Alt:** The Articula window with a double pendulum in the 3D view and two curves beside it.

@@ -1,69 +1,115 @@
 # Simulation settings
 
-**Simulation setup**, from the solver chip in the notch or {menu}`Model > Simulation setup…`. **Done** keeps them; **Defaults** resets them; **Simulate** runs.
+Every setting of a run: what it does, which values it takes, and what it is at first. {menu}`Model > Simulation setup…` opens them, and so does the solver in the notch. Each model has a setup of its own.
+
+In the dialog, **Reset** puts one value back and **Defaults** all of them. **Simulate** closes the dialog and runs the model.
 
 ## Solvers
 
-| Name in the dialog | Kind |
-| --- | --- |
-| DASSL (default) | Implicit, for stiff systems and DAEs |
-| IDA | Implicit (SUNDIALS) |
-| CVODE | SUNDIALS |
-| GBODE | Adaptive |
-| Runge–Kutta 4 | Fixed step |
-| Heun (RK2) | Fixed step |
-| Euler | Fixed step, explicit |
-| Implicit Euler | Fixed step |
-| Trapezoid | Fixed step |
+A solver is the method that steps through time. The dialog sorts them into three groups. An **implicit** solver works out each step from the state at its end: that costs more, but on a stiff model it can take far longer steps. An **adaptive** solver chooses its steps itself, as DASSL, IDA and CVODE do too. With a **fixed step**, each output interval is one step.
+
+The last column is an example: the error in the position of the mass in *02 Mass-spring-damper* after ten seconds, with the tolerance 1e-6 and 500 output intervals.
+
+| Solver | Steps | Order | Good for | Error |
+| --- | --- | --- | --- | --- |
+| **DASSL** | Its own | Up to 5 | Almost every model. Articula starts with it | 0.1 % |
+| **IDA** | Its own | Up to 5 | Large models | 0.1 % |
+| **CVODE** | Its own | Up to 5 | Comparing with an FMU, which uses it too | Below 0.01 % |
+| **Implicit Euler** | One per interval | 1 | Stiff models that need steps of one length | 63 % |
+| **Trapezoid** | One per interval | 2 | Oscillations, which it doesn't damp | 0.3 % |
+| **GBODE** | Its own | 4 | Models that run smoothly | 0.01 % |
+| **Runge–Kutta 4** | One per interval | 4 | Steps of one length, with a small error | Below 0.01 % |
+| **Heun (RK2)** | One per interval | 2 | Steps of one length, with half the work of Runge–Kutta 4 | 0.5 % |
+| **Euler** | One per interval | 1 | Comparing with a program that uses it too | 168 % |
+
+The order says how fast the error shrinks with the steps. Halve the steps, and the error falls to a half with order 1, to a quarter with order 2, and to a sixteenth with order 4.
 
 ## General
 
-| Name | Values | Default | Meaning |
+| Setting | Values | At first | What it does |
 | --- | --- | --- | --- |
-| Tolerance | above 0, below 1 | 1e-6 | For DASSL, IDA, CVODE and GBODE |
-| Output intervals | 1 to 1,000,000 | 500 | Points in the result |
-| Start time | seconds | 0 | Must be before the stop time |
-| Stop time (in the notch) | above 0 | the model's `experiment(StopTime)`, else 1 | End of the run |
+| **Tolerance** | Above 0, below 1 | 1e-6 | The error that a solver may make in one step, relative to the value. Only for solvers that choose their own steps |
+| **Output intervals** | 1 to 1,000,000 | 500 | The points of the result: one more than there are intervals. A solver with one step per interval takes as many steps |
+| **Start time** | Seconds, before the stop time | 0 | Where the run begins |
+| **stop**, in the notch | Seconds, above 0 | 1 | Where the run ends |
+
+A model can bring its own values for these four in an [annotation](#keep-in-the-model). They then stand in the place of the usual ones.
 
 ## Output
 
-| Name | Values | Default | Meaning |
-| --- | --- | --- | --- |
-| Format | mat, csv | mat | mat keeps the parameters; csv does not |
-| Variable filter | regular expression | all | Which variables to keep |
-| Protected variables | on, off | off | Keep protected variables |
-| Equidistant grid | on, off | on | Points at equal steps |
-| Values at events | on, off | on | Keep the values at events |
+| Setting | At first | What it does |
+| --- | --- | --- |
+| **Format** | **mat** | **mat** keeps everything. **csv** leaves out the parameters and what stays constant because of them |
+| **Variable filter** | Empty: all | Keeps the variables whose whole name matches a [regular expression](https://en.wikipedia.org/wiki/Regular_expression). `x` keeps only `x`, and `x\|load\..*` also everything in the part `load` |
+| **Protected variables** | Off | Adds the variables that a class keeps to itself |
+| **Equidistant grid** | On | One point for each output interval. Off, one for each step of the solver, so that there are more where much happens |
+| **Values at events** | On | Two more points for each event, just before and just after it. Without them a jump looks like a slope |
+
+After a run with a filter or with **csv**, the [[guides/see-results/view-in-3d|3D view]] doesn't move.
 
 ## Simulation flags
 
-| Name | Values | Meaning |
+These go to the program that OpenModelica builds from the model.
+
+| Setting | Values | What it does |
 | --- | --- | --- |
-| Initialization | symbolic, none | `-iim` |
-| Override | `name=number`, separated by commas | Values for every run |
-| More flags | `-name` or `-name=value`, separated by spaces | Other runtime flags. `-r`, `-override` and `-s` are refused |
-| Log (-lv) | Statistics, Initialization, Solver steps, Nonlinear systems | Extra log output |
+| **Initialization** | **symbolic**, **none** | **symbolic** finds a state in which all equations hold. **none** takes the start values as they stand |
+| **Override** | `d=2, k=20` | Gives parameters other values in every run of this setup. The model keeps its own |
+| **More flags** | `-name` or `-name=value` | Any other option of the program, with spaces between them |
+| **Log** | **Statistics**, **Initialization**, **Solver steps**, **Nonlinear systems** | Writes down more about the run. When a run stops, its card shows the log |
+
+Two options that help now and then:
+
+| Under **More flags** | What it does |
+| --- | --- |
+| `-maxStepSize=0.1` | No step is longer than 0.1 s. For [[guides/run/set-up-a-simulation#catch-a-short-pulse\|a short pulse]] that DASSL or GBODE steps over |
+| `-gbm=dopri45` | GBODE takes another method of its family, here the one by Dormand and Prince |
+
+`-s`, `-r` and `-override` are refused here: *-s=ida is the setup's own: set it there*.
 
 ## Keep in the model
 
-On by default, off for examples. **Done** writes what changed as `experiment(StartTime, StopTime, Tolerance, Interval)` and `__OpenModelica_simulationFlags(…)`, and they are read back when the model opens. Off, the setup is kept for the model in your browser.
+With **Keep in the model** on, **Done** and **Simulate** write what you changed into the model's text. Whoever opens the model gets the same setup, in Articula and in OMEdit. This setup has the solver Runge–Kutta 4 and a stronger damper:
+
+```modelica
+annotation(experiment(StartTime = 0, StopTime = 10, Tolerance = 1e-6, Interval = 0.02),
+  __OpenModelica_simulationFlags(s = "rungekutta", override = "d=2"));
+```
+
+| In the text | Setting |
+| --- | --- |
+| `StartTime`, `StopTime`, `Tolerance` | Those of [General](#general) |
+| `Interval` | The time between two points. Ten seconds in 500 intervals make 0.02 s |
+| `s`, `iim`, `override`, `lv` | Solver, **Initialization**, **Override**, **Log** |
+| `emit_protected` | **Protected variables** is on |
+| `noEquidistantTimeGrid`, `noEventEmit` | **Equidistant grid** or **Values at events** is off |
+| Any other name | **More flags** |
+
+Off, the setup stays in your browser. That is always so for an example, which can't be changed, and for **Format** and **Variable filter**.
 
 ## Input signals
 
-| Signal | Values |
-| --- | --- |
-| constant | value (default 0) |
-| step | height, start time |
-| ramp | slope, start time |
-| sine | amplitude, frequency in Hz |
+A model with inputs has a row for each of them above the plot. [[guides/run/drive-inputs|Give an input a signal]] shows how to use them.
 
-A Boolean input is constant true or false, or true from a time on.
+| Signal | You give | The input is |
+| --- | --- | --- |
+| **constant** | **value** | That value, from start to end |
+| **step** | **height**, **at t** | 0, and from the time **at t** on the height |
+| **ramp** | **slope**, **at t** | 0, and from then on the slope times the seconds that have passed since |
+| **sine** | **amp**, **Hz** | *amp* · sin(2π · *Hz* · time) |
+
+A Boolean input is true with any constant but 0. With **step** or **ramp** it turns true at the time **at t**. An input without a signal keeps its start value, or 0.
 
 ## Limits
 
-A run is ended after 5 minutes.
+| What | Limit |
+| --- | --- |
+| The time a run may take, building included | Five minutes. A run that needs longer doesn't finish. It says *omc did not answer … within 300 s* |
+| Runs that are kept | The last six of each model, for as long as the window is open |
+| Runs at the same time | One. In a shared hub one for everybody |
 
 ## See also
 
-- [[guides/run/set-up-a-simulation|Set up a simulation]]
-- [[concepts/runs|Runs]]
+- **Topics:** [[guides/run/set-up-a-simulation|Set up a simulation]], [[guides/run/fix-a-stopped-run|Fix a stopped run]]
+- **Concepts:** [[concepts/runs|Runs]]
+- **Reference:** [[reference/results|Results]]

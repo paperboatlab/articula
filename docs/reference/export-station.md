@@ -1,62 +1,136 @@
 # Station export
 
-Writes a model as a `.pst` station: C++ of the model's equations, built to a WebAssembly module, for Simplicial. Only a model or a block can be exported.
+**Station** and **Linear station** in the export dialog write a model as a `.pst` file, which runs in Simplicial. This page says what the file takes along, which parts of Modelica it can hold, and what to do about the others. [[guides/share/export-a-station|Export a station]] shows the steps.
 
-Find it in {kbd}`Ctrl E`, under **For Paperboat**, or `articula export … --as station` and `--as linear-station`.
+## The two kinds
 
-## Kinds
+| Kind | What it is |
+| --- | --- |
+| **Station** | The whole model, with all that isn't linear and with its events |
+| **Linear station** | The model close to an operating point, as four matrices: `der(x) = A*x + B*u` and `y = C*x + D*u`. Its inputs and outputs are counted from their values at that point |
 
-| Kind | Default file | What it is |
-| --- | --- | --- |
-| Station | `stations/<model>.pst` | The model as it is, nonlinear, events included |
-| Linear station | `stations/<model>-linear.pst` | The model linearised at an operating point, as one block with ẋ = A x + B u, y = C x + D u. Inputs and outputs are counted from their values there, and x starts at 0 |
+The files go to the folder `stations`. They have the name of the model in small letters with hyphens: `SpeedControl` becomes `speed-control.pst`, or `speed-control-linear.pst`. The station has this name too.
+
+Only a model or a block can be exported, and it needs an input, an output or a parameter. The build runs in a container, so it needs Podman or Docker and no compiler. When it fails, no file is written.
 
 ## Options
 
-| Name | Values | Default | Meaning |
+| Option | For | At first | What it does |
 | --- | --- | --- | --- |
-| Path | Auto, Equations | Auto | Both are the equations path |
-| Operating point: Parameters | `name = value` | none | Linear station: parameter changes for the linearisation only |
-| Operating point: At (s) | seconds | 0 | Linear station: the time; inputs are 0 |
+| **Save to** | Both | `stations/<name>.pst` | The place of the file, counted from the open folder |
+| **Path** | **Station** | **Auto** | **Auto** and **Equations** do the same |
+| **Parameters** | **Linear station** | None | Other values at the operating point, such as `phi0 = 0.1`. The model keeps its own |
+| **At** | **Linear station** | 0 | The time of the operating point, in seconds. The inputs are 0 there |
 
-## What is in the station
+## What arrives in Simplicial
 
-- The model's parameters are properties of its object, also those bound to them in parts.
-- A parameter that decides the model's structure may be fixed at its value. The export's notes name it.
-- A state with `fixed = true` starts at its `start` value, shown as `<state>_start`.
-- A multibody model draws its shapes in Simplicial. A cone, pipe, gear wheel or spring is drawn as a cylinder, and a CAD file as its box.
-- The station's name is the model's short name in kebab case.
+This room has an electric heater, which somebody switches on and off:
 
-The initial equations are solved with every input at 0, because the station starts before any input arrives. OpenModelica uses the inputs' values at the start.
+```modelica
+model Heater "A room with an electric heater"
+  parameter Real C = 5000 "Heat that the room stores for each degree, in J/K";
+  parameter Real G = 100 "Heat that it loses for each degree, in W/K";
+  parameter Real tau = C/G "Time constant in s";
+  Modelica.Blocks.Interfaces.BooleanInput on "The heater is on";
+  Modelica.Blocks.Interfaces.RealOutput T(start = 18, fixed = true) "Temperature in °C";
+  Modelica.Blocks.Interfaces.BooleanOutput warm "Warm enough";
+equation
+  C * der(T) = (if on then 2000 else 0) - G * (T - 10);
+  warm = T > 21;
+end Heater;
+```
+
+In Simplicial it is a block with the input `on` and the outputs `T` and `warm`. The thing behind it has three properties: `C`, `G` and `T_start`.
+
+| In the model | In the station |
+| --- | --- |
+| `RealInput`, `RealOutput` | An input or output with the same name |
+| `BooleanInput`, `BooleanOutput` | The same. An input counts as true when its signal isn't 0, and an output is 0 or 1 |
+| An array, such as `RealInput u[2]` | One for each element: `u[1]` and `u[2]` |
+| A parameter of the model, `C` | A property with the same name. A Boolean one is 0 or 1 |
+| A parameter that follows from others, `tau` | No property. When you change `C`, it follows |
+| A parameter of a part | No property. [[guides/write/set-parameters\|Join it to a parameter of the model]] to make it one |
+| A parameter that decides how the model is built: the size of an array, or whether a part is there | No property. It keeps its value, and the export says *parameter n = 3 is fixed in the station* |
+| A start value, `T(start = 18)` | A property, `T_start`. That of `joint.phi`, inside a part, is `joint_phi_start` |
+| An `assert` | Nothing. The station goes on where a run in Articula would stop |
+| The icon | The face of the block |
+| Bodies of `MultiBody` | A scene in 3D. Boxes, spheres and cylinders look as they do in Articula. Pipes, gears and springs become cylinders, and shapes from a CAD file boxes |
+
+A station begins before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations at its start with every input at 0.
+
+## Library parts in a station
+
+These parts of the Modelica Standard Library were tried, each in a small model. The first column has the last word of the library's name, as in `Modelica.Blocks.Continuous`.
+
+| Library | In a station | Not in a station |
+| --- | --- | --- |
+| Continuous | `Integrator`, `Derivative`, `FirstOrder`, `PI`, `PID`, `LimPID`, `TransferFunction`, `StateSpace`, `LowpassButterworth`, `CriticalDamping` | `Filter` |
+| Nonlinear | `Limiter`, `VariableLimiter`, `SlewRateLimiter`, `DeadZone` | `FixedDelay`, `PadeDelay` |
+| Logical | `And`, `Switch`, `GreaterThreshold`, `LessThreshold` | `Hysteresis`, `OnOffController`, `Timer`, `TriggeredTrapezoid` |
+| Math | `Gain`, `Feedback`, `Product`, `Sqrt`, `Max`, `MultiSum` | |
+| Sources | `Step`, `Ramp`, `Sine`, `ExpSine`, `CombiTimeTable` | `Pulse`, `SawTooth`, `Trapezoid`, `BooleanPulse`, `TimeTable` |
+| Tables | `CombiTable1Ds`, `CombiTable2Ds` | |
+| Discrete, Noise | | `ZeroOrderHold`, `UniformNoise` |
+| Analog | `Resistor`, `Capacitor`, `Inductor`, `RotationalEMF`, `IdealDiode`, `IdealClosingSwitch`, `IdealOpAmp3Pin` | `Diode` of the semiconductors |
+| Rotational | `Inertia`, `Damper`, `SpringDamper`, `IdealGear`, `ElastoBacklash` | `BearingFriction`, `Clutch`, `LossyGear` |
+| Translational | `Mass`, `SpringDamper`, `ElastoGap`, `MassWithStopAndFriction` | |
+| MultiBody | `Revolute`, `Prismatic`, `Body`, `BodyShape` | `BodyBox`, `BodyCylinder` |
+| HeatTransfer | `HeatCapacitor`, `ThermalConductor`, `Convection`, `BodyRadiation` | |
+| StateGraph, Fluid | | `Step`, `OpenTank` |
+
+Three ways around:
+
+- **Bodies in space** need a world that doesn't draw its axes: `inner World world(animateWorld = false)`. Take `BodyShape` in place of `BodyBox`, and give it a mass.
+- **A square wave** comes from a `CombiTimeTable` that repeats: `table = [0, 0; 0.5, 0; 0.5, 1; 1, 1]` with `extrapolation = Modelica.Blocks.Types.Extrapolation.Periodic`.
+- **A switch with a gap**, as in `Hysteresis`, is one equation: `on = u > 1 or pre(on) and u > 0`, with `Boolean on(start = false, fixed = true)`.
 
 ## What a station cannot take
 
-The export refuses these, naming them:
+The export names what it finds, and writes no file.
 
-- `terminate`;
-- a `when` inside an `if` or `for` equation, or an `if` or `for` inside a `when`;
-- a `when` statement in an algorithm;
-- `sample` and clocked partitions;
-- `delay` and `spatialDistribution`;
-- `initial()` outside a `when` condition, and `terminal()`;
-- `floor`, `ceil`, `integer`, `div`, `mod` and `rem` outside `noEvent`, except in the body of a `when`;
-- `initial algorithm`;
-- initial equations that are not as many as the states that are not fixed (a model with none starts each such state at its `start`);
-- tables read from a file (`tableOnFile = true`); tables given in the model work;
-- external functions: with a binary library only, with includes outside the library's folders, with a record argument, an array or `String` output, more than one output, a computed `String` argument, or a language other than C.
+| In the model | The message says | What to do |
+| --- | --- | --- |
+| `sample()`, a clock, or a part that has one | *it uses sample(), a sampled or clocked part* | Leave the sampled part out of the model and build it in the flow |
+| `delay()`, `spatialDistribution()` | *it uses delay()* | Put a [Transport Delay](pb:simplicial/reference/blocks/continuous/transport_delay) into the flow |
+| An `algorithm` section in a model, or an `initial algorithm` | *it has \<algorithm\> equations* | Write equations |
+| A function written in Modelica | *calls f()* | If it is one formula, add `annotation(Inline = true)` to the function |
+| `floor`, `ceil`, `integer`, `div`, `mod` or `rem` | *it calls floor() outside noEvent()* | Write `noEvent(floor(x))` |
+| An equation that has to be solved for its unknown, such as `y^2 + y = u` | *is implicit in y* | Solve it by hand: `y = -0.5 + sqrt(0.25 + u)` |
+| An `if` around the equations in a `when` | *assigns no discrete variable* | Put the `if` into the equation: `d = if u > 2 then 1 else 2` |
+| `terminate()`, `terminal()`, or `initial()` outside a `when` | *it calls terminate()* | Leave it out |
+| More or fewer initial equations than there are states to start | *2 initial equations for 1 state not fixed (x)* | Give one start value or equation for each |
+| A table that is read from a file | *the table t is read from a file* | Put the data into the model, as [[guides/share/import-data\|importing a data table]] does |
+| An external function whose C source isn't there, or one with a record, a computed text or several results | *it calls the external function …* | Export an [[guides/share/export-an-fmu\|FMU]] for another program |
 
-## Needs
+## When a station stops
 
-Simplicial, and podman or docker to build the module. No compiler is needed. Without a module no `.pst` is written.
+Some equations of a model must be solved together, at every step. When that fails during a run, Simplicial stops and its log has one of these messages:
 
-## Example
+| Message | Cause and fix |
+| --- | --- |
+| *the torn set of equations … is singular at t = …* | At this moment the equations have no single solution, for example when a mechanism is stretched out. Give the model a little friction or elasticity there |
+| *the nonlinear torn set of equations … did not converge at t = …* | The search for the solution started too far away. Give the unknowns `start` values close to what you expect |
+| *the initial problem for … did not converge at t = 0* | The same at the start: better start values, or `fixed = true` where you know the value |
+| *the event iteration at t = … did not settle in 100 rounds* | Two conditions switch each other on and off. Leave a gap between them |
+
+## On the command line
 
 ```sh
-articula export Lag.mo --model Lag --as station --out stations/lag.pst
+articula export Tank.mo --model Tank --as station --out stations/tank.pst
 ```
+
+After a minute or two it prints:
+
+```text
+wrote stations/tank.pst (1120833 bytes)
+  ODE: no events, no external functions
+  with its station module (station.wasm)
+```
+
+The lines below the first are notes on the station. A parameter that became no property is named here too. All options: [[reference/commands#the-command-line|Commands]].
 
 ## See also
 
-- [[guides/share/export-a-station|Export a station]]
-- [[concepts/stations|Stations]]
-- [[technical/station-generator|The station generator]]
+- **Topics:** [[guides/share/export-a-station|Export a station]], [[guides/write/choose-the-interface|Choose inputs and outputs]]
+- **Concepts:** [[concepts/stations|Stations]]
+- **For developers:** [[technical/station-generator|The station generator]]

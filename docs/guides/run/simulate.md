@@ -4,7 +4,7 @@ A simulation computes every variable of a model from a start time to a stop time
 
 > [!note] Picture: articula-simulate-done
 > **Shows:** the notch open after a run.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once; the notch open.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; 500 output intervals in **Simulation setup**; run once; the notch open.
 > **Labels:** 1 **Simulate**, 2 the stop time, 3 the solver, 4 the balance, 5 the **⋮** menu.
 > **Crop:** the notch, and the plot beside it.
 > **Place:** Also in `reference/interface.md`, section *The notch*, after its first paragraph.
@@ -27,7 +27,7 @@ When a model says how long it wants to run, the notch starts with that time. Oth
 
 Nearly all of a first run goes into building a program from the model: a second or two for a small one, much longer for one with thousands of equations. The run itself takes a fraction of a second for most models. When you only change a number, the build can be left out: [[guides/run/change-parameters|Run again with other values]].
 
-**Stop** in the notch ends a run at any time, and so does {kbd}`Ctrl C` when nothing is selected. A run that takes longer than five minutes, its build included, is ended by Articula.
+**Stop** in the notch ends a run at any time, and so does {kbd}`Ctrl C` when nothing is selected. A run has five minutes, its build included. One that needs longer doesn't finish: stop it, and give it a shorter stop time.
 
 ## Choose what runs
 

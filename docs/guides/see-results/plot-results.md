@@ -38,7 +38,7 @@ Some behaviour shows best without time. For the mass on a spring, *02 Mass-sprin
 
 > [!note] Picture: articula-plot-results-xy
 > **Shows:** the velocity over the position: a spiral.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once; **+ New plot**, **x–y**, `x` across and `v` up; the panel on **Plots**.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; 500 output intervals in **Simulation setup**; run once; **+ New plot**, **x–y**, `x` across and `v` up; the panel on **Plots**.
 > **Crop:** the Simulate panel.
 > **Alt:** A plot of velocity over position: a spiral that ends at the origin.
 > **Caption:** Velocity over position. The spiral ends where the mass comes to rest.

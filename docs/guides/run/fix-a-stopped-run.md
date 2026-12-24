@@ -87,7 +87,7 @@ Open {menu}`Model > Simulation setup…`, choose **Initialization**, **Solver st
 | --- | --- |
 | *Circular Equalities Detected* or *index Reduction … failed* | The model is balanced but has no single solution. The usual case is a circuit without a `Ground`: nothing says what its voltages are measured from. Add one. |
 | *Too few equations* or *Too many equations* | The model can't be built: [[guides/run/check-a-model\|Check a model]]. |
-| The run takes minutes, then ends | It reached the limit of five minutes. Shorten the stop time, or look for a variable that switches back and forth very fast. |
+| *omc did not answer … within 300 s* | The run needed longer than five minutes, its build included. Shorten the stop time, or look for a variable that switches back and forth very fast. |
 
 ## See also
 

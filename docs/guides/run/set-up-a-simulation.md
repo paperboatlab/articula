@@ -4,7 +4,7 @@ Most models run well with the settings Articula starts with. Open **Simulation s
 
 > [!note] Picture: articula-set-up-a-simulation-dialog
 > **Shows:** the Simulation setup dialog on its first tab.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; {menu}`Model > Simulation setup…`; tab **General**; **Keep in the model** on.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; {menu}`Model > Simulation setup…`; tab **General**, with DASSL, 1e-6 and 500 output intervals; **Keep in the model** on.
 > **Crop:** the dialog.
 > **Place:** Also in `reference/interface.md`, section *Simulation setup*, after its first paragraph.
 > **Alt:** The Simulation setup dialog with the solver, the tolerance, the number of output intervals and the start time.
@@ -39,6 +39,23 @@ Euler takes the speed at the start of each step for the whole step, and the smal
 ## Set the tolerance
 
 **Tolerance** is the error that DASSL, IDA, CVODE and GBODE may make in a step, relative to the value. The default 1e-6 is right for most models. To see how exact a result is, run once more with 1e-8 and compare: digits that stay the same can be trusted. The last position of the mass moves from 0.00822 m to 0.00823 m, so its first two digits were right.
+
+## Catch a short pulse
+
+A solver that chooses its steps can step over something short. Here a valve opens for half a second, in a run of 1000 seconds:
+
+```modelica
+model Pulse "Fills through a valve that opens for half a second"
+  Real q = if time > 500 and time < 500.5 then 1 else 0 "Flow";
+  Real h(start = 0, fixed = true) "Level";
+equation
+  der(h) = q;
+end Pulse;
+```
+
+The level should rise to 0.5 and stays at 0. Nothing changes for 500 seconds, so DASSL takes long steps, and one of them passes the open valve.
+
+Open the tab **Simulation flags** and type `-maxStepSize=0.1` under **More flags**. No step is longer than a tenth of a second now, and the level ends at 0.5. The sources in `Modelica.Blocks.Sources` don't need this: they tell the solver when they jump.
 
 ## Choose what the result holds
 

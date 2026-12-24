@@ -34,14 +34,14 @@ The tank stays empty until the pump starts at 50 seconds. Then the level rises, 
 
 | Signal | What you give | What the input gets |
 | --- | --- | --- |
-| **constant** | A value | The same value all the time. Every input starts with a constant 0. |
+| **constant** | A value | The same value all the time. Every input begins like this, at its start value or 0. |
 | **step** | A height and a time | 0 until that time, then the height |
 | **ramp** | A slope and a time | 0 until that time, then a straight line upwards |
 | **sine** | An amplitude and a frequency in Hz | A sine wave around 0 |
 
 A Boolean input is always true, always false, or true from a time on.
 
-The signals belong to the open window, not to the model. Nobody else sees them, and when you open the window again, every input starts with 0. For a signal that belongs to the model, place a source from `Modelica.Blocks.Sources` on the diagram and wire it to the input of the part. To drive a model with values that you measured, [[guides/share/import-data|import a data table]].
+The signals belong to the open window, not to the model. Nobody else sees them, and when you open the window again, they are gone. For a signal that belongs to the model, place a source from `Modelica.Blocks.Sources` on the diagram and wire it to the input of the part. To drive a model with values that you measured, [[guides/share/import-data|import a data table]].
 
 An input can be optional, declared with an `if` at its end, such as `RealInput v if useV`. While its condition is false, the model has no such input, and it has no row here. Its signal is kept for the day it comes back.
 

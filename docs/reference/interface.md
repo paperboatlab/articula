@@ -192,7 +192,7 @@ The panel at the right. It shows what OpenModelica makes of the model, and below
 
 > [!note] Picture: articula-interface-simulate
 > **Shows:** Source and Simulate after two runs.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once, then re-simulated with `d` = 2; the panel on **Both**; two plots.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; 500 output intervals in **Simulation setup**; run once, then re-simulated with `d` = 2; the panel on **Both**; two plots.
 > **Labels:** 1 source, both or plots, 2 the flat model or the C++, 3 the plots, 4 time or x–y, 5 **CSV**, 6 the runs, 7 the filter, 8 the parameters, 9 the variables.
 > **Crop:** the panel.
 > **Alt:** The flat model, a plot of two runs, and a list of variables and parameters.

@@ -430,7 +430,9 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     stage("building the FMU");
     const std::string version = in.value("fmi", "2.0"), type = in.value("fmuType", "cs"),
                       solver = in.value("fmu_solver", "cvode");
-    if (version != "2.0" && version != "3.0") throw say("articula.msg.bad-request", {{"why", "FMI is 2.0 or 3.0"}});
+    if (version != "2.0")
+      throw say("articula.msg.bad-request",
+                {{"why", "OpenModelica can't make an FMU for FMI " + version + ": it makes them for FMI 2.0"}});
     if (type != "cs" && type != "me") throw say("articula.msg.bad-request", {{"why", "the FMU is cs or me"}});
     if (solver != "cvode" && solver != "euler")
       throw say("articula.msg.bad-request", {{"why", "the FMU solver is cvode or euler"}});

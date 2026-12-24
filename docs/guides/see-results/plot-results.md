@@ -1,6 +1,6 @@
 # Plot results
 
-After a run, the list below the plot holds every variable of the model with its last value. Tick the ones you want to see. After the first run Articula has ticked up to three of them for you. You can draw them over time or one against another, and look at them in several plots.
+After a run, the list below the plot holds every variable of the model with its last value. Tick the ones you want to see. After the first run Articula has ticked up to three of them for you. You can draw variables over time or one against another, in as many plots as you like.
 
 The examples on this page are two models that come with Articula: a speed controller and a mass on a spring. [[guides/organise/open-examples|Open an example]] shows how to get them.
 
@@ -8,15 +8,15 @@ The examples on this page are two models that come with Articula: a speed contro
 
 The list is grouped by part, because most variables belong to one. Run *06 Speed control* and compare the speed of its shaft with the speed it should have:
 
-1. Type `speed` in the filter above the list.
-2. Tick `w` under **speed**.
+1. Press **+** beside **Plot 1**. The new plot is empty.
+2. Type `speed` in the filter above the list and tick `w` under **speed**.
 3. Clear the filter, open **setpoint** and tick `y`.
 
 ![[data/speed.csv]]
 
-The set point jumps to 10 rad/s at half a second. The shaft gets there after 1.8 seconds, goes a little too far, to 10.7, and settles.
+The set point jumps to 10 rad/s at half a second. The shaft gets there at 1.8 seconds, goes a little too far, to 10.7, and settles.
 
-Why does it take that long? Press **+** for a new plot and tick `tau` under **torque**. The torque stands at 5 N·m, the most that the controller may give, until 1.76 seconds. The shaft can't speed up faster than that.
+Why does it take that long? Press **+** once more and tick `tau` under **torque**. The torque stands at 5 N·m, the most that the controller may give, until 1.75 seconds. The shaft can't speed up faster than that.
 
 Articula remembers the plots of each model, so they are there again after the next run.
 
@@ -40,10 +40,10 @@ Some behaviour shows best without time. For the mass on a spring, *02 Mass-sprin
 > **Shows:** the velocity over the position: a spiral.
 > **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once; **+ New plot**, **x–y**, `x` across and `v` up; the panel on **Plots**.
 > **Crop:** the Simulate panel.
-> **Alt:** A plot of velocity over position: a spiral that ends at the origin.
-> **Caption:** Velocity over position. The spiral ends where the mass comes to rest.
+> **Alt:** A plot of velocity over position: a spiral that winds in towards the origin.
+> **Caption:** Velocity over position. The spiral winds in towards the point where the mass is at rest.
 
-Each turn of the spiral is one swing, and the mass comes to rest in the middle. The pickers above the plot change what stands on each axis.
+Each turn of the spiral is one swing. Every turn is smaller than the one before, and in the middle the mass would be at rest. The pickers above the plot change what stands on each axis.
 
 ## Compare runs
 

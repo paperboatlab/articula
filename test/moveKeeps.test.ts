@@ -325,6 +325,76 @@ test("Delete of one part takes it out of a statement with several, and no other 
   }
 });
 
+const SWITCHED = `within ;
+model Switched "a wire that is there when it is closed"
+  parameter Boolean closed=true;
+  Modelica.Blocks.Sources.Constant one(k=1) annotation (Placement(transformation(extent={{-100,-20},{-60,20}})));
+  Modelica.Blocks.Math.Gain a(k=2.0)  annotation (Placement(transformation(extent={{-20,-20},{20,20}})));
+  Modelica.Blocks.Math.Gain b(k=3.0)  annotation (Placement(transformation(extent={{60,-20},{100,20}})));
+equation
+  connect(one.y,  a.u);
+  if closed then
+    connect(a.y, b.u);
+  end if;
+end Switched;
+`;
+
+test("a wire inside an `if` is deleted with the `if` it leaves empty, and with the part at its end (#565)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-switched-");
+  const file = path.join(tmp, "work", "Switched.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, SWITCHED);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const node = (name: string) => page.locator(`.react-flow__node[data-id="${name}"]`);
+    await node("b").waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500); // the first layout settles
+    const wire = page.locator('.react-flow__edge[data-id="a.y|b.u"]');
+    const without = SWITCHED.replace(/ {2}if closed[\s\S]*end if;\n/, "");
+    /** The file after what is picked is deleted; then Ctrl Z, to the file's own class. */
+    const deleted = async (pick: () => Promise<unknown>) => {
+      await pick();
+      await page.keyboard.press("Delete");
+      await wire.waitFor({ state: "detached" });
+      await markOf(page, true);
+      await page.waitForTimeout(1000); // the canvas settles into one undo step
+      await page.keyboard.press("ControlOrMeta+z");
+      await wire.waitFor({ state: "attached" });
+      await markOf(page, false);
+      await page.waitForTimeout(1000);
+      await page.keyboard.press("ControlOrMeta+Shift+z");
+      await wire.waitFor({ state: "detached" });
+      await markOf(page, true);
+      await page.keyboard.press("ControlOrMeta+s");
+      await markOf(page, false);
+      return fs.readFileSync(file, "utf8");
+    };
+    const onWire = async () => {
+      const [x, y] = await wire.locator("path.react-flow__edge-path").evaluate((path: SVGPathElement) => {
+        const at = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!);
+        return [at.x, at.y] as const;
+      });
+      await page.mouse.click(x, y);
+    };
+    assert.equal(await deleted(onWire), without);
+    await node("b").waitFor();
+    await page.keyboard.press("ControlOrMeta+z");
+    await wire.waitFor({ state: "attached" });
+    await markOf(page, true);
+    await page.waitForTimeout(1000);
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    assert.equal(fs.readFileSync(file, "utf8"), SWITCHED);
+    const part = await deleted(() => node("b").click({ position: { x: 16, y: 8 } }));
+    assert.equal(part, without.replace(/ {2}Modelica\.Blocks\.Math\.Gain b.*\n/, ""));
+  } finally {
+    await close();
+  }
+});
+
 test("a move in a class that goes back to public, with comments in it, changes its place and no other byte (#545)", {
   skip,
   timeout: 300_000,

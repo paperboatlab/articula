@@ -66,7 +66,9 @@ export function restoreExprs(
   const nowWires = new Map(now.wires.map((w) => [key(w), w]));
   // a wire that must change bends is deleted and added again
   const dropped = now.wires.filter((w) => !thenWires.has(key(w)) || bends(thenWires.get(key(w))!) !== bends(w));
-  for (const w of dropped) out.push(x.deleteConnection(model, w.a, w.b));
+  // once where two branches of an `if` have it: one call takes both
+  const cut = new Map(dropped.filter(x.isNamed).map((w) => [key(w), w]));
+  for (const w of cut.values()) out.push(x.deleteConnection(model, w.a, w.b));
   for (const name of Object.keys(now.parts)) if (!then.parts[name]) out.push(x.deleteComponent(model, name));
   // back first, as they were when they went; what the step says otherwise is set below
   const here = { ...now.parts };
@@ -77,7 +79,7 @@ export function restoreExprs(
       return wanted && bends(wanted) === bends(w);
     });
     if (!parts.length && !wires.length) continue;
-    out.push({ of, parts, wires: wires.map((w) => [w.a, w.b]) });
+    out.push({ of, parts, wires: wires.filter(x.isNamed).map((w) => [w.a, w.b]) });
     for (const name of parts) here[name] = of.had.parts[name]!;
     for (const w of wires) nowWires.set(key(w), w);
   }

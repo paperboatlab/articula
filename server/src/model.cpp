@@ -49,6 +49,7 @@
 
 #include "articula/draw.hpp"
 #include "articula/generate.hpp"
+#include "articula/guard.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
 #include "articula/write.hpp"
@@ -326,12 +327,12 @@ bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::
 
 // One of the page's calls to omc. A part that is moved keeps what else its annotation says (#533), where omc's own
 // updateComponent writes the annotation anew. A move or a Delete is made in the class's text where omc has no call for
-// it: a Placement after `constrainedby` is the part's (#539), and omc says there is none; its deleteComponent leaves one
-// of several names in a statement there, and says it is gone (#564); and in a class that goes back to `public` its
-// calls would move the other parts' declarations too (#545).
+// it: a Placement after `constrainedby` is the part's (#539), and omc says there is none; a Delete that omc's call leaves
+// undone (goes_in_text); and in a class that goes back to `public` its calls would move the other parts' declarations
+// too (#545).
 std::string page_call(Omc& omc, const std::string& expr) {
   static const std::regex moves(R"(^\s*updateComponent\(\s*(\w+)\s*,[^,]*,\s*([\w.]+)\s*,)");
-  static const std::regex deletes(R"(^\s*deleteComponent\(\s*(\w+)\s*,\s*([\w.]+)\s*\)\s*$)");
+  static const std::regex deletes(R"(^\s*delete(Component|Connection)\()");
   static const std::regex asks(R"(^\s*getElementAnnotation\(\s*([\w.]+)\.(\w+)\s*\)\s*$)");
   const auto in_text = [&](const std::string& model, const std::string& text) -> std::string {
     const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
@@ -340,11 +341,12 @@ std::string page_call(Omc& omc, const std::string& expr) {
   };
   std::smatch m;
   if (std::regex_search(expr, m, deletes)) {
-    const std::string part = m[1], model = m[2];
+    const std::string model = edited_class(expr);
     std::string text;
     try {
       const std::string was = within(model) + listing(omc, model);
-      if (one_of_several(was, model, part) || goes_public(was, model)) text = drawn(was, model, {expr});
+      if (goes_in_text(was, model, expr) || (m[1] == "Component" && goes_public(was, model)))
+        text = drawn(was, model, {expr});
     } catch (const Said&) {}  // text that isn't read here
     return text.empty() ? omc.call(expr) : in_text(model, text);
   }

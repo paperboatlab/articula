@@ -148,6 +148,20 @@ class Omc {
   void saves(const std::filesystem::path& of, bool held, const std::function<void()>& write);
   // The window made omc hold something else of `file` than it says, by a call that names no class: a text loaded.
   void holds_unsaved(const std::filesystem::path& file);
+  // An edit a window made of the class `cls`, as the page asked for it: one of its calls, or what put_back was given.
+  // Null: a change that can't be made again in a text.
+  struct Edit {
+    std::string cls;
+    nlohmann::json call;
+  };
+  // Those omc took of the classes in `file` since it was read or saved, in order, from every window, and the text it held
+  // then: empty where that isn't known.
+  struct Edits {
+    std::string text;
+    std::vector<Edit> made;
+  };
+  void made(const std::filesystem::path& file, Edit edit);
+  Edits edits(const std::filesystem::path& file);
   // Whether `file`, which omc read, holds something else by now or is gone.
   bool changed_outside(const std::filesystem::path& file);
   // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc

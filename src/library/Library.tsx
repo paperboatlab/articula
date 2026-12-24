@@ -1,7 +1,7 @@
 // The component browser: a package tree, and the cards of the chosen package (or of a search)
 // in a column beside it: vector thumbnails, docstrings, connector summaries, drag-and-drop.
 
-import { Icon, Key, Menu, RemoveKey } from "@paperboatlab/ui";
+import { ActionMenu, type ActionPoint, Icon, Key, RemoveKey } from "@paperboatlab/ui";
 import { BlockIcon } from "@paperboatlab/ui/canvas";
 import { type IconDef, type IconPort } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
@@ -158,7 +158,7 @@ export function ComponentCard({
   omc: OmcClient;
   onPlace: (cls: string) => void;
   /** Right-click or ⋯: the card's menu, at a point on screen. */
-  onMenu?: (cls: string, at: { x: number; y: number }) => void;
+  onMenu?: (cls: string, at: ActionPoint) => void;
 }) {
   const [livePorts, setLivePorts] = useState<ComponentPortSummary[] | undefined>(item.ports);
 
@@ -348,7 +348,7 @@ function TreeNode({
  *  cards of its parts in a second column to the right. A search lights the packages holding a hit. */
 export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, loaded = 0 }: Props) {
   const [query, setQuery] = useState("");
-  const [menu, setMenu] = useState<{ cls: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ cls: string; at: ActionPoint; from: Element | null } | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [mine, setMine] = useState<string[]>([]);
   const [minePackages, setMinePackages] = useState<Record<string, string[]>>({});
@@ -476,7 +476,7 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
                     item={item}
                     omc={omc}
                     onPlace={onPlace}
-                    onMenu={onOpenClass && ((cls, at) => setMenu({ cls, ...at }))}
+                    onMenu={onOpenClass && ((cls, at) => setMenu({ cls, at, from: document.activeElement }))}
                   />
                 ))
             ) : (
@@ -493,28 +493,29 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
         </section>
       )}
       {menu && (
-        <div className="lib-card-menu" style={{ left: menu.x, top: menu.y }}>
-          <Menu
-            label={menu.cls.slice(menu.cls.lastIndexOf(".") + 1)}
-            onClose={() => setMenu(null)}
-            items={[
-              {
-                id: "add",
-                label: model ? `Add to ${model}` : "Add",
-                meta: "double-click",
-                disabled: !model,
-                run: () => onPlace(menu.cls),
-              },
-              "-",
-              { id: "open", label: "Open (read-only)", run: () => onOpenClass?.(menu.cls) },
-              { id: "duplicate", label: "Duplicate into the workspace…", run: () => onExtend?.(menu.cls, "copy") },
-              { id: "extend", label: "Extend into a new model…", run: () => onExtend?.(menu.cls) },
-              "-",
-              { id: "docs", label: "Documentation", run: () => onHelp?.(menu.cls) },
-              { id: "copy", label: "Copy name", run: () => void navigator.clipboard?.writeText(menu.cls) },
-            ]}
-          />
-        </div>
+        <ActionMenu
+          open
+          aria-label={menu.cls.slice(menu.cls.lastIndexOf(".") + 1)}
+          point={menu.at}
+          restoreFocusTo={menu.from as HTMLElement | null}
+          onClose={() => setMenu(null)}
+          entries={[
+            {
+              id: "add",
+              label: model ? `Add to ${model}` : "Add",
+              meta: "double-click",
+              disabled: !model,
+              run: () => onPlace(menu.cls),
+            },
+            "-",
+            { id: "open", label: "Open (read-only)", run: () => onOpenClass?.(menu.cls) },
+            { id: "duplicate", label: "Duplicate into the workspace…", run: () => onExtend?.(menu.cls, "copy") },
+            { id: "extend", label: "Extend into a new model…", run: () => onExtend?.(menu.cls) },
+            "-",
+            { id: "docs", label: "Documentation", run: () => onHelp?.(menu.cls) },
+            { id: "copy", label: "Copy name", run: () => void navigator.clipboard?.writeText(menu.cls) },
+          ]}
+        />
       )}
     </nav>
   );

@@ -176,3 +176,29 @@ test("a narrow window with a model open: Files and Simulate fold so the stage ke
     await browser.close();
   }
 });
+
+test("a library card's menu opens inside a low window, and closing it gives the card the focus back", {
+  skip: skipBuilt,
+  timeout: 60_000,
+}, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 400 } });
+    await openTank(page, dist);
+    await page.getByRole("tab", { name: "Library" }).click();
+    await page.getByLabel("Search components").fill("resistor");
+    const card = page.locator(".library-card").first();
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200); // a scroll closes the menu
+    await card.click({ button: "right" });
+    const menu = page.getByRole("menu", { name: "Resistor" });
+    const at = (await menu.boundingBox())!;
+    assert.ok(at.y >= 0 && at.y + at.height <= 400, `inside the window: ${at.y} to ${at.y + at.height}`);
+    await menu.getByRole("menuitem", { name: "Copy name" }).waitFor();
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached" });
+    assert.ok(await card.evaluate((e) => e === document.activeElement), "the card has the focus");
+  } finally {
+    await browser.close();
+  }
+});

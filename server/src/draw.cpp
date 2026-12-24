@@ -452,6 +452,30 @@ std::string replaced(const Code& c, std::size_t from, std::size_t to, std::strin
   return std::string(c.text.substr(0, from)).append(put).append(c.text.substr(to));
 }
 
+// The bytes [from, to) without their comments
+std::string bare(const Code& c, std::size_t from, std::size_t to) {
+  std::string out;
+  for (const Token& comment : c.lexed.comments) {
+    if (comment.at < from || comment.at >= to) continue;
+    out += c.text.substr(from, comment.at - from);
+    from = comment.at + comment.text.size();
+    if (from == to || out.empty()) continue;
+    if (out.back() == ' ' && c.text[from] == ' ') ++from;
+    else if (word_byte(out.back()) && word_byte(c.text[from])) out += ' ';
+  }
+  return out.append(c.text.substr(from, to - from));
+}
+
+// The text with `put` at `at`; what follows on the line goes to the next where `put` ends in a `//` comment
+std::string put_at(const Code& c, std::size_t at, std::string put) {
+  const std::size_t next = c.text.find_first_not_of(" \t\r", at);
+  const std::vector<Token> comments = Code(put).lexed.comments;
+  if (next != none && c.text[next] != '\n' && !comments.empty() && comments.back().text.starts_with("//") &&
+      put.find('\n', comments.back().at) == none)
+    put += newline(c) + indent(c, at);
+  return replaced(c, at, at, put);
+}
+
 // The text without the statement [first, semi]: with its whole line, when it has one to itself
 std::string without_statement(const Code& c, std::size_t first, std::size_t semi) {
   std::size_t from = c.begin(first), to = c.end(semi);
@@ -576,14 +600,14 @@ Said not_here(const Class& cls, const std::string& name) {
 template <class Statement>
 std::string after(const Code& c, std::size_t word, const std::string& margin, const Statement& statement) {
   const std::size_t at = past_comments(c, c.end(word));
-  return replaced(c, at, at, newline(c) + margin + statement(margin));
+  return put_at(c, at, newline(c) + margin + statement(margin));
 }
 
 // … and before the word `word`, in a class whose own margin is that of its `end`
 template <class Statement>
 std::string before(const Code& c, const Class& cls, std::size_t word, const Statement& statement) {
   const std::size_t found = c.begin(word);
-  if (!starts_line(c, found)) return replaced(c, found, found, statement("") + " ");
+  if (!starts_line(c, found)) return put_at(c, found, statement("") + " ");
   const std::string margin = indent(c, c.begin(cls.end)) + "  ";
   const std::size_t at = line_start(c, found);
   return replaced(c, at, at, margin + statement(margin) + newline(c));
@@ -805,6 +829,36 @@ std::string merged(std::string text, std::string_view model, const std::vector<s
   return with_value(c, part_of(c, model, path[0]), path, value);
 }
 
+// The name `i` of the statement `clause` as a statement of its own, and the text without it. One of several takes the
+// prefixes and the type along; where it has its line to itself, the comment that ends the line too.
+std::pair<std::string, std::string> taken_out(const Code& c, const Class& cls, const Clause& clause, std::size_t i) {
+  const std::vector<Part>& names = clause.names;
+  const auto bytes = [&](std::size_t from, std::size_t to = none) {
+    return std::string(c.text.substr(from, to - from));
+  };
+  const auto ends_line = [&](std::size_t at) { return c.text.find_first_not_of(" \t\r", at) == c.text.find('\n', at); };
+  if (names.size() == 1) {
+    const std::size_t from = c.begin(clause.first), to = past_comments(c, c.end(clause.semi));
+    const bool own_line = starts_line(c, from) && ends_line(to);
+    const std::size_t stop = own_line ? std::min(c.text.find('\n', to), c.text.size() - 1) + 1 : to;
+    const std::string rest = bytes(0, own_line ? line_start(c, from) : from) + bytes(stop);
+    // a `protected` with nothing else under it goes too
+    const auto piece = std::ranges::find(cls.pieces, clause.first, &Piece::first), next = std::next(piece);
+    const std::size_t over = std::prev(piece)->first;
+    const bool last = next == cls.pieces.end() || next->first == next->semi;
+    return {bytes(from, to), last && c.at(over) == "protected" ? without_statement(Code(rest), over, over) : rest};
+  }
+  const std::size_t from = c.begin(names[i].first), to = c.end(names[i].end - 1);
+  const std::size_t stop = c.end(names[i].end), past = past_comments(c, stop);  // past its comma, or the `;`
+  const std::size_t own = (i == 0 || starts_line(c, from)) && ends_line(past) ? past : stop;
+  const std::string rest = bytes(0, from) + bytes(to, stop) + bytes(own);
+  const Code left(rest);
+  const std::size_t at = names[i].first;  // the comma or the `;` now
+  return {bare(c, c.begin(clause.first), c.begin(names[0].first)) + bytes(from, to) + ";" + bytes(stop, own),
+          i + 1 < names.size() ? replaced(left, left.begin(at), left.begin(at + 1), "")
+                               : replaced(left, left.end(names[i - 1].end - 1), left.end(at), ";")};
+}
+
 // setComponentProperties as the Variables sheet sends it: a parameter, public or protected
 std::string as_parameter(const std::string& text, std::string_view model, const Call& call) {
   const std::string flags = call.arg(2), name = call.arg(1);
@@ -816,17 +870,18 @@ std::string as_parameter(const std::string& text, std::string_view model, const 
   const Class cls = class_of(c, model);
   const auto [clause, i] = declaration(cls, name);
   if (!clause) throw not_here(cls, name);
-  if (clause->names.size() != 1) throw refused(name + " shares its statement with others");
-  const bool parameter = clause->type == clause->first + 1 && c.at(clause->first) == "parameter";
+  bool parameter = false;
+  for (std::size_t w = clause->first; w < clause->type; ++w) parameter = parameter || c.at(w) == "parameter";
   if (!parameter && clause->type != clause->first) throw refused(name + " has prefixes only the Text view changes");
-  const std::size_t from = c.begin(clause->first), to = past_comments(c, c.end(clause->semi));
-  const std::string statement = (parameter ? "" : "parameter ") + std::string(c.text.substr(from, to - from));
-  if (clause->hidden == hide) return std::string(c.text.substr(0, from)) + statement + std::string(c.text.substr(to));
+  const std::string prefix = parameter ? "" : "parameter ";
+  const bool several = clause->names.size() > 1;
+  if (clause->hidden == hide && (parameter || !several))
+    return std::string(text).insert(c.begin(clause->first), prefix);
+  if (several && c.at(clause->names.back().end) == "constrainedby")
+    throw refused(name + " shares its statement with others");
   // moved, comments and all, to the end of the other section
-  const bool own_line = starts_line(c, from) && c.text.find_first_not_of(" \t\r", to) == c.text.find('\n', to);
-  const std::size_t cut = own_line ? line_start(c, from) : from;
-  const std::size_t stop = own_line ? std::min(c.text.find('\n', to), c.text.size() - 1) + 1 : to;
-  const std::string rest = std::string(c.text.substr(0, cut)) + std::string(c.text.substr(stop));
+  const auto [own, rest] = taken_out(c, cls, *clause, i);
+  const std::string statement = prefix + own;
   const Code now(rest);
   const Class left = class_of(now, model);
   const auto same = [&](const std::string&) { return statement; };
@@ -836,7 +891,7 @@ std::string as_parameter(const std::string& text, std::string_view model, const 
   if (left.kept != none) return after(now, left.kept_semi, indent(now, now.begin(left.kept)), same);
   const std::string margin = indent(now, now.begin(left.end));
   const std::size_t word = now.begin(left.sections);
-  if (!starts_line(now, word)) return replaced(now, word, word, "protected " + statement + " ");
+  if (!starts_line(now, word)) return put_at(now, word, "protected " + statement + " ");
   const std::size_t at = line_start(now, word);
   return replaced(now, at, at, margin + "protected" + newline(now) + margin + "  " + statement + newline(now));
 }
@@ -1024,18 +1079,8 @@ std::optional<std::string> put(const Code& c, const Class& now, const Code& old,
 // its other names that is there still, or in a statement of its own. The comments among the names stayed when it went.
 std::optional<std::string> put_name(const Code& c, const Class& now, const Code& old, const Class& was,
                                     const Clause& clause, std::size_t i) {
-  const auto between = [](const Code& in, std::size_t from, std::size_t to) {  // the bytes, without the comments
-    std::string out;
-    std::size_t at = from;
-    for (const Token& comment : in.lexed.comments) {
-      if (comment.at < from || comment.at >= to) continue;
-      out += in.text.substr(at, comment.at - at);
-      at = comment.at + comment.text.size();
-    }
-    return out.append(in.text.substr(at, to - at));
-  };
   const std::vector<Part>& names = clause.names;
-  const std::string says = between(old, old.begin(names[i].first), old.end(names[i].end - 1));
+  const std::string says = bare(old, old.begin(names[i].first), old.end(names[i].end - 1));
   const std::string type = old.joined(clause.first, names[0].first);
   for (std::size_t n = 1; n < names.size(); ++n) {
     const std::size_t k = i + n < names.size() ? i + n : names.size() - 1 - n;  // those after it, then those before it
@@ -1046,8 +1091,8 @@ std::optional<std::string> put_name(const Code& c, const Class& now, const Code&
     return replaced(c, from, from, k < i ? ", " + put_in : put_in + ", ");
   }
   return put(c, now, old, was, clause.first,
-             between(old, old.begin(clause.first), old.begin(names[0].first)) + says +
-                 between(old, old.end(names.back().end - 1), old.end(clause.semi)));
+             bare(old, old.begin(clause.first), old.begin(names[0].first)) + says +
+                 bare(old, old.end(names.back().end - 1), old.end(clause.semi)));
 }
 
 // The words [first, semi] but for the statements `went`, and for an `else` with nothing in it, which omc doesn't list

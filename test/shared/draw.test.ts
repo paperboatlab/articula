@@ -39,6 +39,7 @@ model Rig "Three gains"
   Amp a(k=2)  annotation (Placement(transformation(extent={{-70,10},{-50,30}}))); // the first
   Amp b annotation (Placement(transformation(extent={{-10,10},{10,30}})));
   Amp c annotation (Placement(transformation(extent={{50,10},{70,30}})));
+  final parameter Real arm(unit="m")=0.2 "its length",  mass = 0.1; // both
 
 equation
   a.u = time;
@@ -185,6 +186,15 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
     "an import of a table",
     (p) => importInto(p, "Data table", "Time is the first (time)"),
     /CombiTimeTable table\(tableOnFile = false, table = \[0, 0, 1; 1, 0\.5, 2\], columns = \{2\}/,
+  ],
+  [
+    "a parameter made private",
+    async (p) => {
+      await p.getByRole("button", { name: "Show Variables" }).click();
+      await p.getByRole("radio", { name: "paperboat" }).click();
+      await p.locator(".var-row", { hasText: /^parm/ }).getByRole("button", { name: "passthrough" }).click();
+    },
+    /parameter Real mass = 0\.1; \/\/ both\n\nprotected\n {2}final parameter Real arm\(unit="m"\)=0\.2 "its length";\n/,
   ],
 ];
 

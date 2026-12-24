@@ -90,12 +90,29 @@ test("undo and redo of the model's own parameters: set, added, renamed, removed 
       ["removed", () => page.getByRole("button", { name: "Remove free" }).click(), /^(?!.*\bfree\b)/s],
     );
     await page.getByRole("radio", { name: "paperboat" }).click();
-    const pass = page.locator(".var-row", { hasText: /^pR/ }).getByRole("button", { name: "passthrough" });
-    await edits(["made private", () => pass.click(), /protected\s+parameter Modelica\.Units\.SI\.Resistance R/]);
+    const hide = (name: string) =>
+      page
+        .locator(".var-row", { hasText: new RegExp(`^p${name}`) })
+        .getByRole("button", { name: "passthrough" })
+        .click();
+    await edits(
+      ["made private", () => hide("R"), /protected\s+final parameter Modelica\.Units\.SI\.Resistance R/],
+      ["made private, one of two", () => hide("k"), /parameter Real j = 2 .*protected.*parameter Real k = 1\.50;/s],
+    );
     // what a save writes then is what was there
-    await page.keyboard.press("ControlOrMeta+s");
-    await page.waitForTimeout(1000);
-    assert.equal(fs.readFileSync(file, "utf8"), TANK);
+    const save = async () => {
+      await page.keyboard.press("ControlOrMeta+s");
+      await page.waitForTimeout(1000);
+      return fs.readFileSync(file, "utf8");
+    };
+    assert.equal(await save(), TANK);
+    // and with one made private, no more than that (#591)
+    await hide("k");
+    await until("made private", (now) => /protected\s+parameter Real k/.test(now.text));
+    assert.equal(
+      await save(),
+      TANK.replace("k=1.50,  j", "j").replace("end Tank", "protected\n  parameter Real k=1.50;\nend Tank"),
+    );
   } finally {
     await close();
   }

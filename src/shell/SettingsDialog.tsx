@@ -156,7 +156,7 @@ export function SettingsDialog({
                         </SettingRow>
                         <SettingRow label="Folder">
                           <span className="well wide" title={place.root}>
-                            <Icon name="folder" size={14} />
+                            <Icon name="folder" />
                             <span>{`\u200e${hub?.path ?? place.root}`}</span>
                           </span>
                         </SettingRow>

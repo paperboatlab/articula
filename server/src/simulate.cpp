@@ -323,6 +323,34 @@ std::string enumeration_name(const json& type) {
   return type.value("name", "");
 }
 
+// Whether the component `name` of a class there can't be given another value: it is declared final, or a part or a base
+// is modified with one that is. `over`: the modifiers around the class.
+bool is_final(const json& cls, std::string_view name, const std::vector<const json*>& over = {}) {
+  const std::string first(up_to(name, 0, "[."));
+  std::vector<const json*> inner;
+  for (const json* m : over) {
+    if (!m->is_object() || !m->contains(first)) continue;
+    const json& own = m->at(first);
+    if (own.is_object() && own.value("final", false)) return true;
+    inner.push_back(&own);
+  }
+  for (const json& e : elements_of(cls)) {
+    if (e.value("$kind", "") == "component" && e.value("name", "") == first) {
+      if (e.value("prefixes", json::object()).value("final", false)) return true;
+      if (e.contains("modifiers")) inner.push_back(&e["modifiers"]);
+      const std::string_view rest = up_to(name, first.size(), ".");
+      return first.size() + rest.size() < name.size() && e.contains("type") &&
+             is_final(e["type"], name.substr(first.size() + rest.size() + 1), inner);
+    }
+    if (e.value("$kind", "") == "extends" && e.contains("baseClass")) {
+      auto with = over;
+      if (e.contains("modifiers")) with.push_back(&e["modifiers"]);
+      if (is_final(e["baseClass"], name, with)) return true;
+    }
+  }
+  return false;
+}
+
 // Deletes a class made for one answer, when its scope ends.
 struct Drop {
   Omc& omc;
@@ -490,7 +518,85 @@ std::string override_flag(const json& overrides, const std::string& prefix) {
   return out.empty() ? "" : "-override=" + out;
 }
 
+/** An attribute of an XML tag as omc writes one, name = "x"; "" for none. */
+std::string attribute(std::string_view tag, std::string_view key) {
+  constexpr std::string_view space = " \t\r\n";
+  for (auto at = tag.find(key); at != std::string_view::npos; at = tag.find(key, at + key.size())) {
+    if (at == 0 || space.find(tag[at - 1]) == std::string_view::npos) continue;
+    auto k = tag.find_first_not_of(space, at + key.size());
+    if (k == std::string_view::npos || tag[k] != '=') continue;
+    k = tag.find_first_not_of(space, k + 1);
+    if (k != std::string_view::npos && tag[k] == '"') return std::string(up_to(tag, k + 1, "\""));
+  }
+  return "";
+}
+
 }  // namespace
+
+// Judged by the build's own list (<model>_init.xml, which its executable reads to start), not by what the run prints:
+// omc runs on without a value it doesn't take, with a line in a log nobody reads (articula#633).
+json untaken(Omc& omc, const std::string& model, const fs::path& init, const std::string& prefix, const json& given) {
+  json out = json::array();
+  if (given.empty()) return out;
+  std::ifstream f(init, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(f)), {});
+  std::map<std::string, std::string_view> listed;  // the given names that are there, each with its entry
+  std::set<std::string> arrays;                    // those that are there only as p[1], p[2]
+  bool any = false;
+  constexpr std::string_view close = "</ScalarVariable>";
+  for (std::size_t at = 0; (at = text.find("<ScalarVariable", at)) != std::string::npos;) {
+    const auto end = std::min(text.find(close, at), text.size());
+    const std::string_view entry = std::string_view(text).substr(at, end - at);
+    at = end;
+    any = true;
+    std::string name = attribute(entry, "name");
+    if (!name.starts_with(prefix)) continue;
+    name.erase(0, prefix.size());
+    if (given.contains(name)) listed[name] = entry;
+    else if (name.erase(std::min(name.rfind('['), name.size())); given.contains(name)) arrays.insert(name);
+  }
+  if (!any) throw say("articula.msg.simulation-failed", {{"why", "the build's list of parameters can't be read"}});
+  json instance;
+  const auto final_in_model = [&](const std::string& name) {
+    if (instance.is_null()) {
+      instance = json::parse(text_of(omc.call("getModelInstance(" + model + ")")), nullptr, false);
+      omc.errors();  // the build said them
+    }
+    return is_final(instance, name);
+  };
+  for (const auto& [name, value] : given.items()) {
+    std::string why;
+    if (const auto it = listed.find(name); it == listed.end()) {
+      why = arrays.contains(name) ? "it is an array: set its values one by one, as " + name + "[1]"
+                                  : "the model has no parameter of this name";
+    } else {
+      const std::string_view entry = it->second, start = entry.substr(std::min(entry.find('<', 1), entry.size()));
+      if (attribute(entry, "isValueChangeable") == "true") {
+        // omc reads any number as false, and cuts the fraction off a whole number's: a run with a value nobody gave
+        const double v = value.is_number() ? value.get<double>() : parse_num(value.get<std::string>()).value_or(0);
+        const bool truth = start.starts_with("<Boolean");
+        if (truth ? v != 0 : start.starts_with("<Integer") && v != std::trunc(v))
+          throw say("articula.msg.value-kind",
+                    {{"name", name},
+                     {"kind", truth ? "true or false" : "a whole number"},
+                     {"value", value.is_string() ? value.get<std::string>() : value.dump()}});
+        continue;
+      }
+      if (attribute(entry, "variability") != "parameter") why = "it is a variable, not a parameter";
+      else if (final_in_model(name)) why = "it is final";
+      else if (attribute(start, "fixed") == "false" || attribute(start, "start").empty())
+        why = "it is worked out from other values";
+      else why = "it is fixed when the model is built, as what sets a size is";
+    }
+    out.push_back({{"name", name}, {"value", value}, {"why", why}});
+  }
+  return out;
+}
+
+json taken(json given, const json& left) {
+  for (const auto& one : left) given.erase(one["name"].get<std::string>());
+  return given;
+}
 
 /** What a build compiled: the text of every class omc has that isn't an installed library's (the model, the
     classes it uses from the workspace, a package of them), so an edit anywhere in them, an equation too,
@@ -803,8 +909,13 @@ json simulate_run(Omc& omc, const json& in) {
   // the times, the intervals and the tolerance too: the runtime takes none of them as -override (articula#130)
   const std::string signature = given.dump() + "\n" + filter + "\n" + format + "\n" + wanted + "\n" + num(start) + " " +
                                 num(stop) + " " + std::to_string(intervals) + " " + num(tolerance);
+  // a file of the build, beside its executable
+  const auto built_as = [&](const char* end) {
+    return fs::path(text_of(omc.call("cd()"))) / ((inputs.empty() ? model : harness) + end);
+  };
   std::string mat, answer;
-  std::string failed;  // the log of a run that built but stopped (articula#124): read what it wrote, say why
+  std::string failed;           // the log of a run that built but stopped (articula#124): read what it wrote, say why
+  json unused = json::array();  // the overrides the run went without, and why
   bool rebuilt = true;
   if (in.value("rerun", false)) {
     Built last;
@@ -819,7 +930,8 @@ json simulate_run(Omc& omc, const json& in) {
     // a model edited since its build (an equation, a class it uses) is built again: the old executable would run the old model
     if (!last.result.empty() && fs::exists(exe) && build_fingerprint(omc) == last.fingerprint) {
       // the built executable again, in its folder, with the run's own settings and the overrides
-      const std::string flags = override_flag(overrides, last.prefix);
+      unused = untaken(omc, model, exe.string() + "_init.xml", last.prefix, overrides);
+      const std::string flags = override_flag(taken(overrides, unused), last.prefix);
       const std::string log = exe.string() + ".rerun.log";
       std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) +
                         " " + sh_word("-s=" + method);
@@ -863,8 +975,7 @@ json simulate_run(Omc& omc, const json& in) {
       failed = answer.substr(m + 12, answer.find("\",\n", m) - m - 12);
       for (std::size_t q; (q = failed.find("\\\"")) != std::string::npos;) failed.replace(q, 2, "\"");
       const bool csv = !filter.empty() || format == "csv";
-      const fs::path partial =
-          fs::path(text_of(omc.call("cd()"))) / ((inputs.empty() ? model : harness) + (csv ? "_res.csv" : "_res.mat"));
+      const fs::path partial = built_as(csv ? "_res.csv" : "_res.mat");
       if (fs::exists(partial)) mat = partial.string();
     }
   }
@@ -879,10 +990,14 @@ json simulate_run(Omc& omc, const json& in) {
     throw say("articula.msg.result-unreadable", {{"omc", omc.errors()}});
   std::ifstream csv(file);
   std::string header;
-  // what omc said while it translated (articula#153): an initialization or a start value it assumed, for Messages
+  // what omc said while it translated (articula#153): an initialization or a start value it assumed, for Messages; and
+  // the overrides the run went without
   const auto said = [&](json out) {
-    if (rebuilt)
+    if (rebuilt) {
       if (json m = messages_json(omc.messages()); !m.empty()) out["messages"] = std::move(m);
+      if (!overrides.empty()) unused = untaken(omc, model, built_as("_init.xml"), prefix, overrides);
+    }
+    if (!unused.empty()) out["unused"] = unused;
     return out;
   };
   if (!failed.empty() &&

@@ -12,8 +12,10 @@ import {
   conditionVars,
   outputWarnings,
   overridable,
+  runSaid,
   stopWhere,
   stopWords,
+  tookOf,
 } from "../src/simulate/Simulate.tsx";
 import { useStudioStore, type Actions } from "../src/store/index.tsx";
 
@@ -143,6 +145,27 @@ test("a Re-simulate keeps the build's translation warnings (#162 review); a rebu
     "a rebuild that said nothing",
   );
   assert.equal(withBuildSaid(null, { t: [], series: {}, names: [], rebuilt: false }).messages, undefined);
+});
+
+test("the values OpenModelica left out (#633): not among a run's own, and said ahead of the build's messages", () => {
+  const unused = [
+    { name: "mass", value: 0.4, why: "it is final" },
+    { name: "masss", value: 3, why: "the model has no parameter of this name" },
+  ];
+  assert.deepEqual(tookOf({ mass: 0.4, k: 2 }, unused), { k: 2 });
+  assert.deepEqual(tookOf({ mass: 0.4, k: 2 }), { mass: 0.4, k: 2 });
+  const built = { level: "warning" as const, text: "The initial conditions are not fully specified." };
+  const run = { t: [], series: {}, names: [], unused, messages: [built] };
+  assert.deepEqual(
+    runSaid(run).map((m) => m.text),
+    [
+      "mass = 0.4 was not used: it is final",
+      "masss = 3 was not used: the model has no parameter of this name",
+      built.text,
+    ],
+  );
+  assert.deepEqual(runSaid({ ...run, unused: undefined }), [built]);
+  assert.deepEqual(runSaid(null), []);
 });
 
 test("an output set by an equation, not a wire, isn't called unwired once Check balanced the model (QA 0.3.1)", () => {

@@ -13,6 +13,7 @@ import type { OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import { KINDS, fileFor, packageOptions, skeleton, type ClassKind, type NewClassSpec } from "../shell/newClass.ts";
 import { CodeView } from "../source/CodeView.tsx";
+import { NO_INDEX } from "./classIndex.ts";
 import { duplicateText } from "./duplicate.ts";
 import { HELP } from "../shell/docs.ts";
 
@@ -151,7 +152,13 @@ export function LibraryClass({
         api ? (
           <div className="lib-canvas">
             <ReactFlowProvider>
-              <Canvas api={api} actions={actions} classes={[]} onOpen={() => undefined} onEdit={() => undefined} />
+              <Canvas
+                api={api}
+                actions={actions}
+                classes={NO_INDEX}
+                onOpen={() => undefined}
+                onEdit={() => undefined}
+              />
             </ReactFlowProvider>
           </div>
         ) : (

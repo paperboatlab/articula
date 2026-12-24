@@ -223,8 +223,6 @@ export const KNOWN_METADATA: Record<string, { comment: string; ports: ComponentP
   },
 };
 
-export const DEFAULT_MSL_CLASSES: string[] = Object.keys(KNOWN_METADATA);
-
 /** Resolves the primary category for a Modelica class path. */
 export function domainOf(full: string): string {
   const parts = full.split(".");
@@ -331,7 +329,11 @@ export function children(omc: OmcCalls, pkg: string): Promise<Entry[]> {
   if (!got) {
     got = read(omc, pkg);
     seen.set(pkg, got);
-    got.catch(() => seen.delete(pkg));
+    // an empty one is asked again: its library may not be loaded yet
+    got.then(
+      (found) => found.length || seen.delete(pkg),
+      () => seen.delete(pkg),
+    );
   }
   return got;
 }
@@ -371,6 +373,12 @@ export function flat(omc: OmcCalls, pkg: string): Promise<string[]> {
     );
   }
   return got;
+}
+
+/** What was read of the libraries is read again: one was loaded, installed or replaced. */
+export function forgetLibrary(omc: OmcCalls) {
+  flats.delete(omc);
+  seen.clear();
 }
 
 async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {

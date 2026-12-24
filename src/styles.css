@@ -869,6 +869,13 @@ body.dragging-card .library {
   max-width: 140px;
 }
 
+/* why the library's parts aren't there yet, under its packages */
+.lib-note {
+  margin: 0;
+  padding: var(--space-1) var(--space-2) var(--space-1) 26px;
+  font-size: var(--size-xs);
+  color: var(--text-muted);
+}
 /* Empty State */
 .lib-empty {
   display: flex;

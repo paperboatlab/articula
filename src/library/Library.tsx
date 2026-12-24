@@ -7,10 +7,10 @@ import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { OmcClient } from "../omc/omc.ts";
 import { IconArt } from "../icon/art.tsx";
+import { type ClassIndex, indexWords } from "./classIndex.ts";
 import type { ArtLayer } from "../model/types.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import {
-  DEFAULT_MSL_CLASSES,
   children,
   flat,
   makeComponentItem,
@@ -25,6 +25,8 @@ export const DRAG_TYPE = "application/x-articula-class";
 
 type Props = {
   omc: OmcClient;
+  /** The Modelica Standard Library's parts. */
+  index: ClassIndex;
   model: string;
   onPlace: (cls: string) => void;
   /** A card's menu (gap 08): the class read-only, a model that extends it, its Documentation. */
@@ -249,23 +251,6 @@ export function ComponentCard({
   );
 }
 
-/** Hook providing all indexed class names for `/` quick-add and search. */
-export function useClassIndex(omc: OmcClient): string[] {
-  const [names, setNames] = useState<string[]>([]);
-  const started = useRef(false);
-
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    flat(omc, "Modelica").then(
-      (n) => setNames(n && n.length > 0 ? n : DEFAULT_MSL_CLASSES),
-      () => setNames(DEFAULT_MSL_CLASSES),
-    );
-  }, [omc]);
-
-  return names.length > 0 ? names : DEFAULT_MSL_CLASSES;
-}
-
 type Node = { name: string; full: string };
 
 /** One package row; its sub-packages load when it opens. Parts never show in the tree. */
@@ -297,6 +282,8 @@ function TreeNode({
       () => setKids([]),
     );
   }, [open, kids, omc, node.full, counts]);
+  // none were found before the library was loaded: looked for again now
+  useEffect(() => setKids((k) => (k?.length === 0 && node.full !== PROJECT ? null : k)), [counts, node.full]);
   const leaf = kids?.length === 0 || (counts.has(node.full) && !expandable.has(node.full));
   return (
     <>
@@ -346,15 +333,17 @@ function TreeNode({
 
 /** The component browser: a tree of packages; choosing one, or searching, opens the
  *  cards of its parts in a second column to the right. A search lights the packages holding a hit. */
-export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, loaded = 0 }: Props) {
+export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onHelp, loaded = 0 }: Props) {
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ cls: string; at: ActionPoint; from: Element | null } | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [mine, setMine] = useState<string[]>([]);
   const [minePackages, setMinePackages] = useState<Record<string, string[]>>({});
-  const index = useClassIndex(omc);
+  const reading = index.state === "reading";
+  const words = indexWords(index);
 
   useEffect(() => {
+    if (reading) return; // omc answers one at a time: this would hold up what else the window asks until it is read
     let live = true;
     void (async () => {
       try {
@@ -377,7 +366,7 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
     return () => {
       live = false;
     };
-  }, [omc, model, loaded]);
+  }, [omc, model, loaded, reading]);
 
   const roots = useMemo<Node[]>(
     () => [
@@ -400,7 +389,7 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
       ...Object.values(minePackages)
         .flat()
         .map((cls) => makeComponentItem(cls)),
-      ...index.map((cls) => makeComponentItem(cls)),
+      ...index.names.map((cls) => makeComponentItem(cls)),
     ],
     [index, mine, minePackages],
   );
@@ -454,6 +443,11 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
               onChoose={(full) => setChosen((c) => (c === full ? null : full))}
             />
           ))}
+          {words && (
+            <p className="lib-note" role="status" title={words[1]}>
+              {words[0]}
+            </p>
+          )}
         </div>
       </div>
 
@@ -481,7 +475,9 @@ export function Library({ omc, model, onPlace, onOpenClass, onExtend, onHelp, lo
                 ))
             ) : (
               <div className="lib-empty">
-                <p className="empty-title">{searching ? `Nothing matches “${query.trim()}”` : "No parts here"}</p>
+                <p className="empty-title">
+                  {searching ? `Nothing matches “${query.trim()}”${reading ? " yet" : ""}` : "No parts here"}
+                </p>
                 {chosen && searching && (
                   <Key size="sm" onClick={() => setChosen(null)}>
                     Search everywhere

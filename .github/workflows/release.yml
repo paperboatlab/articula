@@ -119,7 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: { repository: paperboatlab/paperboat, ref: 6c9bad52c0cc560ec21f986190fe027b49caaf55, path: .paperboat, persist-credentials: false }
+        with: { repository: paperboatlab/paperboat, ref: a8367e12e1fe7a18e9ea3a9d8040c21cc5d01538, path: .paperboat, persist-credentials: false }  # v0.15.1
       - uses: actions/download-artifact@v4
         with: { pattern: "release*", merge-multiple: true, path: archives }
       - name: paperboat-cli, which checks the app.toml
@@ -134,7 +134,7 @@ jobs:
             "linux-x86_64=archives/articula-$v.tar.gz" "darwin-arm64=archives/articula-$v-darwin-arm64.tar.gz" \
             --repo "https://github.com/$GITHUB_REPOSITORY" --license GPL-3.0-only --requires ">=0.13.1" \
             --paperboat "$RUNNER_TEMP/pb/root/usr/bin/paperboat"
-          tar -czf "index-entry-articula-$v.tar.gz" -C index-entry "$(ls index-entry)"  # packages, or packages-2 from Paperboat 0.15.0's script
+          tar -czf "index-entry-articula-$v.tar.gz" -C index-entry "$(ls index-entry)"  # the folder the script writes: packages-2
       - uses: actions/upload-artifact@v4
         with: { name: release-index-entry, path: "index-entry-articula-*.tar.gz", if-no-files-found: ignore }
 

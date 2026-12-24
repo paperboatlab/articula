@@ -2,6 +2,7 @@
 import type { Log, usePanelFit, useToasts } from "@paperboatlab/ui";
 import { type FileHistory, fileStepMenu, trashMenuItem } from "@paperboatlab/ui/files";
 import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { ClassIndex } from "../library/classIndex.ts";
 import { Library } from "../library/Library.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
@@ -27,6 +28,7 @@ export type FilesRailProps = {
   filesW: number;
   fit: ReturnType<typeof usePanelFit>;
   git: GitState | null;
+  classes: ClassIndex;
   libraries: number;
   model: StudioModel | undefined;
   moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
@@ -71,6 +73,7 @@ export function FilesRail(o: FilesRailProps) {
     checkAll,
     checkMarks,
     checkable,
+    classes,
     duplicate,
     fileSteps,
     filesW,
@@ -163,6 +166,7 @@ export function FilesRail(o: FilesRailProps) {
       <Library
         omc={omc}
         model={model?.name ?? ""}
+        index={classes}
         loaded={libraries}
         onPlace={(cls) =>
           model &&

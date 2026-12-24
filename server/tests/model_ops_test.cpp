@@ -455,6 +455,77 @@ TEST_CASE("a run says what omc said as it translated: a start value it assumed (
 }
 #endif
 
+TEST_CASE("an input of a base class, an array and a Digital signal are driven in a run (#507)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Driven.mo";
+  std::ofstream(file) << R"(package Driven
+  model Gate
+    extends Modelica.Electrical.Digital.Basic.And;
+  end Gate;
+  block Levels "as Duplicate copies Converters.BooleanToLogic"
+    import L = Modelica.Electrical.Digital.Interfaces.Logic;
+    Modelica.Blocks.Interfaces.BooleanInput x[n];
+    parameter Integer n(final min = 1) = 2;
+    Modelica.Electrical.Digital.Interfaces.DigitalOutput y[n];
+  equation
+    for i in 1:n loop
+      y[i] = if x[i] then L.'1' else L.'0';
+    end for;
+  end Levels;
+  connector PairInput = input Real[2];
+  type LevelInput = Real "no input, only named so";
+  partial block Sum
+    Modelica.Blocks.Interfaces.RealInput u;
+    Modelica.Blocks.Interfaces.RealInput off if switched;
+    Modelica.Blocks.Interfaces.RealInput w;
+    PairInput pair;
+    input Real z;
+    parameter Boolean switched = false;
+    LevelInput s;
+  equation
+    s = u + w + z + pair[1] + pair[2];
+  end Sum;
+  block Bound
+    extends Sum(w = 3);
+  end Bound;
+  block Started
+    extends Sum(u(start = 5));
+  end Started;
+  model Late
+    extends Modelica.Electrical.Digital.Delay.TransportDelay(delayTime = 0.1);
+  end Late;
+  block Still
+    extends Modelica.Blocks.Math.BooleanToReal;
+  end Still;
+end Driven;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  // the last value of each of `vars` in a run of `model`
+  const auto ends = [&](const std::string& model, const std::vector<std::string>& vars, const json& given = {}) {
+    json in = {{"op", "simulate"}, {"model", "Driven." + model}, {"stop", 1.0}};
+    if (!given.is_null()) in["inputs"] = given;
+    const json sim = op(omc, in);
+    INFO(sim.dump());
+    REQUIRE(sim["ok"] == true);
+    std::vector<double> out;
+    for (const auto& v : vars) out.push_back(sim["result"]["series"].at(v).back().get<double>());
+    return out;
+  };
+  // Logic's '0' is its third value, '1' its fourth
+  CHECK(ends("Gate", {"x[1]", "x[2]", "y"}) == std::vector<double>{3, 3, 3});
+  CHECK(ends("Levels", {"x[1]", "x[2]", "y[1]", "y[2]"}) == std::vector<double>{0, 0, 3, 3});
+  CHECK(ends("Levels", {"y[1]", "y[2]"}, {{"x", {{"kind", "constant"}, {"k", 1}}}}) == std::vector<double>{4, 4});
+  // what `extends` gives a value keeps it, and one that is switched off is left alone
+  CHECK(ends("Bound", {"u", "w", "z", "s"}) == std::vector<double>{0, 3, 0, 3});
+  // with nothing to drive, a run is omc's own: an input stays at its start value, and an output that stays 0 is listed
+  CHECK(ends("Started", {"u", "s"}) == std::vector<double>{5, 5});
+  CHECK(ends("Late", {"x", "y"}) == std::vector<double>{1, 1});  // 'U', the library's start value
+  CHECK(ends("Still", {"u", "y"}) == std::vector<double>{0, 0});
+  CHECK(ends("Still", {"u", "y"}, {{"u", {{"kind", "step"}, {"t0", 0.5}}}}) == std::vector<double>{1, 1});
+  fs::remove(file);
+}
+
 TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)",
           "[articula]") {
   const std::string text = R"mo(model Mixer "a \"note\" annotation(Diagram(graphics = {}))"

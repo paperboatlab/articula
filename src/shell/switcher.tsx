@@ -3,7 +3,6 @@
 // list, and a .mo dropped on the Start page.
 import type { useToasts } from "@paperboatlab/ui";
 import type { FileEntry } from "@paperboatlab/ui/files";
-import { pbrHead } from "@paperboatlab/ui/pbr";
 import { useFilePreview } from "@paperboatlab/ui/preview";
 import {
   type AppEntry,
@@ -105,10 +104,9 @@ export function useSwitcher(o: SwitcherOf) {
       omc.op<{ url: string }>("app_open", { app, root: place?.root, path }).then((r) => (went(), r)),
     read: (path, signal) => serverFetch(fileUrl(path), { signal, headers: omc.headers }),
     before: settle,
-    originOf: async (path) => {
-      const response = await serverFetch(fileUrl(path), { headers: omc.headers });
-      if (response.ok) return (await pbrHead(await response.blob()))?.app;
-    },
+    // a results file opens in the app that wrote it
+    originOf:
+      apps.length > 1 ? (path) => omc.op<{ app?: string }>("results_app", { path }).then((r) => r.app) : undefined,
     failed: (e, path) => stay(e, "articula.msg.open-elsewhere-failed", { name: baseName(path) }),
   });
   const waiting = useRef<{ root: string; path: string; how?: { explicit?: boolean } } | null>(null);

@@ -336,7 +336,7 @@ function FileStage({
     onMessages: (messages) => said.current?.(messages),
     checked,
     file: model.file,
-    isChecked: (doc) => doc.toString() === saved,
+    isChecked: (doc) => doc.toString() === lines(saved),
   });
 
   useEffect(() => {

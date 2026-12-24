@@ -76,3 +76,27 @@ test("a save asked for during another waits its turn and writes the text as it i
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a check's faults are marked in a file with Windows line endings, once it is saved", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tsave-"));
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.goto(`${await buildPage("textSave", dir)}#windows`);
+    await page.locator(".cm-line", { hasText: "Real x" }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" // m");
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForFunction(() => window.state.writes.length === 1);
+    await page.evaluate(() => window.release());
+    await page.waitForFunction(() => !window.editor?.dirty);
+    await page.evaluate(() => window.checked());
+    await page.locator(".cm-lintRange-error").first().waitFor({ timeout: 5000 });
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

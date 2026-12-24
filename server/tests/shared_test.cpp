@@ -107,6 +107,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "package_pack",
       "package_plan",
       "recent_forget",
+      "results_app",
       "sessions",
       "settings_write"}},
 };

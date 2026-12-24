@@ -39,6 +39,10 @@ async function open(prefix: string, text = rig()) {
   const file = path.join(tmp, "work", "Rig.mo");
   fs.mkdirSync(path.dirname(file));
   fs.writeFileSync(file, text);
+  fs.writeFileSync(
+    path.join(tmp, "work", "Pump.mo"),
+    `model Pump\n  Modelica.Blocks.Math.Gain p ${at(0)};\nend Pump;\n`,
+  );
   const { page, close } = await startApp(file, tmp);
   await node(page, "one").waitFor({ timeout: 120_000 });
   await page.waitForTimeout(1500); // the first layout settles
@@ -233,6 +237,17 @@ test("half-typed text, another name for the class and a file that is gone leave 
     write(rig({ d: at(70, 60) }));
     await until("the file is back", async () => (await place("d")) !== still);
     assert.equal(await notice.count(), 0);
+
+    // changed while another file shows
+    const row = (name: string) => page.locator(`.file-row[data-path$="/work/${name}"]`);
+    await row("Pump.mo").click();
+    await node(page, "p").waitFor({ timeout: 20_000 });
+    write(rig());
+    await row("Rig.mo").click();
+    await until(
+      "the file as it is by now",
+      async () => (await node(page, "d").count()) > 0 && (await place("d")) === still,
+    );
   } finally {
     await close();
   }

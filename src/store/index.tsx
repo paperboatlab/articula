@@ -1183,6 +1183,7 @@ export function useStudioStore(
         setDrawn(null);
         setSelection([]);
         say(`Opened ${shown.name}`);
+        void follow(); // its file may have changed while another model showed
       },
       close() {
         setModel(null);

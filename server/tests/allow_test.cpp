@@ -4,6 +4,7 @@
 
 #include "articula/allow.hpp"
 #include "articula/guard.hpp"
+#include "articula/write.hpp"
 #include "../src/state.hpp"
 
 namespace allow = articula::allow;
@@ -615,6 +616,124 @@ TEST_CASE("A save puts the window's edits into what another program wrote meanwh
     CHECK(save().value("msg", "") == "articula.msg.changed-on-disk");
     CHECK(read_text(file) == other);
   }
+}
+
+TEST_CASE("A class is read again from its file when something else wrote it, unless a window has edits of it (#615)",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("follow");
+  const fs::path file = f.dir / "Lab.mo";
+  const auto lab = [](const std::string& typed, const std::string& name = "Tank") {
+    return "package Lab\n  model " + name + "\n    parameter Real k = 1; // by hand\n" + typed + "  end " + name +
+           ";\n  model Pump\n    Real y=time;\n  end Pump;\nend Lab;\n";
+  };
+  put(file, lab(""));
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  std::size_t said = 0;
+  const auto state = [&] {
+    const json reply = ask(omc, {{"op", "catch_up"}, {"model", "Lab.Tank"}, {"from", file.string()}});
+    INFO(reply.dump());
+    REQUIRE(reply["ok"] == true);
+    said = reply["result"]["messages"].size();
+    return reply["result"].value("state", "");
+  };
+  const auto has = [&](const std::string& part) { return omc.call("list(Lab.Tank)").find(part) != std::string::npos; };
+  const auto set_k = [&](const std::string& value) {
+    REQUIRE(ask(omc, {{"op", "omc"},
+                      {"model", "Lab.Tank"},
+                      {"from", file.string()},
+                      {"expr", "setElementModifierValue(Lab.Tank, k, $Code(=" + value + "))"}})["ok"] == true);
+  };
+  CHECK(state() == "same");
+  put(file, lab("    Real one;\n"));
+  CHECK(state() == "read");
+  CHECK(has("one"));
+  CHECK(state() == "same");
+
+  // half typed: what omc has stays, until the text can be read
+  put(file, lab("    Real one;\n    Real half"));
+  CHECK(state() == "kept");
+  CHECK(said > 0);
+  CHECK(has("one"));
+  put(file, lab("    Real one;\n    Real half;\n"));
+  CHECK(state() == "read");
+  CHECK(said == 0);
+  CHECK(has("half"));
+
+  // edits stay, and the file is read once every one of them is taken back
+  set_k("2");
+  put(file, lab("    Real two;\n"));
+  CHECK(state() == "kept");
+  CHECK(has("k = 2"));
+  CHECK_FALSE(has("two"));
+  CHECK(held(omc)["unsaved"] == true);
+  set_k("1");
+  CHECK(state() == "read");
+  CHECK(has("two"));
+  CHECK(held(omc)["unsaved"] == false);
+  // and the next save puts in what was made since alone
+  set_k("5");
+  put(file, lab("    Real three;\n"));
+  REQUIRE(ask(omc, {{"op", "save"}, {"model", "Lab.Tank"}, {"file", file.string()}, {"from", file.string()}})["ok"] ==
+          true);
+  std::string both = lab("    Real three;\n");
+  CHECK(read_text(file) == both.replace(both.find("k = 1"), 5, "k = 5"));
+
+  // another name for the class, and no file: the class stays as it was read
+  put(file, lab("", "Vessel"));
+  CHECK(state() == "gone");
+  CHECK(has("k = 5"));
+  fs::remove(file);
+  CHECK(state() == "gone");
+  CHECK(has("k = 5"));
+  put(file, lab("    Real back;\n"));
+  CHECK(state() == "read");
+  CHECK(has("back"));
+}
+
+TEST_CASE("What is typed while omc reads a large file is no reason to ask at the next save (#615)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("typing");
+  const fs::path file = f.dir / "Lab.mo";
+  std::string rest;
+  for (int i = 0; i < 4000; ++i) {
+    const std::string name = "Part" + std::to_string(i);
+    rest += "  model " + name +
+            "\n    parameter Real a = 1 \"one\";\n    Real x = a * time;\n    Real y = 2 * x + a;\n  end " + name +
+            ";\n";
+  }
+  const auto lab = [&](const std::string& typed) {
+    return "package Lab\n  model Tank\n    parameter Real k = 1;\n  end Tank;\n" + rest + "end Lab;\n// " + typed +
+           "\n";
+  };
+  put(file, lab(""));
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  put(file, lab("first"));
+  std::string typed;
+  std::atomic<bool> stop = false;
+  std::jthread typing([&] {
+    for (int i = 0; !stop; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      typed = std::to_string(i);
+      mo::write_file(file, lab(typed));
+    }
+  });
+  const json read = ask(omc, {{"op", "catch_up"}, {"model", "Lab.Tank"}, {"from", file.string()}});
+  stop = true;
+  typing.join();
+  CHECK(read["result"].value("state", "") == "read");
+  REQUIRE(ask(omc, {{"op", "omc"},
+                    {"model", "Lab.Tank"},
+                    {"from", file.string()},
+                    {"expr", "setElementModifierValue(Lab.Tank, k, $Code(=2))"}})["ok"] == true);
+  const json saved =
+      ask(omc, {{"op", "save"}, {"model", "Lab.Tank"}, {"file", file.string()}, {"from", file.string()}});
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  std::string both = lab(typed);
+  CHECK(read_text(file) == both.replace(both.find("k = 1"), 5, "k = 2"));
 }
 
 TEST_CASE("Unsaved changes stay when their file is deleted outside, and Save writes it back", "[articula][omc]") {

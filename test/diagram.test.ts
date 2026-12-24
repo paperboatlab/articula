@@ -49,9 +49,13 @@ test("the diagram draws an array as a stack and a conditional with its condition
     const node = (n: string) => page.locator(`.react-flow__node[data-id="${n}"]`);
     await node("R").waitFor({ timeout: 180_000 });
 
-    // R[1].p … R[3].n wire the array's ports: balanced, no "R.p unconnected" and its false Fix
+    // R[1].p … R[3].n wire the array's ports: balanced, no "R.p unconnected" and its false Fix; then the pill says that
+    // the library's sine.f and const.k have no value (#253)
     await page.waitForFunction(
-      () => /^(balanced|\d+ \/ \d+)$/.test(document.querySelector(".notch-peek")?.textContent ?? ""),
+      () =>
+        /^(balanced|\d+ \/ \d+|2 parameters need a value)$/.test(
+          document.querySelector(".notch-peek")?.textContent ?? "",
+        ),
       null,
       { timeout: 120_000 },
     );

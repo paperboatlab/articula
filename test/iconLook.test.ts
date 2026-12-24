@@ -262,3 +262,18 @@ test("a parameter's new name goes into the texts of the icon that say it, and in
   const now = renamedIn(icon, new Map([["k", "gain"]]));
   assert.deepEqual(now.g, [text("k = {gain}, {kk}, k"), text("{j}{gain}"), icon.g[2]]);
 });
+
+test("look: a shape keeps its number when the icon is read again, so what is picked stays the same (#615)", () => {
+  const [a, b, c] = [10, 20, 30].map((x): Prim => ({ t: "rect", x, y: 0, w: 5, h: 5 })) as [Prim, Prim, Prim];
+  const wide: Prim = { t: "rect", x: 20, y: 0, w: 50, h: 5 };
+  /** Where the shapes at `which` of `was` are in `now`. */
+  const places = (was: Prim[], now: Prim[], which: number[]) => {
+    const before = numbered({ g: was });
+    const [old, after] = [before.g as Shape[], named({ g: now }, before).g as Shape[]];
+    return which.map((i) => after.findIndex((p) => p.id === old[i]!.id)).filter((at) => at >= 0);
+  };
+  assert.deepEqual(places([a, b], [c, a, b], [0, 1]), [1, 2], "one comes before them");
+  assert.deepEqual(places([a, b, c], [a, c], [1, 2]), [1], "one is gone");
+  assert.deepEqual(places([a, b, c], [a, wide, c], [1]), [1], "changed where it is");
+  assert.deepEqual(places([a, a], [a, a], [1]), [1], "two alike");
+});

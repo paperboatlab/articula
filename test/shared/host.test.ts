@@ -1,5 +1,6 @@
 // The host of a shared hub in Articula's own window on it, with a guest in the same file: what the host draws is saved
-// into the file as the guest has it by then, neither is asked which to keep, and each sees the other's work.
+// into the file as the guest has it by then, neither is asked which to keep, and each sees the other's work: the host's
+// diagram follows the file while nothing is unsaved in it (#615).
 // Needs: the app shared (share/), the server's guest rules, the live routes and live text.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -72,13 +73,13 @@ test("the host's window saves a drawing beside what a guest typed meanwhile", {
     await until(async () => (await textSeen(ben)) === disk());
     assert.equal(await textSeen(ben), disk());
 
-    // a part Ben adds is on the host's diagram with the host's next save
+    // a part Ben adds comes to the host's diagram by itself
     await typeAfter(ben, "Amp b annotation", "Amp c;");
-    assert.ok(await until(() => disk().includes("Amp c;")));
+    await host.locator('.react-flow__node[data-id="c"]').waitFor();
+    assert.ok(!(await host.title()).startsWith("●"), "and is nothing of the host's to save");
     await part.click({ position: { x: 16, y: 6 } });
     await host.keyboard.press("r");
     await host.keyboard.press("ControlOrMeta+s");
-    await host.locator('.react-flow__node[data-id="c"]').waitFor();
     assert.ok(await until(() => /Amp b annotation \(.*rotation = 270/.test(disk())), disk());
     assert.ok(disk().includes("Amp c;"));
     assert.deepEqual(errors, []);

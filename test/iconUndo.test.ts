@@ -192,7 +192,6 @@ test("Ctrl Z on the Icon tab takes back the last change of the icon, and Redo br
     const theirs = await look(other);
     await other.close();
     await page.bringToFront();
-    // this window hears of it with its next save
     const texts = (all: string) =>
       all
         .split("\n")
@@ -207,8 +206,10 @@ test("Ctrl Z on the Icon tab takes back the last change of the icon, and Redo br
       await page.keyboard.press(`ControlOrMeta+${key}`);
       await until(async () => rest(await look()) === rest(now(i)) && texts(await look()) === texts(theirs), `at ${i}`);
     };
-    await press("z", now(3), "a step back");
-    await step("s", 3);
+    await until(async () => (await look()) === theirs, "their move shows by itself");
+    assert.ok(!(await marked()));
+    await step("z", 3);
+    await page.keyboard.press("ControlOrMeta+s");
     await until(async () => !(await marked()), "saved");
     await step("z", 2);
     await step("Shift+z", 3);
@@ -278,9 +279,111 @@ test("Ctrl Z on the Icon tab takes back the last change of the icon, and Redo br
     const [file, more] = await drawing("rect", [5, 5], [15, 15]);
     await page.keyboard.press("ControlOrMeta+w");
     await page.getByRole("button", { name: "Don't save" }).click();
+    await page.getByRole("main", { name: "Pipe" }).waitFor();
+    await page.waitForTimeout(500); // after a shorter visit the kit's history doesn't come back (paperboat-ui#663)
     await files("Tank");
     await dropped(file, more, "Don't save");
     assert.match(read(), /by somebody/);
+  } finally {
+    await close();
+  }
+});
+
+test("Ctrl Z on the Icon tab over a file that something else writes (#610, #615)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-ioutside-");
+  const file = path.join(tmp, "work", "Tank.mo");
+  fs.mkdirSync(path.dirname(file));
+  const icon = (shapes: string[]) =>
+    `model Tank // by hand\n  annotation (Icon(graphics={\n    ${shapes.join(",\n    ")}}));\nend Tank;\n`;
+  const [plate, line] = ["Rectangle(extent={{-100,100},{100,-100}})", "Line(points={{-80,60},{80,60}})"];
+  const moved = "Line(points={{-80,-60},{80,-60}})"; // what the other program makes of the line
+  const read = () => fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, icon([plate, line]));
+  const { page, close } = await startApp(file, tmp);
+  try {
+    page.setDefaultTimeout(20_000);
+    const marked = async () => (await page.title()).startsWith("● ");
+    const until = async (ok: () => Promise<boolean> | boolean, what: string) => {
+      for (let i = 0; i < 120 && !(await ok()); i++) await page.waitForTimeout(100);
+      assert.ok(await ok(), what);
+    };
+    const layers = page.locator('[aria-label="Layers"] > .item-row');
+    const ellipses = page.locator(".icon-stage ellipse");
+    /** Where the line is, of the drawing's height. */
+    const at = async () => (await page.locator(".icon-stage polyline").getAttribute("points"))!.split(" ")[0]!;
+    const draw = async (x: number) => {
+      const n = await ellipses.count();
+      const box = (await page.locator(".icon-stage").boundingBox())!;
+      await page.getByRole("button", { name: "ellipse", exact: true }).first().click();
+      await page.mouse.move(box.x + (box.width * x) / 100, box.y + box.height * 0.4);
+      await page.mouse.down();
+      await page.mouse.move(box.x + (box.width * (x + 20)) / 100, box.y + box.height * 0.6, { steps: 4 });
+      await page.mouse.up();
+      await page.getByRole("button", { name: "select", exact: true }).first().click();
+      assert.equal(await ellipses.count(), n + 1);
+      await page.waitForTimeout(400); // a step of its own
+    };
+    const undo = () => page.keyboard.press("ControlOrMeta+z");
+    const redo = () => page.keyboard.press("ControlOrMeta+Shift+z");
+    const save = async () => {
+      await page.keyboard.press("ControlOrMeta+s");
+      await until(async () => !(await marked()), "saved");
+    };
+    await page.getByRole("radio", { name: "Icon", exact: true }).waitFor({ timeout: 120_000 });
+    await page.getByRole("radio", { name: "Icon", exact: true }).click();
+    await layers.nth(1).waitFor();
+    const old = await at();
+
+    // two unsaved ellipses, and the line moved outside: nothing moves under them
+    await draw(20);
+    await draw(60);
+    fs.writeFileSync(file, icon([plate, moved]));
+    await page.waitForTimeout(3000);
+    assert.equal(await at(), old, "nothing changes under an unsaved drawing");
+    // one taken back, and saved: the file has the other one and their line
+    await undo();
+    await until(async () => (await ellipses.count()) === 1 && (await marked()), "one is left, unsaved");
+    await save();
+    await until(async () => (await at()) !== old, "their line shows");
+    const theirs = await at();
+    assert.equal(await ellipses.count(), 1);
+    const both = read();
+    assert.equal(both.replace(/ *Ellipse\(.*\),\n/, ""), icon([plate, moved]), both);
+
+    // the other one again, taken back again: nothing is unsaved, and no step has touched their line
+    await redo();
+    await until(async () => (await ellipses.count()) === 2 && (await marked()), "again");
+    assert.equal(await at(), theirs);
+    // all of it taken back while the file changes: once nothing is unsaved the file shows, and a save writes nothing
+    fs.writeFileSync(file, both.replace(moved, line));
+    await page.waitForTimeout(2500);
+    assert.equal(await at(), theirs);
+    await undo();
+    await until(async () => (await at()) === old && !(await marked()), "the file shows");
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForTimeout(700);
+    assert.equal(read(), both.replace(moved, line));
+
+    // nothing unsaved, and the line moved outside with a shape put before all: Ctrl Z takes back one's own alone
+    await layers.filter({ hasText: "Ellipse" }).click();
+    const picked = page.locator('[aria-label="Layers"] > .item-row[aria-selected="true"]');
+    const words = await picked.innerText();
+    const outside = both.replace(plate, `Polygon(points={{0,20},{20,-20},{-20,-20},{0,20}}),\n    ${plate}`);
+    fs.writeFileSync(file, outside);
+    await until(async () => (await layers.count()) === 4 && (await at()) === theirs, "the file shows by itself");
+    assert.equal(await picked.innerText(), words, "what is picked is the same shape");
+    await undo();
+    await until(async () => (await ellipses.count()) === 0 && (await marked()), "one's own is taken back");
+    assert.deepEqual([await layers.count(), await at()], [3, theirs], "and theirs stays");
+    await save();
+    assert.ok(!/Ellipse\(/.test(read()) && read().includes("Polygon(") && read().includes(moved), read());
+    await redo();
+    await until(async () => (await ellipses.count()) === 1, "again");
+    await save();
+    assert.equal(read(), outside, "to the byte");
   } finally {
     await close();
   }

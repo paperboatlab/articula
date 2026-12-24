@@ -1149,6 +1149,14 @@
       "fix": "Try again; if it comes back, close other programs or simulate a smaller model."
     },
     {
+      "id": "articula.msg.omc-gone",
+      "level": "error",
+      "from": "server",
+      "title": "OpenModelica stopped before it was done. It was not started again by itself.",
+      "meaning": "OpenModelica ended while it ran or built the model: it crashed, ran out of memory, or its container stopped.",
+      "fix": "Start it again. If it ends the same way, close other programs, or simulate a shorter time or fewer intervals."
+    },
+    {
       "id": "articula.msg.omc-failed",
       "level": "error",
       "from": "server",

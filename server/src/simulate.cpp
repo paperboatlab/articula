@@ -936,7 +936,7 @@ json simulate_run(Omc& omc, const json& in) {
       if (!flags.empty()) cmd += " " + sh_word(flags);
       for (const auto& f : run_flags) cmd += " " + sh_word(f);
       cmd += " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
-      const std::string code = text_of(omc.call("system(" + quote(cmd) + ")", std::chrono::minutes(5)));
+      const std::string code = text_of(omc.call("system(" + quote(cmd) + ")", Omc::kToItsEnd));
       if (code != "0") {
         std::ifstream f(log);
         std::string text((std::istreambuf_iterator<char>(f)), {});
@@ -968,7 +968,7 @@ json simulate_run(Omc& omc, const json& in) {
     if (const std::string set = override_flag(overrides, prefix); !set.empty()) flags += " " + set;
     for (const auto& f : run_flags) flags += " " + f;
     expr += ", simflags=" + quote(flags);
-    answer = omc.call(expr + ")", std::chrono::minutes(5));
+    answer = omc.call(expr + ")", Omc::kToItsEnd);
     const auto at = answer.find("resultFile = \"");
     if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
     // built, but the run stopped: omc names no result, yet the executable wrote one up to the stop
@@ -986,7 +986,7 @@ json simulate_run(Omc& omc, const json& in) {
   if (!mat.empty() && !csv_out &&
       omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" +
                    quote(mat) + ", readParameters=false, openmodelicaStyle=true))",
-               std::chrono::minutes(1)) != "true" &&
+               Omc::kToItsEnd) != "true" &&
       failed.empty())
     throw say("articula.msg.result-unreadable", {{"omc", omc.errors()}});
   std::ifstream csv(file);

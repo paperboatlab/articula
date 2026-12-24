@@ -201,6 +201,126 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
   CHECK(std::ranges::count(seen, std::string("2: loadModel(Modelica)")) == 1);
 }
 
+// A simulation that took longer than five minutes was started again, up to three times, and none of it said so. A stand-in
+// paperboatd leases a stand-in omc that is slow, or goes away over a question, and the time of a call is made short.
+TEST_CASE("a run takes as long as it takes and is never started again by itself", "[omc-start]") {
+  const fs::path dir = fs::temp_directory_path() / ("articula-pbd-long-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "ipc");
+  const auto listen_on = [](const fs::path& path) {
+    const int s = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    std::snprintf(a.sun_path, sizeof a.sun_path, "%s", path.c_str());
+    REQUIRE(::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+    REQUIRE(::listen(s, 4) == 0);
+    return s;
+  };
+  const int control = listen_on(dir / "control.sock");
+  const int runtime = listen_on(dir / "ipc" / "runtime.sock");
+  const auto send = [](int c, const std::string& b) {
+    return ::send(c, b.data(), b.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(b.size());
+  };
+  std::mutex seen_mutex;
+  std::vector<std::string> seen;
+  const auto times = [&](const std::string& start) {
+    std::lock_guard lock(seen_mutex);
+    return std::ranges::count_if(seen, [&](const std::string& code) { return code.starts_with(start); });
+  };
+  std::thread daemon([&] {
+    for (int c; (c = ::accept(control, nullptr, nullptr)) >= 0;) {
+      std::string line;
+      for (char ch; ::read(c, &ch, 1) == 1;) {
+        if (ch != '\n') {
+          line += ch;
+          continue;
+        }
+        const json m = json::parse(line);
+        line.clear();
+        json result = json::object();
+        if (m["op"] == "acquire")
+          result = {{"id", "x-1"}, {"backend", "native"}, {"work", dir.string()}, {"ipc", (dir / "ipc").string()}};
+        if (m["op"] == "ps") result = json::array();
+        if (!send(c, json{{"id", m["id"]}, {"ok", true}, {"result", result}}.dump() + "\n")) break;
+      }
+      ::close(c);
+    }
+  });
+  std::thread omc_runtime([&] {
+    const auto frame = [&](int c, const json& m) {
+      const std::string b = m.dump();
+      const std::uint32_t n = static_cast<std::uint32_t>(b.size());
+      const std::string len = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16),
+                               static_cast<char>(n >> 24)};
+      return send(c, len + b);
+    };
+    for (int c; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
+      frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
+      for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
+        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
+        const json m = json::parse(body);
+        const std::string code = m["args"].value("code", "");
+        {
+          std::lock_guard lock(seen_mutex);
+          seen.push_back(code);
+        }
+        if (code.starts_with("simulate(Dies") || code.starts_with("linearize(Dies")) break;  // omc crashes over it
+        if (code.starts_with("simulate(Slow") || (code == "list(Late)" && times(code) == 1))
+          std::this_thread::sleep_for(std::chrono::milliseconds(900));
+        const std::string text = code.starts_with("simulate(")
+                                     ? "messages = \"Simulation execution failed for model: Slow\",\n"
+                                 : code.starts_with("get") ? "\"\""
+                                                           : "true";
+        if (!frame(c, {{"id", m["id"]}, {"ok", true}, {"result", {{"data", {{"text/plain", text}}}}}})) break;
+      }
+      ::close(c);
+    }
+  });
+  std::optional<SetEnv> runtime_dir(std::in_place, "PAPERBOAT_RUNTIME_DIR", dir.string());
+  {
+    mo::Omc omc(mo::Omc::Options{.project = dir, .timeout = std::chrono::milliseconds(300)});
+    std::vector<std::string> log;
+    omc.on_log([&](const mo::OmcMessage& message) { log.push_back(message.text); });
+    const auto op = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+
+    // three times the limit of other calls: waited for, and asked once
+    const json slow = op({{"id", 1}, {"op", "simulate"}, {"model", "Slow"}});
+    INFO(slow.dump());
+    CHECK(slow["ok"] == true);
+    CHECK(slow["result"].contains("failure"));  // the stand-in's answer came through
+    CHECK(times("simulate(Slow") == 1);
+
+    // omc goes away over it: the answer says so, and nothing runs again, nor does an export
+    const json died = op({{"id", 2}, {"op", "simulate"}, {"model", "Dies"}});
+    INFO(died.dump());
+    CHECK(died["ok"] == false);
+    CHECK(died["msg"] == "articula.msg.omc-gone");
+    const json linear = {{"kind", "linear"}, {"model", "Dies"}, {"lang", "julia"}, {"out", "Dies.jl"}};
+    CHECK_THROWS_WITH(mo::transfer_export(omc, linear, dir, false, {}),
+                      Catch::Matchers::ContainsSubstring("OpenModelica stopped before it was done"));
+    CHECK(times("simulate(Dies") == 1);
+    CHECK(times("linearize(Dies") == 1);
+    CHECK(log.empty());
+
+    // another call is asked again after its limit, and the log says it
+    CHECK(omc.call("list(Late)") == "true");
+    CHECK(times("list(Late)") == 2);
+    REQUIRE(log.size() == 1);
+    CHECK_THAT(log[0], Catch::Matchers::ContainsSubstring(
+                           "omc did not answer `list(Late)` within 0 s: it is started and asked again"));
+    omc.shutdown();
+  }
+  runtime_dir.reset();
+  ::shutdown(control, SHUT_RDWR);
+  ::shutdown(runtime, SHUT_RDWR);
+  ::close(control);
+  ::close(runtime);
+  daemon.join();
+  omc_runtime.join();
+  fs::remove_all(dir);
+}
+
 // #585: a window that opens asks for omc's version, where it runs and its folder on its own thread, and an export or a
 // library's install for a path as omc sees it, while a session may start and write them. A fake paperboatd leases a fake
 // runtime again and again, and each session's texts are one letter over and over: a reader gets one session's, whole.

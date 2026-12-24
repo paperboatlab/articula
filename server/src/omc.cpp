@@ -104,7 +104,7 @@ bool write_all(int fd, std::string_view data) {
 // Reads exactly n bytes by `deadline`; false on timeout or a closed socket.
 bool read_all(int fd, char* out, std::size_t n, Clock::time_point deadline) {
   while (n > 0) {
-    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
     if (left <= 0) return false;
     pollfd p{fd, POLLIN, 0};
     if (::poll(&p, 1, static_cast<int>(std::min<long long>(left, 1'000'000))) <= 0) continue;
@@ -639,7 +639,10 @@ struct Omc::Impl {
     return s;
   }
 
-  // One round trip; nullopt on timeout or a dead omc. Paths go in as omc sees them and come back as
+  // Why the last exchange had no answer: omc never had the question, its time was over, or omc went away over it.
+  enum class Unanswered { unasked, late, gone } unanswered = Unanswered::unasked;
+
+  // One round trip; nullopt on timeout or a dead omc (`unanswered`). Paths go in as omc sees them and come back as
   // the host has them.
   std::optional<std::string> exchange(std::string_view expr, std::chrono::milliseconds timeout) {
     const int id = next_id++;
@@ -647,10 +650,14 @@ struct Omc::Impl {
     const std::uint32_t n = static_cast<std::uint32_t>(body.size());
     const char len[4] = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16),
                          static_cast<char>(n >> 24)};
+    unanswered = Unanswered::unasked;
     if (!write_all(runtime, std::string_view(len, 4)) || !write_all(runtime, body)) return std::nullopt;
-    for (const auto deadline = Clock::now() + timeout;;) {
+    for (const auto deadline = timeout == kToItsEnd ? Clock::time_point::max() : Clock::now() + timeout;;) {
       json m;
-      if (!read_frame(m, deadline)) return std::nullopt;
+      if (!read_frame(m, deadline)) {
+        unanswered = Clock::now() < deadline ? Unanswered::gone : Unanswered::late;
+        return std::nullopt;
+      }
       if (!m.is_object() || m.value("id", -1) != id || m.contains("type")) continue;  // a notification
       if (!m.value("ok", false)) {
         const json& e = m["error"];
@@ -896,13 +903,23 @@ struct Omc::Impl {
         set_state(OmcState::Ready);
         throw OmcError("cancelled");
       }
+      if (unanswered == Unanswered::gone && timeout == kToItsEnd) {  // a model that ran isn't run again by itself
+        set_state(OmcState::Ready);
+        throw say("articula.msg.omc-gone");
+      }
+      const std::string within =
+          unanswered == Unanswered::late ? " within " + std::to_string(timeout.count() / 1000) + " s" : "";
       if (++restarts > options.max_restarts) {
-        const std::string why = "omc did not answer `" + std::string(expr.substr(0, 60)) + "` within " +
-                                std::to_string(timeout.count() / 1000) + " s; gave up after " +
-                                std::to_string(options.max_restarts) + " restarts";
+        const std::string why = "omc did not answer `" + std::string(expr.substr(0, 60)) + "`" + within +
+                                "; gave up after " + std::to_string(options.max_restarts) + " restarts";
         set_state(OmcState::Failed, why);
         throw OmcError(why);
       }
+      if (unanswered != Unanswered::unasked && log_fn)
+        log_fn({"warning",
+                "omc did not answer `" + std::string(expr.substr(0, 60)) + "`" + within +
+                    ": it is started and asked again",
+                "", 0, 0});
     }
   }
 

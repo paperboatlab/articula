@@ -378,6 +378,9 @@ test("undo of a move keeps a size that was changed after it (#540)", () => {
   assert.equal(placedBack(dragged!, from, to, ""), "Placement()");
   assert.equal(placedBack(typed!, from, to, ""), place("{{-80, -40}, {0, 40}}"));
   assert.throws(() => placedBack(place("{{-a,-a},{a,a}}"), from, to, first), /Text view/);
+  // off the grid: getModelInstance says 46.6666, and the text all of it
+  const off = placementOf("Placement(true,-,-,46.6666,-46.0,93.3333,0.6667,-,-,-,-,-,-,-)")!;
+  assert.equal(placedBack(place("{{46.66665, -46}, {93.33335, 0.6667}}"), off, to, first), first);
 });
 
 test("undo of a Delete names the records of a Placement, as omc's addComponent wants them", () => {

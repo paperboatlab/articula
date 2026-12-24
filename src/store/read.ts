@@ -38,10 +38,13 @@ export function placementOf(text: Val | undefined): Placement | null {
   );
 }
 
-/** The numbers each Placement was read from, for an undo to tell whether the part's was changed since (#540). */
+/** The numbers each Placement was read from, for an undo to tell whether the part's was changed since (#540); to six
+ *  digits, which is what getModelInstance gives. */
 const asRead = new WeakMap<Placement, string>();
 const numbers = (origin: number[], extent: number[][], rotation: number) =>
-  JSON.stringify([origin, extent, rotation], (_, v) => (typeof v !== "number" || Number.isFinite(v) ? v : 0));
+  JSON.stringify([origin, extent, rotation], (_, v) =>
+    typeof v !== "number" ? v : Number.isFinite(v) ? +v.toPrecision(6) : 0,
+  );
 
 /** A transformation's origin, extent and rotation (any may be missing) → the plate's centre in px; an MSL-style
  *  `extent` with no `origin` sits at the extent's centre. An extent drawn right to left is a mirror; one drawn top to

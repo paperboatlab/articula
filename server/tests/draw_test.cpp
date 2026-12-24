@@ -419,6 +419,15 @@ TEST_CASE("the changed text is the model omc's own call makes", "[omc][draw]") {
     REQUIRE(there.find("error evaluating") == std::string::npos);
     CHECK(read(mo::drawn(plain, "Tank", {call}), "") == there);
   }
+  // a kept simulation setup: what the new one doesn't say goes, as omc has it
+  const std::string timed =
+      but(plain, "Documentation(info", "experiment(StopTime = 3, Tolerance = 1e-3), Documentation(info");
+  const std::string setup = "addClassAnnotation(Tank, annotate=experiment(StartTime=0, StopTime=5, Interval=0.01))";
+  const auto kept = [&](const std::string& text, const std::string& call) {
+    read(text, call);
+    return omc.call("getSimulationOptions(Tank)") + omc.call("getAnnotationNamedModifiers(Tank, \"experiment\")");
+  };
+  CHECK(kept(mo::drawn(timed, "Tank", {setup}), "") == kept(timed, setup));
   // omc's deleteComponent does nothing to one of several names in a statement: here omc only reads what is left
   for (const std::string name : {"spare", "last"}) {
     INFO(name);

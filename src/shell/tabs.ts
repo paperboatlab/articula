@@ -57,7 +57,7 @@ export function useStrip(o: StripOf) {
     const next = openTab({ tabs: strip, current, preview: replaces }, id, {
       keep: !look || !editor.previewTabs,
       pinned,
-      dirty: (f) => f === model?.file && (actions.dirty || textDirty),
+      dirty: (f) => f === model?.file && (actions.unsaved || textDirty),
     }); // an edited preview the effect hasn't kept yet stays
     setOrder(next.tabs);
     setPreview(next.preview);
@@ -77,7 +77,7 @@ export function useStrip(o: StripOf) {
   };
   // editing the model (its diagram or its text) or running it keeps it
   useEffect(() => {
-    if (model?.file && (actions.dirty || textDirty || running)) keep(model.file);
-  }, [model?.file, actions.dirty, textDirty, running, keep]);
+    if (model?.file && (actions.unsaved || textDirty || running)) keep(model.file);
+  }, [model?.file, actions.unsaved, textDirty, running, keep]);
   return { current, keep, openLib, placeTab, strip };
 }

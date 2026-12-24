@@ -174,7 +174,7 @@ export function useFiles(o: FilesOf) {
    *  behind for a later save to write back at the old path. A save that fails stops the step: nothing changes. */
   const saveFirst = async () => {
     if (editorHandle.current?.dirty) await editorHandle.current.save();
-    else if (actions.dirty) await actions.save();
+    await actions.settle();
   };
   /** What follows the trash: its documents close (remembered, to open again if it comes back), their kept states go. */
   const trashedHere = async (...rels: string[]) => {

@@ -365,7 +365,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     `${workspaceTick}|${actions.dirty}|${textDirty}`,
   );
   const workingFile = model?.file ? model.file.slice(model.file.lastIndexOf("/") + 1) : model?.name;
-  const fileDirty = actions.dirty || textDirty;
+  const fileDirty = actions.unsaved || textDirty;
   // Text edits the file, so what another view changed goes into it first: saved from Text, the file alone would lose
   // that change, and Text would show the model as it was (#418)
   useEffect(() => {
@@ -524,7 +524,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     tabs: strip,
     pinned,
     preview,
-    dirty: (f: string) => f === model?.file && (actions.dirty || textDirty),
+    dirty: (f: string) => f === model?.file && (actions.unsaved || textDirty),
   };
   const docMenu = (file: string) =>
     tabMenu(file, tabSet, {
@@ -559,7 +559,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** Write the class, then open it as a document; the Files rail picks it up from the new model. */
   const createNewClass = async (spec: NewClassSpec) => {
     if (editorHandle.current?.dirty) await editorHandle.current.save();
-    else if (actions.dirty) await actions.save();
+    await actions.settle();
     const made = await actions.createClass(spec);
     await actions.openFile(made.file);
     closeDialog("newClass");

@@ -125,7 +125,7 @@ export function useCodeNotice(
   show: (code: HeldCode) => void,
   reread: () => void,
   fail: (e: Error) => void,
-  openAgain: (path: string) => Promise<void>,
+  openAgain: (path: string) => Promise<unknown>,
 ): JSX.Element | null {
   const [code, setCode] = useState<HeldCode | null>(null);
   const shown = useRef(false);

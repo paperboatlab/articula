@@ -18,8 +18,8 @@ on:
   workflow_dispatch:
     inputs:
       force: { description: "Build even if main hasn't changed", type: boolean, default: false }
-  pull_request:  # a change to this file builds the nightly's tarball, never publishes it
-    paths: [.github/workflows/nightly.yml]
+  pull_request:  # a change to this file or to what is packed builds the nightly's tarball, never publishes it
+    paths: [.github/workflows/nightly.yml, scripts/pack.sh]
 
 concurrency:  # one nightly at a time, never cancelled half published; a pull request's run is its own
   group: nightly-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
@@ -98,13 +98,8 @@ jobs:
       - run: npm run build
       - name: Pack  # as release.yml packs a release
         run: |
-          top=articula-${{ needs.version.outputs.version }}
-          mkdir -p $top/bin
-          cp bin/articula server/build/articula-server $top/bin/
-          cp -r dist examples LICENSE README.md $top/
-          cp node_modules/@paperboatlab/ui/src/marks/articula/icon.png $top/icon.png
-          tar -czf $top.tar.gz $top
-          echo "TARBALL=$top.tar.gz" >> $GITHUB_ENV
+          t=$(scripts/pack.sh .)
+          echo "TARBALL=$(basename "$t")" >> $GITHUB_ENV
       - uses: actions/upload-artifact@v4
         with: { name: nightly, path: "${{ env.TARBALL }}", if-no-files-found: error }
 

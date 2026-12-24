@@ -1105,6 +1105,8 @@ std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) 
   return impl_->call(expr, timeout, check);
 }
 
+std::unique_lock<std::recursive_mutex> Omc::alone() { return std::unique_lock(impl_->mutex); }
+
 void Omc::shutdown() {
   impl_->shutting_down = true;
   // A start holds the queue's lock while paperboatd makes a machine or pulls an image, for minutes: its connections are

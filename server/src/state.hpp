@@ -73,6 +73,9 @@ struct ServerState {
     std::mutex stopping;                 // held by a Cancel while it stops processes: a run starts between, not during
     std::mutex built_mutex;
     std::map<std::string, Built> built;  // by model
+    std::mutex held_mutex;
+    // What a run holds a model's inputs at (op_inputs), by model, with the code omc held as that was worked out.
+    std::map<std::string, std::pair<std::string, json>> held;
   } simulate;
 
   // Stations started by "serve": port -> (`paperboat start` pid, its log).

@@ -578,6 +578,142 @@ end Switched;
   fs::remove(file);
 }
 
+TEST_CASE("an input without a stimulus runs at its start value, and its row is told which (#546)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Starts.mo";
+  std::ofstream(file) << R"(package Starts
+  function twice
+    input Real a;
+    output Real b;
+  algorithm
+    b := 2 * a;
+  end twice;
+  model Own
+    parameter Real k = 2;
+    parameter Real j = k / 4;
+    Modelica.Blocks.Interfaces.RealInput u(start = 5);
+    Modelica.Blocks.Interfaces.RealInput par(start = k);
+    Modelica.Blocks.Interfaces.RealInput calc(start = j);
+    Modelica.Blocks.Interfaces.RealInput expr(start = twice(j) + hidden);
+    Modelica.Blocks.Interfaces.RealInput v[3](start = {1, 2, k});
+    Modelica.Blocks.Interfaces.BooleanInput on(start = k > 1);
+    Modelica.Blocks.Interfaces.IntegerInput n(start = 3);
+    Modelica.Electrical.Digital.Interfaces.DigitalInput d(start = Modelica.Electrical.Digital.Interfaces.Logic.'1');
+    Modelica.Blocks.Interfaces.RealInput w;
+    Real x(start = 0, fixed = true);
+  protected
+    parameter Real hidden = 9;
+  equation
+    der(x) = u;
+  end Own;
+  model Inherited
+    extends Own(u(start = 3 * z), k = 4, w(start = 0.5));
+    parameter Real z = 7;
+  end Inherited;
+end Starts;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const std::vector<std::string> all = {"u", "par", "calc", "expr", "v[1]", "v[2]", "v[3]", "on", "n", "d", "w"};
+  const std::vector<double> own = {5, 2, 0.5, 10, 1, 2, 2, 1, 3, 4, 0},
+                            inherited = {21, 4, 1, 11, 1, 2, 4, 1, 3, 4, 0.5};
+  CHECK(ends(omc, "Starts.Own", all) == own);
+  CHECK(ends(omc, "Starts.Inherited", all) == inherited);
+  CHECK(ends(omc, "Starts.Own", {"x"})[0] == Catch::Approx(5));
+  // one that is driven leaves the others at their start values, and a 0 somebody set is a 0
+  auto driven = own;
+  driven[0] = 0, driven[4] = driven[5] = driven[6] = 6;
+  CHECK(ends(omc, "Starts.Own", all,
+             {{"u", {{"kind", "constant"}, {"k", 0}}}, {"v", {{"kind", "constant"}, {"k", 6}}}}) == driven);
+  const auto held = [&](const std::string& model) {
+    return op(omc, {{"op", "inputs"}, {"model", model}})["result"]["inputs"];
+  };
+  CHECK(held("Starts.Own") == json{{"u", {5}},
+                                   {"par", {2}},
+                                   {"calc", {0.5}},
+                                   {"expr", {10}},
+                                   {"v", {1, 2, 2}},
+                                   {"on", {1}},
+                                   {"n", {3}},
+                                   {"w", {0}}});
+  CHECK(held("Starts.Inherited")["u"] == json{21});
+  // the class that omc evaluates them in is gone again
+  CHECK(omc.call("getClassNames()").find("Articula") == std::string::npos);
+  fs::remove(file);
+}
+
+TEST_CASE("a run has the variables that stay at a parameter's value, and no parameter (#548)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Constants.mo";
+  std::ofstream(file) << R"(package Constants
+  model Amplifier "the issue's"
+    parameter Real k = 2;
+    Modelica.Blocks.Interfaces.RealInput u;
+    Modelica.Blocks.Interfaces.RealOutput y;
+    Real x(start = 1, fixed = true);
+  equation
+    y = k * u;
+    der(x) = -x;
+  end Amplifier;
+  model Quiet "without an input"
+    parameter Real k = 2;
+    parameter Integer j = 3;
+    parameter Boolean b = true;
+    parameter Real given = 2 * k;
+    Real same = k, below = -k, twice = given;
+    Real 'its <own> name' = k;
+    Integer count = -j;
+    Boolean on = b;
+    Modelica.Blocks.Sources.Constant c(k = 7);
+    Real x(start = 1, fixed = true);
+  equation
+    der(x) = -x;
+  end Quiet;
+end Constants;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+
+  json run{{"op", "simulate"},
+           {"model", "Constants.Amplifier"},
+           {"stop", 1.0},
+           {"intervals", 10},
+           {"inputs", {{"u", {{"kind", "constant"}, {"k", 1.0}}}}}};
+  const auto held = [](const json& sim, const std::string& name, double value) {
+    INFO(name << " of " << sim.dump().substr(0, 2000));
+    const json& result = sim.at("result");
+    const auto& names = result.at("names");
+    CHECK(std::count(names.begin(), names.end(), name) == 1);
+    CHECK(result.at("series").value(name, json()) == json(std::vector<double>(result.at("t").size(), value)));
+  };
+  json sim = op(omc, run);
+  held(sim, "y", 2.0);
+  CHECK_FALSE(sim["result"]["series"].contains("k"));
+  run["overrides"] = {{"k", 5.0}};
+  held(op(omc, run), "y", 5.0);
+  run["overrides"] = {{"k", 6.0}};  // the built model again
+  run["rerun"] = true;
+  sim = op(omc, run);
+  CHECK_FALSE(sim["result"]["rebuilt"].get<bool>());
+  held(sim, "y", 6.0);
+
+  json quiet{{"op", "simulate"}, {"model", "Constants.Quiet"}, {"start", 2.0}, {"stop", 3.0}};
+  sim = op(omc, quiet);
+  held(sim, "same", 2.0);
+  held(sim, "below", -2.0);
+  held(sim, "twice", 4.0);
+  held(sim, "'its<own>name'", 2.0);  // omc's result file drops the spaces
+  held(sim, "count", -3.0);
+  held(sim, "on", 1.0);
+  held(sim, "c.y", 7.0);
+  for (const auto* parameter : {"k", "j", "b", "given", "c.k"})
+    CHECK_FALSE(sim["result"]["series"].contains(parameter));
+  quiet["filter"] = "x|same";  // only what the setup's filter lets through
+  sim = op(omc, quiet);
+  held(sim, "same", 2.0);
+  CHECK(sim["result"]["names"] == json{"time", "x", "same"});
+}
+
 TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)",
           "[articula]") {
   const std::string text = R"mo(model Mixer "a \"note\" annotation(Diagram(graphics = {}))"

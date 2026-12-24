@@ -134,7 +134,7 @@ jobs:
             "linux-x86_64=archives/articula-$v.tar.gz" "darwin-arm64=archives/articula-$v-darwin-arm64.tar.gz" \
             --repo "https://github.com/$GITHUB_REPOSITORY" --license GPL-3.0-only --requires ">=0.9.0" \
             --paperboat "$RUNNER_TEMP/pb/root/usr/bin/paperboat"
-          tar -czf "index-entry-articula-$v.tar.gz" -C index-entry packages
+          tar -czf "index-entry-articula-$v.tar.gz" -C index-entry "$(ls index-entry)"  # packages, or packages-2 from Paperboat 0.15.0's script
       - uses: actions/upload-artifact@v4
         with: { name: release-index-entry, path: "index-entry-articula-*.tar.gz", if-no-files-found: ignore }
 

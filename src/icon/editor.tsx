@@ -18,13 +18,12 @@ import type { IconDef, IconPort, Prim } from "@paperboatlab/ui/canvas";
 import { commandKey, dialogOpen, moveItems } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import {
-  begun,
   movePrims,
+  removePrimAt,
+  sanitizeIconDef,
+  type Shape,
   syncPortsWithEntries,
   updatePrimTokens,
-  sanitizeIconDef,
-  removePrimAt,
-  samePlaces,
 } from "./look.ts";
 
 export type Tool = "select" | "line" | "poly" | "rect" | "ellipse" | "arc" | "text" | "pin";
@@ -88,7 +87,7 @@ export function IconEditorProvider({
   const ro = api.readOnly; // an example: the icon shows and shapes can be picked, nothing changes
   // the unsaved drawing is the store's (articula#419): it counts as unsaved and stays when the view changes
   const kept = useMemo(
-    () => syncPortsWithEntries(api.iconDraft ?? (api.model.icon && begun(api.model.icon)), api.model.entries),
+    () => syncPortsWithEntries(api.iconDraft ?? api.model.icon, api.model.entries),
     [api.iconDraft, api.model.icon, api.model.entries],
   );
   // a move, resize or pin drag shows here and goes to the store when let go: not a render of the app each move
@@ -109,11 +108,15 @@ export function IconEditorProvider({
     setPicked([]);
     setPort(null);
   }
-  // read again, from a file that something else changed too (#615): the choice stays with its shapes
-  const [shown, setShown] = useState(kept.g);
-  if (shown !== kept.g) {
-    setShown(kept.g);
-    if (!api.iconDraft) setPicked((now) => samePlaces(shown, kept.g, now));
+  // changed by an undo or by somebody else: the same shapes stay chosen, wherever they are now
+  const [seen, setSeen] = useState(kept);
+  const drew = useRef(false);
+  if (seen !== kept) {
+    const ids = chosen.map((i) => (seen.g[i] as Shape | undefined)?.id);
+    setSeen(kept);
+    if (!drew.current && of === api.model.name)
+      setPicked(ids.map((id) => kept.g.findIndex((p: Shape) => p.id === id)).filter((i) => i >= 0));
+    drew.current = false;
   }
   const picked = chosen.filter((i) => i < draft.g.length);
 
@@ -128,7 +131,8 @@ export function IconEditorProvider({
   };
   const change = (fn: (icon: IconDef) => IconDef) => {
     if (ro) return;
-    api.drawIcon((was) => fn(was ? syncPortsWithEntries(was, api.model.entries) : draft));
+    drew.current = true;
+    api.drawIcon((was) => fn(syncPortsWithEntries(was, api.model.entries)));
   };
   const settle = () => {
     if (!moving) return;

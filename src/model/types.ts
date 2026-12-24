@@ -156,8 +156,8 @@ export interface StudioApi {
   removeEntry(name: string): Promise<void>;
   /** The icon as drawn and not saved yet (articula#419), else null. */
   iconDraft: IconDef | null;
-  /** Draws on the icon: `change` gets the unsaved drawing (null: none yet) and gives the next. A save writes it. */
-  drawIcon(change: (drawn: IconDef | null) => IconDef): void;
+  /** Draws on the icon: `change` gets the icon as it is drawn by now and gives the next. A save writes it. */
+  drawIcon(change: (drawn: IconDef) => IconDef): void;
   /** Writes the model's Icon annotation (Look tab) and saves. */
   setIcon(icon: IconDef): Promise<void>;
   exportStation(

@@ -12,8 +12,8 @@ import type {
 } from "../model/types.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
-import { asWritten, placeKey } from "./diff.ts";
-import { GRID, placeIn, placementAnnotation, placementText, recordIn, snap, toPx, toUnits } from "./exprs.ts";
+import { asWritten } from "./diff.ts";
+import { COMMENT, GRID, placeIn, placementAnnotation, placementText, recordIn, snap, toPx, toUnits } from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import type { ArtLayer } from "../model/types.ts";
 
@@ -69,7 +69,9 @@ function placed(
  *  a number that stays, are as they were written (#533). A part with no place yet gets one of the usual size. */
 export function movedPlace(placement: string, to: Placement): string {
   const args = new Map<string, string>();
-  const record = recordIn(placement, "transformation").slice("transformation(".length, -1);
+  const record = recordIn(placement, "transformation")
+    .slice("transformation(".length, -1)
+    .replace(new RegExp(COMMENT, "g"), "");
   for (const [, key, value] of record.matchAll(/(\w+)\s*=\s*(.*?)\s*(?=,\s*\w+\s*=|$)/gs)) args.set(key!, value!);
   const numbers = (key: string) => {
     const of = args
@@ -472,7 +474,7 @@ async function fromInstance(
     const t = e.annotation?.Placement?.transformation;
     const placement = (t && placed(t.origin, t.extent, t.rotation)) ?? auto(index);
     const written = t ? placementText(e.annotation!.Placement!) : "";
-    if (written !== undefined) asWritten.set(placeKey(name, e.name, placement), written);
+    if (written !== undefined) asWritten.set(placement, written);
     index++;
     const each: string[] = [];
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));

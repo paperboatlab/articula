@@ -4,11 +4,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Ground, Resistor, connectors } from "./fixtures/icons.ts";
-import type { ComponentInst, StudioModel } from "../src/model/types.ts";
+import type { ComponentInst, Placement, StudioModel } from "../src/model/types.ts";
 import type { OmcCalls } from "../src/omc/omc.ts";
 import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
-import { asWritten, placeKey, restoreExprs, type Graph } from "../src/store/diff.ts";
+import { asWritten, keepPlaces, restoreExprs, type Graph } from "../src/store/diff.ts";
 import * as x from "../src/store/exprs.ts";
 import {
   addVariableExprs,
@@ -319,7 +319,7 @@ test("undo puts a moved part's Placement back as its class had it (#415)", () =>
     },
   };
   const at = { x: 0, y: -40, rotation: 90 as const };
-  asWritten.set(placeKey("M", "u", at), x.placementText(placement)!);
+  asWritten.set(at, x.placementText(placement)!);
   const then: Graph = { parts: { u: { class: "A.In", params: {}, placement: at } }, wires: [] };
   const now: Graph = { parts: { u: { class: "A.In", params: {}, placement: { ...at, x: 40 } } }, wires: [] };
   const place = "transformation(extent={{-20.5, 0}, {20, 40}}, rotation=90)";
@@ -329,12 +329,42 @@ test("undo puts a moved part's Placement back as its class had it (#415)", () =>
     `addComponent(u, A.In, M, annotate=Placement(transformation=${place}, iconTransformation=iconTransformation(origin={0, 100}, extent={{-10, -10}, {10, 10}})))`,
   ]);
   // it had no Placement: none is left
-  asWritten.set(placeKey("M", "u", at), "");
+  asWritten.set(at, "");
   assert.deepEqual(restoreExprs("M", now, then), ["updateComponent(u, A.In, M, annotate=Placement())"]);
-  asWritten.clear();
   // a placement written here says 90.0, and one that is no plain value isn't written back
   assert.match(x.placementText({ visible: true, transformation: { rotation: 90 } })!, /visible=true.*rotation=90\.0/);
   assert.equal(x.placementText({ visible: { $kind: "call" }, transformation: {} }), undefined);
+});
+
+test("undo puts back the Placement of its own step, though the part stood there twice", () => {
+  const graph = (placement: Placement): Graph => ({
+    parts: { u: { class: "A.In", params: {}, placement } },
+    wires: [],
+  });
+  const [first, turned, again] = [0, 90, 0].map((rotation) => ({ x: 0, y: 0, rotation }) as Placement);
+  asWritten.set(first!, "Placement(transformation(extent={{-60,-20},{-20,20}}))");
+  asWritten.set(again!, "Placement(transformation(extent={{-20,-20},{20,20}}, origin={-40, 0}, rotation=0.0))");
+  assert.match(restoreExprs("M", graph(turned!), graph(first!))[0]!, /extent=\{\{-60,-20\},\{-20,20\}\}\)\)\)$/);
+  // read again where it stayed: the step's own Placement, with the text it has now
+  const read = { x: 0, y: 0, rotation: 0 } as Placement;
+  asWritten.set(read, "Placement(transformation(extent={{-60,-20},{-20,20}}), iconTransformation(origin={0,100}))");
+  const now = { components: [{ name: "u", placement: read }] };
+  keepPlaces({ components: [{ name: "u", placement: first! }] }, now);
+  assert.equal(now.components[0]!.placement, first);
+  assert.match(asWritten.get(first!)!, /iconTransformation/);
+});
+
+test("undo of a Delete names the records of a Placement, as omc's addComponent wants them", () => {
+  const at = { x: -80, y: 0, rotation: 0 as const };
+  const then: Graph = { parts: { u: { class: "A.In", params: {}, placement: at } }, wires: [] };
+  const [place, icon] = ["transformation(extent={{-60,-20},{-20,20}})", "iconTransformation(origin={0,100})"];
+  const named = `visible=true, transformation=${place}, iconTransformation=${icon}`;
+  for (const written of [`Placement(visible=true, ${place}, ${icon})`, `Placement(${named})`]) {
+    asWritten.set(at, written);
+    assert.deepEqual(restoreExprs("M", { parts: {}, wires: [] }, then), [
+      `addComponent(u, A.In, M, annotate=Placement(${named}))`,
+    ]);
+  }
 });
 
 test("undo and redo write an array variable's fixed back as `each fixed` (gap 02)", () => {
@@ -574,6 +604,11 @@ test("a move changes the origin or the extent's position, a turn and a flip the 
   assert.equal(
     moved("extent = {{10, 10}, {-10, -10}}, rotation = -90", at(0, 0, 180)),
     says("extent={{10, 10}, {-10, -10}}, rotation=0.0"),
+  );
+  // a comment says no number
+  assert.equal(
+    moved("extent = {{-10, /* why (here */ -10}, {10, 10}}, // the middle, x = 1\n  origin = {0, 0}", at(40, 0)),
+    says("extent={{-10,  -10}, {10, 10}}, origin={20, 0}"),
   );
   // no place yet
   assert.equal(movedPlace("", at(20, 0)), says("origin={10, 0}, extent={{-10, -10}, {10, 10}}"));

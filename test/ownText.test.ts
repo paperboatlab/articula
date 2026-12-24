@@ -45,6 +45,12 @@ const type = async (page: Page, label: string, words: string) => {
   await page.keyboard.press("Enter");
 };
 const node = (page: Page, part: string) => page.locator(`.react-flow__node[data-id="${part}"]`);
+/** Picks a part, once the popover of the one picked before is gone: it lies over its neighbours. */
+const pick = async (page: Page, part: string) => {
+  await page.keyboard.press("Escape");
+  await page.locator(".studio-popover").waitFor({ state: "detached" });
+  await node(page, part).click({ position: { x: 16, y: 6 } });
+};
 const hide = (page: Page, name: string) =>
   page
     .locator(".var-row", { hasText: new RegExp(`^p${name}`) })
@@ -63,7 +69,7 @@ const NAME: Case = {
 const MOVE: Case = {
   what: "a move",
   act: async (page) => {
-    await node(page, "a").click({ position: { x: 16, y: 6 } });
+    await pick(page, "a");
     await page.keyboard.press("r");
   },
   now: swap(
@@ -74,7 +80,7 @@ const MOVE: Case = {
 const DELETE: Case = {
   what: "a Delete",
   act: async (page) => {
-    await node(page, "b").click({ position: { x: 16, y: 6 } });
+    await pick(page, "b");
     await page.keyboard.press("Delete");
   },
   now: (text) =>
@@ -83,7 +89,7 @@ const DELETE: Case = {
 const ADDED: Case = {
   what: "a part added",
   act: async (page) => {
-    await node(page, "a").click({ position: { x: 16, y: 6 } });
+    await pick(page, "a");
     await page.keyboard.press("ControlOrMeta+d");
   },
   now: (text) => {
@@ -113,7 +119,16 @@ for (const eol of ["\n", "\r\n"])
     fs.mkdirSync(path.dirname(file));
     const was = DRIVE.replaceAll("\n", eol);
     fs.writeFileSync(file, was);
-    const { page, close } = await startApp(file, tmp);
+    const { page, url, close } = await startApp(file, tmp, { go: false });
+    const asked = new Set<unknown>(); // what the page asked the server for and has no answer to
+    page.on("websocket", (w) => {
+      w.on("framesent", (f) => void asked.add(JSON.parse(String(f.payload)).id));
+      w.on("framereceived", (f) => {
+        const { id, ok } = JSON.parse(String(f.payload));
+        if (ok !== undefined) asked.delete(id);
+      });
+    });
+    await page.goto(url);
     const wrong: string[] = [];
     try {
       await node(page, "a").waitFor({ timeout: 120_000 });
@@ -121,7 +136,11 @@ for (const eol of ["\n", "\r\n"])
       await page.getByLabel("Value of mass", { exact: true }).waitFor();
       await page.waitForTimeout(1500); // the first layout settles
       const marked = async () => (await page.title()).startsWith("●");
-      const settled = () => page.waitForTimeout(900); // the canvas settles into one undo step
+      // the mark comes before the model is read again: a value is typed over the one that shows then. And the canvas
+      // settles into one undo step
+      const settled = async () => {
+        for (let quiet = 0; quiet < 9; quiet = asked.size ? 0 : quiet + 1) await page.waitForTimeout(100);
+      };
       const press = async (key: string, unsaved = true) => {
         await page.locator(".canvas").focus();
         await page.keyboard.press(`ControlOrMeta+${key}`);

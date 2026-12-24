@@ -105,6 +105,9 @@ export const isNamed = (w: { a: string; b: string }) => PATH.test(w.a) && PATH.t
 export const deleteConnection = (model: string, a: string, b: string) =>
   `deleteConnection(${check(PATH, "a connector", a)}, ${check(PATH, "a connector", b)}, ${check(CLASS, "a model name", model)})`;
 
+/** Where Modelica text reads `name`, a parameter of the class it is in. */
+export const reads = (name: string) => new RegExp(`(?<![\\w.])${name}(?!\\w)`, "g");
+
 /** "R1.R" sets a component's modifier. */
 export const setModifier = (model: string, path: string, value: string) =>
   `setComponentModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code(=${value.trim() || "0"}))`;

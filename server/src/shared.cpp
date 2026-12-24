@@ -399,7 +399,7 @@ const std::map<std::string, Rule>& rules() {
                            "trash_list", "tree", "uses", "workspace"})
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
-    for (const char* op : {"check_model", "instantiate_model"}) rows.emplace(op, reads);
+    for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
     for (const char* op : {"export", "simulate"}) rows.emplace(op, runs);
     for (const char* op : {"add_graphic", "order_icon", "save", "set_icon"}) rows.emplace(op, use_draw);
     rows.emplace("allow_code", allows);

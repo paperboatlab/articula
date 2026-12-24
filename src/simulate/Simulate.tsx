@@ -182,13 +182,16 @@ export function outputWarnings(model: StudioModel, balanced?: boolean): string[]
 const KINDS: Stimulus["kind"][] = ["constant", "step", "ramp", "sine"];
 const K_LABEL: Record<Stimulus["kind"], string> = { constant: "value", step: "height", ramp: "slope", sine: "amp" };
 
-/** One row per top-level input: what drives it in this local run (nothing is exported). */
+/** One row per top-level input: what drives it in this local run (nothing is exported). `held`: what the run holds one
+ *  at that has no stimulus yet. */
 function Stimuli({
   inputs,
+  held,
   value,
   onChange,
 }: {
   inputs: string[];
+  held: Record<string, number[]>;
   value: Record<string, Stimulus>;
   onChange: (v: Record<string, Stimulus>) => void;
 }) {
@@ -196,7 +199,11 @@ function Stimuli({
   return (
     <div className="stimuli" role="group" aria-label="Input stimuli">
       {inputs.map((name) => {
-        const s = value[name] ?? { kind: "constant", k: 0 };
+        const [first = 0, ...rest] = held[name] ?? [];
+        const alike = rest.every((v) => v === first);
+        const s = value[name] ?? { kind: "constant", k: alike ? first : 0 };
+        // an array whose elements start at values of their own shows them all, until one number is typed for it
+        const shown = value[name] || alike ? s.k : ([first, ...rest].join(", ") as unknown as number);
         const set = (patch: Partial<Stimulus>) => onChange({ ...value, [name]: { ...s, ...patch } });
         return (
           <div key={name} className="stimulus">
@@ -212,7 +219,7 @@ function Stimuli({
             <NumberField
               className="well"
               aria-label={`${name} ${K_LABEL[s.kind]}`}
-              value={s.k}
+              value={shown}
               onChange={(k) => set({ k })}
             />
             {(s.kind === "step" || s.kind === "ramp") && (
@@ -680,8 +687,19 @@ export function Simulate({
     window.addEventListener("articula:solver", open);
     return () => window.removeEventListener("articula:solver", open);
   }, []);
-  // stimuli and warnings read the current model; another one runs with its inputs at 0
+  // stimuli and warnings read the current model; another one runs with its inputs as they start
   const inputs = own ? model.entries.filter((e) => e.kind === "input").map((e) => e.name) : [];
+  const [held, setHeld] = useState<Record<string, number[]>>({});
+  useEffect(() => setHeld({}), [model.name]);
+  useEffect(() => {
+    let live = true;
+    if (inputs.length)
+      void acts.current.heldInputs?.(model.name).then(
+        (h) => live && setHeld(h),
+        () => undefined,
+      );
+    return () => void (live = false);
+  }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
   const warnings = own ? outputWarnings(model, balanced) : [];
   // each model's runs, overrides and last failure (articula#146): a run's reply lands in the model it ran, and a tab
   // shows its own; the runs kept for the plots (articula#119) are each a chip that shows or hides it
@@ -1192,7 +1210,7 @@ export function Simulate({
           {status}
         </p>
       )}
-      <Stimuli inputs={inputs} value={stimuli} onChange={setStimuli} />
+      <Stimuli inputs={inputs} held={held} value={stimuli} onChange={setStimuli} />
       {warnings.map((w) => (
         <p key={w} className="sim-note" role="status">
           {w}

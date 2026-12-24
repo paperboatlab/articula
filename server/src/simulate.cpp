@@ -208,43 +208,92 @@ std::string enumeration_name(const json& type) {
   return type.value("name", "");
 }
 
-// The model's top-level inputs. omc has nothing drive them in a run: it holds each at its start value, else at 0, and
-// drops the value the model gives one.
+// Deletes a class made for one answer, when its scope ends.
+struct Drop {
+  Omc& omc;
+  std::string cls;
+  ~Drop() {
+    if (!cls.empty()) omc.call("deleteClass(" + cls + ")");
+  }
+};
+
+// The start values of `inputs` as numbers, true, false or an enumeration's value: omc works out what is calculated from
+// parameters, in a class that extends the model and has it evaluate them.
+std::vector<Declared> with_starts_evaluated(Omc& omc, const std::string& model, std::vector<Declared> inputs) {
+  std::string asked;
+  for (std::size_t n = 0; n < inputs.size(); ++n) {
+    const Declared& i = inputs[n];
+    if (i.start.empty() || i.start == "true" || i.start == "false" || parse_num(i.start)) continue;
+    const bool enumeration = i.type.starts_with("enumeration(");
+    asked += "  parameter " + (enumeration ? "Integer" : i.type) + " ArticulaStart" + std::to_string(n) + " = " +
+             (enumeration ? "Integer(" + i.start + ")" : i.start) + " annotation(Evaluate = true);\n";
+  }
+  if (asked.empty()) return inputs;
+  const std::string name = "ArticulaStartValues";
+  const Drop drop{omc, name};
+  if (omc.call("loadString(" + quote("model " + name + "\n  extends " + model + ";\n" + asked + "end " + name + ";\n") +
+               ")") != "true")
+    return inputs;
+  auto evaluated = declared_inputs(text_of(omc.call("instantiateModel(" + name + ")", std::chrono::minutes(2))));
+  return evaluated.size() == inputs.size() ? evaluated : inputs;
+}
+
+// The model's top-level inputs, each held at its start value, else at 0. In a run of the model alone omc does so too, but
+// drops the value the model gives one, and a start value it has to calculate runs at 0 or stops the run.
 std::vector<Input> top_inputs(Omc& omc, const std::string& model) {
   std::vector<Input> out;
-  std::set<std::string> seen, own;
+  std::set<std::string> seen;
   if (!may_have_inputs(omc, model, seen)) return out;
-  for (const auto& c : parse_value(omc.call("getComponents(" + model + ")")).items)
-    if (c.size() > 1) own.insert(c[1].atom);
+  const auto written = declared_inputs(text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))));
+  const auto declared = with_starts_evaluated(omc, model, written);
   json instance;
-  for (const auto& i : declared_inputs(text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))))) {
+  for (std::size_t n = 0; n < declared.size(); ++n) {
+    const Declared& i = declared[n];
     if (i.type == "Clock") continue;
-    Input input{.name = i.name, .base = std::string(up_to(i.name, 0, "[.")), .type = "", .value = "", .as_omc = false};
+    Input input{
+        .name = i.name, .base = std::string(up_to(i.name, 0, "[.")), .type = "", .value = i.start, .as_omc = true};
     if (i.type == "String") {
-      input.value = "\"\"";
+      if (i.start.empty()) input.value = "\"\"";
     } else if (i.type.starts_with("enumeration(")) {
       // 0, where omc holds one without a start value, is none of its values: at its '0', else its first. The flat model
       // leaves out which enumeration it is.
-      if (instance.is_null())
-        instance = json::parse(text_of(omc.call("getModelInstance(" + model + ")")), nullptr, false);
-      const json* type = type_of(instance, i.name);
-      if (!type) continue;
-      const std::string_view values = std::string_view(i.type).substr(12);
-      const auto zero = values.find("'0'");
-      input.value =
-          enumeration_name(*type) + "." + std::string(up_to(values, zero == std::string_view::npos ? 0 : zero, ",)"));
-      input.as_omc = !i.start.empty();
+      if (i.start.empty()) {
+        if (instance.is_null())
+          instance = json::parse(text_of(omc.call("getModelInstance(" + model + ")")), nullptr, false);
+        const json* type = type_of(instance, i.name);
+        if (!type) continue;
+        const std::string_view values = std::string_view(i.type).substr(12);
+        const auto zero = values.find("'0'");
+        input.value =
+            enumeration_name(*type) + "." + std::string(up_to(values, zero == std::string_view::npos ? 0 : zero, ",)"));
+        input.as_omc = false;
+      }
     } else {
       input.type = i.type;
-      input.value = i.type == "Boolean" ? "false" : "0";
-      input.as_omc = !own.contains(input.base);  // the model's own run at 0, a base's at their start values
+      if (i.start.empty()) input.value = i.type == "Boolean" ? "false" : "0";
     }
+    if (i.start != written[n].start) input.as_omc = false;
     if (i.valued) input.value.clear(), input.as_omc = false;
     out.push_back(std::move(input));
   }
   omc.errors();  // the run says them again
   return out;
 }
+
+}  // namespace
+
+/** What a run holds each Real, Integer and Boolean input at while no stimulus is set, for its row: {"u": [5]}, an array's
+    elements in order, 1 for true. */
+json op_inputs(Omc& omc, const json& in) {
+  json held = json::object();
+  for (const auto& i : top_inputs(omc, user_model(in))) {
+    const auto v = i.value == "true" ? 1.0 : i.value == "false" ? 0.0 : parse_num(i.value);
+    if (!i.type.empty() && v) held[i.base].push_back(*v);
+  }
+  return json{{"inputs", held}};
+}
+
+namespace {
 
 // --- a run's processes -------------------------------------------------------------------------
 // omc compiles a model (make, gcc, ld) and runs its executable in its own work folder. Natively
@@ -590,13 +639,7 @@ json simulate_run(Omc& omc, const json& in) {
     if (omc.call("loadString(" + quote(text + "end " + harness + ";\n") + ")") != "true")
       throw say("articula.msg.harness-failed", {{"omc", omc.errors()}});
   }
-  struct Drop {
-    Omc& omc;
-    std::string cls;
-    ~Drop() {
-      if (!cls.empty()) omc.call("deleteClass(" + cls + ")");
-    }
-  } drop{omc, inputs.empty() ? "" : harness};
+  const Drop drop{omc, inputs.empty() ? "" : harness};
 
   std::string filter;
   const json overrides = in.value("overrides", json::object());

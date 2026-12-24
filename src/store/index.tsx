@@ -108,7 +108,8 @@ export type Actions = {
   flatModel(): Promise<string>;
   /** The generated station without writing it: path and reason, and the files for the ODE path. */
   preview(): Promise<{ path: "ode"; reason: string; files: Record<string, string>; notices: string[] }>;
-  /** A local check run: every variable over [0, stop]; each top-level input fed its stimulus (0 when not given). */
+  /** A local check run: every variable over [0, stop]; each top-level input fed its stimulus (held at its start value,
+   *  else 0, when not given). */
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
   /** `onStage`: compiling, then simulating, as the server sees them. `model`: an open model by name (#73), else the current one. */
   /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
@@ -140,6 +141,9 @@ export type Actions = {
   sharedResult(run: number): ReturnType<Actions["simulate"]>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(model: string): Promise<boolean>;
+  /** What a run holds each input at while it has no stimulus: its start value, else 0 (1 for true), one for each element
+   *  of an array. */
+  heldInputs(model: string): Promise<Record<string, number[]>>;
   /** A model's own setup (articula#111): its experiment(…), when it has one, and its __OpenModelica_simulationFlags(…). */
   readSetup(model: string): Promise<{
     experiment?: { start: number; stop: number; tolerance: number; intervals: number };
@@ -771,6 +775,7 @@ export function useStudioStore(
       onSharedLine: (fn) => omc.onLine(fn),
       sharedResult: (run) => omc.op("run_result", { run }),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
+      heldInputs: (model) => omc.op<{ inputs: Record<string, number[]> }>("inputs", { model }).then((r) => r.inputs),
       async readSetup(model) {
         const names = async (ann: string) =>
           list(parseValue(await omc.call(`getAnnotationNamedModifiers(${model}, "${ann}")`).catch(() => "{}")))

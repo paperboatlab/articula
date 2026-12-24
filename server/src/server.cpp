@@ -485,6 +485,7 @@ const std::map<std::string, Op>& ops() {
       {"transfer", {.run = route(op_transfer), .disk_only = false, .asked = true, .writes = true}},
       {"read_data", {.run = route(op_read_data), .disk_only = true}},
       {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
+      {"inputs", {.run = route(op_inputs), .disk_only = false}},
       {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
       {"run_result", {.run = route(op_run_result), .disk_only = true, .anywhere = true}},
   };

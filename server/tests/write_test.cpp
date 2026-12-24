@@ -781,6 +781,45 @@ TEST_CASE("a parameter made private moves alone with all it says, and no other b
   CHECK(op(omc, {{"op", "omc"}, {"expr", call("n", true)}})["msg"] == "articula.msg.draw-refused");
 }
 
+TEST_CASE("a parameter gets a new name wherever its model reads it, and no other byte changes (#592)",
+          "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path file = store.base / "ws" / "Lab.mo";
+  fs::create_directories(file.parent_path());
+  const std::string marked =
+      "package Lab\n  model Gain\n    parameter Real k=1;\n  end Gain;\n  model Rig\n"
+      "    parameter Real @(unit=\"1/s\",  min=0) = 1.50 \"the k\"; // as measured\n    Gain g(k=@*2);\n"
+      "    Real x(start=@,  fixed=true);\n  equation\n    der(x) = -@*x; /* k */\n"
+      "    annotation (Icon(graphics={Text(extent={{-9,-9},{9,9}},  textString=\"%@\")}));\n  end Rig;\nend Lab;\n";
+  const auto named = [&](const std::string& name) {
+    std::string out = marked;
+    for (std::size_t at = 0; (at = out.find('@', at)) != std::string::npos;) out.replace(at, 1, name);
+    return out;
+  };
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  put(file, named("k"));
+  run({{"op", "open"}, {"file", file.string()}});
+  const std::string call = "renameComponentInClass(Lab.Rig, k, rate)";
+  CHECK(run({{"op", "omc"}, {"expr", call}}) == "true");
+  CHECK_THAT(omc.call("checkModel(Lab.Rig)"), ContainsSubstring("completed successfully"));
+  CHECK_THAT(omc.call("instantiateModel(Lab.Rig)"), ContainsSubstring("g.k = rate * 2.0"));
+  run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {call}}});
+  CHECK(read_text(file) == named("rate"));
+  // a name that is there already: nothing changes, and the words say so
+  const std::string was = omc.call("list(Lab.Rig)");
+  CHECK(op(omc, {{"op", "omc"}, {"expr", "renameComponentInClass(Lab.Rig, rate, x)"}})["error"] ==
+        "Nothing changed: x is taken");
+  CHECK(omc.call("list(Lab.Rig)") == was);
+}
+
 TEST_CASE("a text save over a file that changed since it was read is refused (#418)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;

@@ -109,18 +109,17 @@ test("setParam: a dotted path is a modifier, a bare one a top-level parameter, m
   ]);
 });
 
-test("variables: private is protected; rename rewrites readers; remove is refused while read", () => {
+test("variables: private is protected; a new name is one call; remove is refused while read", () => {
   const m = model(); // k = 2, public
   assert.match(addVariableExprs(m, "h", "3", true)[1], /\{false, false, false, true, false\}/);
   assert.throws(() => addVariableExprs(m, "k", "1", false), /taken/);
   assert.throws(() => addVariableExprs(m, "2x", "1", false), /isn't a Modelica name/);
   m.components[0].params = { R: "k*2", T: "k_other" };
   assert.deepEqual(usesOf(m, "k"), ["R1.R"]);
-  const renamed = renameVariableExprs(m, "k", "gain");
-  assert.deepEqual(renamed.slice(3), [
-    "setComponentModifierValue(Circuit, R1.R, $Code(=gain*2))",
-    "deleteComponent(k, Circuit)",
-  ]);
+  assert.deepEqual(renameVariableExprs(m, "k", "gain"), ["renameComponentInClass(Circuit, k, gain)"]);
+  assert.deepEqual(renameVariableExprs(m, "k", "k"), []);
+  assert.throws(() => renameVariableExprs(m, "k", "R1"), /R1 is taken/);
+  assert.throws(() => renameVariableExprs(m, "k", "2x"), /isn't a Modelica name/);
   assert.throws(() => removeVariableExprs(m, "k"), /R1\.R reads k/);
   m.components[0].params = {};
   assert.deepEqual(removeVariableExprs(m, "k"), ["deleteComponent(k, Circuit)"]);
@@ -420,6 +419,23 @@ test("undo sets, adds and removes the model's own parameters (#583)", () => {
   assert.deepEqual(restoreExprs("M", own({ k: real("3") }), had, [of]), [
     "deleteComponent(k, M)",
     { of, parts: ["k"], wires: [] },
+  ]);
+});
+
+test("undo of a new name gives the old one back wherever the class reads it, whatever changed since (#592)", () => {
+  const g = (k: string) => ({ class: "A.Gain", params: { k }, placement: { x: 0, y: 0, rotation: 0 as const } });
+  const graph = (name: string, i = "1"): Graph => ({
+    ...{ parts: { g: g(`${name}*2`) }, wires: [] },
+    params: { [name]: real("1.50"), i: real(i), j: real(`2*${name}`) },
+  });
+  const sent = [{ expr: x.rename("M", "k", "gain") }];
+  const edited: Edited[] = [{ model: "M", was: "a", after: "b", had: graph("k"), sent, anew: true }];
+  // somebody else has set i: theirs stays, and the equations, which no step holds, follow the name
+  assert.deepEqual(goBack("M", graph("gain", "8"), graph("k", "8"), "c", edited), [x.rename("M", "gain", "k")]);
+  assert.deepEqual(goBack("M", graph("k", "8"), graph("gain", "8"), "d", edited), [x.rename("M", "k", "gain")]);
+  assert.deepEqual(goBack("M", graph("gain", "8"), graph("k"), "c", edited), [
+    x.rename("M", "gain", "k"),
+    x.setParameter("M", "i", "1"),
   ]);
 });
 

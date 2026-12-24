@@ -148,11 +148,27 @@ function put(model: string, part: string, k: string, v: string, each: boolean, w
 }
 
 /** Whether omc's calls make `from` into `to`: they would take a unit with the value, and leave a parameter that was made
- *  private without its `final`, in another place. */
+ *  private in another place. */
 const goesTo = (from: ParamSnap, to: ParamSnap) => (!!to.value || !from.value) && (to.private || !from.private);
+
+/** `graph` with the parameter `from` named `to`, and read so. */
+function withName(graph: Graph, from: string, to: string): Graph {
+  const says = (value: string) => value.replace(x.reads(from), to);
+  const parts = Object.entries(graph.parts).map(([name, part]) => {
+    const params = Object.entries(part.params).map(([k, v]) => [k, says(v)]);
+    return [name, { ...part, params: Object.fromEntries(params) }];
+  });
+  const params = Object.entries(graph.params).map(([k, p]) => [k === from ? to : k, { ...p, value: says(p.value) }]);
+  return { ...graph, parts: Object.fromEntries(parts), params: Object.fromEntries(params) };
+}
 
 /** `edited`: this window's edits of the model, the last one first. What none of them took is made anew. */
 export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edited[] = []): Edit[] {
+  // a new name first, given or taken back: the rest of the class follows it, and what the history doesn't hold
+  const names = edited.flatMap((one) => one.sent.flatMap(x.renamed));
+  for (const [is, was] of names.flatMap(([from, to]) => [[from, to] as const, [to, from] as const]))
+    if (now.params[is] && !now.params[was] && then.params[was] && !then.params[is])
+      return [x.rename(model, is, was), ...restoreExprs(model, withName(now, is, was), then, edited)];
   const out: Edit[] = [];
   const thenWires = new Map(then.wires.map((w) => [key(w), w]));
   const nowWires = new Map(now.wires.map((w) => [key(w), w]));

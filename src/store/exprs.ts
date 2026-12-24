@@ -129,6 +129,16 @@ export const clearModifier = (model: string, path: string) =>
 export const setVariable = (model: string, name: string, isPrivate: boolean) =>
   `setComponentProperties(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", name)}, {false, false, false, ${isPrivate}, false}, {"parameter"}, {false, false}, {""})`;
 
+/** A new name for a parameter, wherever the class reads it. The server makes it in the class's text: omc's own call leaves
+ *  the old name in modifiers. */
+export const rename = (model: string, from: string, to: string) =>
+  `renameComponentInClass(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", from)}, ${check(NAME, "a parameter name", to)})`;
+/** The names that `rename` was asked for, where `sent` is that. */
+export function renamed(sent: object): [from: string, to: string][] {
+  const names = "expr" in sent && /^renameComponentInClass\([\w.]+, (\w+), (\w+)\)$/.exec(String(sent.expr));
+  return names ? [[names[1]!, names[2]!]] : [];
+}
+
 /** A class annotation that Simulation setup keeps in the model (articula#111): `experiment(…)` or
  *  `__OpenModelica_simulationFlags(…)`, built by solver.ts from checked values. omc merges it into the class's annotation. */
 export const classAnnotation = (model: string, annotation: string) => {

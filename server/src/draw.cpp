@@ -880,6 +880,88 @@ std::string as_parameter(const std::string& text, std::string_view model, const 
   return replaced(now, at, at, margin + "protected" + newline(now) + margin + "  " + statement + newline(now));
 }
 
+// --- a new name ---
+
+// Whether the word `i` is a name of another class: after a dot, of an argument, `a(name = 1)`, or in what is redeclared
+bool names_elsewhere(const Code& c, std::size_t i) {
+  std::size_t before = i - 1, after = i + 1;
+  if (c.at(before) == ".") return true;
+  if (ends_operand(c.at(before)) && !keyword(c.at(before))) return true;  // `redeclare Real name`
+  while (c.at(before) == "each" || c.at(before) == "final") --before;
+  if (c.at(before) != "(" && c.at(before) != ",") return false;
+  while (c.at(after) == ".") after += 2;
+  return c.at(after) == "(" || (c.at(after) == "=" && c.at(after + 1) != "=");
+}
+
+// A graphic's text, a word of the class: `"%k"` and `"%{k}"` say the value of its parameter k
+std::string with_shown(std::string_view text, std::string_view from, const std::string& to) {
+  std::string out;
+  for (std::size_t i = 0; i < text.size();) {
+    const std::size_t plain = text[i] != '%' ? 1 : text.substr(i, 2) == "%%" ? 2 : 0;
+    const std::size_t name = plain || !text.substr(i).starts_with("%{") ? i + 1 : i + 2;
+    std::size_t end = plain ? i + plain : name;
+    while (!plain && end < text.size() && word_byte(text[end])) ++end;
+    if (!plain && text.substr(name, end - name) == from) out.append(text.substr(i, name - i)).append(to);
+    else out += text.substr(i, end - i);
+    i = end;
+  }
+  return out;
+}
+
+// renameComponentInClass: the declaration's name, and it wherever the class reads it: in values, equations, annotations
+// and the texts of its icon. Every other word stays.
+std::string renamed(const Code& c, const Class& cls, const Call& call) {
+  const std::string from = call.arg(1), to = call.arg(2);
+  if (!is_name(to) || keyword(to)) throw refused(to + " isn't a Modelica name");
+  const auto [clause, own] = declaration(cls, from);
+  if (!clause) throw not_here(cls, from);
+  for (std::size_t w = clause->first; w < clause->type; ++w)
+    if (c.at(w) == "inner" || c.at(w) == "outer")
+      throw refused(from + " is " + std::string(c.at(w)) + ": other parts look for that name");
+  std::vector<std::size_t> types;  // the first word of each declaration's type
+  for (const Clause& one : cls.clauses) types.push_back(one.type);
+  std::string out;
+  std::size_t done = 0;
+  const auto say = [&](std::size_t i, const std::string& word) {
+    out.append(c.text.substr(done, c.begin(i) - done)).append(word);
+    done = c.end(i);
+  };
+  for (std::size_t i = cls.pieces.front().first + 1; i < cls.end; ++i) {
+    const auto nested = std::ranges::find(cls.classes, i, &Nested::first);
+    if (nested != cls.classes.end()) {  // it has names of its own
+      if (nested->name == to) throw refused(to + " is taken");
+      i = nested->semi;
+      continue;
+    }
+    const std::string_view w = c.at(i);
+    if (w == "enumeration") {  // its literals
+      i = find(c, i, {";"});
+      continue;
+    }
+    if (w.starts_with('"') && c.at(i - 1) == "=" && c.at(i - 2) == "textString" && from != "name") {
+      say(i, with_shown(w, from, to));
+      continue;
+    }
+    if (w != from && w != to) continue;
+    const bool declares = std::ranges::any_of(cls.clauses, [&](const Clause& one) {
+      return std::ranges::find(one.names, i, &Part::first) != one.names.end();
+    });
+    if (w == to && (declares || !names_elsewhere(c, i)))
+      throw refused(to + (declares ? " is taken" : " is something else in the model already"));
+    if (w == to) continue;
+    if (declares) {
+      say(i, to);
+      continue;
+    }
+    if (names_elsewhere(c, i) || std::ranges::count(types, i) > 0 || c.at(i - 1) == "extends" ||
+        c.at(i - 1) == "constrainedby")
+      continue;
+    if (c.at(i - 1) == "for" || c.at(i + 1) == "in") throw refused(from + " is the index of a loop there too");
+    say(i, to);
+  }
+  return out.append(c.text.substr(done));
+}
+
 // The record `old` of the text, `transformation(…)`, saying what `with` says: an argument that says the same stays as it
 // is written, comments and all
 std::string refreshed(const Code& c, const Part& old, const std::string& with) {
@@ -1131,7 +1213,8 @@ constexpr Written written_calls[] = {{"addComponent", 2, 4},
                                      {"setComponentModifierValue", 0, 3},
                                      {"setElementModifierValue", 0, 3},
                                      {"setParameterValue", 0, 3},
-                                     {"setComponentProperties", 0, 6}};
+                                     {"setComponentProperties", 0, 6},
+                                     {"renameComponentInClass", 0, 3}};
 
 std::string made(const std::string& text, std::string_view model, std::string_view expr) {
   const Call call(expr);
@@ -1152,6 +1235,7 @@ std::string made(const std::string& text, std::string_view model, std::string_vi
     return without;
   }
   if (call.name == "setComponentProperties") return as_parameter(text, model, call);
+  if (call.name == "renameComponentInClass") return renamed(c, cls, call);
   // a modifier or a binding
   const std::string path = call.arg(1);
   if (!is_path(path)) throw refused(path + " can't be set from the diagram");

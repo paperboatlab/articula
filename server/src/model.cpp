@@ -302,9 +302,12 @@ std::string set_out(const std::string& text, const std::string& again) {
 }  // namespace
 
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls) {
-  if (!calls.is_array()) return std::nullopt;
+  return calls.is_array() ? text_with(read_whole(source), model, calls) : std::nullopt;
+}
+
+std::optional<std::string> text_with(std::string text, const std::string& model, const json& calls) {
   try {
-    std::string text = drawn(read_whole(source), model, {});
+    text = drawn(text, model, {});
     for (const json& call : calls)
       text = call.is_string() ? drawn(text, model, {call})
                               : put_back(text, within(model) + call.at("was").get<std::string>(), model,
@@ -404,7 +407,9 @@ json op_put_back(Omc& omc, const json& in) {
   const std::string now = listing(omc, model), was = in["was"], name = short_name(model);
   const bool same = in.contains("after") && in["after"] == now;
   const std::string text = same ? alone(was, name) : put_back(now, was, name, parts, wires);
-  return {{"own", hold(omc, model, text, file_with(source, model, in.value("calls", json())))}};
+  const bool own = hold(omc, model, text, file_with(source, model, in.value("calls", json())));
+  omc.made(source, {model, {{"was", was}, {"parts", parts}, {"wires", wires}}});
+  return {{"own", own}};
 }
 
 // T, ▭, ╱ on the canvas (gap 05): a graphic on the model's Diagram. addClassAnnotation replaces the Diagram and keeps the
@@ -415,10 +420,12 @@ json op_add_graphic(Omc& omc, const json& in) {
   if (!in.contains("x") || !in["x"].is_number() || !in.contains("y") || !in["y"].is_number())
     throw say("articula.msg.bad-request", {{"why", "add_graphic needs x and y"}});
   const std::string graphic = new_graphic(in.value("tool", ""), in["x"].get<double>(), in["y"].get<double>());
-  refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));
+  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+  refuse_in_example(source);
   const std::string diagram = diagram_with(text_of(omc.call("list(" + model + ")")), graphic);
   if (omc.call("addClassAnnotation(" + model + ", annotate=" + diagram + ")") != "true")
     throw say("articula.msg.draw-failed", {{"omc", omc.errors()}});
+  omc.made(source, {model, nullptr});
   return json::object();
 }
 
@@ -440,11 +447,13 @@ json op_set_icon(Omc& omc, const json& in) {
   const std::string model = user_model(in);
   if (!in.contains("icon") || !in["icon"].is_object())
     throw say("articula.msg.bad-request", {{"why", "set_icon needs an icon"}});
-  icon_annotation(in["icon"]);                                           // refuse a bad icon before asking omc
-  refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));  // set_icon is saved next
+  icon_annotation(in["icon"]);  // refuse a bad icon before asking omc
+  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+  refuse_in_example(source);  // set_icon is saved next
   const std::string icon = icon_annotation(in["icon"], icon_as_written(omc, model));
   if (omc.call("addClassAnnotation(" + model + ", annotate=" + icon + ")") != "true")
     throw say("articula.msg.icon-failed", {{"omc", omc.errors()}});
+  omc.made(source, {model, nullptr});
   return json::object();
 }
 

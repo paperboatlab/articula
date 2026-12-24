@@ -605,6 +605,73 @@ TEST_CASE("an undo of a Delete gives the class back as it was (#538)", "[articul
   CHECK(bad["msg"] == "articula.msg.draw-gone");
 }
 
+TEST_CASE("a Delete of one of several parts takes that one out of the statement and no other byte (#564)",
+          "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string by_hand =
+      "package Lab\n  model G\n    parameter Real k=1;\n  end G;\n  model Rig\n    // three of them\n"
+      "    G a(k=2)  \"one\",   b(k=3.0) annotation (Placement(transformation(extent={{0,0},{20,20}}))),\n"
+      "      c( k = 4 ); // and no more\n    G  other(k=1.50);\n  equation\n    // on\n    connect(b,  c);\n"
+      "    other.k = 1;\n  end Rig;\n  model Other\n    Real   o=1; // kept\n  end Other;\nend Lab;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto list = [&](const std::string& cls) { return mo::parse_value(omc.call("list(" + cls + ")")).atom; };
+  for (const bool windows : {false, true}) {
+    INFO(windows);
+    const auto as_file = [&](const std::string& text) {
+      return windows ? std::regex_replace(text, std::regex("\n"), "\r\n") : text;
+    };
+    const auto but = [&](std::string text, const std::string& from, const std::string& to) {
+      REQUIRE(text.find(from) != std::string::npos);
+      return text.replace(text.find(from), from.size(), to);
+    };
+    const fs::path file = ws / "Lab.mo";
+    put(file, as_file(by_hand));
+    run({{"op", "open"}, {"file", file.string()}});
+    const std::string whole = list("Lab"), was = list("Lab.Rig");
+    const json calls = {"deleteConnection(b, c, Lab.Rig)", "deleteComponent(b, Lab.Rig)"};
+    const json took = {{"was", was}, {"parts", {"b"}}, {"wires", json::array({json::array({"b", "c"})})}};
+    const auto deleted = [&] {
+      for (const json& call : calls) CHECK(run({{"op", "omc"}, {"expr", call}}) == "true");
+      CHECK_THAT(list("Lab.Rig"), ContainsSubstring("G a(k = 2) \"one\", c(k = 4);") &&
+                                      !ContainsSubstring("protected") && !ContainsSubstring("connect("));
+      return list("Lab.Rig");
+    };
+    const auto undone = [&](const std::string& after, json more) {
+      more.update({{"op", "put_back"}, {"model", "Lab.Rig"}, {"after", after}});
+      more.update(took);
+      const bool own = run(more)["own"];
+      CHECK(list("Lab") == whole);
+      return own;
+    };
+    CHECK(undone(deleted(), {{"calls", json::array()}}));  // the file says all of it again
+    const std::string after = deleted();
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", calls}});
+    const std::string less =
+        but(but(by_hand, "b(k=3.0) annotation (Placement(transformation(extent={{0,0},{20,20}}))),\n      ", ""),
+            "    connect(b,  c);\n", "");
+    CHECK(read_text(file) == as_file(less));
+    // undone after that, and saved: the part and its wire as omc lists them, and the rest as it is in the file
+    CHECK_FALSE(undone(after, json::object()));
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {took}}});
+    CHECK(read_text(file) ==
+          as_file(but(
+              but(less, "c( k = 4 )",
+                  "b(k = 3.0) annotation(\n      Placement(transformation(extent = {{0, 0}, {20, 20}}))), c( k = 4 )"),
+              "    // on\n", "    // on\n    connect(b, c);\n")));
+    CHECK(list("Lab") == whole);
+  }
+}
+
 TEST_CASE("a text save over a file that changed since it was read is refused (#418)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;

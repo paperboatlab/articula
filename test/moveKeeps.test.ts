@@ -262,6 +262,69 @@ test("undo of a Delete gives a part and its wire back as they were declared, and
   }
 });
 
+const THREE = `within ;
+model Three "in one statement"
+  Modelica.Blocks.Math.Gain a(k=2) annotation (Placement(transformation(extent={{-100,-20},{-60,20}}))),
+      b(k=3.0)  annotation (Placement(transformation(extent={{-20,-20},{20,20}}))),   c annotation (Placement(
+        transformation(extent={{60,-20},{100,20}}))); // three of them
+equation
+  connect(a.y, b.u);
+  connect(b.y, c.u);
+end Three;
+`;
+
+test("Delete of one part takes it out of a statement with several, and no other byte; its undo puts it back (#564)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-three-");
+  const file = path.join(tmp, "work", "Three.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, THREE);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const node = (name: string) => page.locator(`.react-flow__node[data-id="${name}"]`);
+    await node("c").waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500); // the first layout settles
+    const wires = page.locator(".react-flow__edge");
+    const remove = async (part: string) => {
+      await node(part).click({ position: { x: 16, y: 8 } });
+      await page.keyboard.press("Delete");
+      await node(part).waitFor({ state: "detached" });
+      await markOf(page, true);
+      await page.waitForTimeout(1000); // the canvas settles into one undo step
+    };
+    const undo = async (part: string, unsaved: boolean) => {
+      await page.keyboard.press("ControlOrMeta+z");
+      await node(part).waitFor();
+      await markOf(page, unsaved);
+      await page.waitForTimeout(1000);
+    };
+    const saved = async () => {
+      await page.keyboard.press("ControlOrMeta+s");
+      await markOf(page, false);
+      return fs.readFileSync(file, "utf8");
+    };
+    for (const part of ["a", "b", "c"]) {
+      await remove(part);
+      await undo(part, false); // the class is the one the file says
+      assert.equal(await wires.count(), 2, `${part}'s wires`);
+    }
+    await remove("b");
+    const b = "b(k=3.0)  annotation (Placement(transformation(extent={{-20,-20},{20,20}}))),   ";
+    const without = THREE.replace(b, "").replace(/ {2}connect.*\n/g, "");
+    assert.equal(await saved(), without);
+    await undo("b", true);
+    assert.equal(await wires.count(), 2);
+    assert.equal(
+      await saved(),
+      THREE.replace(b, "b(k = 3.0) annotation(\n    Placement(transformation(extent = {{-20, -20}, {20, 20}}))), "),
+    );
+  } finally {
+    await close();
+  }
+});
+
 test("a move in a class that goes back to public, with comments in it, changes its place and no other byte (#545)", {
   skip,
   timeout: 300_000,

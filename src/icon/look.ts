@@ -47,8 +47,8 @@ export function numbered(icon: IconDef): IconDef {
 
 const plain = (p: Shape) => JSON.stringify({ ...sanitizePrim(p), id: undefined });
 
-/** `drawn` as the server's ops `draw` and `set_icon` take it: each shape of `was`, the icon it was drawn on, says its place there
- *  (`from`) and is as it is there unless it was changed. */
+/** `drawn` as the server's ops `draw` and `set_icon` take it: each shape of `was`, the icon it was drawn on, says its
+ *  place there (`from`) and is as it is there unless it was changed. */
 export function drawnOn(was: IconDef, drawn: IconDef): IconDef {
   const g = drawn.g.map(({ id = -1, ...p }: Shape) => {
     const old = was.g[id];

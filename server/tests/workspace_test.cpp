@@ -222,6 +222,21 @@ TEST_CASE("a hub whose hub.toml can't be read isn't a plain folder; one that is 
   CHECK(fs::exists(model));
   CHECK(op(omc, {{"op", "workspace"}})["result"]["kind"] == nullptr);
   CHECK(op(omc, {{"op", "recent"}})["result"]["recent"].empty());
+#if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
+  for (const fs::path& on : {store.hub, model}) {  // a start on it says why and ends
+    const std::string cmd = std::string("'") + ARTICULA_SERVER_BIN + "' '" + on.string() + "' 2>&1";
+    std::string out;
+    FILE* p = popen(cmd.c_str(), "r");
+    REQUIRE(p != nullptr);
+    char buf[512];
+    while (fgets(buf, sizeof buf, p)) out += buf;
+    const int status = pclose(p);
+    INFO(out);
+    CHECK(WIFEXITED(status));
+    CHECK(WEXITSTATUS(status) == 1);
+    CHECK_THAT(out, Catch::Matchers::ContainsSubstring("articula: " + why));
+  }
+#endif
   CHECK_FALSE(fs::exists(store.hub / ".articula"));
 
   // open, and then its hub.toml can't be read: it stays the hub it is

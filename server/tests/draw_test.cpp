@@ -934,6 +934,68 @@ TEST_CASE("a change of an icon leaves what somebody else changed of it (#433)", 
                            rect));
 }
 
+TEST_CASE("a shape brought back to what it was is written as it was (#433)", "[draw]") {
+  std::vector<std::string> old;  // as the page keeps them, from save to save
+  const auto next = [&](const std::string& text, const json& was, const json& now, const std::string& model) {
+    json gone = json::array();
+    const std::string out = mo::with_icon(text, model, {.was = {{"g", was}}, .now = now, .old = old}, &gone);
+    for (const json& one : gone) old.push_back(one);
+    return out;
+  };
+  // one thing after the other: moved, dashed, solid again, in another colour, back, and to its place
+  std::string text = low_pass;
+  json was = shapes;
+  const auto change = [&](std::size_t at, const json& with) {
+    json now = begun(was);
+    now["g"][at].update(with);
+    text = next(text, was, now, "Lab.LowPass");
+    was[at].update(with);
+  };
+  change(1, {{"p", {{25, 25}, {25, 85}, {90, 85}}}});
+  CHECK(text == but(low_pass, "{-60.5,60},{-60.5,-55},{65,-55}", "{-50.5,50},{-50.5,-65},{75,-65}"));
+  change(1, {{"dash", "dash"}});
+  change(1, {{"stroke", "thermal"}});
+  change(1, {{"dash", "solid"}});
+  CHECK(text.find("pattern = LinePattern.Solid") != std::string::npos);
+  change(1, {{"stroke", "fluid"}});
+  change(1, {{"p", shapes[1]["p"]}});
+  CHECK(text == low_pass);
+  // taken away, and drawn again
+  json now = begun(was);
+  now["g"].erase(0);
+  text = next(text, was, now, "Lab.LowPass");
+  CHECK(text == but(low_pass, rect.substr(0, rect.find(" // the frame")) + " ", ""));
+  was.erase(0);
+  now = begun(was);
+  now["g"].insert(now["g"].begin(), shapes[0]);
+  text = next(text, was, now, "Lab.LowPass");
+  CHECK(text.find("Rectangle(extent={{-80,80},{80,-80}}, lineColor={0,0,127}, radius = 10),") != std::string::npos);
+
+  // another shape in the place it had doesn't get its words
+  const std::string two =
+      "model M\n  annotation(Icon(graphics={\n    Rectangle(extent={{-80,80},{-40,40}}, "
+      "lineColor={0,0,127}),\n    Rectangle(extent={{0,80},{40,40}}, lineColor={0,0,130})}));\nend M;\n";
+  old.clear();
+  was = {{{"t", "rect"}, {"x", 10}, {"y", 10}, {"w", 20}, {"h", 20}, {"stroke", "translational"}},
+         {{"t", "rect"}, {"x", 50}, {"y", 10}, {"w", 20}, {"h", 20}, {"stroke", "translational"}}};
+  text = two;
+  const auto move = [&](std::size_t at, int x, int y) {
+    now = begun(was);
+    now["g"][at]["x"] = x, now["g"][at]["y"] = y;
+    text = next(text, was, now, "M");
+    was[at]["x"] = x, was[at]["y"] = y;
+  };
+  move(0, 10, 60);
+  move(1, 10, 10);
+  CHECK(text == but(but(two, "{{0,80},{40,40}}", "{{-80,80},{-40,40}}"), "{{-80,80},{-40,40}}, lineColor={0,0,127}",
+                    "{{-80,-20},{-40,-60}}, lineColor={0,0,127}"));
+  // and words that are no graphic are nobody's
+  old = {"Line(", "", "Rectangle(extent={{-80,80},{-40,40}}), Evil()", "Rectangle(extent={{-80,80},{-40,40}}) // x"};
+  now = begun(was);
+  now["g"].push_back({{"t", "rect"}, {"x", 10}, {"y", 10}, {"w", 20}, {"h", 20}});
+  CHECK(next(text, was, now, "M").find("Evil") == std::string::npos);
+}
+
 TEST_CASE("a graphic is added to the diagram's, and a setup is kept, where the class says them (#517)", "[draw]") {
   const std::string note = "Text(extent = {{0, 0}, {60, -10}}, textString = \"A note\")";
   const auto noted = [&](const std::string& text, const std::string& model) {

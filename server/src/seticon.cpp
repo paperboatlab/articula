@@ -1,7 +1,6 @@
-// IconDef → Modelica Icon(graphics) (articula/0 `set_icon`), the inverse of quantise_icon in icon.cpp.
-// Every token becomes one fixed Modelica value, chosen so the importer reads it back as the same
-// token (the icon goldens round-trip); a colour the person didn't change stays as the class had it, and a base's shape
-// they didn't change stays the base's.
+// An IconDef written into the class's own Icon(graphics) (articula/0 `set_icon`), the inverse of quantise_icon in
+// icon.cpp. Every token becomes one fixed Modelica value, chosen so the importer reads it back as the same token (the
+// icon goldens round-trip); what the person didn't change stays as the class has it, and a base's shape stays the base's.
 // The one lossy corner: text holding {param} comes back mono, as the importer always draws parameter text.
 
 #include <algorithm>
@@ -69,7 +68,7 @@ std::string color(const std::string& stroke) {
 // A graphic as two are compared: as the page sends one nobody touched. It may name a default token, makes a flat shape
 // 5 wide or high, and rounds an arc's angles (sanitizePrim in src/icon/look.ts).
 json plain(json g) {
-  for (const char* key : {"written", "inherited", "place", "from"}) g.erase(key);
+  for (const char* key : {"written", "from"}) g.erase(key);
   for (const auto& [key, token] : std::initializer_list<std::pair<const char*, const char*>>{
            {"stroke", "ink"}, {"weight", "normal"}, {"dash", "solid"}, {"fill", "none"}, {"font", "sans"}})
     if (g.value(key, "") == token) g.erase(key);
@@ -78,34 +77,6 @@ json plain(json g) {
   for (const char* angle : {"a0", "a1"})
     if (g.contains(angle)) g[angle] = std::floor(g[angle].get<double>() + 0.5);
   return g;
-}
-
-// For each graphic of `now`, the one of `was` it came from: itself unchanged, else the same shape restyled, else one of
-// the same kind and colours, moved or resized; with its `place` there. Null for a new one.
-std::vector<json> came_from(const json& now, const json& was) {
-  const auto shape = [](const json& g) {
-    json out = plain(g);
-    for (const char* key : {"stroke", "fill", "weight", "dash"}) out.erase(key);
-    return out;
-  };
-  const auto look = [](const json& g) {
-    return json{g.value("t", ""), g.value("stroke", "ink"), g.value("fill", "none")};
-  };
-  std::vector<json> out(now.size());
-  std::vector<bool> used(was.size());
-  const auto match = [&](const auto& key) {
-    for (std::size_t i = 0; i < now.size(); ++i)
-      for (std::size_t j = 0; out[i].is_null() && j < was.size(); ++j)
-        if (!used[j] && key(now[i]) == key(was[j])) {
-          out[i] = was[j];
-          out[i]["place"] = j;
-          used[j] = true;
-        }
-  };
-  match(plain);
-  match(shape);
-  match(look);
-  return out;
 }
 
 // The colour `before` had for `key`, if the graphic keeps that token; else the token's own.
@@ -442,6 +413,36 @@ std::string redrawn(std::string_view text, const json& was, const json& now, con
   return spaced(graphic(now, was, f));
 }
 
+// The words of `old` that draw `now`: a shape brought back to what it was is written as it was. For a shape that is
+// written `item`, only words it came from by what the page has changed since: another shape may have drawn the same.
+std::optional<std::string> brought_back(const std::vector<std::string>& old, const json& now,
+                                        const std::optional<std::string>& item, const IconExtent& extent) {
+  std::vector<json> draws;
+  for (const std::string& words : old) {
+    const std::vector<Token> code = lex(words).value_or(Lexed{}).code;
+    const bool one = code.size() > 2 && code[1].text == "(" && closing(code, 1) + 1 == code.size() &&
+                     code.back().at + 1 == words.size();
+    draws.push_back(one ? shape_of(words, extent) : json());
+  }
+  const auto same = [&](std::size_t k) { return draws[k].is_object() && plain(draws[k]) == plain(now); };
+  std::vector<std::size_t> last(old.size());  // the last ones first
+  for (std::size_t k = 0; k < last.size(); ++k) last[k] = last.size() - 1 - k;
+  if (std::ranges::none_of(last, same)) return std::nullopt;
+  if (!item) return old[*std::ranges::find_if(last, same)];
+  std::vector<std::string> back{*item};  // each made of a later one
+  for (std::size_t i = 0; i < back.size(); ++i) {
+    const json from = shape_of(back[i], extent);
+    for (const std::size_t k : last) {
+      if (!from.is_object() || !draws[k].is_object() || draws[k]["t"] != from["t"] ||
+          std::ranges::find(back, old[k]) != back.end() || redrawn(old[k], draws[k], from, extent) != back[i])
+        continue;
+      if (same(k)) return old[k];
+      back.push_back(old[k]);
+    }
+  }
+  return std::nullopt;
+}
+
 // Whether only blanks stand before `at` on its line
 bool starts_line(std::string_view text, std::size_t at) {
   const std::size_t before = at == 0 ? none : text.find_last_not_of(" \t", at - 1);
@@ -503,37 +504,12 @@ std::string without_item(std::string text, std::string_view model, std::size_t a
 
 }  // namespace
 
-std::string icon_annotation(const json& icon, const json& was) {
-  const Frame f = plate(icon);
-
-  std::string out = "Icon(coordinateSystem(extent={{" + num(f.x1) + ", " + num(f.y1) + "}, {" + num(f.x1 + f.w) + ", " +
-                    num(f.y1 + f.h) + "}})";
-  std::string
-      graphics;  // an icon with nothing drawn has no `graphics`: omc won't load a model that says graphics={} (#72)
-  bool first = true;
-  std::size_t bases = 0;  // the place after the last shape left to a base
-  const std::vector<json> before = came_from(icon.at("g"), was);
-  for (std::size_t n = 0; n < before.size(); ++n) {
-    const json& g = icon.at("g")[n];
-    // a base's shapes are drawn first, in their order: one that is now over a shape written here is written too
-    if (before[n].is_object() && before[n].value("inherited", false) && plain(g) == plain(before[n]) && first &&
-        before[n]["place"] >= bases) {
-      bases = before[n]["place"].get<std::size_t>() + 1;
-      continue;
-    }
-    const std::string item = graphic(g, before[n], f);
-    graphics += (first ? "" : ", ") + item;
-    first = false;
-  }
-  return out + (first ? "" : ", graphics={" + graphics + "}") + ")";
-}
-
 std::string with_graphic(std::string_view text, std::string_view model, const std::string& layer,
                          const std::string& graphic) {
   return with_item(std::string(text), model, layer, none, graphic);
 }
 
-std::string with_icon(std::string_view given, std::string_view model, const IconEdit& edit) {
+std::string with_icon(std::string_view given, std::string_view model, const IconEdit& edit, json* gone) {
   const auto changed_since = [] {
     return say("articula.msg.draw-gone", {{"name", "that shape"}});
   };  // by somebody else
@@ -620,14 +596,17 @@ std::string with_icon(std::string_view given, std::string_view model, const Icon
     for (std::size_t i = items.size(); i-- > 0;) {
       if (there[i] == none) continue;
       const Shape& shape = drawing[there[i]];
-      if (!shape.was.is_object() || plain(shape.was) != plain(shape.now))
-        text.replace(items[i].code.begin, items[i].code.end - items[i].code.begin,
-                     redrawn(cut(text, items[i].code), shape.was, shape.now, extent));
+      if (shape.was.is_object() && plain(shape.was) == plain(shape.now)) continue;
+      const std::string words(cut(text, items[i].code));
+      const auto again = brought_back(edit.old, shape.now, words, extent);
+      text.replace(items[i].code.begin, words.size(), again ? *again : redrawn(words, shape.was, shape.now, extent));
+      if (gone) gone->push_back(words);
     }
   }
   for (std::size_t j = was.size(); j-- > bases;) {
     if (stays[j]) continue;
     if (item_of[j] == none) throw changed_since();
+    if (gone) gone->push_back(cut(text, items_of(text, model, "Icon")[item_of[j]].code));
     text = without_item(text, model, item_of[j]);
     there.erase(there.begin() + static_cast<std::ptrdiff_t>(item_of[j]));
   }
@@ -645,8 +624,9 @@ std::string with_icon(std::string_view given, std::string_view model, const Icon
     if (drawing[n].item != none) continue;
     const auto next = n == 0 ? std::ranges::find_if(there, [](std::size_t one) { return one != none; })
                              : std::next(std::ranges::find(there, n - 1));
+    const auto again = brought_back(edit.old, drawing[n].now, std::nullopt, extent);
     text = with_item(text, model, "Icon", static_cast<std::size_t>(next - there.begin()),
-                     spaced(graphic(drawing[n].now, drawing[n].was, frame(extent))));
+                     again ? *again : spaced(graphic(drawing[n].now, drawing[n].was, frame(extent))));
     there.insert(next, n);
   }
   return text;

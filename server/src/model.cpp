@@ -223,61 +223,6 @@ json op_components(Omc& omc, const json& in) {
 
 namespace {
 
-// A string or a comment at i: the index after it, else i.
-std::size_t skip_text(std::string_view s, std::size_t i) {
-  if (s[i] == '"') {
-    for (++i; i < s.size() && s[i] != '"'; ++i)
-      if (s[i] == '\\') ++i;
-    return std::min(i + 1, s.size());
-  }
-  if (s.compare(i, 2, "//") == 0) return std::min(s.find('\n', i), s.size());
-  if (s.compare(i, 2, "/*") == 0) return std::min(s.find("*/", i + 2), s.size() - 2) + 2;
-  return i;
-}
-
-// The bracket closing the one at `open`, or npos.
-std::size_t closing(std::string_view s, std::size_t open) {
-  int depth = 0;
-  for (std::size_t i = open; i < s.size();) {
-    if (const std::size_t j = skip_text(s, i); j != i) {
-      i = j;
-      continue;
-    }
-    if (s[i] == '(' || s[i] == '{' || s[i] == '[') ++depth;
-    else if ((s[i] == ')' || s[i] == '}' || s[i] == ']') && --depth == 0) return i;
-    ++i;
-  }
-  return std::string_view::npos;
-}
-
-// Where `word` stands outside brackets in s[from, to), followed by `then` (past spaces and a `=`): {word, its bracket}.
-// `last`: the last such, else the first.
-std::pair<std::size_t, std::size_t> named(std::string_view s, std::size_t from, std::size_t to, std::string_view word,
-                                          char then, bool last = false) {
-  std::pair<std::size_t, std::size_t> found{std::string_view::npos, std::string_view::npos};
-  int depth = 0;
-  for (std::size_t i = from; i < to;) {
-    if (const std::size_t j = skip_text(s, i); j != i) {
-      i = j;
-      continue;
-    }
-    const char c = s[i];
-    if (c == '(' || c == '{' || c == '[') ++depth;
-    else if (c == ')' || c == '}' || c == ']') --depth;
-    else if (depth == 0 && s.compare(i, word.size(), word) == 0 &&
-             (i == 0 || !(std::isalnum(static_cast<unsigned char>(s[i - 1])) || s[i - 1] == '_'))) {
-      std::size_t k = i + word.size();
-      while (k < to && (std::isspace(static_cast<unsigned char>(s[k])) || (then == '{' && s[k] == '='))) ++k;
-      if (k < to && s[k] == then) {
-        found = {i, k};
-        if (!last) return found;
-      }
-    }
-    ++i;
-  }
-  return found;
-}
-
 std::string listing(Omc& omc, const std::string& model) { return text_of(omc.call("list(" + model + ")")); }
 
 // What puts a listing of `model` back in its package
@@ -303,38 +248,82 @@ std::string set_out(const std::string& text, const std::string& again) {
 
 }  // namespace
 
+namespace {
+
+// The words of a graphic drawn on the diagram, `{tool, x, y}`. The page sends a tool and a place; the Modelica is the
+// server's.
+std::string graphic_of(const json& g) {
+  if (!g.contains("x") || !g["x"].is_number() || !g.contains("y") || !g["y"].is_number())
+    throw say("articula.msg.bad-request", {{"why", "add_graphic needs x and y"}});
+  return new_graphic(g.value("tool", ""), g["x"].get<double>(), g["y"].get<double>());
+}
+
+// `text` with the icon of its class `model` as the page drew it, `{was, now, bases, extent, old}`; `gone` gets the words
+// of the shapes that have others now.
+std::string icon_in(const std::string& text, const std::string& model, const json& icon, json& gone) {
+  IconEdit change{.was = icon.at("was"),
+                  .now = icon.at("now"),
+                  .bases = icon.value("bases", json::array()),
+                  .old = icon.value("old", std::vector<std::string>{})};
+  if (change.was.at("g").size() > 2000 || change.now.at("g").size() > 2000 || change.old.size() > 200)
+    throw say("articula.msg.bad-request", {{"why", "the icon has too many shapes to draw"}});
+  const auto side = icon.value("extent", std::array<double, 4>{-100, -100, 100, 100});
+  change.extent = {side[0], side[1], side[2], side[3]};
+  return with_icon(text, model, change, &gone);
+}
+
+// `text` with one edit of the page's: its call to omc, what put_back was given, a graphic or an icon it drew.
+std::string with_call(const std::string& text, const std::string& model, const json& call, json& gone) {
+  if (call.is_string()) return drawn(text, model, {call});
+  if (call.contains("graphic")) return with_graphic(text, model, "Diagram", graphic_of(call["graphic"]));
+  if (call.contains("icon")) return icon_in(text, model, call["icon"], gone);
+  return put_back(text, within(model) + call.at("was").get<std::string>(), model,
+                  call.at("parts").get<std::vector<std::string>>(),
+                  call.at("wires").get<std::vector<std::pair<std::string, std::string>>>());
+}
+
+}  // namespace
+
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls) {
-  return calls.is_array() ? text_with(read_whole(source), model, calls) : std::nullopt;
+  if (!calls.is_array()) return std::nullopt;
+  try {
+    return text_with(read_whole(source), model, calls);
+  } catch (const Said&) {}  // the file is gone
+  return std::nullopt;
 }
 
 std::optional<std::string> text_with(std::string text, const std::string& model, const json& calls) {
+  json gone = json::array();
   try {
     text = drawn(text, model, {});
-    for (const json& call : calls)
-      text = call.is_string() ? drawn(text, model, {call})
-                              : put_back(text, within(model) + call.at("was").get<std::string>(), model,
-                                         call.at("parts").get<std::vector<std::string>>(),
-                                         call.at("wires").get<std::vector<std::pair<std::string, std::string>>>());
+    for (const json& call : calls) text = with_call(text, model, call, gone);
     return text;
   } catch (const Said&) {  // it can't be done in the text
   } catch (const json::exception&) {}
   return std::nullopt;
 }
 
+namespace {
+
+// Makes omc's class `cls`, of the file `source`, what `text` says. Answers its listing.
+std::string load(Omc& omc, const std::string& cls, const std::string& source, const std::string& text) {
+  if (omc.call("loadString(" + quote(text) + ", " + quote(source) + ", \"UTF-8\", false)") != "true")
+    throw say("articula.msg.draw-failed", {{"omc", omc.errors()}});
+  omc.holds_unsaved(source);
+  return listing(omc, cls);
+}
+
+}  // namespace
+
 bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::optional<std::string>& file) {
   const std::string source = text_of(omc.call("getSourceFile(" + cls + ")"));
-  const auto load = [&](const std::string& what) {
-    if (omc.call("loadString(" + quote(what) + ", " + quote(source) + ", \"UTF-8\", false)") != "true")
-      throw say("articula.msg.draw-failed", {{"omc", omc.errors()}});
-    omc.holds_unsaved(source);
-    return listing(omc, cls);
-  };
   const auto load_text = [&] {
-    if (const std::string again = load(within(cls) + text); again != text) load(within(cls) + set_out(text, again));
+    if (const std::string again = load(omc, cls, source, within(cls) + text); again != text)
+      load(omc, cls, source, within(cls) + set_out(text, again));
   };
   if (file) {
     try {
-      if (load(alone(as_read(as_utf8(*file)), cls)) == text) return true;
+      if (load(omc, cls, source, alone(as_read(as_utf8(*file)), cls)) == text) return true;
     } catch (const Said&) {}  // the class isn't in it
   }
   if (listing(omc, cls) != text) load_text();
@@ -414,20 +403,35 @@ json op_put_back(Omc& omc, const json& in) {
   return {{"own", own}};
 }
 
-// T, ▭, ╱ on the canvas (gap 05): a graphic on the model's Diagram. addClassAnnotation replaces the Diagram and keeps the
-// class's other annotations, so the Diagram goes back as its source has it (the class's text from omc) with the graphic
-// added: what it had keeps its words. The page sends a tool and a place; the Modelica is the server's.
-json op_add_graphic(Omc& omc, const json& in) {
-  const std::string model = user_model(in);
-  if (!in.contains("x") || !in["x"].is_number() || !in.contains("y") || !in["y"].is_number())
-    throw say("articula.msg.bad-request", {{"why", "add_graphic needs x and y"}});
-  const std::string graphic = new_graphic(in.value("tool", ""), in["x"].get<double>(), in["y"].get<double>());
+namespace {
+
+// An edit that omc has no call for, a graphic or an icon the page drew: made in the file's own text, which omc then
+// loads, where that text with `calls`, what the class has that the file hasn't, says what omc holds; else in omc's
+// listing. Nothing else in the class changes, nor in its file when it is saved (#433). Answers the words that are gone.
+json made_in_text(Omc& omc, const std::string& model, const json& call, const json& calls) {
   const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
   refuse_in_example(source);
-  const std::string diagram = diagram_with(text_of(omc.call("list(" + model + ")")), graphic);
-  if (omc.call("addClassAnnotation(" + model + ", annotate=" + diagram + ")") != "true")
-    throw say("articula.msg.draw-failed", {{"omc", omc.errors()}});
-  omc.made(source, {model, nullptr});
+  json gone = json::array();
+  const auto file = source.empty() ? std::nullopt : file_with(source, model, calls);
+  const std::string now = listing(omc, model);
+  if (file && hold(omc, model, now, file)) {
+    load(omc, model, source, alone(as_read(as_utf8(with_call(*file, model, call, gone))), model));
+  } else {
+    const std::string text = with_call(within(model) + now, model, call, gone);
+    hold(omc, model, text.substr(within(model).size()), std::nullopt);
+  }
+  omc.made(source, {model, call});
+  return gone;
+}
+
+}  // namespace
+
+// T, ▭, ╱ on the canvas (gap 05): a graphic on the model's Diagram, over what it has.
+json op_add_graphic(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  graphic_of(in);  // refuse a bad one before asking omc
+  made_in_text(omc, model, {{"graphic", {{"tool", in["tool"]}, {"x", in["x"]}, {"y", in["y"]}}}},
+               in.value("calls", json()));
   return json::object();
 }
 
@@ -444,37 +448,24 @@ json op_draw(const json& in) {
     if (exprs.size() > 1000 || !(edit.contains("exprs") || edit.contains("graphic") || edit.contains("icon")))
       throw say("articula.msg.bad-request", {{"why", "draw needs an edit: exprs, graphic or icon"}});
     text = drawn(text, model, exprs.get<std::vector<std::string>>());
-    if (edit.contains("graphic")) {
-      const json& g = edit["graphic"];
-      text = with_graphic(text, model, "Diagram", new_graphic(g.at("tool"), g.at("x"), g.at("y")));
-    }
-    if (edit.contains("icon")) {
-      const json& icon = edit["icon"];
-      IconEdit change{.was = icon.at("was"), .now = icon.at("now"), .bases = icon.value("bases", json::array())};
-      if (change.was.at("g").size() > 2000 || change.now.at("g").size() > 2000)
-        throw say("articula.msg.bad-request", {{"why", "the icon has too many shapes to draw"}});
-      const auto side = icon.value("extent", std::array<double, 4>{-100, -100, 100, 100});
-      change.extent = {side[0], side[1], side[2], side[3]};
-      text = with_icon(text, model, change);
-    }
-    return {{"text", text}};
+    json gone = json::array();
+    if (edit.contains("graphic")) text = with_graphic(text, model, "Diagram", graphic_of(edit["graphic"]));
+    if (edit.contains("icon")) text = icon_in(text, model, edit["icon"], gone);
+    return {{"text", text}, {"gone", gone}};
   } catch (const json::exception&) {
     throw say("articula.msg.bad-request", {{"why", "draw needs a text and an edit of it"}});
   }
 }
 
+// The icon the page drew (#433): each shape that changed is written in its own place, and what the drawing doesn't say
+// stays: comments, flags, a `%name`, colours that are no token's.
 json op_set_icon(Omc& omc, const json& in) {
   const std::string model = user_model(in);
-  if (!in.contains("icon") || !in["icon"].is_object())
-    throw say("articula.msg.bad-request", {{"why", "set_icon needs an icon"}});
-  icon_annotation(in["icon"]);  // refuse a bad icon before asking omc
-  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
-  refuse_in_example(source);  // set_icon is saved next
-  const std::string icon = icon_annotation(in["icon"], icon_as_written(omc, model));
-  if (omc.call("addClassAnnotation(" + model + ", annotate=" + icon + ")") != "true")
-    throw say("articula.msg.icon-failed", {{"omc", omc.errors()}});
-  omc.made(source, {model, nullptr});
-  return json::object();
+  try {
+    return {{"gone", made_in_text(omc, model, {{"icon", in.at("icon")}}, in.value("calls", json()))}};
+  } catch (const json::exception&) {
+    throw say("articula.msg.bad-request", {{"why", "set_icon needs an icon as it was and as it is now"}});
+  }
 }
 
 json op_generate(Omc& omc, const json& in, const Session& session) {
@@ -522,28 +513,6 @@ std::string new_graphic(const std::string& tool, double x, double y) {
     return "Rectangle(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 35) + "}})";
   if (tool == "line") return "Line(points = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 70) + ", " + n(b) + "}})";
   throw say("articula.msg.bad-request", {{"why", "add_graphic draws a text, a rect or a line"}});
-}
-
-std::string diagram_with(std::string_view cls, const std::string& graphic) {
-  constexpr auto none = std::string_view::npos;
-  const auto [ann, a_open] =
-      named(cls, 0, cls.size(), "annotation", '(', true);  // the class's own: the last outside brackets
-  const std::size_t a_close = ann == none ? none : closing(cls, a_open);
-  const auto [d, d_open] = a_close == none ? std::pair{none, none} : named(cls, a_open + 1, a_close, "Diagram", '(');
-  if (d == none) return "Diagram(graphics = {" + graphic + "})";
-  const std::size_t d_close = closing(cls, d_open);
-  if (d_close == none) throw say("articula.msg.diagram-annotation");
-  const auto [g, g_open] = named(cls, d_open + 1, d_close, "graphics", '{');
-  const auto blank = [&](std::size_t from, std::size_t to) {
-    return cls.substr(from, to - from).find_first_not_of(" \t\r\n") == none;
-  };
-  if (g == none)
-    return std::string(cls.substr(d, d_close - d)) + (blank(d_open + 1, d_close) ? "" : ", ") + "graphics = {" +
-           graphic + "})";
-  const std::size_t g_close = closing(cls, g_open);
-  if (g_close == none || g_close > d_close) throw say("articula.msg.diagram-graphics");
-  return std::string(cls.substr(d, g_close - d)) + (blank(g_open + 1, g_close) ? "" : ", ") + graphic +
-         std::string(cls.substr(g_close, d_close + 1 - g_close));
 }
 
 std::map<std::string, json> read_icon_cache(const fs::path& file, const std::string& key) {

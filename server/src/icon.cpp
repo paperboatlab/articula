@@ -440,7 +440,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
   }
 
   nlohmann::json g = nlohmann::json::array();
-  // `as_written` keeps beside each graphic the colours its tokens stand for and the annotation it is of, for set_icon.
+  // `as_written` keeps beside each graphic the colours its tokens stand for and the annotation it is of, for with_icon.
   std::size_t layer = 0;
   const auto add = [&](nlohmann::json prim, const Rgb& line, const Rgb& fill) {
     if (as_written) {
@@ -813,28 +813,6 @@ std::string sniff_first_class(const std::string& mo_text) {
 
 }  // namespace
 
-namespace {
-
-nlohmann::json as_written(const std::vector<OmValue>& annos, bool own) {
-  const std::size_t bases = annos.size() - (own ? 1 : 0);
-  ImportNotice notice;
-  nlohmann::json g = quantise_icon(annos, {}, notice, nullptr, true)["g"];
-  for (auto& shape : g) {
-    shape["inherited"] = shape["layer"].get<std::size_t>() < bases;
-    shape.erase("layer");
-  }
-  return g;
-}
-
-}  // namespace
-
-nlohmann::json icon_as_written(Omc& omc, const std::string& cls) {
-  std::set<std::string> visited;
-  std::vector<OmValue> annos;
-  const bool own = collect_icon_hierarchy(omc, cls, visited, annos);
-  return as_written(annos, own);
-}
-
 ImportedModel import_class(Omc& omc, std::string_view class_name) {
   const std::string cls = trim(class_name);
   if (cls.empty()) throw OmcError("empty Modelica class name");
@@ -852,9 +830,12 @@ ImportedModel import_class(Omc& omc, std::string_view class_name) {
   std::set<std::string> visited;
   std::vector<OmValue> icon_annos;
   const bool own = collect_icon_hierarchy(omc, cls, visited, icon_annos);
-  if (icon_annos.size() > (own ? 1 : 0))
-    for (const nlohmann::json& shape : as_written(icon_annos, own))
-      if (shape["inherited"]) out.bases.push_back(shape["written"]);
+  if (const std::size_t bases = icon_annos.size() - (own ? 1 : 0); bases > 0) {
+    ImportNotice unused;
+    const nlohmann::json written = quantise_icon(icon_annos, {}, unused, nullptr, true);
+    for (const nlohmann::json& shape : written["g"])
+      if (shape["layer"] < bases) out.bases.push_back(shape["written"]);
+  }
 
   IconExtent extent{};
   for (const auto& anno : icon_annos) extent = extract_extent(anno, extent);

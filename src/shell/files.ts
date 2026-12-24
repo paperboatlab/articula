@@ -161,7 +161,8 @@ export function useFiles(o: FilesOf) {
   docsRef.current = docs;
   const shownFile = useRef(model?.file);
   shownFile.current = model?.file;
-  // a step's end opens with the models as they are then: a row clicked just before Delete is still opening as it starts
+  // a step's end opens with the models as they are then: a row clicked just before Delete is still opening as it starts,
+  // and an Undo or a Redo comes long after the page that made the step
   const openNow = useRef(openDocument);
   openNow.current = openDocument;
   const abs = (p: string) => `${workspace?.root ?? ""}/${p}`;
@@ -210,7 +211,7 @@ export function useFiles(o: FilesOf) {
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file); // its text keeps its undo under the new name
     setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
-    if (file === shownFile.current) await openDocument(made.file);
+    if (file === shownFile.current) await openNow.current(made.file);
     refreshWorkspace();
     return made;
   };
@@ -222,7 +223,7 @@ export function useFiles(o: FilesOf) {
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file);
     setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
-    await openDocument(made.file);
+    await openNow.current(made.file);
     refreshWorkspace();
     return made;
   };

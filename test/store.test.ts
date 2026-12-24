@@ -945,12 +945,13 @@ test("a save of the icon writes the connectors moved there, their place on the i
   assert.deepEqual(await saved({ ports: [port("v", "top", 25), port("top", "top", 50)] }), [
     call("v", "origin={-50, 100}, extent={{-10, -10}, {10, 10}}, rotation=270.0"),
   ]);
-  // a wider block, or an icon written in coordinates of its own, which the save makes the usual ones: they all move
-  assert.deepEqual(await saved({ w: 2 }), [call("v", "origin={-200, 0}, extent={{-10, -10}, {10, 10}}")]); // the top's middle stays
+  // a wider block: they all move; the top's middle stays
+  assert.deepEqual(await saved({ w: 2 }), [call("v", "origin={-200, 0}, extent={{-10, -10}, {10, 10}}")]);
+  // an icon written in coordinates of its own keeps them (#433)
   m.iconExtent = [-150, -120, 150, 120];
-  assert.deepEqual(await saved({}), [
-    call("v", "origin={-100, 0}, extent={{-10, -10}, {10, 10}}"),
-    call("top", "origin={0, 100}, extent={{-15, -15}, {15, 15}}, rotation=270"),
+  assert.deepEqual(await saved({}), []);
+  assert.deepEqual(await saved({ ports: [port("v", "left", 25), port("top", "top", 50)] }), [
+    call("v", "origin={-150, 60}, extent={{-10, -10}, {10, 10}}"),
   ]);
 });
 

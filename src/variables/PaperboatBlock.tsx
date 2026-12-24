@@ -8,8 +8,7 @@ import { CompactBlock } from "@paperboatlab/ui/canvas";
 import { Key, NumberField } from "@paperboatlab/ui";
 import { type IconPort } from "@paperboatlab/ui/canvas";
 import { useStudio } from "../model/types.ts";
-import { useGuestWhy } from "../shell/guest.ts";
-import { buildPaperboatBlockDef, snapTo5, syncPortsWithEntries } from "../icon/look.ts";
+import { begun, buildPaperboatBlockDef, snapTo5, syncPortsWithEntries } from "../icon/look.ts";
 import { SideSelect } from "./SideSelect.tsx";
 
 function portsOf(model: ReturnType<typeof useStudio>["model"]): IconPort[] {
@@ -19,8 +18,7 @@ function portsOf(model: ReturnType<typeof useStudio>["model"]): IconPort[] {
 
 export function PaperboatBlock() {
   const api = useStudio();
-  const guestWhy = useGuestWhy("icon.edit");
-  const ro = api.readOnly ?? guestWhy; // an example, or a shared hub's guest: the pins show, they don't move
+  const ro = api.readOnly; // an example: the pins show, they don't move
   // with what's drawn in Icon and not saved yet: a save here writes that too (articula#419)
   const shownModel = api.iconDraft ? { ...api.model, icon: api.iconDraft } : api.model;
   const [ports, setPorts] = useState<IconPort[]>(() => portsOf(shownModel));
@@ -41,7 +39,8 @@ export function PaperboatBlock() {
   const save = async () => {
     setError("");
     try {
-      await api.setIcon({ ...(shownModel.icon ?? { w: 1, h: 1, g: [] }), ports });
+      const icon = api.iconDraft ?? (api.model.icon && begun(api.model.icon)) ?? { w: 1, h: 1, g: [] };
+      await api.setIcon({ ...icon, ports });
       setSaved(true);
       setTimeout(() => setSaved(false), 1200);
     } catch (e) {

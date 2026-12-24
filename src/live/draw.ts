@@ -4,6 +4,7 @@
 import { diff } from "@codemirror/merge";
 import { ChangeSet, Text } from "@codemirror/state";
 import { commandKey, dialogOpen, usePanelShown } from "@paperboatlab/ui";
+import type { IconDef } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { OmcCalls } from "../omc/omc.ts";
 import type { LiveFile, LiveText } from "./types.ts";
@@ -47,29 +48,49 @@ function meet(a: ChangeSet, b: ChangeSet) {
   return met;
 }
 
-/** Makes the calls `exprs` to the class `model` in the live text of `file`, as one drawing. What others typed while the
- *  server answered stays: the drawing moves along with it, or is asked for again where it is on the same lines. */
-export async function drawLive(omc: OmcCalls, live: LiveText, file: string, model: string, exprs: string[]) {
+/** What the server's op `draw` makes of a class: the page's calls, a graphic more on its diagram, its icon as drawn. */
+export type LiveEdit = { exprs?: string[]; graphic?: { tool: string; x: number; y: number }; icon?: IconEdit };
+
+/** An icon as it was read (`was`, with what else the reading said of it) and as it is now: each shape that was in `was`
+ *  says its place there, `from`. */
+export type IconEdit = {
+  was: IconDef;
+  now: IconDef;
+  bases?: object[];
+  extent: [number, number, number, number];
+};
+
+/** Makes `edit` to the class `model` in the live text of `file`, as one drawing (`how`: as LiveText.draw has it). What
+ *  others typed while the server answered stays: the drawing moves along with it, or is asked for again where it is on
+ *  the same lines. */
+export async function drawLive(
+  omc: OmcCalls,
+  live: LiveText,
+  file: string,
+  model: string,
+  edit: LiveEdit,
+  how?: "typed",
+) {
   const joined = () => {
     if (!live.status().joined) throw new Error("Nothing changed: the shared hub doesn't answer");
   };
   for (let turn = 0; turn < 3; turn++) {
     joined();
     const { doc } = live.state();
-    const { text } = await omc.op<{ text: string }>("draw", { path: file, model, text: live.text(), edit: { exprs } });
+    const { text } = await omc.op<{ text: string }>("draw", { path: file, model, text: live.text(), edit });
     joined();
     const drawing = between(doc, Text.of(text.replace(/^\ufeff/, "").split(/\r\n?|\n/)));
     const since = between(doc, live.state().doc);
     if (meet(drawing, since)) continue;
-    return live.draw(drawing.map(since));
+    return live.draw(drawing.map(since), how);
   }
   throw new Error("Nothing changed: somebody else is changing the same lines");
 }
 
 /** Whether this person has a drawing in `live` to take back, or to make again, and the keys that do it, as the kit's
- *  useUndo has them on the desktop; undefined there. */
-export function useDraws(live: LiveModel | undefined, undo: () => void, redo: () => void) {
-  const text = typeof live === "object" ? live : undefined;
+ *  useUndo has them on the desktop; undefined there. `seen`: the diagram shows, or its text; else there is none. */
+export function useDraws(live: LiveModel | undefined, seen: boolean, undo: () => void, redo: () => void) {
+  const text = seen && typeof live === "object" ? live : undefined;
   const subscribe = useCallback((fn: () => void) => text?.subscribe(fn) ?? (() => {}), [text]);
   const [some, more] = [() => !!text?.canUndoDraw(), () => !!text?.canRedoDraw()];
   const canUndo = useSyncExternalStore(subscribe, some, some);

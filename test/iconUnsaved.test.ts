@@ -179,3 +179,55 @@ test("an unsaved icon drawing is an unsaved change like any other (#419)", {
     await close();
   }
 });
+
+test("a parameter gets another name while the icon that says it is drawn and not saved: the icon follows", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-icon-name-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  const file = path.join(work, "Sense.mo");
+  const icon = (text: string) => `Icon(graphics = {Text(extent = {{-40, 60}, {40, 40}}, textString = "${text}")})`;
+  fs.writeFileSync(file, `model Sense\n  parameter Real k = 1;\n  annotation(${icon("k = %k")});\nend Sense;\n`);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const view = (name: string) => page.getByRole("radio", { name, exact: true }).click();
+    const layer = page.locator('[aria-label="Layers"] > .item-row').first();
+    const name = (of: string) => page.getByLabel(`Name of ${of}`, { exact: true });
+    const save = async () => {
+      await page.keyboard.press(`${KEY}+s`);
+      await unmarked(page);
+      return fs.readFileSync(file, "utf8");
+    };
+    await view("Icon");
+    await layer.click({ timeout: 120_000 });
+    await page.getByRole("radio", { name: "stroke: red" }).click();
+    // its sheet covers the layers
+    const variables = (does: "Show" | "Hide") => page.getByRole("button", { name: `${does} Variables` }).click();
+    await variables("Show");
+    await name("k").fill("gain");
+    await page.keyboard.press("Enter");
+    await name("gain").waitFor();
+    assert.match(await save(), /parameter Real gain = 1;.*textString = "k = %gain"/s);
+
+    // and its undo
+    await view("Diagram");
+    await name("gain").fill("rate");
+    await page.keyboard.press("Enter");
+    await name("rate").waitFor();
+    await page.waitForTimeout(700); // the canvas settles into one undo step
+    await variables("Hide");
+    await view("Icon");
+    await layer.click();
+    await page.getByRole("radio", { name: "stroke: blue" }).click();
+    await view("Diagram");
+    await page.locator(".canvas").focus();
+    await page.keyboard.press(`${KEY}+z`);
+    await variables("Show");
+    await name("gain").waitFor();
+    assert.match(await save(), /parameter Real gain = 1;.*textString = "k = %gain"/s);
+  } finally {
+    await close();
+  }
+});

@@ -523,6 +523,11 @@ end Inherits;
 
   json icon = read("Own");
   REQUIRE(icon["g"].size() == 4);
+  // what op `draw` needs of the base's shapes comes with the icon (#517)
+  const json said = op(omc, {{"id", 4}, {"op", "icon"}, {"class", "Inherits.Own"}})["result"];
+  REQUIRE(said["bases"].size() == 3);
+  CHECK(said["bases"][0]["stroke"] == json{40, 40, 220});
+  CHECK(!op(omc, {{"id", 5}, {"op", "icon"}, {"class", "Inherits.Base"}})["result"].contains("bases"));
   icon["g"][3]["x"] = 60;
   const std::string first = save("Own", icon);
   CHECK_THAT(first, ContainsSubstring("textString=\"own\""));

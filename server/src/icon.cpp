@@ -532,7 +532,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
       }
 
       // Shared style positions for Polygon / Rectangle / Ellipse / Text:
-      // lineColor[3], fillColor[4], pattern[5], fillPattern[6], thickness[7]
+      // lineColor[3], fillColor[4], pattern[5], fillPattern[6], lineThickness[7]
       Rgb line_col{};
       if (const OmValue* lc = arg_at(args, named, "lineColor", 3)) line_col = parse_rgb(*lc);
       Rgb fill_col{};
@@ -542,7 +542,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
       std::string fill_pat = "FillPattern.None";
       if (const OmValue* fp = arg_at(args, named, "fillPattern", 6)) fill_pat = fp->atom;
       double thick = 0.25;
-      if (const OmValue* th = arg_at(args, named, "thickness", 7)) thick = parse_num(th->atom).value_or(0.25);
+      if (const OmValue* th = arg_at(args, named, "lineThickness", 7)) thick = parse_num(th->atom).value_or(0.25);
 
       if (kind == "Polygon") {
         // Polygon(..., thickness[7], points[8], smooth[9])
@@ -813,10 +813,9 @@ std::string sniff_first_class(const std::string& mo_text) {
 
 }  // namespace
 
-nlohmann::json icon_as_written(Omc& omc, const std::string& cls) {
-  std::set<std::string> visited;
-  std::vector<OmValue> annos;
-  const bool own = collect_icon_hierarchy(omc, cls, visited, annos);
+namespace {
+
+nlohmann::json as_written(const std::vector<OmValue>& annos, bool own) {
   const std::size_t bases = annos.size() - (own ? 1 : 0);
   ImportNotice notice;
   nlohmann::json g = quantise_icon(annos, {}, notice, nullptr, true)["g"];
@@ -825,6 +824,15 @@ nlohmann::json icon_as_written(Omc& omc, const std::string& cls) {
     shape.erase("layer");
   }
   return g;
+}
+
+}  // namespace
+
+nlohmann::json icon_as_written(Omc& omc, const std::string& cls) {
+  std::set<std::string> visited;
+  std::vector<OmValue> annos;
+  const bool own = collect_icon_hierarchy(omc, cls, visited, annos);
+  return as_written(annos, own);
 }
 
 ImportedModel import_class(Omc& omc, std::string_view class_name) {
@@ -843,7 +851,10 @@ ImportedModel import_class(Omc& omc, std::string_view class_name) {
 
   std::set<std::string> visited;
   std::vector<OmValue> icon_annos;
-  collect_icon_hierarchy(omc, cls, visited, icon_annos);
+  const bool own = collect_icon_hierarchy(omc, cls, visited, icon_annos);
+  if (icon_annos.size() > (own ? 1 : 0))
+    for (const nlohmann::json& shape : as_written(icon_annos, own))
+      if (shape["inherited"]) out.bases.push_back(shape["written"]);
 
   IconExtent extent{};
   for (const auto& anno : icon_annos) extent = extract_extent(anno, extent);

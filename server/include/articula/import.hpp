@@ -90,9 +90,10 @@ struct ImportedModel {
   nlohmann::json icon = nlohmann::json::object();    // IconDef JSON: {w?, h?, g: [...], ports?: [...]}
   std::map<std::string, ConnectorDef> connectors{};  // keyed by short connector class name
   ImportNotice notice{};
-  IconExtent extent{};                           // raw Icon coordinateSystem extent (for generator re-quantisation)
-  std::vector<RawPort> raw_ports{};              // raw resolved connector ports before edge-slot quantisation
-  nlohmann::json art = nlohmann::json::array();  // icon_art: the graphics unquantised (not in to_json)
+  IconExtent extent{};                             // raw Icon coordinateSystem extent (for generator re-quantisation)
+  std::vector<RawPort> raw_ports{};                // raw resolved connector ports before edge-slot quantisation
+  nlohmann::json art = nlohmann::json::array();    // icon_art: the graphics unquantised (not in to_json)
+  nlohmann::json bases = nlohmann::json::array();  // IconEdit's, of the icon's first shapes (not in to_json)
 
   nlohmann::json to_json() const;  // {icon, connectors, notice}
 };
@@ -147,6 +148,23 @@ void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPo
 // `ports` are not written: connector placement belongs to the components, not the icon.
 // Throws OmcError on an unknown primitive or token.
 std::string icon_annotation(const nlohmann::json& icon, const nlohmann::json& was = nlohmann::json::array());
+
+// A change of a class's icon as the page drew it: the IconDef it had (`was`, a base's shapes first) and has (`now`,
+// each of whose shapes that was in `was` has its place there, `from`); the colours of each of the bases' shapes as they
+// are written, {"stroke": [r, g, b], "fill": [r, g, b]}; and the extent of the icon where the class's own says none.
+struct IconEdit {
+  nlohmann::json was, now, bases = nlohmann::json::array();
+  IconExtent extent{};
+};
+
+// The file `text` with that change of the icon of its class `model`. A shape that didn't change stays as it is written,
+// with its comments, and so does what draws nothing; one that did gets only the arguments that say something else, a
+// new one the values of icon_annotation. Throws as `drawn` does, and as icon_annotation.
+std::string with_icon(std::string_view text, std::string_view model, const IconEdit& edit);
+
+// … and with one more graphic, over the others of the `layer` "Icon" or "Diagram".
+std::string with_graphic(std::string_view text, std::string_view model, const std::string& layer,
+                         const std::string& graphic);
 
 // Imports a loaded or MSL Modelica class (`Modelica.Electrical.Analog.Basic.Resistor`).
 ImportedModel import_class(Omc& omc, std::string_view class_name);

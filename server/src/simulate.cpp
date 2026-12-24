@@ -81,6 +81,54 @@ std::vector<json> numbers(const std::string& line) {
   return out;
 }
 
+/**
+ * The variables of a run that omc's result file lists with the parameters, each with its value (#548). With u held at 1,
+ * `y = k * u` is another name of the parameter k to omc, so the series leave it out. <model>_init.xml, which the build
+ * writes next to the file, tells such a variable from a parameter.
+ */
+std::vector<std::pair<std::string, json>> constant_variables(Omc& omc, const std::string& mat,
+                                                             const std::vector<std::string>& listed) {
+  std::string all =
+      trim(omc.call("readSimulationResultVars(" + quote(mat) + ", readParameters=true, openmodelicaStyle=true)"));
+  if (!all.starts_with('{') || !all.ends_with('}')) return {};
+  std::set<std::string> left;
+  for (const auto& cell : csv_cells(all.substr(1, all.size() - 2))) left.insert(trim(cell));
+  for (const auto& name : listed) left.erase(name);
+  std::ifstream file(mat.substr(0, mat.size() - 8) + "_init.xml");
+  const std::string xml((std::istreambuf_iterator<char>(file)), {});
+  const auto attribute = [](std::string_view tag, const std::string& name) {
+    const std::string open = "\n    " + name + " = \"";  // omc's fixed layout: one to a line
+    const auto a = tag.find(open);
+    if (a == std::string_view::npos) return std::string();
+    std::string out(tag.substr(a + open.size(), tag.find('"', a + open.size()) - a - open.size()));
+    static const std::pair<std::string_view, std::string_view> entities[] = {
+        {"&#39;", "'"}, {"&#34;", "\""}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}};
+    for (const auto& [entity, c] : entities)
+      for (std::size_t i = 0; (i = out.find(entity, i)) != std::string::npos; ++i) out.replace(i, entity.size(), c);
+    return out;
+  };
+  std::vector<std::pair<std::string, json>> found;
+  std::string values;
+  for (std::size_t at = 0; (at = xml.find("<ScalarVariable\n", at)) != std::string::npos;) {
+    const auto end = xml.find('>', at);
+    const auto tag = std::string_view(xml).substr(at, end - at);
+    at = end;
+    if (attribute(tag, "variability") == "parameter") continue;
+    const std::string cref = attribute(tag, "name");
+    std::string name = cref;
+    std::erase(name, ' ');  // as the result file writes it
+    if (!left.contains(name)) continue;
+    found.emplace_back(name, json());
+    values += (values.empty() ? "" : ", ") + ("val(" + cref + ", 0.0, " + quote(mat) + ")");
+  }
+  if (found.empty()) return {};
+  values = trim(omc.call("{" + values + "}"));
+  const auto row = numbers(values.substr(std::min<std::size_t>(1, values.size())));
+  if (row.size() != found.size()) return {};
+  for (std::size_t i = 0; i < row.size(); ++i) found[i].second = row[i];
+  return found;
+}
+
 // A test stimulus for a top-level input, as Modelica: {kind: constant|step|ramp|sine, k, t0, f}.
 std::string stimulus(const json& s, bool boolean) {
   const auto num = [&](const char* key, double fallback) {
@@ -769,7 +817,8 @@ json simulate_run(Omc& omc, const json& in) {
   };
   json names = json::array();
   std::vector<std::vector<json>> columns;
-  for (const auto& cell : csv_cells(header)) names.push_back(unprefix(cell));
+  const auto header_names = csv_cells(header);
+  for (const auto& cell : header_names) names.push_back(unprefix(cell));
   columns.resize(names.size());
   for (std::string line; std::getline(csv, line);) {
     const auto row = numbers(line);
@@ -781,6 +830,11 @@ json simulate_run(Omc& omc, const json& in) {
     series[names[i].get<std::string>()] = columns[i];
     all.push_back(names[i]);
   }
+  if (!csv_out)
+    for (const auto& [name, value] : constant_variables(omc, mat, header_names)) {
+      series[unprefix(name)] = std::vector<json>(columns.empty() ? 0 : columns[0].size(), value);
+      all.push_back(unprefix(name));
+    }
   json out{{"t", columns.empty() ? std::vector<json>{} : columns[0]},
            {"series", series},
            {"names", all},

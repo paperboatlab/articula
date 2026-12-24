@@ -80,13 +80,19 @@ export function workspaceName(workspace: Workspace | null): string {
 export const isOther = (row: WorkspaceEntry | OtherEntry): row is OtherEntry =>
   row.kind === "folder" || row.kind === "file";
 
-/** The tree's rows from top to bottom: a folder's other folders and files come after its classes. */
-export function treeRows({ entries, others = [] }: Workspace): (WorkspaceEntry | OtherEntry)[] {
+/** The tree's rows from top to bottom: a folder's other folders and files come after its classes. `modelicaOnly`: of
+ *  those, the .mo files and the folders that hold one. */
+export function treeRows({ entries, others = [] }: Workspace, modelicaOnly = false): (WorkspaceEntry | OtherEntry)[] {
+  const kept = new Set<string>();
+  for (const { path, kind } of modelicaOnly ? others : [])
+    if (kind === "file" && /\.mo$/i.test(path))
+      for (let p = path; p && !kept.has(p); p = p.replace(/[\\/]?[^\\/]*$/, "")) kept.add(p);
+  const shown = modelicaOnly ? others.filter((o) => kept.has(o.path)) : others;
   let next = 0;
   const before = (at: number) => {
     const from = next;
-    while (next < others.length && (others[next].at ?? entries.length) <= at) next++;
-    return others.slice(from, next);
+    while (next < shown.length && (shown[next].at ?? entries.length) <= at) next++;
+    return shown.slice(from, next);
   };
   return [...entries.flatMap((entry, i) => [...before(i), entry]), ...before(entries.length)];
 }

@@ -6,6 +6,7 @@ import type {
   Connection,
   EntryPoint,
   ModelVar,
+  Param,
   Placement,
   StudioModel,
   Undrawn,
@@ -429,6 +430,14 @@ function iconExtentOf(own: OwnIcon, written?: number[][]): Pick<StudioModel, "ic
   return iconExtent.join() === plateExtent(own.icon).join() ? {} : { iconExtent };
 }
 
+/** A parameter of the model's own, its value `raw` as the .mo writes it. */
+function paramOf(id: string, raw: string, more: Pick<Param, "modelica" | "private">): Param {
+  if (raw === "true" || raw === "false") return { id, type: "boolean", default: raw === "true", ...more };
+  const v = Number(raw);
+  if (raw === "" || !Number.isFinite(v)) return { id, type: "text", default: raw, ...more };
+  return { id, type: "number", default: v, ...(String(v) === raw ? {} : { written: raw }), ...more };
+}
+
 async function readParams(
   omc: OmcCalls,
   model: string,
@@ -437,12 +446,8 @@ async function readParams(
   const out: StudioModel["params"] = [];
   for (const id of list(parseValue(await omc.call(`getParameterNames(${model})`))).map(atom)) {
     const raw = atom(parseValue(await omc.call(`getParameterValue(${model}, ${quoted(id)})`)));
-    const v = Number(raw);
     const d = decl.get(id);
-    const more = { ...(d?.cls ? { modelica: d.cls } : {}), ...(d?.private ? { private: true } : {}) };
-    if (raw === "true" || raw === "false") out.push({ id, type: "boolean", default: raw === "true", ...more });
-    else if (raw !== "" && Number.isFinite(v)) out.push({ id, type: "number", default: v, ...more });
-    else out.push({ id, type: "text", default: raw, ...more });
+    out.push(paramOf(id, raw, { ...(d?.cls ? { modelica: d.cls } : {}), ...(d?.private ? { private: true } : {}) }));
   }
   return out;
 }
@@ -624,16 +629,12 @@ async function fromInstance(
   const params: StudioModel["params"] = [];
   for (const e of comps) {
     if (e.prefixes?.variability !== "parameter") continue;
-    const raw = declared(e.modifiers);
-    const v = Number(raw);
-    const more = {
-      modelica: typeof e.type === "string" ? e.type : e.type.name,
-      ...(e.prefixes?.public === false ? { private: true } : {}),
-    };
-    if (raw === "true" || raw === "false")
-      params.push({ id: e.name, type: "boolean", default: raw === "true", ...more });
-    else if (raw !== "" && Number.isFinite(v)) params.push({ id: e.name, type: "number", default: v, ...more });
-    else params.push({ id: e.name, type: "text", default: raw, ...more });
+    params.push(
+      paramOf(e.name, declared(e.modifiers), {
+        modelica: typeof e.type === "string" ? e.type : e.type.name,
+        ...(e.prefixes?.public === false ? { private: true } : {}),
+      }),
+    );
   }
   const values = new Map(params.map((p) => [p.id, String(p.default)]));
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);

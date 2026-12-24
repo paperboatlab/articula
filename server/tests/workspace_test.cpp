@@ -191,6 +191,53 @@ TEST_CASE("a hub that can't be used says why: notHub, problem, or only missing w
   for (const char* id : {"hp", "hb", "hg"}) CHECK(op(omc, {{"op", "connect"}, {"hub", id}})["ok"] == false);
 }
 
+TEST_CASE("a hub whose hub.toml can't be read isn't a plain folder; one that is open stays (paperboat#751)",
+          "[articula]") {
+  const Store store;
+  const fs::path base = store.home.parent_path(), model = store.hub / "models" / "Tank.mo";
+  fs::create_directories(model.parent_path());
+  std::ofstream(model) << "model Tank\nend Tank;\n";
+  std::ofstream(base / "paperboat") << "#!/bin/sh\n[ \"$1 $2\" = \"hub list\" ] && cat \""
+                                    << (base / "hub-list.json").string() << "\"\n";
+  fs::permissions(base / "paperboat", fs::perms::owner_all);
+  const std::string why = "can't read .paperboat/hub.toml: the file is empty";
+  const auto listed = [&](bool readable) {  // as `paperboat hub list --json` gives it
+    json h = {{"id", "h1"}, {"name", readable ? "Furuta Lab" : "tank-lab"}, {"path", store.hub.string()}};
+    if (!readable) h.update({{"missing", true}, {"problem", why}});
+    std::ofstream(base / "hub-list.json") << json::array({h}).dump();
+  };
+  mo::Omc omc;  // never started: these ops only move the workspace and touch the disk
+  const std::vector<json> ways = {{{"op", "connect"}, {"hub", "h1"}},
+                                  {{"op", "open_folder"}, {"path", store.hub.string()}}};
+  const json open_model = {{"op", "open"}, {"file", model.string()}};
+
+  listed(false);
+  for (const json& way : {ways[0], ways[1], open_model}) {
+    const json said = op(omc, way);
+    INFO(way.dump() << ": " << said.dump());
+    CHECK(said["ok"] == false);
+    CHECK(said["error"] == why);
+  }
+  CHECK(op(omc, {{"op", "delete_class"}, {"file", model.string()}})["ok"] == false);
+  CHECK(fs::exists(model));
+  CHECK(op(omc, {{"op", "workspace"}})["result"]["kind"] == nullptr);
+  CHECK(op(omc, {{"op", "recent"}})["result"]["recent"].empty());
+  CHECK_FALSE(fs::exists(store.hub / ".articula"));
+
+  // open, and then its hub.toml can't be read: it stays the hub it is
+  listed(true);
+  CHECK(op(omc, ways[0])["result"]["name"] == "Furuta Lab");
+  listed(false);
+  for (const json& way : ways) {
+    const json said = op(omc, way);
+    INFO(way.dump() << ": " << said.dump());
+    CHECK(said["result"] == json{{"kind", "hub"}, {"root", store.hub.string()}, {"name", "Furuta Lab"}, {"hub", "h1"}});
+  }
+  CHECK(op(omc, {{"op", "delete_class"}, {"file", model.string()}})["ok"] == true);
+  CHECK(fs::exists(store.hub / ".paperboat" / "trash"));  // the hub's trash, not a plain folder's
+  CHECK_FALSE(fs::exists(store.hub / ".articula"));
+}
+
 TEST_CASE("open_simplicial: Simplicial's page on a started station, or why not", "[articula]") {
   const Store store;
   mo::Omc omc;

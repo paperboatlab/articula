@@ -7,9 +7,10 @@ import {
   neighbour,
   openClassKind,
   openDoc,
-  visibleEntries,
+  treeRows,
   workspaceName,
   type Doc,
+  type OtherEntry,
   type WorkspaceEntry,
 } from "../src/shell/workspace.ts";
 
@@ -21,23 +22,39 @@ const entries: WorkspaceEntry[] = [
   { name: "Quick", path: "/w/Quick.mo", kind: "class", depth: 0 },
 ];
 
-test("a collapsed package hides exactly its subtree", () => {
+test("a folder's other files come after its classes, a package's before the next class", () => {
+  const other = (path: string, kind: OtherEntry["kind"], depth: number, at?: number): OtherEntry => ({
+    name: path.split("/").at(-1)!,
+    path,
+    kind,
+    depth,
+    at,
+  });
+  const others = [
+    other("/w/Pkg/Sub/notes.md", "file", 2, 4),
+    other("/w/Pkg/Resources", "folder", 1, 4),
+    other("/w/Pkg/Resources/arm.csv", "file", 2, 4),
+    other("/w/README.md", "file", 0, 5),
+  ];
+  const names = (o?: OtherEntry[]) => treeRows({ root: "/w", entries, others: o }).map((e) => e.name);
+  assert.deepEqual(names(others), ["Pkg", "A", "Sub", "B", "notes.md", "Resources", "arm.csv", "Quick", "README.md"]);
+  assert.deepEqual(names([other("/w/last.md", "file", 0)]), ["Pkg", "A", "Sub", "B", "Quick", "last.md"]);
+  assert.deepEqual(names(), ["Pkg", "A", "Sub", "B", "Quick"]);
+
+  // Modelica files only: of the other ones, a .mo file in a plain folder, and that folder (#448)
+  const loose = [
+    ...others.slice(0, 3),
+    other("/w/data", "folder", 0, 5),
+    other("/w/data/run.csv", "file", 1, 5),
+    other("/w/loose", "folder", 0, 5),
+    other("/w/loose/deep", "folder", 1, 5),
+    other("/w/loose/deep/Valve.mo", "file", 2, 5),
+    other("/w/loose/a.txt", "file", 1, 5),
+    other("/w/README.md", "file", 0, 5),
+  ];
   assert.deepEqual(
-    visibleEntries(entries, new Set()).map((e) => e.name),
-    ["Pkg", "A", "Sub", "B", "Quick"],
-  );
-  assert.deepEqual(visibleEntries(entries, new Set(["/w/Pkg"]))[0].name, "Pkg");
-  assert.deepEqual(
-    visibleEntries(entries, new Set(["/w/Pkg"])).map((e) => e.name),
-    ["Pkg", "Quick"],
-  );
-  assert.deepEqual(
-    visibleEntries(entries, new Set(["/w/Pkg/Sub"])).map((e) => e.name),
-    ["Pkg", "A", "Sub", "Quick"],
-  );
-  assert.deepEqual(
-    visibleEntries(entries, new Set(["/w/Pkg", "/w/Pkg/Sub"])).map((e) => e.name),
-    ["Pkg", "Quick"],
+    treeRows({ root: "/w", entries, others: loose }, true).map((e) => e.name),
+    ["Pkg", "A", "Sub", "B", "Quick", "loose", "deep", "Valve.mo"],
   );
 });
 

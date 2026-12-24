@@ -96,7 +96,7 @@ fs::path example_exports(const Place& p);
 std::string home_dir();
 fs::path user_path(std::string p);
 bool inside(const fs::path& path, const fs::path& root);
-Place place_of_file(const fs::path& file);
+Place place_of_file(fs::path& file);
 Place shared_place(const fs::path& root);
 json op_recent();
 json op_recent_forget(const json& in);
@@ -124,6 +124,9 @@ json op_allow_code(Omc& omc, const json& in);
 
 // ── files.cpp: The workspace's files: the tree of classes, a class file made, renamed, moved or deleted with its package.order, the trash, read and save, the config file, a screenshot, data for an import.
 
+// A name the Files tree and the hub picker leave out, as the other apps' trees do: a leading dot, node_modules, a write
+// in progress (.tmp).
+bool hidden_name(const std::string& name);
 json tree_of(const fs::path& root);
 json op_create_class(const json& in);
 json op_new_package(const json& in);
@@ -139,11 +142,12 @@ json op_config();
 json op_read_file(Omc& omc, const json& in);
 json op_move_class(const json& in);
 json op_save(Omc& omc, const json& in);
-json op_order_icon(Omc& omc, const json& in);
+json op_catch_up(Omc& omc, const json& in);
 trash::Folder trash_here();
 json trash_keep();
 json op_screenshots();
 std::string workspace_file(const std::string& path, std::size_t most);
+json op_results_app(const json& in);
 json op_save_screenshot(const std::string& name, const std::string& bytes);
 json op_read_data(const json& in);
 
@@ -162,7 +166,20 @@ json op_parse_text(Omc& omc, const json& in);
 json op_get_messages(Omc& omc);
 json op_icon(Omc& omc, const json& in);
 json op_diagram(Omc& omc, const json& in);
+json op_components(Omc& omc, const json& in);
+std::string page_call(Omc& omc, const std::string& expr);
+// The text of the file `source`, which has the class `model`, with the page's edits `calls` made in it: its calls to omc,
+// what put_back was given for an undo of a Delete, `{graphic}` as add_graphic has it and `{icon}` as set_icon. Nullopt:
+// they can't be made there.
+std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls);
+std::optional<std::string> text_with(std::string text, const std::string& model, const json& calls);
+// Makes omc's class `cls` what `text` says, its own listing of the class with a change that no call of omc's makes. The
+// class keeps its file and its place in its package. True when the text `file` of its file says the same: omc has then
+// read that, and says a message's line as the file has it.
+bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::optional<std::string>& file);
+json op_put_back(Omc& omc, const json& in);
 json op_add_graphic(Omc& omc, const json& in);
+json op_draw(const json& in);
 json op_set_icon(Omc& omc, const json& in);
 json op_generate(Omc& omc, const json& in, const Session& session);
 
@@ -171,6 +188,7 @@ json op_generate(Omc& omc, const json& in, const Session& session);
 json op_cancel(Omc& omc);
 std::vector<std::string> libraries_dirs(Omc& omc);
 json op_build_fresh(Omc& omc, const json& in);
+json op_inputs(Omc& omc, const json& in);
 json op_simulate(Omc& omc, const json& in, const Session& session);
 json op_run_result(const json& in);  // what a shared hub's last run answered, for who watched it
 
@@ -182,6 +200,7 @@ json op_transfer(Omc& omc, const json& in, const Session& session);
 
 // ── packages.cpp: Libraries through `paperboat package`: the Libraries panel, what a model uses, check and install, Make a package.
 
+std::map<std::string, std::string> owned_libraries();
 json op_packages(Omc& omc, const json& in);
 json op_uses(Omc& omc, const json& in);
 json op_package_check(const json& in);

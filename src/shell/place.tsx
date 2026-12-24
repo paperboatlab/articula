@@ -3,6 +3,7 @@
 /** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
  *  the page loads. Its banner tops the stage. */
 import { ExampleBanner, exampleFromUrl, examplePackage, hubsWindow, type Log, type useToasts } from "@paperboatlab/ui";
+import type { DocStates } from "@paperboatlab/ui/editor";
 import type { Hub } from "@paperboatlab/ui/hub";
 import {
   baseName,
@@ -13,7 +14,7 @@ import {
   type useOpening,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
-import { type Dispatch, type RefObject, type SetStateAction, useEffect } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef } from "react";
 import { type Offer, useExamples } from "../library/examples.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
@@ -41,6 +42,7 @@ export type AppHub = Hub & { root: string };
 export type PlaceOf = {
   actions: Actions;
   current: string | null;
+  docStates: DocStates;
   docs: Doc[];
   editorHandle: RefObject<TextEditorHandle | null>;
   example: PlaceExample | null;
@@ -79,6 +81,7 @@ export function usePlace(o: PlaceOf) {
   const {
     actions,
     current,
+    docStates,
     docs,
     editorHandle,
     example,
@@ -133,7 +136,7 @@ export function usePlace(o: PlaceOf) {
       const theirs = await actions.fileText();
       const which = await new Promise<"load" | "keep" | null>((done) => setChanged({ name: baseName(file), done }));
       setChanged(null);
-      if (which === "load") return actions.openFile(file);
+      if (which === "load") return void (await actions.openFile(file));
       // changed again meanwhile, it asks again
       if (which === "keep") return saveCurrent(true, theirs);
       throw e;
@@ -146,7 +149,7 @@ export function usePlace(o: PlaceOf) {
     try {
       const editor = editorHandle.current;
       if (editor?.dirty) await editor.save();
-      else if (actions.dirty) await actions.save();
+      await actions.settle();
       return true;
     } catch (err) {
       fail(err as Error, "articula.msg.not-saved");
@@ -172,27 +175,54 @@ export function usePlace(o: PlaceOf) {
     omc.op<Place | { kind: null }>("workspace").then((w) => applyPlace(w.kind ? (w as Place) : null));
   useEffect(() => void readPlace().catch((e: Error) => fail(e, "articula.msg.workspace-unreadable")), [omc]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** The file on its way to be shown, and whether it came: the one asked for last. */
+  const coming = useRef<{ file: string; shows: Promise<boolean> } | null>(null);
   /** Switch documents: save the current one first (unless it is being let go), so a tab is never a stale
    *  buffer. A file from outside the workspace switches it: the server says where to. */
   const openDocument = async (file: string, content?: string, autosave = true, look = false) => {
     setShownLib(null); // a model picked comes in front of a lock tab (articula#154)
-    if (docs.some((d) => d.file === file)) placeTab(file, look);
-    if (file === model?.file) return;
+    const known = docs.some((d) => d.file === file);
+    if (known) placeTab(file, look);
+    if (file === model?.file) {
+      coming.current = null; // it stays, whatever was on its way
+      return;
+    }
+    // a double click asks twice
+    const same = content === undefined && coming.current?.file === file ? coming.current : null;
+    const me = same ?? { file, shows: Promise.resolve(false) };
+    if (!same) {
+      coming.current = me;
+      me.shows = bring(file, content, autosave, () => coming.current === me);
+    }
+    if ((await me.shows) && !known) placeTab(file, look);
+    if (coming.current === me) coming.current = null;
+  };
+  /** `last`: whether nothing else was asked for since. */
+  const bring = async (file: string, content: string | undefined, autosave: boolean, last: () => boolean) => {
     // omc holds one class of a name: with another open file's class of the same name loaded since, the kept model is
     // no longer what omc has, and an edit or a save would go to the other's class. That file is read again.
     const kept = content === undefined ? modelCache.current.get(file) : undefined;
     const cached = kept && !docs.some((d) => d.file !== file && d.name === kept.name) ? kept : undefined;
+    /** The shown model is saved, with what was changed till now, and kept as it is, drawn yet or not. */
+    const letGo = async () => {
+      if (!last() || !(await autosaved()) || !last()) return false;
+      const left = actions.shown();
+      if (left?.file) modelCache.current.set(left.file, left);
+      return true;
+    };
     if (!cached) setFileOpen({ file }); // before the autosave: it waits on omc too
     try {
-      if (autosave && !(await autosaved())) return;
+      if (autosave && !(await letGo())) return false;
       if (cached) actions.restore(cached);
       else {
-        await actions.openFile(file, content, (step) => setFileOpen((o) => (o?.file === file ? { file, step } : o)));
+        const said = (step: OpenStep) => setFileOpen((o) => (o?.file === file ? { file, step } : o));
+        if (!(await actions.openFile(file, content, said, autosave ? letGo : undefined))) return false;
         await readPlace();
       }
-      if (!docs.some((d) => d.file === file)) placeTab(file, look);
+      return true;
     } catch (err) {
       fail(err as Error, "articula.msg.model-not-opened");
+      return false;
     } finally {
       setFileOpen((o) => (o?.file === file ? null : o));
     }
@@ -400,6 +430,8 @@ export function usePlace(o: PlaceOf) {
   const saveAsTo = async (path: string) => {
     const old = model?.file;
     const editor = editorHandle.current;
+    const from = guest || old === path ? undefined : old;
+    if (from) docStates.rename(from, path); // the new file takes its place, and its undo
     try {
       if (guest) path = await saveCopy(path);
       else {
@@ -420,6 +452,7 @@ export function usePlace(o: PlaceOf) {
         setDocs((list) => list.filter((d) => d.file !== old));
       }
     } catch (e) {
+      if (from) docStates.rename(path, from);
       const id =
         e instanceof Error && "copyWritten" in e ? "articula.msg.save-as-copy-written" : "articula.msg.not-saved";
       fail(e as Error, id);

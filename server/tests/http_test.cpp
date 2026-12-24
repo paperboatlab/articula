@@ -51,6 +51,7 @@ struct NoBackend {
   const std::string why;
   const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
   std::atomic<bool> done{false};
+  std::atomic<int> subscribed{-1};  // the connection of the server's package watch, for tell()
   // each connection on its own thread: the server's package watch keeps one open while omc asks on another
   std::vector<std::thread> connections;
   std::thread daemon;
@@ -74,6 +75,11 @@ struct NoBackend {
             }
             const json m = json::parse(line, nullptr, false);
             line.clear();
+            if (m.value("op", "") == "subscribe") {
+              const timeval five{5, 0};
+              ::setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &five, sizeof five);
+              subscribed = c;
+            }
             const std::string reply = json{{"id", m.value("id", 0)}, {"ok", false}, {"error", why}}.dump() + "\n";
             if (::write(c, reply.data(), reply.size()) < 0) break;
           }
@@ -81,6 +87,16 @@ struct NoBackend {
         });
       }
     });
+  }
+  // An event to the server; false when it takes no more of them for five seconds.
+  bool tell(const json& event) const {
+    const std::string line = event.dump() + "\n";
+    for (std::size_t at = 0; at < line.size();) {
+      const auto n = ::send(subscribed, line.data() + at, line.size() - at, MSG_NOSIGNAL);
+      if (n <= 0) return false;
+      at += static_cast<std::size_t>(n);
+    }
+    return true;
   }
   ~NoBackend() {
     done = true;
@@ -90,9 +106,15 @@ struct NoBackend {
   }
 };
 
-// A page's socket, opened by hand so that it can be dropped as a killed window drops it: its descriptor once the server
-// has said who it is, -1 when it says nothing for ten seconds.
-int open_page(int port) {
+// A page's socket, opened by hand so that it can be dropped as a killed window drops it: `fd` once the server has said
+// who it is, -1 when it says nothing for ten seconds or closes the connection. `went`: what each call answered, and how
+// long the page waited.
+struct RawPage {
+  int fd = -1;
+  std::string went;
+};
+RawPage open_page(int port, int receive_buffer = 0) {
+  const auto began = std::chrono::steady_clock::now();
   const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
@@ -100,17 +122,30 @@ int open_page(int port) {
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   timeval ten{10, 0};
   ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &ten, sizeof ten);
+  if (receive_buffer) ::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &receive_buffer, sizeof receive_buffer);
+  std::ostringstream went;
+  const auto say = [&](const char* call, auto answer) {
+    went << call << ' ' << answer;
+    if (answer < 0) went << " (" << std::strerror(errno) << ')';
+    went << ", ";
+    return answer;
+  };
   const std::string here = "127.0.0.1:" + std::to_string(port), req = upgrade("http://" + here, here);
   std::string heard;
-  if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) {
-    (void)::send(fd, req.data(), req.size(), 0);
+  const auto greeted = [&] { return heard.find(R"("type":"server")") != std::string::npos; };
+  if (say("connect", ::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr)) == 0) {
+    say("send", ::send(fd, req.data(), req.size(), 0));
     char buf[512];
-    for (ssize_t n; heard.find(R"("type":"server")") == std::string::npos && (n = ::recv(fd, buf, sizeof buf, 0)) > 0;)
-      heard.append(buf, static_cast<std::size_t>(n));
+    ssize_t n = 1;
+    while (!greeted() && (n = ::recv(fd, buf, sizeof buf, 0)) > 0) heard.append(buf, static_cast<std::size_t>(n));
+    say("recv", n);
   }
-  if (heard.find(R"("type":"server")") != std::string::npos) return fd;
+  went << heard.size() << " bytes heard in "
+       << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count()
+       << " ms";
+  if (greeted()) return {fd, went.str()};
   ::close(fd);
-  return -1;
+  return {-1, went.str()};
 }
 
 // The handshake and a write in one TCP send, from `origin` asking by `host`, as a page would pipeline them; then
@@ -915,7 +950,7 @@ TEST_CASE("pages that go away as a status is pushed to them leave the server ans
   asking.setUrl("ws://" + here);
   asking.disableAutomaticReconnection();
   const std::string ask = R"x({"id": 1, "op": "omc", "expr": "getVersion()"})x";
-  std::atomic<int> answered{0};
+  std::atomic<long> answered{0};
   asking.setOnMessageCallback([&](const ix::WebSocketMessagePtr& m) {
     if (m->type == ix::WebSocketMessageType::Open)
       for (int i = 0; i < 4; ++i) asking.sendText(ask);
@@ -925,10 +960,17 @@ TEST_CASE("pages that go away as a status is pushed to them leave the server ans
   asking.start();
   // some hundred times: a few pages open, then all are reset while pushes go to them
   for (int round = 0; round < 400; ++round) {
-    INFO("round " << round);
     std::vector<int> pages;
-    for (int i = 0; i < 8; ++i) pages.push_back(open_page(port));
-    REQUIRE(std::ranges::count(pages, -1) == 0);  // the server still answers a new page
+    for (int i = 1; i <= 8; ++i) {
+      const long asks = answered;
+      const RawPage page = open_page(port);
+      if (page.fd < 0) {  // this page alone, or does the server stand still?
+        const long meanwhile = answered - asks;
+        FAIL("round " << round << ", page " << i << " of 8: " << page.went << "\nasks answered as it waited: "
+                      << meanwhile << " (" << asks << " before)\nthe next page: " << open_page(port).went);
+      }
+      pages.push_back(page.fd);
+    }
     for (const int fd : pages) {
       const linger reset{1, 0};
       ::setsockopt(fd, SOL_SOCKET, SO_LINGER, &reset, sizeof reset);
@@ -936,8 +978,145 @@ TEST_CASE("pages that go away as a status is pushed to them leave the server ans
       std::this_thread::sleep_for(std::chrono::microseconds(50 * (round % 7)));
     }
   }
-  CHECK(answered > 100);  // pushes did go out meanwhile
+  CHECK(answered > 100);       // pushes did go out meanwhile
+  const long asks = answered;  // and still do: an ask whose answer from paperboatd went astray stops all after it
+  for (int i = 0; i < 1000 && answered == asks; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  CHECK(answered > asks);
   asking.stop();
   fs::remove_all(tmp);
+}
+
+// A page whose window is frozen, or whose computer sleeps, takes nothing more, and a send to it waits for as long as
+// that lasts. Said by the thread that sent it, with a lock held that each push and each new page needs, that one page
+// kept all others from hearing anything and a new one from its greeting.
+TEST_CASE("a page that reads nothing keeps no other page waiting, and is let go when far behind", "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_frozen_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  fs::create_directories(tmp / "dist");
+  fs::create_directories(tmp / "run");
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  const fs::path cli = tmp / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const NoBackend paperboatd(tmp / "run", "no backend can run omc");
+  const int port = 37000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    std::freopen("/dev/null", "w", stderr);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp / "dist").c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const struct Killed {
+    pid_t pid;
+    ~Killed() { ::kill(pid, SIGKILL), ::waitpid(pid, nullptr, 0); }
+  } server{pid};
+  const std::string here = "127.0.0.1:" + std::to_string(port);
+  for (int i = 0; i < 100 && (status_of(port, "GET", "/", here).empty() || paperboatd.subscribed < 0); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(paperboatd.subscribed >= 0);
+  const RawPage frozen = open_page(port, 4096);
+  INFO("the frozen page: " << frozen.went);
+  REQUIRE(frozen.fd >= 0);
+  const timeval ten{10, 0};
+  ix::WebSocket other;  // a page that reads
+  other.setUrl("ws://" + here);
+  other.disableAutomaticReconnection();
+  std::atomic<int> heard{0};
+  std::atomic<bool> open{false};
+  other.setOnMessageCallback([&](const ix::WebSocketMessagePtr& m) {
+    if (m->type != ix::WebSocketMessageType::Message) return;
+    if (m->str.find(R"("type":"server")") != std::string::npos) open = true;
+    if (m->str.find("runtime.pulling") != std::string::npos) ++heard;
+  });
+  other.start();
+  const auto within = [](std::chrono::seconds most, const auto& is) {
+    for (const auto until = std::chrono::steady_clock::now() + most; std::chrono::steady_clock::now() < until;) {
+      if (is()) return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return is();
+  };
+  REQUIRE(within(std::chrono::seconds(10), [&] { return open.load(); }));
+  // 40 MB said to every page: more than the frozen page's connection and what may wait for it hold together
+  const json event{{"event", "runtime.pulling"}, {"line", std::string(100'000, '.')}};
+  constexpr int kEvents = 400;
+  int told = 0;
+  while (told < kEvents && paperboatd.tell(event)) ++told;
+  CHECK(told == kEvents);
+  CHECK(within(std::chrono::seconds(20), [&] { return heard == kEvents; }));
+  const RawPage later = open_page(port);
+  INFO("a page opened after: " << later.went);
+  CHECK(later.fd >= 0);
+  // it reads again: what was on its way, then its connection closes, as it has missed the rest
+  ::setsockopt(frozen.fd, SOL_SOCKET, SO_RCVTIMEO, &ten, sizeof ten);
+  std::vector<char> buf(1 << 16);
+  std::size_t read = 0;
+  ssize_t n = 0;
+  while ((n = ::recv(frozen.fd, buf.data(), buf.size(), 0)) > 0) read += static_cast<std::size_t>(n);
+  CHECK(n == 0);
+  CHECK(read < kEvents * event.dump().size());
+  ::close(frozen.fd);
+  ::close(later.fd);
+  other.stop();
+  fs::remove_all(tmp);
+}
+
+// A send that finds its page gone closes the page's connection, on its own thread, while the page's thread may be about
+// to read it by its number. Let go then, the number was the next connection's, and that thread read a new page's request
+// or an answer of paperboatd's, which never arrived (server/cmake/patch-ixwebsocket.cmake).
+TEST_CASE("a closed connection's number is no other's while its thread may still use it", "[server]") {
+  int ends[2];
+  REQUIRE(::socketpair(AF_UNIX, SOCK_STREAM, 0, ends) == 0);
+  const timeval ten{10, 0};
+  ::setsockopt(ends[1], SOL_SOCKET, SO_RCVTIMEO, &ten, sizeof ten);
+  auto page = std::make_unique<ix::Socket>(ends[0]);
+  page->close();
+  char byte = 0;
+  CHECK(::recv(ends[1], &byte, 1, 0) == 0);  // the other end hears of it at once
+  CHECK(page->recv(&byte, 1) < 0);           // and it is read no more
+  const int next = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  CHECK(next != ends[0]);
+  ::close(next);
+  page.reset();
+  CHECK(::fcntl(ends[0], F_GETFD) == -1);
+  ::close(ends[1]);
+}
+
+// Shut like that, the connection is found closed by both threads at once, and each writes why. What says it to the
+// server gets a copy of the reason: it was the text itself, which the other thread was writing.
+TEST_CASE("why a page's connection closed stays as it was said while another thread closes it too", "[server]") {
+  int ends[2];
+  REQUIRE(::socketpair(AF_UNIX, SOCK_STREAM, 0, ends) == 0);
+  const std::string upgrade =
+      "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+      "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+  REQUIRE(::send(ends[1], upgrade.data(), upgrade.size(), 0) == static_cast<ssize_t>(upgrade.size()));
+  auto socket = std::make_unique<ix::Socket>(ends[0]);
+  std::string error;
+  REQUIRE(socket->init(error));
+  ix::WebSocketTransport page;
+  REQUIRE(page.connectToSocket(std::move(socket), 10, false).success);
+  std::string said, later;
+  std::thread other;
+  page.setOnCloseCallback([&](uint16_t, const std::string& why, size_t, bool) {
+    if (other.joinable()) return;  // the other thread's own close
+    said = why;
+    other = std::thread([&] { page.close(1000, "the other thread's reason"); });
+    for (int i = 0; i < 30 && why == said; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    later = why;
+  });
+  ::close(ends[1]);  // the page is gone
+  page.dispatch(page.poll(), [](const std::string&, size_t, bool, ix::WebSocketTransport::MessageKind) {});
+  REQUIRE(other.joinable());
+  other.join();
+  CHECK(said == "Abnormal closure");
+  CHECK(later == said);
 }
 #endif

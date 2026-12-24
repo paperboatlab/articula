@@ -122,7 +122,7 @@ export function StageView(o: StageViewProps) {
                 id,
                 label: d.name,
                 icon: <span className="ck ck-model">M</span>,
-                dirty: id === model.file && (actions.dirty || textDirty),
+                dirty: id === model.file && (actions.unsaved || textDirty),
                 pinned: pinned.has(id),
                 closable: shownDocs.length > 1,
                 preview: id === preview,

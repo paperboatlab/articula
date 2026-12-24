@@ -1,6 +1,7 @@
 // The transport for articula/0: the only file in engine/modelica that knows sockets.
 
 #include "ops.hpp"
+#include "outbox.hpp"
 #include "state.hpp"
 
 #include "articula/server.hpp"
@@ -443,6 +444,7 @@ const std::map<std::string, Op>& ops() {
       {"apps", {.run = route(op_apps), .disk_only = false, .anywhere = true}},
       {"sessions", {.run = route(op_sessions), .disk_only = false, .anywhere = true}},
       {"app_open", {.run = route(op_app_open), .disk_only = false, .anywhere = true}},
+      {"results_app", {.run = route(op_results_app), .disk_only = true}},
       {"uses", {.run = route(op_uses), .disk_only = false}},
       {"package_check", {.run = route(op_package_check), .disk_only = true, .anywhere = true}},
       {"package_install", {.run = route(op_package_install), .disk_only = true, .anywhere = true}},
@@ -469,22 +471,26 @@ const std::map<std::string, Op>& ops() {
       {"trash_empty", {.run = route(op_trash_empty), .disk_only = false}},
       {"code", {.run = route(op_code), .disk_only = false}},
       {"allow_code", {.run = route(op_allow_code), .disk_only = false}},
-      {"read_file", {.run = route(op_read_file), .disk_only = false}},
+      {"read_file", {.run = route(op_read_file), .disk_only = true}},
       {"save", {.run = route(op_save), .disk_only = false, .writes = true}},
+      {"catch_up", {.run = route(op_catch_up), .disk_only = false}},
       {"check_model", {.run = route(op_check_model), .disk_only = false}},
       {"instantiate_model", {.run = route(op_instantiate_model), .disk_only = false}},
       {"get_messages", {.run = route(op_get_messages), .disk_only = false}},
       {"parse_text", {.run = route(op_parse_text), .disk_only = false}},
       {"icon", {.run = route(op_icon), .disk_only = false}},
       {"diagram", {.run = route(op_diagram), .disk_only = false}},
+      {"components", {.run = route(op_components), .disk_only = false}},
+      {"put_back", {.run = route(op_put_back), .disk_only = false}},
       {"add_graphic", {.run = route(op_add_graphic), .disk_only = false}},
+      {"draw", {.run = route(op_draw), .disk_only = true}},
       {"set_icon", {.run = route(op_set_icon), .disk_only = false}},
-      {"order_icon", {.run = route(op_order_icon), .disk_only = false}},
       {"generate", {.run = route(op_generate), .disk_only = false, .writes = true}},
       {"export", {.run = route(op_export), .disk_only = false, .asked = true}},
       {"transfer", {.run = route(op_transfer), .disk_only = false, .asked = true, .writes = true}},
       {"read_data", {.run = route(op_read_data), .disk_only = true}},
       {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
+      {"inputs", {.run = route(op_inputs), .disk_only = false}},
       {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
       {"run_result", {.run = route(op_run_result), .disk_only = true, .anywhere = true}},
   };
@@ -571,11 +577,14 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
           "addComponent",      "deleteComponent",           "addConnection",
           "deleteConnection",  "setComponentModifierValue", "setElementModifierValue",
           "setParameterValue", "setComponentProperties",    "updateComponent",
-          "updateConnection",  "addClassAnnotation"};
+          "updateConnection",  "addClassAnnotation",        "renameComponentInClass"};
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
-      out["result"] = omc.call(expr);
+      const std::string answer = page_call(omc, expr), cls = edited_class(expr);
+      if (!cls.empty() && answer != "false" && !answer.empty())
+        omc.made(text_of(omc.call("getSourceFile(" + cls + ")")), {cls, expr});
+      out["result"] = answer;
     } else if (entry) {
       std::optional<AskedToRun> asked;
       // asking after a served export, or stopping it, runs nothing
@@ -593,6 +602,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       const auto there = carries ? omc.read_files() : std::vector<fs::path>{};
       out["result"] = entry->run(omc, in, session);
       omc.took_away(there);
+      // a save that took in what another program wrote meanwhile: that wasn't written here
+      if (out["result"].contains("others")) before.reset();
       if (before && !entry->asked) omc.carry(*before);
       else if (before && out["result"].contains("path"))  // an export, which takes long: what it wrote, and no more
         omc.carry(*before, out["result"]["path"].get<std::string>());
@@ -606,13 +617,14 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "open_simplicial, manage_runtimes, make_machine, examples, example_open, example_copy, create_class, "
             "new_package, "
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
-            "move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, "
-            "add_graphic, set_icon, order_icon, generate, export, simulate, run_result, cancel"}});
+            "move_class, read_file, save, catch_up, check_model, instantiate_model, get_messages, parse_text, icon, "
+            "diagram, "
+            "put_back, add_graphic, set_icon, generate, export, simulate, run_result, cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
     out["ok"] = true;
-    if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]));
+    if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]), omc.last_classes());
     if (held && (op == "rename_class" || op == "move_class"))
       held->moved(in.value("file", ""), out["result"].value("file", ""));
   } catch (const Said& e) {
@@ -676,7 +688,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   }
   ix::initNetSystem();
   // Nothing named: no workspace (the Start page). A folder: it, no model yet. A file: its folder or hub.
-  const fs::path file = given.empty() || fs::is_directory(given) ? fs::path() : user_path(given.string());
+  fs::path file = given.empty() || fs::is_directory(given) ? fs::path() : user_path(given.string());
   // SIGTERM (a closed terminal, `paperboat stop`, systemd) and SIGINT (Ctrl-C) both mean
   // "stop": wake the loop below so omc is stopped on purpose, not just orphaned.
   stop_requested.store(false, std::memory_order_relaxed);
@@ -700,8 +712,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     work_in(omc, shared_place(shared->root));  // the hub, for as long as the server runs
   } else {
     if (!given.empty()) note_launched_example(workspace_of(file.empty() ? user_path(given.string()) : file));
-    if (!file.empty()) work_in(omc, place_of_file(file));
-    else if (!given.empty()) op_open_folder(omc, {{"path", given.string()}});
+    try {
+      if (!file.empty()) work_in(omc, place_of_file(file));
+      else if (!given.empty()) op_open_folder(omc, {{"path", given.string()}});
+    } catch (const Said& e) {  // a hub whose hub.toml can't be read (paperboat#751)
+      std::cerr << "articula: " << e.what() << '\n';
+      return 1;
+    }
   }
   // port 0: Articula's home port 30472, else the first free one of 30500..30599 (further folders)
   if (port == 0 && !listening(30472)) port = 30472;
@@ -712,37 +729,30 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     return 1;
   }
   ix::HttpServer server(port, "127.0.0.1");
-  // `mutex` guards the pages and what a new one is told, and nothing is sent while it is held. A send that finds its
-  // page gone runs that socket's Close handler, which takes `mutex` with the socket's state locked; so does the socket's
-  // own thread as it closes: sent under `mutex`, the two waited for each other and no page was answered again. `sending`
-  // is held by each push to pages, so all hear them in one order and a new page its hello first. A Close handler never
-  // takes it. Order: `sending`, then `mutex`.
-  std::mutex mutex, sending;
+  // `mutex` guards the pages and what a new one is told. What is said to pages is said under it, so all hear it in one
+  // order and a new page its hello first; it is sent by each page's own thread (Outbox), never under `mutex`. A send that
+  // finds its page gone runs that socket's Close handler, which takes `mutex` with the socket's state locked; so does the
+  // socket's own thread as it closes: sent under `mutex`, the two waited for each other and no page was answered again.
+  std::mutex mutex;
   struct Page {
-    std::shared_ptr<ix::WebSocket> socket;  // held, so a push can send to it after letting `mutex` go
-    Person person;                          // who, in a shared hub
+    std::shared_ptr<Outbox> out;
+    Person person;  // who, in a shared hub
   };
   std::map<ix::WebSocket*, Page> clients;
+  std::vector<std::shared_ptr<Outbox>> gone;  // of pages that went: their threads are joined by `watch`, below
   // What paperboatd said of the engine that still holds: a start with no end, a start that failed, a missing machine.
   // omc starts as the server does, before any page is there, so each socket is told as it connects (julix#308). Under
-  // `mutex` with `clients`, and changed by a push under `sending`: a page hears an event here or as it is sent to all,
-  // never both.
+  // `mutex` with `clients`: a page hears an event here or as it is said to all, never both.
   json engine_now;
 
-  const auto open_pages = [&] {
-    std::lock_guard lock(mutex);
-    std::vector<Page> now;
-    for (const auto& [_, page] : clients) now.push_back(page);
-    return now;
-  };
-  // `text` to every page but `but`; push() for a caller that doesn't hold `sending`
-  const auto send_all = [&](const std::string& text, const ix::WebSocket* but = nullptr) {
-    for (const Page& page : open_pages())
-      if (page.socket.get() != but) page.socket->sendText(text);
+  // `text` to every page but `but`; push() for a caller that doesn't hold `mutex`
+  const auto say_all = [&](const std::string& text, const ix::WebSocket* but = nullptr) {
+    for (const auto& [ws, page] : clients)
+      if (ws != but) page.out->say(text);
   };
   const auto push = [&](const std::string& text, const ix::WebSocket* but = nullptr) {
-    std::lock_guard order(sending);
-    send_all(text, but);
+    std::lock_guard lock(mutex);
+    say_all(text, but);
   };
 
   omc.on_status(
@@ -777,13 +787,8 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   } making;
   // `text` to `ws` if it is still a client
   const auto send_to = [&](ix::WebSocket* ws, const std::string& text) {
-    std::lock_guard order(sending);
-    std::shared_ptr<ix::WebSocket> socket;
-    {
-      std::lock_guard lock(mutex);
-      if (const auto it = clients.find(ws); it != clients.end()) socket = it->second.socket;
-    }
-    if (socket) socket->sendText(text);
+    std::lock_guard lock(mutex);
+    if (const auto it = clients.find(ws); it != clients.end()) it->second.out->say(text);
   };
   const auto make_machine_asked = [&](ix::WebSocket& ws, const json& id) {
     std::lock_guard lock(making.mutex);
@@ -824,13 +829,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     });
   };
   // each page of a shared hub hears the run as its own
-  const auto say_run = [&](ix::WebSocket& ws, const Person& person) {
-    if (const auto said = server_state().runs.message(person)) ws.sendText(wire(*said));
+  const auto say_run = [&](const Page& page) {
+    if (const auto said = server_state().runs.message(page.person)) page.out->say(wire(*said));
   };
   if (shared)
     server_state().runs.changed = [&] {
-      std::lock_guard order(sending);
-      for (const Page& page : open_pages()) say_run(*page.socket, page.person);
+      std::lock_guard lock(mutex);
+      for (const auto& [_, page] : clients) say_run(page);
     };
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
@@ -845,32 +850,32 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           }
           Page page;
           for (const auto& socket : server.getClients())  // the server holds it before it says Open
-            if (socket.get() == &ws) page.socket = socket;
+            if (socket.get() == &ws) page.out = std::make_shared<Outbox>(socket);
           if (shared) page.person = person_of(msg->openInfo.headers);
-          std::lock_guard order(sending);
-          json engine;
-          {
-            std::lock_guard lock(mutex);
-            clients.emplace(&ws, page);
-            engine = engine_now;
-          }
-          ws.sendText(wire({{"type", "server"}, {"id", server_id()}}));  // who it is, first (ServerHello)
-          ws.sendText(status(omc.state(), omc.version(), omc.mode(), omc.error()));
+          std::lock_guard lock(mutex);
+          page.out->say(wire({{"type", "server"}, {"id", server_id()}}));  // who it is, first (ServerHello)
+          page.out->say(status(omc.state(), omc.version(), omc.mode(), omc.error()));
           // no key to make a machine that is being made
-          if (!engine.is_null() && !(being_made && engine["event"] == "engine.machine_missing"))
-            ws.sendText(wire(json{{"op", "runtime"}, {"event", engine}}));
-          if (shared && server_state().runs.going()) say_run(ws, page.person);
+          if (!engine_now.is_null() && !(being_made && engine_now["event"] == "engine.machine_missing"))
+            page.out->say(wire(json{{"op", "runtime"}, {"event", engine_now}}));
+          if (shared && server_state().runs.going()) say_run(page);
+          clients.emplace(&ws, std::move(page));
         } else if (msg->type == ix::WebSocketMessageType::Close) {
           std::lock_guard lock(mutex);
-          clients.erase(&ws);
+          if (auto page = clients.extract(&ws)) {
+            page.mapped().out->end();
+            gone.push_back(std::move(page.mapped().out));  // not let go here: this may be its own thread
+          }
         } else if (msg->type == ix::WebSocketMessageType::Message) {
           Person person;
+          std::shared_ptr<Outbox> out;
           {
             // a refused socket: IXWebSocket has already answered its upgrade, so what it sends still arrives here
             std::lock_guard lock(mutex);
             const auto it = clients.find(&ws);
             if (it == clients.end()) return;
             person = it->second.person;
+            out = it->second.out;
           }
           // Podman's machine: on a thread of its own, answered when it ends (above)
           // (a guest's is the host's to make: handle() refuses it)
@@ -880,9 +885,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             return;
           }
           // Each connection has its own callback thread; omc serialises the calls.
-          const Session session{[&ws](const std::string& text) { ws.sendText(text); }, file, person};
+          const auto answer = [&](const std::string& text) {
+            out->wait();
+            ws.sendText(text);
+          };
+          const Session session{answer, file, person};
           const fs::path was = current_place().root;
-          if (std::string reply = handle(omc, msg->str, session); !reply.empty()) ws.sendText(reply);
+          if (std::string reply = handle(omc, msg->str, session); !reply.empty()) answer(reply);
           // the open folder or hub switched: the other pages hear it
           if (current_place().root != was) push(wire({{"op", "workspace"}, {"workspace", op_workspace()}}), &ws);
         }
@@ -898,20 +907,21 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       [&](const json& change) {
         json m = change;
         m["op"] = "packages";
-        push(wire(m));
+        const auto told = shared ? guest_news(*shared, m, omc.last_classes()) : std::optional(m);
+        if (told) push(wire(*told));
       },
       // the engine's news (Podman starting, its machine missing…): every page says it, once, through the kit's toasts
-      [&](const json& event) {
+      [&](const json& news) {
+        const json m{{"op", "runtime"}, {"event", news}};
+        const auto told = shared ? guest_news(*shared, m) : std::optional(m);
+        if (!told) return;
+        const json event = told->at("event");
         const std::string name = event.value("event", "");
-        const std::string text = wire(json{{"op", "runtime"}, {"event", event}});
-        std::lock_guard order(sending);
-        {
-          std::lock_guard lock(mutex);
-          if (name == "engine.starting" || name == "engine.start_failed" || name == "engine.machine_missing")
-            engine_now = event;
-          else if (name == "engine.started" || name == "engine.machine_made") engine_now = nullptr;
-        }
-        send_all(text);
+        std::lock_guard lock(mutex);
+        if (name == "engine.starting" || name == "engine.start_failed" || name == "engine.machine_missing")
+          engine_now = event;
+        else if (name == "engine.started" || name == "engine.machine_made") engine_now = nullptr;
+        say_all(wire(json{{"op", "runtime"}, {"event", event}}));
       },
       [&] {  // paperboatd went: what it said may no longer hold
         std::lock_guard lock(mutex);
@@ -928,6 +938,11 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     std::uintmax_t size = 0;
     for (bool first = true; !stop_watch.load();
          first = false, std::this_thread::sleep_for(std::chrono::milliseconds(250))) {
+      std::vector<std::shared_ptr<Outbox>> done;  // joined without `mutex`: a last send of theirs may be waiting for it
+      {
+        std::lock_guard lock(mutex);
+        done.swap(gone);
+      }
       std::error_code ec;
       const fs::path f = paperboat_home() / "settings.json";
       const auto t = fs::last_write_time(f, ec);
@@ -943,12 +958,15 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             << "opens "
             << (file.empty() ? given.empty() ? std::string("the Start page") : given.string() : file.string())
             << std::endl;
-  // Start omc now so the first status a client sees is real.
-  try {
-    omc.call("getVersion()");
-  } catch (const std::exception& e) {
-    std::cerr << "omc: " << e.what() << '\n';
-  }
+  // Start omc now so the first status a client sees is real: aside, as a start can take minutes and a stop must not wait
+  // for it (#411).
+  std::thread first([&] {
+    try {
+      omc.call("getVersion()");
+    } catch (const std::exception& e) {
+      std::cerr << "omc: " << e.what() << '\n';
+    }
+  });
   // Wait for a stop signal (or forever), polling so the handler's flag is seen.
   while (!stop_requested.load(std::memory_order_relaxed)) std::this_thread::sleep_for(std::chrono::milliseconds(100));
   stop_watch = true;
@@ -961,6 +979,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   }
   making.thread = {};
   omc.shutdown();
+  first.join();
   server.stop();
   server_state().runs.changed = nullptr;  // what it tells is this scope's
   return 0;

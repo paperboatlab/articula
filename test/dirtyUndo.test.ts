@@ -29,6 +29,19 @@ test("undo on the canvas back to the saved state clears the unsaved mark; anothe
     await part.waitFor({ timeout: 120_000 });
     await page.waitForTimeout(1500); // the first layout settles
     assert.equal(await page.title(), "Two.mo · Articula", "saved at the start");
+    // a part dragged and put back: its Placement has no `visible`, and undo writes none in (#415)
+    const box = (await part.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 10); // no connector there
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + 110, { steps: 5 });
+    await page.mouse.up();
+    for (let i = 0; i < 80 && !(await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
+    assert.equal(await page.title(), "● Two.mo · Articula", "moved: unsaved");
+    await page.waitForTimeout(1000); // the canvas settles into one undo step
+    await page.locator(".react-flow__pane").click({ position: { x: 10, y: 10 } });
+    await page.keyboard.press("ControlOrMeta+z");
+    for (let i = 0; i < 80 && (await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
+    assert.equal(await page.title(), "Two.mo · Articula", "moved back: no mark");
     await part.click();
     const pop = page.getByRole("dialog", { name: "R parameters" });
     await pop.locator("input").first().fill("20");
@@ -44,6 +57,58 @@ test("undo on the canvas back to the saved state clears the unsaved mark; anothe
     await page.keyboard.press("ControlOrMeta+Shift+z");
     for (let i = 0; i < 80 && !(await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
     assert.equal(await page.title(), "● Two.mo · Articula", "redone: unsaved again");
+    // on the Icon tab Ctrl Z would take back what nobody sees there (#433): it does nothing, nor does Edit ▸ Undo
+    await page.waitForTimeout(1000);
+    await page.getByRole("radio", { name: "Icon", exact: true }).click();
+    await page.locator(".icon-stage").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.locator('[data-menu="edit"]').click();
+    assert.equal(await page.getByRole("menuitem", { name: /^Undo/ }).getAttribute("aria-disabled"), "true");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(1500);
+    assert.equal(await page.title(), "● Two.mo · Articula", "still there");
+    await page.getByRole("radio", { name: "Diagram", exact: true }).click();
+    await page.locator(".react-flow__pane").click({ position: { x: 10, y: 10 } });
+    await page.keyboard.press("ControlOrMeta+z");
+    for (let i = 0; i < 80 && (await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
+    assert.equal(await page.title(), "Two.mo · Articula", "and taken back on the Diagram tab");
+  } finally {
+    await close();
+  }
+});
+
+test("undo of a model's first wire leaves nothing of it: no mark, and the file as it was (#415)", {
+  skip,
+  timeout: 240_000,
+}, async () => {
+  const tmp = tempDir("articula-wire-");
+  const file = path.join(tmp, "work", "Two.mo");
+  const at = (x: number) => `annotation(Placement(transformation(extent={{${x},-10},{${x + 20},10}})))`;
+  const text = `model Two\n  Modelica.Blocks.Math.Gain a(k=1.50) ${at(-50)};\n  Modelica.Blocks.Math.Gain b ${at(30)};\nend Two;\n`;
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, text);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const port = (part: string, name: string) =>
+      page.locator(`.react-flow__node[data-id="${part}"] .react-flow__handle[data-handleid="${name}"]`);
+    await port("b", "u").waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500); // the first layout settles
+    const [from, to] = [(await port("a", "y").boundingBox())!, (await port("b", "u").boundingBox())!];
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await page.locator(".react-flow__edge").waitFor({ state: "attached" });
+    for (let i = 0; i < 80 && !(await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
+    assert.equal(await page.title(), "● Two.mo · Articula", "wired: unsaved");
+    await page.waitForTimeout(1000); // the canvas settles into one undo step
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.locator(".react-flow__edge").waitFor({ state: "detached" });
+    for (let i = 0; i < 80 && (await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
+    assert.equal(await page.title(), "Two.mo · Articula", "the wire is gone: no mark");
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForTimeout(1000);
+    assert.equal(fs.readFileSync(file, "utf8"), text);
   } finally {
     await close();
   }

@@ -75,7 +75,6 @@ namespace {
 
 // The .mo files under `root` and the folders that hold them, in tree order; dot-folders (.paperboat, .git) never.
 json hub_tree(const fs::path& root, std::size_t* count = nullptr) {
-  const std::set<std::string> skip = {"build", "dist", "node_modules", "__pycache__"};
   json entries = json::array();
   std::size_t mo = 0;
   std::function<void(const fs::path&, int)> walk = [&](const fs::path& dir, int depth) {
@@ -85,7 +84,7 @@ json hub_tree(const fs::path& root, std::size_t* count = nullptr) {
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
       const std::string name = e.path().filename().string();
-      if (name.empty() || name[0] == '.' || skip.contains(name)) continue;
+      if (hidden_name(name)) continue;
       (e.is_directory(ec) ? dirs : files).push_back(e.path());
     }
     std::sort(dirs.begin(), dirs.end());
@@ -270,16 +269,28 @@ namespace {
 
 std::string folder_name(const fs::path& dir) { return dir.has_filename() ? dir.filename().string() : dir.string(); }
 
-// The known hub whose folder is `path` (exact) or holds it; null when none (no Malachite, no hub).
+// The known hub whose folder is `path` (exact) or holds it; null when none (no Malachite, no hub). A link on the way
+// changes nothing: a home folder that is a link to a drive still has its hubs (#460). One whose hub.toml can't be read
+// (`problem`) is a hub too, never a plain folder (paperboat#751): hub_place refuses it.
 json hub_at(const fs::path& path, bool exact) {
   for (const json& h : op_hubs()) {
+    if (h.value("missing", false) && !h.contains("problem")) continue;
     const fs::path root = fs::path(h.value("root", "")).lexically_normal();
-    if (!h.value("missing", false) && (exact ? path == root : inside(path, root))) return h;
+    std::error_code ec;
+    if (exact ? path == root || fs::equivalent(path, root, ec)
+              : inside(path, root) || inside(real_path(path), real_path(root)))
+      return h;
   }
   return nullptr;
 }
 
+// The place a known hub is. One whose hub.toml can't be read is refused with the reason, but for the hub that is open: it
+// stays open as it is.
 Place hub_place(const json& h) {
+  if (h.contains("problem")) {
+    if (const Place now = current_place(); now.kind == "hub" && h["id"] == now.hub) return now;
+    throw say("articula.msg.paperboat-said", {{"why", h["problem"]}});
+  }
   return {"hub", fs::path(h.value("root", "")).lexically_normal(), h.value("name", ""), h["id"].get<std::string>()};
 }
 
@@ -294,9 +305,15 @@ Place shared_place(const fs::path& root) {
   return {"hub", root, folder_name(root)};
 }
 
-// Where a file lives: the hub holding it, else its folder (the one holding its top package).
-Place place_of_file(const fs::path& file) {
-  if (const json h = hub_at(file, false); h.is_object()) return hub_place(h);
+// Where a file lives: the hub holding it, else its folder (the one holding its top package). A hub's file reached
+// through a link becomes the path the hub has: omc is given the hub's folder, not the link (#460).
+Place place_of_file(fs::path& file) {
+  if (const json h = hub_at(file.parent_path(), false); h.is_object()) {
+    const Place hub = hub_place(h);
+    if (!inside(file, hub.root))
+      file = hub.root / (real_path(file.parent_path()) / file.filename()).lexically_relative(real_path(hub.root));
+    return hub;
+  }
   const fs::path root = workspace_of(file);
   return {"folder", root, folder_name(root)};
 }
@@ -474,7 +491,8 @@ json op_connect(Omc& omc, const json& in) {
   const std::string id = in.value("hub", "");
   for (const json& h : op_hubs()) {
     if (h["id"] != id) continue;
-    if (h.value("missing", false)) throw say("articula.msg.hub-folder-missing", {{"name", h.value("name", id)}});
+    if (h.value("missing", false) && !h.contains("problem"))
+      throw say("articula.msg.hub-folder-missing", {{"name", h.value("name", id)}});
     return work_in(omc, hub_place(h));
   }
   throw say("articula.msg.no-hub", {{"id", id}});
@@ -503,6 +521,9 @@ json op_open(Omc& omc, const json& in, const Session& session) {
     return {{"file", nullptr}, {"model", nullptr}, {"workspace", place_json(now)}};
   }
   if (file.extension() != ".mo") throw say("articula.msg.not-mo", {{"name", file.filename().string()}});
+  // where it lives, when the open workspace doesn't hold it: a hub's file may go by another path from here on
+  std::optional<Place> opens;
+  if (now.kind.empty() || !inside(file, now.root)) opens = place_of_file(file);
   if (in.contains("content") || !fs::exists(file)) refuse_in_example(file);  // a drop or a new model writes it
   // a new model's file, and the first folder made for it, removed again if the open fails (#382): a new model whose
   // omc can't start leaves nothing behind (a drop's file is the user's, and stays). omc may take minutes to fail, and
@@ -534,7 +555,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
       write_file(file, written);
     }
     if (now.kind.empty() || !inside(file, now.root)) {
-      now = place_of_file(file);
+      now = *opens;
       work_in(omc, now);
     }
     model = load_file(omc, file, [&](const char* stage) {

@@ -52,12 +52,13 @@ export function useServerEvents(o: ServerEventsOf) {
     () =>
       omc.onPackages((change) => {
         const news = libraryNews(change);
-        const id = show({
-          ...toast(news.said.id),
-          title: news.said.title,
-          detail: news.said.detail,
-          state: news.load.length ? "working" : "done",
-        });
+        const said = { ...toast(news.said.id), title: news.said.title, detail: news.said.detail };
+        // the news says the library is here: said once omc has loaded it (#277)
+        const id = show(
+          news.load.length
+            ? { ...toast("articula.msg.library-loading", { library: news.load.join(", ") }), state: "working" }
+            : said,
+        );
         void Promise.allSettled(news.load.map((lib) => loadLibrary.current(lib))).then((done) => {
           setLibraries((n) => n + 1);
           if (!news.load.length) return;
@@ -66,7 +67,7 @@ export function useServerEvents(o: ServerEventsOf) {
             id,
             ...(failed.length
               ? toast("articula.msg.libraries-not-loaded", { title: news.said.title, names: failed.join(", ") })
-              : { ...toast(news.said.id), title: news.said.title, detail: news.said.detail }),
+              : said),
           });
           recheckNeeds.current(); // a model's needs notice: a library it lacked may be here now
         });

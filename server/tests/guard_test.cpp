@@ -475,11 +475,17 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
       {"deleteConnection", "a.k, added.k, " + m},
       {"updateConnection", m + ", \"a.k\", \"added.k\", annotate=$Code(())"},
       {"updateComponent", "added, Guarded.Part, " + m},
+      {"getElementAnnotation", m + ".a"},
+      {"setElementAnnotation", m + ".a, $Code((Placement(visible=Guarded.Own() > 0)))"},
+      {"diffModelicaFileListings", mo::quote("model D Real y[Guarded.Own()]; end D;") + ", " +
+                                       mo::quote("model D Real y[Guarded.Own() + 1]; end D;") +
+                                       ", OpenModelica.Scripting.DiffFormat.plain"},
       {"deleteComponent", "added, " + m},
       {"setComponentModifierValue", m + ", a.k, $Code(=Guarded.Own())"},
       {"setElementModifierValue", m + ", a.k, $Code(=Guarded.Own())"},
       {"setParameterValue", "Guarded.Part, k, 3"},
       {"setComponentProperties", m + ", a, {false, false, false, false}, {\"\"}, {false, false}, {\"\"}"},
+      {"renameComponentInClass", "Guarded.External, x, z"},
       {"setSourceFile", m + ", " + file},
       {"setCommandLineOptions", mo::quote("")},
       {"copyClass", "Guarded.Parts, \"Copied\""},
@@ -506,7 +512,6 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
       {"getExtendsModifierNames", m + ", Guarded.Part"},
       {"getExtendsModifierValue", m + ", Guarded.Part, k"},
       {"getModelInstanceAnnotation", m + ", {\"Icon\", \"Diagram\"}"},
-      {"getNthComponentCondition", m + ", 1"},
       {"getNthConnection", m + ", 1"},
       {"getNthConnectionAnnotation", m + ", 1"},
       {"getNthImport", "Guarded.Renamed, 1"},
@@ -533,8 +538,8 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
         "updateComponent(more, Guarded.Part, " + m + ", annotate=Placement(visible=" + own + " > 0))",
         "addConnection(a.k, more.k, " + m + ", annotate=Line(points={{" + own + ", 0}, {1, 1}}))",
         "updateConnection(" + m + ", \"a.k\", \"more.k\", annotate=Line(points={{" + own + ", 0}, {1, 1}}))",
-        "addClassAnnotation(" + m + ", annotate=experiment(StopTime=" + own + "))", "getSimulationOptions(" + m + ")",
-        "getComponentAnnotations(" + m + ")"}) {
+        "addClassAnnotation(" + m + ", annotate=experiment(StopTime=" + own + "))",
+        "getSimulationOptions(" + m + ")"}) {
     INFO(expr);
     CHECK(articula::evaluates_nothing(expr));
     omc.call(expr);
@@ -542,8 +547,8 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
   }
   // and each of the folder's classes by the calls that read one
   for (const char* cls : {"Guarded", "Guarded.External", "Guarded.Library", "Guarded.Renamed.M", "Guarded.Own"})
-    for (const char* name : {"getClassInformation", "getComponents", "getComponentAnnotations", "getClassRestriction",
-                             "getParameterNames", "getInheritedClasses", "getSimulationOptions", "list"}) {
+    for (const char* name : {"getClassInformation", "getComponents", "getClassRestriction", "getParameterNames",
+                             "getInheritedClasses", "getSimulationOptions", "list"}) {
       INFO(name << "(" << cls << ")");
       omc.call(std::string(name) + "(" + cls + ")");
       CHECK_FALSE(marker.ran());

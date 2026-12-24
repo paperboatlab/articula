@@ -161,7 +161,8 @@ export function useFiles(o: FilesOf) {
   docsRef.current = docs;
   const shownFile = useRef(model?.file);
   shownFile.current = model?.file;
-  // a step's end opens with the models as they are then: a row clicked just before Delete is still opening as it starts
+  // a step's end opens with the models as they are then: a row clicked just before Delete is still opening as it starts,
+  // and an Undo or a Redo comes long after the page that made the step
   const openNow = useRef(openDocument);
   openNow.current = openDocument;
   const abs = (p: string) => `${workspace?.root ?? ""}/${p}`;
@@ -173,7 +174,7 @@ export function useFiles(o: FilesOf) {
    *  behind for a later save to write back at the old path. A save that fails stops the step: nothing changes. */
   const saveFirst = async () => {
     if (editorHandle.current?.dirty) await editorHandle.current.save();
-    else if (actions.dirty) await actions.save();
+    await actions.settle();
   };
   /** What follows the trash: its documents close (remembered, to open again if it comes back), their kept states go. */
   const trashedHere = async (...rels: string[]) => {
@@ -210,7 +211,7 @@ export function useFiles(o: FilesOf) {
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file); // its text keeps its undo under the new name
     setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
-    if (file === shownFile.current) await openDocument(made.file);
+    if (file === shownFile.current) await openNow.current(made.file);
     refreshWorkspace();
     return made;
   };
@@ -222,7 +223,7 @@ export function useFiles(o: FilesOf) {
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file);
     setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
-    await openDocument(made.file);
+    await openNow.current(made.file);
     refreshWorkspace();
     return made;
   };

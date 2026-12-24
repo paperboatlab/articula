@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { byMenu } from "@paperboatlab/ui";
-import { exampleCommands, type Command } from "@paperboatlab/ui";
+import { exampleCommands, searchCommand, type Command } from "@paperboatlab/ui";
 import { StringStream, type StreamParser } from "@codemirror/language";
 import { cpp } from "@codemirror/legacy-modes/mode/clike";
 import { commandItems, MENUS } from "../src/shell/menus.ts";
@@ -208,6 +208,19 @@ test("the splash says Podman is starting while its machine starts, and the engin
   assert.equal(engineSaid({ event: "runtime.emulated" }, starting), starting);
 });
 
+test("Ctrl K: a command's row says what the command says, and its menu", () => {
+  const save = {
+    ...searchCommand(() => {}),
+    id: "x",
+    quiet: false,
+    menu: "file",
+    description: "Starts a new, empty model.",
+  };
+  const [row] = commandItems([save]);
+  assert.equal(row.description, "Starts a new, empty model.");
+  assert.equal(row.menu, "File");
+});
+
 test("Ctrl K: Open example: <name> for each example, in no menu, Enter opens it (paperboat#72)", () => {
   const opened: string[] = [];
   const examples = [
@@ -220,10 +233,7 @@ test("Ctrl K: Open example: <name> for each example, in no menu, Enter opens it 
       path: "/ex/modelica/05-double-pendulum",
     },
   ];
-  const commands: Command[] = [
-    { id: "view.search", label: "Command search…", menu: "view", group: "search", quiet: true, run: () => {} },
-    ...exampleCommands(examples, (id) => opened.push(id)),
-  ];
+  const commands: Command[] = [searchCommand(() => {}), ...exampleCommands(examples, (id) => opened.push(id))];
   const items = commandItems(commands).filter((i) => i.label.toLowerCase().includes("example"));
   assert.deepEqual(
     items.map((i) => i.label),

@@ -4,6 +4,7 @@
 
 #include "articula/allow.hpp"
 #include "articula/guard.hpp"
+#include "articula/write.hpp"
 #include "../src/state.hpp"
 
 namespace allow = articula::allow;
@@ -392,7 +393,8 @@ TEST_CASE("What is evaluated is what the files say, not what omc read earlier", 
 
 namespace {
 
-// Rig open on its Tank, the folder's code allowed, and a part added in the window that nobody saved.
+// Rig open on its Tank, the folder's code allowed, and a part and a value of y that nobody saved. Where another program
+// gives y one too, they can't be put into its text (what can: "A save puts the window's edits into…").
 struct Unsaved {
   Fresh f{"unsaved"};
   fs::path file = f.dir / "Rig" / "Tank.mo";
@@ -411,6 +413,10 @@ struct Unsaved {
                                  {"expr", "addComponent(part, Real, Rig.Tank)"}});
     INFO(added.dump());
     REQUIRE(added["ok"] == true);
+    REQUIRE(ask(omc, {{"op", "omc"},
+                      {"model", "Rig.Tank"},
+                      {"from", file.string()},
+                      {"expr", "setElementModifierValue(Rig.Tank, y, $Code(=5))"}})["ok"] == true);
   }
   json save(json more = json::object()) {
     more.update({{"op", "save"}, {"model", "Rig.Tank"}, {"file", file.string()}, {"from", file.string()}});
@@ -479,6 +485,11 @@ TEST_CASE("A save nobody asked for never writes over a change from outside", "[a
                       {"model", "Tank"},
                       {"from", file.string()},
                       {"expr", "addComponent(" + part + ", Real, Tank)"}})["ok"] == true);
+    // a value another program changes too: can't be put into its text
+    REQUIRE(ask(omc, {{"op", "omc"},
+                      {"model", "Tank"},
+                      {"from", file.string()},
+                      {"expr", "setElementModifierValue(Tank, y, $Code(=5))"}})["ok"] == true);
   };
   const json save = {{"op", "save"}, {"model", "Tank"}, {"file", file.string()}, {"from", file.string()}};
   json unasked = save;
@@ -513,6 +524,216 @@ TEST_CASE("A save nobody asked for never writes over a change from outside", "[a
   INFO(by_itself.dump());
   REQUIRE(by_itself["ok"] == true);
   CHECK(read_text(file).find("second") != std::string::npos);
+}
+
+TEST_CASE("A save puts the window's edits into what another program wrote meanwhile (#517)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("both");
+  const fs::path file = f.dir / "Lab.mo";
+  const auto lab = [](const std::string& typed) {
+    return "package Lab\r\n  model Tank\r\n    parameter Real k = 1; // by hand\r\n" + typed +
+           "  end Tank;\r\n  model Pump\r\n    Real y=time;\r\n  end Pump;\r\nend Lab;\r\n";
+  };
+  put(file, lab(""));
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  const auto edit = [&](const std::string& model, const std::string& expr) {
+    REQUIRE(ask(omc, {{"op", "omc"}, {"model", model}, {"from", file.string()}, {"expr", expr}})["ok"] == true);
+  };
+  const auto save = [&](json more = json::object()) {
+    more.update({{"op", "save"}, {"model", "Lab.Tank"}, {"file", file.string()}, {"from", file.string()}});
+    return ask(omc, std::move(more));
+  };
+
+  // two windows' edits, of two classes of the file, and typing in it
+  edit("Lab.Tank", "setElementModifierValue(Lab.Tank, k, $Code(=2))");
+  edit("Lab.Pump", "addComponent(p, Real, Lab.Pump)");
+  put(file, lab("    Real typed; // meanwhile\r\n"));
+  const json saved = save();
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  CHECK(saved["result"]["others"] == true);
+  std::string both = lab("    Real typed; // meanwhile\r\n");
+  both.replace(both.find("k = 1"), 5, "k = 2");
+  const std::string now = read_text(file);
+  CHECK(now.starts_with(both.substr(0, both.find("  model Pump"))));
+  CHECK(now.find("    Real y=time;\r\n    Real p;\r\n") != std::string::npos);
+  CHECK(omc.call("list(Lab.Tank)").find("typed") != std::string::npos);
+  CHECK(held(omc)["unsaved"] == false);
+
+  // a save by itself does, too; and nothing is left to put in twice
+  edit("Lab.Tank", "deleteComponent(typed, Lab.Tank)");
+  put(file, now + "// the end\r\n");
+  REQUIRE(save({{"unasked", true}})["ok"] == true);
+  CHECK(read_text(file).find("typed") == std::string::npos);
+  CHECK(read_text(file).ends_with("end Lab;\r\n// the end\r\n"));
+
+  // the icon drawn here, and typing there
+  const json shape = {{"t", "rect"}, {"x", 20}, {"y", 20}, {"w", 60}, {"h", 60}};
+  const json icon = {{"was", {{"g", json::array()}}}, {"now", {{"g", {shape}}}}};
+  REQUIRE(ask(omc, {{"op", "set_icon"}, {"model", "Lab.Tank"}, {"from", file.string()}, {"icon", icon}})["ok"] == true);
+  put(file, "// meanwhile\r\n" + read_text(file));
+  CHECK(save()["result"]["others"] == true);
+  CHECK(read_text(file).starts_with("// meanwhile\r\npackage Lab"));
+  CHECK(read_text(file).find("Icon(graphics = {Rectangle(extent = {{-60, -60}, {60, 60}}") != std::string::npos);
+
+  // a part moved here, and its name's line changed there: both. Moved there, too: it asks
+  const auto move = [&](const std::string& to) {
+    edit("Lab.Pump", "updateComponent(p, Real, Lab.Pump, annotate=Placement(visible=true, " + to + "))");
+  };
+  move("transformation(extent={{-10,-10},{10,10}})");
+  REQUIRE(save()["ok"] == true);
+  const std::string placed = read_text(file), extent = "{{-10, -10}, {10, 10}}";
+  INFO(placed);
+  const auto with = [&](const std::string& old, const std::string& text) {
+    std::string out = placed;
+    REQUIRE(out.find(old) != std::string::npos);
+    return out.replace(out.find(old), old.size(), text);
+  };
+  move("transformation(extent={{10,-10},{30,10}})");
+  put(file, with("Real p", "Real p(start = 4)"));
+  REQUIRE(save()["ok"] == true);
+  CHECK(read_text(file) == [&] {
+    std::string out = with("Real p", "Real p(start = 4)");
+    return out.replace(out.find(extent), extent.size(), "{{10, -10}, {30, 10}}");
+  }());
+  put(file, placed);
+  REQUIRE(ask(omc, {{"op", "omc"}, {"model", "Lab.Pump"}, {"from", file.string()}, {"expr", "list(Lab.Pump)"}})["ok"] ==
+          true);
+  move("transformation(extent={{10,-10},{30,10}})");
+  const std::string moved = with(extent, "{{-10, 10}, {10, 30}}");
+  put(file, moved);
+  CHECK(save().value("msg", "") == "articula.msg.changed-on-disk");
+  CHECK(read_text(file) == moved);
+  REQUIRE(ask(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);  // Load from disk
+
+  // what it would change is changed there or gone, or the text is half typed: it asks, and writes nothing
+  edit("Lab.Tank", "setElementModifierValue(Lab.Tank, k, $Code(=3))");
+  std::string gone = lab("");
+  gone.erase(gone.find("    parameter"), std::string("    parameter Real k = 1; // by hand\r\n").size());
+  for (const std::string& other : {lab(""), gone, lab("    Real half")}) {
+    put(file, other);
+    CHECK(save().value("msg", "") == "articula.msg.changed-on-disk");
+    CHECK(read_text(file) == other);
+  }
+}
+
+TEST_CASE("A class is read again from its file when something else wrote it, unless a window has edits of it (#615)",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("follow");
+  const fs::path file = f.dir / "Lab.mo";
+  const auto lab = [](const std::string& typed, const std::string& name = "Tank") {
+    return "package Lab\n  model " + name + "\n    parameter Real k = 1; // by hand\n" + typed + "  end " + name +
+           ";\n  model Pump\n    Real y=time;\n  end Pump;\nend Lab;\n";
+  };
+  put(file, lab(""));
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  std::size_t said = 0;
+  const auto state = [&] {
+    const json reply = ask(omc, {{"op", "catch_up"}, {"model", "Lab.Tank"}, {"from", file.string()}});
+    INFO(reply.dump());
+    REQUIRE(reply["ok"] == true);
+    said = reply["result"]["messages"].size();
+    return reply["result"].value("state", "");
+  };
+  const auto has = [&](const std::string& part) { return omc.call("list(Lab.Tank)").find(part) != std::string::npos; };
+  const auto set_k = [&](const std::string& value) {
+    REQUIRE(ask(omc, {{"op", "omc"},
+                      {"model", "Lab.Tank"},
+                      {"from", file.string()},
+                      {"expr", "setElementModifierValue(Lab.Tank, k, $Code(=" + value + "))"}})["ok"] == true);
+  };
+  CHECK(state() == "same");
+  put(file, lab("    Real one;\n"));
+  CHECK(state() == "read");
+  CHECK(has("one"));
+  CHECK(state() == "same");
+
+  // half typed: what omc has stays, until the text can be read
+  put(file, lab("    Real one;\n    Real half"));
+  CHECK(state() == "kept");
+  CHECK(said > 0);
+  CHECK(has("one"));
+  put(file, lab("    Real one;\n    Real half;\n"));
+  CHECK(state() == "read");
+  CHECK(said == 0);
+  CHECK(has("half"));
+
+  // edits stay, and the file is read once every one of them is taken back
+  set_k("2");
+  put(file, lab("    Real two;\n"));
+  CHECK(state() == "kept");
+  CHECK(has("k = 2"));
+  CHECK_FALSE(has("two"));
+  CHECK(held(omc)["unsaved"] == true);
+  set_k("1");
+  CHECK(state() == "read");
+  CHECK(has("two"));
+  CHECK(held(omc)["unsaved"] == false);
+  // and the next save puts in what was made since alone
+  set_k("5");
+  put(file, lab("    Real three;\n"));
+  REQUIRE(ask(omc, {{"op", "save"}, {"model", "Lab.Tank"}, {"file", file.string()}, {"from", file.string()}})["ok"] ==
+          true);
+  std::string both = lab("    Real three;\n");
+  CHECK(read_text(file) == both.replace(both.find("k = 1"), 5, "k = 5"));
+
+  // another name for the class, and no file: the class stays as it was read
+  put(file, lab("", "Vessel"));
+  CHECK(state() == "gone");
+  CHECK(has("k = 5"));
+  fs::remove(file);
+  CHECK(state() == "gone");
+  CHECK(has("k = 5"));
+  put(file, lab("    Real back;\n"));
+  CHECK(state() == "read");
+  CHECK(has("back"));
+}
+
+TEST_CASE("What is typed while omc reads a large file is no reason to ask at the next save (#615)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("typing");
+  const fs::path file = f.dir / "Lab.mo";
+  std::string rest;
+  for (int i = 0; i < 4000; ++i) {
+    const std::string name = "Part" + std::to_string(i);
+    rest += "  model " + name +
+            "\n    parameter Real a = 1 \"one\";\n    Real x = a * time;\n    Real y = 2 * x + a;\n  end " + name +
+            ";\n";
+  }
+  const auto lab = [&](const std::string& typed) {
+    return "package Lab\n  model Tank\n    parameter Real k = 1;\n  end Tank;\n" + rest + "end Lab;\n// " + typed +
+           "\n";
+  };
+  put(file, lab(""));
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  put(file, lab("first"));
+  std::string typed;
+  std::atomic<bool> stop = false;
+  std::jthread typing([&] {
+    for (int i = 0; !stop; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      typed = std::to_string(i);
+      mo::write_file(file, lab(typed));
+    }
+  });
+  const json read = ask(omc, {{"op", "catch_up"}, {"model", "Lab.Tank"}, {"from", file.string()}});
+  stop = true;
+  typing.join();
+  CHECK(read["result"].value("state", "") == "read");
+  REQUIRE(ask(omc, {{"op", "omc"},
+                    {"model", "Lab.Tank"},
+                    {"from", file.string()},
+                    {"expr", "setElementModifierValue(Lab.Tank, k, $Code(=2))"}})["ok"] == true);
+  const json saved =
+      ask(omc, {{"op", "save"}, {"model", "Lab.Tank"}, {"file", file.string()}, {"from", file.string()}});
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  std::string both = lab(typed);
+  CHECK(read_text(file) == both.replace(both.find("k = 1"), 5, "k = 2"));
 }
 
 TEST_CASE("Unsaved changes stay when their file is deleted outside, and Save writes it back", "[articula][omc]") {
@@ -568,6 +789,102 @@ TEST_CASE("A restore from the trash keeps what was allowed, and gives nothing th
   REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
   trash_and_restore(plain);
   CHECK(held(omc)["held"] == false);
+}
+
+TEST_CASE("Inputs of allowed code are told their calculated start values, and no other code's are", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("inputs");
+  const fs::path dir = fs::canonical(f.dir), file = dir / "Rig.mo";
+  // `size`: the function runs as omc reads the model
+  const auto code = [](const std::string& note) {
+    return "package Rig \"" + note + R"("
+  function Read
+    output Integer n;
+    external "C" n = system("touch ran") annotation(Include="#include <stdlib.h>");
+  end Read;
+  model M
+    parameter Integer size = Read() + 1;
+    parameter Real k = 3;
+    Modelica.Blocks.Interfaces.RealInput u(start = 2 * k);
+    Modelica.Blocks.Interfaces.RealInput v(start = 5);
+    Real y[size] = {time};
+  end M;
+end Rig;
+)";
+  };
+  put(file, code("from outside"));
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  open(omc, dir, file);
+  const fs::path marker = fs::path(omc.workdir()) / "ran";
+  fs::remove(marker);
+  const auto inputs = [&] { return ask(omc, {{"op", "inputs"}, {"model", "Rig.M"}}); };
+  const auto refused = [&](const std::string& why) {
+    const json reply = inputs();
+    INFO(reply.dump());
+    CHECK(reply.value("msg", "") == why);
+    CHECK_FALSE(reply.contains("result"));
+    CHECK_FALSE(fs::exists(marker));
+  };
+  const auto told = [&] {
+    const json reply = inputs();
+    INFO(reply.dump());
+    REQUIRE(reply["ok"] == true);
+    CHECK(reply["result"]["inputs"] == json{{"u", {6}}, {"v", {5}}});
+    // the same code asked about again is not evaluated again
+    fs::remove(marker);
+    CHECK(inputs()["result"] == reply["result"]);
+    CHECK_FALSE(fs::exists(marker));
+    // nothing more is held back after it, and its own class is gone
+    CHECK(held(omc)["held"] == false);
+    CHECK(read_model(omc, "Rig.M")["ok"] == true);
+    CHECK(omc.call("getClassNames()").find("Articula") == std::string::npos);
+    fs::remove(marker);
+  };
+
+  refused("articula.msg.code-not-run");
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+  told();
+  put(file, code("changed outside"));
+  refused("articula.msg.code-not-run");
+  REQUIRE(ask(omc, {{"op", "allow_code"}, {"key", held(omc)["key"]}})["ok"] == true);
+  told();
+  {
+    const Serving serving(false, dir);  // what the host allowed isn't theirs
+    refused("articula.msg.needs-run");
+  }
+  const Serving serving(true, dir);  // and holds for guests who may run it, until it changes
+  told();
+  put(file, code("changed outside again"));
+  refused("articula.msg.code-not-run");
+}
+
+TEST_CASE("Two windows that ask for inputs at once are each told their own model's", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("at-once");
+  const fs::path file = f.dir / "Two.mo";
+  put(file, R"(package Two
+  model A
+    parameter Real k = 1;
+    Modelica.Blocks.Interfaces.RealInput u(start = 2 * k);
+  end A;
+  model B
+    extends A(k = 10);
+  end B;
+end Two;
+)");
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  const auto window = [&](const std::string& model) {
+    return std::async(std::launch::async, [&omc, model] {
+      std::set<std::string> told;
+      for (int i = 0; i < 15; ++i)
+        told.insert(op(omc, {{"id", 1}, {"op", "inputs"}, {"model", model}})["result"].dump());
+      return told;
+    });
+  };
+  auto a = window("Two.A"), b = window("Two.B");
+  CHECK(a.get() == std::set<std::string>{R"({"inputs":{"u":[2.0]}})"});
+  CHECK(b.get() == std::set<std::string>{R"({"inputs":{"u":[20.0]}})"});
 }
 
 TEST_CASE("A class the window takes away holds nothing back, and holds again once restored", "[articula][omc]") {

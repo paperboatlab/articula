@@ -74,7 +74,7 @@ async function standIn(page: Page, { mine = MINE, reading }: { mine?: typeof MIN
     },
     "",
     (ws) => {
-      s.socket = ws;
+      s.socket ??= ws; // the window's own, which hears of a switch; a later one only reads a file aside
     },
     !reading,
   );
@@ -107,14 +107,15 @@ test("another window's switch loads a window with nothing unsaved again, for the
   try {
     const page = await browser.newPage();
     const s = await standIn(page);
+    // the first listing is asked with the folder itself (omc.ahead), before the window knows which that is
     assert.ok(
-      s.of("tree").every((m) => m.workspace === "/w"),
+      s.of("tree").every((m, i) => m.workspace === "/w" || (i === 0 && m.workspace === undefined)),
       "every request names the window's folder",
     );
     const opens = s.of("open").length;
     s.switched(BETA);
     await until("the window is loaded again", () => s.of("open").length > opens);
-    await until("on the open hub", () => s.of("tree").at(-1)?.workspace === "/beta");
+    await until("on the open hub", () => s.asked.at(-1)?.workspace === "/beta");
     assert.equal(await card(page).count(), 0);
   } finally {
     await browser.close();

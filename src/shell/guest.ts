@@ -7,7 +7,7 @@ import type { FileEntry } from "@paperboatlab/ui/files";
 import { baseName, type RecentEntry } from "@paperboatlab/ui/workspace";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { OmcCalls } from "../omc/omc.ts";
-import { inWorkspace, type Workspace } from "./workspace.ts";
+import { inWorkspace, treeRows, type Workspace } from "./workspace.ts";
 
 /** A shared hub's guest, and whether the hub was shared with --run-code. */
 export type Guest = { run: boolean };
@@ -30,7 +30,6 @@ export const CONTROLS: Record<string, [keyof typeof WHY, ...string[]]> = {
   "file.connect": ["desktop", "connect", "hubs"], // a browser has no Hubs window: the command isn't there
   "file.closeWorkspace": ["desktop", "close_workspace"],
   "recent.clear": ["host", "recent_forget"],
-  "import-as": ["host", "hub_files"], // it writes into the model with omc edits, which a guest can't send
   "package.make": ["host", "package_make", "package_pack", "package_install_made", "package_install_state"],
   runtimes: ["host", "manage_runtimes"],
   "libraries.change": ["host", "packages", "package_install"], // the packages page's install and upgrade
@@ -50,10 +49,16 @@ export const UNOFFERED = [
   "package_plan", // nor is its package offered
   "app_open", // a guest's list of apps is Articula alone: no "Open in…" on another app's file
   "apps",
+  "results_app", // asked only while there is another app
   "sessions",
   "open_packages", // behind the missing-library and Make notices, which a guest never gets
   "package_check",
   "settings_write", // a guest's settings stay in their browser (shell/settings.ts)
+  "omc", // its editing calls, and the three below: a guest's edits go by the live text (live/draw.ts)
+  "add_graphic",
+  "set_icon",
+  "put_back",
+  "save", // the share writes the live text as it changes
 ];
 
 /** Why `id` is off for this window's guest; undefined: it works, as everything does on the desktop. */
@@ -87,25 +92,25 @@ export const guestRecent = (recent: RecentEntry[], guest: Guest | undefined) =>
   guest ? recent.filter((e) => e.kind === "file") : recent;
 
 /** The hub's files for the kit's picker from what Files reads (`tree`), paths in the hub: the host's `hub_files` is
- *  closed to a guest. A package folder's files that aren't .mo are not in the tree, so not here. */
-export function treeFiles({ root, entries, others = [] }: Workspace): FileEntry[] {
+ *  closed to a guest. */
+export function treeFiles(workspace: Workspace): FileEntry[] {
+  const { root } = workspace;
   const file = (path: string, depth: number): FileEntry => ({
     name: baseName(path),
     path: inWorkspace(path, root),
     kind: "file",
     depth,
   });
-  return [
-    ...entries.flatMap((e): FileEntry[] =>
-      e.kind === "package"
-        ? [
-            { name: e.name, path: inWorkspace(e.path, root), kind: "folder", depth: e.depth },
-            file(`${e.path}/package.mo`, e.depth + 1),
-          ]
+  return treeRows(workspace).flatMap((e): FileEntry[] =>
+    e.kind === "package"
+      ? [
+          { name: e.name, path: inWorkspace(e.path, root), kind: "folder", depth: e.depth },
+          file(`${e.path}/package.mo`, e.depth + 1),
+        ]
+      : e.kind === "folder"
+        ? [{ name: e.name, path: inWorkspace(e.path, root), kind: "folder", depth: e.depth }]
         : [file(e.path, e.depth)],
-    ),
-    ...others.map((o) => ({ ...o, path: inWorkspace(o.path, root) })),
-  ];
+  );
 }
 
 /** What a picker lists of the hub: the host's walk of its folders, or a guest's tree. */

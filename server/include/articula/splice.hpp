@@ -28,6 +28,9 @@ bool word_byte(char c);
 // `model`, `package`, `function`, `operator`…: a word that makes what follows a class
 bool opens_a_class(std::string_view word);
 
+// A word of Modelica's own, which no name can be
+bool keyword(std::string_view word);
+
 // The token closing the bracket at `open`, or code.size().
 std::size_t closing(const std::vector<Token>& code, std::size_t open);
 
@@ -53,9 +56,8 @@ struct Graphic {
   Range lead, code, trail;
 };
 
-// The items of the Icon graphics of the class named `name`, whose text (up to its `end name;`) is in `text`. Nullopt:
-// there are none, or the text can't be told apart.
-std::optional<std::vector<Graphic>> icon_graphics(std::string_view text, std::string_view name);
+// The items of the list whose `{` is the byte `open` of `text`. Nullopt: there are none, or it can't be told apart.
+std::optional<std::vector<Graphic>> list_items(std::string_view text, std::size_t open);
 
 // `text` with the item `from[i]` in the place of item `i`, for every item, and every other byte as it was. A `//`
 // comment that lands where code follows it gets the line break it needs.

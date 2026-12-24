@@ -26,6 +26,66 @@ export type PlateSizeKey = "1x1" | "1x2" | "2x1";
 export const PLATE_SIZES: readonly PlateSizeKey[] = ["1x1", "1x2", "2x1"];
 const PLATE_WH: Record<PlateSizeKey, [1 | 2, 1 | 2]> = { "1x1": [1, 1], "1x2": [2, 1], "2x1": [1, 2] };
 
+/** A shape of an icon being drawn. `id` stays with it: its place in the icon the drawing began on (`begun`), or a number
+ *  past those (`numbered`). */
+export type Shape = Prim & { id?: number };
+
+/** The model's icon as a drawing on it begins. */
+export const begun = (icon: IconDef): IconDef => ({ ...icon, g: icon.g.map((p, id): Shape => ({ ...p, id })) });
+
+let lastId = 1e6; // past the places of an icon's shapes
+/** `icon` with a number for each new shape: one just drawn, or a copy, which has the number of the shape it is of. */
+export function numbered(icon: IconDef): IconDef {
+  const seen = new Set<number>();
+  const g = icon.g.map((p: Shape) => {
+    const id = p.id === undefined || seen.has(p.id) ? ++lastId : p.id;
+    seen.add(id);
+    return id === p.id ? p : { ...p, id };
+  });
+  return { ...icon, g };
+}
+
+const plain = (p: Shape) => JSON.stringify({ ...sanitizePrim(p), id: undefined });
+
+/** `drawn` as the server's ops `draw` and `set_icon` take it: each shape of `was`, the icon it was drawn on, says its
+ *  place there (`from`) and is as it is there unless it was changed. */
+export function drawnOn(was: IconDef, drawn: IconDef): IconDef {
+  const g = drawn.g.map(({ id = -1, ...p }: Shape) => {
+    const old = was.g[id];
+    return old ? { ...(plain(old) === plain(p) ? old : p), id: undefined, from: id } : p;
+  });
+  return { w: drawn.w, h: drawn.h, g };
+}
+
+/** `drawn`, made on the icon `was`, over the icon the model has `now`: the shapes changed in `drawn` stay so, and the
+ *  others are as somebody else has them by now. */
+export function drawnOver(was: IconDef, drawn: IconDef, now: IconDef): IconDef {
+  const [before, after] = [was.g.map(plain), now.g.map(plain)];
+  const free = new Set(after.keys());
+  const take = (at: number | undefined) => (at !== undefined && free.delete(at) ? at : undefined);
+  // where each shape of `was` is by now: as it was, or in its place when none came or went
+  const same = before.map((p) => take([...free].find((at) => after[at] === p)));
+  const place = same.map((at, i) => at ?? (before.length === after.length ? take(i) : undefined));
+  const at = new Map(was.g.map((p: Shape, i) => [p.id ?? i, i]));
+  const g = drawn.g.flatMap((p: Shape): Shape[] => {
+    const i = at.get(p.id ?? -1);
+    if (i === undefined) return [p];
+    const mine = plain(p) !== before[i];
+    const there = place[i];
+    if (there === undefined) return mine ? [{ ...p, id: undefined }] : [];
+    return [{ ...(mine ? p : now.g[there]!), id: there }];
+  });
+  const theirs = [...free].map((i): Shape => ({ ...now.g[i]!, id: i }));
+  const ports = JSON.stringify(drawn.ports) === JSON.stringify(was.ports) ? now.ports : drawn.ports;
+  return numbered({ w: drawn.w, h: drawn.h, g: [...g, ...theirs], ...(ports ? { ports } : {}) });
+}
+
+/** `icon` where parameters have the new names of `names`, old to new: its texts say `{gain}` where they said `{k}`. */
+export function renamedIn(icon: IconDef, names: ReadonlyMap<string, string>): IconDef {
+  const said = (s: string) => s.replace(/\{(\w+)\}/g, (all, name) => (names.has(name) ? `{${names.get(name)}}` : all));
+  return { ...icon, g: icon.g.map((p) => (p.t === "text" ? { ...p, s: said(p.s) } : p)) };
+}
+
 export const PRIM_KINDS: readonly Prim["t"][] = ["line", "poly", "rect", "ellipse", "arc", "text"];
 
 export const WEIGHT_OPTIONS: { value: Weight; label: string }[] = [
@@ -363,6 +423,15 @@ export function updatePrimTokens(
   return sanitizePrim(next as Prim);
 }
 
+/** The places in `now` of the shapes at `which` in `was`, once the drawing was read again: a shape that is as it was, or
+ *  changed in its place, stays chosen; one that is gone doesn't. */
+export function samePlaces(was: readonly Shape[], now: readonly Shape[], which: readonly number[]): number[] {
+  const key = (p: Shape | undefined) => p && JSON.stringify({ ...p, id: undefined });
+  const all = now.map(key);
+  const places = which.map((i) => (key(was[i]) === all[i] ? i : all.indexOf(key(was[i]))));
+  return places.flatMap((at, n) => (at >= 0 ? [at] : was.length === now.length ? [which[n]!] : []));
+}
+
 export function removePrimAt(icon: IconDef, index: number): IconDef {
   return {
     ...icon,
@@ -370,8 +439,8 @@ export function removePrimAt(icon: IconDef, index: number): IconDef {
   };
 }
 
-export function sanitizePrim(p: Prim): Prim {
-  const base = cleanStyle(p);
+export function sanitizePrim(p: Shape): Shape {
+  const base = { ...cleanStyle(p), ...(p.id === undefined ? {} : { id: p.id }) };
   switch (p.t) {
     case "line":
     case "poly": {
@@ -487,22 +556,6 @@ export function sanitizeIconDef(icon: IconDef, entries?: EntryPoint[]): IconDef 
   }
   const candidate: IconDef = { w, h, g, ...(ports ? { ports } : {}) };
   return iconValid(candidate) ? candidate : { w: 1, h: 1, g: [] };
-}
-
-/** What `drawn` is to the icon the file has when only its shapes' order differs: which shape of `was` stands at each
- *  place (the server's order_icon). Null when anything else differs. */
-export function layerOrder(was: IconDef, drawn: IconDef, entries?: EntryPoint[]): number[] | null {
-  const a = sanitizeIconDef(was, entries);
-  const b = sanitizeIconDef(drawn, entries);
-  const rest = (i: IconDef) => JSON.stringify([i.w, i.h, i.ports ?? []]);
-  if (rest(a) !== rest(b) || a.g.length !== b.g.length || a.g.length !== was.g.length) return null;
-  const free = a.g.map((p) => JSON.stringify(p));
-  const order = b.g.map((p) => {
-    const at = free.indexOf(JSON.stringify(p));
-    free[at] = "";
-    return at;
-  });
-  return order.includes(-1) ? null : order;
 }
 
 /** The Paperboat block: a plain plate, the short name, and its input/output pins. Not the Modelica

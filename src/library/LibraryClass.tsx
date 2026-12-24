@@ -329,9 +329,9 @@ export function ExtendDialog({
         {file}
       </p>
       {error && (
-        <p className="new-class-error" role="alert">
+        <small className="field-error" role="alert">
           {error}
-        </p>
+        </small>
       )}
     </Dialog>
   );

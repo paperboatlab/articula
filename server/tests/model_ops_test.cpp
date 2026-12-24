@@ -1,6 +1,8 @@
 // A model's ops over handle: icon, generate, simulate, check, the flat model, shapes, graphics.
 #include "support.hpp"
 
+#include "../src/state.hpp"
+
 TEST_CASE("icon, generate (dry, with progress) and simulate answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-test";
@@ -455,31 +457,389 @@ TEST_CASE("a run says what omc said as it translated: a start value it assumed (
 }
 #endif
 
-TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)",
-          "[articula]") {
-  const std::string text = R"mo(model Mixer "a \"note\" annotation(Diagram(graphics = {}))"
-  // annotation(Diagram(graphics = {Line()}))
-  parameter Real R0 = 10;
-  Modelica.Blocks.Math.Gain k annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));
-  annotation(
-    experiment(StopTime = 2),
-    Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash)}));
-end Mixer;)mo";
-  const std::string line = mo::new_graphic("line", 0.4, -0.2);
-  CHECK(line == "Line(points = {{0, 0}, {70, 0}})");
-  CHECK(
-      mo::diagram_with(text, line) ==
-      R"(Diagram(coordinateSystem(extent = {{-120, -100}, {120, 100}}), graphics = {Text(extent = {{-100, 60}, {100, 40}}, textString = "R0 = " + String(R0)), Rectangle(extent = {{-96, 34}, {-56, -34}}, pattern = LinePattern.Dash), Line(points = {{0, 0}, {70, 0}})}))");
-  // a Diagram without graphics, none, no annotation at all
-  CHECK(mo::diagram_with("model M\n  annotation(Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}})));\nend M;",
-                         line) ==
-        "Diagram(coordinateSystem(extent = {{-1, -1}, {1, 1}}), graphics = {Line(points = {{0, 0}, {70, 0}})})");
-  CHECK(mo::diagram_with("model M\n  annotation(experiment(StopTime = 1));\nend M;", line) ==
-        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
-  CHECK(mo::diagram_with("model M\n  Real x annotation(Dialog(group = \"g\"));\nend M;", line) ==
-        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
-  CHECK(mo::diagram_with("model M\n  annotation(Diagram(graphics = {}));\nend M;", line) ==
-        "Diagram(graphics = {Line(points = {{0, 0}, {70, 0}})})");
+// The last value of each of `vars` in a run of `model`, its inputs `given` a stimulus.
+static std::vector<double> ends(mo::Omc& omc, const std::string& model, const std::vector<std::string>& vars,
+                                const json& given = json::object()) {
+  const json sim = op(omc, {{"op", "simulate"}, {"model", model}, {"stop", 1.0}, {"inputs", given}});
+  INFO(sim.dump());
+  REQUIRE(sim["ok"] == true);
+  std::vector<double> out;
+  for (const auto& v : vars) out.push_back(sim["result"]["series"].at(v).back().get<double>());
+  return out;
+}
+
+TEST_CASE("an input of a base class, an array and a Digital signal are driven in a run (#507)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Driven.mo";
+  std::ofstream(file) << R"(package Driven
+  model Gate
+    extends Modelica.Electrical.Digital.Basic.And;
+  end Gate;
+  block Levels "as Duplicate copies Converters.BooleanToLogic"
+    import L = Modelica.Electrical.Digital.Interfaces.Logic;
+    Modelica.Blocks.Interfaces.BooleanInput x[n];
+    parameter Integer n(final min = 1) = 2;
+    Modelica.Electrical.Digital.Interfaces.DigitalOutput y[n];
+  equation
+    for i in 1:n loop
+      y[i] = if x[i] then L.'1' else L.'0';
+    end for;
+  end Levels;
+  connector PairInput = input Real[2];
+  type LevelInput = Real "no input, only named so";
+  partial block Sum
+    Modelica.Blocks.Interfaces.RealInput u;
+    Modelica.Blocks.Interfaces.RealInput off if switched;
+    Modelica.Blocks.Interfaces.RealInput w;
+    PairInput pair;
+    input Real z;
+    parameter Boolean switched = false;
+    LevelInput s;
+  equation
+    s = u + w + z + pair[1] + pair[2];
+  end Sum;
+  block Bound
+    extends Sum(w = 3);
+  end Bound;
+  block Started
+    extends Sum(u(start = 5));
+  end Started;
+  model Late
+    extends Modelica.Electrical.Digital.Delay.TransportDelay(delayTime = 0.1);
+  end Late;
+  block Still
+    extends Modelica.Blocks.Math.BooleanToReal;
+  end Still;
+end Driven;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  // Logic's '0' is its third value, '1' its fourth
+  CHECK(ends(omc, "Driven.Gate", {"x[1]", "x[2]", "y"}) == std::vector<double>{3, 3, 3});
+  CHECK(ends(omc, "Driven.Levels", {"x[1]", "x[2]", "y[1]", "y[2]"}) == std::vector<double>{0, 0, 3, 3});
+  CHECK(ends(omc, "Driven.Levels", {"y[1]", "y[2]"}, {{"x", {{"kind", "constant"}, {"k", 1}}}}) ==
+        std::vector<double>{4, 4});
+  // what `extends` gives a value keeps it, and one that is switched off is left alone
+  CHECK(ends(omc, "Driven.Bound", {"u", "w", "z", "s"}) == std::vector<double>{0, 3, 0, 3});
+  // with nothing to drive, a run is omc's own: an input stays at its start value, and an output that stays 0 is listed
+  CHECK(ends(omc, "Driven.Started", {"u", "s"}) == std::vector<double>{5, 5});
+  CHECK(ends(omc, "Driven.Late", {"x", "y"}) == std::vector<double>{1, 1});  // 'U', the library's start value
+  CHECK(ends(omc, "Driven.Still", {"u", "y"}) == std::vector<double>{0, 0});
+  CHECK(ends(omc, "Driven.Still", {"u", "y"}, {{"u", {{"kind", "step"}, {"t0", 0.5}}}}) == std::vector<double>{1, 1});
+  fs::remove(file);
+}
+
+TEST_CASE("a run leaves an input alone that is switched off, and drives every other kind of input (#547)",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Switched.mo";
+  std::ofstream(file) << R"(package Switched
+  model Off
+    parameter Boolean useV = false;
+    Modelica.Blocks.Interfaces.RealInput v if useV;
+    Modelica.Blocks.Interfaces.RealInput a[2] if useV;
+    Modelica.Blocks.Interfaces.RealInput u;
+    Modelica.Blocks.Math.Sum s(nin = 3) if useV;
+    Real x(start = 1, fixed = true);
+  equation
+    connect(v, s.u[1]);
+    connect(a, s.u[2:3]);
+    der(x) = u;
+  end Off;
+  model On
+    extends Off(useV = true);
+  end On;
+  connector Speed = input Real "not named as an input";
+  record Pair
+    Real a;
+    Boolean b;
+  end Pair;
+  model Gate
+    Modelica.Electrical.Digital.Interfaces.DigitalInput d;
+    input Pair p;
+    Speed w;
+    input Real 'odd [name' "with (a bracket";
+    Real y = 'odd [name' + w + p.a + (if p.b then 1 else 0);
+  end Gate;
+  model Inherited
+    extends Gate;
+  end Inherited;
+end Switched;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const json two = {{"kind", "constant"}, {"k", 2}};
+  CHECK(ends(omc, "Switched.Off", {"u", "x"}) == std::vector<double>{0, 1});
+  // a stimulus set while it was on doesn't hold back the run
+  CHECK(ends(omc, "Switched.Off", {"u"}, {{"u", two}, {"v", two}}) == std::vector<double>{2});
+  CHECK(ends(omc, "Switched.On", {"v", "a[1]", "a[2]", "s.y"}, {{"v", {{"kind", "step"}, {"k", 3}}}, {"a", two}}) ==
+        std::vector<double>{3, 2, 2, 7});
+  // a Digital signal has to be held at '0', its third value: then so are a record's fields and a connector of any name
+  for (const std::string model : {"Switched.Gate", "Switched.Inherited"})
+    CHECK(ends(omc, model, {"d", "p.a", "p.b", "w", "y"}) == std::vector<double>{3, 0, 0, 0, 0});
+  fs::remove(file);
+}
+
+TEST_CASE("an input without a stimulus runs at its start value, and its row is told which (#546)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Starts.mo";
+  std::ofstream(file) << R"(package Starts
+  function twice
+    input Real a;
+    output Real b;
+  algorithm
+    b := 2 * a;
+  end twice;
+  model Own
+    parameter Real k = 2;
+    parameter Real j = k / 4;
+    Modelica.Blocks.Interfaces.RealInput u(start = 5);
+    Modelica.Blocks.Interfaces.RealInput par(start = k);
+    Modelica.Blocks.Interfaces.RealInput calc(start = j);
+    Modelica.Blocks.Interfaces.RealInput expr(start = twice(j) + hidden);
+    Modelica.Blocks.Interfaces.RealInput v[3](start = {1, 2, k});
+    Modelica.Blocks.Interfaces.BooleanInput on(start = k > 1);
+    Modelica.Blocks.Interfaces.IntegerInput n(start = 3);
+    Modelica.Electrical.Digital.Interfaces.DigitalInput d(start = Modelica.Electrical.Digital.Interfaces.Logic.'1');
+    Modelica.Blocks.Interfaces.RealInput w;
+    Real x(start = 0, fixed = true);
+  protected
+    parameter Real hidden = 9;
+  equation
+    der(x) = u;
+  end Own;
+  model Inherited
+    extends Own(u(start = 3 * z), k = 4, w(start = 0.5));
+    parameter Real z = 7;
+  end Inherited;
+end Starts;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const std::vector<std::string> all = {"u", "par", "calc", "expr", "v[1]", "v[2]", "v[3]", "on", "n", "d", "w"};
+  const std::vector<double> own = {5, 2, 0.5, 10, 1, 2, 2, 1, 3, 4, 0},
+                            inherited = {21, 4, 1, 11, 1, 2, 4, 1, 3, 4, 0.5};
+  CHECK(ends(omc, "Starts.Own", all) == own);
+  CHECK(ends(omc, "Starts.Inherited", all) == inherited);
+  CHECK(ends(omc, "Starts.Own", {"x"})[0] == Catch::Approx(5));
+  // one that is driven leaves the others at their start values, and a 0 somebody set is a 0
+  auto driven = own;
+  driven[0] = 0, driven[4] = driven[5] = driven[6] = 6;
+  CHECK(ends(omc, "Starts.Own", all,
+             {{"u", {{"kind", "constant"}, {"k", 0}}}, {"v", {{"kind", "constant"}, {"k", 6}}}}) == driven);
+  const auto held = [&](const std::string& model) {
+    return op(omc, {{"op", "inputs"}, {"model", model}})["result"]["inputs"];
+  };
+  CHECK(held("Starts.Own") == json{{"u", {5}},
+                                   {"par", {2}},
+                                   {"calc", {0.5}},
+                                   {"expr", {10}},
+                                   {"v", {1, 2, 2}},
+                                   {"on", {1}},
+                                   {"n", {3}},
+                                   {"w", {0}}});
+  CHECK(held("Starts.Inherited")["u"] == json{21});
+  // the class that omc evaluates them in is gone again
+  CHECK(omc.call("getClassNames()").find("Articula") == std::string::npos);
+  fs::remove(file);
+}
+
+TEST_CASE("a run has the variables that stay at a parameter's value, and no parameter (#548)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Constants.mo";
+  std::ofstream(file) << R"(package Constants
+  model Amplifier "the issue's"
+    parameter Real k = 2;
+    Modelica.Blocks.Interfaces.RealInput u;
+    Modelica.Blocks.Interfaces.RealOutput y;
+    Real x(start = 1, fixed = true);
+  equation
+    y = k * u;
+    der(x) = -x;
+  end Amplifier;
+  model Quiet "without an input"
+    parameter Real k = 2;
+    parameter Integer j = 3;
+    parameter Boolean b = true;
+    parameter Real given = 2 * k;
+    Real same = k, below = -k, twice = given;
+    Real 'its <own> name' = k;
+    Integer count = -j;
+    Boolean on = b;
+    Modelica.Blocks.Sources.Constant c(k = 7);
+    Real x(start = 1, fixed = true);
+  equation
+    der(x) = -x;
+  end Quiet;
+end Constants;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+
+  json run{{"op", "simulate"},
+           {"model", "Constants.Amplifier"},
+           {"stop", 1.0},
+           {"intervals", 10},
+           {"inputs", {{"u", {{"kind", "constant"}, {"k", 1.0}}}}}};
+  const auto held = [](const json& sim, const std::string& name, double value) {
+    INFO(name << " of " << sim.dump().substr(0, 2000));
+    const json& result = sim.at("result");
+    const auto& names = result.at("names");
+    CHECK(std::count(names.begin(), names.end(), name) == 1);
+    CHECK(result.at("series").value(name, json()) == json(std::vector<double>(result.at("t").size(), value)));
+  };
+  json sim = op(omc, run);
+  held(sim, "y", 2.0);
+  CHECK_FALSE(sim["result"]["series"].contains("k"));
+  run["overrides"] = {{"k", 5.0}};
+  held(op(omc, run), "y", 5.0);
+  run["overrides"] = {{"k", 6.0}};  // the built model again
+  run["rerun"] = true;
+  sim = op(omc, run);
+  CHECK_FALSE(sim["result"]["rebuilt"].get<bool>());
+  held(sim, "y", 6.0);
+
+  json quiet{{"op", "simulate"}, {"model", "Constants.Quiet"}, {"start", 2.0}, {"stop", 3.0}};
+  sim = op(omc, quiet);
+  held(sim, "same", 2.0);
+  held(sim, "below", -2.0);
+  held(sim, "twice", 4.0);
+  held(sim, "'its<own>name'", 2.0);  // omc's result file drops the spaces
+  held(sim, "count", -3.0);
+  held(sim, "on", 1.0);
+  held(sim, "c.y", 7.0);
+  for (const auto* parameter : {"k", "j", "b", "given", "c.k"})
+    CHECK_FALSE(sim["result"]["series"].contains(parameter));
+  quiet["filter"] = "x|same";  // only what the setup's filter lets through
+  sim = op(omc, quiet);
+  held(sim, "same", 2.0);
+  CHECK(sim["result"]["names"] == json{"time", "x", "same"});
+}
+
+TEST_CASE("the opposite of a Boolean parameter has its value in a run, also in one of a changed parameter (#555)",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Opposite.mo";
+  std::ofstream(file) << R"(package Opposite
+  model Negated
+    parameter Boolean off = false, other = true;
+    parameter Real k = 1;
+    parameter Boolean big = k > 5;
+    Boolean on = not off, no = not other, again = on, small = not big;
+    Real used = if on then 1 else 0;
+    Boolean late = time > 0.5, early = not late "of a variable, not of a parameter";
+    Real x(start = 1, fixed = true);
+  equation
+    der(x) = -x;
+  end Negated;
+  model Driven
+    extends Negated;
+    Modelica.Blocks.Interfaces.RealInput u;
+    Real y = u + time;
+  end Driven;
+end Opposite;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  // every value a variable has in the run
+  const auto values = [](const json& result, const std::string& name) {
+    const auto& names = result.at("names");
+    CHECK(std::count(names.begin(), names.end(), name) == 1);
+    const json series = result.at("series").value(name, json::array());
+    return std::set<json>(series.begin(), series.end());
+  };
+  const auto runs = [&](const json& result, double small) {
+    for (const auto* name : {"on", "again", "used"}) {
+      INFO(name);
+      CHECK(values(result, name) == std::set<json>{1.0});
+    }
+    CHECK(values(result, "small") == std::set<json>{small});
+    CHECK(values(result, "no") == std::set<json>{0.0});
+    const json &late = result["series"]["late"], &early = result["series"]["early"];
+    for (std::size_t i = 0; i < late.size(); ++i) CHECK(early[i].get<double>() == 1 - late[i].get<double>());
+    CHECK(late.front() == 0.0);
+    CHECK(late.back() == 1.0);
+    for (const auto* parameter : {"off", "other", "big"}) CHECK_FALSE(result["series"].contains(parameter));
+  };
+  for (const std::string model : {"Opposite.Negated", "Opposite.Driven"}) {
+    INFO(model);
+    json run{{"op", "simulate"}, {"model", model}, {"stop", 1.0}, {"intervals", 10}, {"inputs", json::object()}};
+    if (model == "Opposite.Driven") run["inputs"] = {{"u", {{"kind", "constant"}, {"k", 2.0}}}};
+    runs(op(omc, run)["result"], 1);
+    run["rerun"] = true;
+    run["overrides"] = {{"k", 9.0}};  // and so big
+    const json again = op(omc, run)["result"];
+    CHECK_FALSE(again["rebuilt"].get<bool>());
+    runs(again, 0);
+  }
+  // kept alone by the variable filter
+  const json kept = op(omc, {{"op", "simulate"}, {"model", "Opposite.Negated"}, {"stop", 1.0}, {"filter", "on|late"}});
+  CHECK(values(kept["result"], "on") == std::set<json>{1.0});
+  CHECK(values(kept["result"], "late") == std::set<json>{0.0, 1.0});
+  // what a guest's window reads of a run it watched
+  mo::server_state().shared = mo::Shared{"token", true, "", fs::canonical(fs::temp_directory_path())};
+  const json own = op(omc, {{"op", "simulate"}, {"model", "Opposite.Negated"}, {"stop", 1.0}, {"intervals", 10}});
+  const auto told = mo::server_state().runs.message({});
+  REQUIRE(told);
+  const json watched = op(omc, {{"op", "run_result"}, {"run", told->at("run").at("n")}});
+  mo::server_state().shared.reset();
+  CHECK(own["ok"] == true);
+  CHECK(watched["result"] == own["result"]);
+  runs(watched["result"], 1);
+}
+
+TEST_CASE("the variable filter keeps the same variables when an input has a value (#554)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Filtered.mo";
+  std::ofstream(file) << R"(model Filtered
+  parameter Real k = 2;
+  Modelica.Blocks.Interfaces.RealInput u;
+  Real y = k * u + time, same = k;
+  Real x(start = 1, fixed = true), below = -x, xy[2] = {x + 1, y + 1};
+  Boolean late = time > 0.5, early = not late;
+equation
+  der(x) = -x;
+end Filtered;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const auto kept = [&](const std::string& filter, const std::string& format, const json& inputs) {
+    json run{{"op", "simulate"}, {"model", "Filtered"}, {"stop", 1.0}, {"intervals", 10}, {"inputs", inputs}};
+    run["filter"] = filter;
+    run["format"] = format;
+    const json result = op(omc, run).at("result");
+    std::set<std::string> names;
+    for (const auto& name : result.at("names"))
+      if (name != "time") names.insert(name);
+    std::set<std::string> series;
+    for (const auto& [name, values] : result.at("series").items())
+      if (name != "time") series.insert(name);
+    CHECK(series == names);
+    return names;
+  };
+  const json driven{{"u", {{"kind", "constant"}, {"k", 1.0}}}};
+  using Names = std::set<std::string>;
+  const std::vector<std::pair<std::string, Names>> filters{
+      {"x|y", {"x", "y"}},
+      {R"(y|der\(x\))", {"y", "der(x)"}},
+      {"^x$", {"x"}},
+      {R"([^u].*\[2\])", {"xy[2]"}},
+      {"below|early|same", {"below", "early", "same"}},  // not the x that below is the opposite of
+      {".*m.*", {"same"}},                               // nothing of the model that drives it
+      {"none", {}},
+  };
+  for (const auto& [filter, names] : filters) {
+    INFO(filter);
+    CHECK(kept(filter, "mat", json::object()) == names);
+    CHECK(kept(filter, "mat", driven) == names);
+  }
+  CHECK(kept("x|y", "csv", driven) == Names{"x", "y"});
+  // no regular expression: omc keeps all
+  CHECK(kept("(x", "mat", driven) == kept("", "mat", driven));
+}
+
+TEST_CASE("T, ▭, ╱ add a graphic where the page asks for it (gap 05)", "[articula]") {
+  CHECK(mo::new_graphic("line", 0.4, -0.2) == "Line(points = {{0, 0}, {70, 0}})");
   CHECK(mo::new_graphic("text", 1, 2) == R"(Text(extent = {{1, 2}, {61, -8}}, textString = "A note"))");
   CHECK(mo::new_graphic("rect", 10.4, -20) == "Rectangle(extent = {{10, -20}, {70, -55}})");
   CHECK_THROWS(mo::new_graphic("system", 0, 0));
@@ -577,5 +937,78 @@ TEST_CASE("a run started right after a Cancel works (#415)", "[articula][omc]") 
   CHECK(next["ok"] == true);
   CHECK_FALSE(next["result"].contains("failure"));
   CHECK(cancel.get()["ok"] == true);
+  fs::remove_all(dir);
+}
+
+TEST_CASE("draw answers a live text with the diagram's edits in it, and writes nothing (#517)", "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-draw-op-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Rig.mo";
+  std::ofstream(file) << "model Rig\nend Rig;\n";  // the live text is ahead of the file
+  mo::Omc omc(in_tmp());
+  const auto draw = [&](const json& text, const json& edit, const char* model = "Rig") {
+    return op(omc,
+              {{"id", 1}, {"op", "draw"}, {"path", file.string()}, {"model", model}, {"text", text}, {"edit", edit}},
+              mo::Session{{}, file});
+  };
+  const std::string live = "model Rig\r\n  Amp a; // Ben's\r\nend Rig;\r\n";
+  const json made = draw(live, {{"exprs",
+                                 {"setComponentModifierValue(Rig, a.k, $Code(=2))",
+                                  "addComponent(b, Lab.Amp, Rig, annotate=Placement(visible=true, "
+                                  "transformation=transformation(origin={0, 0})))"}}});
+  INFO(made.dump());
+  REQUIRE(made["ok"] == true);
+  CHECK(made["result"]["text"] ==
+        "model Rig\r\n  Amp a(k = 2); // Ben's\r\n  Lab.Amp b annotation(\r\n    Placement("
+        "visible = true, transformation(origin = {0, 0})));\r\nend Rig;\r\n");
+  CHECK(read_text(file) == "model Rig\nend Rig;\n");
+
+  // a graphic of the diagram's tools, and the icon as it was read and as it is drawn, with a pin's place
+  const std::string icon =
+      "model Rig\r\n  In u;\r\n  annotation(Icon(graphics = {\r\n    Rectangle(extent = {{-100, 100}, {100, -100}}), "
+      "// "
+      "the plate\r\n    Line(points = {{-80, 0}, {80, 0}})}));\r\nend Rig;\r\n";
+  const json note = draw(icon, {{"graphic", {{"tool", "rect"}, {"x", 10}, {"y", 20}}}});
+  INFO(note.dump());
+  REQUIRE(note["ok"] == true);
+  const std::string noted = note["result"]["text"];
+  CHECK(noted.starts_with(icon.substr(0, icon.find("}));"))));
+  CHECK(noted.find("Diagram(graphics = {Rectangle(") != std::string::npos);
+  const json plate = {{"t", "rect"}, {"x", 0}, {"y", 0}, {"w", 100}, {"h", 100}};
+  const json line = {{"t", "line"}, {"p", {{10, 50}, {90, 50}}}};
+  json moved = {{"t", "line"}, {"p", {{10, 60}, {90, 60}}}, {"from", 1}}, stays = plate;
+  stays["from"] = 0;
+  const json drawing = {{"was", {{"g", {plate, line}}}}, {"now", {{"g", {stays, moved}}}}};
+  const json both = draw(icon, {{"exprs",
+                                 {"updateComponent(u, In, Rig, annotate=Placement(visible=true, "
+                                  "transformation=transformation(origin={0, 0})))"}},
+                                {"icon", drawing}});
+  INFO(both.dump());
+  REQUIRE(both["ok"] == true);
+  std::string wants = icon;
+  wants.replace(wants.find("{{-80, 0}, {80, 0}}"), 19, "{{-80, -20}, {80, -20}}");
+  wants.replace(wants.find("In u"), 4,
+                "In u annotation(\r\n    Placement(visible = true, transformation(origin = {0, 0})))");
+  CHECK(both["result"]["text"] == wants);
+  // somebody else has moved that line since
+  std::string theirs = icon;
+  theirs.replace(theirs.find("{{-80, 0}, {80, 0}}"), 19, "{{-80, 40}, {80, 40}}");
+  CHECK(draw(theirs, {{"icon", drawing}})["msg"] == "articula.msg.draw-gone");
+  for (const json& edit :
+       {json{{"graphic", {{"tool", "rect"}}}}, json{{"icon", {{"was", {{"g", {plate}}}}}}}, json{{"icon", 1}},
+        json{{"icon", {{"was", {{"g", {plate}}}}, {"now", {{"g", std::vector<json>(2001, plate)}}}}}}})
+    CHECK(draw(icon, edit)["msg"] == "articula.msg.bad-request");
+
+  const json one = {{"exprs", {"deleteComponent(a, Rig)"}}};
+  CHECK(draw("model Rig\n  Amp a", one)["msg"] == "articula.msg.does-not-parse");
+  CHECK(draw("model Rig\nend Rig;\n", one)["msg"] == "articula.msg.draw-gone");
+  CHECK(draw(live, {{"exprs", {"loadFile(\"/etc/passwd\")"}}})["msg"] == "articula.msg.draw-refused");
+  CHECK(draw(live, one, "Modelica.Blocks")["msg"] == "articula.msg.bad-request");
+  for (const json& edit : {json(), json(1), json::object(), json{{"exprs", "deleteComponent(a, Rig)"}},
+                           json{{"exprs", {1}}}, json{{"exprs", std::vector<std::string>(1001, "a")}}})
+    CHECK(draw(live, edit)["msg"] == "articula.msg.bad-request");
+  for (const json& text : {json(), json(1), json(std::string((std::size_t{8} << 20) + 1, ' '))})
+    CHECK(draw(text, one)["msg"] == "articula.msg.bad-request");
   fs::remove_all(dir);
 }

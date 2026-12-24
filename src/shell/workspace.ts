@@ -16,15 +16,16 @@ export type WorkspaceEntry = {
   cut?: boolean;
 };
 
-/** A row of the workspace that is no Modelica class or package: the top folder's other folders (all of each) and
- *  files. Read only here: a click shows it or opens it in its app (the kit's useFilePreview), as Settings says. */
-export type OtherEntry = { name: string; path: string; kind: "folder" | "file"; depth: number };
+/** A row of the workspace that is no Modelica class or package: the other folders (all of each) and files of the top
+ *  folder and of its packages. Read only here: a click shows it or opens it in its app (the kit's useFilePreview), as
+ *  Settings says. `at`: the entry it comes before, below the classes of its folder; the last ones when left out. */
+export type OtherEntry = { name: string; path: string; kind: "folder" | "file"; depth: number; at?: number };
 
 /** The server's `tree`: the workspace's classes and packages (the folder or hub itself is the kit's Workspace). */
 export type Workspace = {
   root: string;
   entries: WorkspaceEntry[];
-  /** The other folders and files, in tree order below the classes. */
+  /** The other folders and files, in tree order. */
   others?: OtherEntry[];
   /** .mo files in plain folders (no package.mo), relative to the root: not in the tree, pointed to when it is empty. */
   loose?: string[];
@@ -76,17 +77,24 @@ export function workspaceName(workspace: Workspace | null): string {
   return parts[parts.length - 1] ?? workspace.root;
 }
 
-/** A collapsed package hides the entries below it; a sibling at its depth shows again. */
-export function visibleEntries(entries: WorkspaceEntry[], collapsed: ReadonlySet<string>): WorkspaceEntry[] {
-  const out: WorkspaceEntry[] = [];
-  let hiddenBelow: number | null = null;
-  for (const entry of entries) {
-    if (hiddenBelow !== null && entry.depth > hiddenBelow) continue;
-    hiddenBelow = null;
-    out.push(entry);
-    if (entry.kind === "package" && collapsed.has(entry.path)) hiddenBelow = entry.depth;
-  }
-  return out;
+export const isOther = (row: WorkspaceEntry | OtherEntry): row is OtherEntry =>
+  row.kind === "folder" || row.kind === "file";
+
+/** The tree's rows from top to bottom: a folder's other folders and files come after its classes. `modelicaOnly`: of
+ *  those, the .mo files and the folders that hold one. */
+export function treeRows({ entries, others = [] }: Workspace, modelicaOnly = false): (WorkspaceEntry | OtherEntry)[] {
+  const kept = new Set<string>();
+  for (const { path, kind } of modelicaOnly ? others : [])
+    if (kind === "file" && /\.mo$/i.test(path))
+      for (let p = path; p && !kept.has(p); p = p.replace(/[\\/]?[^\\/]*$/, "")) kept.add(p);
+  const shown = modelicaOnly ? others.filter((o) => kept.has(o.path)) : others;
+  let next = 0;
+  const before = (at: number) => {
+    const from = next;
+    while (next < shown.length && (shown[next].at ?? entries.length) <= at) next++;
+    return shown.slice(from, next);
+  };
+  return [...entries.flatMap((entry, i) => [...before(i), entry]), ...before(entries.length)];
 }
 
 /** Opens a document, or updates its name, keeping the order the user opened it in. */

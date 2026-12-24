@@ -1,15 +1,16 @@
 // The left card (REBRAND card panels): Files (the workspace's classes and packages, then its other folders and files)
 // and Library (the component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
 // FileTree; a class row shows its kind as a letter.
-import { Icon, Spinner, Tabs, type MenuEntry } from "@paperboatlab/ui";
-import { useRef, type ReactNode } from "react";
+import { Icon, readStored, Spinner, Tabs, writeStored, type MenuEntry } from "@paperboatlab/ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FilesPanel, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { makeItem } from "@paperboatlab/ui/packages";
 import { MAKE_WHY, makeFiles } from "../library/make.ts";
 import {
   emptyFiles,
   gitMark,
-  visibleEntries,
+  isOther,
+  treeRows,
   workspaceName,
   type GitState,
   type Workspace,
@@ -35,7 +36,7 @@ function Glyph({ entry }: { entry: WorkspaceEntry }) {
   if (entry.kind === "package")
     return (
       <span className="ck pkg">
-        <Icon name="package" size={14} />
+        <Icon name="package" />
       </span>
     );
   const kind = entry.classKind ?? "class";
@@ -77,7 +78,7 @@ export function Rail({
   collapsed,
   width = FILES_W,
   onWidth,
-  maxWidth,
+  roomWidth,
   overlay,
   onFold,
   onToggle,
@@ -128,8 +129,8 @@ export function Rail({
   /** Its open width, and the drag of its inner edge that changes it (the kit's Panel `onWidth`). */
   width?: number;
   onWidth?: (width: number) => void;
-  /** As wide as the window leaves it (layout.ts widestFit); the kit's own limit when left out. */
-  maxWidth?: number;
+  /** How wide the window lets it be dragged (the kit's usePanelFit). */
+  roomWidth?: number;
   /** Folded for want of room and opened again: over the stage (the kit's usePanelFit). */
   overlay?: boolean;
   /** The overlay put away (Esc, a click in the stage): usePanelFit's `fold`. */
@@ -148,10 +149,17 @@ export function Rail({
   children: ReactNode;
 }) {
   const tree = useRef<FileTreeHandle>(null);
+  // off until the person turns it on, then kept between visits, as which cards are hidden (#448)
+  const [modelicaOnly, setModelicaOnly] = useState(
+    () => readStored("articula.modelicaOnly", (v): v is boolean => typeof v === "boolean") ?? false,
+  );
+  useEffect(() => writeStored("articula.modelicaOnly", modelicaOnly), [modelicaOnly]);
   const why = useGuestWhy("package.make"); // making one is the host's
   const makeOff = why ? { disabled: true, why } : {};
   const mark = (cls: string) => (marks[cls] === undefined ? undefined : marks[cls] ? "✓" : "✗");
-  const entries: FileEntry[] = visibleEntries(workspace?.entries ?? [], new Set()).flatMap((entry): FileEntry[] => {
+  const entries: FileEntry[] = (workspace ? treeRows(workspace, modelicaOnly) : []).flatMap((entry): FileEntry[] => {
+    // another folder or file: read only, no glyph (the kit's icon for the file's type)
+    if (isOther(entry)) return [{ path: entry.path, name: entry.name, depth: entry.depth, kind: entry.kind }];
     const inner = nested[entry.path];
     const row: FileEntry = {
       path: entry.path,
@@ -187,9 +195,7 @@ export function Rail({
       ),
     ];
   });
-  // the other folders and files, below the classes: read only, no glyph (the kit's icon for the file's type)
   const others = workspace?.others ?? [];
-  entries.push(...others.map((o): FileEntry => ({ path: o.path, name: o.name, depth: o.depth, kind: o.kind })));
   const other = (entry?: FileEntry) => (entry ? others.find((o) => o.path === entry.path) : undefined);
   const find = (entry?: FileEntry) =>
     entry && !other(entry) ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined;
@@ -271,7 +277,7 @@ export function Rail({
       icon={tab === "files" ? "folder" : "a-library"}
       width={width}
       onWidth={onWidth}
-      maxWidth={maxWidth === undefined ? undefined : Math.min(640, maxWidth)}
+      roomWidth={roomWidth}
       defaultWidth={FILES_W}
       hidden={collapsed}
       overlay={overlay}
@@ -293,6 +299,11 @@ export function Rail({
             { value: "library", label: "Library" },
           ]}
         />
+      }
+      filter={
+        tab === "files"
+          ? { label: "Modelica files only", on: modelicaOnly, toggle: () => setModelicaOnly((on) => !on) }
+          : undefined
       }
       collapseAll={tab === "files" ? () => tree.current?.collapseAll() : undefined}
       actions={

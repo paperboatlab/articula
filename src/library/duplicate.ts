@@ -77,14 +77,26 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
   if (!text) throw new Error(`omc has no text for ${cls}`);
   // the names the class itself declares (its parts, its own classes, what it inherits) stay as they are
   const own = new Set<string>();
-  const inst = JSON.parse(atom(parseValue(await omc.call(`getModelInstance(${cls})`)))) as { elements?: unknown[] };
   const walk = (i: { elements?: unknown[] }) => {
     for (const e of (i.elements ?? []) as { $kind?: string; name?: string; baseClass?: unknown }[]) {
       if (e.name) own.add(e.name);
       if (e.$kind === "extends" && typeof e.baseClass === "object") walk(e.baseClass as { elements?: unknown[] });
     }
   };
-  walk(inst);
+  // the same names asked for one by one, of a class omc has no instance of
+  const seen = new Set<string>();
+  const ask = async (of: string) => {
+    if (seen.has(of)) return;
+    seen.add(of);
+    const said = async (call: string) => list(parseValue((await omc.call(`${call}(${of})`)) || "{}"));
+    for (const part of await said("getComponents")) own.add(atom(list(part)[1]));
+    for (const name of await said("getClassNames")) own.add(atom(name));
+    for (const base of await said("getInheritedClasses")) await ask(atom(base));
+  };
+  // omc answers nothing at all for a class it can't build on its own (two records of Modelica.Media, #504)
+  const inst = await omc.call(`getModelInstance(${cls})`);
+  if (inst) walk(JSON.parse(atom(parseValue(inst))));
+  else await ask(cls);
   // the class's places, innermost first: its own classes, then each enclosing package with its imports
   const parts = cls.split(".");
   const scopes = parts.map((_, k) => parts.slice(0, parts.length - k).join("."));

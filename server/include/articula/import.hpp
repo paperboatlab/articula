@@ -15,6 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "articula/draw.hpp"
 #include "articula/omc.hpp"
 
 namespace articula {
@@ -89,9 +90,10 @@ struct ImportedModel {
   nlohmann::json icon = nlohmann::json::object();    // IconDef JSON: {w?, h?, g: [...], ports?: [...]}
   std::map<std::string, ConnectorDef> connectors{};  // keyed by short connector class name
   ImportNotice notice{};
-  IconExtent extent{};                           // raw Icon coordinateSystem extent (for generator re-quantisation)
-  std::vector<RawPort> raw_ports{};              // raw resolved connector ports before edge-slot quantisation
-  nlohmann::json art = nlohmann::json::array();  // icon_art: the graphics unquantised (not in to_json)
+  IconExtent extent{};                             // raw Icon coordinateSystem extent (for generator re-quantisation)
+  std::vector<RawPort> raw_ports{};                // raw resolved connector ports before edge-slot quantisation
+  nlohmann::json art = nlohmann::json::array();    // icon_art: the graphics unquantised (not in to_json)
+  nlohmann::json bases = nlohmann::json::array();  // IconEdit's, of the icon's first shapes (not in to_json)
 
   nlohmann::json to_json() const;  // {icon, connectors, notice}
 };
@@ -102,6 +104,9 @@ nlohmann::json to_json(const ImportNotice& notice);
 
 // Parses a Modelica call atom `Name(a, b, ...)` using `parse_value` on its argument tuple.
 std::optional<std::pair<std::string, OmValue>> parse_call(std::string_view atom);
+
+// The components of the class `cls` as omc has its text (draw.hpp); none where that can't be read.
+std::vector<Declared> declared_in(Omc& omc, const std::string& cls);
 
 // Extracts `Placement(iconTransformation / transformation)` from one component's annotation list.
 bool parse_placement(const OmValue& annotations, RawPort& port);
@@ -118,12 +123,9 @@ std::string class_graphics(Omc& omc, const std::string& cls, const std::string& 
 // Quantises a sequence of `class_graphics` values (base-to-derived order) plus `ports`
 // into a token-only `IconDef` JSON object (`view.icon`).
 // `as_written` adds to each graphic "written": {"stroke": [r, g, b], "fill": [r, g, b]}, the class's own colours
-// for those of its tokens that stand for them.
+// for those of its tokens that stand for them, and "layer": which of `icon_annotations` it is of.
 nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const std::vector<IconPort>& ports,
                              ImportNotice& notice, IconExtent* out_extent = nullptr, bool as_written = false);
-
-// The graphics of `cls` and its bases as they are now, `as_written`: what set_icon is about to replace.
-nlohmann::json icon_as_written(Omc& omc, const std::string& cls);
 
 // The same annotations kept whole, for an app that draws them itself (articula#18): one layer per
 // annotation, `{extent: [x1, y1, x2, y2], g: [graphic records]}`, in Modelica coordinates.
@@ -134,13 +136,27 @@ nlohmann::json icon_art(const std::vector<OmValue>& icon_annotations);
 void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPort>& out_ports,
                         std::map<std::string, ConnectorDef>& out_connectors, ImportNotice& notice);
 
-// The inverse of quantise_icon (Studio's Look tab, articula/0 `set_icon`): an IconDef's `w`, `h`
-// and `g` as a Modelica `Icon(coordinateSystem(...), graphics={...})` annotation. Tokens map
-// to fixed colours, thicknesses and patterns, so importing the text again gives `g` back.
-// A graphic that keeps the stroke or fill it has in `was` (icon_as_written) keeps its colour there too (#447).
-// `ports` are not written: connector placement belongs to the components, not the icon.
-// Throws OmcError on an unknown primitive or token.
-std::string icon_annotation(const nlohmann::json& icon, const nlohmann::json& was = nlohmann::json::array());
+// A change of a class's icon as the page drew it: the IconDef it had (`was`, a base's shapes first) and has (`now`,
+// each of whose shapes that was in `was` has its place there, `from`); the colours of each of the bases' shapes as they
+// are written, {"stroke": [r, g, b], "fill": [r, g, b]}; the extent of the icon where the class's own says none; and
+// words that shapes of it had before, the last ones last, for one that is brought back to what it was.
+struct IconEdit {
+  nlohmann::json was, now, bases = nlohmann::json::array();
+  IconExtent extent{};
+  std::vector<std::string> old = {};
+};
+
+// The file `text` with that change of the icon of its class `model`: the inverse of quantise_icon. A shape that didn't
+// change stays as it is written, with its comments, and so does what draws nothing; one that did gets only the arguments
+// that say something else. Tokens map to fixed colours, thicknesses and patterns, so importing the text again gives the
+// shapes back; `ports` are not written, their places are the components'. `gone` gets the words of each shape that has
+// others now, or is taken away. Throws as `drawn` does, and OmcError on an unknown primitive or token.
+std::string with_icon(std::string_view text, std::string_view model, const IconEdit& edit,
+                      nlohmann::json* gone = nullptr);
+
+// … and with one more graphic, over the others of the `layer` "Icon" or "Diagram".
+std::string with_graphic(std::string_view text, std::string_view model, const std::string& layer,
+                         const std::string& graphic);
 
 // Imports a loaded or MSL Modelica class (`Modelica.Electrical.Analog.Basic.Resistor`).
 ImportedModel import_class(Omc& omc, std::string_view class_name);

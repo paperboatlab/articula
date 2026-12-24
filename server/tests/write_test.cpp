@@ -1,3 +1,5 @@
+#include <regex>
+
 #include "support.hpp"
 
 #include "articula/write.hpp"
@@ -375,6 +377,544 @@ TEST_CASE("a save changes the class that was edited and keeps everything else in
   CHECK(lost["msg"] == "articula.msg.save-unplaced");
   CHECK(read_text(ws / "Two.mo") == other);
   CHECK(no_leftovers(ws));
+}
+
+TEST_CASE("a save of moves alone changes their Placements and no other byte (#533)", "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string by_hand =
+      "within ;\n// by hand\nmodel Q Real x(start=0,fixed=true)=2; end Q;\nmodel Rig \"a \\\"rig\\\", 5 \xC2\xB5m\"\n"
+      "  Q a   annotation (Dialog(group=\"x\"), Placement(transformation(extent={{-60,-20},{-20,20}}),\n"
+      "        iconTransformation(origin={0,100}), iconVisible=true));  // held \xC3\xA0 la main\n"
+      "  Q n, m \"two in one\";  Real k=1.50; // same line\n\n\nequation\n  // last\nend Rig;\n";
+  const std::string call =
+      "updateComponent(a, Q, Rig, annotate=Placement(transformation(extent={{-50, -20}, {-10, 20}})))";
+  const std::string there = "updateComponent(n, Q, Rig, annotate=Placement(transformation(extent={{0, 0}, {20, 20}})))";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  for (const bool windows : {false, true}) {  // with a BOM and CRLF
+    std::string text = by_hand;
+    if (windows) text = "\xEF\xBB\xBF" + std::regex_replace(text, std::regex("\n"), "\r\n");
+    const fs::path file = ws / (windows ? "Win.mo" : "Rig.mo");
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    for (const std::string& one : {call, there}) CHECK(run({{"op", "omc"}, {"expr", one}}) == "true");
+    // omc's own copy keeps the rest of the annotation too
+    CHECK_THAT(run({{"op", "omc"}, {"expr", "getElementAnnotation(Rig.a)"}}).get<std::string>(),
+               ContainsSubstring("Dialog(") && ContainsSubstring("{{-50, -20}, {-10, 20}}") &&
+                   ContainsSubstring("iconVisible = true"));
+    run({{"op", "save"}, {"model", "Rig"}, {"calls", {call, there}}});
+    std::string want = text;
+    want.replace(want.find("{{-60,-20},{-20,20}}"), 20, "{{-50,-20},{-10,20}}");
+    const std::string placed = std::string(" annotation(") + (windows ? "\r\n" : "\n") +
+                               "    Placement(transformation(extent = {{0, 0}, {20, 20}})))";
+    want.insert(want.find("Q n,") + 3, placed);
+    CHECK(read_text(file) == want);
+  }
+  // calls that aren't all that changed: omc's text is written, with all of it
+  run({{"op", "omc"}, {"expr", "setComponentModifierValue(Rig, k, $Code(=7))"}});
+  run({{"op", "omc"}, {"expr", call}});
+  run({{"op", "save"}, {"model", "Rig"}, {"calls", {call}}});
+  CHECK_THAT(read_text(ws / "Win.mo"), ContainsSubstring("k = 7"));
+  // a move is unsaved work: a file that changes outside is not read over it
+  run({{"op", "omc"}, {"expr", there}});
+  put(ws / "Win.mo", by_hand);
+  omc.read_again();
+  CHECK_THAT(omc.call("getElementAnnotation(Rig.n)"), ContainsSubstring("{{0, 0}, {20, 20}}"));
+}
+
+TEST_CASE("a part moves by the Placement after its constrainedby, and gets no second one (#539)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string by_hand =
+      "package Lab\n  model G\n    parameter Real k=1;\n  end G;\n\n  // the rig\n  model Rig\n"
+      "    replaceable G a(k=2)   constrainedby G \"why\"\n"
+      "      annotation (Dialog(group=\"x\"), Placement(transformation(extent={{-60,-20},{-20,20}})));\n"
+      "    G b   annotation (Placement(transformation(extent={{0,0},{20,20}})));\n  end Rig;\nend Lab;\n";
+  const std::string text = "\xEF\xBB\xBF" + std::regex_replace(by_hand, std::regex("\n"), "\r\n");
+  const fs::path file = ws / "Lab.mo";
+  put(file, text);
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto place = [&](const std::string& part) {
+    const json asked = {{"op", "omc"}, {"expr", "getElementAnnotation(Lab.Rig." + part + ")"}};
+    return mo::parse_value(run(asked).get<std::string>()).atom;
+  };
+  const auto move = [](const std::string& part, const std::string& extent) {
+    return "updateComponent(" + part + ", Lab.G, Lab.Rig, annotate=Placement(transformation(extent=" + extent + ")))";
+  };
+  run({{"op", "open"}, {"file", file.string()}});
+  CHECK(place("a") ==
+        "(\n     Dialog(group = \"x\"),\n     Placement(transformation(extent = {{-60, -20}, {-20, 20}})))");
+  const std::string a = move("a", "{{-10, -20}, {30, 20}}"), b = move("b", "{{5, 0}, {25, 20}}");
+  for (const std::string& one : {b, a}) CHECK(run({{"op", "omc"}, {"expr", one}}) == "true");
+  CHECK(place("a").find("{{-10, -20}, {30, 20}}") != std::string::npos);
+  const std::string listed = mo::parse_value(omc.call("list(Lab.Rig)")).atom;
+  CHECK(std::ranges::count(listed, 'P') == 2);
+  run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {b, a}}});
+  std::string want = text;
+  want.replace(want.find("{{-60,-20},{-20,20}}"), 20, "{{-10,-20},{30,20}}");
+  want.replace(want.find("{{0,0},{20,20}}"), 15, "{{5,0},{25,20}}");
+  CHECK(read_text(file) == want);
+}
+
+TEST_CASE("a move in a class that goes back to public, or has comments anywhere, changes no other byte (#545)",
+          "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  // `public` again, with a class in it; a comment among the values, one over two lines and a description over two, beside
+  // other classes
+  const std::string by_hand =
+      "package Lab\n  model G\n    parameter Real k=1;\n  end G;\n  /* over Rig,\n       two lines */\n  model Rig\n"
+      "    G a(k=2 /* tuned */)   annotation (Placement(transformation(extent={{0,0},{20,20}}))); // a\n"
+      "  protected\n    G  p;\n    /* under p,\n         two lines */\n  public\n    model In\n      Real  y;\n    end "
+      "In;\n"
+      "    G b(k=1.50) \"the\n      second\"\n      annotation (Placement(transformation(extent={{40,0},{60,20}})));\n"
+      "  end Rig;\n\n  model Other\n    Real   o=1; /* kept,\n      too */\n  end Other;\nend Lab;\n";
+  const std::string text = "\xEF\xBB\xBF" + std::regex_replace(by_hand, std::regex("\n"), "\r\n");
+  const fs::path file = ws / "Lab.mo";
+  put(file, text);
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto list = [&](const std::string& cls) { return mo::parse_value(omc.call("list(" + cls + ")")).atom; };
+  const auto move = [](const std::string& part, const std::string& extent) {
+    return "updateComponent(" + part + ", Lab.G, Lab.Rig, annotate=Placement(transformation(extent=" + extent + ")))";
+  };
+  run({{"op", "open"}, {"file", file.string()}});
+  const std::string was = list("Lab.Rig");
+  const std::string there = move("b", "{{45, 0}, {65, 20}}"), a = move("a", "{{5, 0}, {25, 20}}");
+  // a move and its undo leave the class as it was, its sections too
+  for (const std::string& one : {there, move("b", "{{40, 0}, {60, 20}}")})
+    CHECK(run({{"op", "omc"}, {"expr", one}}) == "true");
+  CHECK(list("Lab.Rig") == was);
+  for (const std::string& one : {there, a}) CHECK(run({{"op", "omc"}, {"expr", one}}) == "true");
+  run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {there, a}}});
+  std::string want = text;
+  want.replace(want.find("{{40,0},{60,20}}"), 16, "{{45,0},{65,20}}");
+  want.replace(want.find("{{0,0},{20,20}}"), 15, "{{5,0},{25,20}}");
+  CHECK(read_text(file) == want);
+  // more than moves, in the class or in another of the file: omc's text is written, with all of it
+  const std::string value = "setComponentModifierValue(Lab.Rig, p.k, $Code(=7))",
+                    other = "setParameterValue(Lab.Other, o, 2)";
+  for (const std::string& more : {value, other}) {
+    INFO(more);
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    for (const std::string& one : {more, a}) run({{"op", "omc"}, {"expr", one}});
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {a}}});
+    for (const std::string& says : {read_text(file), list("Lab")})
+      CHECK_THAT(says, ContainsSubstring("{{5, 0}, {25, 20}}") && ContainsSubstring(more == value ? "k = 7" : "o = 2"));
+  }
+}
+
+TEST_CASE("an undo of a Delete gives the class back as it was (#538)", "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  // in a package beside another class, goes back to public, and with a comment and a description over two lines
+  const std::string by_hand =
+      "package Lab\n  // the rig\n  replaceable model Rig \"by hand\"\n    /* over a,\n         two lines */\n"
+      "    Real a[3](start={1, /* tuned */ 2,3}) if true \"the\n  three\" annotation (Dialog(group=\"x\"));\n"
+      "  protected\n    Real p;\n  public\n    Real b=1.50; // same line\n  equation\n    p = 1;\n"
+      "    for i in 1:1 loop\n      connect(a, b); // inside\n    end for;\n  end Rig;\n"
+      "  model Other\n    Real o=1;\n  end Other;\nend Lab;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto list = [&](const std::string& cls) { return mo::parse_value(omc.call("list(" + cls + ")")).atom; };
+  const auto line = [&] { return mo::parse_value(omc.call("getClassInformation(Lab.Rig)"))[7].atom; };
+  for (const bool windows : {false, true}) {
+    const std::string text = windows ? "\xEF\xBB\xBF" + std::regex_replace(by_hand, std::regex("\n"), "\r\n") : by_hand;
+    const fs::path file = ws / "Lab.mo";
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    const std::string whole = list("Lab"), was = list("Lab.Rig");
+    const auto deleted = [&] {
+      for (const char* call : {"deleteConnection(a, b, Lab.Rig)", "deleteComponent(a, Lab.Rig)"})
+        CHECK(run({{"op", "omc"}, {"expr", call}}) == "true");
+      const std::string after = list("Lab.Rig");
+      CHECK_THAT(after, !ContainsSubstring("Real a[") && !ContainsSubstring("connect(a, b)"));
+      return json{{"op", "put_back"},
+                  {"model", "Lab.Rig"},
+                  {"from", file.string()},
+                  {"was", was},
+                  {"after", after},
+                  {"parts", json::array({"a"})},
+                  {"wires", json::array({json::array({"a", "b"})})}};
+    };
+    // the file says all of it: omc has the class from there, and its lines
+    json back = deleted();
+    back["calls"] = json::array();
+    CHECK(run(back)["own"] == true);
+    CHECK(list("Lab") == whole);
+    CHECK(line() == "3");
+    // saved meanwhile, it doesn't: the class is the same, from the text it had
+    back = deleted();
+    CHECK(run(back)["own"] == false);
+    CHECK(list("Lab") == whole);
+    // the other class changed, and this one: both stay
+    back = deleted();
+    run({{"op", "omc"}, {"expr", "setElementModifierValue(Lab.Other, o, $Code(=2))"}});
+    run({{"op", "omc"}, {"expr", "setElementModifierValue(Lab.Rig, b, $Code(=7))"}});
+    CHECK(run(back)["own"] == false);
+    CHECK_THAT(list("Lab.Rig"), ContainsSubstring("for i in 1:1 loop\n    connect(a, b);"));
+    CHECK_THAT(list("Lab.Other"), ContainsSubstring("o = 2"));
+    CHECK_THAT(list("Lab.Rig"), ContainsSubstring("b = 7") &&
+                                    ContainsSubstring("Real a[3](start = {1, /* tuned */2, 3}) if true \"the"));
+    CHECK(read_text(file) == text);  // nothing of it is written
+    // it is unsaved work: a file that changes outside is not read over it
+    put(file, text + "// changed\n");
+    omc.read_again();
+    CHECK_THAT(list("Lab.Rig"), ContainsSubstring("b = 7"));
+  }
+  const json bad = op(omc, {{"op", "put_back"},
+                            {"model", "Lab.Rig"},
+                            {"was", "model Rig end Rig;"},
+                            {"parts", {"a"}},
+                            {"wires", json::array()}});
+  CHECK(bad["msg"] == "articula.msg.draw-gone");
+}
+
+TEST_CASE("a Delete of one of several parts takes that one out of the statement and no other byte (#564)",
+          "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string by_hand =
+      "package Lab\n  model G\n    parameter Real k=1;\n  end G;\n  model Rig\n    // three of them\n"
+      "    G a(k=2)  \"one\",   b(k=3.0) annotation (Placement(transformation(extent={{0,0},{20,20}}))),\n"
+      "      c( k = 4 ); // and no more\n    G  other(k=1.50);\n  equation\n    // on\n    connect(b,  c);\n"
+      "    other.k = 1;\n  end Rig;\n  model Other\n    Real   o=1; // kept\n  end Other;\nend Lab;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto list = [&](const std::string& cls) { return mo::parse_value(omc.call("list(" + cls + ")")).atom; };
+  for (const bool windows : {false, true}) {
+    INFO(windows);
+    const auto as_file = [&](const std::string& text) {
+      return windows ? std::regex_replace(text, std::regex("\n"), "\r\n") : text;
+    };
+    const auto but = [&](std::string text, const std::string& from, const std::string& to) {
+      REQUIRE(text.find(from) != std::string::npos);
+      return text.replace(text.find(from), from.size(), to);
+    };
+    const fs::path file = ws / "Lab.mo";
+    put(file, as_file(by_hand));
+    run({{"op", "open"}, {"file", file.string()}});
+    const std::string whole = list("Lab"), was = list("Lab.Rig");
+    const json calls = {"deleteConnection(b, c, Lab.Rig)", "deleteComponent(b, Lab.Rig)"};
+    const json took = {{"was", was}, {"parts", {"b"}}, {"wires", json::array({json::array({"b", "c"})})}};
+    const auto deleted = [&] {
+      for (const json& call : calls) CHECK(run({{"op", "omc"}, {"expr", call}}) == "true");
+      CHECK_THAT(list("Lab.Rig"), ContainsSubstring("G a(k = 2) \"one\", c(k = 4);") &&
+                                      !ContainsSubstring("protected") && !ContainsSubstring("connect("));
+      return list("Lab.Rig");
+    };
+    const auto undone = [&](const std::string& after, json more) {
+      more.update({{"op", "put_back"}, {"model", "Lab.Rig"}, {"after", after}});
+      more.update(took);
+      const bool own = run(more)["own"];
+      CHECK(list("Lab") == whole);
+      return own;
+    };
+    CHECK(undone(deleted(), {{"calls", json::array()}}));  // the file says all of it again
+    const std::string after = deleted();
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", calls}});
+    const std::string less =
+        but(but(by_hand, "b(k=3.0) annotation (Placement(transformation(extent={{0,0},{20,20}}))),\n      ", ""),
+            "    connect(b,  c);\n", "");
+    CHECK(read_text(file) == as_file(less));
+    // undone after that, and saved: the part and its wire as omc lists them, and the rest as it is in the file
+    CHECK_FALSE(undone(after, json::object()));
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {took}}});
+    CHECK(read_text(file) ==
+          as_file(but(
+              but(less, "c( k = 4 )",
+                  "b(k = 3.0) annotation(\n      Placement(transformation(extent = {{0, 0}, {20, 20}}))), c( k = 4 )"),
+              "    // on\n", "    // on\n    connect(b, c);\n")));
+    CHECK(list("Lab") == whole);
+  }
+}
+
+TEST_CASE("a Delete takes a connection inside an `if`, and what is left checks (#565)", "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string text =
+      "package Lab\n  connector C\n    Real v;\n    flow Real i;\n  end C;\n  model P\n    C p,q;\n  equation\n"
+      "    p.v = q.v;\n    p.i + q.i = 0;\n  end P;\n  model G\n    C p;\n  equation\n    p.v = 0;\n  end G;\n"
+      "  model Rig\n    parameter Boolean on=true;\n    G  g;\n    P  a;\n    P  b; // the last\n  equation\n"
+      "    connect(g.p,  a.p);\n    if on then // the switch\n      connect(a.q,  b.p);\n    end if;\n  end Rig;\n"
+      "end Lab;\n";
+  const std::string wire = "    if on then // the switch\n      connect(a.q,  b.p);\n    end if;\n";
+  const fs::path file = ws / "Lab.mo";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto list = [&] { return mo::parse_value(omc.call("list(Lab.Rig)")).atom; };
+  const auto but = [](std::string from, const std::string& old, const std::string& now) {
+    REQUIRE(from.find(old) != std::string::npos);
+    return from.replace(from.find(old), old.size(), now);
+  };
+  const std::string less = but(text, wire, "    // the switch\n");
+  // the wire by itself, then its part: with the wire, and by itself where the page can't show what stands in the `if`
+  const std::string cut = "deleteConnection(b.p, a.q, Lab.Rig)", part = "deleteComponent(b, Lab.Rig)";
+  for (const std::vector<std::string>& calls : {std::vector<std::string>{cut}, {cut, part}, {part}}) {
+    INFO(calls.front() << " " << calls.size());
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    const std::string was = list();
+    for (const std::string& call : calls) CHECK(run({{"op", "omc"}, {"expr", call}}) == "true");
+    const std::string after = list();
+    CHECK_THAT(after, !ContainsSubstring("b.p") && !ContainsSubstring("if on"));
+    CHECK_THAT(omc.call("checkModel(Lab.Rig)"), ContainsSubstring("completed successfully"));
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", calls}});
+    CHECK(read_text(file) == (calls.back() == cut ? less : but(less, "    P  b; // the last\n", "    // the last\n")));
+    json parts = json::array(), wires = json::array({json::array({"a.q", "b.p"})});
+    if (calls.back() == part) parts.push_back("b");
+    if (calls.front() == part) wires = json::array();
+    run({{"op", "put_back"}, {"model", "Lab.Rig"}, {"was", was}, {"after", after}, {"parts", parts}, {"wires", wires}});
+    CHECK(list() == was);
+    // and into the file's own text
+    run({{"op", "save"},
+         {"model", "Lab.Rig"},
+         {"calls", json::array({{{"was", was}, {"parts", parts}, {"wires", wires}}})}});
+    const std::string again = read_text(file);
+    CHECK_THAT(again, ContainsSubstring("    G  g;\n    P  a;\n") && ContainsSubstring("connect(g.p,  a.p);\n"));
+    CHECK_THAT(again, ContainsSubstring("    if on then\n") && ContainsSubstring("      connect(a.q, b.p);\n"));
+    CHECK(list() == was);
+  }
+}
+
+TEST_CASE("a parameter made private moves alone with all it says, and no other byte changes (#591)",
+          "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path file = store.base / "ws" / "Lab.mo";
+  fs::create_directories(file.parent_path());
+  const std::string text =
+      "package Lab\n  model Rig\n    parameter Integer n=3 \"how many\",  m = 4; // both\n"
+      "    final parameter Real r(unit=\"m\")= 1.50 \"odd\";\n    inner parameter Real T0=300;\n    Real x;\n"
+      "  equation\n    x = n*r;\n  end Rig;\nend Lab;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto but = [](std::string from, const std::string& old, const std::string& now) {
+    REQUIRE(from.find(old) != std::string::npos);
+    return from.replace(from.find(old), old.size(), now);
+  };
+  const auto call = [](const std::string& name, bool hide) {
+    return "setComponentProperties(Lab.Rig, " + name + ", {false, false, false, " + (hide ? "true" : "false") +
+           ", false}, {\"parameter\"}, {false, false}, {\"\"})";
+  };
+  const std::string fixed = "    final parameter Real r(unit=\"m\")= 1.50 \"odd\";\n",
+                    inner = "    inner parameter Real T0=300;\n";
+  const std::vector<std::array<std::string, 4>> all = {
+      // its name, what stood there, what does then, its own statement
+      {"n", "n=3 \"how many\",  m = 4;", "m = 4;", "    parameter Integer n=3 \"how many\";\n"},
+      {"m", "\"how many\",  m = 4;", "\"how many\";", "    parameter Integer m = 4;\n"},
+      {"r", fixed, "", fixed},
+      {"T0", inner, "", inner}};
+  for (const auto& [name, was, left, own] : all) {
+    INFO(name);
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    CHECK(run({{"op", "omc"}, {"expr", call(name, true)}}) == "true");
+    CHECK_THAT(omc.call("checkModel(Lab.Rig)"), ContainsSubstring("completed successfully"));
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {call(name, true)}}});
+    const std::string without = but(text, was, left);
+    CHECK(read_text(file) == but(without, "    Real x;\n", "    Real x;\n  protected\n" + own));
+    CHECK(run({{"op", "omc"}, {"expr", call(name, false)}}) == "true");
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {call(name, false)}}});
+    CHECK(read_text(file) == but(without, "    Real x;\n", "    Real x;\n" + own));
+  }
+  // what can't be done says so, where omc would have changed the others of the statement
+  put(file,
+      but(but(text, "parameter Integer", "replaceable parameter Integer"), "4;", "4 constrainedby Integer(min = 1);"));
+  run({{"op", "open"}, {"file", file.string()}});
+  CHECK(op(omc, {{"op", "omc"}, {"expr", call("n", true)}})["msg"] == "articula.msg.draw-refused");
+}
+
+TEST_CASE("a parameter gets a new name wherever its model reads it, and no other byte changes (#592)",
+          "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path file = store.base / "ws" / "Lab.mo";
+  fs::create_directories(file.parent_path());
+  const std::string marked =
+      "package Lab\n  model Gain\n    parameter Real k=1;\n  end Gain;\n  model Rig\n"
+      "    parameter Real @(unit=\"1/s\",  min=0) = 1.50 \"the k\"; // as measured\n    Gain g(k=@*2);\n"
+      "    Real x(start=@,  fixed=true);\n  equation\n    der(x) = -@*x; /* k */\n"
+      "    annotation (Icon(graphics={Text(extent={{-9,-9},{9,9}},  textString=\"%@\")}));\n  end Rig;\nend Lab;\n";
+  const auto named = [&](const std::string& name) {
+    std::string out = marked;
+    for (std::size_t at = 0; (at = out.find('@', at)) != std::string::npos;) out.replace(at, 1, name);
+    return out;
+  };
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  put(file, named("k"));
+  run({{"op", "open"}, {"file", file.string()}});
+  const std::string call = "renameComponentInClass(Lab.Rig, k, rate)";
+  CHECK(run({{"op", "omc"}, {"expr", call}}) == "true");
+  CHECK_THAT(omc.call("checkModel(Lab.Rig)"), ContainsSubstring("completed successfully"));
+  CHECK_THAT(omc.call("instantiateModel(Lab.Rig)"), ContainsSubstring("g.k = rate * 2.0"));
+  run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {call}}});
+  CHECK(read_text(file) == named("rate"));
+  // a name that is there already: nothing changes, and the words say so
+  const std::string was = omc.call("list(Lab.Rig)");
+  CHECK(op(omc, {{"op", "omc"}, {"expr", "renameComponentInClass(Lab.Rig, rate, x)"}})["error"] ==
+        "Nothing changed: x is taken");
+  CHECK(omc.call("list(Lab.Rig)") == was);
+}
+
+TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#433)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string by_hand =
+      "package Lab\n  // the filter\n  model Low \"by hand\"\n    parameter Real k=1.50; // gain\n    Real   x,y;\n"
+      "  equation\n    x = k; y=x; // on\n    annotation (experiment(StopTime=1), // a run\n"
+      "      Icon(coordinateSystem(preserveAspectRatio=false), graphics={\n"
+      "        Rectangle(extent={{-80,80},{80,-80}}, lineColor={0,0,127}), // the frame\n"
+      "        Line(points={{-60.5,60},{-60.5,-55},{65,-55}}, color={28,108,200}),\n"
+      "        Text(extent={{-100,-82},{100,-100}}, textString=\"%name\")}));\n  end Low;\n"
+      "  model Other\n    Real o=1; // kept\n  end Other;\nend Lab;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto but = [](std::string from, const std::string& old, const std::string& now) {
+    REQUIRE(from.find(old) != std::string::npos);
+    return from.replace(from.find(old), old.size(), now);
+  };
+  for (const bool windows : {false, true}) {
+    INFO(windows);
+    const auto as_file = [&](const std::string& text) {
+      return windows ? "\xEF\xBB\xBF" + std::regex_replace(text, std::regex("\n"), "\r\n") : text;
+    };
+    const fs::path file = ws / "Lab.mo";
+    put(file, as_file(by_hand));
+    run({{"op", "open"}, {"file", file.string()}});
+    json calls = json::array(), old = json::array();
+    const auto draw = [&](const std::string& what, const auto& change) {
+      const json was = run({{"op", "icon"}, {"class", "Lab.Low"}})["icon"];
+      json now = was;
+      for (std::size_t i = 0; i < now["g"].size(); ++i) now["g"][i]["from"] = i;
+      change(now["g"]);
+      const json icon = {{"was", was}, {"now", now}, {"old", old}};
+      const json reply = run({{"op", "set_icon"}, {"model", "Lab.Low"}, {"icon", icon}, {"calls", calls}});
+      for (const json& one : reply["gone"]) old.push_back(one);
+      calls.push_back({{"icon", icon}});
+      INFO(what);
+    };
+    const auto saved = [&] {
+      run({{"op", "save"}, {"model", "Lab.Low"}, {"calls", calls}});
+      calls = json::array();
+      return read_text(file);
+    };
+    const json first = run({{"op", "icon"}, {"class", "Lab.Low"}})["icon"]["g"];
+    // moved and in another colour, and one more
+    draw("moved", [](json& g) { g[1]["p"] = {{25, 20}, {25, 80}, {90, 80}}; });
+    std::string want = but(by_hand, "{-60.5,60},{-60.5,-55},{65,-55}", "{-50.5,60},{-50.5,-55},{75,-55}");
+    CHECK(saved() == as_file(want));
+    draw("red", [](json& g) { g[0]["stroke"] = "thermal"; });
+    want = but(want, "{0,0,127}", "{185, 28, 28}");
+    CHECK(saved() == as_file(want));
+    // back to what they were, both at once: the file as it was
+    draw("back", [&](json& g) {
+      g[0]["stroke"] = first[0]["stroke"];
+      g[1]["p"] = first[1]["p"];
+    });
+    CHECK(saved() == as_file(by_hand));
+
+    // with other edits nobody saved: a parameter, a part, a graphic on the diagram
+    const std::string set = "setElementModifierValue(Lab.Low, k, $Code(=2))", add = "addComponent(z, Real, Lab.Low)";
+    for (const std::string& call : {set, add}) {
+      run({{"op", "omc"}, {"expr", call}});
+      calls.push_back(call);
+    }
+    const json rect = {{"tool", "rect"}, {"x", 0}, {"y", 0}};
+    json graphic = rect;
+    graphic.update({{"op", "add_graphic"}, {"model", "Lab.Low"}, {"calls", calls}});
+    run(graphic);
+    calls.push_back({{"graphic", rect}});
+    draw("less", [](json& g) { g.erase(1); });
+    CHECK(omc.call("list(Lab.Low)").find("k = 2") != std::string::npos);
+    want = but(but(by_hand, "k=1.50", "k=2"),
+               "        Line(points={{-60.5,60},{-60.5,-55},{65,-55}}, color={28,108,200}),\n", "");
+    want = but(want, "    Real   x,y;\n", "    Real   x,y;\n    Real z;\n");
+    want = but(want, "\"%name\")})", "\"%name\")}), Diagram(graphics = {Rectangle(extent = {{0, 0}, {60, -35}})})");
+    CHECK(saved() == as_file(want));
+
+    // edits the page can't name: omc's text is written, with all of it
+    run({{"op", "omc"}, {"expr", "setElementModifierValue(Lab.Low, k, $Code(=3))"}});
+    draw("moved", [](json& g) { g[0]["x"] = 20; });
+    const std::string all = saved();
+    CHECK(all.find("k = 3") != std::string::npos);
+    CHECK(all.find("extent = {{-60, 80}, {100, -80}}") != std::string::npos);
+
+    // the file is gone meanwhile: it is written again, with the edit
+    fs::remove(file);
+    draw("moved", [](json& g) { g[0]["x"] = 15; });
+    CHECK(saved().find("extent = {{-70, 80}, {90, -80}}") != std::string::npos);
+  }
 }
 
 TEST_CASE("a text save over a file that changed since it was read is refused (#418)", "[articula][omc]") {

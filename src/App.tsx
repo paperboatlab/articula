@@ -98,7 +98,9 @@ export function App() {
     // the settings first (theme, size: the first frame has them), then the studio; the editor's old copy here goes
     writeStored("articula.editor", null);
     void loadSettings(settingsIO(client, PAGE_SERVER)).then((settings) => {
-      if (live) setOmc({ client, settings });
+      if (!live) return;
+      client.ahead("workspace", "tree"); // the folder and its files, before all the studio asks as it mounts
+      setOmc({ client, settings });
     });
     return () => {
       live = false;
@@ -120,7 +122,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // URL's until the workspace is read. The store refuses every edit with these words; the views lock.
   const [example, setExample] = useState<PlaceExample | null>(opened ? { id: opened.id, name: opened.name } : null);
   const readOnly = example ? exampleWords(example.name) : undefined;
-  const { api, actions, error, stage, reread } = useStudioStore(omc, status, readOnly);
+  // the stage's view of the model (#62): the diagram, the last MultiBody run in 3D, or the .mo
+  const [stageView, setStageView] = useState<Stage>("diagram");
+  // the window's kept editor states (paperboat-ui#205): each file's text keeps its undo, cursor and scroll while
+  // another shows, and its diagram its undo; another folder or hub keeps none of this one's
+  const [docStates] = useState(() => new DocStates());
+  const { api, actions, error, stage, reread } = useStudioStore(omc, status, readOnly, docStates, stageView === "icon");
   const guest = useGuest(omc, inSharedHub(location.pathname));
   const [popover, setPopover] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the component dialog's part
@@ -141,11 +148,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setSide,
     setSimWidth,
     sheet,
+    sheetRoom,
     sheetW,
     side,
     simWidth,
     toggle,
-    widest,
   } = useLayout();
   const [running, setRunning] = useState(false);
   // a shared hub's run that this window watches: somebody else's, or one's own from another window
@@ -153,8 +160,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const simulating = running || !!watched;
   const [view, setView] = useState<View>("flat");
   const [focus, setFocus] = useState<Focus>("split");
-  // the stage's view of the model (#62): the diagram, the last MultiBody run in 3D, or the .mo
-  const [stageView, setStageView] = useState<Stage>("diagram");
   // the workspace and its open documents (#43): the rail lists the folder, the tabs switch files
   const [docs, setDocs] = useState<Doc[]>([]);
   const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
@@ -169,11 +174,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [workspaceTick, setWorkspaceTick] = useState(0);
   // Documents and their folder listings read once: switching back is a state restore, not omc again.
   const modelCache = useRef(new Map<string, StudioModel>());
-  // the window's kept editor states (paperboat-ui#205): each file's text keeps its undo, cursor and scroll while
-  // another shows; another folder or hub keeps none of this one's
-  const [docStates] = useState(() => new DocStates());
   const shownRoot = listing?.root;
-  useEffect(() => () => docStates.clear(), [shownRoot, docStates]);
+  useEffect(() => (shownRoot === undefined ? undefined : () => docStates.clear()), [shownRoot, docStates]);
   const [shapeRun, setShapeRun] = useState<ShapeRun | null>(null);
   // the workflow's dialogs (state/workflow.ts)
   const { setAskMakeFolder } = useWorkflow();
@@ -363,7 +365,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     `${workspaceTick}|${actions.dirty}|${textDirty}`,
   );
   const workingFile = model?.file ? model.file.slice(model.file.lastIndexOf("/") + 1) : model?.name;
-  const fileDirty = actions.dirty || textDirty;
+  const fileDirty = actions.unsaved || textDirty;
   // Text edits the file, so what another view changed goes into it first: saved from Text, the file alone would lose
   // that change, and Text would show the model as it was (#418)
   useEffect(() => {
@@ -412,6 +414,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   } = usePlace({
     actions,
     current,
+    docStates,
     docs,
     editorHandle,
     example,
@@ -521,7 +524,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     tabs: strip,
     pinned,
     preview,
-    dirty: (f: string) => f === model?.file && (actions.dirty || textDirty),
+    dirty: (f: string) => f === model?.file && (actions.unsaved || textDirty),
   };
   const docMenu = (file: string) =>
     tabMenu(file, tabSet, {
@@ -556,7 +559,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** Write the class, then open it as a document; the Files rail picks it up from the new model. */
   const createNewClass = async (spec: NewClassSpec) => {
     if (editorHandle.current?.dirty) await editorHandle.current.save();
-    else if (actions.dirty) await actions.save();
+    await actions.settle();
     const made = await actions.createClass(spec);
     await actions.openFile(made.file);
     closeDialog("newClass");
@@ -621,6 +624,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     actions,
     api,
     chosenFiles,
+    classes,
     closeDocuments,
     closePlace,
     current,
@@ -884,6 +888,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 shapeRun,
                 shared,
                 sheet,
+                sheetRoom,
                 sheetW,
                 show,
                 shown,
@@ -891,7 +896,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 simSlot,
                 simWidth,
                 sourceLine,
-                widest,
                 filesW,
                 spinning,
                 stageOptions,

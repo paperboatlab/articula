@@ -1,16 +1,24 @@
 name: release
 
-# A tag v<version> publishes the archives `paperboat app install articula` unpacks (one top folder: bin/, dist/,
-# examples/), one per machine as paperboat picks them (paperboat#415, paperboat#605): articula-<version>.tar.gz for
-# Linux x86_64 (built on glibc 2.39, libstdc++ static; the plain name, as earlier releases), and
+# A tag v<version> publishes the archives `paperboat app install articula` unpacks (one top folder: bin/, dist/, ...;
+# scripts/pack.sh), one per machine as paperboat picks them (paperboat#415, paperboat#605): articula-<version>.tar.gz
+# for Linux x86_64 (built on glibc 2.39, libstdc++ static; the plain name, as earlier releases), and
 # articula-<version>-darwin-arm64.tar.gz for a Mac (macOS 14 and later). A tag with a pre-release part
 # (v0.1.0-beta.1) is a prerelease: only the beta channel sees it.
 
 on:
   push:
     tags: ['v*']
-  pull_request:  # a change to this file builds the archives at package.json's version, never publishes them
-    paths: [.github/workflows/release.yml]
+  pull_request:  # a change to how the archives are made builds them at package.json's version, never publishes them
+    paths: [.github/workflows/release.yml, scripts/pack.sh, scripts/pack-check.sh]
+  # by hand, on a branch or a commit: Linux's archive at package.json's version and the journeys on it. It publishes
+  # nothing, whatever it is started on:  gh workflow run release.yml --ref <branch> [-f commit=<sha>]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "a commit to build; empty: the branch it is started on"
+        type: string
+        default: ""
 
 concurrency:  # a release is never cancelled
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}  # off a pull request a run is its own group: nothing queued is ever cancelled
@@ -28,6 +36,7 @@ jobs:
       CC: gcc-14
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.commit }}" }  # empty, a tag's or a pull request's: its own commit
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci && npm run build
@@ -40,23 +49,31 @@ jobs:
       - name: Pack
         run: |
           v=$(node -p 'require("./package.json").version')
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
             [ "${GITHUB_REF_NAME%%-*}" = "v$v" ] || { echo "tag $GITHUB_REF_NAME isn't package.json's version"; exit 1; }
             v=${GITHUB_REF_NAME#v}
           fi
-          top=articula-$v
-          mkdir -p $top/bin
-          cp bin/articula server/build/articula-server $top/bin/
-          cp -r dist examples LICENSE README.md app.toml $top/
-          cp node_modules/@paperboatlab/ui/src/marks/articula/icon.png $top/icon.png  # the desktop entry's icon (paperboat app install)
-          tar -czf $top.tar.gz $top
-          echo "TARBALL=$top.tar.gz" >> $GITHUB_ENV
+          t=$(scripts/pack.sh . "$v")
+          echo "TARBALL=$(basename "$t")" >> $GITHUB_ENV
+      # a shared hub's guest gets Articula from this archive, with the newest Paperboat and apps
+      - name: Check
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          d=$RUNNER_TEMP/share
+          gh release download -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -D "$d"
+          for app in malachite simplicial; do gh release download -R paperboatlab/$app -p "$app-*.tar.gz" -D "$d"; done
+          rm "$d"/*-darwin-*.tar.gz
+          dpkg-deb -x "$d"/paperboat-cli_*_amd64.deb "$d/root"
+          PATH="$d/root/usr/bin:$PATH" scripts/sandbox.sh -- scripts/pack-check.sh "$TARBALL" "$d"
       - uses: actions/upload-artifact@v4
         with: { name: release, path: "${{ env.TARBALL }}", if-no-files-found: error }
 
   # the Mac's archive: the same files, its server built for arm64 with Apple clang
   macos-arm:
-    runs-on: macos-15
+    if: github.event_name != 'workflow_dispatch'
+    # the Mac of a tag's push is the one MAC_RELEASE_RUNNER names (arm64, macOS 15), where it is set; any other run's is
+    # GitHub's. It needs, beyond Xcode, node and brew: cmake 3.25
+    runs-on: ${{ github.event_name == 'push' && github.ref_type == 'tag' && vars.MAC_RELEASE_RUNNER || 'macos-15' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -76,13 +93,10 @@ jobs:
             [ "${GITHUB_REF_NAME%%-*}" = "v$v" ] || { echo "tag $GITHUB_REF_NAME isn't package.json's version"; exit 1; }
             v=${GITHUB_REF_NAME#v}
           fi
-          top=articula-$v
-          mkdir -p $top/bin
-          cp bin/articula server/build/articula-server $top/bin/
-          cp -r dist examples LICENSE README.md app.toml $top/
-          cp node_modules/@paperboatlab/ui/src/marks/articula/icon.png $top/icon.png
-          tar -czf $top-darwin-arm64.tar.gz $top
-          echo "TARBALL=$top-darwin-arm64.tar.gz" >> $GITHUB_ENV
+          t=$(scripts/pack.sh . "$v")
+          mac=${t%.tar.gz}-darwin-arm64.tar.gz
+          mv "$t" "$mac"
+          echo "TARBALL=$(basename "$mac")" >> $GITHUB_ENV
       # what it holds runs here: an arm64 server for macOS 14, linked to nothing but the system's
       - run: |
           tar -xzf "$TARBALL" -C "$RUNNER_TEMP"
@@ -120,7 +134,7 @@ jobs:
             "linux-x86_64=archives/articula-$v.tar.gz" "darwin-arm64=archives/articula-$v-darwin-arm64.tar.gz" \
             --repo "https://github.com/$GITHUB_REPOSITORY" --license GPL-3.0-only --requires ">=0.9.0" \
             --paperboat "$RUNNER_TEMP/pb/root/usr/bin/paperboat"
-          tar -czf "index-entry-articula-$v.tar.gz" -C index-entry packages
+          tar -czf "index-entry-articula-$v.tar.gz" -C index-entry "$(ls index-entry)"  # packages, or packages-2 from Paperboat 0.15.0's script
       - uses: actions/upload-artifact@v4
         with: { name: release-index-entry, path: "index-entry-articula-*.tar.gz", if-no-files-found: ignore }
 
@@ -130,12 +144,12 @@ jobs:
     needs: tarball
     if: github.event_name != 'pull_request'
     permissions: { contents: read }
-    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@930460d9da326b9289ab3a1f92961367671ec8cb
-    with: { app: articula, artifacts: release, ref: 930460d9da326b9289ab3a1f92961367671ec8cb }  # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@f1b1f02d5e774c593e12610e857c6725b7ac4a00
+    with: { app: articula, artifacts: release, ref: f1b1f02d5e774c593e12610e857c6725b7ac4a00 }  # the same pin: the specs that go with the workflow
 
   publish:
     needs: [journeys, macos-arm, index-entry]
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: { contents: write }

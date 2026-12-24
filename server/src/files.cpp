@@ -47,6 +47,7 @@
 #include <unistd.h>
 #endif
 
+#include "articula/draw.hpp"
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
@@ -95,17 +96,55 @@ std::vector<std::string> package_order(const fs::path& dir) {
 
 }  // namespace
 
+bool hidden_name(const std::string& name) {
+  return name.starts_with(".") || name == "node_modules" || name.ends_with(".tmp");
+}
+
 // The workspace's tree, for the Files rail: every package (a folder with a package.mo) down to its
-// classes, and the .mo files beside them. `others`: the top folder's other folders and files, and all of each such
-// folder (a .mo there too), in tree order below the classes: read-only rows that show here or open in their app.
+// classes, and the .mo files beside them. `others`: the other folders and files of the top folder and of each package,
+// and all of each such folder (a .mo there too): read-only rows that show here or open in their app. They come below
+// the classes of the folder that holds them: before the entry `at`.
 json tree_of(const fs::path& root) {
-  const std::set<std::string> skip = {".git", "build", "dist", "node_modules", ".cache", "__pycache__"};
-  json entries = json::array();
+  json entries = json::array(), others = json::array();
   // Deep libraries list whole; the caps only stop a link loop or a runaway folder. A package the walk
   // stops in is marked "cut", so its open row says it is not all here (the root: the tree's "cut").
   constexpr int max_depth = 64;
   constexpr std::size_t max_entries = 20000;
   bool root_cut = false;
+  // the other folders (all of each) and files of `dir`, folders first, each by name; `top` for a folder of classes,
+  // which are in `entries`
+  std::function<void(const fs::path&, int, bool)> rest = [&](const fs::path& dir, int depth, bool top) {
+    std::vector<fs::path> dirs, files;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
+      const std::string name = entry.path().filename().string();
+      if (hidden_name(name) || entry.is_symlink(ec)) continue;
+      if (entry.is_directory(ec)) {
+        if (!top || !fs::exists(entry.path() / "package.mo", ec)) dirs.push_back(entry.path());
+      } else if (entry.is_regular_file(ec) &&
+                 (!top || (entry.path().extension() != ".mo" && name != "package.order"))) {
+        files.push_back(entry.path());
+      }
+    }
+    std::sort(dirs.begin(), dirs.end());
+    std::sort(files.begin(), files.end());
+    const auto add = [&](const fs::path& path, const char* kind) {
+      others.push_back({{"name", path.filename().string()},
+                        {"path", path.string()},
+                        {"kind", kind},
+                        {"depth", depth},
+                        {"at", entries.size()}});
+    };
+    for (const fs::path& d : dirs) {
+      if (entries.size() + others.size() >= max_entries) return void(root_cut = true);
+      add(d, "folder");
+      if (depth < max_depth) rest(d, depth + 1, false);
+    }
+    for (const fs::path& f : files) {
+      if (entries.size() + others.size() >= max_entries) return void(root_cut = true);
+      add(f, "file");
+    }
+  };
   std::function<void(const fs::path&, int, std::ptrdiff_t)> walk = [&](const fs::path& dir, int depth,
                                                                        std::ptrdiff_t self) {
     const auto cut = [&] {
@@ -129,7 +168,7 @@ json tree_of(const fs::path& root) {
     }
     for (const fs::path& path : children) {
       const std::string name = path.filename().string();
-      if (skip.contains(name) || name.starts_with(".")) continue;
+      if (hidden_name(name)) continue;
       if (entries.size() >= max_entries) return cut();
       if (fs::is_directory(path, ec)) {
         if (!fs::exists(path / "package.mo", ec)) continue;  // only packages make the tree; a plain one is in `others`
@@ -143,37 +182,9 @@ json tree_of(const fs::path& root) {
                            {"depth", depth}});
       }
     }
+    rest(dir, depth, true);
   };
   walk(root, 0, -1);
-  // the top folder's other folders (all of each) and files, folders first, each by name
-  json others = json::array();
-  std::function<void(const fs::path&, int, bool)> rest = [&](const fs::path& dir, int depth, bool top) {
-    std::vector<fs::path> dirs, files;
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
-      const std::string name = entry.path().filename().string();
-      if (skip.contains(name) || name.starts_with(".")) continue;
-      if (entry.is_symlink(ec)) continue;
-      if (entry.is_directory(ec)) {
-        if (!top || !fs::exists(entry.path() / "package.mo", ec)) dirs.push_back(entry.path());
-      } else if (entry.is_regular_file(ec) &&
-                 (!top || (entry.path().extension() != ".mo" && name != "package.order"))) {
-        files.push_back(entry.path());
-      }
-    }
-    std::sort(dirs.begin(), dirs.end());
-    std::sort(files.begin(), files.end());
-    for (const fs::path& d : dirs) {
-      if (entries.size() + others.size() >= max_entries) return void(root_cut = true);
-      others.push_back({{"name", d.filename().string()}, {"path", d.string()}, {"kind", "folder"}, {"depth", depth}});
-      if (depth < max_depth) rest(d, depth + 1, false);
-    }
-    for (const fs::path& f : files) {
-      if (entries.size() + others.size() >= max_entries) return void(root_cut = true);
-      others.push_back({{"name", f.filename().string()}, {"path", f.string()}, {"kind", "file"}, {"depth", depth}});
-    }
-  };
-  rest(root, 0, true);
   // the .mo files in plain folders (no package.mo, so not in the tree): a hub keeps its models so (pedal/ToneFilter.mo),
   // and the page points to them when the tree is empty
   json loose = json::array();
@@ -183,8 +194,7 @@ json tree_of(const fs::path& root) {
     const fs::path& path = it->path();
     const std::string name = path.filename().string();
     if (it->is_directory(ec)) {
-      if (skip.contains(name) || name.starts_with(".") || fs::exists(path / "package.mo", ec) || it.depth() > 3)
-        it.disable_recursion_pending();
+      if (hidden_name(name) || fs::exists(path / "package.mo", ec) || it.depth() > 3) it.disable_recursion_pending();
     } else if (it.depth() > 0 && path.extension() == ".mo" && name != "package.mo") {
       loose.push_back(path.lexically_relative(root).generic_string());
     }
@@ -715,17 +725,14 @@ namespace {
 // What a save writes into the model's file: omc's save() of its class, without letting it write there (#412): it writes
 // over a read-only file, and empties one before it finds the disk full. Every class in the file points at a scratch file
 // for the one save, and back.
-std::string saved_text(Omc& omc, const std::string& model, const std::string& source) {
+std::string saved_text(Omc& omc, const std::string& model, const std::string& top, const std::string& source) {
   const auto failed = [&](const std::string& why) {
     return say("articula.msg.save-failed", {{"model", model}, {"omc", why}});
   };
   const auto in_source = [&](const std::string& cls) {
     return text_of(omc.call("getSourceFile(" + cls + ")")) == source;
   };
-  // the outermost class written in that file: save() writes the file from it
-  std::string top = model;
-  for (std::size_t dot; (dot = top.rfind('.')) != std::string::npos && in_source(top.substr(0, dot));) top.resize(dot);
-  // and the classes inside it that the file holds (a package.mo's others have files of their own)
+  // `top` and the classes inside it that the file holds (a package.mo's others have files of their own)
   const bool package = fs::path(source).filename() == "package.mo";
   std::vector<std::string> held = {top};
   for (std::size_t i = 0; i < held.size(); ++i) {
@@ -755,7 +762,114 @@ std::string saved_text(Omc& omc, const std::string& model, const std::string& so
   return fs::exists(source, gone) ? with_class(read_whole(source), saved, top, source) : saved;
 }
 
+// What a save writes into the model's file: its own text with the page's edits `calls` in it, where that says all that
+// omc holds of the file, else omc's. omc lays a class out anew, and a moved part needn't change more than its Placement
+// (#533).
+std::string text_to_save(Omc& omc, const std::string& model, const std::string& source, const json& calls) {
+  // the outermost class written in that file
+  std::string top = model;
+  for (std::size_t dot; (dot = top.rfind('.')) != std::string::npos &&
+                        text_of(omc.call("getSourceFile(" + top.substr(0, dot) + ")")) == source;)
+    top.resize(dot);
+  const std::optional<std::string> own = file_with(source, model, calls);
+  // omc reads that text, and lists the class as it did before, comments and all. Before saved_text, whose calls put the
+  // public parts of a class with a class in it together (#545).
+  const bool package = fs::path(source).filename() == "package.mo";
+  if (own && !package && hold(omc, top, text_of(omc.call("list(" + top + ")")), own)) return *own;
+  const std::string saved = saved_text(omc, model, top, source);
+  if (!own || !package) return saved;
+  // a package.mo read alone would take the package's other files out of omc: its diff of the two is the first as it is
+  const std::string plain = as_read(*own);  // no CR in it
+  const std::string diff = text_of(omc.call("diffModelicaFileListings(" + quote(plain) + ", " + quote(as_read(saved)) +
+                                            ", OpenModelica.Scripting.DiffFormat.plain)"));
+  return diff == plain ? *own : saved;
+}
+
+// What an edit took out of `was` and what it put there: whole words, and all of the {…} they stand in.
+std::pair<std::string_view, std::string_view> replaced(std::string_view was, std::string_view now) {
+  const std::size_t least = std::min(was.size(), now.size());
+  std::size_t end = 0, start = 0;  // how much is the same after it, and before it
+  while (end < least && was[was.size() - 1 - end] == now[now.size() - 1 - end]) ++end;
+  while (start < least - end && was[start] == now[start]) ++start;
+  const auto out = [&](std::string_view text) { return text.substr(start, text.size() - start - end); };
+  const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; };
+  const auto starts = [&](std::string_view text) { return !text.empty() && word(text.front()); };
+  const auto ends = [&](std::string_view text) { return !text.empty() && word(text.back()); };
+  if (starts(out(was)) || starts(out(now)))
+    while (start > 0 && word(was[start - 1])) --start;
+  if (ends(out(was)) || ends(out(now)))
+    while (end > 0 && word(was[was.size() - end])) --end;
+  // the braces around it, however many, up to the argument or the statement it is in
+  int left = 0, right = 0;
+  for (std::size_t at = start; at > 0 && !std::strchr("();=\"", was[at - 1]); --at) {
+    if (was[at - 1] == '}') ++left;
+    if (was[at - 1] == '{' && --left < 0) start = at - 1, left = 0;
+  }
+  for (std::size_t at = end; at > 0 && !std::strchr("();=\"", was[was.size() - at]); --at) {
+    if (was[was.size() - at] == '{') ++right;
+    if (was[was.size() - at] == '}' && --right < 0) end = at - 1, right = 0;
+  }
+  return {out(was), out(now)};
+}
+
+// The edits of the classes in `file` that nobody saved, made in the text it holds by now: another program, or a guest of
+// a hub that is shared, wrote it since omc read it, and neither's work is lost (#517). False: they can't be made there,
+// or what one changes was changed there, too.
+bool saved_into(Omc& omc, const fs::path& file) {
+  const Omc::Edits edits = omc.edits(file);
+  std::error_code ec;
+  for (int turn = 0; !edits.text.empty() && !edits.made.empty() && turn < 5 && fs::exists(file, ec); ++turn) {
+    const std::string was = read_whole(file);
+    std::string mine = edits.text, text = was;
+    for (const auto& [cls, call] : edits.made) {
+      auto here = text_with(mine, cls, json::array({call})), there = text_with(text, cls, json::array({call}));
+      if (!here || !there || (*there != text && replaced(mine, *here) != replaced(text, *there))) return false;
+      mine = std::move(*here), text = std::move(*there);
+    }
+    if (read_whole(file) != was) continue;  // written again meanwhile
+    omc.saves(file, true, [&] { write_file(file, text); });
+    omc.read_again();
+    return true;
+  }
+  return false;
+}
+
 }  // namespace
+
+// The class `model` as its file has it by now, which another window, another program or a guest of the hub wrote (#615):
+// omc reads the file again. {state}: "read"; "same", when omc has it already; "kept", when it can't: the file is half
+// typed, or a window has unsaved edits of it, which its next save joins (saved_into); "gone", the file or the class in it.
+// `messages`: what omc says of a text it can't read, as parse_text has them.
+json op_catch_up(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  const fs::path file = text_of(omc.call("getSourceFile(" + model + ")"));
+  const auto is = [](const char* state) { return json{{"state", state}, {"messages", json::array()}}; };
+  std::error_code ec;
+  if (file.empty()) return is("same");
+  if (!fs::is_regular_file(file, ec)) return is("gone");
+  const std::string text = as_read(as_utf8(read_whole(file)));
+  const auto unread = [&](bool whole) {
+    const std::string found = omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")");
+    json out = is(whole || parse_value(found).items.empty() ? "kept" : "gone");
+    out["messages"] = messages_json(omc.messages());
+    return out;
+  };
+  try {
+    alone(text, model);
+  } catch (const Said&) {  // omc says whether it can't be read, or is a text without the class
+    return unread(false);
+  }
+  if (!omc.changed_outside(file)) return is("same");
+  // edits that were all undone are none to keep
+  const Omc::Edits edits = omc.edits(file);
+  std::optional<std::string> now = edits.text;
+  for (const auto& [cls, call] : edits.made)
+    if (now) now = text_with(*now, cls, json::array({call}));
+  if (!edits.made.empty() && now == edits.text) omc.took_back(file);
+  omc.read_again();
+  // written again while omc read it: what it read is new all the same
+  return omc.edits(file).text == edits.text && omc.changed_outside(file) ? unread(true) : is("read");
+}
 
 json op_save(Omc& omc, const json& in) {
   const std::string model = user_model(in);
@@ -777,11 +891,13 @@ json op_save(Omc& omc, const json& in) {
   } else save_as_target(omc, fs::absolute(file));
   // the file whose class this save writes, where it has one: what omc holds unsaved of it is written
   const fs::path of = source.empty() ? file : source;
+  // `base`: the file's text the new one was made from, or that a person was asked about and chose to write over
+  const bool based = in.contains("base") && in["base"].is_string();
+  if (in_place && !content && !based && omc.changed_outside(of) && saved_into(omc, of))
+    return {{"file", file}, {"others", true}};
   // a save nobody asked for, as a view or another file opens: never over what changed the file since omc read it
   if (in.value("unasked", false) && in_place && !content && omc.changed_outside(of))
     throw say("articula.msg.changed-outside", {{"path", file}});
-  // `base`: the file's text the new one was made from, or that a person was asked about and chose to write over
-  const bool based = in.contains("base") && in["base"].is_string();
   const auto says_other = [&] {
     std::error_code ec;
     return fs::exists(file, ec) && !(based && as_utf8(read_whole(file)) == in["base"].get<std::string>());
@@ -800,7 +916,7 @@ json op_save(Omc& omc, const json& in) {
     fs::create_directories(fs::absolute(file).parent_path());
     omc.saves(of, false, [&] { write_file(file, listed + "\n"); });
   } else {
-    const std::string text = saved_text(omc, model, source);
+    const std::string text = text_to_save(omc, model, source, in.value("calls", json()));
     std::error_code ec;
     const bool over = omc.changed_outside(of);
     // never over a change from outside before the person is asked (#420); deleted outside, there is nothing to write over
@@ -810,86 +926,6 @@ json op_save(Omc& omc, const json& in) {
     if (over) omc.read_again();  // what was written over the change is what omc has read from here on
   }
   return {{"file", file}};
-}
-
-// The icon's layers in another order, and nothing else changed (#424): omc's set_icon writes the Icon anew from the
-// drawing's few tokens and save() lays the class out again, which loses what the drawing doesn't say. So a save that
-// only reorders moves the items of the file's own text. `was` is the drawing as `icon` gave it, `order[i]` which of
-// those shapes now stands at i (back to front). {done: false} when the file's Icon can't be matched to `was`: the page
-// then saves as for any other change.
-json op_order_icon(Omc& omc, const json& in) {
-  const std::string model = user_model(in);
-  if (!in.contains("was") || !in["was"].is_array() || !in.contains("order") || !in["order"].is_array() ||
-      in["was"].size() != in["order"].size())
-    throw say("articula.msg.bad-request", {{"why", "order_icon needs was and order, of one length"}});
-  const json no{{"done", false}};
-  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
-  if (source.empty()) return no;
-  refuse_in_example(source);
-  std::error_code ec;
-  refuse_outside_workspace(fs::is_symlink(source, ec) ? real_path(source) : fs::path(source));
-  load_class_file(omc, source);  // omc's line numbers are of the file as it is now
-  const OmValue info = parse_value(omc.call("getClassInformation(" + model + ")"));
-  const std::string text = read_whole(source);
-  if (info.size() < 11) return no;
-  // where the class is: its first line to its last
-  const auto line = [&](int number) {
-    std::size_t at = 0;
-    for (int n = 1; n < number && at != std::string::npos; ++n) at = text.find('\n', at), at += at != std::string::npos;
-    return std::min(at, text.size());
-  };
-  const std::size_t begin = line(std::stoi(info[7].atom)), end = line(std::stoi(info[9].atom) + 1);
-  if (begin >= end) return no;
-  const std::string cls = text.substr(begin, end - begin);
-  const std::string name = model.substr(model.rfind('.') + 1);
-  const auto items = icon_graphics(cls, name);
-  if (!items) return no;
-
-  // the shape each item draws, as `icon` reads it; some draw none (a %name text) and keep their place
-  OmValue anno = parse_value(class_graphics(omc, model, "Icon"));
-  if (!anno.is_list || anno.size() < 9) return no;
-  std::vector<std::size_t> drawn;
-  json shapes = json::array();
-  for (std::size_t i = 0; i < items->size(); ++i) {
-    const Graphic::Range code = (*items)[i].code;
-    OmValue one, list;
-    one.atom = cls.substr(code.begin, code.end - code.begin);
-    list.is_list = true;
-    list.items = {one};
-    anno.items[8] = list;
-    ImportNotice notice;
-    json shape;
-    try {
-      shape = quantise_icon({anno}, {}, notice).at("g");
-    } catch (const OmcAnswerError&) {
-      return no;  // an item written in a way the reader doesn't take
-    }
-    if (shape.size() != 1) continue;
-    drawn.push_back(i);
-    shapes.push_back(shape[0]);
-  }
-
-  // `was` ends with this class's shapes; the ones before are inherited, and stay where they are
-  const json& was = in["was"];
-  if (was.size() < shapes.size()) return no;
-  const std::size_t inherited = was.size() - shapes.size();
-  for (std::size_t j = 0; j < shapes.size(); ++j)
-    if (was[inherited + j] != shapes[j]) return no;
-  std::vector<std::size_t> from(items->size());
-  for (std::size_t i = 0; i < from.size(); ++i) from[i] = i;
-  std::set<std::size_t> taken;
-  for (std::size_t n = 0; n < was.size(); ++n) {
-    const json& index = in["order"][n];
-    if (!index.is_number_unsigned()) return no;
-    const std::size_t old = index.get<std::size_t>();
-    if (old >= was.size() || !taken.insert(old).second || (n < inherited) != (old < inherited)) return no;
-    if (n < inherited && old != n) return no;
-    if (n >= inherited) from[drawn[n - inherited]] = drawn[old - inherited];
-  }
-
-  write_file(source, text.substr(0, begin) + reordered(cls, *items, from) + text.substr(end));
-  load_class_file(omc, source);
-  return {{"done", true}};
 }
 
 trash::Folder trash_here() {
@@ -922,16 +958,31 @@ namespace {
 // a link that leads out of it or stands in the file's place. Written whole (write_file).
 constexpr std::size_t kShotMax = std::size_t{32} << 20;  // a 4K window as PNG is well under it
 
-}  // namespace
-
-// A file of the workspace as it is on disk, its first `most` bytes (GET /api/file, the preview of another app's file):
-// only inside the open folder or hub, never through a link.
-std::string workspace_file(const std::string& path, std::size_t most) {
+// A file of the workspace the page names: only inside the open folder or hub, never through a link.
+fs::path file_in_workspace(const std::string& path) {
   const fs::path root = workspace_root();
   if (root.empty()) throw say("articula.msg.no-folder-open");
-  const fs::path file = refuse_outside_workspace(fs::path(path).is_absolute() ? fs::path(path) : root / path);
+  fs::path file = refuse_outside_workspace(fs::path(path).is_absolute() ? fs::path(path) : root / path);
   std::error_code ec;
   if (!fs::is_regular_file(file, ec)) throw say("articula.msg.no-file", {{"path", file.string()}});
+  return file;
+}
+
+}  // namespace
+
+// The app that wrote a results file (.pbr), which opens it: Paperboat reads the file, here and in no page. {} when the
+// file doesn't say.
+json op_results_app(const json& in) {
+  const fs::path file = file_in_workspace(in.value("path", ""));
+  const json said = paperboat_json("pbr inspect " + quoted_folder(file.string()), "pbr inspect");
+  const json app = said.value("/head/origin/app"_json_pointer, json());
+  return app.is_string() ? json{{"app", app}} : json::object();
+}
+
+// A file of the workspace as it is on disk, its first `most` bytes (GET /api/file, the preview of another app's file).
+std::string workspace_file(const std::string& path, std::size_t most) {
+  const fs::path file = file_in_workspace(path);
+  std::error_code ec;
   const auto size = fs::file_size(file, ec);
   std::ifstream in(file, std::ios::binary);
   if (ec || !in) throw say("articula.msg.no-file", {{"path", file.string()}});

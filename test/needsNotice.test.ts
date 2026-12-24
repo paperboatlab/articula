@@ -70,7 +70,10 @@ test("a model's needs: the notice, an install that loads, a refusal and its Deta
     );
     await shot("needs-refused");
     await rowOf("IBPSA").getByRole("button", { name: "Details" }).click();
-    assert.deepEqual(await calls(), ["install ibpsa@3.0.1", "details you have 4.0.0 (loose)"]);
+    assert.deepEqual(await calls(), [
+      "install ibpsa@3.0.1",
+      "details checking ibpsa against your packages (modelica)… | paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1 | you have 4.0.0 (loose)",
+    ]);
 
     // installed: the library is loaded into the session, the row ticks, then the file is checked again and it goes
     await rowOf("Buildings").getByRole("button", { name: "Install buildings 10.0.0" }).click();

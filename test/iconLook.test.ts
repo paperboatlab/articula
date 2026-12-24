@@ -5,17 +5,24 @@ import { iconValid, type IconDef, type Prim } from "@paperboatlab/ui/canvas";
 import {
   addPrimToIcon,
   applyPlateSize,
+  begun,
   buildLinkedBlockDef,
+  drawnOn,
+  drawnOver,
   movePrimBy,
+  numbered,
   PLATE_SIZES,
   plateSizeKey,
   PRIM_KINDS,
   removePrimAt,
+  renamedIn,
   sanitizeIconDef,
   setPortPlacement,
+  type Shape,
   snapTo5,
   syncPortsWithEntries,
   updatePrimTokens,
+  samePlaces,
 } from "../src/icon/look.ts";
 import { createFakeStudio } from "./fake.ts";
 
@@ -165,4 +172,58 @@ test("look: off-grid raw primitive coordinates are sanitized onto the 5-unit gri
     ],
   });
   assert.deepEqual(clean.g[1], { t: "rect", x: 10, y: 20, w: 65, h: 40, corner: "sm" });
+});
+
+const box = (x: number, more: object = {}): Prim => ({ t: "rect", x, y: 10, w: 20, h: 20, ...more });
+const bare = (icon: IconDef) => icon.g.map(({ id: _, ...p }: Shape) => p);
+
+test("look: each shape drawn says where it was in the icon, and one that didn't change is as it was read", () => {
+  const was: IconDef = { w: 1, h: 1, g: [box(0, { stroke: "ink" }), box(12), box(40)] };
+  const began = begun(was);
+  const [a, b, c] = sanitizeIconDef(began).g as [Prim, Prim, Prim];
+  // the last one in front moved and copied, the first one gone, one new
+  const drawn = numbered({ ...began, g: [movePrimBy(c, 5, 0), b, box(60), c] });
+  assert.equal(new Set(drawn.g.map((p: Shape) => p.id)).size, 4, "a copy is a shape of its own");
+  assert.deepEqual(JSON.parse(JSON.stringify(drawnOn(was, drawn))), {
+    w: 1,
+    h: 1,
+    g: [{ ...box(45), from: 2 }, { ...box(12), from: 1 }, box(60), box(40)],
+  });
+  assert.equal(numbered(drawn).g[0], drawn.g[0], "a shape keeps its number");
+  assert.ok(a);
+});
+
+test("look: a drawing goes on over the icon somebody else has changed by now", () => {
+  const was: IconDef = { w: 1, h: 1, g: [box(0), box(20), box(40), box(60)] };
+  const began = begun(was);
+  const g = began.g as [Prim, Prim, Prim, Prim];
+  // mine: the second moved, the third gone, one new
+  const mine = numbered({ ...began, g: [g[0], movePrimBy(g[1], 0, 30), g[3], box(80)] });
+  const moved = { ...box(20), y: 40 };
+  // the others moved the first and the second: the first is theirs, the second mine
+  const over = drawnOver(was, mine, { w: 1, h: 1, g: [box(5), box(25), box(40), box(60)] });
+  assert.deepEqual(bare(over), [box(5), moved, box(60), box(80)]);
+  assert.deepEqual(
+    drawnOn({ w: 1, h: 1, g: [box(5), box(25), box(40), box(60)] }, over).g.map((p) => (p as { from?: number }).from),
+    [0, 1, 3, undefined],
+  );
+  // one of theirs more, and the second gone: mine stays as a new shape
+  const more = drawnOver(was, mine, { w: 1, h: 1, g: [box(0), box(40), box(60), box(10)] });
+  assert.deepEqual(bare(more), [box(0), moved, box(60), box(80), box(10)]);
+});
+
+test("a parameter's new name goes into the texts of the icon that say it, and into no other word", () => {
+  const text = (s: string): Prim => ({ t: "text", x: 50, y: 50, s });
+  const icon: IconDef = { g: [text("k = {k}, {kk}, k"), text("{j}{k}"), { t: "rect", x: 0, y: 0, w: 10, h: 10 }] };
+  const now = renamedIn(icon, new Map([["k", "gain"]]));
+  assert.deepEqual(now.g, [text("k = {gain}, {kk}, k"), text("{j}{gain}"), icon.g[2]]);
+});
+
+test("the chosen shapes are the same ones once the drawing is read again (#615)", () => {
+  const [a, b, c] = [10, 20, 30].map((x): Prim => ({ t: "rect", x, y: 0, w: 5, h: 5 }));
+  const wide: Prim = { t: "rect", x: 20, y: 0, w: 50, h: 5 };
+  assert.deepEqual(samePlaces([a!, b!], [c!, a!, b!], [0, 1]), [1, 2], "one comes before them");
+  assert.deepEqual(samePlaces([a!, b!, c!], [a!, c!], [1, 2]), [1], "one is gone");
+  assert.deepEqual(samePlaces([a!, b!, c!], [a!, wide, c!], [1]), [1], "changed where it is");
+  assert.deepEqual(samePlaces([a!, a!], [a!, a!], [1]), [1], "two alike");
 });

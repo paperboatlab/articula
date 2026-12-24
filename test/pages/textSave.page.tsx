@@ -1,8 +1,10 @@
 // textSave.test.ts's page: the Text view over one file in memory whose writes wait for window.release(): a save is
-// "slow" until the test lets it finish. window.writes lists what each write was given, window.disk the file.
+// "slow" until the test lets it finish. window.state.writes lists what each write was given, state.disk is the file;
+// window.checked() is a check of the text as it is, that finds a fault in line 2.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
+import type { Message } from "@paperboatlab/ui";
 import { DEFAULT_EDITOR_SETTINGS, DocStates } from "@paperboatlab/ui/editor";
 import { createRoot } from "react-dom/client";
 import { TextStage } from "../../src/text/TextStage.tsx";
@@ -10,11 +12,17 @@ import type { StudioModel } from "../../src/model/types.ts";
 import type { Actions } from "../../src/store/index.tsx";
 
 document.documentElement.dataset.app = "articula";
-const state = { disk: "model A\n  Real x;\nend A;\n", writes: [] as string[], waiting: [] as (() => void)[] };
+const state = {
+  // #windows: a file with Windows line endings
+  disk: "model A\n  Real x;\nend A;\n".replaceAll("\n", location.hash === "#windows" ? "\r\n" : "\n"),
+  writes: [] as string[],
+  waiting: [] as (() => void)[],
+};
 declare global {
   interface Window {
     state: typeof state;
     release(): void;
+    checked(): void;
     editor: { dirty: boolean; save: () => Promise<void> } | null;
   }
 }
@@ -34,18 +42,23 @@ const actions = {
   parseText: async () => [],
 } as unknown as Actions;
 
-createRoot(document.getElementById("root")!).render(
-  <div style={{ height: 500, display: "flex", flexDirection: "column" }}>
-    <TextStage
-      model={model}
-      actions={actions}
-      active
-      theme="light"
-      settings={DEFAULT_EDITOR_SETTINGS}
-      states={states}
-      onEditor={(h) => {
-        window.editor = h;
-      }}
-    />
-  </div>,
-);
+const root = createRoot(document.getElementById("root")!);
+const show = (checked: Message[]) =>
+  root.render(
+    <div style={{ height: 500, display: "flex", flexDirection: "column" }}>
+      <TextStage
+        model={model}
+        actions={actions}
+        active
+        theme="light"
+        settings={DEFAULT_EDITOR_SETTINGS}
+        states={states}
+        checked={checked}
+        onEditor={(h) => {
+          window.editor = h;
+        }}
+      />
+    </div>,
+  );
+window.checked = () => show([{ level: "error", text: "x has no equation", file: "/w/A.mo", line: 2 } as Message]);
+show([]);

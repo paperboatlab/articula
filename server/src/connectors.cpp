@@ -1,4 +1,5 @@
 #include "articula/import.hpp"
+#include "articula/said.hpp"
 #include "text.hpp"
 
 #include <algorithm>
@@ -91,9 +92,6 @@ int snap5(double v) {
 }
 
 std::string clean_condition(std::string s) {
-  s = unquote_all(std::move(s));
-  if (s.starts_with("if ")) s = trim(s.substr(3));
-  else if (s.starts_with("if(")) s = trim(s.substr(2));
   while (s.size() >= 2 && s.front() == '(' && s.back() == ')') {
     int depth = 0;
     bool wraps_all = true;
@@ -621,6 +619,14 @@ std::vector<IconPort> quantise_ports(const std::vector<RawPort>& raw, ImportNoti
 
 std::string connector_color(Omc& omc, const std::string& cls);
 
+std::vector<Declared> declared_in(Omc& omc, const std::string& cls) {
+  try {
+    return declared(parse_value(omc.call("list(" + cls + ")")).atom, short_name(cls));
+  } catch (const Said&) {  // text that isn't read here
+    return {};
+  }
+}
+
 void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPort>& out_ports,
                         std::map<std::string, ConnectorDef>& out_connectors, ImportNotice& notice) {
   ResolverState st{omc};
@@ -635,7 +641,7 @@ void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPo
 
   for (const auto& cls : class_order) {
     const OmValue comps = parse_value(omc.call("getComponents(" + cls + ")"));
-    const OmValue annos = parse_value(omc.call("getComponentAnnotations(" + cls + ")"));
+    std::optional<std::vector<Declared>> own;  // read at its first connector
 
     for (std::size_t i = 0; i < comps.size(); ++i) {
       const OmValue& c = comps[i];
@@ -747,11 +753,13 @@ void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPo
         if (!dim.empty()) rp.array = dim;
       }
 
-      // Conditional `if <expr>`: 1-based index in `cls`
-      const std::string cond_raw = omc.call("getNthComponentCondition(" + cls + ", " + std::to_string(i + 1) + ")");
-      rp.condition = clean_condition(cond_raw);
-
-      if (i < annos.size()) parse_placement(annos[i], rp);
+      if (!own) own = declared_in(omc, cls);
+      if (const auto it = std::ranges::find(*own, comp_id, &Declared::name); it != own->end()) {
+        rp.condition = clean_condition(it->condition);
+        try {
+          if (!it->annotation.empty()) parse_placement(parse_value(it->annotation), rp);
+        } catch (const OmcAnswerError&) {}  // it stands where one without a Placement does
+      }
       out_ports.push_back(std::move(rp));
     }
   }

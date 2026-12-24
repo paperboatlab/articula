@@ -47,11 +47,10 @@ std::string first_string(std::string_view expr) {
 std::string edited_class(std::string_view expr) {
   // where each edit names its class, the first argument being 0
   static const std::map<std::string_view, std::size_t> edits = {
-      {"addClassAnnotation", 0},     {"addComponent", 2},
-      {"addConnection", 2},          {"deleteComponent", 1},
-      {"deleteConnection", 2},       {"setComponentModifierValue", 0},
-      {"setComponentProperties", 0}, {"setElementModifierValue", 0},
-      {"setParameterValue", 0},      {"updateComponent", 2},
+      {"addClassAnnotation", 0},        {"addComponent", 2},           {"addConnection", 2},
+      {"deleteComponent", 1},           {"deleteConnection", 2},       {"renameComponentInClass", 0},
+      {"setComponentModifierValue", 0}, {"setComponentProperties", 0}, {"setElementModifierValue", 0},
+      {"setElementAnnotation", 0},      {"setParameterValue", 0},      {"updateComponent", 2},
       {"updateConnection", 0}};
   const auto edit = edits.find(called(expr));
   if (edit == edits.end()) return "";
@@ -71,6 +70,7 @@ std::string edited_class(std::string_view expr) {
         std::string_view cls = expr.substr(start, i - start);
         while (!cls.empty() && std::isspace(static_cast<unsigned char>(cls.front()))) cls.remove_prefix(1);
         while (!cls.empty() && std::isspace(static_cast<unsigned char>(cls.back()))) cls.remove_suffix(1);
+        if (edit->first == "setElementAnnotation") cls = cls.substr(0, cls.rfind('.'));  // M.part: the class is M
         return std::string(cls);
       }
       start = i + 1;
@@ -163,6 +163,7 @@ const std::set<std::string_view>& reading_functions() {
                                                    "deleteClass",
                                                    "deleteComponent",
                                                    "deleteConnection",
+                                                   "diffModelicaFileListings",
                                                    "filterSimulationResults",
                                                    "getAnnotationModifierValue",
                                                    "getAnnotationNamedModifiers",
@@ -170,13 +171,13 @@ const std::set<std::string_view>& reading_functions() {
                                                    "getClassInformation",
                                                    "getClassNames",
                                                    "getClassRestriction",
-                                                   "getComponentAnnotations",
                                                    "getComponentModifierNames",
                                                    "getComponentModifierValue",
                                                    "getComponents",
                                                    "getConnectionCount",
                                                    "getDerivedClassModifierValue",
                                                    "getDocumentationAnnotation",
+                                                   "getElementAnnotation",
                                                    "getErrorString",
                                                    "getExtendsModifierNames",
                                                    "getExtendsModifierValue",
@@ -186,7 +187,6 @@ const std::set<std::string_view>& reading_functions() {
                                                    "getInheritedClasses",
                                                    "getModelicaPath",
                                                    "getModelInstanceAnnotation",
-                                                   "getNthComponentCondition",
                                                    "getNthConnection",
                                                    "getNthConnectionAnnotation",
                                                    "getNthImport",
@@ -206,11 +206,13 @@ const std::set<std::string_view>& reading_functions() {
                                                    "parseString",
                                                    "readFile",
                                                    "regularFileExists",
+                                                   "renameComponentInClass",
                                                    "save",
                                                    "saveTotalModel",
                                                    "setCommandLineOptions",
                                                    "setComponentModifierValue",
                                                    "setComponentProperties",
+                                                   "setElementAnnotation",
                                                    "setElementModifierValue",
                                                    "setParameterValue",
                                                    "setSourceFile",

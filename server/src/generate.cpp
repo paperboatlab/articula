@@ -3870,21 +3870,13 @@ std::set<std::string> probes(Omc& omc, const std::string& model, std::vector<std
                              std::set<std::string>& hidden) {
   std::set<std::string> out;
   const OmValue comps = parse_value(omc.call("getComponents(" + model + ")"));
-  const OmValue notes = parse_value(omc.call("getComponentAnnotations(" + model + ")"));
   for (const auto& c : comps.items) {
     if (c.size() > 1) components.push_back(c[1].atom);
     if (c.size() > 3 && c[3].atom == "protected") hidden.insert(c[1].atom);
   }
-  for (std::size_t i = 0; i < comps.size() && i < notes.size(); ++i) {
-    std::string text;
-    for (const auto& a : notes[i].items) text += a.atom;
-    std::string compact;
-    for (const char c : text)
-      if (!std::isspace(static_cast<unsigned char>(c))) compact += c;
-    if (compact.find("__paperboat") != std::string::npos && compact.find("probe=true") != std::string::npos &&
-        comps[i].size() > 1)
-      out.insert(comps[i][1].atom);
-  }
+  for (const Declared& c : declared_in(omc, model))
+    if (c.annotation.find("__paperboat") != std::string::npos && c.annotation.find("probe=true") != std::string::npos)
+      out.insert(c.name);
   return out;
 }
 
@@ -3944,18 +3936,12 @@ void unfold(Unfolded& u) {
   // The model's own public parameters, not final and not Evaluate = true: their declared types.
   std::map<std::string, std::string> type_of;
   const OmValue comps = parse_value(omc.call("getComponents(" + u.model + ")"));
-  const OmValue notes = parse_value(omc.call("getComponentAnnotations(" + u.model + ")"));
-  for (std::size_t i = 0; i < comps.size(); ++i) {
-    const OmValue& c = comps[i];
+  for (const OmValue& c : comps.items) {
     if (c.size() < 9 || c[3].atom != "public" || c[4].atom != "false" || c[8].atom != "parameter") continue;
-    std::string note;
-    if (i < notes.size())
-      for (const auto& a : notes[i].items)
-        for (const char ch : a.atom)
-          if (!std::isspace(static_cast<unsigned char>(ch))) note += ch;
-    if (note.find("Evaluate=true") != std::string::npos) continue;
     type_of[c[1].atom] = c[0].atom;
   }
+  for (const Declared& c : declared_in(omc, u.model))
+    if (c.annotation.find("Evaluate=true") != std::string::npos) type_of.erase(c.name);
   if (type_of.empty()) return;
   const std::string flat = parse_value(omc.call("instantiateModel(" + u.model + ")", std::chrono::minutes(2))).atom;
   omc.errors();

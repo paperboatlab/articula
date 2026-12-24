@@ -4,6 +4,7 @@
 #include "articula/said.hpp"
 #include "articula/screen.hpp"
 #include "articula/posix.hpp"
+#include "articula/write.hpp"
 #include "shared.hpp"
 #include "text.hpp"
 
@@ -337,21 +338,25 @@ std::string_view name(OmcState state) {
 
 struct Omc::Impl {
   Options options;
-  std::recursive_mutex mutex;    // the queue: one request in flight, held from its check (judge) to its answer
-  int control = -1;              // the paperboatd connection: the lease lives as long as it stays open
-  int runtime = -1;              // <ipc>/runtime.sock, paperboat-runtime/0
+  std::recursive_mutex mutex;  // the queue: one request in flight, held from its check (judge) to its answer
+  // the paperboatd connection (the lease lives as long as it stays open) and <ipc>/runtime.sock, paperboat-runtime/0;
+  // atomic, as a stop cuts them from its own thread while a start waits on them
+  std::atomic<int> control = -1;
+  std::atomic<int> runtime = -1;
   std::atomic<int> next_id = 1;  // the queue's requests, and Cancel's runtime.cancel from another thread
   json lease;
-  // host folder → the path omc sees (the lease's mounts); empty natively, where they are the same
-  std::vector<std::pair<std::string, std::string>> paths;
+  // read by any thread (a window that opens, an export, a library's install): written under state_mutex
+  using Paths = std::vector<std::pair<std::string, std::string>>;
+  Paths paths;  // host folder → the path omc sees (the lease's mounts); empty natively, where they are the same
   fs::path workdir;
   std::string version;
   std::string backend;
   OmcState state = OmcState::Ready;
   int restarts = 0;  // in a row
   bool started_once = false;
-  bool shutting_down = false;          // a stop was asked for; never start again
-  std::atomic<bool> cancelled{false};  // Cancel ended the call in flight: fail it, don't retry it
+  std::atomic<bool> shutting_down{false};  // a stop was asked for; never start again
+  std::atomic<bool> starting{false};       // start() is at work, holding the queue for as long as paperboatd takes
+  std::atomic<bool> cancelled{false};      // Cancel ended the call in flight: fail it, don't retry it
   // runtime.cancel (paperboat#1): the lease a running session in a container holds ("" natively or while none runs).
   // Cancel asks it on the lease's connection, from its own thread: set once the session runs, cleared before the
   // connection closes.
@@ -367,6 +372,7 @@ struct Omc::Impl {
   struct Read {
     std::string digest;    // what the file held then
     bool unsaved = false;  // omc holds changes of it that nobody saved: it isn't read over them
+    Edits edits = {};      // and which, of which text
   };
   std::map<fs::path, Read> read_as;
   // A shared hub whose guests may run code: what the live text wrote since the server started, by file, from what each
@@ -445,6 +451,7 @@ struct Omc::Impl {
   mutable std::mutex state_mutex;
   std::string last_raw;  // getErrorString() as the last drain saw it
   std::vector<OmcMessage> last_msgs;
+  std::set<std::string> last_classes;
   std::string failure;  // why omc failed, in paperboatd's words (#268); "" unless failed
 
   void set_state(OmcState s, std::string why = "") {
@@ -501,15 +508,27 @@ struct Omc::Impl {
     fs::create_directories(sock.parent_path());
     posix::spawn_daemon(d, {"--socket", sock.string()}, (sock.parent_path() / "paperboatd.log").string());
     for (int i = 0; i < 200; ++i) {  // up to 20 s: a first start probes podman and docker
+      not_stopped();
       std::this_thread::sleep_for(100ms);
       if (const int fd = connect_unix(sock); fd >= 0) return fd;
     }
     throw OmcError("paperboatd did not start; see " + (sock.parent_path() / "paperboatd.log").string());
   }
 
-  void start() {
+  void not_stopped() const {
     if (shutting_down) throw OmcError("omc is shutting down");
+  }
+
+  // A stop may come at any point: it cuts the connections made by then (Omc::shutdown), and what is made after sees it.
+  void start() {
+    starting = true;
+    const struct Done {
+      std::atomic<bool>& starting;
+      ~Done() { starting = false; }
+    } done{starting};
+    not_stopped();
     control = open_control();
+    not_stopped();
     json args = {{"runtime", options.runtime}, {"mode", "session"}, {"owner", "articula:" + options.project.string()}};
     if (!options.project.empty()) {
       args["project"] = fs::absolute(options.project).string(),
@@ -518,27 +537,36 @@ struct Omc::Impl {
       if (!options.writable_project) args["readonly"] = true;
     }
     lease = control_call("acquire", args);
-    backend = lease.value("backend", "");
-    workdir = lease.value("work", "");
-    paths.clear();
-    if (backend != "native") {  // the manifest's default mounts (paperboat/docs/control.md)
-      if (!options.project.empty()) paths.emplace_back(fs::absolute(options.project).string(), "/work/project");
-      paths.emplace_back(lease.value("work", ""), "/work/out");
-      paths.emplace_back(lease.value("deps", ""), "/work/deps");
+    Paths mounts;
+    if (lease.value("backend", "") != "native") {  // the manifest's default mounts (paperboat/docs/control.md)
+      if (!options.project.empty()) mounts.emplace_back(fs::absolute(options.project).string(), "/work/project");
+      mounts.emplace_back(lease.value("work", ""), "/work/out");
+      mounts.emplace_back(lease.value("deps", ""), "/work/deps");
       // the user volume: your libraries, in every workspace (the owner, 2026-12-06); a paperboatd before it said none
-      if (!lease.value("user", "").empty()) paths.emplace_back(lease.value("user", ""), "/work/user");
+      if (!lease.value("user", "").empty()) mounts.emplace_back(lease.value("user", ""), "/work/user");
+    }
+    {
+      std::lock_guard lock(state_mutex);
+      backend = lease.value("backend", "");
+      workdir = lease.value("work", "");
+      paths = std::move(mounts);
     }
     const fs::path sock = fs::path(lease.value("ipc", "")) / "runtime.sock";
     for (const auto until = Clock::now() + 5min;
          (runtime = connect_unix(sock)) < 0;) {  // the image may still be pulling
       if (Clock::now() > until) throw OmcError("omc did not start (" + sock.string() + ")");
       if (const std::string why = ended(); !why.empty()) throw OmcError(why);
+      not_stopped();
       std::this_thread::sleep_for(100ms);
     }
+    not_stopped();
     json hello;
     if (!read_frame(hello, Clock::now() + 2min) || hello.value("type", "") != "hello")
       throw OmcError("omc said no hello");
-    version = hello["runtime"].value("version", "");
+    {
+      std::lock_guard lock(state_mutex);
+      version = hello["runtime"].value("version", "");
+    }
     started_once = true;
     exchange("cd(" + quote(workdir.string()) + ")",
              options.timeout);  // builds and results land in the lease's work folder
@@ -574,6 +602,14 @@ struct Omc::Impl {
     return true;
   }
 
+  // Ends connections from another thread than the session's own. Under stop()'s lock: a number it lets go could be
+  // another window's connection by then.
+  void cut(std::initializer_list<const std::atomic<int>*> connections) {
+    std::lock_guard lock(cancel_mutex);
+    for (const std::atomic<int>* connection : connections)
+      if (const int fd = *connection; fd >= 0) ::shutdown(fd, SHUT_RDWR);
+  }
+
   // The lease goes with its connection: closing it releases omc, wherever it runs.
   void stop() {
     std::lock_guard lock(cancel_mutex);
@@ -583,12 +619,17 @@ struct Omc::Impl {
     runtime = control = -1;
   }
 
+  // a copy: a long text is gone through without the lock
+  Paths paths_now() const {
+    std::lock_guard lock(state_mutex);
+    return paths;
+  }
   std::string to_omc(std::string s) const {
-    for (const auto& [host, inside] : paths) s = replace_all(std::move(s), host, inside);
+    for (const auto& [host, inside] : paths_now()) s = replace_all(std::move(s), host, inside);
     return s;
   }
   std::string from_omc(std::string s) const {
-    for (const auto& [host, inside] : paths) s = replace_all(std::move(s), inside, host);
+    for (const auto& [host, inside] : paths_now()) s = replace_all(std::move(s), inside, host);
     return s;
   }
 
@@ -617,12 +658,26 @@ struct Omc::Impl {
 
   // exchange, noting what a loadFile reads: taken before omc reads it, so that a change meanwhile shows
   std::optional<std::string> load(std::string_view expr, std::chrono::milliseconds timeout) {
-    allow::Contents seen;
-    if (expr.starts_with("loadFile(")) seen = allow::read_by(first_string(expr));
+    std::map<fs::path, Read> seen;
+    if (expr.starts_with("loadFile("))
+      for (auto& [file, held] : allow::read_by(first_string(expr)))
+        keep_text(file, seen.emplace(file.lexically_normal(), Read{std::move(held)}).first->second);
     auto out = exchange(expr, timeout);
     if (out == "true")
-      for (auto& [file, held] : seen) read_as.insert_or_assign(file.lexically_normal(), Read{std::move(held)});
+      for (auto& [file, read] : seen) read_as.insert_or_assign(file, std::move(read));
     return out;
+  }
+
+  // The text `file` holds, which is what omc reads, of a file of the project: a library's isn't edited.
+  void keep_text(const fs::path& file, Read& read) const {
+    const fs::path within = file.lexically_relative(options.project);
+    if (within.empty() || *within.begin() == "..") return;
+    try {
+      std::string text = read_whole(file);
+      read.digest = allow::sha256(text);
+      read.edits.text = std::move(text);
+    } catch (const Said&) {  // gone or unreadable: the digest it had says so
+    }
   }
 
   // omc's answer to `expr`, asked with the session up and past every check: a session that gives none is an error.
@@ -810,6 +865,12 @@ struct Omc::Impl {
           if ((expr.starts_with("loadModel(") || expr.starts_with("loadFile(")) && *out == "true")
             if (std::find(replay.begin(), replay.end(), expr) == replay.end()) replay.emplace_back(expr);
           if (*out != "false") edited(expr, timeout);
+          if (expr == "getClassNames()") {
+            std::set<std::string> held;
+            for (const auto& c : parse_value(*out).items) held.insert(c.atom);
+            std::lock_guard said(state_mutex);
+            last_classes = std::move(held);
+          }
           set_state(OmcState::Ready);
           return *out;
         }
@@ -1011,8 +1072,33 @@ void Omc::saves(const fs::path& of, bool held, const std::function<void()>& writ
   write();
   if (Impl::Read* read = impl_->record(of)) {
     read->unsaved = false;
-    if (held && was_current) read->digest = allow::digest(of);
+    read->edits = {};
+    if (held && was_current) {
+      read->digest = allow::digest(of);
+      impl_->keep_text(of, *read);
+    }
   }
+}
+
+void Omc::holds_unsaved(const fs::path& file) {
+  const std::lock_guard lock(impl_->mutex);
+  if (Impl::Read* read = impl_->record(file)) read->unsaved = true;
+}
+
+void Omc::made(const fs::path& file, Edit edit) {
+  const std::lock_guard lock(impl_->mutex);
+  if (Impl::Read* read = impl_->record(file)) read->edits.made.push_back(std::move(edit));
+}
+
+Omc::Edits Omc::edits(const fs::path& file) {
+  const std::lock_guard lock(impl_->mutex);
+  const Impl::Read* read = impl_->record(file);
+  return read ? read->edits : Edits{};
+}
+
+void Omc::took_back(const fs::path& file) {
+  const std::lock_guard lock(impl_->mutex);
+  if (Impl::Read* read = impl_->record(file)) read->unsaved = false, read->edits.made.clear();
 }
 
 bool Omc::changed_outside(const fs::path& file) {
@@ -1083,9 +1169,14 @@ std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) 
   return impl_->call(expr, timeout, check);
 }
 
+std::unique_lock<std::recursive_mutex> Omc::alone() { return std::unique_lock(impl_->mutex); }
+
 void Omc::shutdown() {
-  std::lock_guard lock(impl_->mutex);
   impl_->shutting_down = true;
+  // A start holds the queue's lock while paperboatd makes a machine or pulls an image, for minutes: its connections are
+  // cut, so it fails at once, and the lease it asked for goes with them (#411).
+  if (impl_->starting) impl_->cut({&impl_->control, &impl_->runtime});
+  std::lock_guard lock(impl_->mutex);
   impl_->stop();
 }
 
@@ -1102,7 +1193,7 @@ void Omc::cancel() {
   // Not under the queue's lock (the call it ends holds it). omc can't stop a call, so the session
   // ends; the next call starts a new one and loads again what this one had.
   impl_->cancelled = true;
-  if (const int fd = impl_->runtime; fd >= 0) ::shutdown(fd, SHUT_RDWR);
+  impl_->cut({&impl_->runtime});
 }
 
 int Omc::cancel_run() {
@@ -1132,6 +1223,11 @@ std::vector<OmcMessage> Omc::last_messages() const {
   return impl_->last_msgs;
 }
 
+std::set<std::string> Omc::last_classes() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->last_classes;
+}
+
 std::string Omc::take_errors() {
   std::lock_guard lock(impl_->state_mutex);
   std::string raw = std::move(impl_->last_raw);
@@ -1153,14 +1249,23 @@ OmcState Omc::state() const {
   std::lock_guard lock(impl_->state_mutex);
   return impl_->state;
 }
-std::string Omc::version() const { return impl_->version; }
+std::string Omc::version() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->version;
+}
 std::string Omc::error() const {
   std::lock_guard lock(impl_->state_mutex);
   return impl_->failure;
 }
 void Omc::on_status(StatusFn fn) { impl_->status_fn = std::move(fn); }
-std::string Omc::workdir() const { return impl_->workdir.string(); }
-std::string Omc::mode() const { return impl_->backend; }
+std::string Omc::workdir() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->workdir.string();
+}
+std::string Omc::mode() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->backend;
+}
 std::string Omc::omc_path(const std::string& host) const { return impl_->to_omc(host); }
 std::string Omc::host_path(const std::string& omc) const { return impl_->from_omc(omc); }
 
@@ -1214,8 +1319,6 @@ const std::vector<std::string>& allowed_calls() {
       "loadFile",
       "getClassNames",
       "getComponents",
-      "getComponentAnnotations",
-      "getNthComponentCondition",
       "getInheritedClasses",
       "getClassRestriction",
       "isConnector",
@@ -1246,10 +1349,12 @@ const std::vector<std::string>& allowed_calls() {
       "uriToFilename",     // read-only: where a modelica:// URI points (an import writes a file as one)
       "getComponentModifierNames",
       "getNthConnectionAnnotation",
+      "getElementAnnotation",  // read-only: a part's Placement as it is written, to move it and to put it back
       "getParameterNames",
       "getParameterValue",  // read-only: the canvas
       "setParameterValue",
       "setComponentProperties",
+      "renameComponentInClass",  // made in the class's text (page_call): omc's own leaves the old name in modifiers
       "updateComponent",
       "updateConnection",
       "setElementModifierValue",  // the component dialog: an array's `each fixed`, merged into its modifier

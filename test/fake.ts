@@ -413,6 +413,10 @@ export function createFakeStudio(options: FakeStudioOptions = {}): FakeStudio {
       notify();
     },
 
+    async setParams(values: [string, string][]): Promise<void> {
+      for (const [path, value] of values) await api.setParam(path, value);
+    },
+
     async addVariable(name: string, value: string, isPrivate: boolean): Promise<void> {
       calls.push({ method: "addVariable", args: [name, value, isPrivate] });
       const num = Number(value);

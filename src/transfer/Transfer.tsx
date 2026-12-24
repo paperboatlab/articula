@@ -23,7 +23,7 @@ import type { OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
 import { HELP } from "../shell/docs.ts";
-import { useGuestWhy } from "../shell/guest.ts";
+import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
 
 export type Run = { t: number[]; series: Record<string, (number | null)[]> };
 type TomlValue = unknown;
@@ -315,10 +315,9 @@ export function ArticulaTransfer({
   onClose: () => void;
 }) {
   const name = model?.name ?? "";
-  // a guest's dialog: nothing to import (no file list), no other folder to export into
-  const importOff = useGuestWhy("import-as");
-  const folderOff = useGuestWhy("export.folder");
-  const imports = importKinds(model).map((k) => (importOff ? { ...k, why: importOff } : k));
+  const guest = useIsGuest();
+  const folderOff = useGuestWhy("export.folder"); // no other folder for a guest to export into
+  const imports = importKinds(model);
   const rel = (f: string) => (f.startsWith(root + "/") ? f.slice(root.length + 1) : f);
   const modelDir = model?.file ? rel(model.file).split("/").slice(0, -1).join("/") : "";
   const [o, setO] = useState<Opts>({
@@ -347,12 +346,12 @@ export function ArticulaTransfer({
 
   // the workspace's files, for an import to pick from
   useEffect(() => {
-    void omc.op<{ path: string; kind: string }[]>("hub_files", { root }).then(
+    void hubList(omc, root, guest).then(
       // paths relative to the root
       (t) => setFiles((Array.isArray(t) ? t : []).filter((e) => e.kind === "file").map((e) => e.path)),
       () => setFiles([]),
     );
-  }, [omc, root]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [omc, root, guest]); // eslint-disable-line react-hooks/exhaustive-deps
   const fits = (f: string, types: string[]) => types.some((t) => f.endsWith("." + t));
   // the first file that fits; for a linear model, one named like a design first (lqr, lin, gain)
   const pick = (k: string, types: string[]) =>
@@ -440,21 +439,16 @@ export function ArticulaTransfer({
     const file = pick(k, importKinds(model).find((x) => x.id === k)!.types as string[]);
     if (!data.text || data.file !== file) throw new Error(`couldn't read ${file || "the file"}`);
     if (k === "parameters") {
-      const rows = paramRows();
-      for (const r of rows.filter((r) => r.changes))
-        await api.setParam(o.into ? `${o.into}.${r.name}` : r.name, r.value);
-      onDone(
-        say("articula.msg.parameters-set", { count: rows.filter((r) => r.changes).length, into: o.into || name, file }),
-        "import",
-      );
+      const changes = paramRows().filter((r) => r.changes);
+      if (changes.length) await api.setParams(changes.map((r) => [o.into ? `${o.into}.${r.name}` : r.name, r.value]));
+      onDone(say("articula.msg.parameters-set", { count: changes.length, into: o.into || name, file }), "import");
     } else if (k === "table") {
       const head = header(),
         cols = (o.columns.length ? o.columns : head.slice(1, 2)).map((c) => head.indexOf(c) + 1);
       const mods = tableMods(data.text, cols, o.smooth);
       if ("why" in mods) throw new Error(`${file}: ${mods.why}`);
       const n = fresh(o.name || "table");
-      await api.addComponent("Modelica.Blocks.Sources.CombiTimeTable", n, at);
-      for (const [p, v] of Object.entries(mods)) await api.setParam(`${n}.${p}`, v);
+      await api.addComponent("Modelica.Blocks.Sources.CombiTimeTable", n, at, [], mods);
       onDone(say("articula.msg.table-added", { name: n, file }), "import");
     } else if (k === "linear") {
       const b = linearBlock(parseToml(data.text) as Record<string, TomlValue>);
@@ -468,8 +462,7 @@ export function ArticulaTransfer({
               .replace(/\.[^.]+$/, ""),
           ).replace(/[^A-Za-z0-9_]/g, "_"),
       );
-      await api.addComponent(b.cls, n, at);
-      for (const [p, v] of Object.entries(b.mods)) await api.setParam(`${n}.${p}`, v);
+      await api.addComponent(b.cls, n, at, [], b.mods);
       onDone(say("articula.msg.block-added", { name: n, class: b.cls.split(".").pop() ?? b.cls, file }), "import");
     }
   };
@@ -899,7 +892,7 @@ export function ArticulaTransfer({
             m === "export"
               ? SAY[k]
               : k === "parameters"
-                ? "Changes the modifiers: one undo step each"
+                ? `Changes ${o.into ? "the modifiers" : "the model's own parameters"}: Undo takes them back`
                 : "Adds a component to the model: Undo takes it back"
           }
           onKind={(m, k) => {

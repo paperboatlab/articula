@@ -1,9 +1,12 @@
 // What each StudioApi action sends to omc, as plain data: the expressions, or the words why not.
 // The hook in index.tsx only runs them; a test can read them here.
 
-import { type IconDef } from "@paperboatlab/ui/canvas";
+import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
+import { syncPortsWithEntries } from "../icon/look.ts";
 import type { Connection, StudioModel } from "../model/types.ts";
 import * as x from "./exprs.ts";
+import { movedOnIcon, plateExtent } from "./read.ts";
+import { freshName } from "./splice.ts";
 import { endOf, hasWire, portOf, split, wireError } from "./wires.ts";
 
 /** "R1.R" sets a part's modifier; "J" a top-level parameter's default, made (public) first when it isn't there. */
@@ -24,6 +27,13 @@ export function setParamExprs(model: StudioModel, path: string, value: string): 
     : addVariableExprs(model, path, value, false);
 }
 
+/** Refused in words: a name that no parameter can have, or that something in the model has. */
+function free(model: StudioModel, name: string) {
+  if (!/^[A-Za-z_]\w*$/.test(name)) throw new Error(`${name || "an empty name"} isn't a Modelica name`);
+  if (model.params.some((p) => p.id === name) || model.components.some((c) => c.name === name))
+    throw new Error(`${name} is taken`);
+}
+
 /** `parameter Real name = value`, in the protected section when private. */
 export function addVariableExprs(
   model: StudioModel,
@@ -32,9 +42,7 @@ export function addVariableExprs(
   isPrivate: boolean,
   cls = "Real",
 ): string[] {
-  if (!/^[A-Za-z_]\w*$/.test(name)) throw new Error(`${name || "an empty name"} isn't a Modelica name`);
-  if (model.params.some((p) => p.id === name) || model.components.some((c) => c.name === name))
-    throw new Error(`${name} is taken`);
+  free(model, name);
   return [
     x.addPlain(model.name, cls, name),
     x.setVariable(model.name, name, isPrivate),
@@ -42,11 +50,9 @@ export function addVariableExprs(
   ];
 }
 
-const reads = (name: string) => new RegExp(`(?<![\\w.])${name}(?!\\w)`, "g");
-
 /** Where a top-level parameter is read: "R1.R" for a modifier, "k" for another parameter's binding. */
 export function usesOf(model: StudioModel, name: string): string[] {
-  const re = reads(name);
+  const re = x.reads(name);
   return [
     ...model.components.flatMap((c) =>
       Object.entries(c.params)
@@ -59,20 +65,20 @@ export function usesOf(model: StudioModel, name: string): string[] {
   ];
 }
 
-/** omc's renameComponent crashes, so: the new one, every reader rewritten, the old one gone. */
 export function renameVariableExprs(model: StudioModel, from: string, to: string): string[] {
-  const p = model.params.find((q) => q.id === from);
-  if (!p) throw new Error(`no variable ${from}`);
   if (from === to) return [];
-  const re = reads(from);
-  const out = addVariableExprs(model, to, String(p.default), !!p.private, p.modelica ?? "Real");
-  for (const c of model.components)
-    for (const [k, v] of Object.entries(c.params))
-      if (v.match(re)) out.push(x.setModifier(model.name, `${c.name}.${k}`, v.replace(re, to)));
-  for (const q of model.params)
-    if (q.id !== from && typeof q.default === "string" && q.default.match(re))
-      out.push(x.setParameter(model.name, q.id, q.default.replace(re, to)));
-  return [...out, x.deleteComponent(model.name, from)];
+  free(model, to);
+  return [x.rename(model.name, from, to)];
+}
+
+/** The parameters of `was` that have another name in `now`, old to new: a new name leaves each in its place. */
+export function newNames(was: StudioModel, now: StudioModel): Map<string, string> {
+  const ids = (m: StudioModel) => m.params.map((p) => p.id);
+  const [old, is] = [ids(was), ids(now)];
+  const renamed = old.flatMap((id, i): [string, string][] =>
+    is.includes(id) || old.includes(is[i]!) ? [] : [[id, is[i]!]],
+  );
+  return new Map(old.length === is.length ? renamed : []);
 }
 
 export function removeVariableExprs(model: StudioModel, name: string): string[] {
@@ -159,58 +165,98 @@ export function entryExprs(model: StudioModel, kind: "input" | "output", target:
   ];
 }
 
-/** The Look tab's port placement, written back as each entry's iconTransformation (the inverse of the importer's quantise_ports). */
-export function iconPortExprs(model: StudioModel, icon: IconDef): string[] {
-  const halfW = 100 * (icon.w ?? 1);
-  const halfH = 100 * (icon.h ?? 1);
+type Extent = [number, number, number, number];
+/** Where a connector stands on the icon (the inverse of the importer's quantise_ports). */
+const onEdge = ({ side, at }: IconPort, [x1, y1, x2, y2]: Extent): [number, number] =>
+  side === "left" || side === "right"
+    ? [side === "left" ? x1 : x2, y2 - (at / 100) * (y2 - y1)]
+    : [x1 + (at / 100) * (x2 - x1), side === "top" ? y2 : y1];
+
+/** The connectors moved on the icon, each one's new place there and nothing else (#535). One that stays is left as its
+ *  file has it. `written`: a connector's Placement as its class has it. The icon keeps its coordinates while its plate
+ *  stays; another plate brings its own. */
+export async function iconPortExprs(
+  model: StudioModel,
+  icon: IconDef,
+  written: (part: string) => Promise<string>,
+): Promise<string[]> {
+  const was = syncPortsWithEntries(model.icon, model.entries);
+  const extent = model.iconExtent ?? plateExtent(was);
+  const stays = plateExtent(was).join() === plateExtent(icon).join();
   const out: string[] = [];
   for (const port of icon.ports ?? []) {
     const part = model.components.find((c) => c.name === port.id);
     if (!part) continue;
-    const along = port.at / 100;
-    const at: [number, number] =
-      port.side === "left"
-        ? [-halfW, halfH - along * 2 * halfH]
-        : port.side === "right"
-          ? [halfW, halfH - along * 2 * halfH]
-          : [-halfW + along * 2 * halfW, port.side === "top" ? halfH : -halfH];
-    out.push(x.updateComponent(model.name, part.class, part.name, part.placement, at));
+    const old = was.ports?.find((p) => p.id === port.id);
+    const to = onEdge(port, stays ? extent : plateExtent(icon));
+    if (old?.side === port.side && onEdge(old, extent).join() === to.join()) continue;
+    const place = movedOnIcon(await written(part.name), old?.side ?? port.side, port.side, to, extent);
+    out.push(x.updateComponent(model.name, part.class, part.name, part.placement, place));
   }
   return out;
 }
 
-export function removeEntryExprs(model: StudioModel, entry: string): string[] {
-  const wires = model.connections.filter((c) => c.a === entry || c.b === entry);
-  return [...wires.map((w) => x.deleteConnection(model.name, w.a, w.b)), x.deleteComponent(model.name, entry)];
-}
+export const removeEntryExprs = (model: StudioModel, entry: string) => removeExprs(model, [entry], []);
 
-/** Delete parts (and every wire on them) and the wires picked, wires first. */
+/** Delete parts (and every wire on them) and the wires picked, wires first. A part takes along the wires on it that
+ *  have no name here. */
 export function removeExprs(model: StudioModel, names: string[], wires: Connection[]): string[] {
   const gone = new Set(names);
-  const cut = [...wires, ...model.connections.filter((c) => gone.has(split(c.a).part) || gone.has(split(c.b).part))];
+  const part = (end: string) => end.split(/[.[]/)[0]!;
+  const on = (w: Connection) => gone.has(part(w.a)) || gone.has(part(w.b));
+  const picked = wires.find((w) => !x.isNamed(w) && !on(w));
+  if (picked)
+    throw new Error(
+      `The wire from ${part(picked.a)} to ${part(picked.b)} has an index that is no number, as in a loop: delete it in the Text view`,
+    );
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const w of cut) {
+  for (const w of [...wires, ...model.connections.filter(on)]) {
     const k = [w.a, w.b].sort().join("|");
-    if (!seen.has(k)) out.push(x.deleteConnection(model.name, w.a, w.b));
+    if (!seen.has(k) && x.isNamed(w)) out.push(x.deleteConnection(model.name, w.a, w.b));
     seen.add(k);
   }
   return [...out, ...names.map((n) => x.deleteComponent(model.name, n))];
 }
 
-/** The nearest free grid spot at or after `from` (a drop, the view's centre): parts never land on one another. */
+/** The nearest free grid spot at or after `from` (the view's centre): parts never land on one another. `dropped`: `from`
+ *  is where somebody dropped it, and is kept unless a part lies there. */
 export function freeSpot(
   model: StudioModel,
   from: { x: number; y: number } = { x: 200, y: 160 },
+  dropped = false,
 ): { x: number; y: number; rotation: 0 } {
-  const taken = (p: { x: number; y: number }) =>
-    model.components.some((c) => Math.abs(c.placement.x - p.x) < 100 && Math.abs(c.placement.y - p.y) < 80);
+  const taken = (p: { x: number; y: number }, w = 100, h = 80) =>
+    model.components.some((c) => Math.abs(c.placement.x - p.x) < w && Math.abs(c.placement.y - p.y) < h);
   const start = { x: x.snap(from.x), y: x.snap(from.y) };
+  if (dropped && !taken(start, 40, 40)) return { ...start, rotation: 0 };
   for (let i = 0; i < 200; i++) {
     const p = { x: start.x + (i % 6) * 140, y: start.y + Math.floor(i / 6) * 120 };
     if (!taken(p)) return { ...p, rotation: 0 };
   }
   return { ...start, rotation: 0 };
+}
+
+/** A copy beside each of the parts `names`, with its modifiers, as one edit; and what the copies are called. */
+export function duplicateExprs(model: StudioModel, names: string[]): { exprs: string[]; made: string[] } {
+  const parts = [...model.components];
+  const exprs: string[] = [];
+  const made: string[] = [];
+  for (const { class: cls, placement, params } of model.components.filter((c) => names.includes(c.name))) {
+    const { rotation, mirror } = placement;
+    const spot = freeSpot({ ...model, components: parts }, { x: placement.x + 40, y: placement.y + 40 });
+    const name = freshName(
+      cls,
+      parts.map((c) => c.name),
+    );
+    const at = { ...spot, rotation, mirror };
+    exprs.push(x.addComponent(model.name, cls, name, at));
+    for (const [param, value] of Object.entries(params))
+      exprs.push(x.setModifier(model.name, `${name}.${param}`, value));
+    parts.push({ name, class: cls, params, placement: at, ports: [] });
+    made.push(name);
+  }
+  return { exprs, made };
 }
 
 /** The edits as omc calls, one per changed row: "" goes back to the class's value (the modifier removed). `each`:

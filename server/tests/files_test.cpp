@@ -30,6 +30,33 @@ TEST_CASE("the text editor reads a .mo as UTF-8; a Latin-1 one shows, and never 
   fs::remove_all(dir);
 }
 
+// The Text view reads its file on a connection of its own while omc works on a big model: the disk answers, not omc.
+TEST_CASE("read_file answers while omc is busy", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-busy-" + std::to_string(getpid()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "Slow.mo";
+  std::ofstream(file) << "model Slow\n  Real x[400];\nequation\n  for i in 1:400 loop\n"
+                         "    der(x[i]) = sum(i * j * x[j] for j in 1:400);\n  end for;\nend Slow;\n";
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  using clock = std::chrono::steady_clock;
+  const auto began = clock::now();
+  clock::time_point done;
+  std::jthread work([&] {
+    op(omc, {{"op", "instantiate_model"}, {"model", "Slow"}});
+    done = clock::now();
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const json read = op(omc, {{"op", "read_file"}, {"file", file.string()}});
+  const auto answered = clock::now();
+  work.join();
+  CHECK(read["result"]["text"].get<std::string>().starts_with("model Slow"));
+  CHECK((answered - began) * 2 < done - began);
+  fs::remove_all(dir);
+}
+
 TEST_CASE("tree lists the workspace's classes and packages", "[articula]") {
 #ifndef _WIN32
   const Store store;
@@ -97,18 +124,20 @@ TEST_CASE("tree lists a deep library whole, and marks a package the walk stops i
   fs::remove_all(dir);
 }
 
-TEST_CASE("tree lists the other folders and files below the classes, hidden ones and build output left out",
+TEST_CASE("tree lists the other folders and files below the classes of theirs, hidden ones left out (#448)",
           "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-tree-others";
   fs::remove_all(dir);
   // a hub's own folder, and the one an earlier Malachite left: both hidden, by their leading dot
-  for (const fs::path& d : {dir / "Pkg" / "Resources", dir / "design", dir / "pedal" / "Lib", dir / ".paperboat",
-                            dir / ".malachite", dir / "build", dir / "notes" / ".hidden"})
+  for (const fs::path& d : {dir / "Pkg" / "Resources", dir / "node_modules", dir / "design", dir / "pedal" / "Lib",
+                            dir / ".paperboat", dir / ".malachite", dir / "build", dir / "notes" / ".hidden"})
     fs::create_directories(d);
   std::ofstream(dir / "Pkg" / "package.mo") << "package Pkg\nend Pkg;\n";
   std::ofstream(dir / "Pkg" / "package.order") << "A\n";
   std::ofstream(dir / "Pkg" / "A.mo") << "model A\nend A;\n";
-  std::ofstream(dir / "Pkg" / "Resources" / "pic.png") << "x";  // inside a package: not listed, as before
+  std::ofstream(dir / "Pkg" / "Resources" / "pic.png") << "x";
+  std::ofstream(dir / "Pkg" / "README.md") << "# Pkg\n";
+  std::ofstream(dir / "Pkg" / ".A.mo.tmp") << "x\n";
   std::ofstream(dir / "Quick.mo") << "model Quick\nend Quick;\n";
   std::ofstream(dir / "design" / "lqr.jl") << "K = 1\n";
   std::ofstream(dir / "design" / "step.png") << "x";
@@ -121,6 +150,8 @@ TEST_CASE("tree lists the other folders and files below the classes, hidden ones
   std::ofstream(dir / "build" / "out.txt") << "x\n";
   std::ofstream(dir / "rig.psf") << "x\n";
   std::ofstream(dir / ".env") << "x\n";
+  std::ofstream(dir / "node_modules" / "x.js") << "x\n";
+  std::ofstream(dir / "rig.psf.tmp") << "x\n";  // a write in progress
 
   mo::Omc omc;  // never started: the tree reads the disk
   REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
@@ -131,14 +162,17 @@ TEST_CASE("tree lists the other folders and files below the classes, hidden ones
   for (const auto& e : tree["result"]["entries"]) classes.push_back(e["name"].get<std::string>());
   for (const auto& e : tree["result"]["others"]) {
     others.push_back(e["kind"].get<std::string>() + ":" + e["name"].get<std::string>() + ":" +
-                     std::to_string(e["depth"].get<int>()));
+                     std::to_string(e["depth"].get<int>()) + ":" + std::to_string(e["at"].get<int>()));
     CHECK(fs::path(e["path"].get<std::string>()).is_absolute());
   }
   CHECK(classes == std::vector<std::string>{"Pkg", "A", "Quick"});
-  // a plain folder whole (a .mo and a package in it too), folders before files, each by name
-  CHECK(others == std::vector<std::string>{"folder:design:0", "file:lqr.jl:1", "file:step.png:1", "folder:notes:0",
-                                           "file:intro.md:1", "folder:pedal:0", "folder:Lib:1", "file:package.mo:2",
-                                           "file:ToneFilter.mo:1", "file:rig.psf:0"});
+  // a plain folder whole (a .mo and a package in it too), folders before files, each by name; the package's own come
+  // before Quick (the entry 2), the top folder's after it
+  CHECK(others == std::vector<std::string>{"folder:Resources:1:2", "file:pic.png:2:2", "file:README.md:1:2",
+                                           "folder:build:0:3", "file:out.txt:1:3", "folder:design:0:3",
+                                           "file:lqr.jl:1:3", "file:step.png:1:3", "folder:notes:0:3",
+                                           "file:intro.md:1:3", "folder:pedal:0:3", "folder:Lib:1:3",
+                                           "file:package.mo:2:3", "file:ToneFilter.mo:1:3", "file:rig.psf:0:3"});
   fs::remove_all(dir);
 }
 

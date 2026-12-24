@@ -1,7 +1,7 @@
 // The class library behind the component browser and `/` quick-add: Modelica's packages, read
 // lazily from omc one package at a time (`getClassNames(P)`), and one flat list of every part for searching.
 
-import { rank } from "@paperboatlab/ui";
+import { indexRows, searchRows, type SearchIndex, type SearchRow } from "@paperboatlab/ui";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 
@@ -19,7 +19,7 @@ export type ComponentCardItem = {
   name: string; // e.g. "Resistor"
   full: string; // e.g. "Modelica.Electrical.Analog.Basic.Resistor"
   category: string; // e.g. "Electrical"
-  subpackage: string; // e.g. "Electrical.Analog.Basic"
+  subpackage: string; // the last two packages it is in, e.g. "Analog.Basic": a card has room for no more
   comment: string; // Docstring / description
   ports?: ComponentPortSummary[];
 };
@@ -262,7 +262,7 @@ export function makeComponentItem(full: string, comment = ""): ComponentCardItem
   const parts = full.split(".");
   const name = parts[parts.length - 1];
   const category = domainOf(full);
-  const subpackage = parts.length > 2 ? parts.slice(1, -1).join(".") : category;
+  const subpackage = parts.length > 2 ? parts.slice(1, -1).slice(-2).join(".") : category;
   const meta = KNOWN_METADATA[full];
   return {
     name,
@@ -274,36 +274,38 @@ export function makeComponentItem(full: string, comment = ""): ComponentCardItem
   };
 }
 
-/**
- * Instant fuzzy scoring for component items matching Paperboat's Browser.tsx.
- * Matches short names, full paths, categories, descriptions, and port IDs.
- */
+type Row = SearchRow & { at: number };
+const indexes = new WeakMap<readonly unknown[], SearchIndex<Row>>();
+
+/** `list` by the kit's one search, best first: by the names, then by the rest (`about`); of one name, in the package
+ *  tree's order. The index is kept as long as the list: a key press looks in the same one again. */
+function find<T>(list: readonly T[], query: string, read: (item: T) => [path: string, about: string], limit?: number) {
+  let index = indexes.get(list);
+  if (!index) {
+    index = indexRows(
+      list.map((item, at) => {
+        const [id, description] = read(item);
+        return { id, name: id.slice(id.lastIndexOf(".") + 1), description, at };
+      }),
+    );
+    indexes.set(list, index);
+  }
+  return searchRows(index, query, { every: true, limit }).map((found) => list[found.row.at]);
+}
+
+/** The parts of `category` that `query` finds, by their names, paths, packages, descriptions and ports. */
 export function searchComponents(items: ComponentCardItem[], query: string, category = "All"): ComponentCardItem[] {
-  const q = query.trim().toLowerCase();
   const byCategory = (it: ComponentCardItem) =>
-    category === "All" ||
     it.category.toLowerCase() === category.toLowerCase() ||
     categoriesOf(it.full).some((c) => c.toLowerCase() === category.toLowerCase());
-
-  const filtered = items.filter(byCategory);
-  if (!q) return filtered;
-  // the kit's rank: the short name, then the full path, then the rest; shorter names first, then by path
-  return rank(
-    filtered,
-    q,
-    (it) => [
-      it.name,
-      it.full,
-      [
-        it.comment,
-        it.category,
-        it.subpackage,
-        ...(it.ports?.map((p) => p.id) ?? []),
-        ...(it.ports?.map((p) => p.class ?? "") ?? []),
-      ].filter((x): x is string => !!x),
-    ],
-    { tie: (a, b) => a.name.length - b.name.length || a.full.localeCompare(b.full) },
-  );
+  const parts = category === "All" ? items : items.filter(byCategory);
+  if (!query.trim()) return parts;
+  return find(parts, query, (it) => [
+    it.full,
+    [it.full, it.comment, it.category, it.subpackage, ...(it.ports ?? []).flatMap((p) => [p.id, p.class ?? ""])].join(
+      " ",
+    ),
+  ]);
 }
 
 /** How many parts sit under each package of `names`, at every depth: `A.B.C` counts for A and A.B. */
@@ -391,8 +393,7 @@ async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {
   );
 }
 
-/** Matches of `query` among `names` by short name first, then by path: "res" finds Resistor. */
+/** Matches of `query` among `names` by short name first, then by path, one typo forgiven: "res" finds Resistor. */
 export function search(names: string[], query: string, limit = 40): string[] {
-  if (!query.trim()) return [];
-  return rank(names, query, (n) => [n.slice(n.lastIndexOf(".") + 1), n], { limit, tie: (a, b) => a.length - b.length });
+  return query.trim() ? find(names, query, (n) => [n, n], limit) : [];
 }

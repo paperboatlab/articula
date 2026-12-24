@@ -14,7 +14,9 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -119,6 +121,8 @@ class Omc {
   // asked for a run (guard.hpp).
   std::string call(std::string_view expr);
   std::string call(std::string_view expr, std::chrono::milliseconds timeout);
+  // Keeps omc for this thread while what it returns lives: no other request's call comes between two of its own.
+  std::unique_lock<std::recursive_mutex> alone();
 
   // The code omc holds, where evaluating it takes the person's word (guard.hpp, allow.hpp).
   struct Held {
@@ -133,6 +137,9 @@ class Omc {
     std::map<std::filesystem::path, std::string> files;  // what the key names (allow::Contents)
   };
   Held held_code();
+  // Throws Said when the code omc holds would run or write something when evaluated, and wasn't allowed: what each call
+  // that evaluates is asked first.
+  void judge();
   // Allows the code as it is, if `key` still names it: false otherwise.
   bool allow_code(const std::string& key);
   // Allows the code as it is: a person asked to run it.
@@ -140,6 +147,24 @@ class Omc {
   // The window writes what it holds of the file `of` (`write` does, there or elsewhere): none of it is unsaved after.
   // `held`: omc's own text goes into `of`, so omc holds what it says if it did before.
   void saves(const std::filesystem::path& of, bool held, const std::function<void()>& write);
+  // The window made omc hold something else of `file` than it says, by a call that names no class: a text loaded.
+  void holds_unsaved(const std::filesystem::path& file);
+  // An edit a window made of the class `cls`, as the page asked for it: one of its calls, or what put_back was given.
+  // Null: a change that can't be made again in a text.
+  struct Edit {
+    std::string cls;
+    nlohmann::json call;
+  };
+  // Those omc took of the classes in `file` since it was read or saved, in order, from every window, and the text it held
+  // then: empty where that isn't known.
+  struct Edits {
+    std::string text;
+    std::vector<Edit> made;
+  };
+  void made(const std::filesystem::path& file, Edit edit);
+  Edits edits(const std::filesystem::path& file);
+  // The edits made of `file` are taken back, every one: omc holds nothing of it that its file didn't say.
+  void took_back(const std::filesystem::path& file);
   // Whether `file`, which omc read, holds something else by now or is gone.
   bool changed_outside(const std::filesystem::path& file);
   // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc
@@ -169,6 +194,9 @@ class Omc {
   std::vector<OmcMessage> messages();
   // The messages from the last drain, without asking omc again.
   std::vector<OmcMessage> last_messages() const;
+  // The top-level classes omc held when it was last asked for them (`getClassNames()`, which each page's Library asks as
+  // it opens and as something is loaded). Never waits for omc.
+  std::set<std::string> last_classes() const;
   // `getErrorString()` as the last drain saw it; clears the cache (a client's read).
   std::string take_errors();
   // Forgets the last drain, so a new operation starts with a clean read.
@@ -200,8 +228,6 @@ class Omc {
   std::string mode() const;
 
  private:
-  // throws Said when the code omc holds would run or write something when evaluated, and wasn't allowed
-  void judge();
   // held_code, its `file` and `cls` only when `where`
   Held look(bool where);
   // throws Said when `expr` calls a class, which would run it

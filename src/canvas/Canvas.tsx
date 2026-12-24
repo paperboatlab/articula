@@ -40,6 +40,7 @@ import {
 import {
   CanvasTools,
   CompactBlock,
+  EmptyCanvas,
   nodeGeometry,
   routeFromNodeLookup,
   SNAP,
@@ -61,8 +62,8 @@ import {
 import { DRAG_TYPE } from "../library/Library.tsx";
 import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
-import { arrayEnd, freeSpot } from "../store/plans.ts";
-import { Menu, type MenuEntry } from "@paperboatlab/ui";
+import { arrayEnd } from "../store/plans.ts";
+import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
@@ -201,8 +202,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const locked = !!api.readOnly; // rotate, flip, delete and the rest go through the store, which refuses them
   // a wire dropped on an array port: the picker for its element, at the port
   const [pick, setPick] = useState<
-    | (NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; left: number; top: number })
-    | null
+    (NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; at: ActionPoint }) | null
   >(null);
   const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null); // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
@@ -333,10 +333,10 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       x: (rect?.left ?? 0) + (rect?.width ?? 0) / 2,
       y: (rect?.top ?? 0) + (rect?.height ?? 0) / 2,
     });
-    return { x: snap(p.x), y: snap(p.y), rotation: 0 as const };
+    return { x: snap(p.x), y: snap(p.y) };
   };
-  const place = (cls: string, at = freeSpot(model, centre())) =>
-    void actions.place(cls, at).then((name) => api.select([name]));
+  const place = (cls: string, at = centre(), dropped = false) =>
+    void actions.place(cls, at, dropped).then((name) => name && api.select([name]));
 
   const onDrop = (e: DragEvent) => {
     const cls = e.dataTransfer.getData(DRAG_TYPE);
@@ -344,7 +344,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     if (locked) return void (e.preventDefault(), actions.say(api.readOnly!, true));
     e.preventDefault();
     const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-    place(cls, { x: snap(p.x), y: snap(p.y), rotation: 0 });
+    place(cls, { x: snap(p.x), y: snap(p.y) }, true);
   };
 
   const pathFor = (nodeId: string, handle: string | null) => {
@@ -388,24 +388,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
 
   const duplicateSelected = useCallback(async () => {
     if (!selection.length) return;
-    const newNames: string[] = [];
-    for (const name of selection) {
-      const part = model.components.find((c) => c.name === name);
-      if (part) {
-        const spot = freeSpot(model, { x: part.placement.x + 40, y: part.placement.y + 40 });
-        const placedName = await actions.place(part.class, {
-          ...spot,
-          rotation: part.placement.rotation,
-          mirror: part.placement.mirror,
-        });
-        for (const [k, v] of Object.entries(part.params)) {
-          await api.setParam(`${placedName}.${k}`, v);
-        }
-        newNames.push(placedName);
-      }
-    }
-    if (newNames.length) api.select(newNames);
-  }, [selection, model, actions, api]);
+    const made = await actions.duplicate(selection);
+    if (made.length) api.select(made);
+  }, [selection, actions, api]);
 
   const deleteSelected = useCallback(() => {
     if (wire || selection.length) {
@@ -487,8 +472,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                       b,
                       end: eb ? "b" : "a",
                       ...(eb ?? ea)!,
-                      left: (r?.right ?? box.left) - box.left + 6,
-                      top: (r?.top ?? box.top) - box.top - 8,
+                      at: { x: (r?.right ?? box.left) + 6, y: (r?.top ?? box.top) - 10 },
                     });
                     return;
                   }
@@ -561,7 +545,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                       size="sm"
                       aria-pressed={tool === t}
                       disabled={locked}
-                      title={locked ? api.readOnly : `${what}: then a click on the diagram`}
+                      title={api.readOnly ?? `${what}: then a click on the diagram`}
                       aria-label={what}
                       onClick={() => setTool(tool === t ? null : t)}
                     >
@@ -574,51 +558,53 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
           </Routes.Provider>
         </SetBends.Provider>
       </Locked.Provider>
+      {!locked && !model.components.length && !model.diagram?.length && <EmptyCanvas add="a part" />}
       {actions.notice.failed && (
         <p className="notice" role="alert">
           {actions.notice.text}
         </p>
       )}
       {pick && (
-        <div className="port-pick" style={{ left: pick.left, top: pick.top }}>
-          <Menu
-            label={`Element of ${pick[pick.end]}`}
-            onClose={() => setPick(null)}
-            head={`Connect ${pick.end === "b" ? pick.a : pick.b} to ${pick[pick.end]}[ ]`}
-            items={[
-              ...Array.from({ length: pick.n }, (_, k): MenuEntry => {
-                const i = k + 1,
-                  other = pick.taken[i];
-                return {
-                  id: `e${i}`,
-                  label: `${split(pick[pick.end]).port}[${i}]`,
-                  disabled: !!other,
-                  why: other,
-                  meta: other ? undefined : "free",
-                  run: () =>
-                    void actions.wire(
-                      pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
-                      pick.end === "b" ? `${pick.b}[${i}]` : pick.b,
-                    ),
-                };
-              }),
-              // a size that is an expression (nu = nIn) is the model's: no grow over it
-              {
-                id: "grow",
-                label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`,
-                meta: pick.sizedBy ? undefined : `${pick.param} = ${pick.n + 1}`,
-                disabled: !!pick.sizedBy,
-                why: pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
+        <ActionMenu
+          open
+          aria-label={`Element of ${pick[pick.end]}`}
+          point={pick.at}
+          restoreFocusTo={root.current}
+          onClose={() => setPick(null)}
+          subtitle={`Connect ${pick.end === "b" ? pick.a : pick.b} to ${pick[pick.end]}[ ]`}
+          entries={[
+            ...Array.from({ length: pick.n }, (_, k): MenuEntry => {
+              const i = k + 1,
+                other = pick.taken[i];
+              return {
+                id: `e${i}`,
+                label: `${split(pick[pick.end]).port}[${i}]`,
+                disabled: !!other,
+                why: other,
+                meta: other ? undefined : "free",
                 run: () =>
                   void actions.wire(
-                    pick.end === "a" ? `${pick.a}[${pick.n + 1}]` : pick.a,
-                    pick.end === "b" ? `${pick.b}[${pick.n + 1}]` : pick.b,
-                    { part: pick.part, param: pick.param, n: pick.n + 1 },
+                    pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
+                    pick.end === "b" ? `${pick.b}[${i}]` : pick.b,
                   ),
-              },
-            ]}
-          />
-        </div>
+              };
+            }),
+            // a size that is an expression (nu = nIn) is the model's: no grow over it
+            {
+              id: "grow",
+              label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`,
+              meta: pick.sizedBy ? undefined : `${pick.param} = ${pick.n + 1}`,
+              disabled: !!pick.sizedBy,
+              why: pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
+              run: () =>
+                void actions.wire(
+                  pick.end === "a" ? `${pick.a}[${pick.n + 1}]` : pick.a,
+                  pick.end === "b" ? `${pick.b}[${pick.n + 1}]` : pick.b,
+                  { part: pick.part, param: pick.param, n: pick.n + 1 },
+                ),
+            },
+          ]}
+        />
       )}
       {quick && (
         <QuickAdd

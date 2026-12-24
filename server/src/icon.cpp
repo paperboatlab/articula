@@ -440,7 +440,8 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
   }
 
   nlohmann::json g = nlohmann::json::array();
-  // `as_written` keeps beside each graphic the colours its tokens stand for, for set_icon to write back.
+  // `as_written` keeps beside each graphic the colours its tokens stand for and the annotation it is of, for with_icon.
+  std::size_t layer = 0;
   const auto add = [&](nlohmann::json prim, const Rgb& line, const Rgb& fill) {
     if (as_written) {
       nlohmann::json written = nlohmann::json::object();
@@ -451,11 +452,13 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
       if (fill.valid && (filled == "none" || quantise_fill(fill, "Solid", unused) == filled))
         written["fill"] = {fill.r, fill.g, fill.b};
       prim["written"] = std::move(written);
+      prim["layer"] = layer;
     }
     g.push_back(std::move(prim));
   };
 
   for (const auto& anno : icon_annotations) {
+    layer = static_cast<std::size_t>(&anno - icon_annotations.data());
     const IconExtent ext = extract_extent(anno, final_ext);
     const double cur_ext_w = (std::abs(ext.x2 - ext.x1) > 1e-6) ? std::abs(ext.x2 - ext.x1) : 200.0;
     const OmValue* glist = extract_graphics_list(anno);
@@ -529,7 +532,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
       }
 
       // Shared style positions for Polygon / Rectangle / Ellipse / Text:
-      // lineColor[3], fillColor[4], pattern[5], fillPattern[6], thickness[7]
+      // lineColor[3], fillColor[4], pattern[5], fillPattern[6], lineThickness[7]
       Rgb line_col{};
       if (const OmValue* lc = arg_at(args, named, "lineColor", 3)) line_col = parse_rgb(*lc);
       Rgb fill_col{};
@@ -539,7 +542,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
       std::string fill_pat = "FillPattern.None";
       if (const OmValue* fp = arg_at(args, named, "fillPattern", 6)) fill_pat = fp->atom;
       double thick = 0.25;
-      if (const OmValue* th = arg_at(args, named, "thickness", 7)) thick = parse_num(th->atom).value_or(0.25);
+      if (const OmValue* th = arg_at(args, named, "lineThickness", 7)) thick = parse_num(th->atom).value_or(0.25);
 
       if (kind == "Polygon") {
         // Polygon(..., thickness[7], points[8], smooth[9])
@@ -756,9 +759,10 @@ void ensure_msl_if_needed(Omc& omc, std::string_view text) {
   }
 }
 
-void collect_icon_hierarchy(Omc& omc, const std::string& cls, std::set<std::string>& visited,
+// The icons `cls` draws, its bases' first. True when the last is its own.
+bool collect_icon_hierarchy(Omc& omc, const std::string& cls, std::set<std::string>& visited,
                             std::vector<OmValue>& icons) {
-  if (!visited.insert(cls).second) return;
+  if (!visited.insert(cls).second) return false;
   const OmValue bases = parse_value(omc.call("getInheritedClasses(" + cls + ")"));
   for (const auto& b : bases.items) {
     if (b.atom.empty()) continue;
@@ -782,7 +786,9 @@ void collect_icon_hierarchy(Omc& omc, const std::string& cls, std::set<std::stri
     collect_icon_hierarchy(omc, base, visited, icons);
   }
   const OmValue anno = parse_value(class_graphics(omc, cls, "Icon"));
-  if (anno.is_list && !anno.items.empty()) icons.push_back(anno);
+  if (!anno.is_list || anno.items.empty()) return false;
+  icons.push_back(anno);
+  return true;
 }
 
 std::string sniff_first_class(const std::string& mo_text) {
@@ -807,14 +813,6 @@ std::string sniff_first_class(const std::string& mo_text) {
 
 }  // namespace
 
-nlohmann::json icon_as_written(Omc& omc, const std::string& cls) {
-  std::set<std::string> visited;
-  std::vector<OmValue> annos;
-  collect_icon_hierarchy(omc, cls, visited, annos);
-  ImportNotice notice;
-  return quantise_icon(annos, {}, notice, nullptr, true)["g"];
-}
-
 ImportedModel import_class(Omc& omc, std::string_view class_name) {
   const std::string cls = trim(class_name);
   if (cls.empty()) throw OmcError("empty Modelica class name");
@@ -831,7 +829,13 @@ ImportedModel import_class(Omc& omc, std::string_view class_name) {
 
   std::set<std::string> visited;
   std::vector<OmValue> icon_annos;
-  collect_icon_hierarchy(omc, cls, visited, icon_annos);
+  const bool own = collect_icon_hierarchy(omc, cls, visited, icon_annos);
+  if (const std::size_t bases = icon_annos.size() - (own ? 1 : 0); bases > 0) {
+    ImportNotice unused;
+    const nlohmann::json written = quantise_icon(icon_annos, {}, unused, nullptr, true);
+    for (const nlohmann::json& shape : written["g"])
+      if (shape["layer"] < bases) out.bases.push_back(shape["written"]);
+  }
 
   IconExtent extent{};
   for (const auto& anno : icon_annos) extent = extract_extent(anno, extent);

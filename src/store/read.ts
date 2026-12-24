@@ -6,13 +6,15 @@ import type {
   Connection,
   EntryPoint,
   ModelVar,
+  Param,
   Placement,
   StudioModel,
   Undrawn,
 } from "../model/types.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
-import { GRID, snap, toPx } from "./exprs.ts";
+import { asWritten } from "./diff.ts";
+import { COMMENT, GRID, placeIn, placementAnnotation, placementText, recordIn, snap, toPx, toUnits } from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import type { ArtLayer } from "../model/types.ts";
 
@@ -22,20 +24,30 @@ const PRIMITIVE = new Set(["Real", "Integer", "Boolean", "String"]);
 export const shortName = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
 export const quoted = (s: string) => `"${s}"`;
 
-/** `Placement(true,40.0,-20.0,-10,-10,10,10,90.0,…)` → where the plate's centre sits, in px. */
-export function placementOf(text: Val | undefined): Placement | null {
-  const call = parseCall(text);
-  if (!call || call.name !== "Placement" || call.args.length < 8) return null;
-  const n = (i: number) => Number(call.args[i]);
-  return placed(
-    [n(1), n(2)],
-    [
-      [n(3), n(4)],
-      [n(5), n(6)],
-    ],
-    n(7),
-  );
+/** A component's annotation, `(Placement(transformation(origin={40,-20},…)),…)` → where the plate's centre sits, in px. */
+export function placementOf(annotation: string): Placement | null {
+  let at: Placement | null = null;
+  try {
+    const place = recordIn(recordIn(annotation, "Placement"), "transformation");
+    changed(place, (t) => (at = placed(t.origin, t.extent, t.turn)));
+  } catch {
+    // it holds more than numbers
+  }
+  return at;
 }
+
+/** What the class's text says of each of its components: each of `Gain c, d;` has its own (#575). */
+type Declared = { name: string; condition: string; annotation: string };
+const declaredIn = (omc: OmcCalls, cls: string) =>
+  omc.op<Declared[]>("components", { class: cls }).catch((): Declared[] => []);
+
+/** The numbers each Placement was read from, for an undo to tell whether the part's was changed since (#540). */
+const asRead = new WeakMap<Placement, number[]>();
+const numbers = (origin: number[], extent: number[][], rotation: number) =>
+  [...origin, ...extent.flat(), rotation].map((v) => (Number.isFinite(v) ? v : 0));
+/** getModelInstance gives six digits of a number. */
+const alike = (a?: number[], b?: number[]) =>
+  a === b || (!!a && !!b && a.every((v, i) => Math.abs(v - b[i]!) <= 1e-5 * Math.abs(v)));
 
 /** A transformation's origin, extent and rotation (any may be missing) → the plate's centre in px; an MSL-style
  *  `extent` with no `origin` sits at the extent's centre. An extent drawn right to left is a mirror; one drawn top to
@@ -55,12 +67,140 @@ function placed(
   const flipX = Number(x1) > Number(x2),
     flipY = Number(y1) > Number(y2);
   const turn = (Number.isFinite(rotation) ? Math.round(rotation! / 90) * 90 : 0) + (flipY ? 180 : 0);
-  return {
+  const place: Placement = {
     x: snap(x),
     y: snap(y),
     rotation: (((turn % 360) + 360) % 360) as Placement["rotation"],
     ...(flipX !== flipY ? { mirror: true } : {}),
   };
+  asRead.set(place, numbers(origin ?? [0, 0], extent!, rotation ?? 0));
+  return place;
+}
+
+/** What a transformation's text says in numbers. `placed`: it has an origin of its own. */
+type Transformation = { origin: Pair; extent: [Pair, Pair]; turn: number; placed: boolean };
+type Pair = [number, number];
+
+/** The arguments of `record`, `transformation(…)`, once `change` has changed its numbers: one that stays is as it was
+ *  written. Null when it gives no extent. */
+function changed(record: string, change: (t: Transformation) => void): string | null {
+  const args = new Map<string, string>();
+  const list = record.slice(record.indexOf("(") + 1, -1).replace(new RegExp(COMMENT, "g"), "");
+  for (const [, key, value] of list.matchAll(/(\w+)\s*=\s*(.*?)\s*(?=,\s*\w+\s*=|$)/gs)) args.set(key!, value!);
+  const numbers = (key: string) => {
+    const of = args
+      .get(key)
+      ?.split(/[{},\s]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (of?.some((v) => !Number.isFinite(v)))
+      throw new Error("This part's Placement holds more than numbers: change it in the Text view");
+    return of;
+  };
+  const extent = numbers("extent");
+  if (extent?.length !== 4) return null;
+  const t: Transformation = {
+    origin: (numbers("origin") ?? [0, 0]) as Pair,
+    extent: [extent.slice(0, 2) as Pair, extent.slice(2) as Pair],
+    turn: numbers("rotation")?.[0] ?? 0,
+    placed: args.has("origin"),
+  };
+  change(t);
+  const pair = (p: Pair) => `{${p.map((v) => String(+v.toFixed(6))).join(", ")}}`;
+  const put = (key: string, now: number[], text: string) => {
+    const was = numbers(key) ?? now.map(() => 0);
+    if (now.some((v, i) => v !== was[i])) args.set(key, text);
+  };
+  put("origin", t.origin, pair(t.origin));
+  put("extent", t.extent.flat(), `{${t.extent.map(pair).join(", ")}}`);
+  put("rotation", [t.turn], Number.isInteger(t.turn) ? t.turn.toFixed(1) : String(+t.turn.toFixed(6)));
+  return [...args].map(([key, value]) => `${key}=${value}`).join(", ");
+}
+
+const middle = ([[x1, y1], [x2, y2]]: [Pair, Pair]): Pair => [(x1 + x2) / 2, (y1 + y2) / 2];
+
+/** Where its extent's middle stands: turned round the origin. */
+function centre({ origin, extent, turn }: Transformation): Pair {
+  const [cx, cy] = middle(extent);
+  const a = (turn * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(a), Math.sin(a)];
+  return [origin[0] + cx * cos - cy * sin, origin[1] + cx * sin + cy * cos];
+}
+
+/** Moves its origin, or its extent where it has neither an origin nor a turn. */
+function shift(t: Transformation, dx: number, dy: number) {
+  const by = ([x, y]: Pair): Pair => [x + dx, y + dy];
+  if (t.placed || t.turn) t.origin = by(t.origin);
+  else t.extent = [by(t.extent[0]), by(t.extent[1])];
+}
+
+/** Turns it about its own middle. */
+function turn(t: Transformation, by: number) {
+  if (!by) return;
+  const [cx, cy] = middle(t.extent);
+  if (cx || cy) {
+    // a turn goes round the origin: it moves to the middle first, or the part would swing round the corner
+    t.origin = centre(t);
+    t.extent = t.extent.map(([x, y]) => [x - cx, y - cy]) as [Pair, Pair];
+  }
+  [t.turn, t.placed] = [(((t.turn + by) % 360) + 360) % 360, true];
+}
+
+/** `placement`, a part's Placement as its class has it, with the part's place moved to `to`: what an updateComponent
+ *  gives. Only the origin (or, without one, the extent's position), the turn and a mirrored extent change; the size, and
+ *  a number that stays, are as they were written (#533). A part with no place yet gets one of the usual size. */
+export function movedPlace(placement: string, to: Placement): string {
+  const place = changed(recordIn(placement, "transformation"), (t) => {
+    const from = placed(t.origin, t.extent, t.turn)!;
+    const [cx, cy] = middle(t.extent);
+    const [tx, ty] = toUnits(to.x, to.y);
+    const dx = to.x === from.x ? 0 : tx - t.origin[0] - cx;
+    const dy = to.y === from.y ? 0 : ty - t.origin[1] - cy;
+    const [[x1, y1], [x2, y2]] = t.extent;
+    if (!!from.mirror !== !!to.mirror)
+      t.extent = [
+        [x2, y1],
+        [x1, y2],
+      ];
+    turn(t, to.rotation - placed(t.origin, t.extent, t.turn)!.rotation);
+    shift(t, dx, dy);
+  });
+  return place === null ? placeIn(placementAnnotation(to)) : `Placement(transformation(${place}))`;
+}
+
+/** What an undo gives a part that stands at `from` and stood at `to`, where its Placement was `written` so: that. When
+ *  its Placement of now was changed since the part came to `from`, in the text or in another window, that one is moved
+ *  to `to`: a size typed meanwhile stays (#540). */
+export function placedBack(placement: string, from: Placement | undefined, to: Placement, written?: string): string {
+  let now: number[] | undefined;
+  try {
+    changed(recordIn(placement, "transformation"), (t) => (now = numbers(t.origin, t.extent, t.turn)));
+  } catch {
+    // it holds more than numbers
+  }
+  const kept = alike(now, from && asRead.get(from));
+  return written !== undefined && kept ? placeIn(written) : movedPlace(placement, to);
+}
+
+/** The way out of a block at each of its sides, and its angle. */
+const OUT = { right: [1, 0, 0], top: [0, 1, 90], left: [-1, 0, 180], bottom: [0, -1, 270] } as const;
+type Side = keyof typeof OUT;
+
+/** `placement` with the connector moved on its class's icon, from the edge `from` to `to` on the edge `side`: what an
+ *  updateComponent gives. Its size stays, and how far it stood out of the icon's `extent` (#535); on another side it is
+ *  turned with the edge, so it points in or out of the block as before. Without an iconTransformation it stood there as
+ *  on the diagram, and gets one like it. */
+export function movedOnIcon(placement: string, from: Side, side: Side, to: Pair, extent: number[]): string {
+  const [x1, y1, x2, y2] = extent as [number, number, number, number];
+  const own = recordIn(placement, "iconTransformation") || recordIn(placement, "transformation");
+  const move = (t: Transformation) => {
+    const [x, y] = centre(t);
+    const out = Math.max(0, x1 - x, x - x2, y1 - y, y - y2);
+    turn(t, OUT[side][2] - OUT[from][2]);
+    shift(t, to[0] + OUT[side][0] * out - x, to[1] + OUT[side][1] * out - y);
+  };
+  const usual = "transformation(origin={0, 0}, extent={{-10, -10}, {10, 10}})";
+  return `Placement(iconTransformation(${changed(own, move) ?? changed(usual, move)}))`;
 }
 
 /** A wire's bends from `getNthConnectionAnnotation`: `{Line(true, {0,0}, 0, {{x,y},…}, …)}`, ends dropped. */
@@ -95,8 +235,10 @@ const defaultsOf = new Map<string, Promise<Record<string, string>>>();
 // A class's restriction never changes under Studio; one lookup per class for the session.
 const typeCache = new Map<string, boolean>();
 
-/** The per-class caches above, emptied (a test reads the same classes two ways). */
-export const forgetClasses = () => (defaultsOf.clear(), typeCache.clear());
+/** The per-class caches above without the classes `which` names, or emptied (a test reads the same classes two ways). */
+export function forgetClasses(which = (_cls: string) => true) {
+  for (const cache of [defaultsOf, typeCache]) for (const cls of cache.keys()) if (which(cls)) cache.delete(cls);
+}
 
 /** A class's numeric parameters and what they are when not set (`C`: its `start`, 1), so an unset C still shows and edits. */
 export function classDefaults(omc: OmcCalls, cls: string): Promise<Record<string, string>> {
@@ -147,7 +289,7 @@ export async function readByCalls(
   onPart?: (done: number, of: number) => void,
 ): Promise<StudioModel> {
   const comps = list(parseValue(await omc.call(`getComponents(${name})`)));
-  const notes = list(parseValue(await omc.call(`getComponentAnnotations(${name})`)));
+  const inText = [...(await declaredIn(omc, name))];
   const components: ComponentInst[] = [];
   const entries: EntryPoint[] = [];
   const connectors: StudioModel["connectors"] = {};
@@ -198,7 +340,9 @@ export async function readByCalls(
     }
     // an array (`R[3]`) and a conditional (`if useG`): drawn as declared; whether the condition holds isn't known here
     const dims = list(c[11]).map(atom).filter(Boolean);
-    const condition = atom(parseValue(await omc.call(`getNthComponentCondition(${name}, ${i + 1})`).catch(() => "")));
+    // a name declared twice, which omc makes no instance of, is two parts: each takes its own declaration
+    const at = inText.findIndex((d) => d.name === id);
+    const says = at < 0 ? undefined : inText.splice(at, 1)[0];
     const names = list(parseValue(await omc.call(`getComponentModifierNames(${name}, ${quoted(id)})`)));
     const params: Record<string, string> = {};
     for (const m of names) {
@@ -207,7 +351,7 @@ export async function readByCalls(
     }
     const look = await classLook(omc, looks, cls, id);
     Object.assign(connectors, look.connectors);
-    const placement = placementOf(list(notes[i])[0]) ?? auto(index);
+    const placement = placementOf(says?.annotation ?? "") ?? auto(index);
     index++;
     const defaults = await classDefaults(omc, cls);
     components.push({
@@ -215,7 +359,7 @@ export async function readByCalls(
       class: cls,
       ...(atom(c[2]) ? { comment: atom(c[2]) } : {}),
       ...(dims.length ? { dims } : {}),
-      ...(condition ? { condition: { text: condition.replace(/^if\s+/, ""), on: true } } : {}),
+      ...(says?.condition ? { condition: { text: says.condition, on: true } } : {}),
       params,
       ...(Object.keys(defaults).length ? { defaults } : {}),
       placement,
@@ -244,8 +388,8 @@ export async function readByCalls(
   // getSimulationOptions: {startTime, stopTime, tolerance, numberOfIntervals, interval}
   const stopTime = Number(atom(list(parseValue(await omc.call(`getSimulationOptions(${name})`).catch(() => "{}")))[1]));
   const own = await omc
-    .op<{ icon?: StudioModel["icon"]; connectors?: StudioModel["connectors"] }>("icon", { class: name })
-    .catch(() => ({}) as { icon?: StudioModel["icon"] });
+    .op<OwnIcon & { connectors?: StudioModel["connectors"] }>("icon", { class: name })
+    .catch((): OwnIcon => ({}));
   // its own Diagram(graphics), read without evaluating the class
   const { art: diagram } = await omc
     .op<{ art?: ArtLayer[] }>("diagram", { class: name })
@@ -259,11 +403,42 @@ export async function readByCalls(
     ...(vars.length ? { vars } : {}),
     entries,
     ...(own.icon ? { icon: own.icon } : {}),
+    ...(own.bases ? { iconBases: own.bases } : {}),
+    ...iconExtentOf(own),
     ...(diagram?.length ? { diagram } : {}),
     connectors,
     ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
   };
+}
+
+type OwnIcon = { icon?: StudioModel["icon"]; art?: ArtLayer[]; bases?: object[] };
+
+/** The coordinates an icon's drawing is saved in (the server's set_icon): [x1, y1, x2, y2]. */
+export const plateExtent = ({ w = 1, h = 1 }: { w?: number; h?: number } = {}) =>
+  [-100 * w, -100 * h, 100 * w, 100 * h] as [number, number, number, number];
+
+/** The icon's own coordinate system, where it isn't the usual one: `written`, else that of its drawing, which a base
+ *  class may give. */
+function iconExtentOf(own: OwnIcon, written?: number[][]): Pick<StudioModel, "iconExtent"> {
+  const e = written?.flat() ?? own.art?.at(-1)?.extent;
+  if (e?.length !== 4 || !e.every(Number.isFinite)) return {};
+  const [x1, y1, x2, y2] = e as [number, number, number, number];
+  const iconExtent: StudioModel["iconExtent"] = [
+    Math.min(x1, x2),
+    Math.min(y1, y2),
+    Math.max(x1, x2),
+    Math.max(y1, y2),
+  ];
+  return iconExtent.join() === plateExtent(own.icon).join() ? {} : { iconExtent };
+}
+
+/** A parameter of the model's own, its value `raw` as the .mo writes it. */
+function paramOf(id: string, raw: string, more: Pick<Param, "modelica" | "private">): Param {
+  if (raw === "true" || raw === "false") return { id, type: "boolean", default: raw === "true", ...more };
+  const v = Number(raw);
+  if (raw === "" || !Number.isFinite(v)) return { id, type: "text", default: raw, ...more };
+  return { id, type: "number", default: v, ...(String(v) === raw ? {} : { written: raw }), ...more };
 }
 
 async function readParams(
@@ -274,12 +449,8 @@ async function readParams(
   const out: StudioModel["params"] = [];
   for (const id of list(parseValue(await omc.call(`getParameterNames(${model})`))).map(atom)) {
     const raw = atom(parseValue(await omc.call(`getParameterValue(${model}, ${quoted(id)})`)));
-    const v = Number(raw);
     const d = decl.get(id);
-    const more = { ...(d?.cls ? { modelica: d.cls } : {}), ...(d?.private ? { private: true } : {}) };
-    if (raw === "true" || raw === "false") out.push({ id, type: "boolean", default: raw === "true", ...more });
-    else if (raw !== "" && Number.isFinite(v)) out.push({ id, type: "number", default: v, ...more });
-    else out.push({ id, type: "text", default: raw, ...more });
+    out.push(paramOf(id, raw, { ...(d?.cls ? { modelica: d.cls } : {}), ...(d?.private ? { private: true } : {}) }));
   }
   return out;
 }
@@ -288,22 +459,33 @@ async function readParams(
 type Mods = string | { [key: string]: Mods | boolean };
 type Element = {
   $kind?: string;
+  generated?: boolean;
   name: string;
   baseClass?: Inst;
   type: string | Inst;
   modifiers?: Mods;
   comment?: string;
   condition?: unknown;
-  prefixes?: { variability?: string; direction?: string; public?: boolean };
+  prefixes?: {
+    variability?: string;
+    direction?: string;
+    public?: boolean;
+    replaceable?: boolean | { annotation?: PartNote };
+  };
   dims?: { absyn?: string[] };
-  annotation?: { Placement?: { transformation?: { origin?: number[]; extent?: number[][]; rotation?: number } } };
+  annotation?: PartNote;
 };
+type PartNote = { Placement?: { transformation?: { origin?: number[]; extent?: number[][]; rotation?: number } } };
 type Cref = { parts: { name: string; subscripts?: unknown[] }[] };
 type Inst = {
   name: string;
   restriction?: string;
   elements?: Element[];
-  annotation?: { experiment?: { StopTime?: number }; Diagram?: { graphics?: unknown[] } };
+  annotation?: {
+    experiment?: { StopTime?: number };
+    Icon?: { coordinateSystem?: { extent?: number[][] } };
+    Diagram?: { graphics?: unknown[] };
+  };
   connections?: { lhs: Cref; rhs: Cref; annotation?: { Line?: { points?: number[][] } } }[];
 };
 
@@ -340,8 +522,14 @@ function stopTimeOf(i: Inst): number | undefined {
   }
   return undefined;
 }
-const components = (i: Inst) => (i.elements ?? []).filter((e) => e.$kind === "component");
+/** Its parts. omc adds an `inner` one, `generated`, for an `outer` that has none: the same part once more. */
+const components = (i: Inst) => (i.elements ?? []).filter((e) => e.$kind === "component" && !e.generated);
 const variabilityOf = (e: Element) => e.prefixes?.variability ?? "unspecified";
+/** A part's Placement: its own, else the one after its `constrainedby`, which omc has as the constraint's (#539). */
+const placementIn = ({ annotation, prefixes }: Element) => {
+  const constraint = typeof prefixes?.replaceable === "object" ? prefixes.replaceable.annotation : undefined;
+  return annotation?.Placement ?? constraint?.Placement;
+};
 
 /** classDefaults from a class as the instance has it: its parameters' own bindings, else their `start`. */
 function defaultsIn(cls: Inst): Record<string, string> {
@@ -368,6 +556,7 @@ async function fromInstance(
     return { a: crefText(c.lhs), b: crefText(c.rhs), ...(bends ? { points: bends } : {}) };
   });
   const comps = components(inst);
+  const inText = comps.some((e) => e.condition !== undefined) ? await declaredIn(omc, name) : [];
   const components_: ComponentInst[] = [];
   const entries: EntryPoint[] = [];
   const connectors: StudioModel["connectors"] = {};
@@ -396,21 +585,22 @@ async function fromInstance(
       continue;
     }
     // an array (`R[3]`) and a conditional (`if useG`): drawn as declared. The instance has the condition's value
-    // (false, or {binding: true}), not its text: getNthComponentCondition counts the class's own components, as here
+    // (false, or {binding: true}), not its text
     const dims = e.dims?.absyn ?? [];
     const condition =
       e.condition === undefined
         ? undefined
         : {
-            text: atom(
-              parseValue(await omc.call(`getNthComponentCondition(${name}, ${i + 1})`).catch(() => '""')),
-            ).replace(/^if\s+/, ""),
+            text: inText.find((d) => d.name === e.name)?.condition ?? "",
             on: e.condition !== false && (e.condition as { binding?: unknown })?.binding !== false,
           };
     const look = await classLook(omc, looks, cls, e.name, restriction);
     Object.assign(connectors, look.connectors);
-    const t = e.annotation?.Placement?.transformation;
+    const place = placementIn(e);
+    const t = place?.transformation;
     const placement = (t && placed(t.origin, t.extent, t.rotation)) ?? auto(index);
+    const written = t ? placementText(place!) : "";
+    if (written !== undefined) asWritten.set(placement, written);
     index++;
     const each: string[] = [];
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));
@@ -442,23 +632,17 @@ async function fromInstance(
   const params: StudioModel["params"] = [];
   for (const e of comps) {
     if (e.prefixes?.variability !== "parameter") continue;
-    const raw = declared(e.modifiers);
-    const v = Number(raw);
-    const more = {
-      modelica: typeof e.type === "string" ? e.type : e.type.name,
-      ...(e.prefixes?.public === false ? { private: true } : {}),
-    };
-    if (raw === "true" || raw === "false")
-      params.push({ id: e.name, type: "boolean", default: raw === "true", ...more });
-    else if (raw !== "" && Number.isFinite(v)) params.push({ id: e.name, type: "number", default: v, ...more });
-    else params.push({ id: e.name, type: "text", default: raw, ...more });
+    params.push(
+      paramOf(e.name, declared(e.modifiers), {
+        modelica: typeof e.type === "string" ? e.type : e.type.name,
+        ...(e.prefixes?.public === false ? { private: true } : {}),
+      }),
+    );
   }
   const values = new Map(params.map((p) => [p.id, String(p.default)]));
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
   const stopTime = stopTimeOf(inst) ?? 1;
-  const own = await omc
-    .op<{ icon?: StudioModel["icon"] }>("icon", { class: name })
-    .catch(() => ({}) as { icon?: StudioModel["icon"] });
+  const own = await omc.op<OwnIcon>("icon", { class: name }).catch((): OwnIcon => ({}));
   // its own Diagram(graphics), when it has any: the server's `diagram` reads them as it reads a class's Icon
   const diagram = inst.annotation?.Diagram?.graphics?.length
     ? (await omc.op<{ art: ArtLayer[] }>("diagram", { class: name }).catch(() => ({ art: [] }))).art
@@ -472,6 +656,7 @@ async function fromInstance(
     ...(vars.length ? { vars } : {}),
     entries,
     ...(own.icon ? { icon: own.icon } : {}),
+    ...iconExtentOf(own, inst.annotation?.Icon?.coordinateSystem?.extent),
     connectors,
     ...(diagram.length ? { diagram } : {}),
     ...(undrawn.hidden ? { undrawn } : {}),

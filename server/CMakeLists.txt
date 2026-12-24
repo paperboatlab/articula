@@ -29,9 +29,17 @@ set(USE_TLS OFF CACHE BOOL "" FORCE)
 set(USE_ZLIB OFF CACHE BOOL "" FORCE)
 set(IXWEBSOCKET_INSTALL OFF CACHE BOOL "" FORCE)
 pinned_url(ixwebsocket_url IXWEBSOCKET)
+# A changed patch reaches a build folder that has the one before: the folder is configured again, and the source is
+# unpacked and patched in a folder named after the patch. In the one before, it would find what that patch wrote.
+set(ixwebsocket_patch ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-ixwebsocket.cmake)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ixwebsocket_patch})
+file(SHA256 ${ixwebsocket_patch} ixwebsocket_patch_id)
+string(SUBSTRING ${ixwebsocket_patch_id} 0 8 ixwebsocket_patch_id)
 FetchContent_Declare(ixwebsocket SYSTEM
   URL ${ixwebsocket_url}
-  URL_HASH SHA256=${PIN_IXWEBSOCKET_SHA256})
+  URL_HASH SHA256=${PIN_IXWEBSOCKET_SHA256}
+  SOURCE_DIR ${FETCHCONTENT_BASE_DIR}/ixwebsocket-src-${ixwebsocket_patch_id}
+  PATCH_COMMAND ${CMAKE_COMMAND} -P ${ixwebsocket_patch})
 
 FetchContent_MakeAvailable(nlohmann_json tomlplusplus ixwebsocket)
 
@@ -79,6 +87,7 @@ add_library(articula_lib
   src/splice.cpp
   src/draw.cpp
   src/shared.cpp
+  src/guest_list.cpp
   src/runs.cpp
 )
 target_include_directories(articula_lib PUBLIC include)

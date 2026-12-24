@@ -36,6 +36,7 @@
 //   hubs, hub_files {root}: the hubs (`paperboat hub list --json`)
 //   apps, sessions                              → [...]              `paperboat app list`, `session list` ([] without the CLI)
 //   app_open {app, root, path}                  → {url}              another app's page on the workspace at that file
+//   results_app {path}                          → {app?}             the app that wrote a results file (`paperboat pbr inspect`)
 //   create_class {file, name, kind, within?, base?}
 //                                              → {file, model}      write a class file; append package.order
 //                                                  when it lands in a package
@@ -49,13 +50,13 @@
 //   config    {}                                → {path, text|null}  the user's articula.toml, null when absent
 //   config_write {text}                        → {path}             write it, making the folder
 //   save      {model}                           → {file}             `save(model)`: the model's own .mo
+//   catch_up  {model}                           → {state, messages}  the class's file, which another program wrote, read
+//                                                  again: "read", "same", "kept" (half typed, unsaved edits) or "gone"
 //   icon      {class}                           → {icon, connectors, notice}
 //                                                  the imported look of a class (`paperboat modelica icon`)
-//   set_icon  {model, icon}                     → {}                 IconDef → Icon(graphics) annotation;
-//                                                  the inverse of the importer, `g` and size only
-//   order_icon {model, was, order}             → {done}             the Icon's layers in another order, in the file's
-//                                                  own text and written: `was` the shapes `icon` gave, `order[i]`
-//                                                  the one that stands at i; nothing written when not `done`
+//   set_icon  {model, icon: {was, now, bases?, extent?, old?}, calls?}
+//                                              → {gone}             the icon as drawn, into the class's own text: IconEdit;
+//                                                  `gone` the words of the shapes it changed; `calls` as put_back's
 //   generate  {source, model, out, dry?, path?}
 //                                              → {model, path, reason, out, notices, files?}
 //                                                  pushes {op: "progress", id, stage, fraction} first, stage
@@ -105,10 +106,8 @@ struct Session {
 // One articula/0 message handled; returns the reply (empty for a message that wants none).
 std::string handle(Omc& omc, const std::string& message, const Session& session = {});
 
-// T, ▭, ╱ (add_graphic): a Text, Rectangle or Line at (x, y), in the diagram's units; and the class's Diagram annotation,
-// from its text as omc lists it, with that graphic added (its other graphics as written).
+// T, ▭, ╱ (add_graphic): a Text, Rectangle or Line at (x, y), in the diagram's units.
 std::string new_graphic(const std::string& tool, double x, double y);
-std::string diagram_with(std::string_view class_text, const std::string& graphic);
 
 // The MSL icons the `icon` op imported, kept between launches (#97): reading a class's icon up its bases takes
 // omc 130–330 ms on a fresh session, every launch. One class a line, under a first line naming `key` (the MSL's

@@ -111,6 +111,8 @@ std::string user_index(Omc& omc) {
 // status: omc's version and your libraries with their versions; index: the OpenModelica package index (its
 // index.json); install: one library at one version; upgrade: each of yours to its newest version in the index.
 
+}  // namespace
+
 // The Modelica libraries a package owns, each with its package: `paperboat addon list modelica-library --json`'s rows
 // with an owner (`loose` or none: added by hand). None when it can't be read (an older paperboat): nothing refused.
 std::map<std::string, std::string> owned_libraries() {
@@ -127,8 +129,6 @@ std::map<std::string, std::string> owned_libraries() {
   }
   return out;
 }
-
-}  // namespace
 
 json op_packages(Omc& omc, const json& in) {
   const std::string action = in.value("action", "status");
@@ -251,6 +251,16 @@ json op_uses(Omc& omc, const json& in) {
   return out;
 }
 
+namespace {
+
+// Why the CLI refused, in its own words: with --json the `error` of its answer, every line of it, else what it said.
+std::string why_refused(const json& answer, const std::string& said) {
+  if (answer.is_object() && answer.contains("error") && answer["error"].is_string()) return answer["error"];
+  return said;
+}
+
+}  // namespace
+
 // `paperboat package check --needs <needs> --json`: a row per need, as the CLI answers; its words when it refuses.
 json op_package_check(const json& in) {
   const json needs = in.value("needs", json());
@@ -262,9 +272,10 @@ json op_package_check(const json& in) {
   const std::string said = log_tail(log, 6);
   std::error_code ec;
   fs::remove(log, ec);
-  const json rows = code == 0 ? json_at_end(said_lines) : json();
-  if (!rows.is_array())
-    throw say("articula.msg.paperboat-said", {{"why", said.empty() ? "can't run " + paperboat_bin() : said}});
+  const json rows = json_at_end(said_lines);
+  if (code != 0 || !rows.is_array())
+    throw say("articula.msg.paperboat-said",
+              {{"why", said.empty() ? "can't run " + paperboat_bin() : why_refused(rows, said)}});
   return rows;
 }
 
@@ -298,10 +309,9 @@ json start_install(const std::vector<std::string>& args, const std::string& pack
       });
       std::error_code ec;
       fs::remove(log, ec);
-      // its words: from the CLI's own "paperboat: …" on, else all it said
+      // all it said: the page picks the line that says why (the kit's firstLine)
       std::string said;
-      const auto from = std::ranges::find_if(lines, [](const std::string& l) { return l.starts_with("paperboat:"); });
-      for (auto it = from == lines.end() ? lines.begin() : from; it != lines.end(); ++it) said += *it + "\n";
+      for (const std::string& l : lines) said += l + "\n";
       const json answer = json_at_end(lines);
       set([&](PackageJob& j) {
         if (answer.is_object() && answer.contains("installed") && answer["installed"].is_array())
@@ -310,7 +320,7 @@ json start_install(const std::vector<std::string>& args, const std::string& pack
         j.state = "failed";
         j.error = code == 127    ? "can't run " + paperboat_bin() + "\n"
                   : said.empty() ? "paperboat package install failed\n"
-                                 : said;
+                                 : why_refused(answer, said);
       });
     } catch (const std::exception& e) {
       set([&](PackageJob& j) { j.state = "failed", j.error = std::string("the install stopped: ") + e.what(); });
@@ -438,11 +448,12 @@ json op_package_make(const json& in) {
   std::string said = log_tail(log, 6);
   std::error_code ec;
   fs::remove(log, ec);
-  json out = code == 0 ? json_at_end(lines) : json();
-  if (!out.is_object()) {
-    // its words: from the CLI's own "paperboat: …" on
+  json out = json_at_end(lines);
+  if (code != 0 || !out.is_object()) {
+    // its words: its answer's, else from the CLI's own "paperboat: …" on
     if (const auto at = said.find("paperboat:"); at != std::string::npos) said = said.substr(at);
-    throw say("articula.msg.paperboat-said", {{"why", said.empty() ? "can't run " + paperboat_bin() : said}});
+    throw say("articula.msg.paperboat-said",
+              {{"why", said.empty() ? "can't run " + paperboat_bin() : why_refused(out, said)}});
   }
   if (!dry && out.contains("folder") && out["folder"].is_string()) {
     std::lock_guard lock(server_state().packages.made_mutex);

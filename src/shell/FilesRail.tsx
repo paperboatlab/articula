@@ -8,7 +8,6 @@ import type { OmcClient } from "../omc/omc.ts";
 import type { Dialog } from "../state/dialogs.ts";
 import { useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
-import { freeSpot } from "../store/plans.ts";
 import { toast } from "./docs.ts";
 import { type Nested, Rail, type RailTab } from "./Rail.tsx";
 import type { LibTab } from "./strip.ts";
@@ -26,7 +25,6 @@ export type FilesRailProps = {
   fileSteps: FileHistory;
   /** Its width, and the drag of its inner edge that changes it. */
   filesW: number;
-  widest: { l?: number };
   fit: ReturnType<typeof usePanelFit>;
   git: GitState | null;
   libraries: number;
@@ -77,7 +75,6 @@ export function FilesRail(o: FilesRailProps) {
     fileSteps,
     filesW,
     fit,
-    widest,
     git,
     libraries,
     model,
@@ -119,7 +116,7 @@ export function FilesRail(o: FilesRailProps) {
       onTab={setRail}
       collapsed={railHidden}
       width={filesW}
-      maxWidth={widest.l}
+      roomWidth={fit.panel("l").roomWidth}
       onWidth={setFilesW}
       overlay={fit.overlay === "l"}
       onFold={() => fit.fold("l")}
@@ -170,7 +167,8 @@ export function FilesRail(o: FilesRailProps) {
         onPlace={(cls) =>
           model &&
           api &&
-          void actions.place(cls, freeSpot(model)).then((name) => {
+          void actions.place(cls).then((name) => {
+            if (!name) return; // the notice says why
             // a double-click adds: it says so, and Remove takes that part back (not whatever was done last: Undo would),
             // in the model it was added to: the toast goes when that model does, and after a while
             api.select([name]);

@@ -115,14 +115,6 @@
       "where": "window"
     },
     {
-      "keys": "Ctrl K",
-      "mac": "⌘ K",
-      "command": "view.search",
-      "label": "Command search…",
-      "menu": "View",
-      "where": "window"
-    },
-    {
       "keys": "Ctrl B",
       "mac": "⌘ B",
       "command": "rail",
@@ -170,6 +162,15 @@
       "label": "Interface sheet",
       "menu": "View",
       "where": "window"
+    },
+    {
+      "keys": "Ctrl K",
+      "mac": "⌘ K",
+      "command": "view.search",
+      "label": "Search…",
+      "menu": "Help",
+      "where": "window",
+      "from": "kit"
     },
     {
       "keys": "F1",

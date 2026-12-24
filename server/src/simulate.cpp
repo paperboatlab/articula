@@ -50,6 +50,7 @@
 #endif
 
 #include "articula/generate.hpp"
+#include "articula/guard.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
 #include "text.hpp"
@@ -81,6 +82,120 @@ std::vector<json> numbers(const std::string& line) {
   return out;
 }
 
+/// The attributes of one tag of omc's XML, as they are written there.
+std::map<std::string_view, std::string_view> attributes(std::string_view tag) {
+  std::map<std::string_view, std::string_view> out;
+  for (std::size_t at = tag.find_first_of(" \n"); at != std::string_view::npos;) {
+    const auto name = tag.find_first_not_of(" \n", at);
+    const auto open = tag.find('"', at);
+    if (open == std::string_view::npos) break;
+    const auto close = tag.find('"', open + 1);
+    if (close == std::string_view::npos) break;
+    out[tag.substr(name, tag.find_first_of(" =", name) - name)] = tag.substr(open + 1, close - open - 1);
+    at = close + 1;
+  }
+  return out;
+}
+
+std::string unescaped(std::string_view text) {
+  std::string out(text);
+  static const std::pair<std::string_view, std::string_view> entities[] = {
+      {"&#39;", "'"}, {"&#34;", "\""}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}};
+  for (const auto& [entity, c] : entities)
+    for (std::size_t i = 0; (i = out.find(entity, i)) != std::string::npos; ++i) out.replace(i, entity.size(), c);
+  return out;
+}
+
+/**
+ * Puts right what a run's columns, read from omc's .mat, lack or have wrong. <model>_init.xml, which the build writes
+ * next to the file, says what each variable is.
+ * - The file lists a variable that is another name of a parameter with the parameters (#548): with u held at 1,
+ *   `y = k * u` is k to omc. It gets a column.
+ * - The file has a row for each Boolean that is the opposite of another, but omc 1.27 doesn't write those of a
+ *   parameter's opposites, so they and the ones after them are read from a wrong row (#555). An opposite is 1 minus
+ *   the Boolean it is the opposite of, which is in the file, whatever the variable filter says.
+ */
+void complete(Omc& omc, const std::string& mat, std::vector<std::string>& names,
+              std::vector<std::vector<json>>& columns) {
+  if (columns.empty()) return;
+  std::map<std::string, std::size_t> column;  // each variable's, by its name as the file writes it
+  for (std::size_t i = 0; i < names.size(); ++i) column.emplace(names[i], i);
+  std::set<std::string> left;
+  const std::string all =
+      trim(omc.call("readSimulationResultVars(" + quote(mat) + ", readParameters=true, openmodelicaStyle=true)"));
+  if (all.starts_with('{') && all.ends_with('}'))
+    for (const auto& cell : csv_cells(all.substr(1, all.size() - 2)))
+      if (!column.contains(trim(cell))) left.insert(trim(cell));
+
+  struct Constant {
+    std::string name, cref;  // the variable, and what its value is read from
+    bool opposite;
+  };
+  std::vector<Constant> constants;
+  std::vector<std::pair<std::size_t, std::size_t>> opposites;  // columns: an opposite, and what it is the opposite of
+  const auto written = [](std::string cref) {
+    std::erase(cref, ' ');
+    return cref;
+  };
+  std::ifstream file(mat.substr(0, mat.size() - 8) + "_init.xml");
+  const std::string xml((std::istreambuf_iterator<char>(file)), {});
+  for (std::size_t at = 0; (at = xml.find("<ScalarVariable\n", at)) != std::string::npos;) {
+    const auto end = xml.find('>', at);
+    auto tag = attributes(std::string_view(xml).substr(at, end - at));
+    at = end;
+    if (tag["variability"] == "parameter") continue;
+    const std::string cref = unescaped(tag["name"]), name = written(cref);
+    const auto own = column.find(name);
+    if (own == column.end() && !left.contains(name)) continue;
+    if (tag["classType"] == "bAli" && tag["alias"] == "negatedAlias") {
+      const std::string root = unescaped(tag["aliasVariable"]);
+      const auto of = column.find(written(root));
+      if (own != column.end() && of != column.end()) opposites.emplace_back(own->second, of->second);
+      else constants.push_back({name, root, true});
+    } else if (own == column.end()) constants.push_back({name, cref, false});
+  }
+
+  for (const auto& [to, from] : opposites)
+    for (std::size_t i = 0; i < std::min(columns[to].size(), columns[from].size()); ++i)
+      columns[to][i] = columns[from][i].is_number() ? json(1 - columns[from][i].get<double>()) : json();
+  if (constants.empty()) return;
+  std::string asked;
+  for (const auto& c : constants) asked += (asked.empty() ? "val(" : ", val(") + c.cref + ", 0.0, " + quote(mat) + ")";
+  const std::string values = trim(omc.call("{" + asked + "}"));
+  auto row = numbers(values.substr(std::min<std::size_t>(1, values.size())));
+  const bool read = row.size() == constants.size();
+  row.resize(constants.size());
+  for (std::size_t i = 0; i < row.size(); ++i) {
+    const auto& [name, cref, opposite] = constants[i];
+    // a value omc doesn't tell is none, rather than a wrong one
+    const json value = !read ? json() : opposite && row[i].is_number() ? json(1 - row[i].get<double>()) : row[i];
+    if (const auto own = column.find(name); own != column.end())
+      std::fill(columns[own->second].begin(), columns[own->second].end(), value);
+    else if (read) {
+      names.push_back(name);
+      columns.emplace_back(columns[0].size(), value);
+    }
+  }
+}
+
+/**
+ * Which of a run's variables the setup's variable filter keeps, as omc reads one: the whole name matches, and all do
+ * when it is no regular expression; and the time. omc also writes what a kept variable is another name of.
+ */
+std::vector<bool> kept(Omc& omc, const std::string& filter, const std::vector<std::string>& names) {
+  std::string list = quote("");  // matches whenever the filter can be read
+  for (const auto& name : names) list += ", " + quote(name);
+  const std::string said =
+      omc.call("{regexBool(name, " + quote("^(" + filter + ")$|^$") + ") for name in {" + list + "}}");
+  const auto cells = csv_cells(said.substr(std::min<std::size_t>(1, said.size())));
+  std::vector<bool> out(names.size(), true);
+  if (cells.size() == names.size() + 1 && trim(cells[0]).starts_with("true"))
+    for (std::size_t i = 0; i < names.size(); ++i)
+      // a name in quotes is listed without its spaces: as omc filtered it
+      out[i] = names[i] == "time" || names[i].find('\'') != std::string::npos || trim(cells[i + 1]).starts_with("true");
+  return out;
+}
+
 // A test stimulus for a top-level input, as Modelica: {kind: constant|step|ramp|sine, k, t0, f}.
 std::string stimulus(const json& s, bool boolean) {
   const auto num = [&](const char* key, double fallback) {
@@ -101,17 +216,191 @@ std::string stimulus(const json& s, bool boolean) {
   throw say("articula.msg.bad-request", {{"why", "stimulus is constant, step, ramp or sine, not " + kind}});
 }
 
-// The model's top-level inputs (a RealInput connector, or `input Real u`) and whether each is Boolean.
-std::map<std::string, bool> top_inputs(Omc& omc, const std::string& model) {
-  std::map<std::string, bool> out;
-  for (const auto& c : parse_value(omc.call("getComponents(" + model + ")")).items) {
-    if (c.size() < 11) continue;
-    const std::string cls = c[0].atom, name = c[1].atom;
-    const std::string shortcls = cls.substr(cls.rfind('.') + 1);
-    const bool causal = shortcls == "RealInput" || shortcls == "IntegerInput" || shortcls == "BooleanInput";
-    if (c[3].atom != "protected" && (causal || c[10].atom == "input"))
-      out[name] = shortcls == "BooleanInput" || cls == "Boolean";
+// An input of the model as it is built: one for each element of an array and each field of a record.
+struct Input {
+  std::string name;     // u, x[2], p.a
+  std::string base;     // u, x, p: a stimulus is set for this
+  std::string type;     // Real, Integer or Boolean, which take a stimulus; "" for any other
+  std::string value;    // what it is held at without one; "" for one the model gives a value
+  bool as_omc = false;  // omc holds it there by itself, in a run of the model alone
+};
+
+// Whether a variable of `cls`, its own or a base's, may be an input. Most models have none, and this is quick to ask;
+// which of them are inputs, only the model as it is built says.
+bool may_have_inputs(Omc& omc, const std::string& cls, std::set<std::string>& seen) {
+  for (const auto& c : parse_value(omc.call("getComponents(" + cls + ")")).items) {
+    if (c.size() < 11 || c[3].atom == "protected") continue;
+    if (c[10].atom == "input") return true;
+    if (seen.insert(c[0].atom).second && omc.call("isConnector(" + c[0].atom + ")") == "true") return true;
   }
+  for (const auto& base : parse_value(omc.call("getInheritedClasses(" + cls + ")")).items)
+    if (!base.atom.empty() && seen.insert(base.atom).second && may_have_inputs(omc, base.atom, seen)) return true;
+  return false;
+}
+
+// Where what starts at `i` of Modelica text ends: a string, a 'quoted name', a bracket with all in it, or a character.
+std::size_t past(std::string_view text, std::size_t i) {
+  const char c = text[i++];
+  if (c == '"' || c == '\'') {
+    while (i < text.size() && text[i] != c) i += text[i] == '\\' ? 2 : 1;
+    ++i;
+  } else if (c == '(' || c == '[' || c == '{') {
+    while (i < text.size() && text[i] != ')' && text[i] != ']' && text[i] != '}') i = past(text, i);
+    ++i;
+  }
+  return std::min(i, text.size());
+}
+
+// `text` from `at` up to the first of `ends` outside strings, names and brackets, or to its end.
+std::string_view up_to(std::string_view text, std::size_t at, std::string_view ends) {
+  std::size_t end = at;
+  while (end < text.size() && ends.find(text[end]) == std::string_view::npos) end = past(text, end);
+  return text.substr(at, end - at);
+}
+
+struct Declared {
+  std::string name, type, start;
+  bool valued;  // the model gives it a value
+};
+
+// The inputs in `flat`, the model as instantiateModel prints it: `  input Real x[2](unit = "V", start = 5.0) = 3.0;`
+// for each. The model is the last class there, after the functions it calls; its equations start at column 0.
+std::vector<Declared> declared_inputs(std::string_view flat) {
+  std::vector<Declared> out;
+  const std::size_t last = flat.rfind("\nclass ");
+  constexpr std::string_view lead = "  input ";
+  for (std::size_t i = last == std::string_view::npos ? 0 : last + 1; i < flat.size(); i = past(flat, i)) {
+    if (flat[i] != '\n') continue;
+    if (i + 1 < flat.size() && flat[i + 1] != ' ') break;
+    if (flat.substr(i + 1, lead.size()) != lead) continue;
+    const std::string_view line = up_to(flat, i + 1 + lead.size(), ";");
+    const std::string_view type = up_to(line, 0, " "), name = up_to(line, std::min(type.size() + 1, line.size()), " (");
+    std::size_t at = std::min(type.size() + 1 + name.size(), line.size());
+    std::string start;
+    if (at < line.size() && line[at] == '(') {
+      const std::size_t end = past(line, at);
+      for (++at; at < end;) {
+        const std::string_view one = up_to(line.substr(0, end - 1), at, ",");
+        if (const auto attribute = split_named(one); attribute && attribute->first == "start")
+          start = attribute->second;
+        at += one.size() + 1;
+      }
+      at = end;
+    }
+    out.push_back({std::string(name), std::string(type), start, trim(line.substr(at)).starts_with("=")});
+  }
+  return out;
+}
+
+// The elements of a class in getModelInstance's JSON.
+const json& elements_of(const json& cls) {
+  static const json none = json::array();
+  const auto at = cls.find("elements");
+  return at == cls.end() || !at->is_array() ? none : *at;
+}
+
+// The type of the component `name` (x[2], p.a) of a class there, its own or a base's; null when it has none.
+const json* type_of(const json& cls, std::string_view name) {
+  const std::string_view first = up_to(name, 0, "[.");
+  for (const json& e : elements_of(cls)) {
+    if (e.value("$kind", "") == "component" && e.value("name", "") == first && e.contains("type")) {
+      const std::string_view rest = up_to(name, first.size(), ".");
+      return first.size() + rest.size() == name.size()
+                 ? &e["type"]
+                 : type_of(e["type"], name.substr(first.size() + rest.size() + 1));
+    }
+    if (e.value("$kind", "") == "extends" && e.contains("baseClass"))
+      if (const json* type = type_of(e["baseClass"], name)) return type;
+  }
+  return nullptr;
+}
+
+// The enumeration that a type there is in the end: DigitalInput is Logic.
+std::string enumeration_name(const json& type) {
+  for (const json& e : elements_of(type))
+    if (e.value("$kind", "") == "extends" && e.contains("baseClass") && e["baseClass"].is_object())
+      return enumeration_name(e["baseClass"]);
+  return type.value("name", "");
+}
+
+// Deletes a class made for one answer, when its scope ends.
+struct Drop {
+  Omc& omc;
+  std::string cls;
+  ~Drop() {
+    if (cls.empty()) return;
+    try {
+      omc.call("deleteClass(" + cls + ")");
+    } catch (const std::exception&) {  // omc went away, and the class with it
+    }
+  }
+};
+
+// The start values of `inputs` as numbers, true, false or an enumeration's value: omc works out what is calculated from
+// parameters, in a class that extends the model and has it evaluate them. Only right after a call that evaluated the
+// model, with omc kept since (Omc::alone).
+std::vector<Declared> with_starts_evaluated(Omc& omc, const std::string& model, std::vector<Declared> inputs) {
+  std::string asked;
+  for (std::size_t n = 0; n < inputs.size(); ++n) {
+    const Declared& i = inputs[n];
+    if (i.start.empty() || i.start == "true" || i.start == "false" || parse_num(i.start)) continue;
+    const bool enumeration = i.type.starts_with("enumeration(");
+    asked += "  parameter " + (enumeration ? "Integer" : i.type) + " ArticulaStart" + std::to_string(n) + " = " +
+             (enumeration ? "Integer(" + i.start + ")" : i.start) + " annotation(Evaluate = true);\n";
+  }
+  if (asked.empty()) return inputs;
+  // that call was judged (guard.hpp), and these are the model's own words; judged by itself, their class would be code
+  // that nobody has allowed
+  const AskedToRun judged;
+  const std::string name = "ArticulaStartValues";
+  const Drop drop{omc, name};
+  if (omc.call("loadString(" + quote("model " + name + "\n  extends " + model + ";\n" + asked + "end " + name + ";\n") +
+               ")") != "true")
+    return inputs;
+  auto evaluated = declared_inputs(text_of(omc.call("instantiateModel(" + name + ")", std::chrono::minutes(2))));
+  return evaluated.size() == inputs.size() ? evaluated : inputs;
+}
+
+// The model's top-level inputs, each held at its start value, else at 0. In a run of the model alone omc does so too, but
+// drops the value the model gives one, and a start value it has to calculate runs at 0 or stops the run.
+std::vector<Input> top_inputs(Omc& omc, const std::string& model) {
+  std::vector<Input> out;
+  std::set<std::string> seen;
+  if (!may_have_inputs(omc, model, seen)) return out;
+  const auto alone = omc.alone();
+  const auto written = declared_inputs(text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))));
+  const auto declared = with_starts_evaluated(omc, model, written);
+  json instance;
+  for (std::size_t n = 0; n < declared.size(); ++n) {
+    const Declared& i = declared[n];
+    if (i.type == "Clock") continue;
+    Input input{
+        .name = i.name, .base = std::string(up_to(i.name, 0, "[.")), .type = "", .value = i.start, .as_omc = true};
+    if (i.type == "String") {
+      if (i.start.empty()) input.value = "\"\"";
+    } else if (i.type.starts_with("enumeration(")) {
+      // 0, where omc holds one without a start value, is none of its values: at its '0', else its first. The flat model
+      // leaves out which enumeration it is.
+      if (i.start.empty()) {
+        if (instance.is_null())
+          instance = json::parse(text_of(omc.call("getModelInstance(" + model + ")")), nullptr, false);
+        const json* type = type_of(instance, i.name);
+        if (!type) continue;
+        const std::string_view values = std::string_view(i.type).substr(12);
+        const auto zero = values.find("'0'");
+        input.value =
+            enumeration_name(*type) + "." + std::string(up_to(values, zero == std::string_view::npos ? 0 : zero, ",)"));
+        input.as_omc = false;
+      }
+    } else {
+      input.type = i.type;
+      if (i.start.empty()) input.value = i.type == "Boolean" ? "false" : "0";
+    }
+    if (i.start != written[n].start) input.as_omc = false;
+    if (i.valued) input.value.clear(), input.as_omc = false;
+    out.push_back(std::move(input));
+  }
+  omc.errors();  // the run says them again
   return out;
 }
 
@@ -315,6 +604,32 @@ bool build_fresh(Omc& omc, const std::string& model) {
 
 json op_build_fresh(Omc& omc, const json& in) { return json{{"fresh", build_fresh(omc, user_model(in))}}; }
 
+/** What a run holds each Real, Integer and Boolean input at while no stimulus is set, for its row: {"u": [5]}, an array's
+    elements in order, 1 for true. Worked out once for the code as omc holds it: a large model takes omc seconds, and
+    each window that shows the rows asks. */
+json op_inputs(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  const auto alone = omc.alone();
+  omc.judge();  // an answer kept from who may run the code is for no one else
+  const std::string state = std::to_string(server_state().workspace.opened) + " " + build_fingerprint(omc);
+  auto& simulate = server_state().simulate;
+  {
+    const std::lock_guard lock(simulate.held_mutex);
+    if (const auto it = simulate.held.find(model); it != simulate.held.end() && it->second.first == state)
+      return json{{"inputs", it->second.second}};
+  }
+  json held = json::object();
+  for (const auto& i : top_inputs(omc, model)) {
+    const auto v = i.value == "true" ? 1.0 : i.value == "false" ? 0.0 : parse_num(i.value);
+    if (!i.type.empty() && v) held[i.base].push_back(*v);
+  }
+  if (!held.empty()) {  // none may be for want of a library, which is no part of the state
+    const std::lock_guard lock(simulate.held_mutex);
+    simulate.held[model] = {state, held};
+  }
+  return json{{"inputs", held}};
+}
+
 namespace {
 
 /** A shell word for omc's system(): single-quoted. */
@@ -440,27 +755,26 @@ json simulate_run(Omc& omc, const json& in) {
     return first;
   };
 
-  // Top-level inputs have nothing driving them on their own: simulate a harness that holds the
-  // model as `m` and feeds each input its stimulus (0 unless given), then name things as the model does.
-  const auto inputs = top_inputs(omc, model);
+  // Top-level inputs have nothing driving them on their own: simulate a harness that holds the model as `m` and feeds
+  // each input its stimulus, else what it is held at, then name things as the model does. None where omc runs the model
+  // right by itself.
   const json given = in.value("inputs", json::object());
+  auto inputs = top_inputs(omc, model);
+  if (std::ranges::all_of(inputs, [&](const Input& i) { return i.as_omc && !given.contains(i.base); })) inputs.clear();
   const std::string harness = "ArticulaSimHarness";
   const std::string prefix = inputs.empty() ? "" : "m.";
   if (!inputs.empty()) {
     std::string text = "model " + harness + "\n  " + model + " m;\nequation\n";
-    for (const auto& [name, boolean] : inputs)
-      text += "  m." + name + " = " + stimulus(given.contains(name) ? given[name] : json::object(), boolean) + ";\n";
+    for (const auto& i : inputs)
+      if (!i.value.empty())
+        text += "  m." + i.name + " = " +
+                (i.type.empty() || !given.contains(i.base) ? i.value : stimulus(given[i.base], i.type == "Boolean")) +
+                ";\n";
     omc.call("deleteClass(" + harness + ")");
     if (omc.call("loadString(" + quote(text + "end " + harness + ";\n") + ")") != "true")
       throw say("articula.msg.harness-failed", {{"omc", omc.errors()}});
   }
-  struct Drop {
-    Omc& omc;
-    std::string cls;
-    ~Drop() {
-      if (!cls.empty()) omc.call("deleteClass(" + cls + ")");
-    }
-  } drop{omc, inputs.empty() ? "" : harness};
+  const Drop drop{omc, inputs.empty() ? "" : harness};
 
   std::string filter;
   const json overrides = in.value("overrides", json::object());
@@ -531,8 +845,14 @@ json simulate_run(Omc& omc, const json& in) {
                        method + "\", tolerance=" + num(tolerance);
     // a filtered run is plain CSV: just those variables, no shapes
     if (!filter.empty()) expr += ", outputFormat=\"csv\", variableFilter=" + quote(filter);
-    else if (format == "csv" || !wanted.empty())
-      expr += ", outputFormat=" + quote(format) + (wanted.empty() ? "" : ", variableFilter=" + quote(wanted));
+    else if (format == "csv" || !wanted.empty()) {
+      // The harness has x as m.x, and der(x) as der(m.x) (#554): all of those are written, and `kept` picks. A filter
+      // with an anchor, which would not be at a name's end there, has it all written.
+      std::string written = wanted;
+      if (!wanted.empty() && !prefix.empty())
+        written = wanted.find_first_of("^$") != std::string::npos ? "" : "m\\.(" + wanted + ")|der\\(m\\..*\\)";
+      expr += ", outputFormat=" + quote(format) + (written.empty() ? "" : ", variableFilter=" + quote(written));
+    }
     if (const std::string flags = joined(override_flag(overrides, prefix)); !flags.empty())
       expr += ", simflags=" + quote(flags);
     answer = omc.call(expr + ")", std::chrono::minutes(5));
@@ -588,18 +908,20 @@ json simulate_run(Omc& omc, const json& in) {
         return (from.size() > prefix.size() ? "der(" : "") + cell.substr(from.size());
     return cell;
   };
-  json names = json::array();
-  std::vector<std::vector<json>> columns;
-  for (const auto& cell : csv_cells(header)) names.push_back(unprefix(cell));
-  columns.resize(names.size());
+  auto names = csv_cells(header);
+  std::vector<std::vector<json>> columns(names.size());
   for (std::string line; std::getline(csv, line);) {
     const auto row = numbers(line);
     for (std::size_t i = 0; i < columns.size() && i < row.size(); ++i) columns[i].push_back(row[i]);
   }
+  if (!csv_out) complete(omc, mat, names, columns);
+  for (auto& name : names) name = unprefix(name);
+  const auto shown = wanted.empty() ? std::vector<bool>(names.size(), true) : kept(omc, wanted, names);
   json series = json::object();
   json all = json::array();
   for (std::size_t i = 1; i < names.size(); ++i) {
-    series[names[i].get<std::string>()] = columns[i];
+    if (!shown[i]) continue;
+    series[names[i]] = columns[i];
     all.push_back(names[i]);
   }
   json out{{"t", columns.empty() ? std::vector<json>{} : columns[0]},

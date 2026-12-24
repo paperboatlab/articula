@@ -53,6 +53,7 @@ export function reply(m: { op: string; expr?: string }): unknown {
       return { text: null };
     case "apps":
     case "uses":
+    case "components":
     case "examples":
       return [];
     case "git":
@@ -89,7 +90,7 @@ export async function openTank(
     ws.send(JSON.stringify({ op: "status", state: "ready", version: "1.27.1", mode: "runtime" }));
     ws.onMessage((raw) => {
       const m = JSON.parse(String(raw)) as { id: number; op: string; expr?: string };
-      if (!m.id) return;
+      if (m.id === undefined) return; // 0: asked on a connection of its own (`aside` in src/omc/omc.ts)
       const result = respond(m);
       if (result !== HELD) ws.send(JSON.stringify({ id: m.id, ok: true, result }));
     });

@@ -90,6 +90,14 @@ test("a refusal in the resolver's words: its reason, not the CLI's own lead-in a
     ).text,
     "can't be installed · IBPSA 3.0.1 needs Modelica 4.1; you have 4.0.0 (loose) · nothing was changed",
   );
+  // all it said, as the server sends it: not the step before the refusal (paperboat-ui#660)
+  assert.equal(
+    refusedWork(
+      "ibpsa",
+      "checking ibpsa against your packages (modelica)…\npaperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\n",
+    ).text,
+    "can't be installed · IBPSA 3.0.1 needs Modelica 4.1 · nothing was changed",
+  );
   assert.equal(refusedWork("ibpsa", "no network").text, "can't be installed · no network · nothing was changed");
 });
 

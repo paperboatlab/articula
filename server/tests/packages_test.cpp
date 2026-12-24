@@ -221,9 +221,9 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
   CHECK(done["line"] == "installing buildings 10.0.0");
   const json refused = wait(op(omc, {{"op", "package_install"}, {"package", "ibpsa"}, {"version", "3.0.1"}}));
   CHECK(refused["state"] == "failed");
-  CHECK(
-      refused["error"] ==
-      "paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\n");  // its words, not its progress
+  // all it said, its steps too: the page picks the line that says why
+  CHECK(refused["error"] ==
+        "resolving\npaperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\n");
   // words that would be an option or a path: refused, and the CLI never asked
   CHECK(op(omc, {{"op", "package_install"}, {"package", "--from"}, {"version", "1.0.0"}})["ok"] == false);
   CHECK(op(omc, {{"op", "package_install"}, {"package", "ibpsa"}, {"version", "../x"}})["ok"] == false);
@@ -251,14 +251,17 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
           "[articula]") {
   const Store store;
   mo::Omc omc;  // never started: none of these asks omc
-  const fs::path dir = store.base / "make", lab = dir / "lab", out = dir / "out", made = out / "mytools";
+  const fs::path dir = store.base / "make", lab = dir / "lab", out = dir / "out", made = out / "mytools",
+                 unwell = out / "unwell";
   fs::remove_all(dir);
   fs::create_directories(lab / "P");
   fs::create_directories(made);
+  fs::create_directories(unwell);
   std::ofstream(lab / "Valve.mo") << "model Valve\nend Valve;\n";
   std::ofstream(lab / "P" / "Tank Two.mo") << "within P;\nmodel TankTwo\nend TankTwo;\n";
   std::ofstream(dir / "Outside.mo") << "model Outside\nend Outside;\n";
   std::ofstream(made / "paperboat-package.toml") << "paperboat-package = 1\n";
+  std::ofstream(unwell / "paperboat-package.toml") << "paperboat-package = 1\n";
   fs::create_directories(store.hub / "packages" / "hubtools");
   std::ofstream(store.hub / "packages" / "hubtools" / "paperboat-package.toml") << "paperboat-package = 1\n";
   std::ofstream(store.hub / "Pump.mo") << "model Pump\nend Pump;\n";
@@ -272,8 +275,12 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
       << "\",\"files\":1,\"hub\":\"h\"}' ;;\n"
       << "    *) echo '{\"name\":\"mytools\",\"folder\":\"" << made.string()
       << "\",\"files\":1,\"hub\":null}' ;; esac ;;\n"
-      << "  \"package make taken\") echo 'checking'; echo 'paperboat: a package folder taken is already there' >&2; "
-         "exit 2 ;;\n"
+      // a refusal, as the CLI answers one with --json: on stdout, its lines whole
+      << "  \"package make taken\") echo 'checking' >&2; printf '%s\\n' '{\"error\":\"a package folder taken is "
+         "already "
+         "there\\nmake it elsewhere\",\"msg\":null}'; exit 2 ;;\n"
+      << "  \"package make unwell\") echo '{\"name\":\"unwell\",\"folder\":\"" << unwell.string()
+      << "\",\"files\":1,\"hub\":null}' ;;\n"
       << "  \"package make given\") echo 'reading the kinds' >&2; echo '{'; echo '  \"name\": \"given\",'; echo '  "
          "\"folder\": \"/x/given\",'; echo '  \"files\": [],'; echo '  \"addons\": [],'; echo '  \"installed\": "
          "{\"name\":\"given\",\"version\":\"2.0.0\",\"source\":\"index:paperboat-index\",\"hub\":null}'; echo '}' ;;\n"
@@ -281,7 +288,9 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
          "'{\"name\":\"control\",\"folder\":\"/x/"
          "control\",\"files\":[],\"addons\":[],\"installed\":{\"name\":\"control\","
          "\"version\":\"1.2.0\",\"source\":\"index:paperboat-index\",\"hub\":null}}' ;;\n"
-      << "  \"package install --from\") echo 'installing mytools 0.1.0' >&2; echo '{'; echo '  \"installed\": "
+      << "  \"package install --from\") case \"$4\" in */unwell) printf '%s\\n' '{\"error\":\"omc failed (exit "
+         "1):\\nno such file\",\"msg\":null}'; exit 2 ;; esac;\n"
+      << "    echo 'installing mytools 0.1.0' >&2; echo '{'; echo '  \"installed\": "
          "[{\"kind\":\"modelica-library\",\"name\":\"Mytools\"}],'; echo '  \"pending\": [],'; echo '  \"skipped\": "
          "[]'; echo '}' ;;\n"
       << "  \"package pack " << made.string() << "\") echo 'packed " << (dir / "mytools-0.1.0.pbpkg").string()
@@ -319,10 +328,10 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
                              {"license", "CC-BY-4.0"}});
   REQUIRE(make["ok"] == true);
   CHECK(make["result"]["folder"] == made.string());
-  // refused by the CLI: its words, from its own line
+  // refused by the CLI: its words, every line
   const json taken = op(omc, {{"op", "package_make"}, {"name", "taken"}, {"files", {valve}}, {"to", out.string()}});
   CHECK(taken["ok"] == false);
-  CHECK(taken["error"] == "paperboat: a package folder taken is already there\n");
+  CHECK(taken["error"] == "a package folder taken is already there\nmake it elsewhere");
   // refused here, the CLI never asked: a file outside the folder or not there, a name that isn't a package's (or would be
   // an option), no files, no folder to make it in (not a hub), a licence or a folder that would be an option
   for (const json& bad : {json{{"name", "mytools"}, {"files", {(dir / "Outside.mo").string()}}, {"dry", true}},
@@ -350,17 +359,26 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
         "not a package made here");  // as install says
 
   // Install it for me now: from the made folder, in the background as any install
-  const json started = op(omc, {{"op", "package_install_made"}, {"folder", made.string()}});
-  REQUIRE(started["ok"] == true);
-  json state;
-  for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
-    if (state = op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"];
-        state.value("state", "") != "working")
-      break;
+  const auto installed = [&](const std::string& folder) {
+    const json started = op(omc, {{"op", "package_install_made"}, {"folder", folder}});
+    REQUIRE(started["ok"] == true);
+    json now;
+    for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
+      if (now = op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"];
+          now.value("state", "") != "working")
+        break;
+    return now;
+  };
+  const json state = installed(made.string());
   CHECK(state["state"] == "done");
   // what it put in, from its --json answer (pretty-printed, read whole), for the toast (QA E); its line is what it said
   CHECK(state.value("installed", -1) == 1);
   CHECK(state["line"] == "installing mytools 0.1.0");
+  // refused by the CLI: its words, every line
+  CHECK(op(omc, {{"op", "package_make"}, {"name", "unwell"}, {"files", {valve}}, {"to", out.string()}})["ok"] == true);
+  const json refused = installed(unwell.string());
+  CHECK(refused["state"] == "failed");
+  CHECK(refused["error"] == "omc failed (exit 1):\nno such file");
   CHECK(op(omc, {{"op", "package_install_made"}, {"folder", out.string()}})["ok"] == false);  // not a package's folder
   CHECK(op(omc, {{"op", "package_install_made"}, {"folder", "--from"}})["ok"] == false);
 
@@ -379,12 +397,7 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   const std::string pump = (store.hub / "Pump.mo").string(), hubtools = (store.hub / "packages" / "hubtools").string();
   CHECK(op(omc, {{"op", "package_make"}, {"name", "hubtools"}, {"files", {pump}}, {"license", "CC-BY-4.0"}})["ok"] ==
         true);
-  const json hub_install = op(omc, {{"op", "package_install_made"}, {"folder", hubtools}});
-  REQUIRE(hub_install["ok"] == true);
-  for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
-    if (op(omc, {{"op", "package_install_state"}, {"job", hub_install["result"]["job"]}})["result"].value(
-            "state", "") != "working")
-      break;
+  CHECK(installed(hubtools)["state"] == "done");
 
   std::ifstream in(said);
   std::vector<std::string> lines;
@@ -397,6 +410,8 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
                      "package make mytools " + valve + " --to " + out.string() + " --license CC-BY-4.0 --json",
                      "package make taken " + valve + " --to " + out.string() + " --json",
                      "package install --from " + made.string() + " --json",
+                     "package make unwell " + valve + " --to " + out.string() + " --json",
+                     "package install --from " + unwell.string() + " --json",
                      "package pack " + made.string() + " --to " + dir.string(),
                      "package make hubtools " + pump + " --hub " + store.hub.string() + " --license CC-BY-4.0 --json",
                      "package install --from " + hubtools + " --hub " + store.hub.string() + " --json",

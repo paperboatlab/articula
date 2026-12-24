@@ -8,6 +8,11 @@
 #include <regex>
 #include <utility>
 
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+#include <catch2/generators/catch_generators.hpp>
 #include <ixwebsocket/IXHttpClient.h>
 #include <ixwebsocket/IXHttpServer.h>
 
@@ -51,7 +56,36 @@ json request_of(const Hub& hub, const std::string& op) {
           {"folder", hub.at("parts")},
           {"out", hub.at("parts/out")},
           {"files", {hub.at("Tank.mo")}},
+          {"example", "modelica/tank"},
           {"expr", "getClassNames()"}};
+}
+
+// The host's Paperboat, which answers `list --guest <the hub>` with `rows` (none: an older one, which has no list), the
+// examples and the packages that bring a library
+struct HostPaperboat {
+  fs::path cli;
+  SetEnv bin;
+  HostPaperboat(const Hub& hub, const std::optional<json>& rows, const json& examples = json::array())
+      : cli(hub.base / "paperboat"), bin("PAPERBOAT_BIN", cli.string()) {
+    const json owned = json::array({{{"kind", "modelica-library"}, {"name", "Named"}, {"owner", "named-in-hub"}},
+                                    {{"kind", "modelica-library"}, {"name", "Heat"}, {"owner", "heat"}},
+                                    {{"kind", "modelica-library"}, {"name", "Thesis"}, {"owner", "thesis"}}});
+    std::ofstream(cli) << "#!/bin/sh\ncase \"$*\" in\n"
+                       << (rows
+                               ? "  \"list --guest " + hub.root.string() + " --json\") echo '" + rows->dump() + "' ;;\n"
+                               : "")
+                       << "  \"example list --app articula --index --json\") echo '" << examples.dump() << "' ;;\n"
+                       << "  \"addon list modelica-library --json\") echo '" << owned.dump() << "' ;;\n"
+                       << "  *) echo '{\"error\":\"unknown command\"}'; exit 2 ;;\nesac\n";
+    fs::permissions(cli, fs::perms::owner_all);
+  }
+};
+
+json row_of(const std::string& id, bool installed = true) {
+  const std::string kind = id.substr(0, id.find(':')), rest = id.substr(id.find(':') + 1);
+  json row = {{"id", id}, {"kind", kind}, {"installed", installed}};
+  if (kind != "runtime") row["package"] = rest.substr(0, rest.find('/'));
+  return row;
 }
 
 // The refusal's id, "" when the guest may have it.
@@ -82,9 +116,10 @@ const std::map<std::string, std::set<std::string>> kOps = {
           "rename_class",  "run_result",   "settings",
           "trash_delete",  "trash_empty",  "trash_list",
           "trash_restore", "tree",         "uses",
-          "workspace"}},
+          "workspace",     "inputs",       "components",
+          "catch_up"}},
     {"needs-run", {"export", "generate", "simulate", "transfer"}},
-    {"use-draw", {"add_graphic", "order_icon", "save", "set_icon"}},
+    {"use-draw", {"add_graphic", "put_back", "save", "set_icon"}},
     {"host-only",
      {"allow_code",
       "app_open",
@@ -107,6 +142,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "package_pack",
       "package_plan",
       "recent_forget",
+      "results_app",
       "sessions",
       "settings_write"}},
 };
@@ -133,7 +169,7 @@ TEST_CASE("every op of the server has a row in the guest's table", "[shared]") {
   const std::string source = read_text(fs::path(ARTICULA_TEST_DATA) / ".." / ".." / "src" / "server.cpp");
   // the table of ops(), and the ones answered beside it
   static const std::regex name(R"re(\{"([a-z_]+)", \{\.run|(?:\bop|\["op"\]) == "([a-z_]+)")re");
-  std::set<std::string> server{"draw"};  // the diagram's edit: its row is here before the server has it
+  std::set<std::string> server;
   for (std::sregex_iterator it(source.begin(), source.end(), name), end; it != end; ++it)
     server.insert((*it)[1].matched ? (*it)[1].str() : (*it)[2].str());
   REQUIRE(server.size() > 60);  // the reading of server.cpp still finds them
@@ -146,13 +182,17 @@ TEST_CASE("every op of the server has a row in the guest's table", "[shared]") {
 
 TEST_CASE("a guest gets what the table says, and no op it doesn't list", "[shared]") {
   const Hub closed, open(true);
-  for (const auto& [answer, ops] : kOps)
-    for (const std::string& op : ops) {
-      INFO(op);
-      CHECK(refusal(closed.shared, request_of(closed, op)) == answer);
-      // running, and allowing what runs, are for guests of a hub shared for that
-      CHECK(refusal(open.shared, request_of(open, op)) == (answer == "needs-run" || op == "allow_code" ? "" : answer));
-    }
+  for (const Hub* hub : {&closed, &open}) {
+    const HostPaperboat host(*hub, json::array({row_of("example:modelica/tank")}),
+                             json::array({{{"id", "modelica/tank"}}}));
+    for (const auto& [answer, ops] : kOps)
+      for (const std::string& op : ops) {
+        INFO(op);
+        // running, and allowing what runs, are for guests of a hub shared for that
+        const bool runs = hub == &open && (answer == "needs-run" || op == "allow_code");
+        CHECK(refusal(hub->shared, request_of(*hub, op)) == (runs ? "" : answer));
+      }
+  }
   CHECK(refusal(open.shared, {{"op", "a_new_one"}}) == "host-only");
   CHECK(refusal(open.shared, json::object()) == "host-only");
   json install = request_of(closed, "packages");
@@ -495,6 +535,117 @@ TEST_CASE("a guest's recent files are the hub's, without the host's home", "[sha
   CHECK(mo::guest_result(hub.shared, "tree", result) == result);
 }
 
+std::vector<std::string> words_of(const json& list, const char* key) {
+  std::vector<std::string> out;
+  for (const json& x : list) out.push_back(x.value(key, ""));
+  return out;
+}
+
+TEST_CASE("a guest hears of Paperboat's libraries, the hub's own, those its files use and those omc has loaded",
+          "[shared]") {
+  const Hub hub;
+  const json rows =
+      json::array({row_of("modelica-library:pumps/Pumps"), row_of("package:heat"), row_of("runtime:julia")});
+  std::ofstream(hub.root / ".paperboat" / "hub.toml") << "id = \"furuta\"\n[packages]\nnamed-in-hub = \"^1.0\"\n";
+  std::ofstream(hub.root / "parts" / "Arm.mo") << "model Arm \"uses(NotThis)\"\n  // uses(NorThis)\n  "
+                                                  "annotation(uses(Modelica(version = \"4.0.0\"), Buildings(\n"
+                                                  "    version = \"10.0.0\")));\nend Arm;\n";
+  fs::create_directories(hub.root / "Lab" / "Inner");
+  std::ofstream(hub.root / "Lab" / "package.mo") << "package Lab annotation(uses(AixLib)); end Lab;\n";
+  std::ofstream(hub.root / "Lab" / "Inner" / "package.mo") << "within Lab; package Inner end Inner;\n";
+
+  const bool lists = GENERATE(true, false);
+  CAPTURE(lists);
+  const HostPaperboat host(hub, lists ? std::optional(rows) : std::nullopt);
+  json libraries = json::array();
+  for (const char* name :
+       {"AixLib", "Buildings", "Heat", "Loose", "Modelica", "Named", "NorThis", "NotThis", "Open", "Pumps", "Thesis"})
+    libraries.push_back({{"name", name}, {"versions", {"1.0.0"}}});
+  const json status{{"version", "1.27"}, {"path", "yours"}, {"libraries", libraries}};
+  const json told = mo::guest_result(hub.shared, "packages", status, {"Open"});
+  CHECK(told["version"] == "1.27");
+  CHECK(words_of(told["libraries"], "name") ==
+        (lists ? std::vector<std::string>{"AixLib", "Buildings", "Heat", "Modelica", "Named", "Open", "Pumps"}
+               : std::vector<std::string>{"AixLib", "Buildings", "Modelica", "Named", "Open"}));
+
+  // the news of a change, for the same ones
+  const auto change = [](const std::vector<std::string>& added, const std::string& package) {
+    json m{{"op", "packages"},
+           {"added", json::array()},
+           {"removed", json::array()},
+           {"from", "launcher"},
+           {"package", {{"name", package}, {"version", "1.0.0"}, {"was", ""}}}};
+    for (const auto& name : added) m["added"].push_back({{"name", name}, {"version", "1.0.0"}});
+    return m;
+  };
+  CHECK_FALSE(mo::guest_news(hub.shared, change({"Thesis"}, "thesis")));
+  const auto news = mo::guest_news(hub.shared, change({"Thesis", "Buildings"}, "thesis"));
+  REQUIRE(news);
+  CHECK(words_of((*news)["added"], "name") == std::vector<std::string>{"Buildings"});
+  CHECK((*news)["package"].is_null());
+  CHECK((*news)["from"] == "launcher");
+  const auto named = mo::guest_news(hub.shared, change({"Named"}, "named-in-hub"));
+  REQUIRE(named);
+  CHECK((*named)["package"]["name"] == "named-in-hub");
+  // its package says whose it is once it is gone, and no one owns it any more
+  json gone = change({}, "heat");
+  gone["removed"].push_back({{"name", "HeatTransfer"}, {"version", ""}});
+  CHECK(mo::guest_news(hub.shared, gone).has_value() == lists);
+}
+
+TEST_CASE("a guest hears how the container engine does, not why it failed nor what it ran for", "[shared]") {
+  const Hub hub;
+  const HostPaperboat host(hub, json::array({row_of("runtime:julia")}));
+  const auto told = [&](const json& event) {
+    const auto m = mo::guest_news(hub.shared, {{"op", "runtime"}, {"event", event}});
+    return m ? (*m)["event"] : json();
+  };
+  const std::string secret = "/srv/thesis";
+  CHECK(told({{"event", "engine.start_failed"}, {"engine", "podman"}, {"machine", "ada"}, {"error", secret}}) ==
+        json{{"event", "engine.start_failed"}, {"engine", "podman"}});
+  CHECK(told({{"event", "runtime.pull_failed"}, {"runtime", "omc@1.27"}, {"error", secret}}) ==
+        json{{"event", "runtime.pull_failed"}, {"runtime", "omc@1.27"}});
+  CHECK(told({{"event", "runtime.pulling"}, {"runtime", "julia@1.11.9"}, {"backend", "podman"}}) ==
+        json{{"event", "runtime.pulling"}, {"runtime", "julia@1.11.9"}, {"backend", "podman"}});
+  CHECK(told({{"event", "runtime.pulling"}, {"runtime", "fortran@1.0"}}).is_null());
+  CHECK(told({{"event", "packages.native_only"}, {"runtime", "omc@1.27"}, {"project", secret}}).is_null());
+}
+
+TEST_CASE("a guest's examples are Paperboat's and the hub's own, and Copy takes no other", "[shared]") {
+  const Hub hub;
+  const auto example = [](const std::string& id, const std::string& path, const char* source) {
+    return json{{"id", id},
+                {"name", id},
+                {"app", "articula"},
+                {"path", path},
+                {"root", "/srv"},
+                {"source", source},
+                {"package", id.substr(0, id.find('/'))},
+                {"index", "group"},
+                {"install", "paperboat package install x"}};
+  };
+  const json all = json::array({example("modelica/tank", "/srv/examples/tank", "examples"),
+                                example("rig/stand", hub.at("parts"), "local"),
+                                example("thesis/pole", "/srv/thesis/pole", "package"),
+                                example("optim/sweep", "", "index"), example("group/draft", "", "index")});
+  const json rows =
+      json::array({row_of("example:modelica/tank"), row_of("example:rig/stand"), row_of("example:optim/sweep", false)});
+  const bool lists = GENERATE(true, false);
+  CAPTURE(lists);
+  const HostPaperboat host(hub, lists ? std::optional(rows) : std::nullopt, all);
+  const json told = mo::guest_result(hub.shared, "examples", all);
+  CHECK(words_of(told, "id") == (lists ? std::vector<std::string>{"modelica/tank", "rig/stand", "optim/sweep"}
+                                       : std::vector<std::string>{"modelica/tank", "rig/stand"}));
+  for (const char* key : {"path", "root", "index", "install"}) CHECK_FALSE(told[0].contains(key));
+
+  const auto copy = [&](const std::string& id) {
+    return refusal(hub.shared, {{"op", "example_copy"}, {"example", id}, {"to", hub.root.string()}});
+  };
+  CHECK(copy("modelica/tank").empty());
+  CHECK(copy("thesis/pole") == "no-example");
+  CHECK(copy("no/such") == "no-example");
+}
+
 TEST_CASE("the writer is told to wait before a write and to go on after it", "[shared]") {
   ix::initNetSystem();
   Hub hub;
@@ -651,6 +802,7 @@ struct Page {
   int closed = 0, last = 0;
   bool open = false;
   std::vector<json> runs;  // the `run` of each run message
+  std::vector<json> news;  // each `packages` and `runtime` message
   ix::WebSocket ws;
 
   Page(int port, const std::string& token, const std::string& name = "") {
@@ -670,6 +822,8 @@ struct Page {
         if (j.is_object() && j.value("type", "") == "server") open = true;
         if (j.is_object() && j.contains("ok") && j.contains("id") && j["id"].is_number()) replies[j["id"]] = j;
         if (j.is_object() && j.value("op", "") == "run") runs.push_back(j["run"]);
+        if (j.is_object() && !j.contains("id") && (j.value("op", "") == "packages" || j.value("op", "") == "runtime"))
+          news.push_back(j);
       }
       heard.notify_all();
     });
@@ -816,6 +970,75 @@ TEST_CASE("a shared server answers its front alone, holds a page to the table an
   CHECK(server.ends_with_its_front());
   writer.stop();
 }
+TEST_CASE("a page of a shared server is told of Paperboat's and the hub's own, in answers and in news", "[shared]") {
+  ix::initNetSystem();
+  const Hub hub;
+  // paperboatd's place: who subscribes stays, omc's own connection is let go
+  fs::create_directories(hub.base / "run");
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  const std::string at = (hub.base / "run" / "control.sock").string();
+  REQUIRE(at.size() < sizeof addr.sun_path);
+  std::memcpy(addr.sun_path, at.c_str(), at.size() + 1);
+  const int daemon = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  REQUIRE(::bind(daemon, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+  REQUIRE(::listen(daemon, 8) == 0);
+  const int port = mo::free_port();
+  Server server(hub, port, mo::free_port());
+  const json all = json::array({{{"id", "modelica/tank"}, {"name", "Tank"}, {"path", "/srv/tank"}},
+                                {{"id", "thesis/pole"}, {"name", "Pole"}, {"path", "/srv/thesis/pole"}}});
+  const HostPaperboat host(hub, json::array({row_of("example:modelica/tank"), row_of("modelica-library:pumps/Pumps")}),
+                           all);
+  int watch = -1;
+  while (watch < 0) {
+    pollfd ready{daemon, POLLIN, 0};
+    REQUIRE(::poll(&ready, 1, 10000) > 0);
+    const int fd = ::accept(daemon, nullptr, nullptr);
+    char asked[512] = {};
+    const ssize_t n = ::recv(fd, asked, sizeof asked - 1, 0);
+    if (n > 0 && std::string(asked).find("subscribe") != std::string::npos) watch = fd;
+    else ::close(fd);
+  }
+  Page page(port, "token-1");
+  REQUIRE(page.open);
+  CHECK(words_of(page.ask({{"op", "examples"}})["result"], "id") == std::vector<std::string>{"modelica/tank"});
+
+  const auto tell = [&](const json& event) {
+    const std::string line = event.dump() + "\n";
+    REQUIRE(::send(watch, line.data(), line.size(), 0) == static_cast<ssize_t>(line.size()));
+  };
+  const auto library = [](const std::string& name) {
+    json event{{"event", "packages.changed"},
+               {"from", "terminal"},
+               {"removed", json::array()},
+               {"packages", json::array()},
+               {"added", json::array()}};
+    event["added"].push_back({{"kind", "modelica-library"}, {"name", name}, {"version", "1.0.0"}});
+    return event;
+  };
+  tell(library("Thesis"));
+  tell({{"event", "packages.native_only"}, {"runtime", "omc@1.27"}, {"project", "/srv/thesis"}});
+  tell({{"event", "engine.start_failed"}, {"engine", "podman"}, {"error", "/srv/thesis is not readable"}});
+  tell(library("Pumps"));
+  {
+    std::unique_lock lock(page.mutex);
+    page.heard.wait_for(lock, std::chrono::seconds(10), [&] { return page.news.size() >= 2; });
+    REQUIRE(page.news.size() == 2);
+    CHECK(page.news[0] == json{{"op", "runtime"}, {"event", {{"event", "engine.start_failed"}, {"engine", "podman"}}}});
+    CHECK(words_of(page.news[1]["added"], "name") == std::vector<std::string>{"Pumps"});
+  }
+  // a page that comes later is told the same of the engine
+  Page late(port, "token-1");
+  {
+    std::unique_lock lock(late.mutex);
+    late.heard.wait_for(lock, std::chrono::seconds(10), [&] { return !late.news.empty(); });
+    REQUIRE(late.news.size() == 1);
+    CHECK(late.news[0] == page.news[0]);
+  }
+  ::close(watch);
+  ::close(daemon);
+}
+
 TEST_CASE("every page of a shared hub hears a run, as its own or another's", "[shared]") {
   const Hub hub(true);
   const int port = mo::free_port();

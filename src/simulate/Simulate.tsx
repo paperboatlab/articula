@@ -182,13 +182,19 @@ export function outputWarnings(model: StudioModel, balanced?: boolean): string[]
 const KINDS: Stimulus["kind"][] = ["constant", "step", "ramp", "sine"];
 const K_LABEL: Record<Stimulus["kind"], string> = { constant: "value", step: "height", ramp: "slope", sine: "amp" };
 
-/** One row per top-level input: what drives it in this local run (nothing is exported). */
+/** How long the model stays as it is before the inputs' values are asked for again. */
+const EDITS_PAUSE = 800;
+
+/** One row per top-level input: what drives it in this local run (nothing is exported). `held`: what the run holds one
+ *  at that has no stimulus yet. */
 function Stimuli({
   inputs,
+  held,
   value,
   onChange,
 }: {
   inputs: string[];
+  held: Record<string, number[]>;
   value: Record<string, Stimulus>;
   onChange: (v: Record<string, Stimulus>) => void;
 }) {
@@ -196,7 +202,11 @@ function Stimuli({
   return (
     <div className="stimuli" role="group" aria-label="Input stimuli">
       {inputs.map((name) => {
-        const s = value[name] ?? { kind: "constant", k: 0 };
+        const [first = 0, ...rest] = held[name] ?? [];
+        const alike = rest.every((v) => v === first);
+        const s = value[name] ?? { kind: "constant", k: alike ? first : 0 };
+        // an array whose elements start at values of their own shows them all, until one number is typed for it
+        const shown = value[name] || alike ? s.k : ([first, ...rest].join(", ") as unknown as number);
         const set = (patch: Partial<Stimulus>) => onChange({ ...value, [name]: { ...s, ...patch } });
         return (
           <div key={name} className="stimulus">
@@ -212,7 +222,7 @@ function Stimuli({
             <NumberField
               className="well"
               aria-label={`${name} ${K_LABEL[s.kind]}`}
-              value={s.k}
+              value={shown}
               onChange={(k) => set({ k })}
             />
             {(s.kind === "step" || s.kind === "ramp") && (
@@ -529,11 +539,7 @@ function Variables({
                   })
                 }
               >
-                <Icon
-                  className="caret"
-                  name={words.length > 0 || open.has(g) ? "chevron-down" : "chevron-right"}
-                  size={12}
-                />
+                <Icon className="caret" name={words.length > 0 || open.has(g) ? "chevron-down" : "chevron-right"} />
                 {g}
                 <small>{names.filter((n) => picks.includes(n)).length || ""}</small>
                 <small className="vc">{names.length}</small>
@@ -601,7 +607,10 @@ export function Simulate({
   slot,
   waits,
   balanced,
+  inView = true,
 }: {
+  /** Whether the pane can be seen: false in a folded panel, behind the icon tools and with the focus on Source. */
+  inView?: boolean;
   /** The last Check balanced the model (the notch's badge): no output is called unwired. */
   balanced?: boolean;
   /** Why Simulate waits (the Text view's text doesn't parse, gap 09): its key greys and says so. */
@@ -680,8 +689,11 @@ export function Simulate({
     window.addEventListener("articula:solver", open);
     return () => window.removeEventListener("articula:solver", open);
   }, []);
-  // stimuli and warnings read the current model; another one runs with its inputs at 0
-  const inputs = own ? model.entries.filter((e) => e.kind === "input").map((e) => e.name) : [];
+  // stimuli and warnings read the current model; another one runs with its inputs as they start. An input that is
+  // switched off (`if useV`) has no row, and what was set for it waits until it is on again (articula#568).
+  const off = new Set(model.components.filter((c) => c.condition?.on === false).map((c) => c.name));
+  const inputs = own ? model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name) : [];
+  const [held, setHeld] = useState<Record<string, number[]>>({});
   const warnings = own ? outputWarnings(model, balanced) : [];
   // each model's runs, overrides and last failure (articula#146): a run's reply lands in the model it ran, and a tab
   // shows its own; the runs kept for the plots (articula#119) are each a chip that shows or hides it
@@ -737,6 +749,31 @@ export function Simulate({
       );
     return () => void (live = false);
   }, [changes.length > 0, model, runVersion, target]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what the run holds the inputs at, for their rows. omc does nothing else while it works that out, seconds for a large
+  // model: asked while the rows are shown, once the edits pause, and once for a model as it is.
+  const rowsShown = inView && inputs.length > 0;
+  const askedOf = useRef<StudioModel | null>(null);
+  const lastAsked = useRef("");
+  useEffect(() => {
+    askedOf.current = null;
+    setHeld({});
+  }, [model.name]);
+  useEffect(() => {
+    if (!rowsShown || askedOf.current === model) return;
+    const pause = setTimeout(
+      () => {
+        askedOf.current = model;
+        lastAsked.current = model.name;
+        void acts.current.heldInputs?.(model.name).then(
+          (h) => askedOf.current === model && setHeld(h),
+          // refused, or edited meanwhile: asked again as the model is read again or a run ends
+          () => void (askedOf.current === model && (askedOf.current = null)),
+        );
+      },
+      lastAsked.current === model.name ? EDITS_PAUSE : 0,
+    );
+    return () => clearTimeout(pause);
+  }, [model, rowsShown, runVersion]);
   const pending = fresh ? changes : [];
   useEffect(() => onChanged?.(pending.length), [pending.length, onChanged]);
   const ticket = useRef(0);
@@ -1157,7 +1194,7 @@ export function Simulate({
           ]}
           foot={
             <div className="setup-keep">
-              <label>
+              <label title={readOnly}>
                 <Switch
                   label="Keep in the model"
                   checked={keep && !readOnly}
@@ -1192,7 +1229,7 @@ export function Simulate({
           {status}
         </p>
       )}
-      <Stimuli inputs={inputs} value={stimuli} onChange={setStimuli} />
+      <Stimuli inputs={inputs} held={held} value={stimuli} onChange={setStimuli} />
       {warnings.map((w) => (
         <p key={w} className="sim-note" role="status">
           {w}

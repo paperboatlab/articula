@@ -746,22 +746,7 @@
     {
       "id": "articula.msg.draw-failed",
       "kind": "message",
-      "title": "cannot draw on the diagram: {omc}"
-    },
-    {
-      "id": "articula.msg.icon-failed",
-      "kind": "message",
-      "title": "cannot set the icon: {omc}"
-    },
-    {
-      "id": "articula.msg.diagram-annotation",
-      "kind": "message",
-      "title": "the class's Diagram annotation doesn't close"
-    },
-    {
-      "id": "articula.msg.diagram-graphics",
-      "kind": "message",
-      "title": "the class's Diagram graphics don't close"
+      "title": "cannot draw this in the class: {omc}"
     },
     {
       "id": "articula.msg.cancelled",

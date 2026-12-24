@@ -30,6 +30,7 @@ import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import type { Offer } from "../library/examples.ts";
 import { MslOffer } from "../library/MslOffer.tsx";
 import { Packages } from "../library/Packages.tsx";
+import { PartSays } from "../library/PartSays.tsx";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
 import type { OmcClient, OmcStatus } from "../omc/omc.ts";
@@ -41,6 +42,7 @@ import { ConsoleDialog } from "./ConsoleDialog.tsx";
 import { LibraryModal } from "./Dialogs.tsx";
 import { failed, HELP, toast } from "./docs.ts";
 import { useIsGuest } from "./guest.ts";
+import { firstSteps } from "./menus.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
 import { SettingsDialog } from "./SettingsDialog.tsx";
 
@@ -237,9 +239,15 @@ export function WindowDialogs(o: WindowDialogsProps) {
         <HelpScope id={HELP.search}>
           <Search
             items={searchItems}
-            footer={exampleFooter}
-            scopes={["All", "Commands", "Files"]}
-            placeholder={`Search ${place ? place.name : "the commands"}, or run a command`}
+            app="articula"
+            footer={(sel) =>
+              sel?.group === "Parts" && !sel.disabled && !sel.description ? (
+                <PartSays key={sel.id} omc={omc} cls={sel.id} />
+              ) : (
+                exampleFooter(sel)
+              )
+            }
+            start={firstSteps(searchItems)}
             onClose={() => closeDialog("search")}
           />
         </HelpScope>

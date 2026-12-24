@@ -5,6 +5,7 @@
 #include <cctype>
 #include <map>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "articula/said.hpp"
@@ -50,6 +51,19 @@ bool opens_a_class(std::string_view word) {
   static constexpr std::array<std::string_view, 10> words = {
       "class", "model", "record", "block", "connector", "type", "package", "function", "operator", "optimization"};
   return std::ranges::find(words, word) != words.end();
+}
+
+bool keyword(std::string_view word) {
+  static const std::set<std::string_view> words = {
+      "algorithm",    "and",           "annotation",  "block",     "break",      "class",     "connect",  "connector",
+      "constant",     "constrainedby", "der",         "discrete",  "each",       "else",      "elseif",   "elsewhen",
+      "encapsulated", "end",           "enumeration", "equation",  "expandable", "extends",   "external", "false",
+      "final",        "flow",          "for",         "function",  "if",         "import",    "impure",   "in",
+      "initial",      "inner",         "input",       "loop",      "model",      "not",       "operator", "or",
+      "outer",        "output",        "package",     "parameter", "partial",    "protected", "public",   "pure",
+      "record",       "redeclare",     "replaceable", "return",    "stream",     "then",      "true",     "type",
+      "when",         "while",         "within"};
+  return words.contains(word);
 }
 
 namespace {
@@ -127,50 +141,12 @@ std::size_t closing(const std::vector<Token>& code, std::size_t open) {
   return code.size();
 }
 
-namespace {
-
-// The bracket after the word `word` among the arguments of the bracket at `open` (`then` past a `=`), or code.size().
-std::size_t argument(const std::vector<Token>& code, std::size_t open, std::string_view word, std::string_view then) {
-  const std::size_t close = closing(code, open);
-  for (std::size_t i = open + 1; i < close; ++i) {
-    const std::string_view t = code[i].text;
-    if (t == "(" || t == "{" || t == "[") {
-      i = closing(code, i);
-      continue;
-    }
-    std::size_t next = i + 1;
-    if (next < close && code[next].text == "=") ++next;
-    if (t == word && next < close && code[next].text == then) return next;
-  }
-  return code.size();
-}
-
-}  // namespace
-
-std::optional<std::vector<Graphic>> icon_graphics(std::string_view text, std::string_view name) {
+std::optional<std::vector<Graphic>> list_items(std::string_view text, std::size_t open) {
   const std::optional<Lexed> lexed = lex(text);
   if (!lexed) return std::nullopt;
   const std::vector<Token>& code = lexed->code;
   const auto at = [&](std::size_t i) { return i < code.size() ? code[i].text : std::string_view(); };
-  // the class's own annotation stands alone (not after a declaration) and its `end name;` follows it
-  const auto alone = [&](std::size_t i) {
-    const std::string_view before = at(i - 1);
-    if (before == ";" || before == "equation" || before == "algorithm" || before == "public" || before == "protected")
-      return true;
-    return before == name || (before.starts_with('"') && at(i - 2) == name);  // a class with no elements
-  };
-  std::size_t annotation = code.size();
-  for (std::size_t i = 1; i < code.size(); ++i) {
-    if (at(i) != "annotation" || at(i + 1) != "(" || !alone(i)) continue;
-    const std::size_t close = closing(code, i + 1);
-    if (at(close + 1) == ";" && at(close + 2) == "end" && at(close + 3) == name && at(close + 4) == ";")
-      annotation = i + 1;
-  }
-  if (annotation == code.size()) return std::nullopt;
-  const std::size_t icon = argument(code, annotation, "Icon", "(");
-  if (icon == code.size()) return std::nullopt;
-  const std::size_t list = argument(code, icon, "graphics", "{");
-  if (list == code.size()) return std::nullopt;
+  const auto list = static_cast<std::size_t>(std::ranges::find(code, open, &Token::at) - code.begin());
   const std::size_t list_end = closing(code, list);
   if (list_end == code.size()) return std::nullopt;
 

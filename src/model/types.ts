@@ -57,8 +57,9 @@ export type ComponentInst = {
 export type Connection = { a: string; b: string; points?: [number, number][] };
 
 /** A top-level parameter (a variable). Public ones are the generated object's Station props; private
- * ones are `protected` in the .mo: shared values inside the model, not exported. */
-export type Param = ParamDef & { private?: boolean; modelica?: string };
+ * ones are `protected` in the .mo: shared values inside the model, not exported. `written`: a number that the .mo writes
+ * another way, `1.50`. */
+export type Param = ParamDef & { private?: boolean; modelica?: string; written?: string };
 
 /** A variable the model declares at its top level: a state, an input/output, or a parameter. */
 export type ModelVar = {
@@ -90,6 +91,10 @@ export type StudioModel = {
   vars?: ModelVar[];
   entries: EntryPoint[];
   icon?: IconDef; // the model's own look (Look tab), the generated linked block's view.icon
+  /** The coordinate system its icon is written in, [x1, y1, x2, y2]; absent: the usual one of its plate. */
+  iconExtent?: [number, number, number, number];
+  /** The colours, as written, of the shapes it has from the classes it extends: the icon's first ones. */
+  iconBases?: object[];
   connectors: Connectors;
   diagram?: ArtLayer[]; // its own Diagram(graphics): a note, a frame, drawn under the parts
   undrawn?: Undrawn; // counted from what omc says; absent when everything is drawn as written
@@ -126,8 +131,17 @@ export interface StudioApi {
   select(names: string[]): void;
   /** "R1.R" sets a component modifier; "J" (no dot) sets a top-level parameter's default. */
   setParam(path: string, value: string): Promise<void>;
-  /** `wires`: joined in the same edit (a new part's ports aren't known until omc reads it back: the run notch's Fix). */
-  addComponent(cls: string, name: string, at: Placement, wires?: [string, string][]): Promise<void>;
+  /** Several of them, as one edit. */
+  setParams(values: [string, string][]): Promise<void>;
+  /** `wires`: joined in the same edit (a new part's ports aren't known until omc reads it back: the run notch's Fix);
+   *  `mods`: its modifiers, set in it too. */
+  addComponent(
+    cls: string,
+    name: string,
+    at: Placement,
+    wires?: [string, string][],
+    mods?: Record<string, string>,
+  ): Promise<void>;
   /** A new top-level parameter `name = value`, public (a Station prop) or private (protected). */
   addVariable(name: string, value: string, isPrivate: boolean): Promise<void>;
   setPrivate(name: string, isPrivate: boolean): Promise<void>;

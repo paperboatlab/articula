@@ -701,6 +701,12 @@ body.dragging-card .library {
   cursor: grabbing;
 }
 
+/* the search's line of help on a part, as the kit writes a command's sentence */
+.search-preview .part-says {
+  margin: 0;
+  font: var(--size-sm) var(--font-sans);
+}
+
 .library-card .card-head {
   display: flex;
   align-items: center;

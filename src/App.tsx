@@ -623,6 +623,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     actions,
     api,
     chosenFiles,
+    classes,
     closeDocuments,
     closePlace,
     current,

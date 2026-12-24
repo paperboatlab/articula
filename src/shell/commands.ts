@@ -19,6 +19,7 @@ import { editorKeyCommands, keepCommand, type EditorSettings } from "@paperboatl
 import { fileMenu, hubCommands, type Workspace } from "@paperboatlab/ui/workspace";
 import { MAKE_LABEL } from "@paperboatlab/ui/packages";
 import { F1_DOES } from "./docs.ts";
+import { withWords } from "./searchWords.ts";
 
 export { MENUS } from "./menus.ts";
 
@@ -135,7 +136,11 @@ export type CommandsOf = {
 
 /** Every command of the window, as the menu bar, Ctrl K and the docs list them. */
 export function articulaCommands(c: CommandsOf): Command[] {
-  const needModel: Partial<Command> = { enabled: c.model, why: "open a model first", when: MODEL };
+  const needModel: Partial<Command> = { enabled: c.model, why: "open a model first", first: "file.open", when: MODEL };
+  // an export goes into the folder or the hub
+  const needPlace: Partial<Command> = c.place
+    ? needModel
+    : { enabled: false, why: "open a folder or a hub first: an export goes into it", first: "file.openFolder" };
   const commands: Command[] = [
     // File: the same items in the same order in every app (the kit's fileMenu); the model's own below
     ...fileMenu({
@@ -163,6 +168,7 @@ export function articulaCommands(c: CommandsOf): Command[] {
       chord: { key: "n", ctrl: true, shift: true },
       enabled: !!c.place,
       why: "open a folder first",
+      first: "file.openFolder",
       when: PLACE,
       run: c.on.newClass,
     },
@@ -173,6 +179,7 @@ export function articulaCommands(c: CommandsOf): Command[] {
       group: "new",
       enabled: !!c.place,
       why: "open a folder first",
+      first: "file.openFolder",
       when: PLACE,
       run: c.on.newPackage,
     },
@@ -184,8 +191,7 @@ export function articulaCommands(c: CommandsOf): Command[] {
       group: "export",
       shortcut: "Ctrl E",
       chord: { key: "e", ctrl: true },
-      enabled: c.model && !!c.place,
-      why: c.place ? "open a model first" : "open a folder or a hub first: an export goes into it",
+      ...needPlace,
       when: MODEL,
       run: () => c.on.transfer("export"),
     },
@@ -193,15 +199,15 @@ export function articulaCommands(c: CommandsOf): Command[] {
       ...transferMenu("export", c.exportKinds, c.on.transfer),
       menu: "model",
       group: "export",
-      ...needModel,
-      enabled: c.model && !!c.place,
+      ...needPlace,
+      when: MODEL,
     },
     {
       ...transferMenu("import", c.importKinds, c.on.transfer),
       menu: "model",
       group: "export",
-      ...needModel,
-      enabled: c.model && !!c.place,
+      ...(c.place ? needModel : { ...needPlace, why: "open a folder or a hub first" }),
+      when: MODEL,
     },
 
     // Edit: Files' step while the tree had the focus last ("Undo rename of Tank"), else the model's
@@ -223,6 +229,7 @@ export function articulaCommands(c: CommandsOf): Command[] {
           group: "history",
           shortcut: "Ctrl Z",
           enabled: c.undo.canUndo,
+          why: "nothing to undo",
           run: c.on.undo,
         },
     c.undo.files
@@ -243,6 +250,7 @@ export function articulaCommands(c: CommandsOf): Command[] {
           group: "history",
           shortcut: "Ctrl Shift Z",
           enabled: c.undo.canRedo,
+          why: "nothing to redo",
           run: c.on.redo,
         },
     ...editorKeyCommands(c.editor, c.setEditor), // Editor keys: Standard, Vim, Helix (Settings › Editor › Keys)
@@ -279,6 +287,7 @@ export function articulaCommands(c: CommandsOf): Command[] {
       chord: { key: "r", ctrl: true },
       enabled: c.model && !c.running,
       why: c.running ? "a simulation is running" : "open a model first",
+      first: c.running ? "cancel-simulate" : "file.open",
       when: MODEL,
       run: c.on.simulate,
     },
@@ -401,9 +410,9 @@ export function articulaCommands(c: CommandsOf): Command[] {
         run: () => c.on.setTheme(t),
       }),
     ),
+    searchCommand(c.on.search), // Search…, the first entry of Help
     // Help…: F1 is the window's own key (App: the docs' page of the focused panel or dialog, else Help), so the
     // command has the key's words but no chord of its own
-    searchCommand(c.on.search),
     { ...helpCommand(c.on.help), chord: undefined, keyDoes: F1_DOES, menu: "help" },
     // Ctrl / in the text editor is its toggle comment: the key opens Settings only from outside it
     {
@@ -423,6 +432,7 @@ export function articulaCommands(c: CommandsOf): Command[] {
       ...x,
       enabled: !!c.place,
       why: "no folder open",
+      first: "file.openFolder",
       when: PLACE,
     })),
     // the command search's, not a menu's: the models are chosen in Files
@@ -440,5 +450,5 @@ export function articulaCommands(c: CommandsOf): Command[] {
   ];
   // an example's window: nothing that would write into it runs (Save as still goes elsewhere: a copy the user keeps)
   if (c.readOnly) for (const x of commands) if (WRITES.has(x.id)) Object.assign(x, { enabled: false, why: c.readOnly });
-  return commands;
+  return withWords(commands);
 }

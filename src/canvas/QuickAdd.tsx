@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Search, pageZoom, type SearchItem } from "@paperboatlab/ui";
+import { partItems } from "../library/partItems.ts";
 
 export type SplicePlan = { line: string; apply(): Promise<void> } | { why: string };
 
@@ -23,21 +24,12 @@ type Props = {
 export function QuickAdd({ names, wire, plan, onPlace, onRefused, at, onClose }: Props) {
   const items = useMemo<SearchItem[]>(
     () =>
-      names.map((n) => {
-        const dot = n.lastIndexOf(".");
-        return {
-          id: n,
-          label: n.slice(dot + 1),
-          detail: n.slice(0, dot),
-          group: "Parts",
-          run: () => {
-            if (!wire) return onPlace(n);
-            void plan(n).then(
-              (p) => ("apply" in p ? p.apply() : onRefused(p.why)),
-              (e: Error) => onRefused(e.message),
-            );
-          },
-        };
+      partItems(names, (cls) => {
+        if (!wire) return onPlace(cls);
+        void plan(cls).then(
+          (p) => ("apply" in p ? p.apply() : onRefused(p.why)),
+          (e: Error) => onRefused(e.message),
+        );
       }),
     [names, wire, plan, onPlace, onRefused],
   );

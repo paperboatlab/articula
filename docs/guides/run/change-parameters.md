@@ -14,8 +14,8 @@ After a first run you can try other parameter values without building the model 
 
 Run the example *02 Mass-spring-damper* once. Then give it four times the damping:
 
-1. In the list below the plot, open **Parameters** and click `d`.
-2. Type `2` in place of `0.5`.
+1. In the list below the plot, click `d` under **Parameters**.
+2. Type `2` in place of `0.5` and press {kbd}`Enter`.
 3. Press **Re-simulate** in the notch.
 
 Both runs are in the plot, the new one solid and the earlier one dashed (1). With the stronger damper the mass has come to rest after five seconds; before, it was still 3 cm away.
@@ -24,7 +24,7 @@ Change as many parameters as you like before a run. The notch counts them, as in
 
 ## Keep a value, or leave it
 
-A value you type here is for the runs only. The model keeps its own, and the row shows both. **Keep in model** (3) writes the new value into the model's text, and **The model's 0.5** goes back.
+A value you type here is for the runs only, and the model keeps its own. Click the parameter again to decide between them: **Keep in model** (3) writes the new value into the model's text, and **The model's 0.5** goes back.
 
 The list holds the numbers at the top of the model. To change a value inside a part this way, [[guides/write/set-parameters|join it to a parameter of the model]] first.
 

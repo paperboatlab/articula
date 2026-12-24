@@ -38,6 +38,8 @@ end Port;
 
 The word `flow` makes the difference. When two openings are wired, their pressures become equal, and their flows add up to zero: what leaves one part enters the other.
 
+Save it with {kbd}`Ctrl S`. The notch shows *1 error*, because a connector alone has two unknowns and one equation. Leave it at that: the parts that use the connector bring the rest.
+
 ## Write the tank
 
 Make a class `Tank` of the kind **model** in the same way, with this text:
@@ -58,7 +60,7 @@ end Tank;
 
 The first equation says that water flowing in raises the level. The second is the pressure at the floor under a column of water: density times gravity times height.
 
-Save it with {kbd}`Ctrl S`. The notch says **balanced**, 3 equations for 3 unknowns.
+Save it. The notch says **balanced**: 3 equations for 3 unknowns.
 
 ## Write the pipe
 
@@ -83,30 +85,31 @@ The larger the difference in pressure, the more water flows. And as nothing stay
 
 Without an icon, a part is a plain tile on a diagram. Open `Tank` and choose **Icon** at the top right:
 
-1. Choose **rect** in the panel at the right and drag a tall rectangle: the wall of the tank.
-2. Drag a second one over its lower half, and give it a blue **fill**: the water.
-3. Drag `port`, the small square at the edge, to the bottom.
+1. Choose the rectangle in the panel at the right and draw a large one: the wall of the tank.
+2. Choose it again, draw a second one over the lower half, and pick a blue **Fill**: the water.
+3. Choose the arrow and drag `port`, the small square at the left edge, to the middle of the bottom.
 4. Press **Save**.
 
-Do the same for `Pipe`, with one flat blue rectangle from the left edge to the right one, `a` at the left and `b` at the right.
+Do the same for `Pipe`, with one flat blue rectangle from edge to edge. Under **Connectors**, choose **right** for `b`, and type `50`, the middle of a side, for both `a` and `b`.
 
 ## Build the model
 
 Make a class `TwoTanks` of the kind **model** in the package. Choose **Text**, take out the variable `x` and its equation, and save. Then choose **Diagram**:
 
-1. Press {kbd}`/`, type `Tank` and press {kbd}`Enter`. The tank is called `T1`. Drag it to the left.
-2. Place a second one, `T2`, at the right, and a `Pipe`, `P1`, between them, a little lower.
-3. Drag a wire from the opening of `T1` to the left end of `P1`, and one from its right end to `T2`.
-4. Click `T1` and type `2` for `h0`: this tank is filled to two metres.
-5. Click `T2`, and type `2` for `A` and `0.5` for `h0`: it is twice as wide, with half a metre of water.
+1. Choose the **Library** tab and click `Tanks`. The cards of your classes open below it.
+2. Drag the card of `Tank` to the left side of the sheet, and once more to the right side. The tanks are called `T1` and `T2`.
+3. Drag the card of `Pipe` between them, a little lower. It is called `P1`.
+4. Draw a wire from the opening of `T1` to the left end of `P1`, and one from its right end to the opening of `T2`.
+5. Click `T1` and change `h0` to `2`: this tank is filled to two metres.
+6. Click `T2` and change `A` to `2` and `h0` to `0.5`: it is twice as wide, with half a metre of water.
 
 The notch says **balanced**, with 10 equations for 10 unknowns.
 
 ## Let the water run
 
-1. Open the notch and type `300` as the stop time.
+1. Point at the notch and type `300` in the **stop** field.
 2. Press {kbd}`Ctrl R`.
-3. Tick `h` under `T1` and `h` under `T2`.
+3. The plot has the two levels and a pressure, `P1.a.p`, which is thousands of times larger. In the list below, open `P1` and untick `a.p`.
 
 > [!note] Picture: articula-two-tanks-plot
 > **Shows:** the levels of the two tanks meeting.

@@ -16,7 +16,9 @@ On a diagram you build a model from finished parts. You place the parts and join
 2. Press {kbd}`Ctrl B` and choose the **Library** tab.
 3. Type a word in the search field, for example `inductor`, and drag the card onto the diagram.
 
-A double click on the card, or **Add** on it, places the part for you, and the message that follows has **Remove**. When you know what a part is called, press {kbd}`/` on the diagram, type the name and press {kbd}`Enter`.
+A double click on the card, or **Add** on it, places the part for you, and the message that follows has **Remove**. Your own packages stand in the Library below **Modelica**. Click one to see the cards of its classes.
+
+When you know what a part of the Modelica Standard Library is called, press {kbd}`/` on the diagram, type the name and press {kbd}`Enter`.
 
 A new part gets a letter and a number for a name: a resistor becomes `R1`, a capacitor `C1`, the next resistor `R2`. To give it a longer name, change it in the text, everywhere it is used.
 

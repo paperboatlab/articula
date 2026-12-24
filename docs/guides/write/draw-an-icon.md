@@ -48,10 +48,12 @@ The icon goes into the text as an `Icon` annotation, the way every Modelica prog
 
 ```modelica
 annotation(Icon(graphics = {
-  Rectangle(extent = {{-80, -100}, {80, 100}}),
-  Rectangle(extent = {{-80, -100}, {80, 40}},
-    fillColor = {64, 128, 192}, fillPattern = FillPattern.Solid)}));
+  Rectangle(extent = {{-70, -90}, {70, 80}}, lineColor = {0, 0, 0}),
+  Rectangle(extent = {{-70, -90}, {70, 0}}, lineColor = {0, 0, 0},
+    fillColor = {2, 132, 199}, fillPattern = FillPattern.Solid)}));
 ```
+
+This is the tank, without the entries that only repeat a default. The plate runs from -100 to 100 in both directions.
 
 ## See also
 

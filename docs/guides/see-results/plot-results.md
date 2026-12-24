@@ -1,6 +1,6 @@
 # Plot results
 
-After a run, the list below the plot holds every variable of the model with its last value. Tick the ones you want to see. You can draw them over time or one against another, and look at them in several plots.
+After a run, the list below the plot holds every variable of the model with its last value. Tick the ones you want to see. After the first run Articula has ticked up to three of them for you. You can draw them over time or one against another, and look at them in several plots.
 
 The examples on this page are two models that come with Articula: a speed controller and a mass on a spring. [[guides/organise/open-examples|Open an example]] shows how to get them.
 

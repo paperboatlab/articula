@@ -70,7 +70,7 @@ OpenModelica turns the model into a program and runs it. When it is done, the pl
 
 A thermos cup loses its heat three times more slowly.
 
-1. In the list below the plot, under **Parameters**, click `tau` and type `1800`.
+1. In the list below the plot, under **Parameters**, click `tau` and change its value to `1800`.
 2. Press **Re-simulate** in the notch.
 
 The program is built already, so the second run takes a moment. The plot shows both cups: the new run solid, the one before dashed. In the thermos cup the coffee still has 70 °C after ten minutes.
@@ -83,7 +83,7 @@ The program is built already, so the second run takes a moment. The plot shows b
 > **Alt:** A plot with two falling curves, the earlier one dashed, and a list of parameters below it.
 > **Caption:** The solid curve is the thermos cup, the dashed one the run before.
 
-To make the new value part of the model, press **Keep in model** beside it.
+To make the new value part of the model, click `tau` again and press **Keep in model**.
 
 ## Save the result
 

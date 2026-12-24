@@ -26,8 +26,8 @@ end BouncingBall;
 ```
 
 3. Press {kbd}`Ctrl S`. The notch says **balanced**.
-4. Open the notch, type `3` as the stop time and press {kbd}`Ctrl R`.
-5. Tick `h` in the list below the plot.
+4. Point at the notch, type `3` in its **stop** field and press {kbd}`Ctrl R`.
+5. The plot shows the height `h` and the speed `v`. Untick `v` in the list below it.
 
 `der` is the change with time: the speed is the change of the height, and gravity changes the speed. The ball passes the height 0 after 0.45 seconds and goes on falling, to 43 m below the floor. Nothing in the model speaks of a floor yet.
 
@@ -83,7 +83,7 @@ end BouncingBall;
 
 `e` is a parameter, so you can change it without touching the text:
 
-1. In the list below the plot, open **Parameters** and set `e` to `0.5`.
+1. In the list below the plot, click `e` under **Parameters** and change it to `0.5`.
 2. Press **Re-simulate** in the notch.
 
 The new curve is solid, the one before is dashed. The softer ball climbs to 25 cm after its first bounce and lies still after 1.34 seconds.

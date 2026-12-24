@@ -26,7 +26,7 @@ You see an empty sheet. The notch at its foot says **balanced**: nothing to solv
 
 Press {kbd}`Ctrl B`, choose the **Library** tab and type `ConstantVoltage` in its search field. Drag the card onto the left half of the sheet. The source gets the name `V1`.
 
-Place three more parts in the same way. Several libraries have a resistor; take those whose card says `Modelica.Electrical.Analog`.
+Place three more parts in the same way. Several libraries have a resistor. Take the first card each time, the one that says `Electrical.Analog`.
 
 | Part | Where | Its name |
 | --- | --- | --- |
@@ -46,24 +46,31 @@ A wire goes from one pin to another. Drag from the first and let go on the secon
 3. The lower pin of `C1` to the lower pin of `V1`.
 4. The pin of `G1` to the lower pin of `V1`.
 
-The notch counts along. After the last wire it says **balanced**, with 23 equations for 23 unknowns. All of them come from the parts and the wires.
+The notch says *3 parameters need a value*. The circuit is complete, but its parts have no values yet.
 
 The ground has no effect on the current. It says which point of the circuit is at 0 V. Without it, only differences between voltages would be known, and the simulation would fail.
 
 ## Set the values
 
-1. Click `R1` and type `1k` for `R`. That is 1000 Ω.
-2. Click `C1` and type `1m` for `C`. That is 0.001 F.
-3. Click `V1` and type `5` for `V`.
-4. Double-click `C1`. For the start of `v`, type `0`, turn **fixed** on and press **OK**.
+A click on a part opens a card with its values.
+
+1. Click `R1`, change `R` to `1k` and press {kbd}`Enter`. That is 1000 Ω.
+2. Click `C1` and change `C` to `1m`. That is 0.001 F.
+3. Click `V1` and change `V` to `5`.
+4. Double-click `C1`, type `v(start = 0, fixed = true)` under **Modifiers** and press **OK**.
 
 The last step says that the capacitor is empty at the start. Without it, OpenModelica assumes the same but gives a warning.
 
+Now the notch says **balanced**. Point at it, and it shows `23 / 23`: there are 23 equations for 23 unknowns, and all of them come from the parts and the wires.
+
 ## Run it
 
-1. Open the notch and type `5` as the stop time.
+1. In the open notch, type `5` in the **stop** field.
 2. Press {kbd}`Ctrl R`.
-3. In the list below the plot, open `C1` and tick `v`.
+
+The plot has three curves. Articula chose them itself: the voltage of the capacitor, `C1.v`, and two currents. The currents are a thousand times smaller than the voltage, so they lie on the axis.
+
+3. In the list below the plot, open `C1` and `R1` and untick `i` in both.
 
 > [!note] Picture: articula-rc-circuit-plot
 > **Shows:** the voltage of the capacitor, and the list of variables.
@@ -74,17 +81,19 @@ The last step says that the capacitor is empty at the start. Without it, OpenMod
 
 The voltage climbs fast at first and then more and more slowly. After one second it is 3.16 V, 63 % of the 5 V of the battery. That is the time constant of the circuit, R · C = 1000 Ω · 0.001 F = 1 s. At the end of the run, 4.97 V are reached.
 
-Press **+** above the plot for a second one and tick `i` under `C1`. The current starts at 5 mA and dies away. The fuller the capacitor is, the less voltage is left for the resistor to drive a current.
+Press **+** beside **Plot 1** for a second plot and tick `i` under `C1`. The current starts at 5 mA and dies away. The fuller the capacitor is, the less voltage is left for the resistor to drive a current.
 
 ## Change a part
 
-Click `R1` on the diagram, type `2k`, and press {kbd}`Ctrl R` again. The new curve needs twice as long: 1.97 V after one second, 4.59 V after five. The run before stays in the plot, dashed.
+Click `R1` on the diagram, change `R` to `2k`, and press {kbd}`Ctrl R` again. Go back to **Plot 1** and click the chip **run 1** below it. Now both runs are in the plot, the earlier one dashed.
+
+With twice the resistance the capacitor needs twice as long: it has 1.97 V after one second and 4.59 V after five.
 
 Press {kbd}`Ctrl S` to keep the model.
 
 ## What you have drawn
 
-Choose **Text** at the top right. Here is the whole circuit, as Articula wrote it. The places of the parts and the bends of the wires are left out:
+Choose **Text** at the top right. This is the whole circuit, as Articula wrote it. Only the places of the parts on the sheet are left out here:
 
 ```modelica
 model RC
@@ -94,10 +103,10 @@ model RC
     v(start = 0, fixed = true));
   Modelica.Electrical.Analog.Basic.Ground G1;
 equation
-  connect(V1.p, R1.p);
-  connect(R1.n, C1.p);
-  connect(C1.n, V1.n);
-  connect(G1.p, V1.n);
+  connect(R1.p, V1.p);
+  connect(C1.p, R1.n);
+  connect(V1.n, C1.n);
+  connect(V1.n, G1.p);
 end RC;
 ```
 

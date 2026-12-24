@@ -4,7 +4,7 @@ A bar hangs on a joint and swings. You put it together from three parts of the l
 
 > [!note] Picture: articula-pendulum-view
 > **Shows:** a pendulum in 3D, on its way down.
-> **State:** the model `Pendulum` at the end of the page, run once; the **3D** view, paused with the arm to the side; the transport bar visible.
+> **State:** the model `Pendulum` at the end of the page, run once; the **3D** view, paused with the arm to the left and below the joint, the view moved back with the wheel until the whole arm is in it; the transport bar visible.
 > **Crop:** 16:10, the 3D view.
 > **Place:** Also in `tutorials/index.md`, table *Tutorials*, second row, column 1, and in `index.md`, table *Featured examples*, column 2.
 > **Alt:** A pendulum in the 3D view, a bar on a joint.
@@ -37,7 +37,7 @@ You could have dragged the parts onto the diagram as in [[tutorials/rc-circuit|B
 
 ## Wire them
 
-Choose **Diagram**. The three parts stand in a row. Drag them apart, then draw two wires:
+Choose **Diagram**. The three parts stand in a row. Draw two wires:
 
 1. From the right connector of `world` to the left one of `joint`.
 2. From the right connector of `joint` to the left one of `arm`.
@@ -53,25 +53,25 @@ A wire between such parts is a rigid joint. The left side of the joint can't mov
 
 ## Let it swing
 
-1. Open the notch and type `5` as the stop time.
+1. Point at the notch and type `5` in the **stop** field.
 2. Press {kbd}`Ctrl R`.
-3. Choose **3D** at the top right, and press {kbd}`Space`.
+3. When the run is done, choose **3D** at the top right.
 
-The arm falls from the horizontal, swings through and comes up on the other side, just as high. Drag in the view to turn it, and turn the wheel to come closer.
+The arm falls from the horizontal, swings through and comes up on the other side, just as high. It leaves the picture there, because the view is fitted to the first moment: turn the wheel to step back. Drag to look from another side. {kbd}`Space` stops the arm and starts it again.
 
-For the numbers, tick `phi` under `joint`. The angle goes from 0 to −180° and back in 1.37 seconds, again and again, because nothing takes energy away. It is negative because a turn from x towards y counts as positive, and the arm falls the other way.
+For the numbers, look at the list below the plot. Articula has ticked three accelerations of the arm there. They belong to the end at the joint, which doesn't move, so untick them under `arm`, and tick `phi` under `joint`. The angle goes from 0 to −3.14 rad, half a turn, and back in 1.37 seconds, again and again, because nothing takes energy away. It is negative because a turn from x towards y counts as positive, and the arm falls the other way.
 
 ## Slow it down
 
 Friction acts between the two sides of the joint. The joint shows its axle only when you ask for it:
 
-1. Choose **Diagram** and double-click `joint`. Turn on `useAxisFlange` and press **OK**. The joint has two more connectors now, `axis` and `support`.
-2. Press {kbd}`/`, type `Damper` and choose the one from `Mechanics.Rotational`. It is called `D1`. Drag it above the joint.
+1. Choose **Diagram** and double-click `joint`. Turn on `useAxisFlange` and press **OK**. The joint has two more connectors now, at its top: `support` at the left and `axis` at the right.
+2. Search for `Damper` in the **Library** tab, and drag the card that says `Mechanics.Rotational` to a place above the joint. The part is called `D1`.
 3. Wire its left side to `support` and its right side to `axis`.
-4. Click `D1` and type `1` for `d`.
-5. Open the notch, type `10` as the stop time and press {kbd}`Ctrl R`.
+4. Click `D1` and change `d` to `1`.
+5. Point at the notch, type `10` in the **stop** field and press {kbd}`Ctrl R`.
 
-The arm still swings through, but only to −156°, and each swing is smaller than the last. After ten seconds it hangs almost straight down, at −91°.
+The arm still swings through, but only to −2.72 rad, which is −156°, and each swing is smaller than the last. After ten seconds it hangs almost straight down, at −1.59 rad or −91°.
 
 This is the model you have built, without the places on the diagram:
 
@@ -87,8 +87,8 @@ model Pendulum "A bar that swings on a joint"
 equation
   connect(world.frame_b, joint.frame_a);
   connect(joint.frame_b, arm.frame_a);
-  connect(D1.flange_a, joint.support);
-  connect(D1.flange_b, joint.axis);
+  connect(joint.support, D1.flange_a);
+  connect(joint.axis, D1.flange_b);
 end Pendulum;
 ```
 

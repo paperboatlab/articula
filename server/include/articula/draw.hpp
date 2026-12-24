@@ -59,6 +59,14 @@ std::string put_back(std::string_view now, std::string_view was, std::string_vie
                      const std::vector<std::string>& parts,
                      const std::vector<std::pair<std::string, std::string>>& wires);
 
+// What was changed of `from` to make it `to`, made in `text`, which somebody else has made of `from` meanwhile. Throws
+// articula.msg.draw-refused where both changed the same place.
+std::string carried(std::string_view text, std::string_view from, std::string_view to);
+
+// Whether two texts say the same, but for where their comments stand: omc's listing puts the comment that ends a
+// declaration's line on a line of its own, where an edit of that listing leaves it behind (#625).
+bool same_but_comments(std::string_view one, std::string_view other);
+
 // A component as its class declares it: what its `if` says, and its annotation, `(Placement(…),Dialog(…))` without blanks
 // and comments, with what stands after a `constrainedby` behind its own; "" where it has none.
 struct Declared {

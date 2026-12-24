@@ -11,6 +11,14 @@ on:
     tags: ['v*']
   pull_request:  # a change to this file builds the archives at package.json's version, never publishes them
     paths: [.github/workflows/release.yml]
+  # by hand, on a branch or a commit: Linux's archive at package.json's version and the journeys on it. It publishes
+  # nothing, whatever it is started on:  gh workflow run release.yml --ref <branch> [-f commit=<sha>]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "a commit to build; empty: the branch it is started on"
+        type: string
+        default: ""
 
 concurrency:  # a release is never cancelled
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}  # off a pull request a run is its own group: nothing queued is ever cancelled
@@ -28,6 +36,7 @@ jobs:
       CC: gcc-14
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.commit }}" }  # empty, a tag's or a pull request's: its own commit
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci && npm run build
@@ -40,7 +49,7 @@ jobs:
       - name: Pack
         run: |
           v=$(node -p 'require("./package.json").version')
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
             [ "${GITHUB_REF_NAME%%-*}" = "v$v" ] || { echo "tag $GITHUB_REF_NAME isn't package.json's version"; exit 1; }
             v=${GITHUB_REF_NAME#v}
           fi
@@ -56,6 +65,7 @@ jobs:
 
   # the Mac's archive: the same files, its server built for arm64 with Apple clang
   macos-arm:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -130,12 +140,12 @@ jobs:
     needs: tarball
     if: github.event_name != 'pull_request'
     permissions: { contents: read }
-    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@930460d9da326b9289ab3a1f92961367671ec8cb
-    with: { app: articula, artifacts: release, ref: 930460d9da326b9289ab3a1f92961367671ec8cb }  # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@f1b1f02d5e774c593e12610e857c6725b7ac4a00
+    with: { app: articula, artifacts: release, ref: f1b1f02d5e774c593e12610e857c6725b7ac4a00 }  # the same pin: the specs that go with the workflow
 
   publish:
     needs: [journeys, macos-arm, index-entry]
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: { contents: write }

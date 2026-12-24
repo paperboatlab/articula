@@ -5,23 +5,25 @@ import { iconValid, type IconDef, type Prim } from "@paperboatlab/ui/canvas";
 import {
   addPrimToIcon,
   applyPlateSize,
-  begun,
   buildLinkedBlockDef,
+  changedIn,
   drawnOn,
-  drawnOver,
   movePrimBy,
+  named,
   numbered,
   PLATE_SIZES,
   plateSizeKey,
   PRIM_KINDS,
   removePrimAt,
   renamedIn,
+  sameIcon,
   sanitizeIconDef,
   setPortPlacement,
   type Shape,
   snapTo5,
   syncPortsWithEntries,
   updatePrimTokens,
+  withTheirsIn,
 } from "../src/icon/look.ts";
 import { createFakeStudio } from "./fake.ts";
 
@@ -178,12 +180,12 @@ const bare = (icon: IconDef) => icon.g.map(({ id: _, ...p }: Shape) => p);
 
 test("look: each shape drawn says where it was in the icon, and one that didn't change is as it was read", () => {
   const was: IconDef = { w: 1, h: 1, g: [box(0, { stroke: "ink" }), box(12), box(40)] };
-  const began = begun(was);
+  const began = numbered(was);
   const [a, b, c] = sanitizeIconDef(began).g as [Prim, Prim, Prim];
   // the last one in front moved and copied, the first one gone, one new
   const drawn = numbered({ ...began, g: [movePrimBy(c, 5, 0), b, box(60), c] });
   assert.equal(new Set(drawn.g.map((p: Shape) => p.id)).size, 4, "a copy is a shape of its own");
-  assert.deepEqual(JSON.parse(JSON.stringify(drawnOn(was, drawn))), {
+  assert.deepEqual(JSON.parse(JSON.stringify(drawnOn(began, drawn))), {
     w: 1,
     h: 1,
     g: [{ ...box(45), from: 2 }, { ...box(12), from: 1 }, box(60), box(40)],
@@ -193,22 +195,65 @@ test("look: each shape drawn says where it was in the icon, and one that didn't 
 });
 
 test("look: a drawing goes on over the icon somebody else has changed by now", () => {
-  const was: IconDef = { w: 1, h: 1, g: [box(0), box(20), box(40), box(60)] };
-  const began = begun(was);
-  const g = began.g as [Prim, Prim, Prim, Prim];
+  const was = numbered({ w: 1, h: 1, g: [box(0), box(20), box(40), box(60)] });
+  const g = was.g as [Prim, Prim, Prim, Prim];
   // mine: the second moved, the third gone, one new
-  const mine = numbered({ ...began, g: [g[0], movePrimBy(g[1], 0, 30), g[3], box(80)] });
+  const mine = numbered({ ...was, g: [g[0], movePrimBy(g[1], 0, 30), g[3], box(80)] });
   const moved = { ...box(20), y: 40 };
+  const over = (...now: Prim[]) => {
+    const to = named({ w: 1, h: 1, g: now }, was);
+    return [to, withTheirsIn(mine, [{ from: was, to, mine: changedIn(was, mine) }])] as const;
+  };
   // the others moved the first and the second: the first is theirs, the second mine
-  const over = drawnOver(was, mine, { w: 1, h: 1, g: [box(5), box(25), box(40), box(60)] });
-  assert.deepEqual(bare(over), [box(5), moved, box(60), box(80)]);
+  const [now, first] = over(box(5), box(25), box(40), box(60));
+  assert.deepEqual(bare(first), [box(5), moved, box(60), box(80)]);
   assert.deepEqual(
-    drawnOn({ w: 1, h: 1, g: [box(5), box(25), box(40), box(60)] }, over).g.map((p) => (p as { from?: number }).from),
+    drawnOn(now, first).g.map((p) => (p as { from?: number }).from),
     [0, 1, 3, undefined],
   );
   // one of theirs more, and the second gone: mine stays as a new shape
-  const more = drawnOver(was, mine, { w: 1, h: 1, g: [box(0), box(40), box(60), box(10)] });
-  assert.deepEqual(bare(more), [box(0), moved, box(60), box(80), box(10)]);
+  assert.deepEqual(bare(over(box(0), box(40), box(60), box(10))[1]), [box(0), moved, box(60), box(80), box(10)]);
+});
+
+test("look: an older step has what came since, and what this window took back stays so (#610)", () => {
+  const pin = (id: string, at: number) => ({ id, class: "Pin", side: "left" as const, at });
+  const one = numbered({ w: 1, h: 1, g: [box(0), box(20)], ports: [pin("u", 50)] });
+  const [a, b] = one.g as [Shape, Shape];
+  const two = { ...one, g: [a, movePrimBy(b, 0, 30)], ports: [pin("u", 20)] }; // the second moved, and the pin
+  const three = numbered({ ...two, g: [...two.g, box(60)] });
+  const all = (icon: IconDef) => changedIn({ g: [] }, icon);
+
+  // saved: omc gives one shape another form. A step that has it so has that form, and an older one its own
+  const read = { ...three, g: [a, { ...three.g[1]!, stroke: "muted" as const }, three.g[2]!] };
+  const saved = { from: three, to: read, mine: all(three) };
+  assert.ok(sameIcon(withTheirsIn(three, [saved]), read), "nothing is unsaved then");
+  assert.ok(sameIcon(withTheirsIn(two, [saved]), { ...read, g: read.g.slice(0, 2) }));
+  assert.ok(sameIcon(withTheirsIn(one, [saved]), one), "the older one has its own");
+
+  // then somebody else moves the second, deletes the third, draws one and gives the model a pin
+  const to = numbered({ ...read, g: [a, movePrimBy(read.g[1]!, 40, 0), box(80)], ports: [pin("u", 20), pin("y", 50)] });
+  const theirs = { from: read, to, mine: [] };
+  for (const [step, at] of [
+    [three, 20],
+    [two, 20],
+    [one, 50],
+  ] as const) {
+    const now = withTheirsIn(step, [saved, theirs]);
+    assert.deepEqual(bare(now), bare(to), "their shapes stay as they left them");
+    assert.deepEqual(now.ports, [pin("u", at), pin("y", 50)], "the pin they didn't touch is the step's");
+  }
+
+  // only they changed the order: it is theirs; a step with another one keeps it
+  const turned = { from: two, to: { ...two, g: [...two.g].reverse() }, mine: [] };
+  assert.ok(sameIcon(withTheirsIn(two, [turned]), turned.to));
+  assert.deepEqual(bare(withTheirsIn(three, [turned])), bare(three));
+
+  // a parameter's new name, and its old one again
+  const text: Prim = { t: "text", x: 50, y: 50, s: "k = {k}" };
+  const said = numbered({ g: [text] });
+  const names = (from: string, to: string) => ({ names: [[from, to]] as [string, string][] });
+  assert.deepEqual(bare(withTheirsIn(said, [names("k", "gain")])), [{ ...text, s: "k = {gain}" }]);
+  assert.deepEqual(bare(withTheirsIn(said, [names("k", "gain"), names("gain", "k")])), [text]);
 });
 
 test("a parameter's new name goes into the texts of the icon that say it, and into no other word", () => {

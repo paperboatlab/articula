@@ -26,14 +26,11 @@ export type PlateSizeKey = "1x1" | "1x2" | "2x1";
 export const PLATE_SIZES: readonly PlateSizeKey[] = ["1x1", "1x2", "2x1"];
 const PLATE_WH: Record<PlateSizeKey, [1 | 2, 1 | 2]> = { "1x1": [1, 1], "1x2": [2, 1], "2x1": [1, 2] };
 
-/** A shape of an icon being drawn. `id` stays with it: its place in the icon the drawing began on (`begun`), or a number
- *  past those (`numbered`). */
+/** A shape of the model's icon or of a drawing on it. `id` is its number for as long as the window has the model: it
+ *  stays with it when it is moved, saved or changed by somebody else (`named`). */
 export type Shape = Prim & { id?: number };
 
-/** The model's icon as a drawing on it begins. */
-export const begun = (icon: IconDef): IconDef => ({ ...icon, g: icon.g.map((p, id): Shape => ({ ...p, id })) });
-
-let lastId = 1e6; // past the places of an icon's shapes
+let lastId = 0;
 /** `icon` with a number for each new shape: one just drawn, or a copy, which has the number of the shape it is of. */
 export function numbered(icon: IconDef): IconDef {
   const seen = new Set<number>();
@@ -47,37 +44,75 @@ export function numbered(icon: IconDef): IconDef {
 
 const plain = (p: Shape) => JSON.stringify({ ...sanitizePrim(p), id: undefined });
 
+/** `icon` as it was read, with the numbers its shapes had in `was`, the same icon before: a shape that is as it was, or
+ *  in its place when none came or went, is the same one. */
+export function named(icon: IconDef, was: IconDef): IconDef {
+  const [before, after] = [was.g.map(plain), icon.g.map(plain)];
+  const free = new Set(after.keys());
+  const take = (at: number | undefined) => (at !== undefined && free.delete(at) ? at : undefined);
+  const same = before.map((p) => take([...free].find((at) => after[at] === p)));
+  const at = same.map((is, i) => is ?? (before.length === after.length ? take(i) : undefined));
+  const ids = new Map(was.g.map((p: Shape, i) => [at[i], p.id]));
+  return numbered({ ...icon, g: icon.g.map((p, i): Shape => ({ ...p, id: ids.get(i) })) });
+}
+
 /** `drawn` as the server's ops `draw` and `set_icon` take it: each shape of `was`, the icon it was drawn on, says its
  *  place there (`from`) and is as it is there unless it was changed. */
 export function drawnOn(was: IconDef, drawn: IconDef): IconDef {
-  const g = drawn.g.map(({ id = -1, ...p }: Shape) => {
-    const old = was.g[id];
-    return old ? { ...(plain(old) === plain(p) ? old : p), id: undefined, from: id } : p;
+  const at = new Map(was.g.map((p: Shape, i) => [p.id, i]));
+  const g = drawn.g.map(({ id, ...p }: Shape) => {
+    const from = at.get(id);
+    const old = from === undefined ? undefined : was.g[from];
+    return old ? { ...(plain(old) === plain(p) ? old : p), id: undefined, from } : p;
   });
   return { w: drawn.w, h: drawn.h, g };
 }
 
-/** `drawn`, made on the icon `was`, over the icon the model has `now`: the shapes changed in `drawn` stay so, and the
- *  others are as somebody else has them by now. */
-export function drawnOver(was: IconDef, drawn: IconDef, now: IconDef): IconDef {
-  const [before, after] = [was.g.map(plain), now.g.map(plain)];
-  const free = new Set(after.keys());
-  const take = (at: number | undefined) => (at !== undefined && free.delete(at) ? at : undefined);
-  // where each shape of `was` is by now: as it was, or in its place when none came or went
-  const same = before.map((p) => take([...free].find((at) => after[at] === p)));
-  const place = same.map((at, i) => at ?? (before.length === after.length ? take(i) : undefined));
-  const at = new Map(was.g.map((p: Shape, i) => [p.id ?? i, i]));
-  const g = drawn.g.flatMap((p: Shape): Shape[] => {
-    const i = at.get(p.id ?? -1);
-    if (i === undefined) return [p];
-    const mine = plain(p) !== before[i];
-    const there = place[i];
-    if (there === undefined) return mine ? [{ ...p, id: undefined }] : [];
-    return [{ ...(mine ? p : now.g[there]!), id: there }];
-  });
-  const theirs = [...free].map((i): Shape => ({ ...now.g[i]!, id: i }));
-  const ports = JSON.stringify(drawn.ports) === JSON.stringify(was.ports) ? now.ports : drawn.ports;
-  return numbered({ w: drawn.w, h: drawn.h, g: [...g, ...theirs], ...(ports ? { ports } : {}) });
+/** What an icon has, each by itself: its shapes, its pins and its size. */
+const itemsOf = (icon: IconDef) =>
+  new Map<string, string>([
+    ...icon.g.map((p: Shape) => [`${p.id}`, plain(p)] as const),
+    ...(icon.ports ?? []).map((p) => [`pin ${p.id}`, `${p.side} ${p.at}`] as const),
+    ["size", plateSizeKey(icon)],
+  ]);
+const idsOf = (icon: IconDef) => icon.g.map((p: Shape) => p.id).join();
+
+/** What `now` has otherwise than `was`. */
+export function changedIn(was: IconDef, now: IconDef): string[] {
+  const [a, b] = [itemsOf(was), itemsOf(now)];
+  return [...new Set([...a.keys(), ...b.keys()])].filter((key) => a.get(key) !== b.get(key));
+}
+/** Whether two icons have the same, in the same order. */
+export const sameIcon = (a: IconDef, b: IconDef) => !changedIn(a, b).length && idsOf(a) === idsOf(b);
+
+/** What came into the model's icon beside this window's drawing: a parameter's new name, or what somebody else changed
+ *  (`from`, `to`). `mine`: what this window had changed too and not saved by then, which stays as it is drawn. */
+export type IconTheirs = { names: [string, string][] } | { from: IconDef; to: IconDef; mine: string[] };
+
+/** `step`, the icon as this window once had it, with what came since. What somebody else has changed is as they left it,
+ *  and what they deleted is gone, unless it is `mine`. */
+export function withTheirsIn(step: IconDef, theirs: IconTheirs[]): IconDef {
+  return theirs.reduce((icon, one) => {
+    if ("names" in one) return renamedIn(icon, new Map(one.names));
+    const { from, to } = one;
+    const [had, old, now] = [itemsOf(icon), itemsOf(from), itemsOf(to)];
+    const changed = (key: string) =>
+      old.has(key) && old.get(key) !== now.get(key) && (had.get(key) === old.get(key) || !one.mine.includes(key));
+    const isNew = (key: string) => !old.has(key) && !had.has(key);
+    const shape = (id?: number) => to.g.find((p: Shape) => p.id === id);
+    const g = icon.g.flatMap((p: Shape) => (changed(`${p.id}`) ? (shape(p.id) ?? []) : p));
+    // only they have changed the order, or put one in between: theirs
+    const order = idsOf(icon) === idsOf(from) ? new Map(to.g.map((p: Shape, i) => [p.id, i])) : undefined;
+    const all: Shape[] = [...g, ...to.g.filter((p: Shape) => isNew(`${p.id}`))];
+    if (order) all.sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
+    const pin = (id: string) => to.ports?.find((p) => p.id === id);
+    const ports = [
+      ...(icon.ports ?? []).flatMap((p) => (changed(`pin ${p.id}`) ? (pin(p.id) ?? []) : p)),
+      ...(to.ports ?? []).filter((p) => isNew(`pin ${p.id}`)),
+    ];
+    const { w, h } = changed("size") ? to : icon;
+    return { w, h, g: all, ...(ports.length ? { ports } : {}) };
+  }, step);
 }
 
 /** `icon` where parameters have the new names of `names`, old to new: its texts say `{gain}` where they said `{k}`. */

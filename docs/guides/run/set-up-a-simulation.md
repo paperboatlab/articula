@@ -67,14 +67,14 @@ The **Simulation flags** tab is for the options of OpenModelica itself. Its **Lo
 
 ## Keep the setup
 
-With **Keep in the model** on, **Done** writes the setup into the model's text, where every Modelica program reads it, and everyone who opens the model runs it the same way:
+With **Keep in the model** on, **Done** writes the setup into the model's text, and {kbd}`Ctrl S` saves it with the model. Every Modelica program reads it there, and everyone who opens the model runs it the same way:
 
 ```modelica
 annotation(experiment(StartTime = 0, StopTime = 10, Tolerance = 1e-6, Interval = 0.02),
   __OpenModelica_simulationFlags(s = "dassl"));
 ```
 
-With it off, the setup stays in your browser and the model isn't touched. That is also so for an example. **Defaults** goes back to the settings Articula starts with.
+With it off, the setup stays in your browser, where it goes before the one in the model, and the model isn't touched. That is also so for an example. **Defaults** goes back to the settings Articula starts with.
 
 ## See also
 

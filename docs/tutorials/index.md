@@ -26,7 +26,7 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 
 > [!note] Picture: articula-tutorials-decay
 > **Shows:** one curve that falls from 1 to 0.
-> **State:** the example *01 First-order decay*, 500 output intervals in **Simulation setup**; run once; only the plot of `x`.
+> **State:** the example *01 First-order decay*; run once; only the plot of `x`.
 > **Crop:** 16:10, for the gallery.
 > **Place:** table *Examples*, row 1, column 1.
 > **Alt:** A plot of an exponential decay.
@@ -34,7 +34,7 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 
 > [!note] Picture: articula-tutorials-tank-loop
 > **Shows:** the level of a tank that a pump fills.
-> **State:** the example *03 Tank loop* copied to a folder `tank-loop`, `Basics.Loop` open; 500 output intervals in **Simulation setup**; run once; `tank.level` ticked, nothing else; only the plot.
+> **State:** the example *03 Tank loop* copied to a folder `tank-loop`, `Basics.Loop` open; run once; `tank.level` ticked, nothing else; only the plot.
 > **Crop:** 16:10, for the gallery.
 > **Place:** table *Examples*, row 1, column 3.
 > **Alt:** A plot of a level that rises and settles.
@@ -42,7 +42,7 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 
 > [!note] Picture: articula-tutorials-dc-motor
 > **Shows:** the speeds of a rotor and its load after a step of the voltage.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; 500 output intervals in **Simulation setup**; run once; `rotor.w` and `load.w` ticked, nothing else; only the plot.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; run once; `rotor.w` and `load.w` ticked, nothing else; only the plot.
 > **Crop:** 16:10, for the gallery.
 > **Place:** table *Examples*, row 2, column 1.
 > **Alt:** A plot of two speeds that rise and settle.

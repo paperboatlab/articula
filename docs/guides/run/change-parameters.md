@@ -4,7 +4,7 @@ After a first run you can try other parameter values without building the model 
 
 > [!note] Picture: articula-change-parameters-runs
 > **Shows:** two runs with different damping, and the changed parameter.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; 500 output intervals in **Simulation setup**; run once, then `d` set to 2 under **Parameters** and **Re-simulate** pressed; `x` ticked; the panel on **Plots**.
+> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once, then `d` set to 2 under **Parameters** and **Re-simulate** pressed; `x` ticked; the panel on **Plots**.
 > **Labels:** 1 the runs, 2 the changed parameter, 3 **Keep in model**.
 > **Crop:** the Simulate panel.
 > **Alt:** Two oscillations in one plot, the earlier one dashed, and the parameter d below.

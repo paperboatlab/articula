@@ -16,7 +16,7 @@ OpenModelica sees less, because it runs in a container. It gets the open folder,
 | --- | --- |
 | What you save, and new classes, pictures and data | Into the open folder or hub |
 | What you delete in **Files** | Into the trash of the folder or hub: [[reference/formats#what-articula-keeps-for-itself\|File formats]] |
-| **Save as** | Into the open folder, or to another place that you choose in the system's own dialog. There it must be a `.mo` file, and no link, and it can't lie in a library or in Paperboat's own folders. Articula then opens that folder |
+| **Save as** | Into the open folder, or to another place that you choose in the system's own dialog. There it must be a `.mo` file, and no link, and it can't lie in a library or in Paperboat's own folders. Articula then opens that folder. A browser has no such dialog and downloads the model |
 | An export | In a hub, into the hub. In a folder, also to any other place that you type or choose. A file that is there already is replaced only when you say so |
 | What Articula remembers | Into Paperboat's folder: the recent models, the settings, and which code you have allowed |
 | Programs and logs of a build | Into the folder for temporary files, with names that begin with `articula` |

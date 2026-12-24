@@ -65,27 +65,30 @@ Two options that help now and then:
 | `-maxStepSize=0.1` | No step is longer than 0.1 s. For [[guides/run/set-up-a-simulation#catch-a-short-pulse\|a short pulse]] that DASSL or GBODE steps over |
 | `-gbm=dopri45` | GBODE takes another method of its family, here the one by Dormand and Prince |
 
-`-s`, `-r` and `-override` are refused here: *-s=ida is the setup's own: set it there*.
+A flag that the setup sets itself is refused: *-s=ida is the setup's own: set it there*. That is so for `-s`, `-r` and `-override`, and for `-gbm` with a solver that takes one step per interval.
 
 ## Keep in the model
 
-With **Keep in the model** on, **Done** and **Simulate** write what you changed into the model's text. Whoever opens the model gets the same setup, in Articula and in OMEdit. This setup has the solver Runge–Kutta 4 and a stronger damper:
+With **Keep in the model** on, **Done** and **Simulate** write what you changed into the model's text, and {kbd}`Ctrl S` saves it. Whoever opens the model gets the same setup, in Articula and in OMEdit. This setup has the solver Runge–Kutta 4 and a stronger damper:
 
 ```modelica
 annotation(experiment(StartTime = 0, StopTime = 10, Tolerance = 1e-6, Interval = 0.02),
-  __OpenModelica_simulationFlags(s = "rungekutta", override = "d=2"));
+  __OpenModelica_simulationFlags(s = "gbode", override = "d=2",
+    gbm = "rungekutta", gbctrl = "const"));
 ```
 
-| In the text | Setting |
+| Setting | In the text |
 | --- | --- |
-| `StartTime`, `StopTime`, `Tolerance` | Those of [General](#general) |
-| `Interval` | The time between two points. Ten seconds in 500 intervals make 0.02 s |
-| `s`, `iim`, `override`, `lv` | Solver, **Initialization**, **Override**, **Log** |
-| `emit_protected` | **Protected variables** is on |
-| `noEquidistantTimeGrid`, `noEventEmit` | **Equidistant grid** or **Values at events** is off |
-| Any other name | **More flags** |
+| **Start time**, **stop**, **Tolerance** | `StartTime`, `StopTime`, `Tolerance` |
+| **Output intervals** | `Interval`, the time between two points. Ten seconds in 500 intervals make 0.02 s |
+| The solver | `s`, such as `dassl`. With `gbctrl = "const"`, `gbode` stands for a solver that takes one step per interval: `gbm` is then `rungekutta`, `heun`, `impl_euler` or `trapezoid` |
+| **Protected variables** on | `emit_protected` |
+| **Equidistant grid** off | `noEquidistantTimeGrid` |
+| **Values at events** off | `noEventEmit` |
+| **Initialization**, **Override**, **Log** | `iim`, `override`, `lv` |
+| **More flags** | Any other name |
 
-Off, the setup stays in your browser. That is always so for an example, which can't be changed, and for **Format** and **Variable filter**.
+Off, the setup stays in your browser and goes before the one in the model. That is always so for an example, which can't be changed. **Format** and **Variable filter** stay in the browser in any case.
 
 ## Input signals
 
@@ -105,6 +108,7 @@ A Boolean input is true with any constant but 0. With **step** or **ramp** it tu
 | What | Limit |
 | --- | --- |
 | The time a run may take, building included | Five minutes. A run that needs longer doesn't finish. It says *omc did not answer … within 300 s* |
+| Output intervals that a model brings along in its `experiment` alone | 10,000. In the dialog you can set more |
 | Runs that are kept | The last six of each model, for as long as the window is open |
 | Runs at the same time | One. In a shared hub one for everybody |
 

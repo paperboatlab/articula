@@ -60,17 +60,20 @@ json request_of(const Hub& hub, const std::string& op) {
           {"expr", "getClassNames()"}};
 }
 
-// The host's Paperboat, which answers `list --json` with `rows` (none: an older one, which has no list), the examples and
-// the packages that bring a library
+// The host's Paperboat, which answers `list --guest <the hub>` with `rows` (none: an older one, which has no list), the
+// examples and the packages that bring a library
 struct HostPaperboat {
   fs::path cli;
   SetEnv bin;
   HostPaperboat(const Hub& hub, const std::optional<json>& rows, const json& examples = json::array())
       : cli(hub.base / "paperboat"), bin("PAPERBOAT_BIN", cli.string()) {
     const json owned = json::array({{{"kind", "modelica-library"}, {"name", "Named"}, {"owner", "named-in-hub"}},
+                                    {{"kind", "modelica-library"}, {"name", "Heat"}, {"owner", "heat"}},
                                     {{"kind", "modelica-library"}, {"name", "Thesis"}, {"owner", "thesis"}}});
     std::ofstream(cli) << "#!/bin/sh\ncase \"$*\" in\n"
-                       << (rows ? "  \"list --json\") echo '" + rows->dump() + "' ;;\n" : "")
+                       << (rows
+                               ? "  \"list --guest " + hub.root.string() + " --json\") echo '" + rows->dump() + "' ;;\n"
+                               : "")
                        << "  \"example list --app articula --index --json\") echo '" << examples.dump() << "' ;;\n"
                        << "  \"addon list modelica-library --json\") echo '" << owned.dump() << "' ;;\n"
                        << "  *) echo '{\"error\":\"unknown command\"}'; exit 2 ;;\nesac\n";
@@ -78,11 +81,10 @@ struct HostPaperboat {
   }
 };
 
-json row_of(const std::string& id, const json& from, bool installed = true) {
+json row_of(const std::string& id, bool installed = true) {
   const std::string kind = id.substr(0, id.find(':')), rest = id.substr(id.find(':') + 1);
   json row = {{"id", id}, {"kind", kind}, {"installed", installed}};
   if (kind != "runtime") row["package"] = rest.substr(0, rest.find('/'));
-  row.update(from);
   return row;
 }
 
@@ -179,15 +181,17 @@ TEST_CASE("every op of the server has a row in the guest's table", "[shared]") {
 
 TEST_CASE("a guest gets what the table says, and no op it doesn't list", "[shared]") {
   const Hub closed, open(true);
-  const HostPaperboat host(closed, json::array({row_of("example:modelica/tank", {{"from", "paperboat"}})}),
-                           json::array({{{"id", "modelica/tank"}}}));
-  for (const auto& [answer, ops] : kOps)
-    for (const std::string& op : ops) {
-      INFO(op);
-      CHECK(refusal(closed.shared, request_of(closed, op)) == answer);
-      // running, and allowing what runs, are for guests of a hub shared for that
-      CHECK(refusal(open.shared, request_of(open, op)) == (answer == "needs-run" || op == "allow_code" ? "" : answer));
-    }
+  for (const Hub* hub : {&closed, &open}) {
+    const HostPaperboat host(*hub, json::array({row_of("example:modelica/tank")}),
+                             json::array({{{"id", "modelica/tank"}}}));
+    for (const auto& [answer, ops] : kOps)
+      for (const std::string& op : ops) {
+        INFO(op);
+        // running, and allowing what runs, are for guests of a hub shared for that
+        const bool runs = hub == &open && (answer == "needs-run" || op == "allow_code");
+        CHECK(refusal(hub->shared, request_of(*hub, op)) == (runs ? "" : answer));
+      }
+  }
   CHECK(refusal(open.shared, {{"op", "a_new_one"}}) == "host-only");
   CHECK(refusal(open.shared, json::object()) == "host-only");
   json install = request_of(closed, "packages");
@@ -539,13 +543,8 @@ std::vector<std::string> words_of(const json& list, const char* key) {
 TEST_CASE("a guest hears of Paperboat's libraries, the hub's own, those its files use and those omc has loaded",
           "[shared]") {
   const Hub hub;
-  const json yours = {{"from", "yours"}}, paperboat = {{"from", "paperboat"}};
-  const json rows = json::array(
-      {row_of("modelica-library:pumps/Pumps", paperboat),
-       row_of("modelica-library:rig/Rig", {{"from", "hub"}, {"hub", hub.root.string()}}),
-       row_of("modelica-library:other/Other", {{"from", "hub"}, {"hub", hub.outside.string()}}),
-       row_of("modelica-library:named-in-hub/Named", yours), row_of("modelica-library:thesis/Thesis", yours),
-       row_of("modelica-library:mine/Twice", yours), row_of("modelica-library:twice/Twice", paperboat, false)});
+  const json rows =
+      json::array({row_of("modelica-library:pumps/Pumps"), row_of("package:heat"), row_of("runtime:julia")});
   std::ofstream(hub.root / ".paperboat" / "hub.toml") << "id = \"furuta\"\n[packages]\nnamed-in-hub = \"^1.0\"\n";
   std::ofstream(hub.root / "parts" / "Arm.mo") << "model Arm \"uses(NotThis)\"\n  // uses(NorThis)\n  "
                                                   "annotation(uses(Modelica(version = \"4.0.0\"), Buildings(\n"
@@ -558,14 +557,14 @@ TEST_CASE("a guest hears of Paperboat's libraries, the hub's own, those its file
   CAPTURE(lists);
   const HostPaperboat host(hub, lists ? std::optional(rows) : std::nullopt);
   json libraries = json::array();
-  for (const char* name : {"AixLib", "Buildings", "Modelica", "Named", "NorThis", "NotThis", "Open", "Other", "Pumps",
-                           "Rig", "Thesis", "Twice"})
+  for (const char* name :
+       {"AixLib", "Buildings", "Heat", "Loose", "Modelica", "Named", "NorThis", "NotThis", "Open", "Pumps", "Thesis"})
     libraries.push_back({{"name", name}, {"versions", {"1.0.0"}}});
   const json status{{"version", "1.27"}, {"path", "yours"}, {"libraries", libraries}};
   const json told = mo::guest_result(hub.shared, "packages", status, {"Open"});
   CHECK(told["version"] == "1.27");
   CHECK(words_of(told["libraries"], "name") ==
-        (lists ? std::vector<std::string>{"AixLib", "Buildings", "Modelica", "Named", "Open", "Pumps", "Rig"}
+        (lists ? std::vector<std::string>{"AixLib", "Buildings", "Heat", "Modelica", "Named", "Open", "Pumps"}
                : std::vector<std::string>{"AixLib", "Buildings", "Modelica", "Named", "Open"}));
 
   // the news of a change, for the same ones
@@ -587,12 +586,15 @@ TEST_CASE("a guest hears of Paperboat's libraries, the hub's own, those its file
   const auto named = mo::guest_news(hub.shared, change({"Named"}, "named-in-hub"));
   REQUIRE(named);
   CHECK((*named)["package"]["name"] == "named-in-hub");
+  // its package says whose it is once it is gone, and no one owns it any more
+  json gone = change({}, "heat");
+  gone["removed"].push_back({{"name", "HeatTransfer"}, {"version", ""}});
+  CHECK(mo::guest_news(hub.shared, gone).has_value() == lists);
 }
 
 TEST_CASE("a guest hears how the container engine does, not why it failed nor what it ran for", "[shared]") {
   const Hub hub;
-  const HostPaperboat host(hub, json::array({row_of("runtime:julia", {{"from", "paperboat"}}),
-                                             row_of("runtime:fortran", {{"from", "yours"}})}));
+  const HostPaperboat host(hub, json::array({row_of("runtime:julia")}));
   const auto told = [&](const json& event) {
     const auto m = mo::guest_news(hub.shared, {{"op", "runtime"}, {"event", event}});
     return m ? (*m)["event"] : json();
@@ -625,11 +627,8 @@ TEST_CASE("a guest's examples are Paperboat's and the hub's own, and Copy takes 
                                 example("rig/stand", hub.at("parts"), "local"),
                                 example("thesis/pole", "/srv/thesis/pole", "package"),
                                 example("optim/sweep", "", "index"), example("group/draft", "", "index")});
-  const json yours = {{"from", "yours"}}, paperboat = {{"from", "paperboat"}};
-  const json rows = json::array({row_of("example:modelica/tank", paperboat),
-                                 row_of("example:rig/stand", {{"from", "hub"}, {"hub", hub.root.string()}}),
-                                 row_of("example:thesis/pole", yours), row_of("example:optim/sweep", paperboat, false),
-                                 row_of("example:group/draft", yours, false)});
+  const json rows =
+      json::array({row_of("example:modelica/tank"), row_of("example:rig/stand"), row_of("example:optim/sweep", false)});
   const bool lists = GENERATE(true, false);
   CAPTURE(lists);
   const HostPaperboat host(hub, lists ? std::optional(rows) : std::nullopt, all);
@@ -987,11 +986,7 @@ TEST_CASE("a page of a shared server is told of Paperboat's and the hub's own, i
   Server server(hub, port, mo::free_port());
   const json all = json::array({{{"id", "modelica/tank"}, {"name", "Tank"}, {"path", "/srv/tank"}},
                                 {{"id", "thesis/pole"}, {"name", "Pole"}, {"path", "/srv/thesis/pole"}}});
-  const HostPaperboat host(hub,
-                           json::array({row_of("example:modelica/tank", {{"from", "paperboat"}}),
-                                        row_of("example:thesis/pole", {{"from", "yours"}}),
-                                        row_of("modelica-library:pumps/Pumps", {{"from", "paperboat"}}),
-                                        row_of("modelica-library:thesis/Thesis", {{"from", "yours"}})}),
+  const HostPaperboat host(hub, json::array({row_of("example:modelica/tank"), row_of("modelica-library:pumps/Pumps")}),
                            all);
   int watch = -1;
   while (watch < 0) {

@@ -96,11 +96,12 @@ struct Person {
 };
 
 // What a handler may do besides answer: push a message to its client (progress), which .mo
-// the server was started on (empty: none), and in a shared hub who asks.
+// the server was started on (empty: none), in a shared hub who asks, and a message to every other client (`tell`).
 struct Session {
   std::function<void(const std::string&)> push = {};
   std::filesystem::path file = {};
   Person person = {};
+  std::function<void(const std::string&)> tell = {};
 };
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).

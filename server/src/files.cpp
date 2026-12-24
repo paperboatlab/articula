@@ -838,15 +838,16 @@ bool saved_into(Omc& omc, const fs::path& file) {
 
 // The class `model` as its file has it by now, which another window, another program or a guest of the hub wrote (#615):
 // omc reads the file again. {state}: "read"; "same", when omc has it already; "kept", when it can't: the file is half
-// typed, or a window has unsaved edits of it, which its next save joins (saved_into); "gone", the file or the class in it.
-// `messages`: what omc says of a text it can't read, as parse_text has them.
+// typed, or a window has unsaved edits of it, which its next save joins (saved_into); "gone", the file (`from`) or the
+// class in it. `messages`: what omc says of a text it can't read, as parse_text has them.
 json op_catch_up(Omc& omc, const json& in) {
   const std::string model = user_model(in);
-  const fs::path file = text_of(omc.call("getSourceFile(" + model + ")"));
+  const fs::path file = in.value("from", "");
   const auto is = [](const char* state) { return json{{"state", state}, {"messages", json::array()}}; };
   std::error_code ec;
-  if (file.empty()) return is("same");
+  // before omc is asked: it holds no class of a file that somebody removed here (#639)
   if (!fs::is_regular_file(file, ec)) return is("gone");
+  refuse_other_file(omc, in);
   const std::string text = as_read(as_utf8(read_whole(file)));
   const auto unread = [&](bool whole) {
     const std::string found = omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")");
@@ -898,15 +899,19 @@ json op_save(Omc& omc, const json& in) {
   // a save nobody asked for, as a view or another file opens: never over what changed the file since omc read it
   if (in.value("unasked", false) && in_place && !content && omc.changed_outside(of))
     throw say("articula.msg.changed-outside", {{"path", file}});
+  std::error_code ec;
+  const bool there = fs::exists(file, ec);
   const auto says_other = [&] {
-    std::error_code ec;
-    return fs::exists(file, ec) && !(based && as_utf8(read_whole(file)) == in["base"].get<std::string>());
+    return there && !(based && as_utf8(read_whole(file)) == in["base"].get<std::string>());
   };
+  // somebody removed, renamed or moved it since: written again once the person was asked, who then names no text (#639)
+  const bool again = in.contains("base") && in["base"].is_null();
+  if (!there && !again && (in_place || (content && !save_as))) throw say("articula.msg.file-removed", {{"path", file}});
   if (content) {
     // A file that says something else by now was written by another view or program, and writing over it would take
     // that back (#418).
     if (based && says_other()) throw say("articula.msg.changed-on-disk", {{"path", file}});
-    if (save_as) fs::create_directories(fs::absolute(file).parent_path());
+    if (!there) fs::create_directories(fs::absolute(file).parent_path());
     omc.saves(of, false, [&] { write_file(file, in["content"].get<std::string>()); });
   } else if (!in_place) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one
@@ -917,15 +922,16 @@ json op_save(Omc& omc, const json& in) {
     omc.saves(of, false, [&] { write_file(file, listed + "\n"); });
   } else {
     const std::string text = text_to_save(omc, model, source, in.value("calls", json()));
-    std::error_code ec;
     const bool over = omc.changed_outside(of);
-    // never over a change from outside before the person is asked (#420); deleted outside, there is nothing to write over
+    // never over a change from outside before the person is asked (#420)
     if (over && says_other()) throw say("articula.msg.changed-on-disk", {{"path", file}});
-    if (!fs::exists(file, ec)) fs::create_directories(fs::absolute(file).parent_path());  // deleted outside, folder too
+    if (!there) fs::create_directories(fs::absolute(file).parent_path());
     omc.saves(of, true, [&] { write_file(file, text); });
     if (over) omc.read_again();  // what was written over the change is what omc has read from here on
   }
-  return {{"file", file}};
+  json out{{"file", file}};
+  if (!there) out["made"] = true;
+  return out;
 }
 
 trash::Folder trash_here() {

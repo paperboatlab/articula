@@ -253,6 +253,55 @@ test("half-typed text, another name for the class and a file that is gone leave 
   }
 });
 
+test("a file that is gone is written again only once the person has said so, and a reload makes none (#639)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const { page, close, file, marked, view, drag } = await open("articula-follow-again-");
+  try {
+    const asks = page.getByRole("dialog").filter({ hasText: "Rig.mo isn't there any more" });
+    /** Ctrl S asks, Not now writes nothing, and Save it again writes the file with `mine` in it. */
+    const saved = async (mine: string) => {
+      await page.keyboard.press("ControlOrMeta+s");
+      await asks.waitFor({ timeout: 20_000 });
+      await page.keyboard.press("Escape");
+      await asks.waitFor({ state: "detached" });
+      assert.ok(!fs.existsSync(file) && (await marked()), "nothing is written, and it is still unsaved");
+      await page.keyboard.press("ControlOrMeta+s");
+      await asks.getByRole("button", { name: "Save it again" }).click();
+      await until("saved", async () => !(await marked()));
+      assert.ok(fs.readFileSync(file, "utf8").includes(mine), fs.readFileSync(file, "utf8"));
+    };
+
+    // a part that was moved
+    await drag("one");
+    await until("moved", marked);
+    fs.rmSync(file);
+    await saved("Constant one");
+    assert.ok(!fs.readFileSync(file, "utf8").includes(rig()), "with the move");
+
+    // typed text
+    await view("Text");
+    const code = page.locator(".cm-content");
+    await code.getByText("model Rig").waitFor({ timeout: 20_000 });
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type("// typed");
+    await until("typed", marked);
+    fs.rmSync(file);
+    await saved("// typed");
+
+    // the window's own first file, gone as the page is loaded again: no empty one of its name
+    fs.rmSync(file);
+    await page.reload();
+    await page.locator('.file-row[data-path$="/work/Pump.mo"]').waitFor({ timeout: 60_000 });
+    await page.waitForTimeout(3000);
+    assert.ok(!fs.existsSync(file));
+  } finally {
+    await close();
+  }
+});
+
 test("code that comes from outside asks to be allowed, and again when it changes; a run ends before its model is read again (#615)", {
   skip,
   timeout: 300_000,

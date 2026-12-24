@@ -57,6 +57,56 @@ TEST_CASE("read_file answers while omc is busy", "[articula][omc]") {
   fs::remove_all(dir);
 }
 
+TEST_CASE("the other pages hear which files came, went or got another name, and no more (#639)", "[articula]") {
+  const fs::path dir = fs::temp_directory_path() / "articula-files-news";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "Pkg");
+  std::ofstream(dir / "Pkg" / "package.mo") << "package Pkg\nend Pkg;\n";
+  std::ofstream(dir / "Amp.mo") << "model Amp\nend Amp;\n";
+  mo::Omc omc;  // never started: these only touch the disk
+  std::vector<json> told;
+  const mo::Session ada{{}, {}, {"a1", "Ada", 2}, [&](const std::string& text) { told.push_back(json::parse(text)); }};
+  const auto at = [&](const char* rel) { return (dir / rel).string(); };
+  // what the others hear of `request`: null when nothing
+  const auto news = [&](const json& request, bool ok = true) {
+    told.clear();
+    const json reply = op(omc, request, ada);
+    INFO(reply.dump());
+    CHECK(reply["ok"] == ok);
+    REQUIRE(told.size() <= 1);
+    return told.empty() ? json() : told[0];
+  };
+  const auto gone = [](const json& files) { return json{{"op", "files"}, {"by", "Ada"}, {"gone", files}}; };
+  const json came = gone(json::array());
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+
+  CHECK(news({{"op", "tree"}}).is_null());
+  CHECK(news({{"op", "create_class"}, {"name", "Fresh"}, {"file", at("Fresh.mo")}}) == came);
+  CHECK(news({{"op", "create_class"}, {"name", "Fresh"}, {"file", at("Fresh.mo")}}, false).is_null());
+  CHECK(news({{"op", "new_package"}, {"parent", dir.string()}, {"name", "More"}}) == came);
+  CHECK(news({{"op", "duplicate_class"}, {"file", at("Amp.mo")}, {"name", "Amp"}, {"newName", "Amp2"}}) == came);
+  CHECK(news({{"op", "rename_class"}, {"file", at("Amp.mo")}, {"name", "Amp"}, {"newName", "Gain"}}) ==
+        gone({{{"file", at("Amp.mo")}, {"to", at("Gain.mo")}}}));
+  CHECK(
+      news({{"op", "move_class"}, {"file", at("Gain.mo")}, {"targetDir", (dir / "Pkg").string()}, {"within", "Pkg"}}) ==
+      gone({{{"file", at("Gain.mo")}, {"to", at("Pkg/Gain.mo")}}}));
+  CHECK(news({{"op", "delete_class"}, {"file", at("Fresh.mo")}, {"name", "Fresh"}}) ==
+        gone({{{"file", at("Fresh.mo")}}}));
+  const std::string entry = op(omc, {{"op", "trash_list"}})["result"]["list"][0]["id"];
+  CHECK(news({{"op", "trash_restore"}, {"entry", entry}}) == came);
+  CHECK(news({{"op", "delete_package"}, {"dir", (dir / "Pkg").string()}}) ==
+        gone({{{"file", (dir / "Pkg").string()}}}));
+  CHECK(news({{"op", "trash_empty"}}) == came);
+
+  // a class that somebody removed isn't made anew by a page that still lists it (New model alone makes one)
+  const json reply = op(omc, {{"op", "open"}, {"file", at("Amp.mo")}}, ada);
+  CHECK(reply["ok"] == false);
+  CHECK(reply["reason"] == "missing");
+  CHECK_FALSE(fs::exists(dir / "Amp.mo"));
+  op(omc, {{"op", "close_workspace"}});
+  fs::remove_all(dir);
+}
+
 TEST_CASE("tree lists the workspace's classes and packages", "[articula]") {
 #ifndef _WIN32
   const Store store;

@@ -740,7 +740,8 @@ export const MESSAGES = msg([
     from: "server",
     title: "{error}",
     params: { error: "which file isn't there now" },
-    meaning: "The file isn't there now: something outside Articula moved or deleted it. Nothing changed.",
+    meaning:
+      "The file isn't there now: somebody else in the hub, another window or another program renamed, moved or deleted it. Nothing changed.",
     fix: "Files shows what is there.",
   },
   {
@@ -875,6 +876,16 @@ export const MESSAGES = msg([
     meaning:
       "The file was written after Articula read it: by a save from another view, or by another program. Saving your text or your Diagram changes over it would take that back, so nothing was written.",
     fix: "Load from disk drops yours; Keep mine saves it over the file.",
+  },
+  {
+    id: "articula.msg.file-removed",
+    level: "error",
+    from: "server",
+    title: "{path} isn't there any more: not saved",
+    params: { path: "the file" },
+    meaning:
+      "Another window or another program renamed, moved or deleted the file after Articula read it. A save would bring it back, so nothing was written.",
+    fix: "Save it again writes it where it was, with your changes; Files › ⋯ › Trash has it as it was.",
   },
   {
     id: "articula.msg.changed-outside",

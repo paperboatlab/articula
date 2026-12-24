@@ -509,14 +509,16 @@ TEST_CASE("A save nobody asked for never writes over a change from outside", "[a
     CHECK(now["unsaved"] == true);
     CHECK(now["gone"] == gone);
     CHECK(now["file"] == "Tank.mo");
-    if (gone) continue;
-    // nor does Save, until the person is asked (#420)
-    CHECK(ask(omc, save).value("msg", "") == "articula.msg.changed-on-disk");
-    CHECK(read_text(file) == outside);
+    // nor does Save, until the person is asked (#420, #639)
+    CHECK(ask(omc, save).value("msg", "") == (gone ? "articula.msg.file-removed" : "articula.msg.changed-on-disk"));
+    CHECK(fs::exists(file) == !gone);
+    if (!gone) CHECK(read_text(file) == outside);
   }
 
   // asked, it keeps the window's changes; then a save by itself writes over the file as it was last written
-  REQUIRE(ask(omc, save)["ok"] == true);
+  json again = save;
+  again["base"] = nullptr;
+  REQUIRE(ask(omc, again)["ok"] == true);
   CHECK(read_text(file).find("first") != std::string::npos);
   CHECK(held(omc)["unsaved"] == false);
   add("second");
@@ -690,6 +692,10 @@ TEST_CASE("A class is read again from its file when something else wrote it, unl
   put(file, lab("    Real back;\n"));
   CHECK(state() == "read");
   CHECK(has("back"));
+  // another page removed it, and omc has let its class go
+  REQUIRE(ask(omc, {{"op", "delete_class"}, {"file", file.string()}, {"name", "Lab"}})["ok"] == true);
+  held(omc);
+  CHECK(state() == "gone");
 }
 
 TEST_CASE("What is typed while omc reads a large file is no reason to ask at the next save (#615)", "[articula][omc]") {
@@ -736,14 +742,23 @@ TEST_CASE("What is typed while omc reads a large file is no reason to ask at the
   CHECK(read_text(file) == both.replace(both.find("k = 1"), 5, "k = 2"));
 }
 
-TEST_CASE("Unsaved changes stay when their file is deleted outside, and Save writes it back", "[articula][omc]") {
+TEST_CASE("Unsaved changes stay when their file is deleted outside, and Save writes it back once asked",
+          "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   Unsaved u;
-  fs::remove(u.file);
+  fs::remove_all(u.file.parent_path());
   u.check_kept(true);
-  const json saved = u.save();
+  // the diagram's changes and typed text alike: nobody said yet that the file is to be there again (#639)
+  const std::string typed = "within Rig;\nmodel Tank\n  Real y = 3 * time;\nend Tank;\n";
+  for (const json& more : {json::object(), json{{"content", typed}, {"base", u.opened}}}) {
+    CHECK(u.save(more).value("msg", "") == "articula.msg.file-removed");
+    CHECK_FALSE(fs::exists(u.file.parent_path()));
+  }
+  u.check_kept(true);
+  const json saved = u.save({{"base", nullptr}});
   INFO(saved.dump());
   REQUIRE(saved["ok"] == true);
+  CHECK(saved["result"]["made"] == true);
   REQUIRE(fs::exists(u.file));
   CHECK(read_text(u.file).find("part") != std::string::npos);
   CHECK(held(u.omc)["unsaved"] == false);

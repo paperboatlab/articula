@@ -100,3 +100,31 @@ test("a check's faults are marked in a file with Windows line endings, once it i
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a file with Windows line endings keeps them when another program changes it and it is typed in again", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tsave-"));
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.goto(`${await buildPage("textSave", dir)}#windows`);
+    await page.locator(".cm-line", { hasText: "Real x" }).waitFor();
+    await page.evaluate(() => {
+      window.state.disk = window.state.disk.replace("Real x;\r\n", "Real x;\r\n  Real y;\r\n");
+    });
+    await page.locator(".cm-line", { hasText: "Real y" }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" // m");
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForFunction(() => window.state.writes.length === 1);
+    assert.equal(
+      await page.evaluate(() => window.state.writes[0]),
+      "model A\r\n  Real x;\r\n  Real y; // m\r\nend A;\r\n",
+    );
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

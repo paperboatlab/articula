@@ -1086,6 +1086,11 @@ Omc::Edits Omc::edits(const fs::path& file) {
   return read ? read->edits : Edits{};
 }
 
+void Omc::took_back(const fs::path& file) {
+  const std::lock_guard lock(impl_->mutex);
+  if (Impl::Read* read = impl_->record(file)) read->unsaved = false, read->edits.made.clear();
+}
+
 bool Omc::changed_outside(const fs::path& file) {
   const std::lock_guard lock(impl_->mutex);
   const Impl::Read* read = impl_->record(file);

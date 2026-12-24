@@ -37,6 +37,7 @@ import {
 } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
+import { paced, pointerWatch } from "./follow.ts";
 import { drawLive, type IconEdit, type LiveModel, useDraws } from "../live/draw.ts";
 import { useLiveFile } from "../live/hub.ts";
 import type { LiveFile } from "../live/types.ts";
@@ -255,6 +256,9 @@ export type Actions = {
   moveClass(spec: { file: string; targetDir: string; within: string }): Promise<{ file: string; model: string }>;
   /** The .mo file itself, for the text editor (list() is the class body only). */
   fileText(): Promise<string>;
+  /** That file changed, or is gone: the model is read from it again, unless something of it is unsaved here (#615). What
+   *  omc says of its text, or null when it wasn't asked. */
+  follow(): Promise<Message[] | null>;
   /** What omc says of a text, parsed and never loaded (the Text view's marks on a pause). */
   parseText(text: string): Promise<Message[]>;
   /** Write the whole file, reload it through omc and re-read the canvas. `base`: the file's text this one was made
@@ -433,12 +437,13 @@ export function useStudioStore(
     [],
   );
 
-  /** The model read again (`own`: as `setModel` has it), and its text. */
+  /** The model read again (`own`: as `setModel` has it), and its text. `before`: waited for before it shows. */
   const refresh = useCallback(
-    async (own?: true | Graph) => {
+    async (own?: true | Graph, before?: () => Promise<void>) => {
       const m = current.current;
       if (!m) return null;
       const next = await read(omc, m.name, m.file);
+      await before?.();
       // another model shown while this one was read stays
       if (current.current === m) setModel(next, own);
       return texts.current.get(next) ?? null;
@@ -519,6 +524,48 @@ export function useStudioStore(
   const live = useLiveFile(omc, model?.file, reread);
   // back after a dropped connection: the live text returns by itself, maybe before the server can be asked
   useEffect(() => omc.onLine?.((up) => void (up && reread())), [omc, reread]);
+
+  const pointer = useRef<ReturnType<typeof pointerWatch>>(undefined);
+  useEffect(() => {
+    const watch = pointerWatch();
+    pointer.current = watch;
+    return () => watch.stop();
+  }, []);
+  /** The last run asked for here: its model stays as omc has it until it ends. */
+  const runs = useRef<Promise<unknown>>(Promise.resolve());
+  const behind = useRef(false); // the file changed while something was unsaved here
+  /** The model as its file has it by now, which another program, another window or a guest of the hub wrote (#615). With
+   *  something unsaved here nothing changes: the next save joins the two. */
+  const follow = useMemo(
+    () =>
+      paced(async () => {
+        await runs.current;
+        await pointer.current?.up();
+        return ask(async () => {
+          const m = current.current;
+          behind.current = !!m && (dirtyNow.current || drawn.current?.model === m.name);
+          if (!m?.file || behind.current) return { took: 0, said: null };
+          const began = performance.now();
+          const of = { model: m.name, from: m.file };
+          type CaughtUp = { state: "read" | "same" | "kept" | "gone"; messages: Message[] };
+          const { state, messages } = await own(() => omc.op<CaughtUp>("catch_up", of));
+          const lost = `${m.name} isn't in ${m.file.split("/").pop()} any more: it was renamed, moved or deleted outside this window. What shows here is how it was last read.`;
+          if (state === "gone") setNotice({ text: lost, failed: true });
+          else setNotice((now) => (now.text === lost ? QUIET : now));
+          if (state === "read") {
+            // the other classes of the file, and their looks, too
+            const own = (cls: string) => !/^Modelica(Services)?\./.test(cls);
+            for (const cls of looks.current.keys()) if (own(cls)) looks.current.delete(cls);
+            forgetClasses(own);
+          }
+          // omc has it already when another window wrote it
+          if (state === "read" || (state === "same" && (await textOfModel(of)) !== texts.current.get(m)))
+            await refresh(undefined, () => pointer.current?.up() ?? Promise.resolve());
+          return { took: performance.now() - began, said: messages };
+        });
+      }),
+    [ask, omc, own, refresh, textOfModel],
+  );
 
   /** `one` as its call: a part's move is written from its Placement as its class has it now. */
   const callOf = useCallback(
@@ -880,6 +927,9 @@ export function useStudioStore(
   }, [model, selection, status, readOnly, omc, edit, enqueue, writable, icon, setDrawn, write, textOfModel]);
 
   const unsaved = dirty || (!!icon && icon.model === model?.name);
+  useEffect(() => {
+    if (!unsaved && behind.current) void follow();
+  }, [unsaved, follow]);
 
   const actions = useMemo<Actions>(
     () => ({
@@ -1037,7 +1087,7 @@ export function useStudioStore(
       simulate(stop, inputs = {}, solver, onStage, model = current.current?.name, more = {}) {
         if (!model) return Promise.reject(new Error("no model"));
         const { overrides = {}, rerun = false } = more;
-        return omc.op(
+        const run = omc.op<Awaited<ReturnType<Actions["simulate"]>>>(
           "simulate",
           {
             model,
@@ -1049,6 +1099,9 @@ export function useStudioStore(
           },
           onStage && ((stage) => onStage(stage)),
         );
+        // its answer isn't kept
+        runs.current = Promise.allSettled([runs.current, run]).then(() => undefined);
+        return run;
       },
       cancelSimulate: (run) => omc.cancel(run),
       onSharedRun: (fn) => omc.onRun(fn),
@@ -1199,6 +1252,7 @@ export function useStudioStore(
       moveClass(spec) {
         return writable().then(() => enqueue(() => omc.op<{ file: string; model: string }>("move_class", spec)));
       },
+      follow,
       fileText() {
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
@@ -1316,6 +1370,7 @@ export function useStudioStore(
       write,
       own,
       reload,
+      follow,
       live,
       setModel,
       textOfModel,

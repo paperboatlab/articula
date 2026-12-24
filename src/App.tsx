@@ -124,7 +124,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const readOnly = example ? exampleWords(example.name) : undefined;
   // the stage's view of the model (#62): the diagram, the last MultiBody run in 3D, or the .mo
   const [stageView, setStageView] = useState<Stage>("diagram");
-  const { api, actions, error, stage, reread } = useStudioStore(omc, status, readOnly, stageView === "icon");
+  // the window's kept editor states (paperboat-ui#205): each file's text keeps its undo, cursor and scroll while
+  // another shows, and its diagram its undo; another folder or hub keeps none of this one's
+  const [docStates] = useState(() => new DocStates());
+  const { api, actions, error, stage, reread } = useStudioStore(omc, status, readOnly, docStates, stageView === "icon");
   const guest = useGuest(omc, inSharedHub(location.pathname));
   const [popover, setPopover] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the component dialog's part
@@ -171,11 +174,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [workspaceTick, setWorkspaceTick] = useState(0);
   // Documents and their folder listings read once: switching back is a state restore, not omc again.
   const modelCache = useRef(new Map<string, StudioModel>());
-  // the window's kept editor states (paperboat-ui#205): each file's text keeps its undo, cursor and scroll while
-  // another shows; another folder or hub keeps none of this one's
-  const [docStates] = useState(() => new DocStates());
   const shownRoot = listing?.root;
-  useEffect(() => () => docStates.clear(), [shownRoot, docStates]);
+  useEffect(() => (shownRoot === undefined ? undefined : () => docStates.clear()), [shownRoot, docStates]);
   const [shapeRun, setShapeRun] = useState<ShapeRun | null>(null);
   // the workflow's dialogs (state/workflow.ts)
   const { setAskMakeFolder } = useWorkflow();
@@ -414,6 +414,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   } = usePlace({
     actions,
     current,
+    docStates,
     docs,
     editorHandle,
     example,

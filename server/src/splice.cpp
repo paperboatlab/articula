@@ -5,6 +5,7 @@
 #include <cctype>
 #include <map>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "articula/said.hpp"
@@ -50,6 +51,19 @@ bool opens_a_class(std::string_view word) {
   static constexpr std::array<std::string_view, 10> words = {
       "class", "model", "record", "block", "connector", "type", "package", "function", "operator", "optimization"};
   return std::ranges::find(words, word) != words.end();
+}
+
+bool keyword(std::string_view word) {
+  static const std::set<std::string_view> words = {
+      "algorithm",    "and",           "annotation",  "block",     "break",      "class",     "connect",  "connector",
+      "constant",     "constrainedby", "der",         "discrete",  "each",       "else",      "elseif",   "elsewhen",
+      "encapsulated", "end",           "enumeration", "equation",  "expandable", "extends",   "external", "false",
+      "final",        "flow",          "for",         "function",  "if",         "import",    "impure",   "in",
+      "initial",      "inner",         "input",       "loop",      "model",      "not",       "operator", "or",
+      "outer",        "output",        "package",     "parameter", "partial",    "protected", "public",   "pure",
+      "record",       "redeclare",     "replaceable", "return",    "stream",     "then",      "true",     "type",
+      "when",         "while",         "within"};
+  return words.contains(word);
 }
 
 namespace {

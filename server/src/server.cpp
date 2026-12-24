@@ -577,7 +577,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
           "addComponent",      "deleteComponent",           "addConnection",
           "deleteConnection",  "setComponentModifierValue", "setElementModifierValue",
           "setParameterValue", "setComponentProperties",    "updateComponent",
-          "updateConnection",  "addClassAnnotation"};
+          "updateConnection",  "addClassAnnotation",        "renameComponentInClass"};
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});

@@ -28,6 +28,9 @@ bool word_byte(char c);
 // `model`, `package`, `function`, `operator`…: a word that makes what follows a class
 bool opens_a_class(std::string_view word);
 
+// A word of Modelica's own, which no name can be
+bool keyword(std::string_view word);
+
 // The token closing the bracket at `open`, or code.size().
 std::size_t closing(const std::vector<Token>& code, std::size_t open);
 

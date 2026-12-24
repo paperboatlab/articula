@@ -42,7 +42,7 @@ model Rig "Three gains"
   final parameter Real arm(unit="m")=0.2 "its length",  mass = 0.1; // both
 
 equation
-  a.u = time;
+  a.u = arm*time;
   connect(a.y, b.u); // one after the other
 end Rig;
 `,
@@ -170,7 +170,7 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   [
     "a Delete",
     (p) => press(p, "b", "Delete"),
-    /a\.u = time;\nend Rig;|a\.u = time;\n {2}\/\/ one after the other\nend Rig;/,
+    /a\.u = arm\*time;\nend Rig;|a\.u = arm\*time;\n {2}\/\/ one after the other\nend Rig;/,
   ],
   ["a copy", (p) => press(p, "a", "ControlOrMeta+d"), /^ {2}Lab\.Amp A1\(k = 2\) annotation\(/m],
   [
@@ -216,9 +216,17 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
     /experiment\(StartTime = 0, StopTime = 1.*\)[\s\S]*override = "k=3"/,
   ],
   [
-    "a parameter made private",
+    "a new name of a parameter",
     async (p) => {
       await p.getByRole("button", { name: "Show Variables" }).click();
+      await p.getByLabel("Name of arm", { exact: true }).fill("reach");
+      await p.keyboard.press("Enter");
+    },
+    /final parameter Real reach\(unit="m"\)=0\.2 "its length", {2}mass = 0\.1; \/\/ both\n.*a\.u = reach\*time;/s,
+  ],
+  [
+    "a parameter made private",
+    async (p) => {
       await p.getByRole("radio", { name: "paperboat" }).click();
       await p.locator(".var-row", { hasText: /^parm/ }).getByRole("button", { name: "passthrough" }).click();
     },

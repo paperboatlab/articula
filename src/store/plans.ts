@@ -45,11 +45,9 @@ export function addVariableExprs(
   ];
 }
 
-const reads = (name: string) => new RegExp(`(?<![\\w.])${name}(?!\\w)`, "g");
-
 /** Where a top-level parameter is read: "R1.R" for a modifier, "k" for another parameter's binding. */
 export function usesOf(model: StudioModel, name: string): string[] {
-  const re = reads(name);
+  const re = x.reads(name);
   return [
     ...model.components.flatMap((c) =>
       Object.entries(c.params)
@@ -67,7 +65,7 @@ export function renameVariableExprs(model: StudioModel, from: string, to: string
   const p = model.params.find((q) => q.id === from);
   if (!p) throw new Error(`no variable ${from}`);
   if (from === to) return [];
-  const re = reads(from);
+  const re = x.reads(from);
   const out = addVariableExprs(model, to, String(p.default), !!p.private, p.modelica ?? "Real");
   for (const c of model.components)
     for (const [k, v] of Object.entries(c.params))

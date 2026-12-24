@@ -7,17 +7,34 @@ import * as x from "./exprs.ts";
 
 export type PartSnap = { class: string; params: Record<string, string>; placement: Placement; each?: string[] };
 export type WireSnap = { a: string; b: string; points?: [number, number][] };
+/** A parameter of the model itself, with its value as it is written ("": none). */
+export type ParamSnap = { class: string; value: string; private: boolean };
 type Parts = { components: { name: string; placement: Placement }[] };
-export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[] };
+export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[]; params: Record<string, ParamSnap> };
 
-/** A Delete, for its undo (#538): the class's text before it and after it, as omc lists it, the parts and wires the class
+/** An edit of this window, for its undo (#538): the class's text before it and after it, as omc lists it, what the class
  *  had, and what was sent. A step of the history knows a part's class, values and place, and nothing else of its
- *  declaration. */
-export type Deleted = { model: string; file?: string; was: string; after: string | null; had: Graph; sent: object[] };
+ *  declaration. `anew`: `isAnew` of something in it. */
+export type Edited = {
+  model: string;
+  file?: string;
+  was: string;
+  after: string | null;
+  had: Graph;
+  sent: object[];
+  anew: boolean;
+};
 /** A part moved to `to`; `as`: how its Placement was written there, for an undo to put back (undefined: not known). */
 export type Move = { part: string; class: string; to: Placement; as?: string };
-/** Parts and wires a Delete took, back as the statements they were. */
-export type Back = { of: Deleted; parts: string[]; wires: [string, string][] };
+/** Parts, parameters and wires that an edit took, back as the statements they were; none named: the whole class is what
+ *  it was before that edit. */
+export type Back = { of: Edited; parts: string[]; wires: [string, string][] };
+/** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, or what an
+ *  edit took. */
+export type Edit = string | Move | Back;
+/** Whether a save then writes the class as omc lists it: with moves, Deletes and their undo it keeps the file's text. */
+export const isAnew = (one: Edit) =>
+  typeof one === "string" ? !/^(update|delete)/.test(one) : "of" in one && !one.parts.length && !one.wires.length;
 
 /** Each placement's text as its class had it, to put the part back so; "": it had none. By the placement of a step, not
  *  by where it is: a part turned four times stands where it began, written another way. Beside the placement and not in
@@ -46,10 +63,14 @@ const bends = (w: WireSnap) => JSON.stringify(w.points ?? []);
 /** What somebody else changed of the model (another window, another program): how it was, and how it was found. */
 export type Theirs = { from: Graph; to: Graph };
 
+const sameParam = (p?: ParamSnap, q?: ParamSnap) =>
+  p?.class === q?.class && p?.value === q?.value && p?.private === q?.private;
+
 /** A step of the history, with what others changed after it: an undo or a redo takes back what this window did, and a
- *  value, a part or a wire that somebody else has changed since stays as theirs (#566). */
+ *  value, a part, a parameter or a wire that somebody else has changed since stays as theirs (#566). */
 export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
   const parts = { ...step.parts };
+  const params = { ...step.params };
   const wires = new Map(step.wires.map((w) => [key(w), w]));
   for (const { from, to } of theirs) {
     for (const name of new Set([...Object.keys(from.parts), ...Object.keys(to.parts)])) {
@@ -87,8 +108,30 @@ export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
       wires.set(k, w);
       for (const [name, is] of Object.entries(to.parts)) if (!parts[name] && isAt(w, name)) parts[name] = is;
     }
+    for (const name of Object.keys({ ...from.params, ...to.params })) {
+      const [was, is, mine] = [from.params[name], to.params[name], params[name]];
+      if (!is) delete params[name];
+      else if (was && mine)
+        params[name] = {
+          class: is.class === was.class ? mine.class : is.class,
+          value: is.value === was.value ? mine.value : is.value,
+          private: is.private === was.private ? mine.private : is.private,
+        };
+      else if (!sameParam(was, is)) params[name] = is;
+    }
   }
-  return { parts, wires: [...wires.values()] };
+  // a parameter that this window has added since then, and that somebody else's change reads: it stays
+  const last = Object.entries(theirs.at(-1)?.to.params ?? {});
+  const keep = (value: string) => {
+    for (const [name, is] of last) {
+      if (params[name] || !x.reads(name).test(value)) continue;
+      params[name] = is;
+      keep(is.value);
+    }
+  };
+  for (const p of Object.values(parts)) Object.values(p.params).forEach(keep);
+  for (const p of Object.values(params)) keep(p.value);
+  return { parts, wires: [...wires.values()], params };
 }
 
 /** A modifier as a snapshot has it: written `each` again (R[3](each R = 10)), or plain again when it was `each` and the
@@ -103,14 +146,13 @@ function put(model: string, part: string, k: string, v: string, each: boolean, w
   );
 }
 
-/** `deleted`: this window's Deletes of the model, the last one first. A part none of them took is made anew. */
-export function restoreExprs(
-  model: string,
-  now: Graph,
-  then: Graph,
-  deleted: Deleted[] = [],
-): (string | Move | Back)[] {
-  const out: (string | Move | Back)[] = [];
+/** Whether omc's calls make `from` into `to`: they would take a unit with the value, and leave a parameter that was made
+ *  private without its `final`, in another place. */
+const goesTo = (from: ParamSnap, to: ParamSnap) => (!!to.value || !from.value) && (to.private || !from.private);
+
+/** `edited`: this window's edits of the model, the last one first. What none of them took is made anew. */
+export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edited[] = []): Edit[] {
+  const out: Edit[] = [];
   const thenWires = new Map(then.wires.map((w) => [key(w), w]));
   const nowWires = new Map(now.wires.map((w) => [key(w), w]));
   // a wire that must change bends is deleted and added again
@@ -119,16 +161,29 @@ export function restoreExprs(
   const cut = new Map(dropped.filter(x.isNamed).map((w) => [key(w), w]));
   for (const w of cut.values()) out.push(x.deleteConnection(model, w.a, w.b));
   for (const name of Object.keys(now.parts)) if (!then.parts[name]) out.push(x.deleteComponent(model, name));
+  const params = { ...now.params };
+  for (const [name, p] of Object.entries(now.params)) {
+    const wanted = then.params[name];
+    if (wanted && goesTo(p, wanted)) continue;
+    out.push(x.deleteComponent(model, name));
+    delete params[name];
+  }
   // back first, as they were when they went; what the step says otherwise is set below
   const here = { ...now.parts };
-  for (const of of deleted) {
+  for (const of of edited) {
     const parts = Object.keys(then.parts).filter((name) => !here[name] && of.had.parts[name]);
+    const values = Object.entries(then.params).flatMap(([name, wanted]) => {
+      const had = params[name] ? undefined : of.had.params[name];
+      return had && goesTo(had, wanted) ? [[name, had] as const] : [];
+    });
     const wires = of.had.wires.filter((w) => {
       const wanted = nowWires.has(key(w)) ? undefined : thenWires.get(key(w));
       return wanted && bends(wanted) === bends(w);
     });
-    if (!parts.length && !wires.length) continue;
-    out.push({ of, parts, wires: wires.filter(x.isNamed).map((w) => [w.a, w.b]) });
+    if (!parts.length && !wires.length && !values.length) continue;
+    const names = [...parts, ...values.map(([name]) => name)];
+    out.push({ of, parts: names, wires: wires.filter(x.isNamed).map((w) => [w.a, w.b]) });
+    Object.assign(params, Object.fromEntries(values));
     for (const name of parts) here[name] = of.had.parts[name]!;
     for (const w of wires) nowWires.set(key(w), w);
   }
@@ -148,9 +203,39 @@ export function restoreExprs(
     }
     for (const k of Object.keys(was.params)) if (!(k in p.params)) out.push(x.clearModifier(model, `${name}.${k}`));
   }
+  for (const [name, p] of Object.entries(then.params)) {
+    const was = params[name];
+    if (!was) out.push(x.addPlain(model, p.class, name));
+    if (was?.private !== p.private) out.push(x.setVariable(model, name, p.private));
+    if (p.value !== (was?.value ?? "")) out.push(x.setParameter(model, name, p.value));
+  }
   for (const w of then.wires) {
     const before = nowWires.get(key(w));
     if (!before || bends(before) !== bends(w)) out.push(x.addConnection(model, w.a, w.b, w.points));
   }
   return out;
+}
+
+/** The edits of an undo or a redo to `then`. `text`: the class's now. Where only `edited` made the one of the other, and
+ *  something was written anew for it, it is the class's text as it was: omc's calls leave a declaration in another place,
+ *  without its `final`, an empty `protected`, or an empty `equation` after the first wire (#583, #415). */
+export function goBack(model: string, now: Graph, then: Graph, text: string | null, edited: Edited[]): Edit[] {
+  const edits = restoreExprs(model, now, then, edited);
+  if (!edits.length) return edits;
+  let anew = edits.some(isAnew);
+  let after = text;
+  let next = now;
+  const sent: object[] = [];
+  for (const one of edited) {
+    if (one.after === null || one.after !== after) break;
+    // it changed what no step holds, as the simulation setup kept in the model: that stays
+    if (one.was !== after && !restoreExprs(model, one.had, next).length) break;
+    next = one.had;
+    anew ||= one.anew;
+    sent.push(...one.sent);
+    if (!restoreExprs(model, one.had, then).length)
+      return anew ? [{ of: { ...one, after: text, sent }, parts: [], wires: [] }] : edits;
+    after = one.was;
+  }
+  return edits;
 }

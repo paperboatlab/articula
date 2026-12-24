@@ -57,8 +57,9 @@ export type ComponentInst = {
 export type Connection = { a: string; b: string; points?: [number, number][] };
 
 /** A top-level parameter (a variable). Public ones are the generated object's Station props; private
- * ones are `protected` in the .mo: shared values inside the model, not exported. */
-export type Param = ParamDef & { private?: boolean; modelica?: string };
+ * ones are `protected` in the .mo: shared values inside the model, not exported. `written`: a number that the .mo writes
+ * another way, `1.50`. */
+export type Param = ParamDef & { private?: boolean; modelica?: string; written?: string };
 
 /** A variable the model declares at its top level: a state, an input/output, or a parameter. */
 export type ModelVar = {

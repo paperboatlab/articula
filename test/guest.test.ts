@@ -116,7 +116,6 @@ test("a guest's menus and keys: greyed with the reason, and nothing runs", () =>
     "file.closeWorkspace": "Available in desktop Articula.",
     runtimes: "Only on the computer that shares this hub.",
     "package.make": "Only on the computer that shares this hub.",
-    "import-as": "Only on the computer that shares this hub.",
     simulate: "Running code needs host permission.",
     "file.export": "Running code needs host permission.",
     "export-as": "Running code needs host permission.",
@@ -154,6 +153,7 @@ test("a guest's menus and keys: greyed with the reason, and nothing runs", () =>
     "file.settings",
   ])
     assert.equal(at(guest, id), at(own, id), id);
+  assert.deepEqual(at(guest, "import-as"), at(own, "import-as"));
   // examples are copies in the hub; a package's one says what it needs
   assert.deepEqual(
     ["example:pendulum", "example:opt/beam"].map((id) => [at(guest, id).label, at(guest, id).meta]),
@@ -170,7 +170,7 @@ test("a guest's menus and keys: greyed with the reason, and nothing runs", () =>
   // with --run-code, running is theirs; the host's things still aren't
   const runs = guestCommands(own, { run: true });
   for (const id of ["simulate", "file.export", "export-as", "cpp"]) assert.deepEqual(at(runs, id), at(own, id), id);
-  for (const id of ["runtimes", "import-as"]) assert.equal(at(runs, id).enabled, false, id);
+  assert.equal(at(runs, "runtimes").enabled, false);
 });
 
 test("every control of the list is one the window has", () => {

@@ -478,6 +478,7 @@ const std::map<std::string, Op>& ops() {
       {"parse_text", {.run = route(op_parse_text), .disk_only = false}},
       {"icon", {.run = route(op_icon), .disk_only = false}},
       {"diagram", {.run = route(op_diagram), .disk_only = false}},
+      {"components", {.run = route(op_components), .disk_only = false}},
       {"put_back", {.run = route(op_put_back), .disk_only = false}},
       {"add_graphic", {.run = route(op_add_graphic), .disk_only = false}},
       {"set_icon", {.run = route(op_set_icon), .disk_only = false}},

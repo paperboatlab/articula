@@ -1243,8 +1243,6 @@ const std::vector<std::string>& allowed_calls() {
       "loadFile",
       "getClassNames",
       "getComponents",
-      "getComponentAnnotations",
-      "getNthComponentCondition",
       "getInheritedClasses",
       "getClassRestriction",
       "isConnector",

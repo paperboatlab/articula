@@ -99,6 +99,17 @@ test("a data table goes into the model: its rows inline, each number as the file
   assert.deepEqual(tableMods("t,a\n0,1,2\n", [2], "hold"), { why: "line 2 has 3 columns, not the header's 2" });
   assert.deepEqual(tableMods("t,a\n0,\n", [2], "hold"), { why: "line 2 has an empty cell, not a number" });
   assert.deepEqual(tableMods("t,a\n", [2], "hold"), { why: "it has no rows under its header" });
+  // more of them than omc holds in a model
+  const rows = (n: number, columns: number) =>
+    `t${",a".repeat(columns - 1)}\n` + `0${",1".repeat(columns - 1)}\n`.repeat(n);
+  assert.ok("table" in tableMods(rows(100_000, 2), [2], "hold"));
+  for (const [n, columns, said] of [
+    [100_001, 2, /^it has 100,001 rows of 2 columns\..*at most 100,000 rows and 500,000 numbers/],
+    [50_001, 10, /^it has 50,001 rows of 10 columns/],
+  ] as const) {
+    const mods = tableMods(rows(n, columns), [2], "hold");
+    assert.match("why" in mods ? mods.why : "", said);
+  }
 });
 
 // A model made by Import ▸ Data table exports on the ODE path under Auto (#257): the table the import writes, generated

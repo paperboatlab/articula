@@ -216,27 +216,17 @@ TEST_CASE("a guest's omc calls only read", "[shared]") {
     INFO(expr);
     CHECK(mo::reads_only(expr));
   }
-  for (const char* expr : {"",
-                           "getClassNames",
-                           "addComponent(r, Modelica.Blocks.Math.Gain, Rig)",
-                           "setParameterValue(Rig, p, 1)",
-                           "loadFile(\"/etc/passwd\")",
-                           "loadModel(Modelica)",
-                           "buildModelFMU(Rig)",
-                           "dumpXMLDAE(Rig)",
-                           "getClassNames(loadModel(Rig))",
-                           "getParameterValue(Rig, f())",
-                           "getModelInstance(Rig, \"(p = f())\")",
-                           "getModelInstance(Rig, prettyPrint=true)",
-                           "getModelInstance(\"Rig\")",
-                           "list(Rig); system(\"x\")",
-                           "getClassNames(x := 1)",
-                           "getClassNames({Rig})",
-                           "getClassNames(1 + f(2))",
-                           "getClassNames(Rig) list(Rig)",
-                           "OpenModelica.Scripting.getClassNames()",
-                           "getClassNames(\"open)",
-                           "system(\"getClassNames()\")"}) {
+  for (const char* expr :
+       {"", "getClassNames", "addComponent(r, Modelica.Blocks.Math.Gain, Rig)", "setParameterValue(Rig, p, 1)",
+        "loadFile(\"/etc/passwd\")", "loadModel(Modelica)", "buildModelFMU(Rig)", "dumpXMLDAE(Rig)",
+        "getClassNames(loadModel(Rig))", "getParameterValue(Rig, f())", "getModelInstance(Rig, \"(p = f())\")",
+        "getModelInstance(Rig, prettyPrint=true)", "getModelInstance(\"Rig\")", "list(Rig); system(\"x\")",
+        "getClassNames(x := 1)", "getClassNames({Rig})", "getClassNames(1 + f(2))", "getClassNames(Rig) list(Rig)",
+        "OpenModelica.Scripting.getClassNames()", "getClassNames(\"open)", "system(\"getClassNames()\")",
+        // what stands in a matrix, and behind it
+        "getClassNames([Rig; Tank])", "getClassNames([Rig; system(\"x\")])", "getClassNames(Rig]; system(\"x\")",
+        "getClassNames('\"'); system(\"x\") //\"", "getClassNames(Rig /*\"*/); system(\"x\") /*\"*/",
+        "getClassNames('['); system(\"x\"); getClassNames(']')"}) {
     INFO(expr);
     CHECK_FALSE(mo::reads_only(expr));
   }
@@ -253,6 +243,40 @@ TEST_CASE("a guest's omc calls only read", "[shared]") {
   for (const json& expr : {json("checkModel(Rig, additionalFlags=\"x\")"), json("addClassAnnotation(Rig)"), json(7),
                            json("loadModel(f())"), json("loadModel(Modelica, {\"4.0.0\"})")})
     CHECK(refusal(open.shared, {{"op", "omc"}, {"expr", expr}}) == "use-draw");
+}
+
+// A guest's page draws a matrix into the live text (`draw`), which asks omc nothing; omc itself takes none from it.
+TEST_CASE("a guest's matrix goes into the text, and into no call of omc", "[shared]") {
+  const Hub hub(true);
+  struct Served {  // as a shared server is, for this test alone
+    ~Served() { mo::server_state().shared.reset(); }
+  } served;
+  mo::server_state().shared = hub.shared;
+  mo::Omc omc;  // never started: each is refused before it is asked
+  const std::string text = "model Rig\n  S s;\nend Rig;\n";
+  const auto draws = [&](const std::string& expr) {
+    return op(omc, {{"id", 1},
+                    {"op", "draw"},
+                    {"path", hub.at("Rig.mo")},
+                    {"model", "Rig"},
+                    {"text", text},
+                    {"edit", {{"exprs", {expr}}}}});
+  };
+  const std::string set = "setComponentModifierValue(Rig, s.A, $Code(=";
+  const json drawn = draws(set + "[0, 1; -2, -3]))");
+  INFO(drawn.dump());
+  REQUIRE(drawn["ok"] == true);
+  CHECK(drawn["result"]["text"] == "model Rig\n  S s(A = [0, 1; -2, -3]);\nend Rig;\n");
+  CHECK(op(omc, {{"id", 1}, {"op", "omc"}, {"expr", set + "[0, 1; -2, -3]))"}})["msg"] == "articula.msg.use-draw");
+
+  for (const std::string& call : {"system(\"touch x\")", "loadString(\"model X end X;\")"})
+    for (const std::string& expr :
+         {set + "[0, 1; 2, 3]; " + call + "))", set + "[0, 1; 2, 3])); " + call, set + "[0, 1; 2, 3)]; " + call,
+          set + "[0; 1] /*\"*/)); " + call + " /*\"*/", set + "'\"')); " + call + " //\""}) {
+      INFO(expr);
+      CHECK(op(omc, {{"id", 1}, {"op", "omc"}, {"expr", expr}})["msg"] == "articula.msg.use-draw");
+      CHECK(draws(expr)["ok"] == false);
+    }
 }
 
 TEST_CASE("a guest's loadFile reads a model file of the hub and no other", "[shared]") {

@@ -1,6 +1,29 @@
 // Class files: the tree, create, rename, duplicate and delete, read and save, and that every write stays in the workspace.
 #include "support.hpp"
 
+TEST_CASE("an import reads a data file whole, or says that it is too large", "[server]") {
+  mo::Omc omc;  // never started: read_data only reads the disk
+  const auto dir = fs::temp_directory_path() / "articula_read_data_test";
+  fs::create_directories(dir);
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const auto read = [&](const std::string& bytes) {
+    std::ofstream(dir / "run.csv", std::ios::binary) << bytes;
+    return op(omc, {{"id", 1}, {"op", "read_data"}, {"file", "run.csv"}});
+  };
+  std::string rows = "time,u\n";
+  for (int i = 0; rows.size() < 200'000; ++i) rows += std::to_string(i) + ",0.12345\n";
+  CHECK(read(rows)["result"]["text"] == rows);
+  CHECK(read("").at("result") == json{{"text", ""}});
+  const std::string most(16u << 20, '1');
+  CHECK(read(most)["result"]["text"] == most);
+  const json more = read(most + "1");
+  CHECK(more["ok"] == false);
+  CHECK(more["msg"] == "articula.msg.file-too-large");
+  CHECK(more["error"] == "run.csv is too large: 16.1 MB, and an import reads at most 16 MB");
+  op(omc, {{"op", "close_workspace"}});
+  fs::remove_all(dir);
+}
+
 TEST_CASE("the text editor reads a .mo as UTF-8; a Latin-1 one shows, and never ends the server", "[server]") {
   mo::Omc omc;  // never started: read_file only reads the disk
   const auto dir = fs::temp_directory_path() / "articula_utf8_test";

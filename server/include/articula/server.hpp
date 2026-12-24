@@ -67,8 +67,8 @@
 //                                              → {path, bytes, notes}   Export as ▸: transfer_export(); `out`
 //                                                  relative to the workspace's root, or anywhere outside a hub;
 //                                                  → {exists} when a file is there, unless `replace`
-//   read_data {file, limit?}                    → {text, bytes, truncated}   a .csv/.txt/.toml/.json/.jl in the
-//                                                  workspace, for an import to read (its first `limit` bytes, 1 MB)
+//   read_data {file}                            → {text}   a .csv/.txt/.toml/.json/.jl in the workspace, for an
+//                                                  import to read: whole, or refused (over 16 MB)
 //   simulate  {model, stop, vars?, method?, tolerance?, intervals?, start?}
 //                                               → {t, series, names, shapes?}  a local check run with omc,
 //                                                  method dassl, tolerance 1e-6, 500 intervals from 0 unless given; series for `vars` (all when omitted),

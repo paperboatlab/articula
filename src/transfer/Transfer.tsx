@@ -1,8 +1,8 @@
 // Export as ▸ and Import ▸ (the kit's TransferDialog; plans/2026-11-27_10-55_articula_export_import.md, mockup
 // agent-docs rebrand/apps/articula/export.html). An export is the server's `transfer` op: it writes into the
-// workspace, and `articula export` is the same from a terminal. An import runs here, as edits to the open model
-// (one component and its modifiers), so it undoes like any other edit.
-import { useEffect, useState } from "react";
+// workspace, and `articula export` is the same from a terminal. An import runs here, as one edit to the open model
+// (a component with its modifiers), so it undoes like any other edit.
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
   HelpScope,
@@ -25,6 +25,8 @@ import { say, type Said } from "../messages.ts";
 import { HELP } from "../shell/docs.ts";
 import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
 
+/** The chosen file: its whole text once it is read, else why it isn't. */
+type Data = { file: string; text?: string; error?: string };
 export type Run = { t: number[]; series: Record<string, (number | null)[]> };
 type TomlValue = unknown;
 
@@ -217,6 +219,10 @@ export function rowsOf(v: TomlValue): number[][] {
   return v.length && Array.isArray(v[0]) ? (v as unknown[][]).map((r) => r.map(Number)) : [v.map(Number)];
 }
 
+/** As much of a table as a model takes: omc 1.27 ends itself on some 200,000 rows, and holds about 3 KB for each number. */
+const ROWS = 100_000,
+  NUMBERS = 500_000;
+
 /** A number as a CSV cell may write it: 3, -0.5, .5, 1e-3, +2. */
 const csvNumber = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
@@ -243,6 +249,12 @@ export function tableMods(
     rows.push(cells.map((c) => c.replace(/^([+-]?)\./, "$10.")));
   }
   if (!rows.length) return { why: "it has no rows under its header" };
+  if (rows.length > ROWS || rows.length * width > NUMBERS) {
+    const [n, most, numbers] = [rows.length, ROWS, NUMBERS].map((v) => v.toLocaleString("en-US"));
+    return {
+      why: `it has ${n} rows of ${width} columns. They are written into the model, which takes at most ${most} rows and ${numbers} numbers: keep fewer rows, or only the columns you need`,
+    };
+  }
   const smoothness = { hold: "ConstantSegments", linear: "LinearSegments", smooth: "ContinuousDerivative" }[smooth];
   return {
     tableOnFile: "false",
@@ -342,7 +354,8 @@ export function ArticulaTransfer({
   const [taken, setTaken] = useState<{ kind: string; path: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<string[]>([]);
-  const [data, setData] = useState<{ file: string; text?: string; error?: string }>({ file: "" });
+  const [data, setData] = useState<Data>({ file: "" });
+  const reading = useRef<Promise<Data>>(null); // of the file chosen last
 
   // the workspace's files, for an import to pick from
   useEffect(() => {
@@ -381,10 +394,12 @@ export function ArticulaTransfer({
   useEffect(() => {
     if (!want || want === data.file) return;
     setData({ file: want });
-    void omc.op<{ text: string }>("read_data", { file: want, limit: 1 << 16 }).then(
-      (r) => setData({ file: want, text: r.text }),
-      (e: Error) => setData({ file: want, error: e.message }),
+    const read = omc.op<{ text: string }>("read_data", { file: want }).then(
+      (r): Data => ({ file: want, text: r.text }),
+      (e: Error): Data => ({ file: want, error: e.message }),
     );
+    reading.current = read;
+    void read.then((got) => reading.current === read && setData(got));
   }, [want]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const out = (k: string) => o.out[k] ?? defaultOut(k, name, modelDir, o.lang);
@@ -437,21 +452,22 @@ export function ArticulaTransfer({
     if (!api || !model) throw new Error("open a model first");
     const at = { x: -160, y: -160, rotation: 0 as const };
     const file = pick(k, importKinds(model).find((x) => x.id === k)!.types as string[]);
-    if (!data.text || data.file !== file) throw new Error(`couldn't read ${file || "the file"}`);
+    const got = await reading.current; // a long file may still be on its way
+    if (!got?.text || got.file !== file) throw new Error(got?.error ?? `couldn't read ${file || "the file"}`);
     if (k === "parameters") {
-      const changes = paramRows().filter((r) => r.changes);
+      const changes = paramRows(got).filter((r) => r.changes);
       if (changes.length) await api.setParams(changes.map((r) => [o.into ? `${o.into}.${r.name}` : r.name, r.value]));
       onDone(say("articula.msg.parameters-set", { count: changes.length, into: o.into || name, file }), "import");
     } else if (k === "table") {
-      const head = header(),
+      const head = header(got),
         cols = (o.columns.length ? o.columns : head.slice(1, 2)).map((c) => head.indexOf(c) + 1);
-      const mods = tableMods(data.text, cols, o.smooth);
+      const mods = tableMods(got.text, cols, o.smooth);
       if ("why" in mods) throw new Error(`${file}: ${mods.why}`);
       const n = fresh(o.name || "table");
       await api.addComponent("Modelica.Blocks.Sources.CombiTimeTable", n, at, [], mods);
       onDone(say("articula.msg.table-added", { name: n, file }), "import");
     } else if (k === "linear") {
-      const b = linearBlock(parseToml(data.text) as Record<string, TomlValue>);
+      const b = linearBlock(parseToml(got.text) as Record<string, TomlValue>);
       if ("why" in b) throw new Error(b.why);
       const n = fresh(
         o.name ||
@@ -466,18 +482,15 @@ export function ArticulaTransfer({
       onDone(say("articula.msg.block-added", { name: n, class: b.cls.split(".").pop() ?? b.cls, file }), "import");
     }
   };
-  const header = () =>
-    (data.text ?? "")
-      .split(/\r?\n/)[0]
+  const header = ({ text = "" }: Data) =>
+    /^[^\r\n]*/
+      .exec(text)![0]
       .split(",")
       .map((c) => c.trim().replace(/^"|"$/g, ""));
-  const paramRows = () => {
+  const paramRows = ({ file, text = "" }: Data) => {
     let table: Record<string, TomlValue> = {};
     try {
-      table = (data.file.endsWith(".json") ? JSON.parse(data.text ?? "{}") : parseToml(data.text ?? "")) as Record<
-        string,
-        TomlValue
-      >;
+      table = (file.endsWith(".json") ? JSON.parse(text) : parseToml(text)) as Record<string, TomlValue>;
     } catch {
       /* shown as no rows */
     }
@@ -580,7 +593,7 @@ export function ArticulaTransfer({
   const body = (m: TransferMode, k: string) => {
     if (m === "import") {
       if (k === "parameters") {
-        const rows = paramRows();
+        const rows = paramRows(data);
         return (
           <SettingsSection title="Parameters">
             {filePick(k, ["toml", "json"])}
@@ -609,7 +622,7 @@ export function ArticulaTransfer({
         );
       }
       if (k === "table") {
-        const head = header();
+        const head = header(data);
         return (
           <SettingsSection title="Data table">
             {filePick(k, ["csv"])}
@@ -643,10 +656,7 @@ export function ArticulaTransfer({
                 onChange={(v) => up({ smooth: v })}
               />
             </SettingRow>
-            <SettingRow
-              label="Name"
-              hint="The component's name in the model; the block reads the file when the model runs"
-            >
+            <SettingRow label="Name" hint="The component's name in the model; the file's rows are written into it">
               <input
                 className="well"
                 aria-label="Name"

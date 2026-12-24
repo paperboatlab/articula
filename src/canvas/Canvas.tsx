@@ -24,6 +24,7 @@ import {
 } from "@xyflow/react";
 import { Key } from "@paperboatlab/ui";
 import {
+  EmptyCanvas,
   flipPlacement,
   netWireType,
   orthoPoints,
@@ -574,6 +575,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
           </Routes.Provider>
         </SetBends.Provider>
       </Locked.Provider>
+      {!locked && !model.components.length && <EmptyCanvas add="a part" />}
       {actions.notice.failed && (
         <p className="notice" role="alert">
           {actions.notice.text}

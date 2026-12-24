@@ -12,12 +12,14 @@
       "keys": [
         "Ctrl N"
       ],
-      "description": "Starts a new, empty model.",
+      "description": "An empty model.",
       "alias": [
         "create",
+        "blank model",
+        "empty model",
+        "new file",
         "blank",
-        "start over",
-        "new file"
+        "start over"
       ],
       "from": "kit"
     },
@@ -174,7 +176,15 @@
       "keys": [
         "Ctrl Shift N"
       ],
-      "when": "a folder or hub is open"
+      "when": "a folder or hub is open",
+      "description": "A model, block, function or record of your own.",
+      "alias": [
+        "function",
+        "record",
+        "block",
+        "connector"
+      ],
+      "first": "file.openFolder"
     },
     {
       "id": "file.new-package",
@@ -183,7 +193,15 @@
         "Model"
       ],
       "keys": [],
-      "when": "a folder or hub is open"
+      "when": "a folder or hub is open",
+      "description": "A folder of your own classes, with one name.",
+      "alias": [
+        "new library",
+        "group classes",
+        "folder",
+        "namespace"
+      ],
+      "first": "file.openFolder"
     },
     {
       "id": "file.load-library",
@@ -191,7 +209,14 @@
       "menu": [
         "Model"
       ],
-      "keys": []
+      "keys": [],
+      "description": "Opens a library from a file, for this window.",
+      "alias": [
+        "open library",
+        "import library",
+        "package.mo",
+        "add folder"
+      ]
     },
     {
       "id": "file.export",
@@ -202,7 +227,17 @@
       "keys": [
         "Ctrl E"
       ],
-      "when": "a model is open"
+      "when": "a model is open",
+      "description": "Writes the model for another program: an FMU, a station, code.",
+      "alias": [
+        "fmu",
+        "fmi",
+        "station",
+        "share",
+        "save as fmu",
+        "co-simulation"
+      ],
+      "first": "file.openFolder"
     },
     {
       "id": "export-as",
@@ -211,7 +246,8 @@
         "Model"
       ],
       "keys": [],
-      "when": "a model is open"
+      "when": "a model is open",
+      "first": "file.openFolder"
     },
     {
       "id": "import-as",
@@ -220,7 +256,8 @@
         "Model"
       ],
       "keys": [],
-      "when": "a model is open"
+      "when": "a model is open",
+      "first": "file.openFolder"
     },
     {
       "id": "undo",
@@ -230,6 +267,13 @@
       ],
       "keys": [
         "Ctrl Z"
+      ],
+      "description": "Takes back the last change.",
+      "alias": [
+        "back",
+        "revert",
+        "take back",
+        "oops"
       ]
     },
     {
@@ -240,6 +284,13 @@
       ],
       "keys": [
         "Ctrl Shift Z"
+      ],
+      "description": "Makes the change again that Undo took back.",
+      "alias": [
+        "again",
+        "forward",
+        "repeat",
+        "do over"
       ]
     },
     {
@@ -299,7 +350,17 @@
       "keys": [
         "Ctrl Shift C"
       ],
-      "when": "a model is open"
+      "when": "a model is open",
+      "description": "Counts equations and unknowns, and lists what is wrong.",
+      "alias": [
+        "validate",
+        "verify",
+        "find errors",
+        "test model",
+        "compile",
+        "balanced"
+      ],
+      "first": "file.open"
     },
     {
       "id": "model.flat",
@@ -308,7 +369,15 @@
         "Model"
       ],
       "keys": [],
-      "when": "a model is open"
+      "when": "a model is open",
+      "description": "Every equation of the model, written out.",
+      "alias": [
+        "equations",
+        "flatten",
+        "all equations",
+        "expanded equations"
+      ],
+      "first": "file.open"
     },
     {
       "id": "model.messages",
@@ -317,7 +386,15 @@
         "Model"
       ],
       "keys": [],
-      "when": "a model is open"
+      "when": "a model is open",
+      "description": "What Check and the last run said.",
+      "alias": [
+        "errors",
+        "warnings",
+        "problems",
+        "output"
+      ],
+      "first": "file.open"
     },
     {
       "id": "simulate",
@@ -328,7 +405,16 @@
       "keys": [
         "Ctrl R"
       ],
-      "when": "a model is open"
+      "when": "a model is open",
+      "description": "Checks the model, then runs it.",
+      "alias": [
+        "run model",
+        "start",
+        "play",
+        "solve",
+        "go"
+      ],
+      "first": "file.open"
     },
     {
       "id": "cancel-simulate",
@@ -337,7 +423,14 @@
         "Model"
       ],
       "keys": [],
-      "when": "a simulation is running"
+      "when": "a simulation is running",
+      "description": "Ends the running simulation.",
+      "alias": [
+        "stop",
+        "abort run",
+        "end",
+        "kill"
+      ]
     },
     {
       "id": "solver",
@@ -345,7 +438,17 @@
       "menu": [
         "Model"
       ],
-      "keys": []
+      "keys": [],
+      "description": "Stop time, solver and accuracy.",
+      "alias": [
+        "solver settings",
+        "tolerance",
+        "stop time",
+        "duration",
+        "experiment setup",
+        "step size",
+        "options"
+      ]
     },
     {
       "id": "libraries",
@@ -353,7 +456,16 @@
       "menu": [
         "Model"
       ],
-      "keys": []
+      "keys": [],
+      "description": "More parts to install.",
+      "alias": [
+        "install",
+        "packages",
+        "more components",
+        "msl",
+        "add library",
+        "modelica library"
+      ]
     },
     {
       "id": "runtimes",
@@ -361,7 +473,14 @@
       "menu": [
         "Model"
       ],
-      "keys": []
+      "keys": [],
+      "description": "The programs that check and run your models.",
+      "alias": [
+        "containers",
+        "podman",
+        "engines",
+        "openmodelica"
+      ]
     },
     {
       "id": "rail",
@@ -371,6 +490,13 @@
       ],
       "keys": [
         "Ctrl B"
+      ],
+      "description": "Shows or hides the files and the library, at the left.",
+      "alias": [
+        "sidebar",
+        "file tree",
+        "explorer",
+        "left panel"
       ]
     },
     {
@@ -381,6 +507,13 @@
       ],
       "keys": [
         "Ctrl Alt B"
+      ],
+      "description": "Shows or hides the source and the plots, at the right.",
+      "alias": [
+        "right panel",
+        "plots",
+        "code",
+        "results"
       ]
     },
     {
@@ -391,6 +524,14 @@
       ],
       "keys": [
         "Ctrl `"
+      ],
+      "description": "What Articula and your runs have said.",
+      "alias": [
+        "messages",
+        "output",
+        "log",
+        "errors",
+        "terminal"
       ]
     },
     {
@@ -421,7 +562,15 @@
       "keys": [
         "Ctrl ."
       ],
-      "when": "a model is open"
+      "when": "a model is open",
+      "description": "Shows the Simulate and Check keys under the diagram.",
+      "alias": [
+        "run buttons",
+        "toolbar",
+        "player",
+        "run menu"
+      ],
+      "first": "file.open"
     },
     {
       "id": "stage-diagram",
@@ -430,7 +579,14 @@
         "View"
       ],
       "keys": [],
-      "when": "a model is open"
+      "when": "a model is open",
+      "description": "The parts and their connections.",
+      "alias": [
+        "drawing",
+        "schematic",
+        "canvas",
+        "circuit"
+      ]
     },
     {
       "id": "stage-icon",
@@ -439,7 +595,14 @@
         "View"
       ],
       "keys": [],
-      "when": "a model is open"
+      "when": "a model is open",
+      "description": "How the model looks as a part of another.",
+      "alias": [
+        "symbol",
+        "picture",
+        "draw icon",
+        "appearance"
+      ]
     },
     {
       "id": "stage-3d",
@@ -448,7 +611,14 @@
         "View"
       ],
       "keys": [],
-      "when": "a model is open"
+      "when": "a model is open",
+      "description": "The model in space, moving as it ran.",
+      "alias": [
+        "animation",
+        "view",
+        "scene",
+        "multibody"
+      ]
     },
     {
       "id": "stage-text",
@@ -457,7 +627,14 @@
         "View"
       ],
       "keys": [],
-      "when": "a model is open"
+      "when": "a model is open",
+      "description": "The model as Modelica text.",
+      "alias": [
+        "code",
+        "modelica text",
+        "source",
+        "edit text"
+      ]
     },
     {
       "id": "flat",
@@ -465,7 +642,14 @@
       "menu": [
         "View"
       ],
-      "keys": []
+      "keys": [],
+      "description": "Every equation of the model, beside the diagram.",
+      "alias": [
+        "equations",
+        "flattened",
+        "all equations",
+        "source"
+      ]
     },
     {
       "id": "cpp",
@@ -473,7 +657,14 @@
       "menu": [
         "View"
       ],
-      "keys": []
+      "keys": [],
+      "description": "The code the model becomes for a station.",
+      "alias": [
+        "code",
+        "c++",
+        "generated code",
+        "source"
+      ]
     },
     {
       "id": "focus-code",
@@ -481,7 +672,14 @@
       "menu": [
         "View"
       ],
-      "keys": []
+      "keys": [],
+      "description": "The source, without the plots.",
+      "alias": [
+        "hide plots",
+        "code only",
+        "text",
+        "one card"
+      ]
     },
     {
       "id": "focus-split",
@@ -489,7 +687,14 @@
       "menu": [
         "View"
       ],
-      "keys": []
+      "keys": [],
+      "description": "The source over the plots.",
+      "alias": [
+        "split view",
+        "both",
+        "side by side",
+        "two cards"
+      ]
     },
     {
       "id": "focus-scopes",
@@ -497,7 +702,15 @@
       "menu": [
         "View"
       ],
-      "keys": []
+      "keys": [],
+      "description": "The curves of the last run, and nothing else.",
+      "alias": [
+        "plot view",
+        "results window",
+        "show curves",
+        "graphs",
+        "figures"
+      ]
     },
     {
       "id": "sheet",
@@ -507,6 +720,13 @@
       ],
       "keys": [
         "Alt V"
+      ],
+      "description": "The model's inputs, outputs and parameters.",
+      "alias": [
+        "ports",
+        "connectors",
+        "inputs and outputs",
+        "signature"
       ]
     },
     {
@@ -515,7 +735,14 @@
       "menu": [
         "View"
       ],
-      "keys": []
+      "keys": [],
+      "description": "The light theme, in every app.",
+      "alias": [
+        "theme",
+        "light mode",
+        "bright",
+        "white"
+      ]
     },
     {
       "id": "theme-dark",
@@ -523,7 +750,15 @@
       "menu": [
         "View"
       ],
-      "keys": []
+      "keys": [],
+      "description": "The dark theme, in every app.",
+      "alias": [
+        "theme",
+        "dark mode",
+        "night mode",
+        "black",
+        "colors"
+      ]
     },
     {
       "id": "theme-system",
@@ -531,7 +766,14 @@
       "menu": [
         "View"
       ],
-      "keys": []
+      "keys": [],
+      "description": "Light or dark, as the computer is.",
+      "alias": [
+        "theme",
+        "automatic theme",
+        "default",
+        "follow"
+      ]
     },
     {
       "id": "help",
@@ -542,7 +784,7 @@
       "keys": [
         "F1"
       ],
-      "description": "The guide of this app.",
+      "description": "The guide of this app, and every class's documentation.",
       "alias": [
         "docs",
         "manual",
@@ -559,6 +801,13 @@
       ],
       "keys": [
         "Ctrl /"
+      ],
+      "description": "Every key of this app, in a list.",
+      "alias": [
+        "hotkeys",
+        "keys",
+        "key bindings",
+        "shortcut list"
       ]
     },
     {
@@ -567,7 +816,14 @@
       "menu": [
         "Help"
       ],
-      "keys": []
+      "keys": [],
+      "description": "The version, the license and the people.",
+      "alias": [
+        "version",
+        "license",
+        "credits",
+        "info"
+      ]
     },
     {
       "id": "tab.keep",
@@ -601,6 +857,7 @@
         "sidebar",
         "browser"
       ],
+      "first": "file.openFolder",
       "from": "kit"
     },
     {
@@ -620,6 +877,7 @@
         "go to app",
         "open in"
       ],
+      "first": "file.openFolder",
       "from": "kit"
     },
     {
@@ -627,7 +885,14 @@
       "label": "Make a package from these…",
       "menu": [],
       "keys": [],
-      "when": "files are chosen in Files"
+      "when": "files are chosen in Files",
+      "description": "One file with all of this, for someone else to install.",
+      "alias": [
+        "share",
+        "bundle",
+        "zip",
+        "distribute"
+      ]
     },
     {
       "id": "screenshot.annotate",

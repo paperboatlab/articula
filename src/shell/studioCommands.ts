@@ -24,6 +24,7 @@ import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
 import type { Offer } from "../library/examples.ts";
 import { MAKE_WHY } from "../library/make.ts";
+import { partItems } from "../library/partItems.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
@@ -32,6 +33,7 @@ import type { ConsoleTab } from "../state/console.ts";
 import type { Dialog } from "../state/dialogs.ts";
 import { type PageState, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
+import { freeSpot } from "../store/plans.ts";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { articulaCommands, type Focus, type Stage, showSource } from "./commands.ts";
 import { f1Key, HELP, keyWords } from "./docs.ts";
@@ -44,6 +46,8 @@ export type StudioCommandsOf = {
   actions: Actions;
   api: StudioApi | null;
   chosenFiles: string[];
+  /** The library's parts, by their full names (quick add's list). */
+  classes: string[];
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
   closePlace: () => void;
   current: string | null;
@@ -113,6 +117,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     actions,
     api,
     chosenFiles,
+    classes,
     closeDocuments,
     closePlace,
     current,
@@ -358,9 +363,27 @@ export function useStudioCommands(o: StudioCommandsOf) {
 
   const switchTo = useRef(switchFile);
   switchTo.current = switchFile;
+  // a part from Ctrl K goes where a double-click in the library puts it, and the Diagram shows it picked
+  const add = useRef<(cls: string) => void>(() => {});
+  add.current = (cls) => {
+    if (!model || !api) return;
+    setStageView("diagram");
+    void actions.place(cls, freeSpot(model)).then((name) => api.select([name]));
+  };
+  const off = !model ? "open a model first" : api?.readOnly;
+  const parts = useMemo<SearchItem[]>(
+    () =>
+      partItems(
+        classes,
+        (cls) => add.current(cls),
+        off === undefined ? undefined : { why: off, first: model ? undefined : "file.new" },
+      ),
+    [classes, off, !model],
+  );
   const searchItems = useMemo<SearchItem[]>(
     () => [
       ...commandItems(commands),
+      ...parts,
       ...(workspace?.entries ?? [])
         .filter((e) => e.kind === "class")
         .map(
@@ -368,6 +391,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
             id: `file:${e.path}`,
             label: e.name,
             group: "Files",
+            icon: "file",
             detail: e.path.slice((workspace?.root.length ?? 0) + 1),
             run: () => void openDocument(e.path, undefined, true, true),
           }),
@@ -380,12 +404,13 @@ export function useStudioCommands(o: StudioCommandsOf) {
             id: `file:${e.path}`,
             label: e.name,
             group: "Files",
+            icon: "file",
             detail: inWorkspace(e.path, workspace?.root ?? ""),
             run: () => switchTo.current(e.path),
           }),
         ),
     ],
-    [commands, workspace],
+    [commands, parts, workspace],
   );
   return { commands, helpProvider, searchItems, shot, textKeys };
 }

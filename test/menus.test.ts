@@ -221,7 +221,7 @@ test("Ctrl K: Open example: <name> for each example, in no menu, Enter opens it 
     },
   ];
   const commands: Command[] = [
-    { id: "view.search", label: "Command search…", menu: "view", group: "search", quiet: true, run: () => {} },
+    { id: "view.search", label: "Search…", menu: "help", group: "search", quiet: true, run: () => {} },
     ...exampleCommands(examples, (id) => opened.push(id)),
   ];
   const items = commandItems(commands).filter((i) => i.label.toLowerCase().includes("example"));

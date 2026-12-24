@@ -36,7 +36,7 @@ These commands are in Articula's menus too, and they do the same in every app.
 | **File › Close file** | {kbd}`Ctrl W` | Closes the model |
 | **File › Close folder** | | Goes back to the Start page |
 | **File › Settings…** | {kbd}`Ctrl ,` | Opens the [[reference/settings\|settings]] |
-| **Edit › Editor keys** | | Standard keys, or those of Vim or Helix |
+| **Edit › Editor keys: Standard**, **Vim**, **Helix** | | Choose the keys of the text editor |
 | **View › Show files** | {kbd}`Ctrl Shift E` | Puts the keyboard into **Files** |
 | **View › Switch app…** | {kbd}`Alt A` | Goes to another app on the same folder |
 | **View › Focus mode** | {kbd}`Ctrl Shift F` | Folds all panels away, and brings them back |

@@ -909,6 +909,11 @@ TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#
     const std::string all = saved();
     CHECK(all.find("k = 3") != std::string::npos);
     CHECK(all.find("extent = {{-60, 80}, {100, -80}}") != std::string::npos);
+
+    // the file is gone meanwhile: it is written again, with the edit
+    fs::remove(file);
+    draw("moved", [](json& g) { g[0]["x"] = 15; });
+    CHECK(saved().find("extent = {{-70, 80}, {90, -80}}") != std::string::npos);
   }
 }
 

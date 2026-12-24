@@ -47,7 +47,7 @@ export function numbered(icon: IconDef): IconDef {
 
 const plain = (p: Shape) => JSON.stringify({ ...sanitizePrim(p), id: undefined });
 
-/** `drawn` as the server's op `draw` takes it: each shape of `was`, the icon it was drawn on, says its place there
+/** `drawn` as the server's ops `draw` and `set_icon` take it: each shape of `was`, the icon it was drawn on, says its place there
  *  (`from`) and is as it is there unless it was changed. */
 export function drawnOn(was: IconDef, drawn: IconDef): IconDef {
   const g = drawn.g.map(({ id = -1, ...p }: Shape) => {
@@ -547,22 +547,6 @@ export function sanitizeIconDef(icon: IconDef, entries?: EntryPoint[]): IconDef 
   }
   const candidate: IconDef = { w, h, g, ...(ports ? { ports } : {}) };
   return iconValid(candidate) ? candidate : { w: 1, h: 1, g: [] };
-}
-
-/** What `drawn` is to the icon the file has when only its shapes' order differs: which shape of `was` stands at each
- *  place (the server's order_icon). Null when anything else differs. */
-export function layerOrder(was: IconDef, drawn: IconDef, entries?: EntryPoint[]): number[] | null {
-  const a = sanitizeIconDef(was, entries);
-  const b = sanitizeIconDef(drawn, entries);
-  const rest = (i: IconDef) => JSON.stringify([i.w, i.h, i.ports ?? []]);
-  if (rest(a) !== rest(b) || a.g.length !== b.g.length || a.g.length !== was.g.length) return null;
-  const free = a.g.map(plain);
-  const order = b.g.map((p) => {
-    const at = free.indexOf(plain(p));
-    free[at] = "";
-    return at;
-  });
-  return order.includes(-1) ? null : order;
 }
 
 /** The Paperboat block: a plain plate, the short name, and its input/output pins. Not the Modelica

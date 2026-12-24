@@ -285,7 +285,11 @@ std::string with_call(const std::string& text, const std::string& model, const j
 }  // namespace
 
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls) {
-  return calls.is_array() ? text_with(read_whole(source), model, calls) : std::nullopt;
+  if (!calls.is_array()) return std::nullopt;
+  try {
+    return text_with(read_whole(source), model, calls);
+  } catch (const Said&) {}  // the file is gone
+  return std::nullopt;
 }
 
 std::optional<std::string> text_with(std::string text, const std::string& model, const json& calls) {

@@ -54,10 +54,9 @@ export const UNOFFERED = [
   "open_packages", // behind the missing-library and Make notices, which a guest never gets
   "package_check",
   "settings_write", // a guest's settings stay in their browser (shell/settings.ts)
-  "omc", // its editing calls, and the four below: a guest's edits go by the live text (live/draw.ts)
+  "omc", // its editing calls, and the three below: a guest's edits go by the live text (live/draw.ts)
   "add_graphic",
   "set_icon",
-  "order_icon",
   "put_back",
   "save", // the share writes the live text as it changes
 ];

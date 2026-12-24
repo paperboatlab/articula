@@ -170,7 +170,7 @@ test("a connector's pin is dragged to another place and another side", { skip, t
     // on the block alone, in the size it had there and turned with its side: its place on the diagram stays
     assert.match(
       fs.readFileSync(file, "utf8").replace(/\s+/g, " "),
-      /RealInput u annotation\( Placement\(transformation\(extent = \{\{-120, -10\}, \{-100, 10\}\}\), iconTransformation\(extent = \{\{-10, -10\}, \{10, 10\}\}, origin = \{-50, -110\}, rotation = 90\.0\)\)\);/,
+      /RealInput u annotation\(Placement\(transformation\(extent = \{\{-120, -10\}, \{-100, 10\}\}\), iconTransformation\(extent = \{\{-10, -10\}, \{10, 10\}\}, origin = \{-50, -110\}, rotation = 90\.0\)\)\);/,
     );
   } finally {
     await close();

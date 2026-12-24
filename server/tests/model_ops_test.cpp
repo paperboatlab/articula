@@ -339,6 +339,9 @@ end Lab;
   CHECK(inner("Lab.Sky") == "sky");
   CHECK(inner("Lab.Valve") == "none");
   CHECK(inner("Modelica.Mechanics.MultiBody.World") == "world");
+  CHECK(inner("Modelica.Fluid.System") == "system");
+  CHECK(inner("Modelica.StateGraph.StateGraphRoot") == "stateGraphRoot");
+  CHECK(inner("Modelica.Blocks.Noise.GlobalSeed") == "globalSeed");
   CHECK(inner("Modelica.Electrical.Analog.Basic.Resistor") == "none");
   fs::remove_all(dir);
 }

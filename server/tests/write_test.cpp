@@ -727,6 +727,60 @@ TEST_CASE("a Delete takes a connection inside an `if`, and what is left checks (
   }
 }
 
+TEST_CASE("a parameter made private moves alone with all it says, and no other byte changes (#591)",
+          "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path file = store.base / "ws" / "Lab.mo";
+  fs::create_directories(file.parent_path());
+  const std::string text =
+      "package Lab\n  model Rig\n    parameter Integer n=3 \"how many\",  m = 4; // both\n"
+      "    final parameter Real r(unit=\"m\")= 1.50 \"odd\";\n    inner parameter Real T0=300;\n    Real x;\n"
+      "  equation\n    x = n*r;\n  end Rig;\nend Lab;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto but = [](std::string from, const std::string& old, const std::string& now) {
+    REQUIRE(from.find(old) != std::string::npos);
+    return from.replace(from.find(old), old.size(), now);
+  };
+  const auto call = [](const std::string& name, bool hide) {
+    return "setComponentProperties(Lab.Rig, " + name + ", {false, false, false, " + (hide ? "true" : "false") +
+           ", false}, {\"parameter\"}, {false, false}, {\"\"})";
+  };
+  const std::string fixed = "    final parameter Real r(unit=\"m\")= 1.50 \"odd\";\n",
+                    inner = "    inner parameter Real T0=300;\n";
+  const std::vector<std::array<std::string, 4>> all = {
+      // its name, what stood there, what does then, its own statement
+      {"n", "n=3 \"how many\",  m = 4;", "m = 4;", "    parameter Integer n=3 \"how many\";\n"},
+      {"m", "\"how many\",  m = 4;", "\"how many\";", "    parameter Integer m = 4;\n"},
+      {"r", fixed, "", fixed},
+      {"T0", inner, "", inner}};
+  for (const auto& [name, was, left, own] : all) {
+    INFO(name);
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    CHECK(run({{"op", "omc"}, {"expr", call(name, true)}}) == "true");
+    CHECK_THAT(omc.call("checkModel(Lab.Rig)"), ContainsSubstring("completed successfully"));
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {call(name, true)}}});
+    const std::string without = but(text, was, left);
+    CHECK(read_text(file) == but(without, "    Real x;\n", "    Real x;\n  protected\n" + own));
+    CHECK(run({{"op", "omc"}, {"expr", call(name, false)}}) == "true");
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {call(name, false)}}});
+    CHECK(read_text(file) == but(without, "    Real x;\n", "    Real x;\n" + own));
+  }
+  // what can't be done says so, where omc would have changed the others of the statement
+  put(file,
+      but(but(text, "parameter Integer", "replaceable parameter Integer"), "4;", "4 constrainedby Integer(min = 1);"));
+  run({{"op", "open"}, {"file", file.string()}});
+  CHECK(op(omc, {{"op", "omc"}, {"expr", call("n", true)}})["msg"] == "articula.msg.draw-refused");
+}
+
 TEST_CASE("a text save over a file that changed since it was read is refused (#418)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;

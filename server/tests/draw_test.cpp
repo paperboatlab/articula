@@ -571,7 +571,64 @@ TEST_CASE("a variable is added and hidden as the Variables sheet asks", "[draw]"
   CHECK(mo::drawn(rig, "Rig", variable) == but(rig, "// alone\n", "// alone\nprotected\n  parameter Real q = 3;\n"));
   CHECK(in_rig("setComponentProperties(Rig, L, " + hidden) ==
         but(rig, "  parameter Real L = 2; // alone\n", "protected\n  parameter Real L = 2; // alone\n"));
-  CHECK(refusal(rig, "Rig", "setComponentProperties(Rig, J, " + hidden) == "articula.msg.draw-refused");
+  // one of several in a statement goes alone, with what it says itself (#591)
+  CHECK(in_rig("setComponentProperties(Rig, J, " + hidden) ==
+        but(but(rig, "J(min = 0) = 0.1, K", "K"), "// alone\n",
+            "// alone\nprotected\n  parameter Real J(min = 0) = 0.1;\n"));
+}
+
+TEST_CASE("a parameter made private keeps its prefixes, and leaves the others of its statement (#591)", "[draw]") {
+  const std::string text = R"(model M "hidden ones"
+  final parameter Real r = 2 "ratio"; // fixed
+  inner parameter Modelica.Units.SI.Temperature T0 = 293 annotation(Dialog(group = "x"));
+  parameter /* counts */ Integer n = 3 "how many", // of the first
+                                 m(min = 1) = 4 annotation(
+                                   Dialog(tab = "y")), /* both */ l = 5; // of the last
+  replaceable parameter Real a = 1, b = 2 constrainedby Real(min = 0);
+  constant Real c = 1;
+  Real x;
+equation
+  x = r*n;
+end M;
+)";
+  const auto making = [](const std::string& name, bool hide) {
+    return "setComponentProperties(M, " + name + ", {false, false, false, " + (hide ? "true" : "false") +
+           ", false}, {\"parameter\"}, {false, false}, {\"\"})";
+  };
+  const auto hide = [&](const std::string& name) { return mo::drawn(text, "M", {making(name, true)}); };
+  const auto as = [&](const std::string& old, const std::string& now, const std::string& statement) {
+    return but(but(text, old, now), "  Real x;\n", "  Real x;\nprotected\n  " + statement + "\n");
+  };
+  const std::string fixed = "final parameter Real r = 2 \"ratio\"; // fixed";
+  CHECK(hide("r") == as("  " + fixed + "\n", "", fixed));
+  const std::string inner = "inner parameter Modelica.Units.SI.Temperature T0 = 293 annotation(Dialog(group = \"x\"));";
+  CHECK(hide("T0") == as("  " + inner + "\n", "", inner));
+  // the comment on its line goes with the name that has the line to itself, any other stays
+  CHECK(hide("n") == as("n = 3 \"how many\", // of the first\n                                 m", "m",
+                        "parameter Integer n = 3 \"how many\"; // of the first"));
+  CHECK(hide("m") == as("m(min = 1) = 4 annotation(\n                                   Dialog(tab = \"y\")), ", "",
+                        "parameter Integer m(min = 1) = 4 annotation(\n"
+                        "                                   Dialog(tab = \"y\"));"));
+  CHECK(hide("l") == as(", /* both */ l = 5;", "; /* both */", "parameter Integer l = 5;"));
+  for (const std::string name : {"b", "c"})
+    CHECK(refusal(text, "M", making(name, true)) == "articula.msg.draw-refused");
+
+  // and back: a `protected` with nothing else under it goes, else it stays
+  CHECK(mo::drawn(hide("r"), "M", {making("r", false)}) ==
+        but(but(text, "  " + fixed + "\n", ""), "  Real x;\n", "  Real x;\n  " + fixed + "\n"));
+  CHECK(mo::drawn(text, "M", {making("r", true), making("n", true), making("r", false)})
+            .find("protected\n  parameter Integer n = 3") != std::string::npos);
+
+  // on lines of their own, with Windows line endings
+  const std::string lines = "model M\r\n  parameter Real a = 1, // one\r\n    b = 2; // two\r\nend M;\r\n";
+  CHECK(mo::drawn(lines, "M", {making("a", true)}) ==
+        "model M\r\n  parameter Real b = 2; // two\r\nprotected\r\n  parameter Real a = 1; // one\r\nend M;\r\n");
+  CHECK(mo::drawn(lines, "M", {making("b", true)}) ==
+        "model M\r\n  parameter Real a = 1; // one\r\nprotected\r\n  parameter Real b = 2; // two\r\nend M;\r\n");
+  // what goes on after it on its new line isn't in its comment
+  const std::string tight = "model M\n  parameter Real a; // one\n  Real x; equation x = a;\nend M;\n";
+  CHECK(mo::drawn(tight, "M", {making("a", true)}) ==
+        "model M\n  Real x; protected parameter Real a; // one \n  equation x = a;\nend M;\n");
 }
 
 TEST_CASE("a modifier that can't be written as asked is refused", "[draw]") {

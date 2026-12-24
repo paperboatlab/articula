@@ -104,7 +104,7 @@ bool write_all(int fd, std::string_view data) {
 // Reads exactly n bytes by `deadline`; false on timeout or a closed socket.
 bool read_all(int fd, char* out, std::size_t n, Clock::time_point deadline) {
   while (n > 0) {
-    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
     if (left <= 0) return false;
     pollfd p{fd, POLLIN, 0};
     if (::poll(&p, 1, static_cast<int>(std::min<long long>(left, 1'000'000))) <= 0) continue;

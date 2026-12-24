@@ -40,6 +40,7 @@ Choose **=** beside a field to join it to a parameter. The list shows the parame
 > **Shows:** the dialog of a turning mass, with its start values.
 > **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; `load` double-clicked.
 > **Crop:** the dialog.
+> **Place:** Also in `reference/interface.md`, section *A part's parameters*, after its first paragraph.
 > **Alt:** The dialog of an inertia with its moment of inertia and the start values of its angle and speed.
 > **Caption:** A double click opens every parameter of a part, with its start values.
 

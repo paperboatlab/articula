@@ -9,6 +9,7 @@ On this page you write a model of a cup of coffee that cools down, run it, try a
 > **State:** a folder `circuits` with the finished model `RC` of the tutorial *Build an RC circuit from parts* (`V1.V` 5, `R1.R` 1k, `C1.C` 1m), open in the **Diagram** view, fitted; run once to 5 s; `C1.v` ticked, nothing else; nothing selected; Source and Simulate on **Both** with **Flat model**.
 > **Labels:** 1 menu bar, 2 the folder, 3 Files and Library, 4 the views, 5 the model, 6 the notch, 7 Source and Simulate, 8 the keys at the right end of the bar (Check, Console, OpenModelica, messages, panels).
 > **Crop:** whole window.
+> **Place:** Also in `reference/interface.md`, section *The window*, after its first paragraph.
 > **Alt:** The Articula window with the diagram of an electric circuit and a plot of a voltage.
 > **Caption:** An electric circuit after a run: its parts in the middle, the voltage of its capacitor at the right.
 

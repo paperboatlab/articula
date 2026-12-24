@@ -6,6 +6,7 @@ Most models run well with the settings Articula starts with. Open **Simulation s
 > **Shows:** the Simulation setup dialog on its first tab.
 > **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; {menu}`Model > Simulation setup…`; tab **General**; **Keep in the model** on.
 > **Crop:** the dialog.
+> **Place:** Also in `reference/interface.md`, section *Simulation setup*, after its first paragraph.
 > **Alt:** The Simulation setup dialog with the solver, the tolerance, the number of output intervals and the start time.
 > **Caption:** The first tab holds what matters for most runs.
 

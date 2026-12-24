@@ -17,6 +17,7 @@ The example is the package with a tank and a pipe from the tutorial [[tutorials/
 > **Shows:** the Make a package dialog.
 > **State:** the finished package `Tanks` of the tutorial *Make two tanks and a pipe* in the hub `Furuta Lab`; its classes chosen in Files with {kbd}`Ctrl` click; **Make a package from these…** in the row menu; name `tanks`.
 > **Crop:** the dialog.
+> **Place:** Also in `reference/interface.md`, section *Make a package*, after its first paragraph.
 > **Alt:** The Make a package dialog with a name, the files, what they become and a licence.
 > **Caption:** The name, the files, and what they become: a Modelica library.
 

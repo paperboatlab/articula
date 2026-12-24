@@ -6,6 +6,7 @@ Another program sees your model as a block: pins at its sides, a few properties,
 > **Shows:** the variables of a tank, with its input and output.
 > **State:** the model `Tank` of the tutorial *Control a model in Simplicial*; {kbd}`Alt V`; the tab **variables**.
 > **Crop:** the sheet.
+> **Place:** Also in `reference/interface.md`, section *Variables sheet*, after its first paragraph.
 > **Alt:** A list of the variables of a tank, with its entry points.
 > **Caption:** The Variables sheet lists what the model declares. Inputs and outputs are under **Entry points**.
 

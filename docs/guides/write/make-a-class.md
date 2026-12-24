@@ -6,6 +6,7 @@ Everything you write in Modelica is a class: a model, a block, a connector, a re
 > **Shows:** the dialog **New class**, filled in.
 > **State:** the package `Tanks` of the tutorial *Make two tanks and a pipe* open; {kbd}`Ctrl Shift N`; name `Valve`, kind **model**, package `Tanks`.
 > **Crop:** the dialog.
+> **Place:** Also in `reference/interface.md`, section *New class*, after its first paragraph.
 > **Alt:** The dialog New class with a name, five kinds, a package and a preview of the text.
 > **Caption:** A model `Valve` in the package `Tanks`. The preview shows the text that Articula writes.
 

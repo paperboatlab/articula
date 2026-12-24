@@ -7,6 +7,7 @@ On a diagram you build a model from finished parts. You place the parts and join
 > **State:** the finished model `RC` of the tutorial *Build an RC circuit from parts* (`V1.V` 5, `R1.R` 1k, `C1.C` 1m), open in the **Diagram** view, fitted; the wire from `C1.n` to `V1.n` selected.
 > **Labels:** 1 the views, 2 a part, 3 the selected wire, 4 text, rectangle and line, 5 the map of the diagram.
 > **Crop:** the diagram.
+> **Place:** Also in `reference/interface.md`, section *The model*, after its first paragraph.
 > **Alt:** A diagram with one wire selected and handles on its bends.
 > **Caption:** Drag the handles of a selected wire to move its bends.
 

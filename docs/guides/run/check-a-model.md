@@ -39,6 +39,7 @@ To find what is missing, go through the unknowns and ask of each which equation 
 > **Shows:** an error in the Console, with its file and line.
 > **State:** the model `Tank` of this page with the misspelt name, checked; the Console on **Messages**; the error selected.
 > **Crop:** the Console.
+> **Place:** Also in `reference/interface.md`, section *Console*, after its first paragraph.
 > **Alt:** An error card in the Console with the name that was not found and a link to its line.
 > **Caption:** A message says what is wrong and where. Its link opens the line.
 

@@ -12,10 +12,11 @@ Most models use the Modelica Standard Library. Articula offers it the first time
 
 > [!note] Picture: articula-manage-libraries-dialog
 > **Shows:** the Modelica libraries dialog.
-> **State:** the Modelica Standard Library and one more library installed; {menu}`Model > Libraries…`.
+> **State:** the Modelica Standard Library and one more library installed; {menu}`Model > Libraries…`, on **Installed**.
 > **Crop:** the dialog.
-> **Alt:** A list of installed Modelica libraries and a list of libraries to add.
-> **Caption:** Installed libraries at the top, the libraries of the OpenModelica index below.
+> **Place:** Also in `reference/interface.md`, section *Modelica libraries*, after its first paragraph.
+> **Alt:** The dialog Modelica libraries with the installed libraries and their versions.
+> **Caption:** The libraries on this computer. **Add libraries** lists those of the OpenModelica index.
 
 It appears under **Installed** and in the **Library** tab at the left, without a restart.
 
@@ -27,6 +28,7 @@ A model names the libraries it was written with. When you open one that uses a l
 > **Shows:** the line above a model that uses a library you don't have.
 > **State:** a model that uses a library of the OpenModelica index that isn't installed; just opened.
 > **Crop:** the line and the top of the model.
+> **Place:** Also in `reference/interface.md`, section *The model's libraries*, after its first paragraph.
 > **Alt:** A line above a model names a library that is missing and offers to install it.
 > **Caption:** The model opens. The line above it installs what it needs.
 

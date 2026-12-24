@@ -10,7 +10,7 @@ Right-click a class to open its menu.
 
 | To | Do this |
 | --- | --- |
-| Give it another name | **Rename…**. The file and the class inside it get the name together. |
+| Give it another name | **Rename…**. The file and the class inside it get the name together. Models that use the class still say the old name; change it in their text. |
 | Make a copy | **Duplicate…**, then type a name for the copy. Two classes in one folder can't share a name. |
 | Put it into a package | Drag its row onto the package. |
 | Take its path | **Copy path** |
@@ -30,6 +30,7 @@ In a folder under Git, a letter at the end of a row marks a class that changed s
 > **Shows:** the trash with two deleted models.
 > **State:** the example *03 Tank loop* copied to a folder `tank-loop`; `Control` and `Gain` moved to the trash; Files' **⋮** and **Trash (2)…**.
 > **Crop:** the dialog.
+> **Place:** Also in `reference/interface.md`, section *Trash*, after its first paragraph.
 > **Alt:** The trash with two models and keys to restore or delete them.
 > **Caption:** Deleted models stay in the trash for 30 days.
 

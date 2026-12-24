@@ -8,6 +8,7 @@ A model is a text file with the ending `.mo`. Its equations, its diagram and its
 > **Shows:** the Start page with recent folders.
 > **State:** no folder open; recent: the hub `Furuta Lab`, the folders `motor`, `tank-loop` and `pendulum`.
 > **Crop:** whole window.
+> **Place:** Also in `reference/interface.md`, section *Start page*, after its first paragraph.
 > **Alt:** The Start page with keys to open a folder or a file, and a list of recent ones.
 > **Caption:** Without a folder, Articula shows its Start page.
 
@@ -23,7 +24,7 @@ A folder that you have opened before is on the start page and under {menu}`File 
 
 ## Open one file
 
-{menu}`File > Open file…` ({kbd}`Ctrl O`) opens a single model. Articula then works in the folder of that file, or in its hub when it is part of one. You can also drop a `.mo` file or a folder on the start page.
+{menu}`File > Open file…` ({kbd}`Ctrl O`) opens a single model. Articula then works in the folder of that file, or in its hub when it is part of one. You can also drop a `.mo` file on the start page. Articula then opens a copy of it, which it puts into `Documents/paperboat/articula`.
 
 ## Save
 
@@ -42,7 +43,7 @@ When you have unsaved changes, nothing moves under your hands. The next save put
 ## Tips
 
 - One model always stays open. Closing the last tab with {kbd}`Ctrl W` keeps it, and {menu}`File > Close folder` closes everything.
-- Without a folder, a new model goes into `paperboat/articula` in your documents folder.
+- Without a folder, a new model goes into `Documents/paperboat/articula` too.
 - In a browser instead of a Paperboat window, you type the path of a folder or file, and **Save as…** downloads the model.
 
 ## Troubleshooting

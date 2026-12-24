@@ -15,6 +15,7 @@ Articula comes with finished models, from a single equation to a motor with its 
 > **Shows:** the examples in Search.
 > **State:** the package `paperboat-examples` installed; a folder open; {kbd}`Ctrl K` and `open example` typed.
 > **Crop:** the search.
+> **Place:** Also in `reference/interface.md`, section *Search*, after its first paragraph.
 > **Alt:** Search with a list of examples.
 > **Caption:** Type the name of an example, or a word of it.
 

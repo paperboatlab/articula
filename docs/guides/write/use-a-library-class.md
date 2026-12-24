@@ -6,6 +6,7 @@ A library holds finished classes: the Modelica Standard Library has resistors, g
 > **Shows:** a card of the Library with its menu open.
 > **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; **Library** on `Modelica.Mechanics.Rotational.Components`; the menu **⋮** of `Inertia` open.
 > **Crop:** the Library.
+> **Place:** Also in `reference/interface.md`, section *Library*, after its first paragraph.
 > **Alt:** The card of an inertia with a menu: add, open, duplicate, extend, documentation, copy name.
 > **Caption:** The menu of a card opens the class, copies it or extends it.
 

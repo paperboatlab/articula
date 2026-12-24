@@ -201,6 +201,104 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
   CHECK(std::ranges::count(seen, std::string("2: loadModel(Modelica)")) == 1);
 }
 
+// #585: a window that opens asks for omc's version, where it runs and its folder on its own thread, while a session may
+// start and write them. A fake paperboatd leases a fake runtime again and again, and each session's texts are one letter
+// over and over: a reader gets one session's text, whole.
+TEST_CASE("omc's version, backend and folder are read whole while a session starts (#585)", "[omc-start]") {
+  const fs::path dir = fs::temp_directory_path() / ("articula-pbd-version-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "ipc");
+  const auto listen_on = [](const fs::path& path) {
+    const int s = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    std::snprintf(a.sun_path, sizeof a.sun_path, "%s", path.c_str());
+    REQUIRE(::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+    REQUIRE(::listen(s, 4) == 0);
+    return s;
+  };
+  const int control = listen_on(dir / "control.sock");
+  const int runtime = listen_on(dir / "ipc" / "runtime.sock");
+  constexpr int kSessions = 400;
+  const auto text_of = [](int session) { return std::string(40, static_cast<char>('a' + session % 26)); };
+  const auto send = [](int c, const std::string& b) {
+    return ::write(c, b.data(), b.size()) == static_cast<ssize_t>(b.size());
+  };
+  std::thread daemon([&] {
+    for (int c, session = 0; (c = ::accept(control, nullptr, nullptr)) >= 0;) {
+      std::string line;
+      for (char ch; ::read(c, &ch, 1) == 1;) {
+        if (ch != '\n') {
+          line += ch;
+          continue;
+        }
+        const json m = json::parse(line);
+        line.clear();
+        json result = json::object();
+        if (m["op"] == "acquire") {
+          const std::string text = text_of(session++);
+          result = {{"id", "x-1"}, {"backend", text}, {"work", text}, {"ipc", (dir / "ipc").string()}};
+        }
+        if (!send(c, json{{"id", m["id"]}, {"ok", true}, {"result", result}}.dump() + "\n")) break;
+      }
+      ::close(c);
+    }
+  });
+  std::thread omc_runtime([&] {
+    const auto frame = [&](int c, const json& m) {
+      const std::string b = m.dump();
+      const std::uint32_t n = static_cast<std::uint32_t>(b.size());
+      const std::string len = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16),
+                               static_cast<char>(n >> 24)};
+      return send(c, len + b);
+    };
+    for (int c, session = 0; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
+      frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", text_of(session++)}}}});
+      for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
+        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
+        if (!frame(c,
+                   {{"id", json::parse(body)["id"]}, {"ok", true}, {"result", {{"data", {{"text/plain", "true"}}}}}}))
+          break;
+      }
+      ::close(c);
+    }
+  });
+  std::optional<SetEnv> runtime_dir(std::in_place, "PAPERBOAT_RUNTIME_DIR", dir.string());
+  std::atomic<int> read{0}, torn{0};
+  {
+    mo::Omc omc(mo::Omc::Options{});
+    std::vector<std::jthread> windows;
+    for (int i = 0; i < 3; ++i)
+      windows.emplace_back([&](const std::stop_token& stop) {
+        while (!stop.stop_requested())
+          for (const std::string& t : {omc.version(), omc.mode(), omc.workdir()}) {
+            ++read;
+            if (!t.empty() && t != std::string(40, t[0])) ++torn;
+          }
+      });
+    for (int i = 0; i < kSessions; ++i) {
+      omc.restart();
+      omc.call("getVersion()");
+    }
+    windows.clear();
+    CHECK(omc.version() == text_of(kSessions - 1));
+    CHECK(omc.mode() == text_of(kSessions - 1));
+    CHECK(omc.workdir() == text_of(kSessions - 1));
+    omc.shutdown();
+  }
+  runtime_dir.reset();
+  ::shutdown(control, SHUT_RDWR);
+  ::shutdown(runtime, SHUT_RDWR);
+  ::close(control);
+  ::close(runtime);
+  daemon.join();
+  omc_runtime.join();
+  fs::remove_all(dir);
+  CHECK(read > 0);
+  CHECK(torn == 0);
+}
+
 // Cancel in a container (a Mac's podman machine: the run's processes are in its VM, never in this Mac's list): paperboatd's
 // runtime.cancel, on the lease's own connection, stops them, and the session stays with what it loaded. A stand-in
 // paperboatd leases omc "in podman" and answers runtime.cancel.

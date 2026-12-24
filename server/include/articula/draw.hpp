@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace articula {
@@ -20,5 +21,24 @@ std::string drawn(std::string_view text, std::string_view model, const std::vect
 // getElementAnnotation gives it, with the place the page's updateComponent `call` gives (#533). omc's own updateComponent
 // drops what the call doesn't say: the part's place on the icon, a `visible`, a Dialog.
 std::string placed(std::string_view annotation, std::string_view call);
+
+// The annotation after the `constrainedby` of `part` in the class `model` of `text`, `(Placement(…))`, where that one
+// gives the part its place (#539): omc counts it the constraint's, and says the part has none. "" for any other part.
+std::string place_after(std::string_view text, std::string_view model, std::string_view part);
+
+// An undo of a Delete (#538): `now`, omc's listing of the class `name`, with the components `parts` and the
+// connections `wires` of `was`, its listing before they went. Each is the statement it was: dimensions, condition,
+// prefixes, description, annotation, comments. It goes after the one it stood after, or the nearest before it that is
+// still there.
+//
+// Throws articula.msg.draw-gone (`was` has no such statement, or a connection's end is gone) and
+// articula.msg.draw-refused (another component has the name by now).
+std::string put_back(std::string_view now, std::string_view was, std::string_view name,
+                     const std::vector<std::string>& parts,
+                     const std::vector<std::pair<std::string, std::string>>& wires);
+
+// The class `model` of the file `text` as omc loads it by itself: each of its words on the line it has in the file,
+// with the `within` that puts it back in its package.
+std::string alone(std::string_view text, std::string_view model);
 
 }  // namespace articula

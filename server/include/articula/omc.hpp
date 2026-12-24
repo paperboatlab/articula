@@ -140,6 +140,8 @@ class Omc {
   // The window writes what it holds of the file `of` (`write` does, there or elsewhere): none of it is unsaved after.
   // `held`: omc's own text goes into `of`, so omc holds what it says if it did before.
   void saves(const std::filesystem::path& of, bool held, const std::function<void()>& write);
+  // The window made omc hold something else of `file` than it says, by a call that names no class: a text loaded.
+  void holds_unsaved(const std::filesystem::path& file);
   // Whether `file`, which omc read, holds something else by now or is gone.
   bool changed_outside(const std::filesystem::path& file);
   // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc

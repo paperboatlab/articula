@@ -1,8 +1,9 @@
 // End to end in a browser (articula#533): a part dragged, turned and flipped on the diagram keeps its size, its place on
 // the icon and the rest of its annotation; an undo and a redo go back and forth between the same texts; and the file's
 // own text, written by hand, stays as it is outside that Placement. For a part with a size of its own, a connector with
-// an iconTransformation, and a part with no Placement. Needs the built page (npm run build), the built server
-// (npm run build:server), omc (paperboat's omc runtime) and a Chrome or Chromium; skipped without.
+// an iconTransformation, a part with its Placement after constrainedby (#539), and one with none. Needs the built page
+// (npm run build), the built server (npm run build:server), omc (paperboat's omc runtime) and a Chrome or Chromium;
+// skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,6 +19,8 @@ model Rig "two in one"
   Modelica.Blocks.Math.Gain big(k=2)   annotation (Dialog(group="x"), Placement(visible=true, transformation(extent={{-60,-20},{-20,20}})));  // its own size
   Modelica.Blocks.Interfaces.RealInput u annotation (Placement(transformation(extent={{-140,-20},{-100,20}}),
         iconTransformation(origin={0,100}, extent={{-20,-20},{20,20}}, rotation=270), iconVisible=true));
+  replaceable Modelica.Blocks.Math.Gain swap(k=4) constrainedby Modelica.Blocks.Interfaces.SISO "swap me"
+    annotation (Placement(transformation(extent={{-60,-90},{-20,-50}})));
   Modelica.Blocks.Math.Gain bare(k=3), other(k=1.50) "both";  Real x1=1; // same line
 
 
@@ -41,6 +44,12 @@ const STEPS = {
     "transformation(extent={{-20,-20},{20,20}}, origin = {-70, 0}, rotation = 270.0)",
     "transformation(extent={{20,-20},{-20,20}}, origin = {-70, 0}, rotation = 90.0)",
   ],
+  swap: [
+    "transformation(extent={{-60,-90},{-20,-50}})",
+    "transformation(extent={{-10,-90},{30,-50}})",
+    "transformation(extent={{-20,-20},{20,20}}, origin = {10, -70}, rotation = 270.0)",
+    "transformation(extent={{20,-20},{-20,20}}, origin = {10, -70}, rotation = 90.0)",
+  ],
 };
 
 async function markOf(page: Page, on: boolean) {
@@ -60,7 +69,7 @@ async function dragRight(page: Page, node: Locator) {
   await page.mouse.up();
 }
 
-for (const part of ["big", "u", "bare"] as const)
+for (const part of ["big", "u", "swap", "bare"] as const)
   test(`${part}: a move, a turn, a flip, their undo and redo change its place on the diagram and no other byte`, {
     skip,
     timeout: 300_000,
@@ -163,22 +172,91 @@ test("undo of four turns, of one move among others and of a Delete puts each par
     await markOf(page, false);
     const saved = fs.readFileSync(file, "utf8");
     assert.equal(saved, RIG.replace(STEPS.big[0]!, STEPS.big[1]!));
-    // deleted and back: with `visible`, and with a place on the icon
+    // deleted and back: with `visible`, and with a place on the icon; the file has nothing new
     for (const node of [big!, u!]) {
       await step(press(node, "Delete"));
       await node.waitFor({ state: "detached" });
       await step(undo);
       await node.waitFor();
     }
+    await markOf(page, false);
+    await page.keyboard.press("ControlOrMeta+s");
+    assert.equal(fs.readFileSync(file, "utf8"), saved);
+  } finally {
+    await close();
+  }
+});
+
+// an array with a condition and a description, a replaceable part with a comment among its values and a constraint, one
+// that a wire of its own colour joins; in a class that goes back to public
+const KEPT = `within ;
+// a rig written by hand
+model Kept "deleted and back"
+  parameter Boolean useA = true;
+  // first
+  Modelica.Blocks.Math.Gain a[3](k={1,2,3}) if useA "the first gains" annotation(Placement(
+    transformation(extent={{-60,-20},{-20,20}})));
+  /* under a,
+       two lines */
+  inner replaceable Modelica.Blocks.Math.Gain b(k=1.50 /* tuned */) constrainedby Modelica.Blocks.Interfaces.SISO "swap me"
+    annotation (Dialog(group="x"), Placement(transformation(extent={{20,-20},{60,20}})));
+protected
+  parameter Real p = 2;
+public
+  Modelica.Blocks.Math.Gain c  annotation (Placement(transformation(extent={{80,-20},{120,20}}))); // the last
+equation
+  connect(b.y,  c.u) "a wire" annotation (Line(points={{62,0},{76,0}}, color={255,0,0}));
+end Kept;
+`;
+
+test("undo of a Delete gives a part and its wire back as they were declared, and the file keeps its text (#538)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-kept-");
+  const file = path.join(tmp, "work", "Kept.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, KEPT);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const node = (name: string) => page.locator(`.react-flow__node[data-id="${name}"]`);
+    await node("c").waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500); // the first layout settles
+    const wires = page.locator(".react-flow__edge");
+    assert.equal(await wires.count(), 1);
+    const press = async (part: string, key: string) => {
+      await node(part).click({ position: { x: 16, y: 8 } });
+      await page.keyboard.press(key);
+    };
+    for (const part of ["a", "b", "c"]) {
+      await press(part, "Delete");
+      await node(part).waitFor({ state: "detached" });
+      await markOf(page, true);
+      await page.waitForTimeout(1000); // the canvas settles into one undo step
+      await page.keyboard.press("ControlOrMeta+z");
+      await node(part).waitFor();
+      await markOf(page, false); // the class is the one the file says
+      assert.equal(await wires.count(), 1, `${part}'s wire`);
+    }
+    assert.equal(fs.readFileSync(file, "utf8"), KEPT);
+    // saved without it, and undone after that: the declaration as it was, where it stood
+    await press("a", "Delete");
+    await markOf(page, true);
+    await page.waitForTimeout(1000);
     await page.keyboard.press("ControlOrMeta+s");
     await markOf(page, false);
-    const text = fs.readFileSync(file, "utf8");
-    assert.match(text, /big.*visible = true, transformation\(extent = \{\{-10, -20\}, \{30, 20\}\}\)/s);
-    assert.match(
-      text,
-      /RealInput u.*iconTransformation\(origin = \{0, 100\}, extent = \{\{-20, -20\}, \{20, 20\}\}, rotation = 270/s,
-    );
-    assert.match(text, /connect\(u, big\.u\)/);
+    const without = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(without, /Gain a/);
+    await page.keyboard.press("ControlOrMeta+z");
+    await markOf(page, true);
+    await page.waitForTimeout(1000);
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    const a = `  // first
+  Modelica.Blocks.Math.Gain a[3](k = {1, 2, 3}) if useA "the first gains" annotation(
+    Placement(transformation(extent = {{-60, -20}, {-20, 20}})));
+`;
+    assert.equal(fs.readFileSync(file, "utf8").replace(a, "  // first\n"), without);
   } finally {
     await close();
   }

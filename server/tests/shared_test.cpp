@@ -84,7 +84,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
           "trash_restore", "tree",         "uses",
           "workspace",     "inputs",       "components"}},
     {"needs-run", {"export", "generate", "simulate", "transfer"}},
-    {"use-draw", {"add_graphic", "order_icon", "put_back", "save", "set_icon"}},
+    {"use-draw", {"add_graphic", "put_back", "save", "set_icon"}},
     {"host-only",
      {"allow_code",
       "app_open",

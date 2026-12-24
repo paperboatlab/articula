@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 
+#include "articula/draw.hpp"
 #include "articula/said.hpp"
 #include "articula/splice.hpp"
 
@@ -93,8 +94,9 @@ namespace {
 
 // `text`, the class `name`, with its Icon's items in the order `from`, or what stands in the way.
 std::string turned(const std::string& text, const std::vector<std::size_t>& from, const std::string& name = "M") {
-  const auto items = mo::icon_graphics(text, name);
-  if (!items) return "no graphics";
+  const auto list = mo::noted_at(text, name, {"Icon", "graphics"});
+  if (!list) return "no graphics";
+  const auto items = mo::list_items(text, list->first);
   REQUIRE(items->size() == from.size());
   return mo::reordered(text, *items, from);
 }

@@ -93,9 +93,12 @@ test("the first run's Modelica Standard Library offer: Install, Replace, Not now
       "package_install modelica-standard-library@4.0.0 --replace",
       "package_install_state 1",
     ]);
-    // refused: paperboat's words, and yours is still there
+    // refused: paperboat's reason, not the step before it, and yours is still there; Details has all it said
     assert.deepEqual(await toasts(), [
       "failed: modelica-standard-library wasn't installed · ModelicaServices is in its way · yours is kept",
+    ]);
+    assert.deepEqual(await page.evaluate(() => window.toasts.map((t) => t.actions?.map((a) => a.label))), [
+      ["Details"],
     ]);
 
     // Not now (or Esc) and Keep mine: answered once, so the server never asks again

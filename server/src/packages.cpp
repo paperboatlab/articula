@@ -309,10 +309,9 @@ json start_install(const std::vector<std::string>& args, const std::string& pack
       });
       std::error_code ec;
       fs::remove(log, ec);
-      // its words: from the CLI's own "paperboat: …" on, else all it said
+      // all it said: the page picks the line that says why (the kit's firstLine)
       std::string said;
-      const auto from = std::ranges::find_if(lines, [](const std::string& l) { return l.starts_with("paperboat:"); });
-      for (auto it = from == lines.end() ? lines.begin() : from; it != lines.end(); ++it) said += *it + "\n";
+      for (const std::string& l : lines) said += l + "\n";
       const json answer = json_at_end(lines);
       set([&](PackageJob& j) {
         if (answer.is_object() && answer.contains("installed") && answer["installed"].is_array())

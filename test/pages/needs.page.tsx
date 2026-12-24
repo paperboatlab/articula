@@ -66,7 +66,10 @@ const io: NeedsIO = {
     onLine(`fetching ${pkg}`);
     await new Promise((r) => setTimeout(r, 300));
     if (pkg === "ibpsa" && ++ibpsaTries === 1)
-      throw new Error("paperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\n");
+      // all it said, as the server sends it: its step, then why
+      throw new Error(
+        "checking ibpsa against your packages (modelica)…\npaperboat: ibpsa can't be installed: IBPSA 3.0.1 needs Modelica 4.1\nyou have 4.0.0 (loose)\n",
+      );
     installed.add(pkg);
   },
   load: async (lib) => {
@@ -82,7 +85,7 @@ function Page() {
   window.closeTab = () => setOpen([]);
   window.openTab = () => setOpen([file]);
   const needs = useModelNeeds(io, open.length ? { file, model: "PumpStation" } : null, open, {
-    onDetails: (why) => window.calls.push(`details ${why.split("\n")[1]}`),
+    onDetails: (why) => window.calls.push(`details ${why.trim().split("\n").join(" | ")}`),
     onError: () => window.calls.push("error"),
   });
   return (

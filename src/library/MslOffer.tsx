@@ -11,13 +11,6 @@ import type { OmcCalls } from "../omc/omc.ts";
 import { waitJob } from "./make.ts";
 import { mslDialog, type MslOffer as Offer } from "./mslOffer.ts";
 
-/** A failed Replace's error, saying yours is kept (paperboat put it back), with the server's Learn more if it had one */
-const keptToo = (e: unknown) =>
-  Object.assign(
-    new Error(`${(e instanceof Error ? e.message : String(e)).trim()} · yours is kept`),
-    e instanceof Error ? { help: (e as Error & { help?: string }).help, msg: (e as Error & { msg?: string }).msg } : {},
-  );
-
 export function MslOffer({
   omc,
   ready,
@@ -69,11 +62,11 @@ export function MslOffer({
               where: d.replace ? where : "the Modelica Standard Library, for every workspace",
             }),
           }),
-        (e) =>
-          show({
-            id: t,
-            ...failed("articula.msg.msl-not-installed", d.replace ? keptToo(e) : e, { package: offer.package }),
-          }),
+        (e) => {
+          const told = failed("articula.msg.msl-not-installed", e, { package: offer.package });
+          // a failed Replace: paperboat put yours back
+          show({ id: t, ...told, ...(d.replace ? { detail: `${told.detail} · yours is kept` } : {}) });
+        },
       );
   };
   return (

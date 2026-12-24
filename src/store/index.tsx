@@ -7,6 +7,7 @@ import type { TrashItem } from "@paperboatlab/ui/files";
 import type { SolverChoice } from "../simulate/solver.ts";
 import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
 import type { Message } from "@paperboatlab/ui";
+import type { DocStates } from "@paperboatlab/ui/editor";
 import type { Edge, Node } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -63,6 +64,12 @@ export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number;
 /** A step of the undo history: the model as this window's change left it, with how many of the others' changes (`Theirs`)
  *  it has in it. The later ones go into it when an undo goes back to it. */
 type Own = { graph: Graph; theirs: number };
+/** What the undo history of one file's class goes by, beside the steps that the kit has: the last step of this window's
+ *  own, what others changed, in order, and what an undo puts back from: this window's edits, and the texts it saved, which
+ *  may have taken a part too. The last edit first, and as many as the history has steps. */
+type Ledger = { mine: Own; theirs: Theirs[]; edited: Edited[] };
+/** The history a model has: its file's and its class's, as a file can have several classes and two files one of a name. */
+const historyOf = (m?: StudioModel | null) => (m ? `${m.file ?? ""}#${m.name}` : undefined);
 type OwnNode = Node<Own>;
 const NO_EDGES: Edge[] = [];
 const NOTHING: Graph = { parts: {}, wires: [], params: {} };
@@ -274,11 +281,13 @@ export const exampleWords = (name: string) =>
 export const notWritten = (e: Error) => "notWritten" in e;
 
 /** `readOnly`: an example opened in place (paperboat#75), the words why nothing changes; every edit and every
- *  write is refused here before it reaches omc or the disk. Running it (check, simulate, export) is not. */
+ *  write is refused here before it reaches omc or the disk. Running it (check, simulate, export) is not. `states`: where
+ *  each model's undo is kept while another shows (#214). */
 export function useStudioStore(
   omc: OmcClient,
   status: OmcStatus,
   readOnly?: string,
+  states?: DocStates,
 ): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep; reread: () => void } {
   const [model, setShown] = useState<StudioModel | null>(null);
   const [dirty, setDirtyState] = useState(false);
@@ -289,12 +298,6 @@ export function useStudioStore(
   const journal = useRef<Step[]>([]);
   /** The model's text after the last of them. */
   const changed = useRef<string | null>(null);
-  /** What an undo puts back from: this window's edits, and the texts it saved, which may have taken a part too. The last
-   *  one first, and as many as the history has steps. */
-  const edited = useRef<Edited[]>([]);
-  const keepEdited = useCallback((one: Edited) => {
-    edited.current = [one, ...edited.current].slice(0, 200);
-  }, []);
   const setDirty = useCallback((d: boolean) => {
     dirtyNow.current = d;
     if (!d) {
@@ -319,31 +322,43 @@ export function useStudioStore(
   const [ready, setReady] = useState(false);
   const looks = useRef<IconCache>(new Map());
   const current = useRef<StudioModel | null>(null);
-  /** What others changed of the model shown, in order, and the last step of this window's own history. */
-  const theirs = useRef<Theirs[]>([]);
-  const mine = useRef<Own>({ graph: NOTHING, theirs: 0 });
+  const ledger = useRef<Ledger>({ mine: { graph: NOTHING, theirs: 0 }, theirs: [], edited: [] });
+  /** Keeps it beside the kit's steps while another model shows: a move or the trash of the file reaches both. */
+  const leave = useRef<() => void>(undefined);
+  const keepEdited = useCallback((one: Edited) => {
+    ledger.current.edited = [one, ...ledger.current.edited].slice(0, 200);
+  }, []);
   /** Shows `next`, and `current` has it at once: a queued job runs before React renders, and must not find the model
    *  that was shown before. `own`: this window's edit, or the step of the history an undo has gone back to; without it,
-   *  what is new was changed elsewhere, and is no step (#566). */
-  const setModel = useCallback((next: StudioModel | null, own?: true | Graph) => {
-    const was = current.current;
-    const all = theirs.current;
-    if (next && next.name === was?.name) {
+   *  what is new was changed elsewhere, and is no step (#566). A model that was shown before has its history again, and
+   *  what is new in it since then was changed elsewhere too (#214). */
+  const setModel = useCallback(
+    (next: StudioModel | null, own?: true | Graph) => {
+      const was = current.current;
       const step = own === true ? undefined : own;
-      keepPlaces(was, next, step); // the history is by name too
-      const [from, to] = [asGraph(was), asGraph(next)];
+      const same = historyOf(next) === historyOf(was);
+      if (same && was && next) keepPlaces(was, next, step); // the history is by name too
+      const to = next ? asGraph(next) : NOTHING;
+      if (!same) {
+        leave.current?.(); // under the name its file has by now
+        const key = `${historyOf(next)}#own`;
+        const none: Ledger = { mine: { graph: to, theirs: 0 }, theirs: [], edited: [] };
+        const data = (next && states?.take<Ledger>(key, "")?.data) ?? none;
+        ledger.current = data;
+        leave.current = next ? states?.attach(key, () => ({ text: "", data })) : undefined;
+      }
+      const { mine, theirs } = ledger.current;
+      const from = theirs.length > mine.theirs ? theirs.at(-1)!.to : mine.graph;
       const changed = JSON.stringify(from) !== JSON.stringify(to);
-      if (step || (own && changed)) mine.current = { graph: to, theirs: all.length };
+      if (step || (own && changed)) ledger.current.mine = { graph: to, theirs: theirs.length };
       // one entry between two own steps: what somebody changed and took back is nothing
-      else if (changed && all.length > mine.current.theirs) all.push({ from: all.pop()!.from, to });
-      else if (changed) all.push({ from, to });
-    } else {
-      theirs.current = [];
-      mine.current = { graph: next ? asGraph(next) : NOTHING, theirs: 0 };
-    }
-    current.current = next;
-    setShown(next);
-  }, []);
+      else if (changed && theirs.length > mine.theirs) theirs.push({ from: theirs.pop()!.from, to });
+      else if (changed) theirs.push({ from, to });
+      current.current = next;
+      setShown(next);
+    },
+    [states],
+  );
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const changes = useRef<Promise<unknown>>(Promise.resolve()); // the queue as far as its last job that may change a file
 
@@ -518,12 +533,9 @@ export function useStudioStore(
       let edits = due();
       if (asked.length && !edits.length) return "";
       const had = current.current;
-      if (back && (!had || had.name !== of?.model)) return ""; // another model shows since
-      const step = back && withTheirs(back.graph, theirs.current.slice(back.theirs));
-      if (step && had) {
-        const own = edited.current.filter((d) => d.model === had.name && d.file === had.file);
-        edits = goBack(had.name, asGraph(had), step, before, own);
-      }
+      if (back && (!had || had.name !== of?.model || had.file !== of.from)) return ""; // another model shows since
+      const step = back && withTheirs(back.graph, ledger.current.theirs.slice(back.theirs));
+      if (step && had) edits = goBack(had.name, asGraph(had), step, before, ledger.current.edited);
       const first = !dirtyNow.current && baseline.current === null;
       if (first) baseline.current = before;
       const sent: Step[] = [];
@@ -561,8 +573,8 @@ export function useStudioStore(
       const was = baseline.current;
       if (had && before !== null)
         keepEdited({
-          ...{ model: had.name, file: had.file, was: before, after: now },
-          ...{ had: asGraph(had), sent, anew: edits.some(isAnew) },
+          ...{ was: before, after: now, had: asGraph(had) },
+          ...{ sent, anew: edits.some(isAnew) },
         });
       changed.current = now;
       setDirty(was === null || now === null || now !== was);
@@ -687,14 +699,18 @@ export function useStudioStore(
 
   // --- undo over the model's parts and wires ---
   // --- one node of the kit's canvas is the whole model, as this window's last change left it ---
-  const canvas = useMemo<OwnNode[]>(() => [{ id: "model", position: { x: 0, y: 0 }, data: mine.current }], [model]); // eslint-disable-line react-hooks/exhaustive-deps
+  const canvas = useMemo<OwnNode[]>(
+    () => [{ id: "model", position: { x: 0, y: 0 }, data: ledger.current.mine }],
+    [model],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   const history = useUndo<OwnNode, Edge>(
     canvas,
     NO_EDGES,
     (to) => void edit([], (to as OwnNode[])[0]!.data).catch(() => undefined),
     () => undefined,
-    model?.name,
+    historyOf(model),
     !live,
+    states,
   );
   // useUndo hands out new functions every render; the actions keep one pair
   const steps = useRef(history);
@@ -1162,8 +1178,8 @@ export function useStudioStore(
             const had = current.current ?? m;
             if (was !== null)
               keepEdited({
-                ...{ model: m.name, file: m.file, was, after: null },
-                ...{ had: asGraph(had), sent: [], anew: true },
+                ...{ was, after: null, had: asGraph(had) },
+                ...{ sent: [], anew: true },
               });
             // the parameters typed there are the text's own to undo: equations typed with them may read them
             setModel({ ...had, params: next.params });

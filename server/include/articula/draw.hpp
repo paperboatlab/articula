@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -9,7 +10,8 @@ namespace articula {
 
 // A change made on the diagram, written into a .mo file's own text: `text`, the whole file, with the page's editing
 // calls `calls` (add, update, rename and delete a component, add and delete a connection, set a modifier, a binding or
-// a parameter) made to its class `model`. Only the declarations, connect statements and annotations a call names change;
+// a parameter, keep a simulation setup) made to its class `model`. Only the declarations, connect statements and
+// annotations a call names change;
 // every other byte stays, and a comment inside what changes is kept. The class is never written anew as omc would
 // list it, and omc never reads the text for this.
 //
@@ -18,6 +20,15 @@ namespace articula {
 // Throws articula.msg.does-not-parse (the file can't be read through), articula.msg.draw-gone (what a call names
 // isn't there) and articula.msg.draw-refused (it can't be done in place).
 std::string drawn(std::string_view text, std::string_view model, const std::vector<std::string>& calls);
+
+// The class's own annotation, by a path of names in it, {"Icon", "graphics"}: `text` with the argument there written as
+// `with`, made with all around it where it isn't there; `text` without it, nor what is left empty around it; and the
+// bytes of the value it has, `{…}`, none where it has none.
+std::string noted(std::string_view text, std::string_view model, const std::vector<std::string>& path,
+                  const std::string& with);
+std::string unnoted(std::string_view text, std::string_view model, const std::vector<std::string>& path);
+std::optional<std::pair<std::size_t, std::size_t>> noted_at(std::string_view text, std::string_view model,
+                                                            const std::vector<std::string>& path);
 
 // The same rule for omc's own copy of the class: the annotation of a component, `(Placement(…), Dialog(…))` as omc's
 // getElementAnnotation gives it, with the place the page's updateComponent `call` gives (#533). omc's own updateComponent

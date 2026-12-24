@@ -6,12 +6,20 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <functional>
 #include <initializer_list>
+#include <numbers>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "articula/draw.hpp"
 #include "articula/import.hpp"
+#include "articula/said.hpp"
+#include "articula/splice.hpp"
 
 namespace articula {
 namespace {
@@ -61,7 +69,7 @@ std::string color(const std::string& stroke) {
 // A graphic as two are compared: as the page sends one nobody touched. It may name a default token, makes a flat shape
 // 5 wide or high, and rounds an arc's angles (sanitizePrim in src/icon/look.ts).
 json plain(json g) {
-  for (const char* key : {"written", "inherited", "place"}) g.erase(key);
+  for (const char* key : {"written", "inherited", "place", "from"}) g.erase(key);
   for (const auto& [key, token] : std::initializer_list<std::pair<const char*, const char*>>{
            {"stroke", "ink"}, {"weight", "normal"}, {"dash", "solid"}, {"fill", "none"}, {"font", "sans"}})
     if (g.value(key, "") == token) g.erase(key);
@@ -109,15 +117,394 @@ std::string kept(const json& g, const json& before, const char* key, const char*
   return "{" + rgb.at(0).dump() + ", " + rgb.at(1).dump() + ", " + rgb.at(2).dump() + "}";
 }
 
-}  // namespace
-
-std::string icon_annotation(const json& icon, const json& was) {
+// The plate the icon `icon` is drawn on
+Frame plate(const json& icon) {
   const int w = icon.value("w", 1);
   const int h = icon.value("h", 1);
   if ((w != 1 && w != 2) || (h != 1 && h != 2) || (w == 2 && h == 2))
     throw OmcError("icon: size must be 1x1, 2x1 or 1x2");
-  const Frame f{-100.0 * w, -100.0 * h, 200.0 * w, 200.0 * h};
-  const double ext_w = f.w;
+  return {-100.0 * w, -100.0 * h, 200.0 * w, 200.0 * h};
+}
+
+std::string weight_of(const json& g) {
+  return pick(g, "weight", {{"thin", "0.1"}, {"normal", "0.25"}, {"wire", "0.5"}}, "normal");
+}
+
+std::string pattern_of(const json& g) {
+  return pick(g, "dash",
+              {{"solid", "LinePattern.Solid"},
+               {"axis", "LinePattern.Dash"},
+               {"dash", "LinePattern.Dash"},
+               {"dot", "LinePattern.Dot"},
+               {"dashdot", "LinePattern.DashDot"}},
+              "solid");
+}
+
+std::string fill_of(const json& g) {
+  return pick(g, "fill",
+              {{"none", "{255, 255, 255}"},
+               {"ink", "{0, 0, 0}"},
+               {"raised", "{255, 255, 255}"},
+               {"sunken", "{192, 192, 192}"},
+               {"electrical", "{37, 99, 235}"},
+               {"translational", "{21, 128, 61}"},
+               {"thermal", "{185, 28, 28}"},
+               {"fluid", "{2, 132, 199}"},
+               {"magnetic", "{194, 65, 12}"},
+               {"rotational", "{107, 114, 128}"}},
+              "none");
+}
+
+// The importer reads a radius as a share of the extent's width: >= 5% is md, any other > 0 is sm.
+std::string radius_of(const json& g, const Frame& f) {
+  const std::string corner = g.value("corner", "0");
+  if (corner != "0" && corner != "sm" && corner != "md") throw OmcError("icon: unknown corner \"" + corner + "\"");
+  return num(corner == "md" ? 0.06 * f.w : corner == "sm" ? 0.02 * f.w : 0.0);
+}
+
+// {param} → %param, a literal % → %%
+std::string string_of(const json& g) {
+  std::string s;
+  for (const char c : g.at("s").get<std::string>()) {
+    if (c == '%') s += "%%";
+    else if (c == '{') s += '%';
+    else if (c != '}') s += c;
+  }
+  return quote(s);
+}
+
+std::string font_of(const json& g) {
+  return quote(pick(g, "font", {{"sans", "Arial"}, {"mono", "Courier New"}}, "sans"));
+}
+
+// The shape `g` as a graphic of the frame `f`. The colours it keeps of `before`, which it came from, stay as they are.
+std::string graphic(const json& g, const json& before, const Frame& f) {
+  const std::string t = g.value("t", "");
+  const std::string stroke = kept(g, before, "stroke", "ink", color(g.value("stroke", "ink")));
+  const std::string weight = weight_of(g), pattern = pattern_of(g);
+  const std::string fill = g.value("fill", "none") == "none" ? "FillPattern.None" : "FillPattern.Solid";
+  const std::string style = "lineColor=" + stroke + ", fillColor=" + kept(g, before, "fill", "none", fill_of(g)) +
+                            ", pattern=" + pattern + ", fillPattern=" + fill + ", lineThickness=" + weight;
+  const auto points = [&] {
+    std::string out;
+    for (const json& p : g.at("p")) out += (out.empty() ? "" : ", ") + f.pt(p);
+    return "points={" + out + "}";
+  };
+  if (t == "line")
+    return "Line(" + points() + ", color=" + stroke + ", pattern=" + pattern + ", thickness=" + weight + ")";
+  if (t == "poly") return "Polygon(" + points() + ", " + style + ")";
+  if (t == "rect") return "Rectangle(" + f.box(g) + ", " + style + ", radius=" + radius_of(g, f) + ")";
+  if (t == "ellipse") return "Ellipse(" + f.box(g) + ", " + style + ")";
+  if (t == "arc")
+    return "Ellipse(" + f.box(g) + ", lineColor=" + stroke + ", pattern=" + pattern +
+           ", fillPattern=FillPattern.None, lineThickness=" + weight + ", startAngle=" + num(g.at("a0").get<double>()) +
+           ", endAngle=" + num(g.at("a1").get<double>()) + ", closure=EllipseClosure.None)";
+  if (t == "text") {
+    const double x = g.at("x"), y = g.at("y");
+    return "Text(extent={" + f.pt({x - 40.0, y + 10.0}) + ", " + f.pt({x + 40.0, y - 10.0}) +
+           "}, textString=" + string_of(g) + ", fontSize=" + num(g.value("size", 12.0)) + ", textColor=" + stroke +
+           ", fontName=" + font_of(g) + ")";
+  }
+  throw OmcError("icon: unknown primitive \"" + t + "\"");
+}
+
+// --- a drawing put into the text its class has: only the words of the shapes that changed change ---
+
+constexpr std::size_t none = std::string::npos;
+
+using Range = Graphic::Range;
+
+std::string_view cut(std::string_view text, Range r) { return text.substr(r.begin, r.end - r.begin); }
+
+// The extent an icon's shapes are measured by, whichever way round it is written
+Frame frame(const IconExtent& e) {
+  const double w = std::abs(e.x2 - e.x1), h = std::abs(e.y2 - e.y1);
+  return {std::min(e.x1, e.x2), std::min(e.y1, e.y2), w > 1e-6 ? w : 200.0, h > 1e-6 ? h : 200.0};
+}
+
+// The named arguments of an item of the text, `Line(points = {…}, color = {…})`, each by its value's words. Of a
+// `DynamicSelect(shown, live)` that is what is shown.
+struct Item {
+  std::string text;
+
+  std::optional<Range> value(std::string_view name) const {
+    const std::vector<Token> code = lex(text).value_or(Lexed{}).code;
+    for (std::size_t i = 2, close = closing(code, 1); i < close; ++i) {
+      const std::size_t from = i + 2;
+      const bool here = code[i].text == name && from < close && code[i + 1].text == "=";
+      i = past(code, i, close);
+      if (!here || from >= i) continue;
+      if (code[from].text != "DynamicSelect" || code[from + 1].text != "(") return range(code, from, i);
+      return range(code, from + 2, past(code, from + 2, closing(code, from + 1)));
+    }
+    return std::nullopt;
+  }
+  void set(const std::string& name, const std::string& to) {
+    if (const auto at = value(name)) text.replace(at->begin, at->end - at->begin, to);
+    else text.insert(text.rfind(')'), (blank() ? ", " : "") + name + (tight() ? "=" : " = ") + to);
+  }
+  // The numbers of the value `{{a, b}, {c, d}}`, one after the other
+  std::vector<Range> numbers(std::string_view name) const {
+    std::vector<Range> out;
+    const auto at = value(name);
+    if (!at || text[at->begin] != '{') return out;
+    const std::vector<Token> code = lex(text).value_or(Lexed{}).code;
+    std::size_t first = none;
+    for (std::size_t i = 0; i < code.size() && code[i].at < at->end; ++i) {
+      if (code[i].at < at->begin) continue;
+      const std::string_view w = code[i].text;
+      if (w != "{" && w != "}" && w != ",") first = std::min(first, i);
+      else if (first != none) out.push_back(range(code, first, i)), first = none;
+    }
+    return out;
+  }
+  double number(Range r) const { return std::strtod(std::string(cut(text, r)).c_str(), nullptr); }
+
+ private:
+  static std::size_t past(const std::vector<Token>& code, std::size_t i, std::size_t close) {
+    for (; i < close && code[i].text != ","; ++i)
+      if (code[i].text == "(" || code[i].text == "{" || code[i].text == "[") i = closing(code, i);
+    return std::min(i, close);
+  }
+  static Range range(const std::vector<Token>& code, std::size_t from, std::size_t to) {
+    return {code[from].at, code[to - 1].at + code[to - 1].text.size()};
+  }
+  bool blank() const { return text[text.find_last_not_of(" \t\r\n", text.rfind(')') - 1)] != '('; }
+  bool tight() const {  // no `=` of its code stands after a blank
+    return std::ranges::none_of(lex(text).value_or(Lexed{}).code,
+                                [&](const Token& w) { return w.text == "=" && text[w.at - 1] == ' '; });
+  }
+};
+
+// A graphic as omc writes one: a space on each side of `=`
+std::string spaced(std::string_view graphic) {
+  std::string out;
+  std::size_t done = 0;
+  for (const Token& word : lex(graphic).value_or(Lexed{}).code)
+    if (word.text == "=") {
+      out.append(graphic.substr(done, word.at - done)).append(" = ");
+      done = word.at + 1;
+    }
+  return out.append(graphic.substr(done));
+}
+
+// The shape an item of the text draws, as the page has it, with the colours it is written with; null where it draws none
+json shape_of(std::string_view item, const IconExtent& extent) {
+  const std::optional<Lexed> read = lex(item);
+  if (!read || read->code.empty()) return nullptr;
+  std::string code(item);  // omc's answers have no comments
+  for (const Token& comment : read->comments) std::ranges::fill_n(code.begin() + comment.at, comment.text.size(), ' ');
+  Item all{code};  // omc says a fill's colour where the text doesn't
+  if (read->code.front().text != "Line" && !all.value("fillColor")) all.set("fillColor", "{0, 0, 0}");
+  OmValue one, list, icon;
+  one.atom = all.text;
+  list.is_list = icon.is_list = true;
+  list.items = {one};
+  for (const double side : {extent.x1, extent.y1, extent.x2, extent.y2}) {
+    OmValue v;
+    v.atom = num(side);
+    icon.items.push_back(v);
+  }
+  icon.items.resize(8);
+  icon.items.push_back(list);
+  ImportNotice unused;
+  try {
+    json shapes = quantise_icon({icon}, {}, unused, nullptr, true).at("g");
+    if (shapes.size() != 1) return nullptr;
+    shapes[0].erase("layer");
+    return shapes[0];
+  } catch (const OmcAnswerError&) {  // written in a way the reader doesn't take
+    return nullptr;
+  }
+}
+
+// How far the shape goes along x or y, as the page counts it: 0 to 100 in steps of 5
+double step(double share) { return std::clamp(std::round(share * 20.0) * 5.0, 0.0, 100.0); }
+
+// The item's points or corners where `now` has them. A number stays as it is written unless its own place changed, and
+// then it changes by as much as that did.
+void put_in_place(Item& item, const json& was, const json& now, const Frame& f) {
+  const std::vector<Range> numbers = item.numbers(was.contains("p") ? "points" : "extent"),
+                           origin = item.numbers("origin");
+  if (numbers.size() < 2 || numbers.size() % 2 != 0) return;
+  const bool text = was.value("t", "") == "text", has_origin = origin.size() == 2;
+  const auto turn = item.value("rotation");
+  const double angle = (turn ? item.number(*turn) : 0.0) * std::numbers::pi / 180.0;
+  const double c = std::cos(angle), s = std::sin(angle);
+  const double ox = has_origin ? item.number(origin[0]) : 0.0, oy = has_origin ? item.number(origin[1]) : 0.0;
+  struct Point {
+    double x, y;          // in the icon's own units
+    double u = 0, v = 0;  // as the page counts, from the plate's upper left corner
+    double to_u = 0, to_v = 0;
+  };
+  std::vector<Point> points;
+  for (std::size_t i = 0; i < numbers.size(); i += 2) {
+    const double x = item.number(numbers[i]), y = item.number(numbers[i + 1]);
+    points.push_back({ox + x * c - y * s, oy + x * s + y * c});
+  }
+  if (text) points = {{(points[0].x + points.back().x) / 2, (points[0].y + points.back().y) / 2}};  // its middle
+  for (Point& p : points) p.u = step((p.x - f.x1) / f.w), p.v = step((f.y1 + f.h - p.y) / f.h);
+  if (was.contains("p")) {  // a point at the step of the one before is the same point; a closed shape's last its first
+    const json &from = was["p"], &to = now.at("p");
+    if (from.size() != to.size()) return;
+    std::size_t at = 0;
+    for (Point& p : points) {
+      const auto is = [&](std::size_t n) { return n < from.size() && from[n][0] == p.u && from[n][1] == p.v; };
+      if (!is(at)) at = is(at + 1) ? at + 1 : 0;
+      p.to_u = to[at][0].get<double>(), p.to_v = to[at][1].get<double>();
+    }
+  } else {
+    const auto side = [](const json& g, const char* key) { return g.value(key, 0.0); };
+    for (Point& p : points) {
+      p.to_u = side(now, "x") + (p.u == side(was, "x") ? 0 : side(now, "w"));
+      p.to_v = side(now, "y") + (p.v == side(was, "y") ? 0 : side(now, "h"));
+    }
+  }
+  // how far one goes: as many units as steps, or all the way where the shape stood past the plate's edge
+  const auto far = [](double from, double to, double at, double size) {
+    if (from == to) return 0.0;
+    const double by = (to - from) / 100.0 * size;
+    return step((at + by) / size) == to ? by : to / 100.0 * size - at;
+  };
+  const bool whole = std::ranges::all_of(points, [&](const Point& p) {
+    return p.to_u - p.u == points[0].to_u - points[0].u && p.to_v - p.v == points[0].to_v - points[0].v;
+  });
+  std::vector<std::pair<Range, double>> written;
+  const auto add = [&](Range r, double by) {
+    if (std::abs(by) > 1e-9) written.emplace_back(r, item.number(r) + by);
+  };
+  for (std::size_t i = 0; i < numbers.size(); i += 2) {
+    const Point& p = points[whole ? 0 : i / 2];
+    const double dx = far(p.u, p.to_u, p.x - f.x1, f.w), dy = -far(p.v, p.to_v, f.y1 + f.h - p.y, f.h);
+    if (whole && has_origin) {  // it moves with its origin
+      add(origin[0], dx), add(origin[1], dy);
+      break;
+    }
+    add(numbers[i], dx * c + dy * s), add(numbers[i + 1], dy * c - dx * s);
+  }
+  std::ranges::sort(written, std::greater{}, [](const auto& one) { return one.first.begin; });
+  for (const auto& [r, to] : written) item.text.replace(r.begin, r.end - r.begin, num(to));
+}
+
+// `item`, which draws `was`, drawing `now`: what they have in common stays as it is written
+std::string redrawn(std::string_view text, const json& was, const json& now, const IconExtent& extent) {
+  const Frame f = frame(extent);
+  if (!was.is_object()) return spaced(graphic(now, nullptr, f));  // it draws nothing on this plate
+  Item item{std::string(text)};
+  const std::string t = was.value("t", "");
+  const auto differs = [&](const char* key, const json& fallback) {
+    return was.value(key, fallback) != now.value(key, fallback);
+  };
+  const auto unlined = [&] {  // drawn without its line: a filled shape
+    const auto at = item.value("pattern");
+    return at && cut(item.text, *at).ends_with("None");
+  };
+  const bool line = differs("stroke", "ink") || differs("weight", "normal") || differs("dash", "solid");
+  const bool lines = t != "text" && line && unlined();  // now with one
+  if (differs("stroke", "ink") || lines)
+    item.set(t == "line"                                                            ? "color"
+             : t != "text" || (!item.value("textColor") && item.value("lineColor")) ? "lineColor"
+                                                                                    : "textColor",
+             color(now.value("stroke", "ink")));
+  if (t != "text" && (differs("weight", "normal") || lines))
+    item.set(t == "line" ? "thickness" : "lineThickness", weight_of(now));
+  if (t != "text" && (differs("dash", "solid") || lines)) item.set("pattern", pattern_of(now));
+  if (t != "text" && t != "line" && differs("fill", "none")) {
+    if (now.value("fill", "none") == "none") {
+      item.set("fillPattern", "FillPattern.None");
+    } else {
+      item.set("fillColor", fill_of(now));
+      if (was.value("fill", "none") == "none") item.set("fillPattern", "FillPattern.Solid");
+    }
+  }
+  if (t == "rect" && differs("corner", "0")) item.set("radius", radius_of(now, f));
+  if (t == "arc") {
+    const auto turn = item.value("rotation");
+    const double rotated = turn ? item.number(*turn) : 0.0;
+    if (differs("a0", 0.0)) item.set("startAngle", num(now.at("a0").get<double>() - rotated));
+    if (differs("a1", 0.0)) item.set("endAngle", num(now.at("a1").get<double>() - rotated));
+  }
+  if (t == "text") {
+    if (differs("s", "")) item.set("textString", string_of(now));
+    if (differs("size", 12)) item.set("fontSize", num(now.value("size", 12.0)));
+    if (differs("font", "sans")) item.set("fontName", font_of(now));
+  }
+  put_in_place(item, was, now, f);
+
+  const auto as_read = [&](json g) {
+    if (t == "text")
+      for (const char* key : {"weight", "dash", "fill"}) g.erase(key);
+    return plain(g);
+  };
+  json reads = shape_of(item.text, extent);
+  if (reads.is_object() && !line && unlined()) reads["stroke"] = now.value("stroke", "ink");  // it follows the fill
+  if (reads.is_object() && as_read(reads) == as_read(now)) return item.text;
+  return spaced(graphic(now, was, f));
+}
+
+// Whether only blanks stand before `at` on its line
+bool starts_line(std::string_view text, std::size_t at) {
+  const std::size_t before = at == 0 ? none : text.find_last_not_of(" \t", at - 1);
+  return before == none || text[before] == '\n';
+}
+
+// A line's end as the text has them, and the blank the line of `at` begins with
+std::string next_line(std::string_view text, std::size_t at) {
+  const std::size_t line = at == 0 ? 0 : text.rfind('\n', at - 1) + 1;  // npos + 1: the first line
+  return (text.find("\r\n") != none ? "\r\n" : "\n") +
+         std::string(text.substr(line, text.find_first_not_of(" \t", line) - line));
+}
+
+// The graphics of one layer of the class's own annotation, Icon or Diagram, where they stand in the text
+std::vector<Graphic> items_of(std::string_view text, std::string_view model, const std::string& layer) {
+  const auto list = noted_at(text, model, {layer, "graphics"});
+  if (!list) return {};
+  if (text[list->first] != '{') throw say("articula.msg.draw-refused", {{"why", "the graphics are no list"}});
+  return list_items(text, list->first).value_or(std::vector<Graphic>{});
+}
+
+// The text with `item` as the one at `at` of them
+std::string with_item(const std::string& text, std::string_view model, const std::string& layer, std::size_t at,
+                      const std::string& item) {
+  const std::vector<Graphic> items = items_of(text, model, layer);
+  if (items.empty()) return noted(text, model, {layer, "graphics"}, "graphics = {" + item + "}");
+  std::string out = text;
+  if (at < items.size()) {
+    const std::size_t from = items[at].lead.begin;
+    return out.insert(from, item + "," + (starts_line(text, from) ? next_line(text, from) : " "));
+  }
+  const Graphic& last = items.back();
+  const bool line = starts_line(text, last.lead.begin) || cut(text, last.trail).find("//") != none;
+  out.insert(last.trail.end, (line ? next_line(text, last.lead.begin) : " ") + item);
+  return out.insert(last.code.end, ",");
+}
+
+// The text without the item `at` of the Icon's; the comments beside it stay
+std::string without_item(std::string text, std::string_view model, std::size_t at) {
+  const std::vector<Graphic> items = items_of(text, model, "Icon");
+  if (items.size() == 1) return unnoted(text, model, {"Icon", "graphics"});  // omc loads no `graphics={}` (#72)
+  const Graphic& item = items[at];
+  const bool last = at + 1 == items.size();
+  std::size_t from = item.code.begin, to = last ? item.code.end : item.trail.begin;  // with its comma
+  const std::size_t next = std::min(text.find_first_not_of(" \t", to), text.size());
+  if (!starts_line(text, from)) {
+    if (last) from = text.find_last_not_of(" \t", from - 1) + 1;
+    else to = next;
+  } else if (next == text.size() || text[next] == '\n' || text[next] == '\r') {  // it has its line to itself
+    from = from == 0 ? 0 : text.rfind('\n', from - 1) + 1;
+    to = std::min(text.find('\n', to), text.size() - 1) + 1;
+  } else {
+    to = next;
+  }
+  text.erase(from, to - from);
+  if (last) text.erase(items[at - 1].trail.begin - 1, 1);  // the comma of the one before
+  return text;
+}
+
+}  // namespace
+
+std::string icon_annotation(const json& icon, const json& was) {
+  const Frame f = plate(icon);
 
   std::string out = "Icon(coordinateSystem(extent={{" + num(f.x1) + ", " + num(f.y1) + "}, {" + num(f.x1 + f.w) + ", " +
                     num(f.y1 + f.h) + "}})";
@@ -134,84 +521,135 @@ std::string icon_annotation(const json& icon, const json& was) {
       bases = before[n]["place"].get<std::size_t>() + 1;
       continue;
     }
-    const std::string t = g.value("t", "");
-    const std::string stroke = kept(g, before[n], "stroke", "ink", color(g.value("stroke", "ink")));
-    const std::string weight = pick(g, "weight", {{"thin", "0.1"}, {"normal", "0.25"}, {"wire", "0.5"}}, "normal");
-    const std::string pattern = pick(g, "dash",
-                                     {{"solid", "LinePattern.Solid"},
-                                      {"axis", "LinePattern.Dash"},
-                                      {"dash", "LinePattern.Dash"},
-                                      {"dot", "LinePattern.Dot"},
-                                      {"dashdot", "LinePattern.DashDot"}},
-                                     "solid");
-    const std::string fill = pick(g, "fill",
-                                  {{"none", "FillPattern.None"},
-                                   {"ink", "FillPattern.Solid"},
-                                   {"raised", "FillPattern.Solid"},
-                                   {"sunken", "FillPattern.Solid"},
-                                   {"electrical", "FillPattern.Solid"},
-                                   {"translational", "FillPattern.Solid"},
-                                   {"thermal", "FillPattern.Solid"},
-                                   {"fluid", "FillPattern.Solid"},
-                                   {"magnetic", "FillPattern.Solid"},
-                                   {"rotational", "FillPattern.Solid"}},
-                                  "none");
-    const std::string token_fill = pick(g, "fill",
-                                        {{"none", "{255, 255, 255}"},
-                                         {"ink", "{0, 0, 0}"},
-                                         {"raised", "{255, 255, 255}"},
-                                         {"sunken", "{192, 192, 192}"},
-                                         {"electrical", "{37, 99, 235}"},
-                                         {"translational", "{21, 128, 61}"},
-                                         {"thermal", "{185, 28, 28}"},
-                                         {"fluid", "{2, 132, 199}"},
-                                         {"magnetic", "{194, 65, 12}"},
-                                         {"rotational", "{107, 114, 128}"}},
-                                        "none");
-    const std::string fill_color = kept(g, before[n], "fill", "none", token_fill);
-    const std::string style = "lineColor=" + stroke + ", fillColor=" + fill_color + ", pattern=" + pattern +
-                              ", fillPattern=" + fill + ", lineThickness=" + weight;
-    std::string item;
-    if (t == "line") {
-      item = "Line(points={";
-      for (std::size_t i = 0; i < g.at("p").size(); ++i) item += (i ? ", " : "") + f.pt(g["p"][i]);
-      item += "}, color=" + stroke + ", pattern=" + pattern + ", thickness=" + weight + ")";
-    } else if (t == "poly") {
-      item = "Polygon(points={";
-      for (std::size_t i = 0; i < g.at("p").size(); ++i) item += (i ? ", " : "") + f.pt(g["p"][i]);
-      item += "}, " + style + ")";
-    } else if (t == "rect") {
-      const std::string corner = g.value("corner", "0");
-      if (corner != "0" && corner != "sm" && corner != "md") throw OmcError("icon: unknown corner \"" + corner + "\"");
-      // The importer reads radius as a share of the extent width: >= 5% is md, any other > 0 is sm.
-      const double radius = corner == "md" ? 0.06 * ext_w : corner == "sm" ? 0.02 * ext_w : 0.0;
-      item = "Rectangle(" + f.box(g) + ", " + style + ", radius=" + num(radius) + ")";
-    } else if (t == "ellipse") {
-      item = "Ellipse(" + f.box(g) + ", " + style + ")";
-    } else if (t == "arc") {
-      item = "Ellipse(" + f.box(g) + ", lineColor=" + stroke + ", pattern=" + pattern +
-             ", fillPattern=FillPattern.None, lineThickness=" + weight +
-             ", startAngle=" + num(g.at("a0").get<double>()) + ", endAngle=" + num(g.at("a1").get<double>()) +
-             ", closure=EllipseClosure.None)";
-    } else if (t == "text") {
-      std::string s;
-      for (const char c : g.at("s").get<std::string>()) {  // {param} → %param, a literal % → %%
-        if (c == '%') s += "%%";
-        else if (c == '{') s += '%';
-        else if (c != '}') s += c;
-      }
-      const double x = g.at("x"), y = g.at("y");
-      const std::string font = pick(g, "font", {{"sans", "Arial"}, {"mono", "Courier New"}}, "sans");
-      item = "Text(extent={" + f.pt({x - 40.0, y + 10.0}) + ", " + f.pt({x + 40.0, y - 10.0}) +
-             "}, textString=" + quote(s) + ", fontSize=" + num(g.value("size", 12.0)) + ", textColor=" + stroke +
-             ", fontName=" + quote(font) + ")";
-    } else {
-      throw OmcError("icon: unknown primitive \"" + t + "\"");
-    }
+    const std::string item = graphic(g, before[n], f);
     graphics += (first ? "" : ", ") + item;
     first = false;
   }
   return out + (first ? "" : ", graphics={" + graphics + "}") + ")";
+}
+
+std::string with_graphic(std::string_view text, std::string_view model, const std::string& layer,
+                         const std::string& graphic) {
+  return with_item(std::string(text), model, layer, none, graphic);
+}
+
+std::string with_icon(std::string_view given, std::string_view model, const IconEdit& edit) {
+  const auto changed_since = [] {
+    return say("articula.msg.draw-gone", {{"name", "that shape"}});
+  };  // by somebody else
+  const json &was = edit.was.at("g"), &now = edit.now.at("g");
+  const std::size_t bases = edit.bases.size();
+  if (bases > was.size()) throw OmcError("icon: more shapes of a base than shapes");
+  std::string text(given);
+  IconExtent extent = edit.extent;
+  const auto read_extent = [&] {
+    const auto at = noted_at(text, model, {"Icon", "coordinateSystem", "extent"});
+    if (!at) return;
+    const Item item{"E(extent=" + text.substr(at->first, at->second - at->first) + ")"};
+    if (const std::vector<Range> n = item.numbers("extent"); n.size() == 4)
+      extent = {item.number(n[0]), item.number(n[1]), item.number(n[2]), item.number(n[3])};
+  };
+  const auto shapes = [&] {  // what each item of the text draws
+    std::vector<json> out;
+    for (const Graphic& item : items_of(text, model, "Icon")) out.push_back(shape_of(cut(text, item.code), extent));
+    return out;
+  };
+  read_extent();
+  std::vector<json> drawn = shapes();
+
+  // The item that draws each of the class's own shapes in `was`: they stand in that order, and the text may have lost
+  // some of them since, or got others
+  std::vector<std::size_t> item_of(was.size(), none);
+  {
+    std::vector<json> a, b;
+    for (std::size_t j = bases; j < was.size(); ++j) a.push_back(plain(was[j]));
+    for (const json& g : drawn) b.push_back(g.is_null() ? json() : plain(g));
+    std::vector<std::vector<int>> same(a.size() + 1, std::vector<int>(b.size() + 1));
+    for (std::size_t i = a.size(); i-- > 0;)
+      for (std::size_t k = b.size(); k-- > 0;)
+        same[i][k] = a[i] == b[k] ? same[i + 1][k + 1] + 1 : std::max(same[i + 1][k], same[i][k + 1]);
+    for (std::size_t i = 0, k = 0; i < a.size() && k < b.size();) {
+      if (a[i] == b[k]) item_of[bases + i++] = k++;
+      else if (same[i + 1][k] >= same[i][k + 1]) ++i;
+      else ++k;
+    }
+  }
+
+  const Frame before = plate(edit.was), after = plate(edit.now);
+  if (before.w != after.w || before.h != after.h) {
+    extent = {after.x1, after.y1, after.x1 + after.w, after.y1 + after.h};
+    text = noted(text, model, {"Icon", "coordinateSystem", "extent"},
+                 "extent = {{" + num(extent.x1) + ", " + num(extent.y1) + "}, {" + num(extent.x2) + ", " +
+                     num(extent.y2) + "}}");
+    drawn = shapes();  // each is somewhere else on this plate
+  }
+
+  struct Shape {
+    json now, was;
+    std::size_t item;  // none: a new one
+  };
+  std::vector<Shape> drawing;
+  std::vector<bool> stays(was.size());
+  std::size_t base = 0;
+  for (const json& g : now) {
+    const json from = g.value("from", json());
+    const std::size_t j = from.is_number_unsigned() ? from.get<std::size_t>() : none;
+    if (j >= was.size() || stays[j]) {
+      drawing.push_back({g, nullptr, none});
+      continue;
+    }
+    const bool same = plain(g) == plain(was[j]);
+    json old = was[j];
+    old["written"] = j < bases ? edit.bases[j] : json::object();
+    if (j < bases) {
+      // a base's shapes are drawn first, in their order: one that is now over a shape written here is written too
+      if (same && drawing.empty() && j >= base) base = j + 1;
+      else drawing.push_back({g, old, none});
+      continue;
+    }
+    stays[j] = true;
+    if (item_of[j] != none) drawing.push_back({g, drawn[item_of[j]], item_of[j]});
+    else if (!same) throw changed_since();
+  }
+
+  std::vector<std::size_t> there(drawn.size(), none);  // which of `drawing` each item is; none: not the page's
+  for (std::size_t n = 0; n < drawing.size(); ++n)
+    if (drawing[n].item != none) there[drawing[n].item] = n;
+  {
+    const std::vector<Graphic> items = items_of(text, model, "Icon");
+    for (std::size_t i = items.size(); i-- > 0;) {
+      if (there[i] == none) continue;
+      const Shape& shape = drawing[there[i]];
+      if (!shape.was.is_object() || plain(shape.was) != plain(shape.now))
+        text.replace(items[i].code.begin, items[i].code.end - items[i].code.begin,
+                     redrawn(cut(text, items[i].code), shape.was, shape.now, extent));
+    }
+  }
+  for (std::size_t j = was.size(); j-- > bases;) {
+    if (stays[j]) continue;
+    if (item_of[j] == none) throw changed_since();
+    text = without_item(text, model, item_of[j]);
+    there.erase(there.begin() + static_cast<std::ptrdiff_t>(item_of[j]));
+  }
+  std::vector<std::size_t> from(there.size()), places, order;
+  for (std::size_t i = 0; i < there.size(); ++i) {
+    from[i] = i;
+    if (there[i] != none) places.push_back(i), order.push_back(there[i]);
+  }
+  std::ranges::sort(order);
+  for (std::size_t i = 0; i < places.size(); ++i)
+    from[places[i]] = static_cast<std::size_t>(std::ranges::find(there, order[i]) - there.begin());
+  if (!std::ranges::is_sorted(from)) text = reordered(text, items_of(text, model, "Icon"), from);
+  for (std::size_t i = 0; i < places.size(); ++i) there[places[i]] = order[i];
+  for (std::size_t n = 0; n < drawing.size(); ++n) {
+    if (drawing[n].item != none) continue;
+    const auto next = n == 0 ? std::ranges::find_if(there, [](std::size_t one) { return one != none; })
+                             : std::next(std::ranges::find(there, n - 1));
+    text = with_item(text, model, "Icon", static_cast<std::size_t>(next - there.begin()),
+                     spaced(graphic(drawing[n].now, drawing[n].was, frame(extent))));
+    there.insert(next, n);
+  }
+  return text;
 }
 
 }  // namespace articula

@@ -93,6 +93,8 @@ export type StudioModel = {
   icon?: IconDef; // the model's own look (Look tab), the generated linked block's view.icon
   /** The coordinate system its icon is written in, [x1, y1, x2, y2]; absent: the usual one of its plate. */
   iconExtent?: [number, number, number, number];
+  /** The colours, as written, of the shapes it has from the classes it extends: the icon's first ones. */
+  iconBases?: object[];
   connectors: Connectors;
   diagram?: ArtLayer[]; // its own Diagram(graphics): a note, a frame, drawn under the parts
   undrawn?: Undrawn; // counted from what omc says; absent when everything is drawn as written

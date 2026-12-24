@@ -401,6 +401,7 @@ export async function readByCalls(
     ...(vars.length ? { vars } : {}),
     entries,
     ...(own.icon ? { icon: own.icon } : {}),
+    ...(own.bases ? { iconBases: own.bases } : {}),
     ...iconExtentOf(own),
     ...(diagram?.length ? { diagram } : {}),
     connectors,
@@ -409,7 +410,7 @@ export async function readByCalls(
   };
 }
 
-type OwnIcon = { icon?: StudioModel["icon"]; art?: ArtLayer[] };
+type OwnIcon = { icon?: StudioModel["icon"]; art?: ArtLayer[]; bases?: object[] };
 
 /** The coordinates an icon's drawing is saved in (the server's set_icon): [x1, y1, x2, y2]. */
 export const plateExtent = ({ w = 1, h = 1 }: { w?: number; h?: number } = {}) =>

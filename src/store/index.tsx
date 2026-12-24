@@ -40,7 +40,7 @@ import { classLook, type IconCache } from "./looks.ts";
 import { drawLive, type LiveModel, useDraws } from "../live/draw.ts";
 import { useLiveFile } from "../live/hub.ts";
 import type { LiveFile } from "../live/types.ts";
-import { forgetClasses, movedPlace, placedBack, readModel } from "./read.ts";
+import { forgetClasses, movedPlace, placedBack, plateExtent, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
   addVariableExprs,
@@ -48,6 +48,7 @@ import {
   entryExprs,
   connectExprs,
   iconPortExprs,
+  newNames,
   modifierExprs,
   removeEntryExprs,
   removeExprs,
@@ -55,15 +56,15 @@ import {
   renameVariableExprs,
   setParamExprs,
 } from "./plans.ts";
-import { layerOrder, sanitizeIconDef } from "../icon/look.ts";
+import { drawnOn, drawnOver, layerOrder, numbered, renamedIn, sanitizeIconDef } from "../icon/look.ts";
 import { endOf, split } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
 export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number; t0?: number; f?: number };
 
 /** A step of the undo history: the model as this window's change left it, with how many of the others' changes (`Theirs`)
- *  it has in it. The later ones go into it when an undo goes back to it. */
-type Own = { graph: Graph; theirs: number };
+ *  it has in it. The later ones go into it when an undo goes back to it. `of`: the history it is a step of. */
+type Own = { graph: Graph; theirs: number; of: number };
 /** What the undo history of one file's class goes by, beside the steps that the kit has: the last step of this window's
  *  own, what others changed, in order, and what an undo puts back from: this window's edits, and the texts it saved, which
  *  may have taken a part too. The last edit first, and as many as the history has steps. */
@@ -82,6 +83,7 @@ type Step =
 /** What the canvas, library and quick-add do beyond the StudioApi the other views see. */
 export type Notice = { text: string; failed?: boolean };
 const QUIET: Notice = { text: "" };
+const NO_ICON: IconDef = { w: 1, h: 1, g: [] };
 
 /** A run that built but stopped (articula#124): an assert, a failed initialization or else; when, its words, where. */
 export type RunFailure = {
@@ -282,12 +284,14 @@ export const notWritten = (e: Error) => "notWritten" in e;
 
 /** `readOnly`: an example opened in place (paperboat#75), the words why nothing changes; every edit and every
  *  write is refused here before it reaches omc or the disk. Running it (check, simulate, export) is not. `states`: where
- *  each model's undo is kept while another shows (#214). */
+ *  each model's undo is kept while another shows (#214). `drawing`: the Icon tab shows, where Ctrl Z would take back an
+ *  edit of the diagram that nobody sees. */
 export function useStudioStore(
   omc: OmcClient,
   status: OmcStatus,
   readOnly?: string,
   states?: DocStates,
+  drawing = false,
 ): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep; reread: () => void } {
   const [model, setShown] = useState<StudioModel | null>(null);
   const [dirty, setDirtyState] = useState(false);
@@ -307,9 +311,9 @@ export function useStudioStore(
     }
     setDirtyState(d);
   }, []);
-  /** The icon as drawn and not in the file yet, with the class it is of (articula#419): kept here, so it stays
-   *  across views; it counts as unsaved, and every save writes it. */
-  const drawn = useRef<{ model: string; icon: IconDef } | null>(null);
+  /** The icon as drawn and not in the file yet, with the class it is of (articula#419) and the model it was drawn on:
+   *  kept here, so it stays across views; it counts as unsaved, and every save writes it. */
+  const drawn = useRef<{ model: string; icon: IconDef; of: StudioModel } | null>(null);
   const [icon, setDrawnState] = useState<typeof drawn.current>(null);
   const setDrawn = useCallback((d: typeof drawn.current) => {
     drawn.current = d;
@@ -322,7 +326,8 @@ export function useStudioStore(
   const [ready, setReady] = useState(false);
   const looks = useRef<IconCache>(new Map());
   const current = useRef<StudioModel | null>(null);
-  const ledger = useRef<Ledger>({ mine: { graph: NOTHING, theirs: 0 }, theirs: [], edited: [] });
+  const ledger = useRef<Ledger>({ mine: { graph: NOTHING, theirs: 0, of: 0 }, theirs: [], edited: [] });
+  const histories = useRef(0);
   /** Keeps it beside the kit's steps while another model shows: a move or the trash of the file reaches both. */
   const leave = useRef<() => void>(undefined);
   const keepEdited = useCallback((one: Edited) => {
@@ -337,12 +342,20 @@ export function useStudioStore(
       const was = current.current;
       const step = own === true ? undefined : own;
       const same = historyOf(next) === historyOf(was);
-      if (same && was && next) keepPlaces(was, next, step); // the history is by name too
+      if (same && was && next) {
+        keepPlaces(was, next, step); // the history is by name too
+        // a parameter that has another name has it in the icon that is drawn and not saved, too
+        const [d, names] = [drawn.current, newNames(was, next)];
+        if (d?.model === next.name && names.size) {
+          const of = { ...d.of, icon: d.of.icon && renamedIn(d.of.icon, names) };
+          setDrawn({ ...d, icon: renamedIn(d.icon, names), of });
+        }
+      }
       const to = next ? asGraph(next) : NOTHING;
       if (!same) {
         leave.current?.(); // under the name its file has by now
         const key = `${historyOf(next)}#own`;
-        const none: Ledger = { mine: { graph: to, theirs: 0 }, theirs: [], edited: [] };
+        const none: Ledger = { mine: { graph: to, theirs: 0, of: ++histories.current }, theirs: [], edited: [] };
         const data = (next && states?.take<Ledger>(key, "")?.data) ?? none;
         ledger.current = data;
         leave.current = next ? states?.attach(key, () => ({ text: "", data })) : undefined;
@@ -350,14 +363,14 @@ export function useStudioStore(
       const { mine, theirs } = ledger.current;
       const from = theirs.length > mine.theirs ? theirs.at(-1)!.to : mine.graph;
       const changed = JSON.stringify(from) !== JSON.stringify(to);
-      if (step || (own && changed)) ledger.current.mine = { graph: to, theirs: theirs.length };
+      if (step || (own && changed)) ledger.current.mine = { graph: to, theirs: theirs.length, of: mine.of };
       // one entry between two own steps: what somebody changed and took back is nothing
       else if (changed && theirs.length > mine.theirs) theirs.push({ from: theirs.pop()!.from, to });
       else if (changed) theirs.push({ from, to });
       current.current = next;
       setShown(next);
     },
-    [states],
+    [setDrawn, states],
   );
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const changes = useRef<Promise<unknown>>(Promise.resolve()); // the queue as far as its last job that may change a file
@@ -526,7 +539,7 @@ export function useStudioStore(
         const { model: cls, from } = of;
         const exprs: string[] = [];
         for (const one of due()) if (typeof one === "string" || !("of" in one)) exprs.push(await callOf(one, of));
-        if (exprs.length) await inLive((text) => drawLive(omc, text, from, cls, exprs));
+        if (exprs.length) await inLive((text) => drawLive(omc, text, from, cls, { exprs }));
         return "";
       }
       const before = of ? await catchUp(of) : null;
@@ -585,6 +598,8 @@ export function useStudioStore(
 
   const edit = useCallback(
     (exprs: Edit[], back?: Own) => {
+      // a key just as another model opens: the step is still one of the model before (#607)
+      if (back && back.of !== ledger.current.mine.of) return Promise.resolve();
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
@@ -602,10 +617,48 @@ export function useStudioStore(
     [enqueue, run, refresh, say, writable],
   );
 
+  /** The drawn icon `d` into the shared hub's live text: what was changed in it and nothing else. */
+  const drawIconLive = useCallback(
+    async (m: StudioModel, d: NonNullable<typeof drawn.current>) => {
+      const was = d.of.icon ?? NO_ICON;
+      const clean = sanitizeIconDef(d.icon, m.entries);
+      /** What is drawn and not written, over the icon the model has by now, once `icon` is no longer what it is on. */
+      const goOn = (icon: IconDef) => {
+        const [of, now] = [current.current, drawn.current];
+        if (of && now?.model === of.name)
+          setDrawn({ model: of.name, of, icon: drawnOver(icon, now.icon, of.icon ?? NO_ICON) });
+      };
+      let made = false;
+      try {
+        await inLive(async (text) => {
+          const at = { model: m.name, from: m.file };
+          const exprs = await iconPortExprs({ ...m, icon: d.of.icon }, clean, (part) => placeOf(at, part), true);
+          const extent = d.of.iconExtent ?? plateExtent(d.of.icon);
+          const icon = { was, now: drawnOn(was, clean), bases: d.of.iconBases ?? [], extent };
+          await drawLive(omc, text, m.file!, m.name, { exprs, icon }, "typed");
+          made = true;
+        });
+      } catch (e) {
+        if ((e as { id?: string }).id !== "articula.msg.draw-gone") throw e;
+        await own(refresh);
+        goOn(was);
+        throw new Error(
+          "Not saved: somebody else changed the same shapes. Yours are drawn over theirs now: save again to keep yours",
+        );
+      } finally {
+        if (made && drawn.current === d) setDrawn(null);
+        else if (made) goOn(d.icon); // drawn on while this was written
+      }
+    },
+    [omc, inLive, own, placeOf, refresh, setDrawn],
+  );
+
   /** Writes `m`'s file, the drawn icon with it. An icon that can't be written stays unsaved. Run it queued. */
   const write = useCallback(
     async (m: StudioModel, file?: string, asked = false, base?: string) => {
       const d = drawn.current?.model === m.name ? drawn.current : null;
+      // a shared hub's text has every other edit already
+      if (live) return d ? drawIconLive(m, d) : undefined;
       // only the layers' order changed, and omc holds what the file does: they move in the file's own text, which
       // set_icon and save() would write anew
       const order = d && m.icon && !file && !dirtyNow.current ? layerOrder(m.icon, d.icon, m.entries) : null;
@@ -649,7 +702,7 @@ export function useStudioStore(
       if (d && drawn.current === d) setDrawn(null); // drawn on while this was written: still unsaved
       if (others) await refresh(); // the file has what another program wrote, too (a guest of a shared hub's typing)
     },
-    [omc, own, placeOf, refresh, setDirty, setDrawn],
+    [omc, live, drawIconLive, own, placeOf, refresh, setDirty, setDrawn],
   );
 
   // Open the server's model once the connection is up; none: the Start page or the folder alone. The reading is of
@@ -709,7 +762,7 @@ export function useStudioStore(
     (to) => void edit([], (to as OwnNode[])[0]!.data).catch(() => undefined),
     () => undefined,
     historyOf(model),
-    !live,
+    !live && !drawing,
     states,
   );
   // useUndo hands out new functions every render; the actions keep one pair
@@ -731,7 +784,8 @@ export function useStudioStore(
   );
   const undo = useCallback(() => (live ? again("undoDraw") : steps.current.undo()), [live, again]);
   const redo = useCallback(() => (live ? again("redoDraw") : steps.current.redo()), [live, again]);
-  const { canUndo, canRedo } = useDraws(live, undo, redo) ?? history;
+  const found = useDraws(live, !drawing, undo, redo) ?? history;
+  const [canUndo, canRedo] = [!drawing && found.canUndo, !drawing && found.canRedo];
 
   // --- the StudioApi ---
   const api = useMemo<StudioApi | null>(() => {
@@ -788,11 +842,12 @@ export function useStudioStore(
       iconDraft: icon?.model === name ? icon.icon : null,
       drawIcon(change) {
         if (locked.current) return;
-        setDrawn({ model: name, icon: change(drawn.current?.model === name ? drawn.current.icon : null) });
+        const d = drawn.current?.model === name ? drawn.current : null;
+        setDrawn({ model: name, icon: numbered(change(d?.icon ?? null)), of: d?.of ?? model });
       },
       async setIcon(next: IconDef) {
         await writable();
-        setDrawn({ model: name, icon: next });
+        setDrawn({ model: name, icon: numbered(next), of: drawn.current?.model === name ? drawn.current.of : model });
         await enqueue(() => write(model));
       },
       async exportStation(
@@ -847,6 +902,7 @@ export function useStudioStore(
             enqueue(async () => {
               // the server writes the graphic into the Diagram as its source has it
               const draw = { tool, x: at, y };
+              if (live) return inLive((text) => drawLive(omc, text, m.file!, m.name, { graphic: draw }));
               await own(() => omc.op("add_graphic", { model: m.name, from: m.file, ...draw }));
               journal.current.push({ draw });
               changed.current = await textOfModel({ model: m.name, from: m.file });

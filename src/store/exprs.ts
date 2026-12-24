@@ -58,11 +58,28 @@ export function placementText(placement: Record<string, unknown>): string | unde
   }
 }
 
+/** The record `name(…)` in an annotation's text; "" when it has none. */
+export function recordIn(annotation: string, name: string): string {
+  const string = String.raw`"(?:[^"\\]|\\.)*"`;
+  for (const { 0: found, index } of annotation.matchAll(new RegExp(`${string}|\\b${name}\\(`, "g"))) {
+    if (found.startsWith('"')) continue;
+    let depth = 0;
+    for (const t of annotation.slice(index).matchAll(new RegExp(`${string}|[()]`, "g"))) {
+      if (t[0] === "(") depth++;
+      else if (t[0] === ")" && --depth === 0) return annotation.slice(index, index + t.index + 1);
+    }
+  }
+  return "";
+}
+
+/** A Placement with its place on the diagram alone: what a move, or its undo, writes. `Placement()` takes it away. */
+export const placeIn = (placement: string) => `Placement(${recordIn(placement, "transformation")})`;
+
 export function linePoints(points: [number, number][]): string {
   return `Line(points={${points.map(([x, y]) => `{${num(toUnits(x, y)[0])}, ${num(toUnits(x, y)[1])}}`).join(", ")}})`;
 }
 
-/** `written`: the Placement's own text (placementText), for a part put back as it was. */
+/** `written`: the Placement's own text, for a part put back as it was. */
 export const addComponent = (model: string, cls: string, name: string, at: Placement, written?: string) =>
   `addComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)}, annotate=${written ?? placementAnnotation(at)})`;
 
@@ -70,6 +87,7 @@ export const addComponent = (model: string, cls: string, name: string, at: Place
 export const addPlain = (model: string, cls: string, name: string) =>
   `addComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)})`;
 
+/** The server changes only the place that is given, and keeps what else the part's annotation says (#533). */
 export const updateComponent = (
   model: string,
   cls: string,

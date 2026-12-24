@@ -12,8 +12,8 @@ import type {
 } from "../model/types.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
-import { asWritten } from "./diff.ts";
-import { GRID, placementText, snap, toPx } from "./exprs.ts";
+import { asWritten, placeKey } from "./diff.ts";
+import { GRID, placeIn, placementAnnotation, placementText, recordIn, snap, toPx, toUnits } from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import type { ArtLayer } from "../model/types.ts";
 
@@ -62,6 +62,65 @@ function placed(
     rotation: (((turn % 360) + 360) % 360) as Placement["rotation"],
     ...(flipX !== flipY ? { mirror: true } : {}),
   };
+}
+
+/** `placement`, a part's Placement as its class has it, with the part's place moved to `to`: what an updateComponent
+ *  gives. Only the origin (or, without one, the extent's position), the turn and a mirrored extent change; the size, and
+ *  a number that stays, are as they were written (#533). A part with no place yet gets one of the usual size. */
+export function movedPlace(placement: string, to: Placement): string {
+  const args = new Map<string, string>();
+  const record = recordIn(placement, "transformation").slice("transformation(".length, -1);
+  for (const [, key, value] of record.matchAll(/(\w+)\s*=\s*(.*?)\s*(?=,\s*\w+\s*=|$)/gs)) args.set(key!, value!);
+  const numbers = (key: string) => {
+    const of = args
+      .get(key)
+      ?.split(/[{},\s]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (of?.some((v) => !Number.isFinite(v)))
+      throw new Error("This part's Placement holds more than numbers: change it in the Text view");
+    return of;
+  };
+  const extent = numbers("extent");
+  if (extent?.length !== 4) return placeIn(placementAnnotation(to));
+  let [x1, y1, x2, y2] = extent as [number, number, number, number];
+  let [ox, oy] = (numbers("origin") ?? [0, 0]) as [number, number];
+  let [turn] = (numbers("rotation") ?? [0]) as [number];
+  const shown = () =>
+    placed(
+      [ox, oy],
+      [
+        [x1, y1],
+        [x2, y2],
+      ],
+      turn,
+    )!;
+  const from = shown();
+  const [cx, cy] = [(x1 + x2) / 2, (y1 + y2) / 2];
+  const [tx, ty] = toUnits(to.x, to.y);
+  const dx = to.x === from.x ? 0 : tx - ox - cx;
+  const dy = to.y === from.y ? 0 : ty - oy - cy;
+  if (!!from.mirror !== !!to.mirror) [x1, x2] = [x2, x1];
+  const more = to.rotation - shown().rotation;
+  if (more && (cx || cy)) {
+    // a turn goes round the origin: it moves to the part's centre first, or the part would swing round the corner
+    const a = (turn * Math.PI) / 180;
+    ox += cx * Math.cos(a) - cy * Math.sin(a);
+    oy += cx * Math.sin(a) + cy * Math.cos(a);
+    [x1, y1, x2, y2] = [x1 - cx, y1 - cy, x2 - cx, y2 - cy];
+  }
+  if (more) turn = (((turn + more) % 360) + 360) % 360;
+  if (args.has("origin") || turn || more) [ox, oy] = [ox + dx, oy + dy];
+  else [x1, y1, x2, y2] = [x1 + dx, y1 + dy, x2 + dx, y2 + dy];
+  const n = (v: number) => String(+v.toFixed(6));
+  const put = (key: string, now: number[], text: string) => {
+    const was = numbers(key) ?? now.map(() => 0);
+    if (now.some((v, i) => v !== was[i])) args.set(key, text);
+  };
+  put("origin", [ox, oy], `{${n(ox)}, ${n(oy)}}`);
+  put("extent", [x1, y1, x2, y2], `{{${n(x1)}, ${n(y1)}}, {${n(x2)}, ${n(y2)}}}`);
+  put("rotation", [turn], Number.isInteger(turn) ? turn.toFixed(1) : n(turn));
+  return `Placement(transformation(${[...args].map(([key, value]) => `${key}=${value}`).join(", ")}))`;
 }
 
 /** A wire's bends from `getNthConnectionAnnotation`: `{Line(true, {0,0}, 0, {{x,y},…}, …)}`, ends dropped. */
@@ -412,8 +471,8 @@ async function fromInstance(
     Object.assign(connectors, look.connectors);
     const t = e.annotation?.Placement?.transformation;
     const placement = (t && placed(t.origin, t.extent, t.rotation)) ?? auto(index);
-    const written = t && placementText(e.annotation!.Placement!);
-    if (written) asWritten.set(placement, written);
+    const written = t ? placementText(e.annotation!.Placement!) : "";
+    if (written !== undefined) asWritten.set(placeKey(name, e.name, placement), written);
     index++;
     const each: string[] = [];
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));

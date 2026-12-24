@@ -8,7 +8,7 @@ import type { ComponentInst, StudioModel } from "../src/model/types.ts";
 import type { OmcCalls } from "../src/omc/omc.ts";
 import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
-import { asWritten, restoreExprs, type Graph } from "../src/store/diff.ts";
+import { asWritten, placeKey, restoreExprs, type Graph } from "../src/store/diff.ts";
 import * as x from "../src/store/exprs.ts";
 import {
   addVariableExprs,
@@ -319,13 +319,19 @@ test("undo puts a moved part's Placement back as its class had it (#415)", () =>
     },
   };
   const at = { x: 0, y: -40, rotation: 90 as const };
-  asWritten.set(at, x.placementText(placement)!);
+  asWritten.set(placeKey("M", "u", at), x.placementText(placement)!);
   const then: Graph = { parts: { u: { class: "A.In", params: {}, placement: at } }, wires: [] };
   const now: Graph = { parts: { u: { class: "A.In", params: {}, placement: { ...at, x: 40 } } }, wires: [] };
-  const written =
-    "annotate=Placement(transformation=transformation(extent={{-20.5, 0}, {20, 40}}, rotation=90), iconTransformation=iconTransformation(origin={0, 100}, extent={{-10, -10}, {10, 10}})))";
-  assert.deepEqual(restoreExprs("M", now, then), [`updateComponent(u, A.In, M, ${written}`]);
-  assert.deepEqual(restoreExprs("M", { parts: {}, wires: [] }, then), [`addComponent(u, A.In, M, ${written}`]);
+  const place = "transformation(extent={{-20.5, 0}, {20, 40}}, rotation=90)";
+  // a move back gives the place alone: the server keeps the rest as it is
+  assert.deepEqual(restoreExprs("M", now, then), [`updateComponent(u, A.In, M, annotate=Placement(${place}))`]);
+  assert.deepEqual(restoreExprs("M", { parts: {}, wires: [] }, then), [
+    `addComponent(u, A.In, M, annotate=Placement(transformation=${place}, iconTransformation=iconTransformation(origin={0, 100}, extent={{-10, -10}, {10, 10}})))`,
+  ]);
+  // it had no Placement: none is left
+  asWritten.set(placeKey("M", "u", at), "");
+  assert.deepEqual(restoreExprs("M", now, then), ["updateComponent(u, A.In, M, annotate=Placement())"]);
+  asWritten.clear();
   // a placement written here says 90.0, and one that is no plain value isn't written back
   assert.match(x.placementText({ visible: true, transformation: { rotation: 90 } })!, /visible=true.*rotation=90\.0/);
   assert.equal(x.placementText({ visible: { $kind: "call" }, transformation: {} }), undefined);
@@ -540,6 +546,42 @@ test("a part dropped on another goes to the next free spot, on the grid", () => 
   assert.deepEqual(freeSpot(m, { x: 1000, y: 1000 }), { x: 1000, y: 1000, rotation: 0 });
   assert.deepEqual(freeSpot(m, { x: 203, y: 4 }), { x: 620, y: 0, rotation: 0 }); // R1 and L1 are in the way, so along
   assert.equal(freeSpot(m).x % 20, 0);
+});
+
+test("a move changes the origin or the extent's position, a turn and a flip the way it faces, and never the size (#533)", async () => {
+  const { movedPlace } = await import("../src/store/read.ts");
+  const at = (px: number, py: number, rotation: 0 | 90 | 180 | 270 = 0, mirror = false) => ({
+    ...{ x: px, y: py, rotation },
+    ...(mirror ? { mirror } : {}),
+  });
+  const moved = (was: string, to: ReturnType<typeof at>) =>
+    movedPlace(`Placement(visible = false, transformation(${was}), iconTransformation(origin = {0, 100}))`, to);
+  const says = (now: string) => `Placement(transformation(${now}))`;
+  // no origin, as MSL writes it: the extent moves, by the axis that was dragged alone (its centre is -38, 0)
+  const wide = "extent = {{-60, -20}, {-16, 20}}";
+  assert.equal(moved(wide, at(-40, 0)), says("extent={{-42, -20}, {2, 20}}"));
+  assert.equal(moved(wide, at(-80, -20)), says("extent={{-60, -10}, {-16, 30}}"));
+  // a turn, a flip: it stays where it is, off the grid or not
+  assert.equal(moved(wide, at(-80, 0, 90)), says("extent={{-22, -20}, {22, 20}}, origin={-38, 0}, rotation=90.0"));
+  assert.equal(moved(wide, at(-80, 0, 0, true)), says("extent={{-16, -20}, {-60, 20}}"));
+  // with an origin only that moves, and a number that stays is as it was written
+  const own = "origin = {-40, 1.50}, extent = {{-14, -10.0}, {14, 10}}, rotation = 90";
+  assert.equal(moved(own, at(40, 0, 90)), says("origin={20, 1.5}, extent={{-14, -10.0}, {14, 10}}, rotation=90"));
+  assert.equal(
+    moved(own, at(-80, 0, 180)),
+    says("origin={-40, 1.50}, extent={{-14, -10.0}, {14, 10}}, rotation=180.0"),
+  );
+  assert.equal(
+    moved("extent = {{10, 10}, {-10, -10}}, rotation = -90", at(0, 0, 180)),
+    says("extent={{10, 10}, {-10, -10}}, rotation=0.0"),
+  );
+  // no place yet
+  assert.equal(movedPlace("", at(20, 0)), says("origin={10, 0}, extent={{-10, -10}, {10, 10}}"));
+  assert.throws(() => moved("extent = {{-a, -a}, {a, a}}", at(0, 0)), /Text view/);
+  assert.equal(
+    x.recordIn('Dialog(group = "Placement("), Placement(iconTransformation(origin = {0, 1}))', "transformation"),
+    "",
+  );
 });
 
 test("Look port placement is written as each entry's iconTransformation", () => {

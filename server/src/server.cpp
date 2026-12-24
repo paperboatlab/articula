@@ -575,7 +575,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
-      out["result"] = omc.call(expr);
+      out["result"] = page_call(omc, expr);
     } else if (entry) {
       std::optional<AskedToRun> asked;
       // asking after a served export, or stopping it, runs nothing

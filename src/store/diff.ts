@@ -9,9 +9,12 @@ export type PartSnap = { class: string; params: Record<string, string>; placemen
 export type WireSnap = { a: string; b: string; points?: [number, number][] };
 export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[] };
 
-/** Each placement's text as its class had it (exprs.ts placementText), to put the part back so. Beside the placement and
- *  not in it: a step of the history is what the canvas shows, and a pin moved on the icon changes only this. */
-export const asWritten = new WeakMap<Placement, string>();
+/** Each part's Placement as its class last had it, by where the canvas showed the part (`placeKey`), to put it back so;
+ *  "": it had none. Beside the placement and not in it: a step of the history is what the canvas shows, and a pin moved
+ *  on the icon changes only this. */
+export const asWritten = new Map<string, string>();
+export const placeKey = (model: string, part: string, p: Placement) =>
+  [model, part, p.x, p.y, p.rotation, !!p.mirror].join(" ");
 
 const key = (w: WireSnap) => [w.a, w.b].sort().join("|");
 export const same = (p: Placement, q: Placement) =>
@@ -40,13 +43,16 @@ export function restoreExprs(model: string, now: Graph, then: Graph): string[] {
   for (const name of Object.keys(now.parts)) if (!then.parts[name]) out.push(x.deleteComponent(model, name));
   for (const [name, p] of Object.entries(then.parts)) {
     const was = now.parts[name];
+    const written = asWritten.get(placeKey(model, name, p.placement));
     if (!was) {
-      out.push(x.addComponent(model, p.class, name, p.placement, asWritten.get(p.placement)));
+      out.push(x.addComponent(model, p.class, name, p.placement, written || undefined));
       for (const [k, v] of Object.entries(p.params)) out.push(put(model, name, k, v, !!p.each?.includes(k), false));
       continue;
     }
-    if (!same(was.placement, p.placement))
-      out.push(x.updateComponent(model, p.class, name, p.placement, undefined, asWritten.get(p.placement)));
+    if (!same(was.placement, p.placement)) {
+      const place = written === undefined ? undefined : x.placeIn(written);
+      out.push(x.updateComponent(model, p.class, name, p.placement, undefined, place));
+    }
     for (const [k, v] of Object.entries(p.params)) {
       const each = !!p.each?.includes(k),
         wasEach = !!was.each?.includes(k);

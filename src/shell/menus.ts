@@ -23,6 +23,10 @@ export const commandItems = (commands: Command[]): SearchItem[] =>
     .map((c) => ({
       id: c.id,
       label: c.label,
+      alias: c.alias,
+      description: c.description,
+      first: c.first,
+      menu: MENUS.find((m) => m.id === c.menu)?.label,
       group: c.group === EXAMPLES_TO_INSTALL ? EXAMPLES_TO_INSTALL_LABEL : "Commands",
       scope: "Commands",
       shortcut: c.shortcut,

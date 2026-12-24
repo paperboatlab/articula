@@ -67,7 +67,7 @@ test("search finds a part by its name first, then its path", () => {
     "Modelica.Electrical.Polyphase.Basic.Resistor",
   ]);
   assert.equal(search(names, "resistor").length, 3);
-  assert.deepEqual(search(names, "rotational inertia"), []);
+  assert.deepEqual(search(names, "rotational inertia"), ["Modelica.Mechanics.Rotational.Components.Inertia"]);
   assert.deepEqual(search(names, "Rotational.Components"), ["Modelica.Mechanics.Rotational.Components.Inertia"]);
   assert.deepEqual(search(names, ""), []);
 });

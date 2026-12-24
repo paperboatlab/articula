@@ -94,6 +94,19 @@ test("library: searchComponents ranks exact short name first, then prefix, words
   assert.ok(flangeHits.some((h) => h.name === "Inertia"));
 });
 
+test("library: parts with one name stand in the tree's order, so a path typed whole finds its own", () => {
+  const joint = "Modelica.Mechanics.MultiBody.Joints.Revolute";
+  const first = (typed: string, ...names: string[]) => {
+    const items = names.map((name) => makeComponentItem(name));
+    return searchComponents(items, typed)[0].full;
+  };
+  for (const typed of ["Revolute", "Joints.Revolute", joint])
+    assert.equal(first(typed, "Modelica.Mechanics.MultiBody.Joints.Constraints.Revolute", joint), joint);
+  // the part, not the type of its value
+  const mass = "Modelica.Mechanics.Translational.Components.Mass";
+  assert.equal(first("mass", "Modelica.Units.SI.Mass", mass), mass);
+});
+
 test("library: searchComponents respects category filter", () => {
   const items: ComponentCardItem[] = DEFAULT_MSL_CLASSES.map((cls) => makeComponentItem(cls));
 

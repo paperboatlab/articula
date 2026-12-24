@@ -26,7 +26,6 @@ export type FilesRailProps = {
   fileSteps: FileHistory;
   /** Its width, and the drag of its inner edge that changes it. */
   filesW: number;
-  widest: { l?: number };
   fit: ReturnType<typeof usePanelFit>;
   git: GitState | null;
   libraries: number;
@@ -77,7 +76,6 @@ export function FilesRail(o: FilesRailProps) {
     fileSteps,
     filesW,
     fit,
-    widest,
     git,
     libraries,
     model,
@@ -119,7 +117,7 @@ export function FilesRail(o: FilesRailProps) {
       onTab={setRail}
       collapsed={railHidden}
       width={filesW}
-      maxWidth={widest.l}
+      roomWidth={fit.panel("l").roomWidth}
       onWidth={setFilesW}
       overlay={fit.overlay === "l"}
       onFold={() => fit.fold("l")}

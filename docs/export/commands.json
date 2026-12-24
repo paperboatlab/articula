@@ -12,6 +12,13 @@
       "keys": [
         "Ctrl N"
       ],
+      "description": "Starts a new, empty model.",
+      "alias": [
+        "create",
+        "blank",
+        "start over",
+        "new file"
+      ],
       "from": "kit"
     },
     {
@@ -22,6 +29,13 @@
       ],
       "keys": [
         "Ctrl O"
+      ],
+      "description": "Opens a file in a tab.",
+      "alias": [
+        "load",
+        "browse",
+        "import",
+        "pick a file"
       ],
       "from": "kit"
     },
@@ -34,6 +48,13 @@
       "keys": [
         "Ctrl Shift O"
       ],
+      "description": "Shows a folder's files at the left.",
+      "alias": [
+        "directory",
+        "workspace",
+        "load folder",
+        "browse folder"
+      ],
       "from": "kit"
     },
     {
@@ -44,6 +65,13 @@
       ],
       "keys": [],
       "when": "Malachite is installed",
+      "description": "Opens one of your hubs, here or on another computer.",
+      "alias": [
+        "open hub",
+        "server",
+        "shared",
+        "join"
+      ],
       "from": "kit"
     },
     {
@@ -56,6 +84,13 @@
         "Ctrl S"
       ],
       "when": "a file is open",
+      "description": "Writes the open file.",
+      "alias": [
+        "write",
+        "keep changes",
+        "store",
+        "save changes"
+      ],
       "from": "kit"
     },
     {
@@ -68,6 +103,13 @@
         "Ctrl Shift S"
       ],
       "when": "a file is open",
+      "description": "Writes a copy under another name and goes on in it.",
+      "alias": [
+        "save a copy",
+        "duplicate",
+        "another name",
+        "new name"
+      ],
       "from": "kit"
     },
     {
@@ -80,6 +122,13 @@
         "Ctrl W"
       ],
       "when": "a file is open",
+      "description": "Closes the tab. Unsaved work is asked for first.",
+      "alias": [
+        "close tab",
+        "dismiss",
+        "shut",
+        "done"
+      ],
       "from": "kit"
     },
     {
@@ -89,6 +138,13 @@
         "File"
       ],
       "keys": [],
+      "description": "Closes the folder or hub. Its files stay as they are.",
+      "alias": [
+        "leave",
+        "exit",
+        "close project",
+        "close workspace"
+      ],
       "from": "kit"
     },
     {
@@ -99,6 +155,13 @@
       ],
       "keys": [
         "Ctrl ,"
+      ],
+      "description": "Theme, text size, editor and the rest.",
+      "alias": [
+        "preferences",
+        "options",
+        "configure",
+        "customize"
       ],
       "from": "kit"
     },
@@ -186,6 +249,13 @@
         "Edit"
       ],
       "keys": [],
+      "description": "The editor takes the usual keys.",
+      "alias": [
+        "default keys",
+        "normal keys",
+        "keymap",
+        "keybindings"
+      ],
       "from": "kit"
     },
     {
@@ -195,6 +265,13 @@
         "Edit"
       ],
       "keys": [],
+      "description": "The editor takes Vim's keys.",
+      "alias": [
+        "vim mode",
+        "vi",
+        "modal editing",
+        "keymap"
+      ],
       "from": "kit"
     },
     {
@@ -204,6 +281,13 @@
         "Edit"
       ],
       "keys": [],
+      "description": "The editor takes Helix's keys.",
+      "alias": [
+        "helix mode",
+        "hx",
+        "modal editing",
+        "keymap"
+      ],
       "from": "kit"
     },
     {
@@ -317,6 +401,14 @@
       ],
       "keys": [
         "Ctrl Shift F"
+      ],
+      "description": "Hides everything but what you work on. The same key brings it back.",
+      "alias": [
+        "full screen",
+        "fullscreen",
+        "hide panels",
+        "zen",
+        "distraction free"
       ],
       "from": "kit"
     },
@@ -450,6 +542,13 @@
       "keys": [
         "F1"
       ],
+      "description": "The guide of this app.",
+      "alias": [
+        "docs",
+        "manual",
+        "documentation",
+        "tutorial"
+      ],
       "from": "kit"
     },
     {
@@ -476,6 +575,13 @@
       "menu": [],
       "keys": [],
       "when": "the shown tab is a preview",
+      "description": "Keeps the previewed file's tab, so the next file doesn't replace it.",
+      "alias": [
+        "keep tab",
+        "pin tab",
+        "stop preview",
+        "hold open"
+      ],
       "from": "kit"
     },
     {
@@ -488,6 +594,13 @@
         "Ctrl Shift E"
       ],
       "when": "a folder or hub is open",
+      "description": "Goes to the files, shown at the left.",
+      "alias": [
+        "file tree",
+        "explorer",
+        "sidebar",
+        "browser"
+      ],
       "from": "kit"
     },
     {
@@ -500,6 +613,13 @@
         "Alt A"
       ],
       "when": "a folder or hub is open",
+      "description": "Goes to another app on these files, or to a file opened lately.",
+      "alias": [
+        "other app",
+        "change app",
+        "go to app",
+        "open in"
+      ],
       "from": "kit"
     },
     {
@@ -516,6 +636,13 @@
         "View"
       ],
       "keys": [],
+      "description": "A picture of the window to draw arrows and words on.",
+      "alias": [
+        "picture",
+        "capture",
+        "screen shot",
+        "draw on window"
+      ],
       "from": "kit"
     },
     {
@@ -525,6 +652,13 @@
         "View"
       ],
       "keys": [],
+      "description": "Copies a picture of the window to the clipboard.",
+      "alias": [
+        "copy picture",
+        "print screen",
+        "screen grab",
+        "capture window"
+      ],
       "from": "kit"
     },
     {
@@ -534,6 +668,13 @@
         "View"
       ],
       "keys": [],
+      "description": "Takes the last screenshot again and puts your marks back on it.",
+      "alias": [
+        "redo screenshot",
+        "take again",
+        "repeat capture",
+        "same picture"
+      ],
       "from": "kit"
     }
   ]

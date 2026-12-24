@@ -305,7 +305,9 @@ function FileStage({
   follow.current = actions.follow;
   const missed = useRef(0); // the looks in a row that found no file
   const took = useRef(0); // the last reading of the file, in ms
-  // what omc says of the file's text, which the other views' reading of it asks: a large one isn't parsed twice
+  const shows = useRef(active);
+  shows.current = active;
+  // while another view shows, what omc said as that view read the file: a large text isn't parsed twice
   const told = useRef<{ text: string; said: Promise<Message[] | null> }>(undefined);
   // just shown, or another view's edit just saved: the text takes no typing until it has been read again
   const [behind, setBehind] = useState(false);
@@ -350,7 +352,7 @@ function FileStage({
   // checked on a pause, not only on Save: marks where omc says, the same as cards in Messages
   const lint = useTextMarks(view, {
     parse: async (value) =>
-      (value === told.current?.text ? await told.current.said : null) ?? (await parse.current(value)),
+      (!shows.current && value === told.current?.text ? await told.current.said : null) ?? (await parse.current(value)),
     onMessages: (messages) => said.current?.(messages),
     checked,
     file: model.file,

@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { skipServer, startApp, tempDir } from "./browser.ts";
+import { openNotch } from "./notch-open.ts";
 
 const skip = skipServer("followFile.test.ts", { omc: true });
 
@@ -33,11 +34,11 @@ async function until(what: string, right: () => Promise<boolean> | boolean) {
   assert.fail(what);
 }
 
-async function open(prefix: string) {
+async function open(prefix: string, text = rig()) {
   const tmp = tempDir(prefix);
   const file = path.join(tmp, "work", "Rig.mo");
   fs.mkdirSync(path.dirname(file));
-  fs.writeFileSync(file, rig());
+  fs.writeFileSync(file, text);
   const { page, close } = await startApp(file, tmp);
   await node(page, "one").waitFor({ timeout: 120_000 });
   await page.waitForTimeout(1500); // the first layout settles
@@ -225,6 +226,58 @@ test("half-typed text, another name for the class and a file that is gone leave 
     write(rig({ d: at(70, 60) }));
     await until("the file is back", async () => (await place("d")) !== still);
     assert.equal(await notice.count(), 0);
+  } finally {
+    await close();
+  }
+});
+
+test("code that comes from outside asks to be allowed, and again when it changes; a run ends before its model is read again (#615)", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  // every input wired: it runs
+  const whole = (says: Parameters<typeof rig>[0] = {}) =>
+    rig(says).replace("equation\n", "equation\n  connect(one.y, c.u);\n");
+  const { page, close, place, marked, write } = await open("articula-follow-code-", whole());
+  try {
+    const notice = page.locator(".code-notice");
+    const still = await place("d");
+    // a run: the model stays as it was started until it ends
+    await page.locator(".notch-peek").getByText("balanced").waitFor({ timeout: 120_000 });
+    await openNotch(page);
+    await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
+    const ended = async () => /completed/.test((await page.locator(".sim-status").allInnerTexts()).join());
+    await page.waitForTimeout(500);
+    write(whole({ d: at(70, -60) }));
+    await until("the file shows after the run", async () => {
+      if ((await place("d")) === still) return false;
+      assert.ok(await ended(), "the run had ended");
+      return true;
+    });
+
+    const code = (mark: string) =>
+      whole({
+        d: at(70, 60),
+        more: `
+  function f
+    output Real y;
+    external "C" y = ${mark}() annotation(Include = "static double ${mark}(void) { return 1; }");
+  end f;
+  parameter Real v = f();`,
+      });
+    const was = await place("d");
+    write(code("one"));
+    await notice.waitFor({ timeout: 30_000 });
+    await until("the parts show as they are in the file", async () => (await place("d")) !== was);
+    assert.equal(await page.locator(".react-flow__node").count(), 3);
+    await notice.getByRole("button", { name: "Allow" }).click();
+    await notice.waitFor({ state: "detached", timeout: 60_000 });
+    write(code("two"));
+    await notice.getByText("The code you allowed has changed.").waitFor({ timeout: 30_000 });
+    write(whole());
+    await notice.waitFor({ state: "detached", timeout: 30_000 });
+    assert.equal(await place("d"), still);
+    assert.ok(!(await marked()));
   } finally {
     await close();
   }

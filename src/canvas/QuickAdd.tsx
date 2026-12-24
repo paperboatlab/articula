@@ -39,6 +39,7 @@ export function QuickAdd({ names, wire, plan, onPlace, onRefused, at, onClose }:
   return (
     <Search
       items={items}
+      app="articula"
       at={place}
       limit={12}
       action={wire ? "insert" : "add"}

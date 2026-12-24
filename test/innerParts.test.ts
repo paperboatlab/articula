@@ -73,17 +73,16 @@ test("a World is added as the `world` its parts look for, and the rest of the fi
     await node("W2").waitFor();
     assert.deepEqual(worlds(await saved()), { names: ["world", "W1", "W2"], rest: DROP });
 
-    // taken back and made again it is `inner` still. The layout isn't compared: an undo past a save, and a redo, write
-    // the file in omc's (an older fault, of every part)
+    // taken back, the file is as it was; made again, the World is `inner` still and nothing else is changed
     const press = async (keys: string, name: string, state: "visible" | "detached") => {
       await page.locator(".canvas").focus();
       await page.keyboard.press(keys);
       await node(name).waitFor({ state });
     };
     for (const name of ["W2", "W1", "world"]) await press("ControlOrMeta+z", name, "detached");
-    assert.doesNotMatch(await saved(), /World/);
+    assert.equal(await saved(), DROP);
     await press("ControlOrMeta+Shift+z", "world", "visible");
-    assert.match(await saved(), /^ {2}inner Modelica\.Mechanics\.MultiBody\.World world /m);
+    assert.deepEqual(worlds(await saved()), { names: ["world"], rest: DROP });
   } finally {
     await close();
     fs.rmSync(tmp, { recursive: true, force: true });

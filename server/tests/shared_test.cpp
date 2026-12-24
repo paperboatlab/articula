@@ -60,8 +60,8 @@ json request_of(const Hub& hub, const std::string& op) {
           {"expr", "getClassNames()"}};
 }
 
-// The host's Paperboat, which answers `list --guest <the hub>` with `rows` (none: an older one, which has no list), the
-// examples and the packages that bring a library
+// The host's Paperboat, which answers `list --guest <the hub>` with `rows` (none: 0.15.1, which has no list and says so in
+// these words, on stdout, with 2), the examples and the packages that bring a library
 struct HostPaperboat {
   fs::path cli;
   SetEnv bin;
@@ -70,13 +70,18 @@ struct HostPaperboat {
     const json owned = json::array({{{"kind", "modelica-library"}, {"name", "Named"}, {"owner", "named-in-hub"}},
                                     {{"kind", "modelica-library"}, {"name", "Heat"}, {"owner", "heat"}},
                                     {{"kind", "modelica-library"}, {"name", "Thesis"}, {"owner", "thesis"}}});
+    std::ofstream(hub.base / "no-command.json") << R"({
+  "error": "no command 'list' · paperboat help lists them",
+  "msg": "paperboat.msg.no-command"
+}
+)";
     std::ofstream(cli) << "#!/bin/sh\ncase \"$*\" in\n"
                        << (rows
                                ? "  \"list --guest " + hub.root.string() + " --json\") echo '" + rows->dump() + "' ;;\n"
                                : "")
                        << "  \"example list --app articula --index --json\") echo '" << examples.dump() << "' ;;\n"
                        << "  \"addon list modelica-library --json\") echo '" << owned.dump() << "' ;;\n"
-                       << "  *) echo '{\"error\":\"unknown command\"}'; exit 2 ;;\nesac\n";
+                       << "  *) cat '" << (hub.base / "no-command.json").string() << "'; exit 2 ;;\nesac\n";
     fs::permissions(cli, fs::perms::owner_all);
   }
 };
@@ -613,16 +618,17 @@ TEST_CASE("a guest hears how the container engine does, not why it failed nor wh
 
 TEST_CASE("a guest's examples are Paperboat's and the hub's own, and Copy takes no other", "[shared]") {
   const Hub hub;
-  const auto example = [](const std::string& id, const std::string& path, const char* source) {
-    return json{{"id", id},
-                {"name", id},
-                {"app", "articula"},
-                {"path", path},
-                {"root", "/srv"},
-                {"source", source},
-                {"package", id.substr(0, id.find('/'))},
-                {"index", "group"},
-                {"install", "paperboat package install x"}};
+  // as 0.15.1 gives them: one of a package that isn't installed has no path, and Paperboat's own are in no package
+  const auto example = [](const std::string& id, const std::string& path, const std::string& source) {
+    json row = {{"app", "articula"}, {"description", "A model"}, {"id", id}, {"kind", ""}, {"name", id}};
+    row["source"] = source;
+    row["path"] = path.empty() ? json() : json(path);
+    row["root"] = path.empty() ? json() : json("/srv");
+    row["package"] = source == "examples" ? json() : json(id.substr(0, id.find('/')));
+    row["version"] = source == "examples" ? json() : json("0.2.3");
+    if (source == "index")
+      row.update({{"cache", false}, {"index", "group"}, {"install", "paperboat package install " + id}});
+    return row;
   };
   const json all = json::array({example("modelica/tank", "/srv/examples/tank", "examples"),
                                 example("rig/stand", hub.at("parts"), "local"),
@@ -644,6 +650,9 @@ TEST_CASE("a guest's examples are Paperboat's and the hub's own, and Copy takes 
   CHECK(copy("modelica/tank").empty());
   CHECK(copy("thesis/pole") == "no-example");
   CHECK(copy("no/such") == "no-example");
+  json copied = example("modelica/tank", hub.at("tank"), "examples");
+  copied["root"] = "/data/ada/paperboat/cache/examples";
+  CHECK(mo::guest_result(hub.shared, "example_copy", copied) == json{{"path", hub.at("tank")}});
 }
 
 TEST_CASE("the writer is told to wait before a write and to go on after it", "[shared]") {

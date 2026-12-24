@@ -768,3 +768,24 @@ TEST_CASE(
   CHECK(mo::lookup_noise(messages[0]));
   CHECK_FALSE(mo::lookup_noise(messages[1]));
 }
+
+TEST_CASE("omc's look for its package index, as it loads a library, is no error", "[omc]") {
+  // omc 1.27.1's words, in its container; another address that can't be reached is an error still
+  const auto said = mo::parse_messages(
+      "Error: Curl error for URL https://libraries.openmodelica.org/index/v1/index.json: Couldn't resolve host name\n"
+      "Error: Failed to download package index https://libraries.openmodelica.org/index/v1/index.json to file "
+      "/w/index.json.\n"
+      "Error: Curl error for URL https://example.org/data.csv: Couldn't resolve host name\n");
+  REQUIRE(said.size() == 3);
+  CHECK(mo::index_lookup(said[0]));
+  CHECK(mo::index_lookup(said[1]));
+  CHECK_FALSE(mo::index_lookup(said[2]));
+
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadModel(Modelica)") == "true");
+  for (const auto& message : omc.messages()) {
+    INFO(message.text);
+    CHECK(message.level != "error");
+  }
+}

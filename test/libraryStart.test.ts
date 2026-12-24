@@ -95,6 +95,25 @@ test("a fresh start on a folder finds every part of the library, with no model o
       await page.keyboard.press("Escape");
       await page.locator(".canvas").focus();
     }
+    assert.equal(await errors.count(), 0, "nor does the first model");
+  } finally {
+    await close();
+  }
+});
+
+test("a start on a model leaves no number on the Console's key", { skip, timeout: 180_000 }, async () => {
+  const tmp = tempDir("articula-quiet-");
+  const file = path.join(tmp, "work", "Tank.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, "model Tank\n  Real h(start = 1);\nequation\n  der(h) = -h;\nend Tank;\n");
+  const { page, close } = await startApp(file, tmp);
+  try {
+    page.setDefaultTimeout(60_000);
+    await page.getByRole("main", { name: "Tank" }).waitFor();
+    await page.getByRole("tab", { name: "Library" }).click();
+    await page.locator(".library .tree-num").first().waitFor(); // the library is read
+    await page.waitForTimeout(1000); // what omc said of it comes after the answer
+    assert.equal(await page.locator(".bar .badge.bad").count(), 0, "omc finds no package index: no fault of the model");
   } finally {
     await close();
   }

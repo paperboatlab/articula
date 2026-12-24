@@ -659,7 +659,8 @@ json guest_examples(const Shared& shared, const json& all) {
   json out = json::array();
   for (const json& x : all) {
     if (!x.is_object() || !x.contains("id") || !x["id"].is_string()) continue;
-    const std::string id = x["id"], path = x.value("path", "");
+    const auto at = x.find("path");  // null for one of a package that isn't installed
+    const std::string id = x["id"], path = at != x.end() && at->is_string() ? at->get<std::string>() : "";
     const bool named = known.told() ? known.example(id)
                                     : x.value("source", "") == "examples" ||
                                           (!path.empty() && in_hub(shared, real_path(path).string()));
@@ -676,6 +677,7 @@ json guest_examples(const Shared& shared, const json& all) {
 
 json guest_result(const Shared& shared, const std::string& op, json result, const std::set<std::string>& loaded) {
   if (op == "examples") return guest_examples(shared, result);
+  if (op == "example_copy") return {{"path", result.value("path", "")}};  // the new folder, not where it came from
   if (op == "packages") {
     json kept = json::array();
     GuestLibraries named(shared, loaded);

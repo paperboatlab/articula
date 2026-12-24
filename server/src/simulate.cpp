@@ -101,31 +101,80 @@ std::string stimulus(const json& s, bool boolean) {
   throw say("articula.msg.bad-request", {{"why", "stimulus is constant, step, ramp or sine, not " + kind}});
 }
 
+// An input of the model as it is built: one for each element of an array and each field of a record.
 struct Input {
-  bool boolean = false;
-  std::string held;      // an enumeration's value it is held at (a Digital signal's '0'); a stimulus drives the others
-  std::size_t dims = 0;  // of an array
-  bool own = true;       // the model's, not a base's
+  std::string name;     // u, x[2], p.a
+  std::string base;     // u, x, p: a stimulus is set for this
+  std::string type;     // Real, Integer or Boolean, which take a stimulus; "" for any other
+  std::string value;    // what it is held at without one; "" for one the model gives a value
+  bool as_omc = false;  // omc holds it there by itself, in a run of the model alone
 };
 
-// Adds the inputs `cls` has, its bases' too: a RealInput or other ...Input connector, or `input Real u`. True when each
-// is `model`'s own Real, Integer or Boolean: all there is to know about them.
-bool list_inputs(Omc& omc, const std::string& cls, const std::string& model, std::set<std::string>& visited,
-                 std::map<std::string, Input>& out) {
-  if (!visited.insert(cls).second) return true;
-  static const std::set<std::string> simple = {"Real",      "Integer",      "Boolean",
-                                               "RealInput", "IntegerInput", "BooleanInput"};
-  bool plain = true;
+// Whether a variable of `cls`, its own or a base's, may be an input. Most models have none, and this is quick to ask;
+// which of them are inputs, only the model as it is built says.
+bool may_have_inputs(Omc& omc, const std::string& cls, std::set<std::string>& seen) {
   for (const auto& c : parse_value(omc.call("getComponents(" + cls + ")")).items) {
-    if (c.size() < 12 || c[3].atom == "protected") continue;
-    const std::string type = c[0].atom, name = type.substr(type.rfind('.') + 1);
-    if (!name.ends_with("Input") && c[10].atom != "input") continue;
-    out[c[1].atom] = {name == "BooleanInput" || type == "Boolean", "", c[11].size(), cls == model};
-    plain = plain && cls == model && simple.contains(name) && c[11].size() == 0;
+    if (c.size() < 11 || c[3].atom == "protected") continue;
+    if (c[10].atom == "input") return true;
+    if (seen.insert(c[0].atom).second && omc.call("isConnector(" + c[0].atom + ")") == "true") return true;
   }
   for (const auto& base : parse_value(omc.call("getInheritedClasses(" + cls + ")")).items)
-    if (!base.atom.empty()) plain = list_inputs(omc, base.atom, model, visited, out) && plain;
-  return plain;
+    if (!base.atom.empty() && seen.insert(base.atom).second && may_have_inputs(omc, base.atom, seen)) return true;
+  return false;
+}
+
+// Where what starts at `i` of Modelica text ends: a string, a 'quoted name', a bracket with all in it, or a character.
+std::size_t past(std::string_view text, std::size_t i) {
+  const char c = text[i++];
+  if (c == '"' || c == '\'') {
+    while (i < text.size() && text[i] != c) i += text[i] == '\\' ? 2 : 1;
+    ++i;
+  } else if (c == '(' || c == '[' || c == '{') {
+    while (i < text.size() && text[i] != ')' && text[i] != ']' && text[i] != '}') i = past(text, i);
+    ++i;
+  }
+  return std::min(i, text.size());
+}
+
+// `text` from `at` up to the first of `ends` outside strings, names and brackets, or to its end.
+std::string_view up_to(std::string_view text, std::size_t at, std::string_view ends) {
+  std::size_t end = at;
+  while (end < text.size() && ends.find(text[end]) == std::string_view::npos) end = past(text, end);
+  return text.substr(at, end - at);
+}
+
+struct Declared {
+  std::string name, type, start;
+  bool valued;  // the model gives it a value
+};
+
+// The inputs in `flat`, the model as instantiateModel prints it: `  input Real x[2](unit = "V", start = 5.0) = 3.0;`
+// for each. The model is the last class there, after the functions it calls; its equations start at column 0.
+std::vector<Declared> declared_inputs(std::string_view flat) {
+  std::vector<Declared> out;
+  const std::size_t last = flat.rfind("\nclass ");
+  constexpr std::string_view lead = "  input ";
+  for (std::size_t i = last == std::string_view::npos ? 0 : last + 1; i < flat.size(); i = past(flat, i)) {
+    if (flat[i] != '\n') continue;
+    if (i + 1 < flat.size() && flat[i + 1] != ' ') break;
+    if (flat.substr(i + 1, lead.size()) != lead) continue;
+    const std::string_view line = up_to(flat, i + 1 + lead.size(), ";");
+    const std::string_view type = up_to(line, 0, " "), name = up_to(line, std::min(type.size() + 1, line.size()), " (");
+    std::size_t at = std::min(type.size() + 1 + name.size(), line.size());
+    std::string start;
+    if (at < line.size() && line[at] == '(') {
+      const std::size_t end = past(line, at);
+      for (++at; at < end;) {
+        const std::string_view one = up_to(line.substr(0, end - 1), at, ",");
+        if (const auto attribute = split_named(one); attribute && attribute->first == "start")
+          start = attribute->second;
+        at += one.size() + 1;
+      }
+      at = end;
+    }
+    out.push_back({std::string(name), std::string(type), start, trim(line.substr(at)).starts_with("=")});
+  }
+  return out;
 }
 
 // The elements of a class in getModelInstance's JSON.
@@ -135,69 +184,65 @@ const json& elements_of(const json& cls) {
   return at == cls.end() || !at->is_array() ? none : *at;
 }
 
-// The component `name` of a class there, its own or a base's; null when it has none. `started`: it has a start value.
-const json* component_of(const json& cls, const std::string& name, bool& started) {
-  const json::json_pointer modifiers("/modifiers");
+// The type of the component `name` (x[2], p.a) of a class there, its own or a base's; null when it has none.
+const json* type_of(const json& cls, std::string_view name) {
+  const std::string_view first = up_to(name, 0, "[.");
   for (const json& e : elements_of(cls)) {
-    if (e.value("$kind", "") == "component" && e.value("name", "") == name) {
-      started = e.contains(modifiers / "start");
-      return &e;
+    if (e.value("$kind", "") == "component" && e.value("name", "") == first && e.contains("type")) {
+      const std::string_view rest = up_to(name, first.size(), ".");
+      return first.size() + rest.size() == name.size()
+                 ? &e["type"]
+                 : type_of(e["type"], name.substr(first.size() + rest.size() + 1));
     }
     if (e.value("$kind", "") == "extends" && e.contains("baseClass"))
-      if (const json* c = component_of(e["baseClass"], name, started)) {
-        started = started || e.contains(modifiers / name / "start");
-        return c;
-      }
+      if (const json* type = type_of(e["baseClass"], name)) return type;
   }
   return nullptr;
 }
 
-// What a type there is in the end: Real, Integer, Boolean, String, or an enumeration's literal to hold it at: its '0',
-// else its first. "" for a record or a connector of several variables.
-std::string basic_type(const json& type, std::string literal = "") {
-  if (type.is_string()) return type.get<std::string>();
+// The enumeration that a type there is in the end: DigitalInput is Logic.
+std::string enumeration_name(const json& type) {
   for (const json& e : elements_of(type))
-    if (e.value("$kind", "") == "component")
-      if (const std::string name = e.value("name", ""); literal.empty() || name == "'0'") literal = name;
-  for (const json& e : elements_of(type))
-    if (e.value("$kind", "") == "extends" && e.contains("baseClass"))
-      return e["baseClass"] == "enumeration" ? type.value("name", "") + "." + literal
-                                             : basic_type(e["baseClass"], literal);
-  return "";
+    if (e.value("$kind", "") == "extends" && e.contains("baseClass") && e["baseClass"].is_object())
+      return enumeration_name(e["baseClass"]);
+  return type.value("name", "");
 }
 
-// The model's top-level inputs that nothing in it drives, `given` those with a stimulus. None where omc runs the model
-// right by itself: it holds an input at its start value, else at 0.
-std::map<std::string, Input> top_inputs(Omc& omc, const std::string& model, const json& given) {
-  std::map<std::string, Input> out;
-  std::set<std::string> visited;
-  if (list_inputs(omc, model, model, visited, out)) return out;
-  // one from a base may be switched off or given a value by `extends`, and a type may be of any kind: omc says
-  const std::string said = omc.call("getModelInstance(" + model + ")");
-  if (trim(said).empty()) return {};  // a model omc can't instantiate: the run says why
-  const json instance = json::parse(text_of(said), nullptr, false);
-  bool drive = false;
-  std::erase_if(out, [&](auto& entry) {
-    bool started = false;
-    const json* c = component_of(instance, entry.first, started);
-    if (!c || !c->contains("type") || c->value("condition", json()) == false) return true;
-    if (c->contains("value")) return drive = true;  // omc drops the value of an input of the model it runs
-    const json& type = (*c)["type"];
-    // a variable of a type that is only named ...Input
-    if (c->value(json::json_pointer("/prefixes/direction"), "") != "input" &&
-        !(type.is_object() && type.value("restriction", "") == "connector"))
-      return true;
-    const std::string basic = basic_type(type);
-    if (basic.empty() || basic == "String" || basic == "Clock") return true;
-    entry.second.boolean = basic == "Boolean";
-    entry.second.dims = c->value(json::json_pointer("/dims/typed"), json::array()).size();
-    const bool number = basic == "Real" || basic == "Integer" || basic == "Boolean";
-    if (!number) entry.second.held = basic;
-    // 0, where omc holds an enumeration without a start value, is none of its values
-    drive = drive || (number ? entry.second.own || given.contains(entry.first) : !started);
-    return false;
-  });
-  if (!drive) out.clear();
+// The model's top-level inputs. omc has nothing drive them in a run: it holds each at its start value, else at 0, and
+// drops the value the model gives one.
+std::vector<Input> top_inputs(Omc& omc, const std::string& model) {
+  std::vector<Input> out;
+  std::set<std::string> seen, own;
+  if (!may_have_inputs(omc, model, seen)) return out;
+  for (const auto& c : parse_value(omc.call("getComponents(" + model + ")")).items)
+    if (c.size() > 1) own.insert(c[1].atom);
+  json instance;
+  for (const auto& i : declared_inputs(text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))))) {
+    if (i.type == "Clock") continue;
+    Input input{.name = i.name, .base = std::string(up_to(i.name, 0, "[.")), .type = "", .value = "", .as_omc = false};
+    if (i.type == "String") {
+      input.value = "\"\"";
+    } else if (i.type.starts_with("enumeration(")) {
+      // 0, where omc holds one without a start value, is none of its values: at its '0', else its first. The flat model
+      // leaves out which enumeration it is.
+      if (instance.is_null())
+        instance = json::parse(text_of(omc.call("getModelInstance(" + model + ")")), nullptr, false);
+      const json* type = type_of(instance, i.name);
+      if (!type) continue;
+      const std::string_view values = std::string_view(i.type).substr(12);
+      const auto zero = values.find("'0'");
+      input.value =
+          enumeration_name(*type) + "." + std::string(up_to(values, zero == std::string_view::npos ? 0 : zero, ",)"));
+      input.as_omc = !i.start.empty();
+    } else {
+      input.type = i.type;
+      input.value = i.type == "Boolean" ? "false" : "0";
+      input.as_omc = !own.contains(input.base);  // the model's own run at 0, a base's at their start values
+    }
+    if (i.valued) input.value.clear(), input.as_omc = false;
+    out.push_back(std::move(input));
+  }
+  omc.errors();  // the run says them again
   return out;
 }
 
@@ -526,24 +571,21 @@ json simulate_run(Omc& omc, const json& in) {
     return first;
   };
 
-  // Top-level inputs have nothing driving them on their own: simulate a harness that holds the
-  // model as `m` and feeds each input its stimulus (0 unless given), then name things as the model does.
+  // Top-level inputs have nothing driving them on their own: simulate a harness that holds the model as `m` and feeds
+  // each input its stimulus, else what it is held at, then name things as the model does. None where omc runs the model
+  // right by itself.
   const json given = in.value("inputs", json::object());
-  const auto inputs = top_inputs(omc, model, given);
+  auto inputs = top_inputs(omc, model);
+  if (std::ranges::all_of(inputs, [&](const Input& i) { return i.as_omc && !given.contains(i.base); })) inputs.clear();
   const std::string harness = "ArticulaSimHarness";
   const std::string prefix = inputs.empty() ? "" : "m.";
   if (!inputs.empty()) {
     std::string text = "model " + harness + "\n  " + model + " m;\nequation\n";
-    for (const auto& [name, input] : inputs) {
-      std::string value = input.held;
-      if (value.empty()) value = stimulus(given.contains(name) ? given[name] : json::object(), input.boolean);
-      if (input.dims) {
-        value = "fill(" + value;
-        for (std::size_t d = 1; d <= input.dims; ++d) value += ", size(m." + name + ", " + std::to_string(d) + ")";
-        value += ")";
-      }
-      text += "  m." + name + " = " + value + ";\n";
-    }
+    for (const auto& i : inputs)
+      if (!i.value.empty())
+        text += "  m." + i.name + " = " +
+                (i.type.empty() || !given.contains(i.base) ? i.value : stimulus(given[i.base], i.type == "Boolean")) +
+                ";\n";
     omc.call("deleteClass(" + harness + ")");
     if (omc.call("loadString(" + quote(text + "end " + harness + ";\n") + ")") != "true")
       throw say("articula.msg.harness-failed", {{"omc", omc.errors()}});

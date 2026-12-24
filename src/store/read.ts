@@ -320,7 +320,7 @@ export async function readByCalls(
     }
     const look = await classLook(omc, looks, cls, id);
     Object.assign(connectors, look.connectors);
-    const placement = placementOf(list(notes[i])[0]) ?? auto(index);
+    const placement = placementOf(list(notes[i]).find((n) => parseCall(n)?.name === "Placement")) ?? auto(index);
     index++;
     const defaults = await classDefaults(omc, cls);
     components.push({
@@ -429,10 +429,16 @@ type Element = {
   modifiers?: Mods;
   comment?: string;
   condition?: unknown;
-  prefixes?: { variability?: string; direction?: string; public?: boolean };
+  prefixes?: {
+    variability?: string;
+    direction?: string;
+    public?: boolean;
+    replaceable?: boolean | { annotation?: PartNote };
+  };
   dims?: { absyn?: string[] };
-  annotation?: { Placement?: { transformation?: { origin?: number[]; extent?: number[][]; rotation?: number } } };
+  annotation?: PartNote;
 };
+type PartNote = { Placement?: { transformation?: { origin?: number[]; extent?: number[][]; rotation?: number } } };
 type Cref = { parts: { name: string; subscripts?: unknown[] }[] };
 type Inst = {
   name: string;
@@ -481,6 +487,11 @@ function stopTimeOf(i: Inst): number | undefined {
 }
 const components = (i: Inst) => (i.elements ?? []).filter((e) => e.$kind === "component");
 const variabilityOf = (e: Element) => e.prefixes?.variability ?? "unspecified";
+/** A part's Placement: its own, else the one after its `constrainedby`, which omc has as the constraint's (#539). */
+const placementIn = ({ annotation, prefixes }: Element) => {
+  const constraint = typeof prefixes?.replaceable === "object" ? prefixes.replaceable.annotation : undefined;
+  return annotation?.Placement ?? constraint?.Placement;
+};
 
 /** classDefaults from a class as the instance has it: its parameters' own bindings, else their `start`. */
 function defaultsIn(cls: Inst): Record<string, string> {
@@ -548,9 +559,10 @@ async function fromInstance(
           };
     const look = await classLook(omc, looks, cls, e.name, restriction);
     Object.assign(connectors, look.connectors);
-    const t = e.annotation?.Placement?.transformation;
+    const place = placementIn(e);
+    const t = place?.transformation;
     const placement = (t && placed(t.origin, t.extent, t.rotation)) ?? auto(index);
-    const written = t ? placementText(e.annotation!.Placement!) : "";
+    const written = t ? placementText(place!) : "";
     if (written !== undefined) asWritten.set(placement, written);
     index++;
     const each: string[] = [];

@@ -478,6 +478,7 @@ const std::map<std::string, Op>& ops() {
       {"parse_text", {.run = route(op_parse_text), .disk_only = false}},
       {"icon", {.run = route(op_icon), .disk_only = false}},
       {"diagram", {.run = route(op_diagram), .disk_only = false}},
+      {"put_back", {.run = route(op_put_back), .disk_only = false}},
       {"add_graphic", {.run = route(op_add_graphic), .disk_only = false}},
       {"set_icon", {.run = route(op_set_icon), .disk_only = false}},
       {"order_icon", {.run = route(op_order_icon), .disk_only = false}},
@@ -608,7 +609,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "new_package, "
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
             "move_class, read_file, save, check_model, instantiate_model, get_messages, parse_text, icon, diagram, "
-            "add_graphic, set_icon, order_icon, generate, export, simulate, run_result, cancel"}});
+            "put_back, add_graphic, set_icon, order_icon, generate, export, simulate, run_result, cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }

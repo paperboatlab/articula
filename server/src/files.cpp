@@ -770,14 +770,11 @@ std::string saved_text(Omc& omc, const std::string& model, const std::string& so
 // says whether the two are one model, comments too: its diff of them is then the first as it stands.
 std::string in_its_layout(Omc& omc, const json& calls, const std::string& model, const std::string& source,
                           const std::string& saved) {
-  const auto plain = [](std::string text) {  // omc's diff has no CR
-    std::erase(text, '\r');
-    return text.starts_with("\xEF\xBB\xBF") ? text.substr(3) : text;
-  };
   try {
     const std::string text = drawn(read_whole(source), model, calls.get<std::vector<std::string>>());
-    if (text_of(omc.call("diffModelicaFileListings(" + quote(plain(text)) + ", " + quote(plain(saved)) +
-                         ", OpenModelica.Scripting.DiffFormat.plain)")) == plain(text))
+    const std::string plain = as_read(text);  // omc's diff has no CR
+    if (text_of(omc.call("diffModelicaFileListings(" + quote(plain) + ", " + quote(as_read(saved)) +
+                         ", OpenModelica.Scripting.DiffFormat.plain)")) == plain)
       return text;
   } catch (const Said&) {  // it can't be done in the text
   } catch (const json::exception&) {}

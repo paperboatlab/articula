@@ -167,6 +167,7 @@ json op_get_messages(Omc& omc);
 json op_icon(Omc& omc, const json& in);
 json op_diagram(Omc& omc, const json& in);
 std::string page_call(Omc& omc, const std::string& expr);
+json op_put_back(Omc& omc, const json& in);
 json op_add_graphic(Omc& omc, const json& in);
 json op_set_icon(Omc& omc, const json& in);
 json op_generate(Omc& omc, const json& in, const Session& session);

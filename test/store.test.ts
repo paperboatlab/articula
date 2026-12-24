@@ -8,7 +8,7 @@ import type { ComponentInst, Placement, StudioModel } from "../src/model/types.t
 import type { OmcCalls } from "../src/omc/omc.ts";
 import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
-import { asWritten, keepPlaces, restoreExprs, type Graph } from "../src/store/diff.ts";
+import { asWritten, keepPlaces, restoreExprs, type Deleted, type Graph } from "../src/store/diff.ts";
 import * as x from "../src/store/exprs.ts";
 import {
   addVariableExprs,
@@ -367,6 +367,36 @@ test("undo of a Delete names the records of a Placement, as omc's addComponent w
   }
 });
 
+test("undo of a Delete puts back what it took as it was, and sets what the step says otherwise (#538)", () => {
+  const at = (px: number) => ({ x: px, y: 0, rotation: 0 as const });
+  const gain = (px: number, k = "1") => ({ class: "B.Gain", params: { k }, placement: at(px) });
+  const then: Graph = {
+    parts: { a: gain(0), b: gain(100), c: gain(200) },
+    wires: [
+      { a: "a.y", b: "b.u" },
+      { a: "b.y", b: "c.u" },
+    ],
+  };
+  const sent: object[] = [];
+  // a went first and b after it, moved and with another value by then
+  const first: Deleted = { model: "M", was: "1", after: "2", had: then, sent };
+  const had = { parts: { b: { ...gain(140, "5") }, c: gain(200) }, wires: [{ a: "b.y", b: "c.u" }] };
+  const last: Deleted = { model: "M", was: "2", after: "3", had, sent };
+  assert.deepEqual(restoreExprs("M", { parts: { c: gain(200) }, wires: [] }, then, [last, first]), [
+    { of: last, parts: ["b"], wires: [["b.y", "c.u"]] },
+    { of: first, parts: ["a"], wires: [["a.y", "b.u"]] },
+    `updateComponent(b, B.Gain, M, annotate=${x.placementAnnotation(at(100))})`,
+    "setComponentModifierValue(M, b.k, $Code(=1))",
+  ]);
+  // a wire with other bends than it had, and a part no Delete here took, are made anew
+  const bent: Graph = { parts: { c: then.parts.c!, d: gain(300) }, wires: [{ a: "c.y", b: "d.u", points: [[0, 0]] }] };
+  const straight = { ...first, had: { parts: { c: then.parts.c! }, wires: [{ a: "c.y", b: "d.u" }] } };
+  assert.deepEqual(
+    restoreExprs("M", { parts: { c: then.parts.c! }, wires: [] }, bent, [straight]).map((e) => String(e).split("(")[0]),
+    ["addComponent", "setComponentModifierValue", "addConnection"],
+  );
+});
+
 test("undo and redo write an array variable's fixed back as `each fixed` (gap 02)", () => {
   const at = { x: 0, y: 0, rotation: 0 as const };
   const fixed: Graph = {
@@ -459,7 +489,10 @@ function fake(): OmcCalls {
       /^getComponents\(/,
       '{{Modelica.Electrical.Analog.Basic.Resistor, R1, "", "public", false}, {Modelica.Electrical.Analog.Basic.Ground, G, "", "public", false}, {Real, k, "", "public", false}, {Real, h, "", "protected", false}}',
     ],
-    [/^getComponentAnnotations\(/, "{{Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,-,-)}, {}, {}}"],
+    [
+      /^getComponentAnnotations\(/,
+      '{{Dialog("General","x",true,-,-), Placement(true,40.0,-20.0,-10.0,-10.0,10.0,10.0,-,-)}, {}, {}}',
+    ],
     [/^getConnectionCount\(/, "1"],
     [/^getNthConnection\(M, 1\)/, '{"R1.p", "G.p", ""}'],
     [/^getNthConnectionAnnotation\(/, "false"],

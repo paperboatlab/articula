@@ -52,6 +52,7 @@
 #include <ixwebsocket/IXNetSystem.h>
 #include <ixwebsocket/IXSocket.h>
 #include <ixwebsocket/IXWebSocket.h>
+#include <ixwebsocket/IXWebSocketTransport.h>
 
 namespace mo = articula;
 namespace fs = std::filesystem;

@@ -87,6 +87,7 @@ add_library(articula_lib
   src/splice.cpp
   src/draw.cpp
   src/shared.cpp
+  src/guest_list.cpp
   src/runs.cpp
 )
 target_include_directories(articula_lib PUBLIC include)

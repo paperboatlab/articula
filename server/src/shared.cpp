@@ -16,6 +16,7 @@
 #include <ixwebsocket/IXHttpClient.h>
 
 #include "articula/trash.hpp"
+#include "guest_list.hpp"
 #include "state.hpp"
 
 namespace articula {
@@ -338,9 +339,13 @@ bool delete_package_rule(const Shared& shared, const json& in) {
   return true;
 }
 
+// Of the examples a guest is told of; another is answered as one there isn't.
 bool example_copy_rule(const Shared& shared, const json& in) {
   written(shared, in.value("to", ""));
-  return true;
+  const std::string id = in.value("example", "");
+  for (const json& x : guest_result(shared, "examples", op_examples()))
+    if (x["id"] == id) return true;
+  throw say("articula.msg.no-example", {{"id", id}});
 }
 
 // Back where the trash's entry says it was.
@@ -620,12 +625,106 @@ void guest_http(const Shared& shared, std::string_view method, std::string_view 
   if ((method != "GET" && method != "HEAD") || path.starts_with("/api/")) throw say("articula.msg.host-only");
 }
 
-json guest_result(const Shared& shared, const std::string& op, json result) {
+namespace {
+
+// The Modelica libraries a guest may hear of: omc's own, those omc has loaded, those of Paperboat and of the hub
+// (GuestList), and those a file of the hub asks for, by its `uses` or by the package in hub.toml that brings them.
+class GuestLibraries {
+ public:
+  GuestLibraries(const Shared& shared, const std::set<std::string>& loaded)
+      : root_(shared.root), loaded_(loaded), known_(GuestList::ask(shared.root)) {}
+  bool operator()(const std::string& library) {
+    static const std::set<std::string> own = {"Modelica", "ModelicaServices", "Complex", "ModelicaReference"};
+    if (own.contains(library) || loaded_.contains(library) || known_.library(library)) return true;
+    if (!used_) {
+      used_ = libraries_used(root_);
+      asked_ = packages_asked_for(root_);
+      if (!known_.told() && !asked_.empty()) owned_ = owned_libraries();
+    }
+    if (used_->contains(library)) return true;
+    std::set<std::string> packages = known_.packages_of(library);
+    if (const auto owner = owned_.find(library); owner != owned_.end()) packages.insert(owner->second);
+    return std::ranges::any_of(packages, [&](const std::string& name) { return asked_.contains(name); });
+  }
+  bool package(const std::string& name) const { return known_.package(name) || asked_.contains(name); }
+
+ private:
+  const fs::path root_;
+  const std::set<std::string>& loaded_;
+  const GuestList known_;
+  std::optional<std::set<std::string>> used_;  // read when a name isn't known otherwise, as `asked_` and `owned_`
+  std::set<std::string> asked_;
+  std::map<std::string, std::string> owned_;
+};
+
+// Paperboat's examples and the hub's own, with no path of the host's and nothing to install with. From a Paperboat that
+// doesn't say which those are: the ones it ships and the ones in the hub's folder.
+json guest_examples(const Shared& shared, const json& all) {
+  const auto known = GuestList::ask(shared.root);
+  json out = json::array();
+  for (const json& x : all) {
+    if (!x.is_object() || !x.contains("id") || !x["id"].is_string()) continue;
+    const std::string id = x["id"], path = x.value("path", "");
+    const bool named = known.told() ? known.example(id)
+                                    : x.value("source", "") == "examples" ||
+                                          (!path.empty() && in_hub(shared, real_path(path).string()));
+    if (!named) continue;
+    json row = json::object();
+    for (const char* key : {"id", "name", "app", "description", "source", "package", "version"})
+      if (x.contains(key)) row[key] = x[key];
+    out.push_back(std::move(row));
+  }
+  return out;
+}
+
+}  // namespace
+
+json guest_result(const Shared& shared, const std::string& op, json result, const std::set<std::string>& loaded) {
+  if (op == "examples") return guest_examples(shared, result);
+  if (op == "packages") {
+    json kept = json::array();
+    GuestLibraries named(shared, loaded);
+    for (const json& library : result.value("libraries", json::array()))
+      if (named(library.value("name", ""))) kept.push_back(library);
+    result["libraries"] = std::move(kept);
+    return result;
+  }
   if (op != "recent") return result;
   json kept = json::array();
   for (const json& entry : result.value("recent", json::array()))
     if (in_hub(shared, entry.value("path", ""))) kept.push_back(entry);
   return {{"version", result.value("version", 1)}, {"recent", kept}};
+}
+
+std::optional<json> guest_news(const Shared& shared, json message, const std::set<std::string>& loaded) {
+  if (message.value("op", "") == "packages") {
+    GuestLibraries named(shared, loaded);
+    bool any = false;
+    for (const char* key : {"added", "removed"}) {
+      json kept = json::array();
+      for (const json& library : message.value(key, json::array()))
+        if (named(library.value("name", ""))) kept.push_back(library);
+      any = any || !kept.empty();
+      message[key] = std::move(kept);
+    }
+    if (!any) return std::nullopt;
+    if (message["package"].is_object() && !named.package(message["package"].value("name", "")))
+      message["package"] = nullptr;
+    return message;
+  }
+  // The engine's news: why it failed, the folder it ran for and what the host added to it are the host's, and so is a
+  // runtime that isn't Paperboat's or the hub's. This server's own is omc.
+  const json event = message.value("event", json::object());
+  const std::string runtime = event.value("runtime", "");
+  if (event.value("event", "") == "packages.native_only") return std::nullopt;
+  if (!runtime.empty() && runtime.substr(0, runtime.find('@')) != "omc" &&
+      !GuestList::ask(shared.root).runtime(runtime))
+    return std::nullopt;
+  json told = json::object();
+  for (const char* key : {"event", "engine", "runtime", "backend", "emulated"})
+    if (event.contains(key)) told[key] = event[key];
+  message["event"] = std::move(told);
+  return message;
 }
 
 // getModelInstance takes a modifier as text, which omc evaluates: a guest names the class alone.

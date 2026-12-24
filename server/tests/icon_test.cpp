@@ -360,34 +360,58 @@ end Shared;
   fs::remove_all(tmp);
 }
 
-TEST_CASE("set_icon writes tokens as fixed Modelica values and refuses what it can't", "[articula]") {
-  const json icon = {
-      {"w", 2},
-      {"g",
-       {{{"t", "rect"}, {"x", 15}, {"y", 35}, {"w", 70}, {"h", 30}, {"fill", "raised"}, {"corner", "md"}},
-        {{"t", "line"}, {"p", {{5, 50}, {15, 50}}}, {"weight", "wire"}, {"dash", "axis"}},
-        {{"t", "text"}, {"x", 50}, {"y", 50}, {"s", "R={R}"}, {"font", "mono"}, {"stroke", "muted"}}}}};
-  const std::string text = mo::icon_annotation(icon);
-  CHECK_THAT(text, Catch::Matchers::StartsWith("Icon(coordinateSystem(extent={{-200, -100}, {200, 100}})"));
-  CHECK_THAT(text, Catch::Matchers::ContainsSubstring("fillPattern=FillPattern.Solid"));
-  CHECK_THAT(text, Catch::Matchers::ContainsSubstring("pattern=LinePattern.Dash"));
-  CHECK_THAT(text, Catch::Matchers::ContainsSubstring("textString=\"R=%R\""));
+namespace {
+
+// The class's icon as a drawing on it begins: each shape says its place, as src/icon/look.ts sends it
+json begun(json icon) {
+  for (std::size_t i = 0; i < icon["g"].size(); ++i) icon["g"][i]["from"] = i;
+  return icon;
+}
+json drawn(json icon) {  // without those places
+  for (json& g : icon["g"]) g.erase("from");
+  return icon;
+}
+// op set_icon with `now`, drawn on the icon `model` has
+json set_icon(mo::Omc& omc, const std::string& model, const json& now) {
+  const mo::ImportedModel is = mo::import_class(omc, model);
+  return op(omc, {{"id", 2},
+                  {"op", "set_icon"},
+                  {"model", model},
+                  {"icon", {{"was", is.icon}, {"now", now}, {"bases", is.bases}}},
+                  {"calls", json::array()}});
+}
+
+}  // namespace
+
+TEST_CASE("an icon's tokens are written as fixed Modelica values, and what isn't one is refused", "[articula]") {
+  const auto written = [](const json& icon) {
+    json was = icon;
+    was["g"] = json::array();
+    return mo::with_icon("model M\nend M;", "M", {.was = was, .now = icon});
+  };
+  const std::string text =
+      written({{"w", 2},
+               {"g",
+                {{{"t", "rect"}, {"x", 15}, {"y", 35}, {"w", 70}, {"h", 30}, {"fill", "raised"}, {"corner", "md"}},
+                 {{"t", "line"}, {"p", {{5, 50}, {15, 50}}}, {"weight", "wire"}, {"dash", "axis"}},
+                 {{"t", "text"}, {"x", 50}, {"y", 50}, {"s", "R={R}"}, {"font", "mono"}, {"stroke", "muted"}}}}});
+  CHECK_THAT(text, Catch::Matchers::ContainsSubstring("fillPattern = FillPattern.Solid"));
+  CHECK_THAT(text, Catch::Matchers::ContainsSubstring("pattern = LinePattern.Dash"));
+  CHECK_THAT(text, Catch::Matchers::ContainsSubstring("textString = \"R=%R\""));
   // y runs down in an icon and up in Modelica: y=50 is the middle, y=0 the top.
-  CHECK_THAT(mo::icon_annotation({{"g", {{{"t", "line"}, {"p", {{0, 0}, {100, 100}}}}}}}),
-             Catch::Matchers::ContainsSubstring("points={{-100, 100}, {100, -100}}"));
+  CHECK_THAT(written({{"g", {{{"t", "line"}, {"p", {{0, 0}, {100, 100}}}}}}}),
+             Catch::Matchers::ContainsSubstring("points = {{-100, 100}, {100, -100}}"));
 
-  CHECK_THROWS_AS(mo::icon_annotation({{"g", {{{"t", "bezier"}}}}}), mo::OmcError);
-  CHECK_THROWS_AS(mo::icon_annotation({{"g", {{{"t", "line"}, {"p", {{0, 0}, {5, 5}}}, {"stroke", "pink"}}}}}),
-                  mo::OmcError);
-  CHECK_THROWS_AS(mo::icon_annotation({{"w", 2}, {"h", 2}, {"g", json::array()}}), mo::OmcError);
-  // nothing drawn: no `graphics` at all, as omc won't load a model that says graphics={} (#72)
-  CHECK(mo::icon_annotation({{"g", json::array()}}) == "Icon(coordinateSystem(extent={{-100, -100}, {100, 100}}))");
+  CHECK_THROWS_AS(written({{"g", {{{"t", "bezier"}}}}}), mo::OmcError);
+  CHECK_THROWS_AS(written({{"g", {{{"t", "line"}, {"p", {{0, 0}, {5, 5}}}, {"stroke", "pink"}}}}}), mo::OmcError);
+  CHECK_THROWS_AS(written({{"w", 2}, {"h", 2}, {"g", json::array()}}), mo::OmcError);
+  CHECK(written({{"g", json::array()}}) == "model M\nend M;");  // nothing drawn
 
-  mo::Omc omc;  // never started: both refuse before calling it
+  mo::Omc omc;  // never started: each refuses before calling it
   CHECK(op(omc, {{"id", 1},
                  {"op", "set_icon"},
                  {"model", "Modelica.Electrical.Analog.Basic.Resistor"},
-                 {"icon", icon}})["ok"] == false);
+                 {"icon", json::object()}})["ok"] == false);
   CHECK(op(omc, {{"id", 2}, {"op", "save"}, {"model", "Modelica"}})["error"].get<std::string>().find("may edit") !=
         std::string::npos);
   CHECK(op(omc, {{"id", 3}, {"op", "simulate"}, {"model", "M"}, {"stop", -1}})["ok"] == false);
@@ -403,7 +427,7 @@ TEST_CASE("set_icon round-trips the Wave 2 icon goldens through omc", "[articula
     const fs::path file = fs::temp_directory_path() / (model + ".mo");
     std::ofstream(file) << "model " << model << "\nend " << model << ";\n";
     CHECK(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}})["ok"] == true);
-    const json reply = op(omc, {{"id", 2}, {"op", "set_icon"}, {"model", model}, {"icon", golden}});
+    const json reply = set_icon(omc, model, golden);
     INFO(reply.dump());
     REQUIRE(reply["ok"] == true);
     const json back = mo::import_class(omc, model).icon;
@@ -434,7 +458,7 @@ end Coloured;
 )";
   CHECK(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}})["ok"] == true);
   const auto save = [&](const json& icon) {
-    const json reply = op(omc, {{"id", 2}, {"op", "set_icon"}, {"model", "Coloured"}, {"icon", icon}});
+    const json reply = set_icon(omc, "Coloured", icon);
     INFO(reply.dump());
     REQUIRE(reply["ok"] == true);
     REQUIRE(op(omc, {{"id", 3}, {"op", "save"}, {"model", "Coloured"}})["ok"] == true);
@@ -444,13 +468,13 @@ end Coloured;
   };
   using Catch::Matchers::ContainsSubstring;
   // move the line, save, move it again, save: the rectangle and the line keep their colours
-  json icon = mo::import_class(omc, "Coloured").icon;
+  json icon = begun(mo::import_class(omc, "Coloured").icon);
   for (const int y : {85, 90}) {
     icon["g"][1]["p"] = {{5, y}, {95, y}};
     const std::string text = save(icon);
     CHECK_THAT(text, ContainsSubstring("lineColor={20,30,200},fillColor={200,200,255}"));
     CHECK_THAT(text, ContainsSubstring("color={40,40,220}"));
-    icon = mo::import_class(omc, "Coloured").icon;
+    icon = begun(mo::import_class(omc, "Coloured").icon);
   }
   // the rectangle moved and resized keeps them too
   icon["g"][0]["x"] = 10;
@@ -460,7 +484,7 @@ end Coloured;
   icon["g"][0]["fill"] = "rotational";
   icon["g"][0]["stroke"] = "rotational";
   save(icon);
-  icon = mo::import_class(omc, "Coloured").icon;
+  icon = begun(mo::import_class(omc, "Coloured").icon);
   CHECK(icon["g"][0]["stroke"] == "rotational");  // and the role's own grey reads back as the role
   CHECK(icon["g"][0]["fill"] == "rotational");
   icon["g"][0]["fill"] = "ink";
@@ -505,11 +529,11 @@ end Inherits;
       for (const char* angle : {"a0", "a1"})
         if (g.contains(angle)) g[angle] = std::round(g[angle].get<double>());
     }
-    return icon;
+    return begun(icon);
   };
   // saves `icon`, and gives the class as it then is in the file
   const auto save = [&](const std::string& cls, const json& icon) {
-    const json reply = op(omc, {{"id", 2}, {"op", "set_icon"}, {"model", "Inherits." + cls}, {"icon", icon}});
+    const json reply = set_icon(omc, "Inherits." + cls, icon);
     INFO(reply.dump());
     REQUIRE(reply["ok"] == true);
     REQUIRE(op(omc, {{"id", 3}, {"op", "save"}, {"model", "Inherits." + cls}})["ok"] == true);
@@ -533,7 +557,7 @@ end Inherits;
   CHECK_THAT(first, ContainsSubstring("textString=\"own\""));
   for (const char* inherited : {"Line(", "Rectangle(", "Ellipse("}) CHECK_THAT(first, !ContainsSubstring(inherited));
   for (int again = 0; again < 2; ++again) {
-    CHECK(read("Own")["g"] == icon["g"]);
+    CHECK(drawn(read("Own")) == drawn(icon));
     CHECK(save("Own", read("Own")) == first);
   }
 
@@ -567,7 +591,7 @@ end Inherits;
   const std::string copied = save("Copied", icon);
   CHECK_THAT(copied, ContainsSubstring("graphics={Line("));
   CHECK_THAT(copied, !ContainsSubstring("Rectangle("));
-  CHECK(read("Copied")["g"] == icon["g"]);
+  CHECK(drawn(read("Copied")) == drawn(icon));
   CHECK(save("Copied", read("Copied")) == copied);
   fs::remove(file);
 }
@@ -605,20 +629,19 @@ TEST_CASE("set_icon with nothing drawn leaves a model omc loads and checks", "[a
   fs::remove_all(dir);
   fs::create_directories(dir);
   const fs::path file = dir / "Plain.mo";
-  std::ofstream(file) << "model Plain\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Plain;\n";
+  std::ofstream(file) << "model Plain\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\n"
+                         "  annotation(Icon(graphics={Rectangle(extent={{-10,-10},{10,10}})}));\nend Plain;\n";
   {
     mo::Omc omc(in_tmp());
     REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}})["ok"] == true);
-    const json set = op(omc, {{"id", 2}, {"op", "set_icon"}, {"model", "Plain"}, {"icon", {{"g", json::array()}}}});
+    const json set = set_icon(omc, "Plain", {{"g", json::array()}});
     INFO(set.dump());
     REQUIRE(set["ok"] == true);
     REQUIRE(op(omc, {{"id", 3}, {"op", "save"}, {"model", "Plain"}})["ok"] == true);
   }
   const std::string text = read_text(file);
   INFO(text);
-  CHECK_THAT(text, Catch::Matchers::ContainsSubstring("Icon(coordinateSystem"));
-  CHECK_THAT(text, !Catch::Matchers::ContainsSubstring("graphics = {}"));
-  CHECK_THAT(text, !Catch::Matchers::ContainsSubstring("graphics={}"));
+  CHECK_THAT(text, !Catch::Matchers::ContainsSubstring("graphics"));
   // a new session loads the saved file and checks it
   mo::Omc again(in_tmp());
   const json reopened = op(again, {{"id", 1}, {"op", "open"}, {"file", file.string()}});

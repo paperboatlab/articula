@@ -766,7 +766,11 @@ export function useStudioStore(
       async remove(names, wires) {
         const m = current.current;
         if (!m) return;
-        await edit(removeExprs(m, names, wires)).catch(() => undefined);
+        try {
+          await edit(removeExprs(m, names, wires));
+        } catch (e) {
+          setNotice({ text: (e as Error).message, failed: true });
+        }
         setSelection([]);
       },
       async place(cls, at) {

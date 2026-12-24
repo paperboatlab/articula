@@ -1,6 +1,8 @@
 // A model's ops over handle: icon, generate, simulate, check, the flat model, shapes, graphics.
 #include "support.hpp"
 
+#include "../src/state.hpp"
+
 TEST_CASE("icon, generate (dry, with progress) and simulate answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-test";
@@ -712,6 +714,128 @@ end Constants;
   sim = op(omc, quiet);
   held(sim, "same", 2.0);
   CHECK(sim["result"]["names"] == json{"time", "x", "same"});
+}
+
+TEST_CASE("the opposite of a Boolean parameter has its value in a run, also in one of a changed parameter (#555)",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Opposite.mo";
+  std::ofstream(file) << R"(package Opposite
+  model Negated
+    parameter Boolean off = false, other = true;
+    parameter Real k = 1;
+    parameter Boolean big = k > 5;
+    Boolean on = not off, no = not other, again = on, small = not big;
+    Real used = if on then 1 else 0;
+    Boolean late = time > 0.5, early = not late "of a variable, not of a parameter";
+    Real x(start = 1, fixed = true);
+  equation
+    der(x) = -x;
+  end Negated;
+  model Driven
+    extends Negated;
+    Modelica.Blocks.Interfaces.RealInput u;
+    Real y = u + time;
+  end Driven;
+end Opposite;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  // every value a variable has in the run
+  const auto values = [](const json& result, const std::string& name) {
+    const auto& names = result.at("names");
+    CHECK(std::count(names.begin(), names.end(), name) == 1);
+    const json series = result.at("series").value(name, json::array());
+    return std::set<json>(series.begin(), series.end());
+  };
+  const auto runs = [&](const json& result, double small) {
+    for (const auto* name : {"on", "again", "used"}) {
+      INFO(name);
+      CHECK(values(result, name) == std::set<json>{1.0});
+    }
+    CHECK(values(result, "small") == std::set<json>{small});
+    CHECK(values(result, "no") == std::set<json>{0.0});
+    const json &late = result["series"]["late"], &early = result["series"]["early"];
+    for (std::size_t i = 0; i < late.size(); ++i) CHECK(early[i].get<double>() == 1 - late[i].get<double>());
+    CHECK(late.front() == 0.0);
+    CHECK(late.back() == 1.0);
+    for (const auto* parameter : {"off", "other", "big"}) CHECK_FALSE(result["series"].contains(parameter));
+  };
+  for (const std::string model : {"Opposite.Negated", "Opposite.Driven"}) {
+    INFO(model);
+    json run{{"op", "simulate"}, {"model", model}, {"stop", 1.0}, {"intervals", 10}, {"inputs", json::object()}};
+    if (model == "Opposite.Driven") run["inputs"] = {{"u", {{"kind", "constant"}, {"k", 2.0}}}};
+    runs(op(omc, run)["result"], 1);
+    run["rerun"] = true;
+    run["overrides"] = {{"k", 9.0}};  // and so big
+    const json again = op(omc, run)["result"];
+    CHECK_FALSE(again["rebuilt"].get<bool>());
+    runs(again, 0);
+  }
+  // kept alone by the variable filter
+  const json kept = op(omc, {{"op", "simulate"}, {"model", "Opposite.Negated"}, {"stop", 1.0}, {"filter", "on|late"}});
+  CHECK(values(kept["result"], "on") == std::set<json>{1.0});
+  CHECK(values(kept["result"], "late") == std::set<json>{0.0, 1.0});
+  // what a guest's window reads of a run it watched
+  mo::server_state().shared = mo::Shared{"token", true, "", fs::canonical(fs::temp_directory_path())};
+  const json own = op(omc, {{"op", "simulate"}, {"model", "Opposite.Negated"}, {"stop", 1.0}, {"intervals", 10}});
+  const auto told = mo::server_state().runs.message({});
+  REQUIRE(told);
+  const json watched = op(omc, {{"op", "run_result"}, {"run", told->at("run").at("n")}});
+  mo::server_state().shared.reset();
+  CHECK(own["ok"] == true);
+  CHECK(watched["result"] == own["result"]);
+  runs(watched["result"], 1);
+}
+
+TEST_CASE("the variable filter keeps the same variables when an input has a value (#554)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Filtered.mo";
+  std::ofstream(file) << R"(model Filtered
+  parameter Real k = 2;
+  Modelica.Blocks.Interfaces.RealInput u;
+  Real y = k * u + time, same = k;
+  Real x(start = 1, fixed = true), below = -x, xy[2] = {x + 1, y + 1};
+  Boolean late = time > 0.5, early = not late;
+equation
+  der(x) = -x;
+end Filtered;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const auto kept = [&](const std::string& filter, const std::string& format, const json& inputs) {
+    json run{{"op", "simulate"}, {"model", "Filtered"}, {"stop", 1.0}, {"intervals", 10}, {"inputs", inputs}};
+    run["filter"] = filter;
+    run["format"] = format;
+    const json result = op(omc, run).at("result");
+    std::set<std::string> names;
+    for (const auto& name : result.at("names"))
+      if (name != "time") names.insert(name);
+    std::set<std::string> series;
+    for (const auto& [name, values] : result.at("series").items())
+      if (name != "time") series.insert(name);
+    CHECK(series == names);
+    return names;
+  };
+  const json driven{{"u", {{"kind", "constant"}, {"k", 1.0}}}};
+  using Names = std::set<std::string>;
+  const std::vector<std::pair<std::string, Names>> filters{
+      {"x|y", {"x", "y"}},
+      {R"(y|der\(x\))", {"y", "der(x)"}},
+      {"^x$", {"x"}},
+      {R"([^u].*\[2\])", {"xy[2]"}},
+      {"below|early|same", {"below", "early", "same"}},  // not the x that below is the opposite of
+      {".*m.*", {"same"}},                               // nothing of the model that drives it
+      {"none", {}},
+  };
+  for (const auto& [filter, names] : filters) {
+    INFO(filter);
+    CHECK(kept(filter, "mat", json::object()) == names);
+    CHECK(kept(filter, "mat", driven) == names);
+  }
+  CHECK(kept("x|y", "csv", driven) == Names{"x", "y"});
+  // no regular expression: omc keeps all
+  CHECK(kept("(x", "mat", driven) == kept("", "mat", driven));
 }
 
 TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)",

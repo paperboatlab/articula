@@ -585,9 +585,8 @@ TEST_CASE("an undo of a Delete gives the class back as it was (#538)", "[articul
     back = deleted();
     run({{"op", "omc"}, {"expr", "setElementModifierValue(Lab.Other, o, $Code(=2))"}});
     run({{"op", "omc"}, {"expr", "setElementModifierValue(Lab.Rig, b, $Code(=7))"}});
-    CHECK(op(omc, back)["msg"] == "articula.msg.draw-refused");  // no place is known for what stood in a loop
-    back["wires"] = json::array();
     CHECK(run(back)["own"] == false);
+    CHECK_THAT(list("Lab.Rig"), ContainsSubstring("for i in 1:1 loop\n    connect(a, b);"));
     CHECK_THAT(list("Lab.Other"), ContainsSubstring("o = 2"));
     CHECK_THAT(list("Lab.Rig"), ContainsSubstring("b = 7") &&
                                     ContainsSubstring("Real a[3](start = {1, /* tuned */2, 3}) if true \"the"));
@@ -669,6 +668,62 @@ TEST_CASE("a Delete of one of several parts takes that one out of the statement 
                   "b(k = 3.0) annotation(\n      Placement(transformation(extent = {{0, 0}, {20, 20}}))), c( k = 4 )"),
               "    // on\n", "    // on\n    connect(b, c);\n")));
     CHECK(list("Lab") == whole);
+  }
+}
+
+TEST_CASE("a Delete takes a connection inside an `if`, and what is left checks (#565)", "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string text =
+      "package Lab\n  connector C\n    Real v;\n    flow Real i;\n  end C;\n  model P\n    C p,q;\n  equation\n"
+      "    p.v = q.v;\n    p.i + q.i = 0;\n  end P;\n  model G\n    C p;\n  equation\n    p.v = 0;\n  end G;\n"
+      "  model Rig\n    parameter Boolean on=true;\n    G  g;\n    P  a;\n    P  b; // the last\n  equation\n"
+      "    connect(g.p,  a.p);\n    if on then // the switch\n      connect(a.q,  b.p);\n    end if;\n  end Rig;\n"
+      "end Lab;\n";
+  const std::string wire = "    if on then // the switch\n      connect(a.q,  b.p);\n    end if;\n";
+  const fs::path file = ws / "Lab.mo";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto list = [&] { return mo::parse_value(omc.call("list(Lab.Rig)")).atom; };
+  const auto but = [](std::string from, const std::string& old, const std::string& now) {
+    REQUIRE(from.find(old) != std::string::npos);
+    return from.replace(from.find(old), old.size(), now);
+  };
+  const std::string less = but(text, wire, "    // the switch\n");
+  // the wire by itself, then its part: with the wire, and by itself where the page can't show what stands in the `if`
+  const std::string cut = "deleteConnection(b.p, a.q, Lab.Rig)", part = "deleteComponent(b, Lab.Rig)";
+  for (const std::vector<std::string>& calls : {std::vector<std::string>{cut}, {cut, part}, {part}}) {
+    INFO(calls.front() << " " << calls.size());
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    const std::string was = list();
+    for (const std::string& call : calls) CHECK(run({{"op", "omc"}, {"expr", call}}) == "true");
+    const std::string after = list();
+    CHECK_THAT(after, !ContainsSubstring("b.p") && !ContainsSubstring("if on"));
+    CHECK_THAT(omc.call("checkModel(Lab.Rig)"), ContainsSubstring("completed successfully"));
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", calls}});
+    CHECK(read_text(file) == (calls.back() == cut ? less : but(less, "    P  b; // the last\n", "    // the last\n")));
+    json parts = json::array(), wires = json::array({json::array({"a.q", "b.p"})});
+    if (calls.back() == part) parts.push_back("b");
+    if (calls.front() == part) wires = json::array();
+    run({{"op", "put_back"}, {"model", "Lab.Rig"}, {"was", was}, {"after", after}, {"parts", parts}, {"wires", wires}});
+    CHECK(list() == was);
+    // and into the file's own text
+    run({{"op", "save"},
+         {"model", "Lab.Rig"},
+         {"calls", json::array({{{"was", was}, {"parts", parts}, {"wires", wires}}})}});
+    const std::string again = read_text(file);
+    CHECK_THAT(again, ContainsSubstring("    G  g;\n    P  a;\n") && ContainsSubstring("connect(g.p,  a.p);\n"));
+    CHECK_THAT(again, ContainsSubstring("    if on then\n") && ContainsSubstring("      connect(a.q, b.p);\n"));
+    CHECK(list() == was);
   }
 }
 

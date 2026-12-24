@@ -34,7 +34,7 @@ test("simulate sends the picked model to the op", async () => {
 });
 
 test("the Select lists the open models when there is more than one", () => {
-  const model = { name: "Motor", entries: [] } as unknown as StudioModel;
+  const model = { name: "Motor", entries: [], components: [] } as unknown as StudioModel;
   const html = (models: string[]) =>
     renderToStaticMarkup(createElement(Simulate, { actions: {} as Actions, model, models }));
   assert.match(html(["Motor", "Pendulum"]), /aria-label="Model to simulate"/);

@@ -190,20 +190,24 @@ export async function iconPortExprs(
   return out;
 }
 
-export function removeEntryExprs(model: StudioModel, entry: string): string[] {
-  const wires = model.connections.filter((c) => c.a === entry || c.b === entry);
-  return [...wires.map((w) => x.deleteConnection(model.name, w.a, w.b)), x.deleteComponent(model.name, entry)];
-}
+export const removeEntryExprs = (model: StudioModel, entry: string) => removeExprs(model, [entry], []);
 
-/** Delete parts (and every wire on them) and the wires picked, wires first. */
+/** Delete parts (and every wire on them) and the wires picked, wires first. A part takes along the wires on it that
+ *  have no name here. */
 export function removeExprs(model: StudioModel, names: string[], wires: Connection[]): string[] {
   const gone = new Set(names);
-  const cut = [...wires, ...model.connections.filter((c) => gone.has(split(c.a).part) || gone.has(split(c.b).part))];
+  const part = (end: string) => end.split(/[.[]/)[0]!;
+  const on = (w: Connection) => gone.has(part(w.a)) || gone.has(part(w.b));
+  const picked = wires.find((w) => !x.isNamed(w) && !on(w));
+  if (picked)
+    throw new Error(
+      `The wire from ${part(picked.a)} to ${part(picked.b)} has an index that is no number, as in a loop: delete it in the Text view`,
+    );
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const w of cut) {
+  for (const w of [...wires, ...model.connections.filter(on)]) {
     const k = [w.a, w.b].sort().join("|");
-    if (!seen.has(k)) out.push(x.deleteConnection(model.name, w.a, w.b));
+    if (!seen.has(k) && x.isNamed(w)) out.push(x.deleteConnection(model.name, w.a, w.b));
     seen.add(k);
   }
   return [...out, ...names.map((n) => x.deleteComponent(model.name, n))];

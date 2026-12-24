@@ -100,6 +100,8 @@ export const deleteComponent = (model: string, name: string) =>
 export const addConnection = (model: string, a: string, b: string, points?: [number, number][]) =>
   `addConnection(${check(PATH, "a connector", a)}, ${check(PATH, "a connector", b)}, ${check(CLASS, "a model name", model)}${points?.length ? `, annotate=${linePoints(points)}` : ""})`;
 
+/** Whether omc can be told of the wire: an end with an index of a loop's, `e[i].p`, is no connector of the diagram. */
+export const isNamed = (w: { a: string; b: string }) => PATH.test(w.a) && PATH.test(w.b);
 export const deleteConnection = (model: string, a: string, b: string) =>
   `deleteConnection(${check(PATH, "a connector", a)}, ${check(PATH, "a connector", b)}, ${check(CLASS, "a model name", model)})`;
 

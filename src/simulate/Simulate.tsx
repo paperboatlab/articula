@@ -693,8 +693,10 @@ export function Simulate({
     window.addEventListener("articula:solver", open);
     return () => window.removeEventListener("articula:solver", open);
   }, []);
-  // stimuli and warnings read the current model; another one runs with its inputs as they start
-  const inputs = own ? model.entries.filter((e) => e.kind === "input").map((e) => e.name) : [];
+  // stimuli and warnings read the current model; another one runs with its inputs as they start. An input that is
+  // switched off (`if useV`) has no row, and what was set for it waits until it is on again (articula#568).
+  const off = new Set(model.components.filter((c) => c.condition?.on === false).map((c) => c.name));
+  const inputs = own ? model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name) : [];
   const [held, setHeld] = useState<Record<string, number[]>>({});
   const warnings = own ? outputWarnings(model, balanced) : [];
   // each model's runs, overrides and last failure (articula#146): a run's reply lands in the model it ran, and a tab

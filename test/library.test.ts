@@ -169,6 +169,40 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
   }
 });
 
+// omc builds neither on its own (an array's modifier without `each`): the dialog said "omc answer ended early"
+test("Duplicate of a record omc can't build on its own: the copy is written and opens (#504)", {
+  skip,
+  timeout: 900_000,
+}, async () => {
+  const tmp = tempDir("articula-duplicate-record-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, "Start.mo"), "model Start\nend Start;\n");
+  const { page, close } = await startApp(path.join(work, "Start.mo"), tmp);
+  try {
+    for (const name of ["ThermoBaseVars", "ThermoProperties"]) {
+      await page.getByRole("tab", { name: "Library" }).click();
+      await page.getByLabel("Search components").fill(name);
+      const card = page
+        .locator(".library-card")
+        .filter({ has: page.locator(`b.card-name:text-is("${name}")`) })
+        .first();
+      await card.click({ button: "right", timeout: 180_000 });
+      await page.getByRole("menuitem", { name: "Duplicate into the workspace…" }).click();
+      const dup = page.getByRole("dialog", { name: `Duplicate ${name}` });
+      await dup.getByRole("button", { name: "Duplicate", exact: true }).click({ timeout: 60_000 });
+      await dup.waitFor({ state: "detached", timeout: 60_000 });
+      const copy = fs.readFileSync(path.join(work, `My${name}.mo`), "utf8");
+      assert.match(copy, new RegExp(`^record My${name}\\b[\\s\\S]*end My${name};\\n$`));
+      assert.match(copy, /Modelica\.Units\.SI\./, "SI, an import of Media's, made full");
+      await page.getByRole("tab", { name: new RegExp(`My${name}`) }).waitFor({ timeout: 60_000 });
+      assert.equal(await page.getByText("omc answer").count(), 0, "no error");
+    }
+  } finally {
+    await close();
+  }
+});
+
 // Both import a class under a short name (import L = …Logic; import Medium = …), and RAM writes the literal L.'L'
 const IMPORTING = ["Modelica.Electrical.Digital.Examples.RAM", "Modelica.Media.Examples.ReferenceAir.Inverse_sh_T"];
 

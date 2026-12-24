@@ -23,20 +23,22 @@ const PRIMITIVE = new Set(["Real", "Integer", "Boolean", "String"]);
 export const shortName = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
 export const quoted = (s: string) => `"${s}"`;
 
-/** `Placement(true,40.0,-20.0,-10,-10,10,10,90.0,…)` → where the plate's centre sits, in px. */
-export function placementOf(text: Val | undefined): Placement | null {
-  const call = parseCall(text);
-  if (!call || call.name !== "Placement" || call.args.length < 8) return null;
-  const n = (i: number) => Number(call.args[i]);
-  return placed(
-    [n(1), n(2)],
-    [
-      [n(3), n(4)],
-      [n(5), n(6)],
-    ],
-    n(7),
-  );
+/** A component's annotation, `(Placement(transformation(origin={40,-20},…)),…)` → where the plate's centre sits, in px. */
+export function placementOf(annotation: string): Placement | null {
+  let at: Placement | null = null;
+  try {
+    const place = recordIn(recordIn(annotation, "Placement"), "transformation");
+    changed(place, (t) => (at = placed(t.origin, t.extent, t.turn)));
+  } catch {
+    // it holds more than numbers
+  }
+  return at;
 }
+
+/** What the class's text says of each of its components: each of `Gain c, d;` has its own (#575). */
+type Declared = { name: string; condition: string; annotation: string };
+const declaredIn = (omc: OmcCalls, cls: string) =>
+  omc.op<Declared[]>("components", { class: cls }).catch((): Declared[] => []);
 
 /** The numbers each Placement was read from, for an undo to tell whether the part's was changed since (#540). */
 const asRead = new WeakMap<Placement, number[]>();
@@ -284,7 +286,7 @@ export async function readByCalls(
   onPart?: (done: number, of: number) => void,
 ): Promise<StudioModel> {
   const comps = list(parseValue(await omc.call(`getComponents(${name})`)));
-  const notes = list(parseValue(await omc.call(`getComponentAnnotations(${name})`)));
+  const inText = [...(await declaredIn(omc, name))];
   const components: ComponentInst[] = [];
   const entries: EntryPoint[] = [];
   const connectors: StudioModel["connectors"] = {};
@@ -335,7 +337,9 @@ export async function readByCalls(
     }
     // an array (`R[3]`) and a conditional (`if useG`): drawn as declared; whether the condition holds isn't known here
     const dims = list(c[11]).map(atom).filter(Boolean);
-    const condition = atom(parseValue(await omc.call(`getNthComponentCondition(${name}, ${i + 1})`).catch(() => "")));
+    // a name declared twice, which omc makes no instance of, is two parts: each takes its own declaration
+    const at = inText.findIndex((d) => d.name === id);
+    const says = at < 0 ? undefined : inText.splice(at, 1)[0];
     const names = list(parseValue(await omc.call(`getComponentModifierNames(${name}, ${quoted(id)})`)));
     const params: Record<string, string> = {};
     for (const m of names) {
@@ -344,7 +348,7 @@ export async function readByCalls(
     }
     const look = await classLook(omc, looks, cls, id);
     Object.assign(connectors, look.connectors);
-    const placement = placementOf(list(notes[i]).find((n) => parseCall(n)?.name === "Placement")) ?? auto(index);
+    const placement = placementOf(says?.annotation ?? "") ?? auto(index);
     index++;
     const defaults = await classDefaults(omc, cls);
     components.push({
@@ -352,7 +356,7 @@ export async function readByCalls(
       class: cls,
       ...(atom(c[2]) ? { comment: atom(c[2]) } : {}),
       ...(dims.length ? { dims } : {}),
-      ...(condition ? { condition: { text: condition.replace(/^if\s+/, ""), on: true } } : {}),
+      ...(says?.condition ? { condition: { text: says.condition, on: true } } : {}),
       params,
       ...(Object.keys(defaults).length ? { defaults } : {}),
       placement,
@@ -544,6 +548,7 @@ async function fromInstance(
     return { a: crefText(c.lhs), b: crefText(c.rhs), ...(bends ? { points: bends } : {}) };
   });
   const comps = components(inst);
+  const inText = comps.some((e) => e.condition !== undefined) ? await declaredIn(omc, name) : [];
   const components_: ComponentInst[] = [];
   const entries: EntryPoint[] = [];
   const connectors: StudioModel["connectors"] = {};
@@ -572,15 +577,13 @@ async function fromInstance(
       continue;
     }
     // an array (`R[3]`) and a conditional (`if useG`): drawn as declared. The instance has the condition's value
-    // (false, or {binding: true}), not its text: getNthComponentCondition counts the class's own components, as here
+    // (false, or {binding: true}), not its text
     const dims = e.dims?.absyn ?? [];
     const condition =
       e.condition === undefined
         ? undefined
         : {
-            text: atom(
-              parseValue(await omc.call(`getNthComponentCondition(${name}, ${i + 1})`).catch(() => '""')),
-            ).replace(/^if\s+/, ""),
+            text: inText.find((d) => d.name === e.name)?.condition ?? "",
             on: e.condition !== false && (e.condition as { binding?: unknown })?.binding !== false,
           };
     const look = await classLook(omc, looks, cls, e.name, restriction);

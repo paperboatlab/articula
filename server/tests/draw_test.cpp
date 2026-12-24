@@ -319,6 +319,82 @@ TEST_CASE("a class is taken out of its file with its words on the lines they hav
   CHECK(mo::alone("model A end A;", "A") == "model A end A;");
 }
 
+// one, two and three components in a statement, with and without an annotation, a modifier, an array, a condition
+const std::string shelf = R"(model Shelf
+  parameter Boolean on = true, off = false annotation(Evaluate = true);
+  Gain a annotation(Placement(transformation(extent = {{1, 1}, {2, 2}})));
+  Gain b annotation(Placement(transformation(extent = {{3, 1}, {4, 2}}))), c;
+  Gain d(k = 2) if on, e[2](each k = 3) if on and not off "two" annotation(Dialog(group = "x, y"), Placement(
+    transformation(origin = {-5, 0}, extent = {{-1, -1}, {1, 1}}, rotation = -90), iconVisible = true)), f = g;
+protected
+  Gain g, h if (if on then off else on) annotation(Placement(visible = false));
+public
+  replaceable Gain i annotation(Placement(transformation(extent = {{5, 1}, {6, 2}}))), j constrainedby Gain
+    annotation(Dialog(tab = "t"));
+  Gain k annotation(), l;
+end Shelf;
+)";
+
+TEST_CASE("each component has the annotation and the condition its class declares it with (#575)", "[draw]") {
+  std::map<std::string, std::pair<std::string, std::string>> says;
+  for (const mo::Declared& c : mo::declared(shelf, "Shelf")) says[c.name] = {c.condition, c.annotation};
+  const auto at = [](const char* extent) { return "(Placement(transformation(extent=" + std::string(extent) + ")))"; };
+  const std::map<std::string, std::pair<std::string, std::string>> want = {
+      {"on", {"", ""}},
+      {"off", {"", "(Evaluate=true)"}},
+      {"a", {"", at("{{1,1},{2,2}}")}},
+      {"b", {"", at("{{3,1},{4,2}}")}},
+      {"c", {"", ""}},
+      {"d", {"on", ""}},
+      {"e",
+       {"on and not off",
+        "(Dialog(group=\"x, y\"),Placement(transformation(origin={-5,0},extent={{-1,-1},{1,1}},rotation=-90),"
+        "iconVisible=true))"}},
+      {"f", {"", ""}},
+      {"g", {"", ""}},
+      {"h", {"(if on then off else on)", "(Placement(visible=false))"}},
+      {"i", {"", "(Placement(transformation(extent={{5,1},{6,2}})),Dialog(tab=\"t\"))"}},
+      {"j", {"", "(Dialog(tab=\"t\"))"}},
+      {"k", {"", ""}},
+      {"l", {"", ""}},
+  };
+  CHECK(says == want);
+  // of a class in another, in a file with Windows line endings, a comment in the annotation
+  std::string lab =
+      "within Lab;\npackage P\n  model Q\n    Gain a, /* the second */ b if on /* always */\n"
+      "      annotation(Placement(/* old */ visible = true));\n  end Q;\nend P;\n";
+  for (std::size_t n = 0; (n = lab.find('\n', n)) != std::string::npos; n += 2) lab.replace(n, 1, "\r\n");
+  const auto both = mo::declared(lab, "Lab.P.Q");
+  REQUIRE(both.size() == 2);
+  CHECK(both[0].annotation.empty());
+  CHECK(both[1].condition == "on");
+  CHECK(both[1].annotation == "(Placement(visible=true))");
+}
+
+// omc's own answer by name, whatever the order of its lists
+TEST_CASE("a component's annotation is the one omc has under its name (#575)", "[omc][draw]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadString(" + mo::quote(shelf) + ", \"Shelf.mo\")") == "true");
+  const auto plain = [](std::string s) {
+    std::erase_if(s, [](char c) { return c == ' ' || c == '\n'; });
+    return s;
+  };
+  std::vector<std::string> names;
+  for (const mo::Declared& c : mo::declared_in(omc, "Shelf")) {
+    INFO(c.name);
+    names.push_back(c.name);
+    if (c.name == "i" || c.name == "j") continue;  // omc has what stands after `constrainedby` as the constraint's
+    const std::string by_name = mo::parse_value(omc.call("getElementAnnotation(Shelf." + c.name + ")")).atom;
+    CHECK(plain(c.annotation.empty() ? "()" : c.annotation) == plain(by_name));
+  }
+  std::vector<std::string> listed;
+  for (const mo::OmValue& c : mo::parse_value(omc.call("getComponents(Shelf)")).items) listed.push_back(c[1].atom);
+  std::ranges::sort(names);
+  std::ranges::sort(listed);
+  CHECK(names == listed);
+}
+
 TEST_CASE("the changed text is the model omc's own call makes", "[omc][draw]") {
   if (!have_omc()) SKIP("omc not installed");
   mo::Omc omc(in_tmp());

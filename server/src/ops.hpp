@@ -166,6 +166,7 @@ json op_parse_text(Omc& omc, const json& in);
 json op_get_messages(Omc& omc);
 json op_icon(Omc& omc, const json& in);
 json op_diagram(Omc& omc, const json& in);
+json op_components(Omc& omc, const json& in);
 std::string page_call(Omc& omc, const std::string& expr);
 // The text of the file `source`, which has the class `model`, with the page's edits `calls` made in it: its calls to omc,
 // and what put_back was given for an undo of a Delete. Nullopt: they can't be made there.

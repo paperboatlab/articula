@@ -42,9 +42,16 @@ model Rig "Three gains"
   final parameter Real arm(unit="m")=0.2 "its length",  mass = 0.1; // both
 
 equation
-  a.u = time;
+  a.u = arm*time;
   connect(a.y, b.u); // one after the other
 end Rig;
+`,
+  "Lab/Sense.mo": `within Lab;
+block Sense "A sensor"
+  parameter Real k=1 "Gain"; // as measured
+  annotation(Icon(graphics={Rectangle(extent={{-100,100},{100,-100}}),
+    Text(extent={{-40,60},{40,40}}, textString="k = %k")}));
+end Sense;
 `,
   "data/gains.toml": "k = 6.5\n",
   "data/ramp.csv": "time,u,y\n0,0,1\n1,.5,2\n",
@@ -170,7 +177,7 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   [
     "a Delete",
     (p) => press(p, "b", "Delete"),
-    /a\.u = time;\nend Rig;|a\.u = time;\n {2}\/\/ one after the other\nend Rig;/,
+    /a\.u = arm\*time;\nend Rig;|a\.u = arm\*time;\n {2}\/\/ one after the other\nend Rig;/,
   ],
   ["a copy", (p) => press(p, "a", "ControlOrMeta+d"), /^ {2}Lab\.Amp A1\(k = 2\) annotation\(/m],
   [
@@ -216,9 +223,17 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
     /experiment\(StartTime = 0, StopTime = 1.*\)[\s\S]*override = "k=3"/,
   ],
   [
-    "a parameter made private",
+    "a new name of a parameter",
     async (p) => {
       await p.getByRole("button", { name: "Show Variables" }).click();
+      await p.getByLabel("Name of arm", { exact: true }).fill("reach");
+      await p.keyboard.press("Enter");
+    },
+    /final parameter Real reach\(unit="m"\)=0\.2 "its length", {2}mass = 0\.1; \/\/ both\n.*a\.u = reach\*time;/s,
+  ],
+  [
+    "a parameter made private",
+    async (p) => {
       await p.getByRole("radio", { name: "paperboat" }).click();
       await p.locator(".var-row", { hasText: /^parm/ }).getByRole("button", { name: "passthrough" }).click();
     },
@@ -341,6 +356,43 @@ test("the icon one draws is in the file and on the other's screen, with everythi
     await ada.locator(".cm-content").first().click();
     await ada.keyboard.press("ControlOrMeta+z");
     assert.ok(await until(() => disk() === bens), disk());
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("a parameter gets another name while an icon that says it is drawn and not saved: the icon follows", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { ada, ben, close, errors, file } = await twoOnRig();
+  const disk = () => fs.readFileSync(path.join(file, "../Sense.mo"), "utf8");
+  const layer = (p: Page) => p.locator('[aria-label="Layers"] > .item-row').first();
+  const rename = async (p: Page, from: string, to: string) => {
+    await p.getByLabel(`Name of ${from}`, { exact: true }).fill(to);
+    await p.keyboard.press("Enter");
+    assert.ok(await until(() => disk().includes(`Real ${to}=1`)), disk());
+    await p.getByLabel(`Name of ${to}`, { exact: true }).waitFor();
+  };
+  try {
+    const before = disk();
+    for (const page of [ada, ben]) {
+      await page.locator('.file-row[data-path$="/Sense.mo"]').click();
+      await page.getByRole("radio", { name: "Icon", exact: true }).click();
+      await layer(page).waitFor();
+    }
+    // Ada draws on it, and gives k another name before she saves; then Ben does
+    await layer(ada).click();
+    await ada.getByRole("radio", { name: "stroke: red" }).click();
+    for (const page of [ada, ben]) await page.getByRole("button", { name: "Show Variables" }).click();
+    await rename(ada, "k", "gain");
+    await rename(ben, "gain", "rate");
+    await ada.getByLabel("Name of rate", { exact: true }).waitFor();
+    await ada.keyboard.press("ControlOrMeta+s");
+    await ada.waitForFunction(() => !document.title.startsWith("● "));
+    const now = before.replace("Real k=1", "Real rate=1").replace('"k = %k")', '"k = %rate", textColor={185, 28, 28})');
+    assert.ok(await until(() => disk() === now), disk());
     assert.deepEqual(errors(), []);
   } finally {
     await close();

@@ -27,6 +27,13 @@ export function setParamExprs(model: StudioModel, path: string, value: string): 
     : addVariableExprs(model, path, value, false);
 }
 
+/** Refused in words: a name that no parameter can have, or that something in the model has. */
+function free(model: StudioModel, name: string) {
+  if (!/^[A-Za-z_]\w*$/.test(name)) throw new Error(`${name || "an empty name"} isn't a Modelica name`);
+  if (model.params.some((p) => p.id === name) || model.components.some((c) => c.name === name))
+    throw new Error(`${name} is taken`);
+}
+
 /** `parameter Real name = value`, in the protected section when private. */
 export function addVariableExprs(
   model: StudioModel,
@@ -35,9 +42,7 @@ export function addVariableExprs(
   isPrivate: boolean,
   cls = "Real",
 ): string[] {
-  if (!/^[A-Za-z_]\w*$/.test(name)) throw new Error(`${name || "an empty name"} isn't a Modelica name`);
-  if (model.params.some((p) => p.id === name) || model.components.some((c) => c.name === name))
-    throw new Error(`${name} is taken`);
+  free(model, name);
   return [
     x.addPlain(model.name, cls, name),
     x.setVariable(model.name, name, isPrivate),
@@ -60,20 +65,20 @@ export function usesOf(model: StudioModel, name: string): string[] {
   ];
 }
 
-/** omc's renameComponent crashes, so: the new one, every reader rewritten, the old one gone. */
 export function renameVariableExprs(model: StudioModel, from: string, to: string): string[] {
-  const p = model.params.find((q) => q.id === from);
-  if (!p) throw new Error(`no variable ${from}`);
   if (from === to) return [];
-  const re = x.reads(from);
-  const out = addVariableExprs(model, to, String(p.default), !!p.private, p.modelica ?? "Real");
-  for (const c of model.components)
-    for (const [k, v] of Object.entries(c.params))
-      if (v.match(re)) out.push(x.setModifier(model.name, `${c.name}.${k}`, v.replace(re, to)));
-  for (const q of model.params)
-    if (q.id !== from && typeof q.default === "string" && q.default.match(re))
-      out.push(x.setParameter(model.name, q.id, q.default.replace(re, to)));
-  return [...out, x.deleteComponent(model.name, from)];
+  free(model, to);
+  return [x.rename(model.name, from, to)];
+}
+
+/** The parameters of `was` that have another name in `now`, old to new: a new name leaves each in its place. */
+export function newNames(was: StudioModel, now: StudioModel): Map<string, string> {
+  const ids = (m: StudioModel) => m.params.map((p) => p.id);
+  const [old, is] = [ids(was), ids(now)];
+  const renamed = old.flatMap((id, i): [string, string][] =>
+    is.includes(id) || old.includes(is[i]!) ? [] : [[id, is[i]!]],
+  );
+  return new Map(old.length === is.length ? renamed : []);
 }
 
 export function removeVariableExprs(model: StudioModel, name: string): string[] {

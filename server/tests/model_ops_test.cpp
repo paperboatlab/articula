@@ -959,9 +959,9 @@ TEST_CASE("draw answers a live text with the diagram's edits in it, and writes n
                                   "transformation=transformation(origin={0, 0})))"}}});
   INFO(made.dump());
   REQUIRE(made["ok"] == true);
-  CHECK(made["result"] == json{{"text",
-                                "model Rig\r\n  Amp a(k = 2); // Ben's\r\n  Lab.Amp b annotation(\r\n    Placement("
-                                "visible = true, transformation(origin = {0, 0})));\r\nend Rig;\r\n"}});
+  CHECK(made["result"]["text"] ==
+        "model Rig\r\n  Amp a(k = 2); // Ben's\r\n  Lab.Amp b annotation(\r\n    Placement("
+        "visible = true, transformation(origin = {0, 0})));\r\nend Rig;\r\n");
   CHECK(read_text(file) == "model Rig\nend Rig;\n");
 
   // a graphic of the diagram's tools, and the icon as it was read and as it is drawn, with a pin's place

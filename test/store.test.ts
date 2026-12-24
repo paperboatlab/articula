@@ -29,6 +29,7 @@ import {
   entryExprs,
   freeSpot,
   iconPortExprs,
+  newNames,
   removeEntryExprs,
   removeExprs,
   setParamExprs,
@@ -109,18 +110,17 @@ test("setParam: a dotted path is a modifier, a bare one a top-level parameter, m
   ]);
 });
 
-test("variables: private is protected; rename rewrites readers; remove is refused while read", () => {
+test("variables: private is protected; a new name is one call; remove is refused while read", () => {
   const m = model(); // k = 2, public
   assert.match(addVariableExprs(m, "h", "3", true)[1], /\{false, false, false, true, false\}/);
   assert.throws(() => addVariableExprs(m, "k", "1", false), /taken/);
   assert.throws(() => addVariableExprs(m, "2x", "1", false), /isn't a Modelica name/);
   m.components[0].params = { R: "k*2", T: "k_other" };
   assert.deepEqual(usesOf(m, "k"), ["R1.R"]);
-  const renamed = renameVariableExprs(m, "k", "gain");
-  assert.deepEqual(renamed.slice(3), [
-    "setComponentModifierValue(Circuit, R1.R, $Code(=gain*2))",
-    "deleteComponent(k, Circuit)",
-  ]);
+  assert.deepEqual(renameVariableExprs(m, "k", "gain"), ["renameComponentInClass(Circuit, k, gain)"]);
+  assert.deepEqual(renameVariableExprs(m, "k", "k"), []);
+  assert.throws(() => renameVariableExprs(m, "k", "R1"), /R1 is taken/);
+  assert.throws(() => renameVariableExprs(m, "k", "2x"), /isn't a Modelica name/);
   assert.throws(() => removeVariableExprs(m, "k"), /R1\.R reads k/);
   m.components[0].params = {};
   assert.deepEqual(removeVariableExprs(m, "k"), ["deleteComponent(k, Circuit)"]);
@@ -226,7 +226,7 @@ test("a wire with a loop's index goes with its part and is refused by itself, an
   const had: Graph = { parts: { R1 }, wires: m.connections.filter((w) => w.a !== "G.p"), params: {} };
   const [now, then] = [had, { parts: {}, wires: [], params: {} }];
   assert.deepEqual(restoreExprs("Circuit", now, then), cut);
-  const gone: Edited = { model: "Circuit", was: "", after: "", had, sent: [], anew: false };
+  const gone: Edited = { was: "", after: "", had, sent: [], anew: false };
   assert.deepEqual(restoreExprs("Circuit", then, now, [gone]), [
     { of: gone, parts: ["R1"], wires: had.wires.filter((w) => w.a === "R1.n").map((w) => [w.a, w.b]) },
   ]);
@@ -416,17 +416,34 @@ test("undo sets, adds and removes the model's own parameters (#583)", () => {
   ]);
   // omc takes the unit with a value, and the `final` with `protected`: such a one goes, and comes back from the edit
   const had = own({ k: real("") });
-  const of: Edited = { model: "M", was: "1", after: "2", had, sent: [], anew: true };
+  const of: Edited = { was: "1", after: "2", had, sent: [], anew: true };
   assert.deepEqual(restoreExprs("M", own({ k: real("3") }), had, [of]), [
     "deleteComponent(k, M)",
     { of, parts: ["k"], wires: [] },
   ]);
 });
 
+test("undo of a new name gives the old one back wherever the class reads it, whatever changed since (#592)", () => {
+  const g = (k: string) => ({ class: "A.Gain", params: { k }, placement: { x: 0, y: 0, rotation: 0 as const } });
+  const graph = (name: string, i = "1"): Graph => ({
+    ...{ parts: { g: g(`${name}*2`) }, wires: [] },
+    params: { [name]: real("1.50"), i: real(i), j: real(`2*${name}`) },
+  });
+  const sent = [{ expr: x.rename("M", "k", "gain") }];
+  const edited: Edited[] = [{ was: "a", after: "b", had: graph("k"), sent, anew: true }];
+  // somebody else has set i: theirs stays, and the equations, which no step holds, follow the name
+  assert.deepEqual(goBack("M", graph("gain", "8"), graph("k", "8"), "c", edited), [x.rename("M", "gain", "k")]);
+  assert.deepEqual(goBack("M", graph("k", "8"), graph("gain", "8"), "d", edited), [x.rename("M", "k", "gain")]);
+  assert.deepEqual(goBack("M", graph("gain", "8"), graph("k"), "c", edited), [
+    x.rename("M", "gain", "k"),
+    x.setParameter("M", "i", "1"),
+  ]);
+});
+
 test("undo puts the class's text back while only this window has changed it (#583)", () => {
   const [one, two, three] = ["1", "2", "3"].map((v) => own({ k: real(v) })) as [Graph, Graph, Graph];
   const edit = (was: string, after: string, had: Graph, anew = true): Edited => ({
-    ...{ model: "M", was, after, had, anew },
+    ...{ was, after, had, anew },
     sent: [{ expr: after }],
   });
   const [first, second] = [edit("a", "b", one), edit("b", "c", two)];
@@ -586,9 +603,9 @@ test("undo of a Delete puts back what it took as it was, and sets what the step 
   };
   const sent: object[] = [];
   // a went first and b after it, moved and with another value by then
-  const first: Edited = { model: "M", was: "1", after: "2", had: then, sent, anew: false };
+  const first: Edited = { was: "1", after: "2", had: then, sent, anew: false };
   const had = { parts: { b: { ...gain(140, "5") }, c: gain(200) }, wires: [{ a: "b.y", b: "c.u" }], params: {} };
-  const last: Edited = { model: "M", was: "2", after: "3", had, sent, anew: false };
+  const last: Edited = { was: "2", after: "3", had, sent, anew: false };
   assert.deepEqual(restoreExprs("M", { parts: { c: gain(200) }, wires: [], params: {} }, then, [last, first]), [
     { of: last, parts: ["b"], wires: [["b.y", "c.u"]] },
     { of: first, parts: ["a"], wires: [["a.y", "b.u"]] },
@@ -1002,3 +1019,10 @@ for (const [fx, most] of [
     assert.deepEqual(await readModel(refusing, fx.model, file, new Map()), byCalls);
   });
 }
+
+test("a parameter with another name is known by its place among the others", () => {
+  const has = (...ids: string[]) => ({ ...model(), params: ids.map((id) => ({ id, default: 1 })) }) as StudioModel;
+  assert.deepEqual([...newNames(has("k", "j"), has("gain", "j"))], [["k", "gain"]]);
+  for (const now of [has("j", "k"), has("k", "j", "i"), has("j"), has("k", "j")])
+    assert.equal(newNames(has("k", "j"), now).size, 0);
+});

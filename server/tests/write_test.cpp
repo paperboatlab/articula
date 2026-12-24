@@ -781,6 +781,45 @@ TEST_CASE("a parameter made private moves alone with all it says, and no other b
   CHECK(op(omc, {{"op", "omc"}, {"expr", call("n", true)}})["msg"] == "articula.msg.draw-refused");
 }
 
+TEST_CASE("a parameter gets a new name wherever its model reads it, and no other byte changes (#592)",
+          "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path file = store.base / "ws" / "Lab.mo";
+  fs::create_directories(file.parent_path());
+  const std::string marked =
+      "package Lab\n  model Gain\n    parameter Real k=1;\n  end Gain;\n  model Rig\n"
+      "    parameter Real @(unit=\"1/s\",  min=0) = 1.50 \"the k\"; // as measured\n    Gain g(k=@*2);\n"
+      "    Real x(start=@,  fixed=true);\n  equation\n    der(x) = -@*x; /* k */\n"
+      "    annotation (Icon(graphics={Text(extent={{-9,-9},{9,9}},  textString=\"%@\")}));\n  end Rig;\nend Lab;\n";
+  const auto named = [&](const std::string& name) {
+    std::string out = marked;
+    for (std::size_t at = 0; (at = out.find('@', at)) != std::string::npos;) out.replace(at, 1, name);
+    return out;
+  };
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  put(file, named("k"));
+  run({{"op", "open"}, {"file", file.string()}});
+  const std::string call = "renameComponentInClass(Lab.Rig, k, rate)";
+  CHECK(run({{"op", "omc"}, {"expr", call}}) == "true");
+  CHECK_THAT(omc.call("checkModel(Lab.Rig)"), ContainsSubstring("completed successfully"));
+  CHECK_THAT(omc.call("instantiateModel(Lab.Rig)"), ContainsSubstring("g.k = rate * 2.0"));
+  run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {call}}});
+  CHECK(read_text(file) == named("rate"));
+  // a name that is there already: nothing changes, and the words say so
+  const std::string was = omc.call("list(Lab.Rig)");
+  CHECK(op(omc, {{"op", "omc"}, {"expr", "renameComponentInClass(Lab.Rig, rate, x)"}})["error"] ==
+        "Nothing changed: x is taken");
+  CHECK(omc.call("list(Lab.Rig)") == was);
+}
+
 TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#433)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;
@@ -820,8 +859,8 @@ TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#
       for (std::size_t i = 0; i < now["g"].size(); ++i) now["g"][i]["from"] = i;
       change(now["g"]);
       const json icon = {{"was", was}, {"now", now}, {"old", old}};
-      for (const json& one : run({{"op", "set_icon"}, {"model", "Lab.Low"}, {"icon", icon}, {"calls", calls}})["gone"])
-        old.push_back(one);
+      const json reply = run({{"op", "set_icon"}, {"model", "Lab.Low"}, {"icon", icon}, {"calls", calls}});
+      for (const json& one : reply["gone"]) old.push_back(one);
       calls.push_back({{"icon", icon}});
       INFO(what);
     };
@@ -830,6 +869,7 @@ TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#
       calls = json::array();
       return read_text(file);
     };
+    const json first = run({{"op", "icon"}, {"class", "Lab.Low"}})["icon"]["g"];
     // moved and in another colour, and one more
     draw("moved", [](json& g) { g[1]["p"] = {{25, 20}, {25, 80}, {90, 80}}; });
     std::string want = but(by_hand, "{-60.5,60},{-60.5,-55},{65,-55}", "{-50.5,60},{-50.5,-55},{75,-55}");
@@ -838,9 +878,9 @@ TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#
     want = but(want, "{0,0,127}", "{185, 28, 28}");
     CHECK(saved() == as_file(want));
     // back to what they were, both at once: the file as it was
-    draw("back", [](json& g) {
-      g[0]["stroke"] = "translational";
-      g[1]["p"] = {{20, 20}, {20, 80}, {85, 80}};
+    draw("back", [&](json& g) {
+      g[0]["stroke"] = first[0]["stroke"];
+      g[1]["p"] = first[1]["p"];
     });
     CHECK(saved() == as_file(by_hand));
 
@@ -856,7 +896,7 @@ TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#
     run(graphic);
     calls.push_back({{"graphic", rect}});
     draw("less", [](json& g) { g.erase(1); });
-    CHECK(run({{"op", "omc"}, {"expr", "getParameterValue(Lab.Low, k)"}}) == "\"2\"");
+    CHECK(omc.call("list(Lab.Low)").find("k = 2") != std::string::npos);
     want = but(but(by_hand, "k=1.50", "k=2"),
                "        Line(points={{-60.5,60},{-60.5,-55},{65,-55}}, color={28,108,200}),\n", "");
     want = but(want, "    Real   x,y;\n", "    Real   x,y;\n    Real z;\n");

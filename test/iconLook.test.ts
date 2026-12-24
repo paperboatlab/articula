@@ -15,6 +15,7 @@ import {
   plateSizeKey,
   PRIM_KINDS,
   removePrimAt,
+  renamedIn,
   sanitizeIconDef,
   setPortPlacement,
   type Shape,
@@ -208,4 +209,11 @@ test("look: a drawing goes on over the icon somebody else has changed by now", (
   // one of theirs more, and the second gone: mine stays as a new shape
   const more = drawnOver(was, mine, { w: 1, h: 1, g: [box(0), box(40), box(60), box(10)] });
   assert.deepEqual(bare(more), [box(0), moved, box(60), box(80), box(10)]);
+});
+
+test("a parameter's new name goes into the texts of the icon that say it, and into no other word", () => {
+  const text = (s: string): Prim => ({ t: "text", x: 50, y: 50, s });
+  const icon: IconDef = { g: [text("k = {k}, {kk}, k"), text("{j}{k}"), { t: "rect", x: 0, y: 0, w: 10, h: 10 }] };
+  const now = renamedIn(icon, new Map([["k", "gain"]]));
+  assert.deepEqual(now.g, [text("k = {gain}, {kk}, k"), text("{j}{gain}"), icon.g[2]]);
 });

@@ -369,29 +369,46 @@ export class OmcClient {
   }
 
   /**
-   * Stop a running simulation (its compile or its executable). It goes on a connection of its
-   * own: this one waits for the run's reply, and the server answers one message at a time per connection.
+   * Stop a running simulation (its compile or its executable), aside: this connection waits for the run's reply.
    * In a shared hub it stops this person's own run, or the run `run`, somebody else's, once they said so.
    */
-  cancel(run?: number): Promise<void> {
-    if (serverReplaced(this.url)) return Promise.resolve(); // another server's port now: nothing of ours to stop
+  async cancel(run?: number): Promise<void> {
+    await this.aside({ op: "cancel", run });
+  }
+
+  /**
+   * A file's text as it is on disk. While omc works on a call, the file is asked for aside: the disk answers at once.
+   * What this window still writes is not waited for: the store does that.
+   */
+  async readFile(file: string): Promise<string> {
+    const asked = { op: "read_file", file };
+    const reply = this.waiting.size ? await this.aside({ ...asked, workspace: this.on }) : undefined;
+    // no answer, or a refusal: asked again here, which says why
+    const { text } = (reply?.ok ? reply.result : await this.send(asked)) as { text: string };
+    return text;
+  }
+
+  /** `message` on a connection of its own, since the server answers one message at a time per connection: its reply,
+   *  or undefined with none. */
+  private aside(message: Record<string, unknown>): Promise<Reply | undefined> {
+    if (serverReplaced(this.url)) return Promise.resolve(undefined); // another server's port now: nothing of ours there
     return new Promise((resolve) => {
       const side = new WebSocket(this.url);
-      const done = () => (side.close(), resolve());
-      // its server's hello first: the cancel goes to the server the page came from only
+      const done = (reply?: Reply) => (side.close(), resolve(reply));
+      // its server's hello first: the message goes to the server the page came from only
       let asked = false;
       side.onmessage = (event) => {
-        const m = JSON.parse(String(event.data)) as { id?: unknown; type?: unknown };
+        const m = JSON.parse(String(event.data)) as Reply & { type?: unknown };
         if (!asked) {
           asked = true;
           if (m.type === "server" && typeof m.id === "string" && !heardServer(this.url, m.id)) return done();
-          side.send(JSON.stringify({ id: 0, op: "cancel", run }));
+          side.send(JSON.stringify({ ...message, id: 0 }));
           if (m.type === "server") return;
         }
-        if (m.id === 0) done();
+        if (m.id === 0) done(m);
       };
-      side.onerror = done;
-      setTimeout(done, 5000);
+      side.onerror = () => done();
+      setTimeout(() => done(), 5000);
     });
   }
 

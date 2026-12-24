@@ -832,7 +832,8 @@ ImportedModel import_class(Omc& omc, std::string_view class_name) {
   const bool own = collect_icon_hierarchy(omc, cls, visited, icon_annos);
   if (const std::size_t bases = icon_annos.size() - (own ? 1 : 0); bases > 0) {
     ImportNotice unused;
-    for (const nlohmann::json& shape : quantise_icon(icon_annos, {}, unused, nullptr, true)["g"])
+    const nlohmann::json written = quantise_icon(icon_annos, {}, unused, nullptr, true);
+    for (const nlohmann::json& shape : written["g"])
       if (shape["layer"] < bases) out.bases.push_back(shape["written"]);
   }
 

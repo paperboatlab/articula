@@ -392,8 +392,8 @@ TEST_CASE("What is evaluated is what the files say, not what omc read earlier", 
 
 namespace {
 
-// Rig open on its Tank, the folder's code allowed, and a part and a line on the diagram that nobody saved. Drawn on the
-// diagram, it can't be put into a text another program wrote (what can: "A save puts the window's edits into…").
+// Rig open on its Tank, the folder's code allowed, and a part and a value of y that nobody saved. Where another program
+// gives y one too, they can't be put into its text (what can: "A save puts the window's edits into…").
 struct Unsaved {
   Fresh f{"unsaved"};
   fs::path file = f.dir / "Rig" / "Tank.mo";
@@ -412,8 +412,10 @@ struct Unsaved {
                                  {"expr", "addComponent(part, Real, Rig.Tank)"}});
     INFO(added.dump());
     REQUIRE(added["ok"] == true);
-    REQUIRE(ask(omc, {{"op", "add_graphic"}, {"model", "Rig.Tank"}, {"tool", "line"}, {"x", 0}, {"y", 0}})["ok"] ==
-            true);
+    REQUIRE(ask(omc, {{"op", "omc"},
+                      {"model", "Rig.Tank"},
+                      {"from", file.string()},
+                      {"expr", "setElementModifierValue(Rig.Tank, y, $Code(=5))"}})["ok"] == true);
   }
   json save(json more = json::object()) {
     more.update({{"op", "save"}, {"model", "Rig.Tank"}, {"file", file.string()}, {"from", file.string()}});
@@ -482,8 +484,11 @@ TEST_CASE("A save nobody asked for never writes over a change from outside", "[a
                       {"model", "Tank"},
                       {"from", file.string()},
                       {"expr", "addComponent(" + part + ", Real, Tank)"}})["ok"] == true);
-    // drawn on the diagram: can't be put into a text another program wrote
-    REQUIRE(ask(omc, {{"op", "add_graphic"}, {"model", "Tank"}, {"tool", "line"}, {"x", 0}, {"y", 0}})["ok"] == true);
+    // a value another program changes too: can't be put into its text
+    REQUIRE(ask(omc, {{"op", "omc"},
+                      {"model", "Tank"},
+                      {"from", file.string()},
+                      {"expr", "setElementModifierValue(Tank, y, $Code(=5))"}})["ok"] == true);
   };
   const json save = {{"op", "save"}, {"model", "Tank"}, {"file", file.string()}, {"from", file.string()}};
   json unasked = save;

@@ -35,6 +35,7 @@ Each part tells what it looks like: a `BodyBox` is a box, a `BodyCylinder` a cyl
 | Problem | Cause and fix |
 | --- | --- |
 | *Simulate a Modelica.Mechanics.MultiBody model to see it here.* | The model hasn't run yet, or has no such parts. A turning shaft from `Mechanics.Rotational` has an angle, but no place in space. |
+| *3D view unavailable* | The browser can't use the graphics card. Turn on hardware acceleration in its settings, or update the graphics driver. |
 | The view stays empty after a run | The run must reach its end, with the format **mat** and no variable filter. Both are on the **Output** tab of [[guides/run/set-up-a-simulation\|Simulation setup]]. |
 
 ## See also

@@ -2,7 +2,7 @@
 
 Rename, copy, move and delete models in **Files**, and take any of it back.
 
-Files lists the classes of your folder or hub: packages with their classes inside, in the order the package gives them, and other files below. The letter in front of a class tells its kind, for example **M** for a model and **C** for a connector. {kbd}`Ctrl B` shows and hides the panel.
+Files lists the classes of your folder or hub: packages with their classes inside, in the order the package gives them, and other files below. The letter in front of a class tells its kind, for example **M** for a model and **C** for a connector. {kbd}`Ctrl B` shows and hides the panel. To see the classes alone, without notes, tables and pictures, open the menu **⋮** at the head of Files and choose **Modelica files only**. A small label under the head reminds you of it, and its key brings the other files back.
 
 ## Rename, duplicate and move
 
@@ -24,11 +24,11 @@ In a folder under Git, a letter at the end of a row marks a class that changed s
 **Move to trash** in the menu, or {kbd}`Del`, takes a class out of the folder and keeps it in the trash for 30 days.
 
 - Straight after, press **Undo** in the message, or {kbd}`Ctrl Z` while Files has the focus. The last 50 steps in Files (deletes, renames, moves and new files) can be undone one by one.
-- Later, open the **⋯** menu of Files and choose **Trash (n)…**, then **Restore**. If the name was taken meanwhile, the class comes back beside the new one, as `Name (restored).mo`.
+- Later, open the **⋮** menu of Files and choose **Trash (n)…**, then **Restore**. If the name was taken meanwhile, the class comes back beside the new one, as `Name (restored).mo`.
 
 > [!note] Picture: articula-manage-files-trash
 > **Shows:** the trash with two deleted models.
-> **State:** the example *03 Tank loop* copied to a folder `tank-loop`; `Control` and `Gain` moved to the trash; Files' **⋯** and **Trash (2)…**.
+> **State:** the example *03 Tank loop* copied to a folder `tank-loop`; `Control` and `Gain` moved to the trash; Files' **⋮** and **Trash (2)…**.
 > **Crop:** the dialog.
 > **Alt:** The trash with two models and keys to restore or delete them.
 > **Caption:** Deleted models stay in the trash for 30 days.

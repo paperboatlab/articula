@@ -25,7 +25,7 @@ end Tank;
 ```
 
 1. Above the plot, `q_in` has a row of its own. Choose **step**.
-2. Type `0.01` as the height and `50` as the time.
+2. Type `0.01` as the **height** and `50` after **at t**.
 3. Type `600` as the stop time in the notch and press {kbd}`Enter`.
 
 The tank stays empty until the pump starts at 50 seconds. Then the level rises, fast at first and slower as more water drains: 0.71 m after 100 seconds of pumping, and close to 1 m at the end, where as much flows out as comes in.
@@ -41,7 +41,9 @@ The tank stays empty until the pump starts at 50 seconds. Then the level rises, 
 
 A Boolean input is always true, always false, or true from a time on.
 
-The signals belong to your computer, not to the model: others who open the model see their own. For a signal that belongs to the model, place a source from `Modelica.Blocks.Sources` on the diagram and wire it to the input of the part. To drive a model with values that you measured, [[guides/share/import-data|import a data table]].
+The signals belong to the open window, not to the model. Nobody else sees them, and when you open the window again, every input starts with 0. For a signal that belongs to the model, place a source from `Modelica.Blocks.Sources` on the diagram and wire it to the input of the part. To drive a model with values that you measured, [[guides/share/import-data|import a data table]].
+
+An input can be optional, declared with an `if` at its end, such as `RealInput v if useV`. While its condition is false, the model has no such input, and it has no row here. Its signal is kept for the day it comes back.
 
 ## See also
 

@@ -6,24 +6,25 @@ Articula comes with finished models, from a single equation to a motor with its 
 
 ## Open and run
 
-1. Press {kbd}`Ctrl K` and type `example`.
-2. Choose **Open example: 02 Mass-spring-damper**.
-3. Press {kbd}`Ctrl R` in the window that opens.
+1. Press {kbd}`Ctrl K` and type `open example`.
+2. Choose **Open example: 02 Mass-spring-damper**. It opens in a window of its own, and your folder stays as it was.
+3. In that window, click `MassSpringDamper` in **Files**.
+4. Press {kbd}`Ctrl R`.
 
 > [!note] Picture: articula-open-examples-search
-> **Shows:** the examples in the command search.
-> **State:** the package `paperboat-examples` installed; a folder open; {kbd}`Ctrl K` and `example` typed.
+> **Shows:** the examples in Search.
+> **State:** the package `paperboat-examples` installed; a folder open; {kbd}`Ctrl K` and `open example` typed.
 > **Crop:** the search.
-> **Alt:** The command search with a list of examples.
+> **Alt:** Search with a list of examples.
 > **Caption:** Type the name of an example, or a word of it.
 
-The example has a window of its own, so your folder stays as it was. The mass starts 10 cm from its rest position and swings about it, a little less each time, until it stands still after some ten seconds.
+The mass starts 10 cm from its rest position and swings about it, a little less each time, until it stands still after some ten seconds.
 
 An example is read-only. You can look at everything, check it and run it, also with other parameter values.
 
 ## Copy it to change it
 
-Press the key at the right of the line *This example is read-only*. It says **Copy to** and the folder you came from, or **Copy to a folder…** when none was open. The copy opens in another window, in a folder with the example's name, and is yours to change.
+Press the key at the right of the line *This example is read-only. Copy it to make changes.* It says **Copy to** and the folder you came from, or **Copy to a folder…** when none was open. The copy opens in another window, in a folder with the example's name, and is yours to change.
 
 ## Get more examples
 

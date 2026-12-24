@@ -19,11 +19,13 @@ The example is the tank of [[guides/write/choose-the-interface|Choose inputs and
 
 Articula translates the equations to C++ and has them built in a container, which takes a minute or two the first time. Then a message names the file, `stations/tank.pst` in your folder.
 
-Open the file in Simplicial with {menu}`File > Open file…`. It starts with a flow that holds one block: `q_in` at its left, `h` at its right. The parameters `A` and `k` are properties of the tank that you can change there. [[tutorials/station-for-simplicial|Control a model in Simplicial]] goes on from here and builds a controller around it.
+Open the file in Simplicial with {menu}`File > Open file…`. If the window works on another station, Simplicial asks before it changes: press **Switch**. Then press **New blank flow**. The flow starts with a test that is ready to run: a Step on the input `q_in`, the tank, and a Graph of its level `h`.
+
+The parameters `A` and `k` are properties of the tank on the Station page, and so is `h_start`, the level at the start. You can change them there without a new export. [[tutorials/station-for-simplicial|Control a model in Simplicial]] goes on from here and builds a controller around the tank.
 
 ## Try it while you work on the model
 
-A first try needs no file. Open the **⋯** menu of the notch at the foot of the model and choose **Start in Simplicial**. Articula builds the station in a temporary folder and opens it in Simplicial when it runs. After a change in the model, **Restart the station** builds it again. **Stop the station** ends it.
+A first try needs no file. Open the **⋮** menu of the notch at the foot of the model and choose **Start in Simplicial**. Articula builds the station in a temporary folder, which takes about a minute, and opens it in Simplicial when it runs. After a change in the model, **Restart the station** builds it again. **Stop the station** ends it.
 
 ## Export a linear station
 

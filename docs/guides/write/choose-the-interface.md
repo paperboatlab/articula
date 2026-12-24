@@ -45,6 +45,8 @@ A pin of a circuit or a flange isn't a signal. Place a sensor on it first, and p
 
 {kbd}`Alt V` opens the Variables sheet, which lists what the model declares. Its inputs and outputs are under **Entry points**, each with a key that removes it.
 
+The names of parameters are what other people will see, so make them clear before you export. Click the name in the sheet and type another one: the equations, the start values and the texts of the icon follow, and the unit, the description and the value stay.
+
 ## Choose the properties
 
 > [!note] Picture: articula-choose-the-interface-pins

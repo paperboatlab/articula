@@ -49,7 +49,7 @@ A library that you remove stays loaded until Articula restarts.
 | --- | --- |
 | *the package index could not be read* | The computer is offline, or the server can't be reached. Check the network and open the dialog again. |
 | *… came with the package …: it changes with that package* | A Paperboat package brought the library. [Update or remove the package](pb:paperboat/guides/packages/update-remove). |
-| **Install** ends with an error | **Details** opens the Console, which has the whole reason. |
+| **Install** ends with an error | The message has the reason, and **Details** shows all that the installer said. A library that was to be replaced is kept. |
 
 ## See also
 

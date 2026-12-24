@@ -28,7 +28,7 @@ The tank in the picture has two rectangles: one for its wall, and one with a blu
 
 ## Change a shape
 
-With **select**, click a shape. Drag it to move it, or a corner to resize it. Its line, weight, dash, fill, corners and position are in the panel (3), and the size and font of a text too. {kbd}`Ctrl` or {kbd}`Shift` and a click select several shapes; {kbd}`Ctrl D` copies them, {kbd}`Delete` removes them.
+With **select**, click a shape. Drag it to move it, or a corner to resize it. Its line, weight, dash, fill, corners and position are in the panel (3), and the size and font of a text too. {kbd}`Ctrl` or {kbd}`Shift` and a click select several shapes; {kbd}`Ctrl D` copies them, {kbd}`Delete` removes them. {kbd}`Ctrl Z` takes back the last change of the icon, also after you have saved it.
 
 Colours come from a small set that is easy to read on light and dark backgrounds. The foot of the panel shows the icon in both (6).
 
@@ -36,7 +36,7 @@ Colours come from a small set that is easy to read on light and dark backgrounds
 
 ## Place the connectors
 
-Each connector of the class is a small square on the edge of the plate. Drag it along the edge, or choose its side and position under **Connectors** (5). Put a pipe's openings left and right, the opening of a tank at the bottom: wires then run without crossing the parts.
+Each connector of the class is a small square on the edge of the plate. Drag it along the edge, or choose its side and position under **Connectors** (5). Put a pipe's openings left and right, the opening of a tank at the bottom: wires then run without crossing the parts. A connector that you drag to another side turns with it, so the arrow of an input still points into the part.
 
 To add a connector, type its name and its class under the list, for example `b` and `Port`, and press **+**.
 
@@ -53,7 +53,7 @@ annotation(Icon(graphics = {
     fillColor = {2, 132, 199}, fillPattern = FillPattern.Solid)}));
 ```
 
-This is the tank, without the entries that only repeat a default. The plate runs from -100 to 100 in both directions.
+This is the tank, without the entries that only repeat a default. The plate runs from -100 to 100 in both directions. A save changes the shapes you worked on, and leaves the rest of the file as it was written.
 
 ## See also
 

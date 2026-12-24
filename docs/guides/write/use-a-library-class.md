@@ -4,7 +4,7 @@ A library holds finished classes: the Modelica Standard Library has resistors, g
 
 > [!note] Picture: articula-use-a-library-class-card
 > **Shows:** a card of the Library with its menu open.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; **Library** on `Modelica.Mechanics.Rotational.Components`; the menu **⋯** of `Inertia` open.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; **Library** on `Modelica.Mechanics.Rotational.Components`; the menu **⋮** of `Inertia` open.
 > **Crop:** the Library.
 > **Alt:** The card of an inertia with a menu: add, open, duplicate, extend, documentation, copy name.
 > **Caption:** The menu of a card opens the class, copies it or extends it.
@@ -13,7 +13,7 @@ A library holds finished classes: the Modelica Standard Library has resistors, g
 
 1. Press {kbd}`Ctrl B` and choose the **Library** tab.
 2. Type a word in the search field, for example `inertia`, or open the packages one after the other.
-3. Choose **⋯** on the card of the class, then **Open (read-only)**.
+3. Choose **⋮** on the card of the class, then **Open (read-only)**.
 
 The class opens in a tab of its own, as text. The physics of `Inertia` stands below `equation`:
 
@@ -32,7 +32,7 @@ equation
 
 Extend a class when it does what you need and you only want to add to it. This makes a flywheel that also tells how much energy it holds:
 
-1. On the card of `Inertia` in `Modelica.Mechanics.Rotational.Components`, choose **⋯** and **Extend into a new model…**.
+1. On the card of `Inertia` in `Modelica.Mechanics.Rotational.Components`, choose **⋮** and **Extend into a new model…**.
 2. Type `Flywheel` under **Name** and choose **Extend**.
 3. In the new file, add the line with `E` and press {kbd}`Ctrl S`:
 
@@ -50,7 +50,7 @@ Your class refers to the library's. When the library is updated, a correction th
 
 ## Copy a class
 
-Copy a class when you want to change what it does inside. Choose **⋯** and **Duplicate into the workspace…**, and give the copy a name. You get a file with the whole text of the class, and it is yours: change its equations, its parameters or its icon.
+Copy a class when you want to change what it does inside. Choose **⋮** and **Duplicate into the workspace…**, and give the copy a name. You get a file with the whole text of the class, and it is yours: change its equations, its parameters or its icon.
 
 Inside a library, a class may use short names, such as `SI.Inertia` for `Modelica.Units.SI.Inertia`. Articula writes them in full, so that the copy also works in your folder. The copy no longer follows the library.
 

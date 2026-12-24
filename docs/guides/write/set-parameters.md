@@ -37,17 +37,17 @@ Choose **=** beside a field to join it to a parameter. The list shows the parame
 ## Set start values and everything else
 
 > [!note] Picture: articula-set-parameters-dialog
-> **Shows:** the dialog of an inductor, with a start value.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; `inductor` double-clicked.
+> **Shows:** the dialog of a turning mass, with its start values.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; `load` double-clicked.
 > **Crop:** the dialog.
-> **Alt:** The dialog of an inductor with its inductance and the start value of its current.
+> **Alt:** The dialog of an inertia with its moment of inertia and the start values of its angle and speed.
 > **Caption:** A double click opens every parameter of a part, with its start values.
 
 Double-click the part to open all its parameters, in the tabs and groups that its authors chose, each with a few words of explanation. **×** beside a value goes back to that of the class.
 
-Some variables also have a **start** value. A run begins there when **fixed** is on, as for the current of the inductor in the picture. With **fixed** off, the number is only a first guess, and OpenModelica may choose another start.
+A part that stores something has **start** values too, under **Initialization**. A run begins there when **fixed** is on: the load in the picture starts at the angle 0, at rest. With **fixed** off, the number is only a first guess, and OpenModelica may choose another start.
 
-**Modifiers**, at the foot, takes what has no field of its own, written as in Modelica. For example, `i(nominal = 10)` tells the solver that the current is about ten ampere. Below it stands the line that goes into the text. **OK** writes all your changes as one step that {kbd}`Ctrl Z` takes back; **Cancel** drops them.
+**Modifiers**, at the foot, takes what has no field of its own, written as in Modelica. The classes of the capacitor and the inductor, for example, offer no start values in the dialog. Type `v(start = 0, fixed = true)` here, and the capacitor begins empty. Below it stands the line that goes into the text. **OK** writes all your changes as one step that {kbd}`Ctrl Z` takes back; **Cancel** drops them.
 
 ## Set the values of an array
 

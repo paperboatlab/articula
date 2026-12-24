@@ -33,9 +33,11 @@ You seldom lose work by forgetting it. Articula also saves the model when you go
 
 {menu}`File > Save as…` ({kbd}`Ctrl Shift S`) writes the model under another name and goes on with the new file.
 
-## When the file changed meanwhile
+## When another program changes the file
 
-You can edit the same file in OMEdit, in a text editor or on another computer. When you then save in Articula, it notices and asks which text stays: **Load from disk** takes the one in the file, **Keep mine** writes yours over it. **Not now** leaves both as they are.
+You can edit the same file in OMEdit, in a text editor or in a second window. Articula looks at it every few seconds. When nothing is unsaved, the diagram, the icon and the text show the new version by themselves.
+
+When you have unsaved changes, nothing moves under your hands. The next save puts both together: a part that you moved gets its new place in the file as it is by then. Only when both sides changed the same thing, for example the same value, Articula asks which one stays. **Load from disk** takes the file, **Keep mine** writes yours over it, and **Not now** leaves both as they are.
 
 ## Tips
 
@@ -48,6 +50,7 @@ You can edit the same file in OMEdit, in a text editor or on another computer. W
 | Problem | Cause and fix |
 | --- | --- |
 | A save is refused | The message says why. Most often the file is read-only, or it belongs to an example: [[guides/organise/open-examples\|copy the example]] first. |
+| A line above the diagram says that the model *isn't in* its file *any more* | Something outside the window renamed, moved or deleted it. You see how it was last. When it is back, the diagram follows it again; otherwise open another model in Files. |
 | A model opens, but its parts are missing | It uses a library that you don't have. [[guides/organise/manage-libraries\|Install Modelica libraries]] shows how to get it. |
 
 ## See also

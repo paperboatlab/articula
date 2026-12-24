@@ -8,9 +8,9 @@ Everything you write in Modelica is a class. A **model** or **block** holds equa
 
 > [!note] Picture: articula-write-diagram
 > **Shows:** a diagram with the parts of the library beside it.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view, fitted; **Library** at the left on `Modelica.Mechanics.Rotational.Components`.
+> **State:** the finished model `RC` of the tutorial *Build an RC circuit from parts* (`V1.V` 5, `R1.R` 1k, `C1.C` 1m), open in the **Diagram** view, fitted; **Library** at the left on `Modelica.Electrical.Analog.Basic`.
 > **Crop:** the Library and the diagram.
-> **Alt:** Library parts as cards, and the diagram of a DC motor.
+> **Alt:** Library parts as cards, and the diagram of an electric circuit.
 > **Caption:** Parts come from the Library at the left and are wired on the diagram.
 
 ## Topics

@@ -59,7 +59,7 @@ Git, a script or another editor may change the file while it is open. If you hav
 
 ## Tips
 
-- {kbd}`Ctrl Z` in the text takes back what you typed; on the diagram it takes back what you drew. Each has its own history.
+- {kbd}`Ctrl Z` in the text takes back what you typed; on the diagram and on the icon it takes back what you drew there. Each has its own history.
 - **Copy** at the head of the view copies the whole text.
 - In a hub that you share, several people type in the same text at once: [[guides/share/work-in-a-shared-hub|Work in a shared hub]].
 

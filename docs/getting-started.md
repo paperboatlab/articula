@@ -5,12 +5,12 @@ Articula is the Paperboat app for physical modelling. You write the equations of
 On this page you write a model of a cup of coffee that cools down, run it, try a better cup and save the result. It takes about ten minutes, and the first start of OpenModelica takes a few more.
 
 > [!note] Picture: articula-getting-started-window
-> **Shows:** the whole window with a DC motor: its diagram in the middle, the speeds of rotor and load at the right.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view, fitted; run once; `load.w` and `rotor.w` ticked, nothing else; nothing selected; Source and Simulate on **Both** with **Flat model**.
-> **Labels:** 1 menu bar, 2 the folder, 3 Files and Library, 4 the views, 5 the model, 6 the notch, 7 Source and Simulate, 8 the keys at the right end of the bar (Check, Console, OpenModelica).
+> **Shows:** the whole window with an electric circuit: its diagram in the middle, the voltage of the capacitor at the right.
+> **State:** a folder `circuits` with the finished model `RC` of the tutorial *Build an RC circuit from parts* (`V1.V` 5, `R1.R` 1k, `C1.C` 1m), open in the **Diagram** view, fitted; run once to 5 s; `C1.v` ticked, nothing else; nothing selected; Source and Simulate on **Both** with **Flat model**.
+> **Labels:** 1 menu bar, 2 the folder, 3 Files and Library, 4 the views, 5 the model, 6 the notch, 7 Source and Simulate, 8 the keys at the right end of the bar (Check, Console, OpenModelica, messages, panels).
 > **Crop:** whole window.
-> **Alt:** The Articula window with the diagram of a DC motor and a plot of two speeds.
-> **Caption:** The example *04 DC motor* after a run: its parts in the middle, the speeds of its rotor and its load at the right.
+> **Alt:** The Articula window with the diagram of an electric circuit and a plot of a voltage.
+> **Caption:** An electric circuit after a run: its parts in the middle, the voltage of its capacitor at the right.
 
 ## The Articula window
 
@@ -20,10 +20,10 @@ The numbers are those in the picture.
 2. **Folder.** The folder or hub you work in. A hub is a folder that all Paperboat apps can open. Click it to open another one.
 3. **Files** and **Library.** The models of your folder, and the ready parts to build with.
 4. **Views.** The same model as a diagram, as an icon or as text. A model of moving bodies also has a 3D view.
-5. **Model.** The model you work on, here a motor and its load.
+5. **Model.** The model you work on, here an electric circuit.
 6. **Notch.** The small panel at the foot of the model. It says whether the model is complete, and opens when you point at it.
 7. **Source and Simulate.** The equations of the whole model, and the plots of its runs.
-8. **Keys.** Check the model, open the Console with its messages, and see how OpenModelica runs.
+8. **Keys.** Check the model, open the Console with its messages, see how OpenModelica runs, look at the last notifications, and show or hide panels.
 
 ## Before you start
 

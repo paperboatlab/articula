@@ -40,6 +40,7 @@ The package is version 0.1.0 and has the licence CC-BY-4.0, which lets everybody
 | Problem | Cause and fix |
 | --- | --- |
 | **Make a package from these…** is grey | You chose a package or nothing. Choose the classes themselves. |
+| *tanks is already in this folder.* | An earlier package of this name lies there. Choose another name or place. |
 | *A package named tanks is installed* | You have one of that name from somewhere else. Both would be called the same, so choose another name. |
 
 ## See also

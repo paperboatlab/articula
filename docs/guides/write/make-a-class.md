@@ -1,12 +1,12 @@
 # Make a model or another class
 
-Everything you write in Modelica is a class: a model, a block, a connector, a record, a function or a package. Make a plain model when you start something small. Use the New Class sheet when you need another kind of class, or want the class in a package together with the parts it belongs to.
+Everything you write in Modelica is a class: a model, a block, a connector, a record, a function or a package. Make a plain model when you start something small. Use the dialog **New class** when you need another kind of class, or want the class in a package together with the parts it belongs to.
 
 > [!note] Picture: articula-make-a-class-new-class
-> **Shows:** the New Class sheet, filled in.
+> **Shows:** the dialog **New class**, filled in.
 > **State:** the package `Tanks` of the tutorial *Make two tanks and a pipe* open; {kbd}`Ctrl Shift N`; name `Valve`, kind **model**, package `Tanks`.
-> **Crop:** the sheet.
-> **Alt:** The New Class sheet with a name, five kinds, a package and a preview of the text.
+> **Crop:** the dialog.
+> **Alt:** The dialog New class with a name, five kinds, a package and a preview of the text.
 > **Caption:** A model `Valve` in the package `Tanks`. The preview shows the text that Articula writes.
 
 ## Make a model
@@ -28,7 +28,7 @@ When no folder is open, the file goes into `Documents/paperboat/articula` in you
 
 ## Make a block, connector, record or function
 
-{kbd}`Ctrl Shift N`, or {menu}`Model > New class…`, opens the New Class sheet. Give a **name**, a **kind** and a **package**, look at the text under **skeleton**, and choose **Create class**. Files lists the new class, and it opens.
+{kbd}`Ctrl Shift N`, or {menu}`Model > New class…`, opens the dialog **New class**. Give a **name**, a **kind** and a **package**, look at the text under **skeleton**, and choose **Create class**. Files lists the new class, and it opens.
 
 | Kind | What it is for | What the new file has in it |
 | --- | --- | --- |
@@ -58,9 +58,9 @@ The body is a placeholder that can be checked and simulated as it is. Replace it
 A package is a folder with a file `package.mo` in it. Its classes belong together and carry its name: the valve above is `Tanks.Valve`.
 
 1. Choose {menu}`Model > New package…` and give a name.
-2. In Files, right-click the package and choose **New class…**. The sheet opens with this package chosen.
+2. In Files, right-click the package and choose **New class…**. The dialog opens with this package chosen.
 
-In the sheet, **workspace root** stands for the top of the folder, outside every package.
+In the dialog, **workspace root** stands for the top of the folder, outside every package.
 
 ## Build on another class
 

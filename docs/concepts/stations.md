@@ -18,7 +18,8 @@ Whoever opens the file needs Simplicial and nothing more.
 | --- | --- |
 | `RealInput` | An input of the block |
 | `RealOutput` | An output of the block |
-| A parameter you passed on | A property of the thing, to be changed in Simplicial |
+| A parameter, unless you keep it back | A property of the thing, to be changed in Simplicial |
+| A start value with `fixed = true` | A property too: `h_start` for the variable `h` |
 | The bodies of a `MultiBody` model | The scene, drawn in 3D |
 | Everything else | Not visible |
 

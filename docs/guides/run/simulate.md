@@ -5,7 +5,7 @@ A simulation computes every variable of a model from a start time to a stop time
 > [!note] Picture: articula-simulate-done
 > **Shows:** the notch open after a run.
 > **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once; the notch open.
-> **Labels:** 1 **Simulate**, 2 the stop time, 3 the solver, 4 the balance, 5 the **⋯** menu.
+> **Labels:** 1 **Simulate**, 2 the stop time, 3 the solver, 4 the balance, 5 the **⋮** menu.
 > **Crop:** the notch, and the plot beside it.
 > **Place:** Also in `reference/interface.md`, section *The notch*.
 > **Alt:** The open notch with Simulate, the stop time and the solver, beside a plot.

@@ -33,19 +33,19 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 > **Caption:** none, the table has the text.
 
 > [!note] Picture: articula-tutorials-tank-loop
-> **Shows:** a source, a pump and a tank, wired.
-> **State:** the example *03 Tank loop*, `Basics.Loop` in the **Diagram** view, fitted.
+> **Shows:** the level of a tank that a pump fills.
+> **State:** the example *03 Tank loop* copied to a folder `tank-loop`, `Basics.Loop` open; 500 output intervals in **Simulation setup**; run once; `tank.level` ticked, nothing else; only the plot.
 > **Crop:** 16:10, for the gallery.
 > **Place:** table *Examples*, row 1, column 3.
-> **Alt:** The diagram of a source, a pump and a tank.
+> **Alt:** A plot of a level that rises and settles.
 > **Caption:** none, the table has the text.
 
 > [!note] Picture: articula-tutorials-dc-motor
-> **Shows:** the diagram of a DC motor.
-> **State:** the example *04 DC motor*, `DCMotor` in the **Diagram** view, fitted.
+> **Shows:** the speeds of a rotor and its load after a step of the voltage.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; 500 output intervals in **Simulation setup**; run once; `rotor.w` and `load.w` ticked, nothing else; only the plot.
 > **Crop:** 16:10, for the gallery.
 > **Place:** table *Examples*, row 2, column 1.
-> **Alt:** The diagram of a DC motor with its shaft and load.
+> **Alt:** A plot of two speeds that rise and settle.
 > **Caption:** none, the table has the text.
 
 > [!note] Picture: articula-tutorials-dc-drive-station

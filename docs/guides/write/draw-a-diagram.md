@@ -4,7 +4,7 @@ On a diagram you build a model from finished parts. You place the parts and join
 
 > [!note] Picture: articula-draw-a-diagram-canvas
 > **Shows:** a wire selected on a diagram, with its bends.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view; the wire from `inductor.n` to `emf.p` selected.
+> **State:** the finished model `RC` of the tutorial *Build an RC circuit from parts* (`V1.V` 5, `R1.R` 1k, `C1.C` 1m), open in the **Diagram** view, fitted; the wire from `C1.n` to `V1.n` selected.
 > **Labels:** 1 the views, 2 a part, 3 the selected wire, 4 text, rectangle and line, 5 the map of the diagram.
 > **Crop:** the diagram.
 > **Alt:** A diagram with one wire selected and handles on its bends.
@@ -14,11 +14,11 @@ On a diagram you build a model from finished parts. You place the parts and join
 
 1. Choose **Diagram** at the top right of the model (1).
 2. Press {kbd}`Ctrl B` and choose the **Library** tab.
-3. Type a word in the search field, for example `inductor`, and drag the card onto the diagram.
+3. Type a word in the search field, for example `resistor`, and drag the card onto the diagram.
 
 A double click on the card, or **Add** on it, places the part for you, and the message that follows has **Remove**. Your own packages stand in the Library below **Modelica**. Click one to see the cards of its classes.
 
-When you know what a part of the Modelica Standard Library is called, press {kbd}`/` on the diagram, type the name and press {kbd}`Enter`.
+Without the mouse, press {kbd}`/` on the diagram, type a word and press {kbd}`Enter`. The box finds the parts of the Modelica Standard Library, and it knows other words for the common ones: `voltmeter` finds the `VoltageSensor`, `earth` the `Ground`. Search ({kbd}`Ctrl K`) finds them as well, beside the commands and your files.
 
 A new part gets a letter and a number for a name: a resistor becomes `R1`, a capacitor `C1`, the next resistor `R2`. To give it a longer name, change it in the text, everywhere it is used.
 
@@ -27,7 +27,7 @@ A new part gets a letter and a number for a name: a resistor becomes `R1`, a cap
 Drag from a connector of one part to a connector of the other. The wire takes the colour of what runs through it: blue for electricity, grey for turning shafts, green for sliding parts, red for heat. In the text it is one line:
 
 ```modelica
-connect(resistor.n, inductor.p);
+connect(R1.n, C1.p);
 ```
 
 You can run several wires to one connector. They meet in one point, as in a circuit.
@@ -40,12 +40,12 @@ Click a wire to select it (3). Its bends get handles that you can drag.
 
 > [!note] Picture: articula-draw-a-diagram-quick-add
 > **Shows:** the quick add box with a word typed.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view; the wire from `resistor.n` to `inductor.p` selected; {kbd}`/` pressed and `resistor` typed.
+> **State:** the finished model `RC` of the tutorial *Build an RC circuit from parts* (`V1.V` 5, `R1.R` 1k, `C1.C` 1m), open in the **Diagram** view, fitted; the wire from `R1.n` to `C1.p` selected; {kbd}`/` pressed and `inductor` typed.
 > **Crop:** the box and the wire under it.
 > **Alt:** A search box over a diagram with a list of parts.
 > **Caption:** With a wire selected, the part goes into the wire.
 
-Select a wire, press {kbd}`/` and type the name of the part. The line under the list says what is going to happen, here *Insert R1: resistor.n -> p, n -> inductor.p*. {kbd}`Enter` cuts the wire, places the part and joins both ends to it. When a part doesn't fit into the wire, the line says why.
+Select a wire, press {kbd}`/` and type the name of the part. The line under the list says what is going to happen, here *Insert L1: R1.n -> p, n -> C1.p*. {kbd}`Enter` cuts the wire, places the part and joins both ends to it. When a part doesn't fit into the wire, the line says why.
 
 ## Arrange the diagram
 
@@ -57,11 +57,13 @@ Drag a part to move it. These keys work on the selected parts; hold {kbd}`Ctrl` 
 | {kbd}`F`, {kbd}`Alt F` | Flips it left to right, top to bottom |
 | {kbd}`Ctrl D` | Makes a copy with the same values |
 | {kbd}`Delete` | Removes the part and its wires, or the selected wire |
-| {kbd}`Ctrl Z` | Takes back the last change |
+| {kbd}`Ctrl Z`, {kbd}`Ctrl Shift Z` | Takes back the last change, and makes it again |
 
 The wheel zooms, and dragging the empty diagram moves it. The keys at the foot of the diagram zoom too, and fit the whole model into the view.
 
-With the three tools at the foot (4) you write a text, or draw a rectangle or a line, for example a frame around the electrical side of a motor. Choose the tool, then click on the diagram.
+With the three tools at the foot (4) you write a text, or draw a rectangle or a line, for example a frame around the electrical side of a motor.
+
+Every diagram has its own history. When you come back to a model, {kbd}`Ctrl Z` still takes back what you did there before. Choose the tool, then click on the diagram.
 
 ## Arrays and optional parts
 
@@ -69,7 +71,7 @@ Some parts stand for more than one, or are there only sometimes. The diagram sho
 
 - An **array** of parts, such as three equal cells of a battery, is drawn as a stack with its size, `[3]`. Drop a wire on a connector that is an array and choose the element. The last choice adds a new one, so a sum block grows with each wire you bring to it.
 - A **conditional** part has a dashed outline and its condition, such as `if useHeatPort`. When the condition is false, the part isn't in the model, and its label starts with *off*.
-- A part in a `protected` section isn't drawn. The menu **⋯** of the notch says how many are hidden; the text shows them.
+- A part in a `protected` section isn't drawn. The menu **⋮** of the notch says how many are hidden; the text shows them.
 
 A part that you declared as text, without a place, stands in a row with the others until you drag it where you want it.
 
@@ -79,7 +81,7 @@ A part that you declared as text, without a place, stands in a row with the othe
 | --- | --- |
 | The Library has no parts | The Modelica Standard Library isn't installed: [[guides/organise/manage-libraries\|Install Modelica libraries]]. |
 | Parts can't be moved | The model is an example, which is read-only. Copy it to a folder of your own: [[guides/organise/open-examples\|Open an example]]. |
-| A part that the text declares isn't on the diagram | It stands in a `protected` section. The notch's menu **⋯** says how many such parts there are. |
+| A part that the text declares isn't on the diagram | It stands in a `protected` section. The notch's menu **⋮** says how many such parts there are. |
 
 ## See also
 

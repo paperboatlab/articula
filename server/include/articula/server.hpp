@@ -72,7 +72,8 @@
 //                                               → {t, series, names, shapes?}  a local check run with omc,
 //                                                  method dassl, tolerance 1e-6, 500 intervals from 0 unless given; series for `vars` (all when omitted),
 //                                                  `names` every variable in the result; `shapes` (no
-//                                                  `vars`) the MultiBody shapes, see visual_shapes()
+//                                                  `vars`) the MultiBody shapes, see visual_shapes(); `unused`
+//                                                  [{name, value, why}] the `overrides` that omc didn't take
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 

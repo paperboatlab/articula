@@ -207,6 +207,8 @@ export type Actions = {
     rebuilt?: boolean;
     failure?: RunFailure;
     messages?: Message[];
+    /** The overrides that OpenModelica didn't take, and why (articula#633): the run has the model's own values there. */
+    unused?: { name: string; value: number; why: string }[];
   }>;
   /** Stop the running simulation; its simulate() rejects with "cancelled". In a shared hub: one's own, or the run
    *  `run`, somebody else's. */

@@ -568,10 +568,24 @@ type Phase =
 export function withBuildSaid(last: Run | null | undefined, run: Run): Run {
   return run.rebuilt === false && !run.messages && last?.messages ? { ...run, messages: last.messages } : run;
 }
+/** The overrides a run took: without those OpenModelica left out (articula#633), which it is never named after. */
+export const tookOf = (over: Overrides, unused: Run["unused"] = []): Overrides =>
+  Object.fromEntries(Object.entries(over).filter(([k]) => !unused.some((u) => u.name === k)));
+const unusedValues = (unused: NonNullable<Run["unused"]>) => unused.map((u) => `${u.name} = ${u.value}`).join(", ");
+/** What a run says in the Messages list: the values it went without, then what omc said as it built the model. */
+export const runSaid = (run: Run | null): Message[] => [
+  ...(run?.unused ?? []).map((u) => ({
+    level: "warning" as const,
+    text: `${unusedValues([u])} was not used: ${u.why}`,
+  })),
+  ...(run?.messages ?? []),
+];
 type Session = {
   run: Run | null;
   over: Overrides;
+  /** The overrides the shown run took, and the setup it ran with; none for somebody else's. */
   ran: Overrides;
+  setup?: SolverChoice;
   runs: Kept[];
   shown: Set<number>;
   runNo: number;
@@ -802,21 +816,32 @@ export function Simulate({
   }, [watched?.n, onWatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** A run's results in its model's session: kept for the plots, the last run, how it ended. `using`: the overrides
-   *  of this window's own run; null for one it watched. `by`: who ran it, when not this person. */
-  const landed = (m: string, result: Run, using: Overrides | null, since?: number, by?: string) => {
-    const done = withBuildSaid(sessions[m]?.run, result);
+   *  of this window's own run; null for one it watched. `by`: who ran it, when not this person. Answers whether it is
+   *  a new run: a Re-simulate whose changes OpenModelica left out is the shown one over again (articula#633). */
+  const landed = (m: string, result: Run, using: Overrides | null, since?: number, by?: string): boolean => {
+    const last = sessions[m] ?? NO_SESSION;
+    const took = tookOf(using ?? {}, result.unused);
+    const again =
+      !!using &&
+      !!result.unused?.length &&
+      result.rebuilt === false &&
+      !changedOf(took, last.ran).length &&
+      JSON.stringify(solver) === JSON.stringify(last.setup);
+    const done = withBuildSaid(last.run, result);
     patch(m, (s) => {
       // a run that stopped before its first row has nothing to plot
-      const kept = result.names.length
+      const adds = !again && result.names.length > 0;
+      const kept = adds
         ? [
             ...s.runs,
-            { id: s.runNo + 1, t: result.t, series: result.series, names: result.names, over: using ?? {}, by },
+            { id: s.runNo + 1, t: result.t, series: result.series, names: result.names, over: took, by },
           ].slice(-KEEP)
         : s.runs;
       return {
-        ...(result.names.length ? { runs: kept, shown: shownAfter(kept), runNo: s.runNo + 1 } : {}),
+        ...(adds ? { runs: kept, shown: shownAfter(kept), runNo: s.runNo + 1 } : {}),
         ...(result.rebuilt !== false && using && own ? { built: shape } : {}),
-        ran: using ?? {},
+        ran: took,
+        setup: using ? solver : undefined,
         run: done,
         // it built but stopped: say when and why in one line; the card has the rest, the Messages list keeps it
         phase: result.failure
@@ -832,6 +857,7 @@ export function Simulate({
     // a first run plots a few variables, so there is something to look at
     if (m === target && !picks.some((n) => result.names.includes(n)))
       setPlot({ ...plot, picks: plot.kind === "xy" ? defaultPicks(result.names, 2) : defaultPicks(result.names) });
+    return !again;
   };
 
   /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
@@ -863,7 +889,7 @@ export function Simulate({
         { overrides: { ...overridesOf(solver.override), ...using }, rerun },
       );
       if (mine !== ticket.current) return;
-      landed(m, result, using, since);
+      const isNew = landed(m, result, using, since);
       if (result.failure) {
         const words = stopWords(result.failure);
         onToast?.({
@@ -872,6 +898,16 @@ export function Simulate({
             model: target,
             head: words.head.toLowerCase().replace(/^simulation /, ""),
             text: result.failure.text,
+          }),
+        });
+      } else if (result.unused?.length) {
+        const why = result.unused.map((u) => (result.unused!.length > 1 ? `${u.name}: ${u.why}` : u.why));
+        onToast?.({
+          id,
+          ...toast("articula.msg.values-unused", {
+            model: target,
+            values: unusedValues(result.unused),
+            why: [...why, ...(isNew ? [] : ["nothing else changed, so the run before stays"])].join("; "),
           }),
         });
       } else {

@@ -15,7 +15,7 @@ import { Split, type View } from "../source/Split.tsx";
 import type { Actions, RunFailure } from "../store/index.tsx";
 import type { Run as TransferRun } from "../transfer/Transfer.tsx";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
-import { Simulate } from "./Simulate.tsx";
+import { runSaid, Simulate } from "./Simulate.tsx";
 
 import { usePage } from "../state/page.tsx";
 export type SimulatePanelProps = {
@@ -131,7 +131,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
                 onRun={(r) => (
                   setShapeRun(r?.shapes?.length ? r : null),
                   setLastRun(r),
-                  dispatch({ type: "messages/ran", messages: r?.messages ?? [] })
+                  dispatch({ type: "messages/ran", messages: runSaid(r) })
                 )}
               />
             </>

@@ -424,6 +424,11 @@
       "title": "Re-simulated {model}"
     },
     {
+      "id": "articula.msg.values-unused",
+      "kind": "message",
+      "title": "{model} ran without {values}"
+    },
+    {
       "id": "articula.msg.run-stopped",
       "kind": "message",
       "title": "{model}: {head}"
@@ -807,6 +812,11 @@
       "id": "articula.msg.needs-number",
       "kind": "message",
       "title": "{name} needs a number"
+    },
+    {
+      "id": "articula.msg.value-kind",
+      "kind": "message",
+      "title": "{name} takes {kind}, not {value}"
     },
     {
       "id": "articula.msg.not-variable",

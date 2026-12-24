@@ -92,6 +92,7 @@ inline constexpr Message all[] = {
     {"articula.msg.not-flag", "not a simulation flag: {flag}"},
     {"articula.msg.not-parameter", "not a parameter name: {name}"},
     {"articula.msg.needs-number", "{name} needs a number"},
+    {"articula.msg.value-kind", "{name} takes {kind}, not {value}"},
     {"articula.msg.not-variable", "not a variable name: {name}"},
     {"articula.msg.stimulus-number", "stimulus {name} must be a number"},
     {"articula.msg.harness-failed", "cannot build the input harness: {omc}"},

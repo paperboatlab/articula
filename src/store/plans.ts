@@ -71,6 +71,16 @@ export function renameVariableExprs(model: StudioModel, from: string, to: string
   return [x.rename(model.name, from, to)];
 }
 
+/** The parameters of `was` that have another name in `now`, old to new: a new name leaves each in its place. */
+export function newNames(was: StudioModel, now: StudioModel): Map<string, string> {
+  const ids = (m: StudioModel) => m.params.map((p) => p.id);
+  const [old, is] = [ids(was), ids(now)];
+  const renamed = old.flatMap((id, i): [string, string][] =>
+    is.includes(id) || old.includes(is[i]!) ? [] : [[id, is[i]!]],
+  );
+  return new Map(old.length === is.length ? renamed : []);
+}
+
 export function removeVariableExprs(model: StudioModel, name: string): string[] {
   const uses = usesOf(model, name);
   if (uses.length)

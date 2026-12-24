@@ -270,7 +270,10 @@ struct Item {
     return {code[from].at, code[to - 1].at + code[to - 1].text.size()};
   }
   bool blank() const { return text[text.find_last_not_of(" \t\r\n", text.rfind(')') - 1)] != '('; }
-  bool tight() const { return text.find('=') != none && text.find(" =") == none; }
+  bool tight() const {  // no `=` of its code stands after a blank
+    return std::ranges::none_of(lex(text).value_or(Lexed{}).code,
+                                [&](const Token& w) { return w.text == "=" && text[w.at - 1] == ' '; });
+  }
 };
 
 // A graphic as omc writes one: a space on each side of `=`

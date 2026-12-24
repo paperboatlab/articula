@@ -48,6 +48,7 @@ import {
   entryExprs,
   connectExprs,
   iconPortExprs,
+  newNames,
   modifierExprs,
   removeEntryExprs,
   removeExprs,
@@ -55,7 +56,7 @@ import {
   renameVariableExprs,
   setParamExprs,
 } from "./plans.ts";
-import { drawnOn, drawnOver, layerOrder, numbered, sanitizeIconDef } from "../icon/look.ts";
+import { drawnOn, drawnOver, layerOrder, numbered, renamedIn, sanitizeIconDef } from "../icon/look.ts";
 import { endOf, split } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
@@ -340,7 +341,15 @@ export function useStudioStore(
       const was = current.current;
       const step = own === true ? undefined : own;
       const same = historyOf(next) === historyOf(was);
-      if (same && was && next) keepPlaces(was, next, step); // the history is by name too
+      if (same && was && next) {
+        keepPlaces(was, next, step); // the history is by name too
+        // a parameter that has another name has it in the icon that is drawn and not saved, too
+        const [d, names] = [drawn.current, newNames(was, next)];
+        if (d?.model === next.name && names.size) {
+          const of = { ...d.of, icon: d.of.icon && renamedIn(d.of.icon, names) };
+          setDrawn({ ...d, icon: renamedIn(d.icon, names), of });
+        }
+      }
       const to = next ? asGraph(next) : NOTHING;
       if (!same) {
         leave.current?.(); // under the name its file has by now
@@ -360,7 +369,7 @@ export function useStudioStore(
       current.current = next;
       setShown(next);
     },
-    [states],
+    [setDrawn, states],
   );
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 

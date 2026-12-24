@@ -80,6 +80,12 @@ export function drawnOver(was: IconDef, drawn: IconDef, now: IconDef): IconDef {
   return numbered({ w: drawn.w, h: drawn.h, g: [...g, ...theirs], ...(ports ? { ports } : {}) });
 }
 
+/** `icon` where parameters have the new names of `names`, old to new: its texts say `{gain}` where they said `{k}`. */
+export function renamedIn(icon: IconDef, names: ReadonlyMap<string, string>): IconDef {
+  const said = (s: string) => s.replace(/\{(\w+)\}/g, (all, name) => (names.has(name) ? `{${names.get(name)}}` : all));
+  return { ...icon, g: icon.g.map((p) => (p.t === "text" ? { ...p, s: said(p.s) } : p)) };
+}
+
 export const PRIM_KINDS: readonly Prim["t"][] = ["line", "poly", "rect", "ellipse", "arc", "text"];
 
 export const WEIGHT_OPTIONS: { value: Weight; label: string }[] = [

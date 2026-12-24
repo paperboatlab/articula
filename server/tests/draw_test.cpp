@@ -824,6 +824,14 @@ TEST_CASE("a change of an icon's shape writes what changed of it and nothing els
   now = begun(shapes);
   now["g"][2]["fill"] = "none";
   CHECK(with(now) == but(low_pass, "FillPattern.Sphere", "FillPattern.None"));
+
+  // an argument more is written as the others are, whatever the words of its text
+  const std::string said =
+      "model M\n  annotation(Icon(graphics={Text(extent={{-40,60},{40,40}}, textString=\"k = %k\")}));\nend M;\n";
+  const json its = {{{"t", "text"}, {"x", 50}, {"y", 25}, {"s", "k = {k}"}, {"font", "mono"}}};
+  now = begun(its);
+  now["g"][0]["stroke"] = "thermal";
+  CHECK(with(now, said, "M", its) == but(said, "%k\"", "%k\", textColor={185, 28, 28}"));
 }
 
 TEST_CASE("an icon's shape comes, goes and changes places in its text (#433)", "[draw]") {

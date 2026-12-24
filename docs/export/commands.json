@@ -594,7 +594,7 @@
         "Ctrl Shift E"
       ],
       "when": "a folder or hub is open",
-      "description": "Shows or hides the files at the left.",
+      "description": "Goes to the files, shown at the left.",
       "alias": [
         "file tree",
         "explorer",

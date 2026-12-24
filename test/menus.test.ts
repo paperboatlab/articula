@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { byMenu } from "@paperboatlab/ui";
-import { exampleCommands, type Command } from "@paperboatlab/ui";
+import { exampleCommands, searchCommand, type Command } from "@paperboatlab/ui";
 import { StringStream, type StreamParser } from "@codemirror/language";
 import { cpp } from "@codemirror/legacy-modes/mode/clike";
 import { commandItems, MENUS } from "../src/shell/menus.ts";
@@ -220,10 +220,7 @@ test("Ctrl K: Open example: <name> for each example, in no menu, Enter opens it 
       path: "/ex/modelica/05-double-pendulum",
     },
   ];
-  const commands: Command[] = [
-    { id: "view.search", label: "Command search…", menu: "view", group: "search", quiet: true, run: () => {} },
-    ...exampleCommands(examples, (id) => opened.push(id)),
-  ];
+  const commands: Command[] = [searchCommand(() => {}), ...exampleCommands(examples, (id) => opened.push(id))];
   const items = commandItems(commands).filter((i) => i.label.toLowerCase().includes("example"));
   assert.deepEqual(
     items.map((i) => i.label),

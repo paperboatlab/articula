@@ -59,6 +59,7 @@ import {
   type CSSProperties,
   type DragEvent,
 } from "react";
+import type { ClassIndex } from "../library/classIndex.ts";
 import { DRAG_TYPE } from "../library/Library.tsx";
 import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
@@ -192,7 +193,7 @@ const edgeTypes = { wire: WireView };
 type Props = {
   api: StudioApi;
   actions: Actions;
-  classes: string[];
+  classes: ClassIndex;
   onOpen(name: string): void /** A double-click: the component dialog. */;
   onEdit(name: string): void;
 };
@@ -608,7 +609,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       )}
       {quick && (
         <QuickAdd
-          names={classes}
+          index={classes}
           wire={selectedWire}
           plan={plan}
           onPlace={place}

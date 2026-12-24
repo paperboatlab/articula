@@ -4,12 +4,13 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Search, pageZoom, type SearchItem } from "@paperboatlab/ui";
+import { type ClassIndex, indexRow, indexWords } from "../library/classIndex.ts";
 import { partItems } from "../library/partItems.ts";
 
 export type SplicePlan = { line: string; apply(): Promise<void> } | { why: string };
 
 type Props = {
-  names: string[];
+  index: ClassIndex;
   /** The selected wire, as "R1.n - L1.p", when there is one. */
   wire?: string;
   plan(cls: string): Promise<SplicePlan>;
@@ -21,17 +22,17 @@ type Props = {
   onClose(): void;
 };
 
-export function QuickAdd({ names, wire, plan, onPlace, onRefused, at, onClose }: Props) {
+export function QuickAdd({ index, wire, plan, onPlace, onRefused, at, onClose }: Props) {
   const items = useMemo<SearchItem[]>(
     () =>
-      partItems(names, (cls) => {
+      partItems(index.names, (cls) => {
         if (!wire) return onPlace(cls);
         void plan(cls).then(
           (p) => ("apply" in p ? p.apply() : onRefused(p.why)),
           (e: Error) => onRefused(e.message),
         );
       }),
-    [names, wire, plan, onPlace, onRefused],
+    [index.names, wire, plan, onPlace, onRefused],
   );
   // at the canvas's top, centred, in the page's own px (CSS zoom at interface scale)
   const z = pageZoom(),
@@ -43,7 +44,9 @@ export function QuickAdd({ names, wire, plan, onPlace, onRefused, at, onClose }:
       at={place}
       limit={12}
       action={wire ? "insert" : "add"}
-      placeholder={wire ? `Insert into ${wire}…` : names.length ? "Add a part…" : "Reading the library…"}
+      placeholder={wire ? `Insert into ${wire}…` : "Add a part…"}
+      empty={indexWords(index)?.[0]}
+      extra={() => indexRow(index)}
       footer={wire ? (it) => it && <Splice key={it.id} cls={it.id} plan={plan} /> : undefined}
       onClose={onClose}
     />

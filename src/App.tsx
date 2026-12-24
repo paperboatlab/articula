@@ -34,7 +34,7 @@ import {
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCheck } from "./check/useCheck.ts";
-import { useClassIndex } from "./library/Library.tsx";
+import { useClassIndex } from "./library/classIndex.ts";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
@@ -231,8 +231,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     omc,
     status,
   });
-  const classes = useClassIndex(omc);
-
   const model = api?.model;
   const modelFile = model?.file ?? "";
 
@@ -287,6 +285,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // the listing shows only while its folder or hub is the window's: a file of the one just left would open there, and
   // take every window back to it
   const workspace = listing && listing.root === place?.root ? listing : null;
+  const classes = useClassIndex(omc, !!place && status.state !== "failed", model?.name, libraries);
   const { lastRun, setLastRun, lastKind, openTransfer, pickExport } = useTransfer(place);
   const makeCalls = useMemo(() => omcMake(omc, place?.root), [omc, place?.root]); // Add files…: the folder's .mo files
   const [booted, setBooted] = useState(false); // the splash finished its unfold and handed over
@@ -983,6 +982,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               runCheck,
               say,
               searchItems,
+              classes,
               selectedMessage,
               set,
               setEditor,

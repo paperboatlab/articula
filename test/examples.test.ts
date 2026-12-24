@@ -18,7 +18,8 @@ function store(readOnly?: string) {
   const sent: string[] = [];
   const omc = {
     op: (op: string) => (
-      sent.push(op), Promise.resolve({ file: "/ex/New.mo", model: "New", path: "/ex/P", name: "P" })
+      sent.push(op),
+      Promise.resolve(op === "components" ? [] : { file: "/ex/New.mo", model: "New", path: "/ex/P", name: "P" })
     ),
     call: (expr: string) => (sent.push(expr), Promise.resolve("true")),
     cancel: () => Promise.resolve(),

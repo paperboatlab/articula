@@ -53,6 +53,7 @@ export function reply(m: { op: string; expr?: string }): unknown {
       return { text: null };
     case "apps":
     case "uses":
+    case "components":
     case "examples":
       return [];
     case "git":

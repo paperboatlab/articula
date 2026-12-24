@@ -637,17 +637,24 @@ test("a save of the icon writes the connectors moved there, their place on the i
 
   // the drawing alone: no connector is written
   assert.deepEqual(await saved({ g: [{ t: "rect", x: 0, y: 0, w: 50, h: 50 }] }), []);
-  // the one that moved: as large as it was, turned as it was, and as far out of the block
+  // the one that moved: as large as it was, and as far out of the block; along its side, turned as it was
   assert.deepEqual(await saved({ ports: [port("v", "left", 50), port("top", "top", 25)] }), [
     call("top", "origin={-50, 110}, extent={{-15, -15}, {15, 15}}, rotation=270"),
   ]);
   assert.deepEqual(await saved({ ports: [port("v", "bottom", 75), port("top", "top", 50), port("gone", "top", 5)] }), [
-    call("v", "extent={{30, -140}, {70, -100}}"), // on the icon it stood as on the diagram
+    // on the icon it stood as on the diagram; on another side it still points into the block
+    call("v", "extent={{-20, -20}, {20, 20}}, origin={50, -120}, rotation=90.0"),
+  ]);
+  assert.deepEqual(await saved({ ports: [port("v", "left", 50), port("top", "left", 50)] }), [
+    call("top", "origin={-110, 0}, extent={{-15, -15}, {15, 15}}, rotation=0.0"),
   ]);
   // with no Placement: one of the usual size, on the edge
   delete placement.v;
   assert.deepEqual(await saved({ ports: [port("v", "left", 25), port("top", "top", 50)] }), [
     call("v", "origin={-100, 50}, extent={{-10, -10}, {10, 10}}"),
+  ]);
+  assert.deepEqual(await saved({ ports: [port("v", "top", 25), port("top", "top", 50)] }), [
+    call("v", "origin={-50, 100}, extent={{-10, -10}, {10, 10}}, rotation=270.0"),
   ]);
   // a wider block, or an icon written in coordinates of its own, which the save makes the usual ones: they all move
   assert.deepEqual(await saved({ w: 2 }), [call("v", "origin={-200, 0}, extent={{-10, -10}, {10, 10}}")]); // the top's middle stays

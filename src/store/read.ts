@@ -121,6 +121,18 @@ function shift(t: Transformation, dx: number, dy: number) {
   else t.extent = [by(t.extent[0]), by(t.extent[1])];
 }
 
+/** Turns it about its own middle. */
+function turn(t: Transformation, by: number) {
+  if (!by) return;
+  const [cx, cy] = middle(t.extent);
+  if (cx || cy) {
+    // a turn goes round the origin: it moves to the middle first, or the part would swing round the corner
+    t.origin = centre(t);
+    t.extent = t.extent.map(([x, y]) => [x - cx, y - cy]) as [Pair, Pair];
+  }
+  [t.turn, t.placed] = [(((t.turn + by) % 360) + 360) % 360, true];
+}
+
 /** `placement`, a part's Placement as its class has it, with the part's place moved to `to`: what an updateComponent
  *  gives. Only the origin (or, without one, the extent's position), the turn and a mirrored extent change; the size, and
  *  a number that stays, are as they were written (#533). A part with no place yet gets one of the usual size. */
@@ -137,32 +149,31 @@ export function movedPlace(placement: string, to: Placement): string {
         [x2, y1],
         [x1, y2],
       ];
-    const more = to.rotation - placed(t.origin, t.extent, t.turn)!.rotation;
-    if (more && (cx || cy)) {
-      // a turn goes round the origin: it moves to the part's centre first, or the part would swing round the corner
-      t.origin = centre(t);
-      t.extent = t.extent.map(([x, y]) => [x - cx, y - cy]) as [Pair, Pair];
-    }
-    if (more) [t.turn, t.placed] = [(((t.turn + more) % 360) + 360) % 360, true];
+    turn(t, to.rotation - placed(t.origin, t.extent, t.turn)!.rotation);
     shift(t, dx, dy);
   });
   return place === null ? placeIn(placementAnnotation(to)) : `Placement(transformation(${place}))`;
 }
 
-const OUT = { left: [-1, 0], right: [1, 0], top: [0, 1], bottom: [0, -1] } as const;
+/** The way out of a block at each of its sides, and its angle. */
+const OUT = { right: [1, 0, 0], top: [0, 1, 90], left: [-1, 0, 180], bottom: [0, -1, 270] } as const;
+type Side = keyof typeof OUT;
 
-/** `placement` with the connector moved on its class's icon, to `to` on the edge `side`: what an updateComponent gives.
- *  Its size and turn stay, and how far it stood out of the icon's `extent` (#535). Without an iconTransformation it stood
- *  there as on the diagram, and gets one like it. */
-export function movedOnIcon(placement: string, to: Pair, side: keyof typeof OUT, extent: number[]): string {
+/** `placement` with the connector moved on its class's icon, from the edge `from` to `to` on the edge `side`: what an
+ *  updateComponent gives. Its size stays, and how far it stood out of the icon's `extent` (#535); on another side it is
+ *  turned with the edge, so it points in or out of the block as before. Without an iconTransformation it stood there as
+ *  on the diagram, and gets one like it. */
+export function movedOnIcon(placement: string, from: Side, side: Side, to: Pair, extent: number[]): string {
   const [x1, y1, x2, y2] = extent as [number, number, number, number];
   const own = recordIn(placement, "iconTransformation") || recordIn(placement, "transformation");
-  const place = changed(own, (t) => {
+  const move = (t: Transformation) => {
     const [x, y] = centre(t);
     const out = Math.max(0, x1 - x, x - x2, y1 - y, y - y2);
+    turn(t, OUT[side][2] - OUT[from][2]);
     shift(t, to[0] + OUT[side][0] * out - x, to[1] + OUT[side][1] * out - y);
-  });
-  return `Placement(iconTransformation(${place ?? `origin={${to.join(", ")}}, extent={{-10, -10}, {10, 10}}`}))`;
+  };
+  const usual = "transformation(origin={0, 0}, extent={{-10, -10}, {10, 10}})";
+  return `Placement(iconTransformation(${changed(own, move) ?? changed(usual, move)}))`;
 }
 
 /** A wire's bends from `getNthConnectionAnnotation`: `{Line(true, {0,0}, 0, {{x,y},…}, …)}`, ends dropped. */

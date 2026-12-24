@@ -751,7 +751,13 @@ void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPo
       const std::string cond_raw = omc.call("getNthComponentCondition(" + cls + ", " + std::to_string(i + 1) + ")");
       rp.condition = clean_condition(cond_raw);
 
-      if (i < annos.size()) parse_placement(annos[i], rp);
+      // omc evaluates no Placement that says `iconVisible`: that one is read as the class has it
+      if (i < annos.size() && !parse_placement(annos[i], rp) && !annos[i].items.empty()) {
+        try {
+          const OmValue written = parse_value(omc.call("getElementAnnotation(" + cls + "." + comp_id + ")"));
+          parse_placement(parse_value(written.atom), rp);
+        } catch (const OmcAnswerError&) {}  // it stands where one without a Placement does
+      }
       out_ports.push_back(std::move(rp));
     }
   }

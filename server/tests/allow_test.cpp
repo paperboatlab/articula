@@ -4,6 +4,7 @@
 
 #include "articula/allow.hpp"
 #include "articula/guard.hpp"
+#include "articula/write.hpp"
 #include "../src/state.hpp"
 
 namespace allow = articula::allow;
@@ -689,6 +690,50 @@ TEST_CASE("A class is read again from its file when something else wrote it, unl
   put(file, lab("    Real back;\n"));
   CHECK(state() == "read");
   CHECK(has("back"));
+}
+
+TEST_CASE("What is typed while omc reads a large file is no reason to ask at the next save (#615)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("typing");
+  const fs::path file = f.dir / "Lab.mo";
+  std::string rest;
+  for (int i = 0; i < 4000; ++i) {
+    const std::string name = "Part" + std::to_string(i);
+    rest += "  model " + name +
+            "\n    parameter Real a = 1 \"one\";\n    Real x = a * time;\n    Real y = 2 * x + a;\n  end " + name +
+            ";\n";
+  }
+  const auto lab = [&](const std::string& typed) {
+    return "package Lab\n  model Tank\n    parameter Real k = 1;\n  end Tank;\n" + rest + "end Lab;\n// " + typed +
+           "\n";
+  };
+  put(file, lab(""));
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  put(file, lab("first"));
+  std::string typed;
+  std::atomic<bool> stop = false;
+  std::jthread typing([&] {
+    for (int i = 0; !stop; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      typed = std::to_string(i);
+      mo::write_file(file, lab(typed));
+    }
+  });
+  const json read = ask(omc, {{"op", "catch_up"}, {"model", "Lab.Tank"}, {"from", file.string()}});
+  stop = true;
+  typing.join();
+  CHECK(read["result"].value("state", "") == "read");
+  REQUIRE(ask(omc, {{"op", "omc"},
+                    {"model", "Lab.Tank"},
+                    {"from", file.string()},
+                    {"expr", "setElementModifierValue(Lab.Tank, k, $Code(=2))"}})["ok"] == true);
+  const json saved =
+      ask(omc, {{"op", "save"}, {"model", "Lab.Tank"}, {"file", file.string()}, {"from", file.string()}});
+  INFO(saved.dump());
+  REQUIRE(saved["ok"] == true);
+  std::string both = lab(typed);
+  CHECK(read_text(file) == both.replace(both.find("k = 1"), 5, "k = 2"));
 }
 
 TEST_CASE("Unsaved changes stay when their file is deleted outside, and Save writes it back", "[articula][omc]") {

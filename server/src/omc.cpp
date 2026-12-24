@@ -657,23 +657,26 @@ struct Omc::Impl {
 
   // exchange, noting what a loadFile reads: taken before omc reads it, so that a change meanwhile shows
   std::optional<std::string> load(std::string_view expr, std::chrono::milliseconds timeout) {
-    allow::Contents seen;
-    if (expr.starts_with("loadFile(")) seen = allow::read_by(first_string(expr));
+    std::map<fs::path, Read> seen;
+    if (expr.starts_with("loadFile("))
+      for (auto& [file, held] : allow::read_by(first_string(expr)))
+        keep_text(file, seen.emplace(file.lexically_normal(), Read{std::move(held)}).first->second);
     auto out = exchange(expr, timeout);
     if (out == "true")
-      for (auto& [file, held] : seen) {
-        Read& read = read_as.insert_or_assign(file.lexically_normal(), Read{std::move(held)}).first->second;
-        keep_text(file, read);
-      }
+      for (auto& [file, read] : seen) read_as.insert_or_assign(file, std::move(read));
     return out;
   }
 
-  // The text omc read, of a file of the project: a library's isn't edited.
+  // The text `file` holds, which is what omc reads, of a file of the project: a library's isn't edited.
   void keep_text(const fs::path& file, Read& read) const {
     const fs::path within = file.lexically_relative(options.project);
     if (within.empty() || *within.begin() == "..") return;
-    std::string text = read_whole(file);
-    if (allow::sha256(text) == read.digest) read.edits.text = std::move(text);
+    try {
+      std::string text = read_whole(file);
+      read.digest = allow::sha256(text);
+      read.edits.text = std::move(text);
+    } catch (const Said&) {  // gone or unreadable: the digest it had says so
+    }
   }
 
   // omc's answer to `expr`, asked with the session up and past every check: a session that gives none is an error.

@@ -867,7 +867,8 @@ json op_catch_up(Omc& omc, const json& in) {
     if (now) now = text_with(*now, cls, json::array({call}));
   if (!edits.made.empty() && now == edits.text) omc.took_back(file);
   omc.read_again();
-  return omc.changed_outside(file) ? unread(true) : is("read");
+  // written again while omc read it: what it read is new all the same
+  return omc.edits(file).text == edits.text && omc.changed_outside(file) ? unread(true) : is("read");
 }
 
 json op_save(Omc& omc, const json& in) {

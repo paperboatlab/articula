@@ -32,7 +32,8 @@ export type Back = { of: Edited; parts: string[]; wires: [string, string][] };
 /** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, or what an
  *  edit took. */
 export type Edit = string | Move | Back;
-/** Whether a save then writes the class as omc lists it: with moves, Deletes and their undo it keeps the file's text. */
+/** Whether an undo of it puts the class's text back, as omc's calls would leave another: of all but moves, Deletes and
+ *  their undo. */
 export const isAnew = (one: Edit) =>
   typeof one === "string" ? !/^(update|delete)/.test(one) : "of" in one && !one.parts.length && !one.wires.length;
 

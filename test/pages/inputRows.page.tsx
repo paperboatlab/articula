@@ -1,6 +1,7 @@
 // inputRows.test.ts's page: the Simulate pane of a model with inputs. window.held is what the server says a run holds
-// them at, window.read() reads the model again (as after an edit), window.runs are the inputs sent with each run,
-// window.asked how often the server was asked, window.refuse has it refuse, window.show(false) puts the pane out of view.
+// them at, window.off the inputs that are switched off, window.read() reads the model again (as after an edit),
+// window.runs are the inputs sent with each run, window.asked how often the server was asked, window.refuse has it
+// refuse, window.show(false) puts the pane out of view.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -12,6 +13,7 @@ import type { Actions } from "../../src/store/index.tsx";
 
 const w = window as unknown as {
   held: Record<string, number[]>;
+  off: string[];
   read: () => void;
   show: (on: boolean) => void;
   runs: unknown[];
@@ -20,6 +22,7 @@ const w = window as unknown as {
 };
 w.asked = 0;
 w.held = { u: [5], v: [1, 2, 3], w: [4, 4], on: [1], n: [0] };
+w.off = [];
 w.runs = [];
 
 const actions = {
@@ -43,8 +46,10 @@ w.show = (on) => {
   draw();
 };
 w.read = () => {
-  const entries = ["u", "v", "w", "on", "n"].map((name) => ({ name, kind: "input", target: "" }));
-  model = { name: "Motor", entries, params: [], components: [], connections: [] } as unknown as StudioModel;
+  const names = ["u", "v", "w", "on", "n"];
+  const entries = names.map((name) => ({ name, kind: "input", target: "" }));
+  const components = names.map((name) => ({ name, condition: { text: "useIt", on: !w.off.includes(name) } }));
+  model = { name: "Motor", entries, params: [], components, connections: [] } as unknown as StudioModel;
   draw();
 };
 w.read();

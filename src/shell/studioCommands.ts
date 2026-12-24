@@ -22,6 +22,7 @@ import type { EditorSettings } from "@paperboatlab/ui/editor";
 import type { FileHistory } from "@paperboatlab/ui/files";
 import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
+import type { ClassIndex } from "../library/classIndex.ts";
 import type { Offer } from "../library/examples.ts";
 import { MAKE_WHY } from "../library/make.ts";
 import { partItems } from "../library/partItems.ts";
@@ -46,7 +47,7 @@ export type StudioCommandsOf = {
   api: StudioApi | null;
   chosenFiles: string[];
   /** The library's parts, by their full names (quick add's list). */
-  classes: string[];
+  classes: ClassIndex;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
   closePlace: () => void;
   current: string | null;
@@ -373,11 +374,11 @@ export function useStudioCommands(o: StudioCommandsOf) {
   const parts = useMemo<SearchItem[]>(
     () =>
       partItems(
-        classes,
+        classes.names,
         (cls) => add.current(cls),
         off === undefined ? undefined : { why: off, first: model ? undefined : "file.new" },
       ),
-    [classes, off, !model],
+    [classes.names, off, !model],
   );
   const searchItems = useMemo<SearchItem[]>(
     () => [

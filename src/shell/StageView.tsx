@@ -6,6 +6,7 @@ import { type DocStates, type EditorSettings, EditorTabs } from "@paperboatlab/u
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { Canvas } from "../canvas/Canvas.tsx";
 import { IconView } from "../icon/IconView.tsx";
+import type { ClassIndex } from "../library/classIndex.ts";
 import { LibraryClass } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
@@ -22,7 +23,7 @@ import type { Doc, GitState } from "./workspace.ts";
 export type StageViewProps = {
   actions: Actions;
   api: StudioApi;
-  classes: string[];
+  classes: ClassIndex;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
   current: string | null;
   docMenu: (file: string) => MenuEntry[];

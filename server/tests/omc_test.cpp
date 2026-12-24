@@ -201,10 +201,10 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
   CHECK(std::ranges::count(seen, std::string("2: loadModel(Modelica)")) == 1);
 }
 
-// #585: a window that opens asks for omc's version, where it runs and its folder on its own thread, while a session may
-// start and write them. A fake paperboatd leases a fake runtime again and again, and each session's texts are one letter
-// over and over: a reader gets one session's text, whole.
-TEST_CASE("omc's version, backend and folder are read whole while a session starts (#585)", "[omc-start]") {
+// #585: a window that opens asks for omc's version, where it runs and its folder on its own thread, and an export or a
+// library's install for a path as omc sees it, while a session may start and write them. A fake paperboatd leases a fake
+// runtime again and again, and each session's texts are one letter over and over: a reader gets one session's, whole.
+TEST_CASE("omc's version, backend, folder and paths are read whole while a session starts (#585)", "[omc-start]") {
   const fs::path dir = fs::temp_directory_path() / ("articula-pbd-version-" + std::to_string(getpid()));
   fs::remove_all(dir);
   fs::create_directories(dir / "ipc");
@@ -267,17 +267,25 @@ TEST_CASE("omc's version, backend and folder are read whole while a session star
   std::optional<SetEnv> runtime_dir(std::in_place, "PAPERBOAT_RUNTIME_DIR", dir.string());
   std::atomic<int> read{0}, torn{0};
   {
-    mo::Omc omc(mo::Omc::Options{});
+    mo::Omc::Options options;
+    options.project = dir / "project";
+    const std::string model = (options.project / "M.mo").string();
+    mo::Omc omc(options);
+    omc.call("getVersion()");  // from here on there is a session's text to read, always
     std::vector<std::jthread> windows;
     for (int i = 0; i < 3; ++i)
       windows.emplace_back([&](const std::stop_token& stop) {
-        while (!stop.stop_requested())
+        while (!stop.stop_requested()) {
           for (const std::string& t : {omc.version(), omc.mode(), omc.workdir()}) {
             ++read;
-            if (!t.empty() && t != std::string(40, t[0])) ++torn;
+            if (t != std::string(40, t[0])) ++torn;
           }
+          const std::string result = omc.host_path("/work/out/r");  // in the session's work folder, on this computer
+          if (result != std::string(40, result[0]) + "/r") ++torn;
+          if (omc.omc_path(model) != "/work/project/M.mo") ++torn;
+        }
       });
-    for (int i = 0; i < kSessions; ++i) {
+    for (int i = 1; i < kSessions; ++i) {
       omc.restart();
       omc.call("getVersion()");
     }

@@ -16,8 +16,6 @@ export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[]; params
  *  had, and what was sent. A step of the history knows a part's class, values and place, and nothing else of its
  *  declaration. `anew`: `isAnew` of something in it. */
 export type Edited = {
-  model: string;
-  file?: string;
   was: string;
   after: string | null;
   had: Graph;

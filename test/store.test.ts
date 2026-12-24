@@ -225,7 +225,7 @@ test("a wire with a loop's index goes with its part and is refused by itself, an
   const had: Graph = { parts: { R1 }, wires: m.connections.filter((w) => w.a !== "G.p"), params: {} };
   const [now, then] = [had, { parts: {}, wires: [], params: {} }];
   assert.deepEqual(restoreExprs("Circuit", now, then), cut);
-  const gone: Edited = { model: "Circuit", was: "", after: "", had, sent: [], anew: false };
+  const gone: Edited = { was: "", after: "", had, sent: [], anew: false };
   assert.deepEqual(restoreExprs("Circuit", then, now, [gone]), [
     { of: gone, parts: ["R1"], wires: had.wires.filter((w) => w.a === "R1.n").map((w) => [w.a, w.b]) },
   ]);
@@ -415,7 +415,7 @@ test("undo sets, adds and removes the model's own parameters (#583)", () => {
   ]);
   // omc takes the unit with a value, and the `final` with `protected`: such a one goes, and comes back from the edit
   const had = own({ k: real("") });
-  const of: Edited = { model: "M", was: "1", after: "2", had, sent: [], anew: true };
+  const of: Edited = { was: "1", after: "2", had, sent: [], anew: true };
   assert.deepEqual(restoreExprs("M", own({ k: real("3") }), had, [of]), [
     "deleteComponent(k, M)",
     { of, parts: ["k"], wires: [] },
@@ -429,7 +429,7 @@ test("undo of a new name gives the old one back wherever the class reads it, wha
     params: { [name]: real("1.50"), i: real(i), j: real(`2*${name}`) },
   });
   const sent = [{ expr: x.rename("M", "k", "gain") }];
-  const edited: Edited[] = [{ model: "M", was: "a", after: "b", had: graph("k"), sent, anew: true }];
+  const edited: Edited[] = [{ was: "a", after: "b", had: graph("k"), sent, anew: true }];
   // somebody else has set i: theirs stays, and the equations, which no step holds, follow the name
   assert.deepEqual(goBack("M", graph("gain", "8"), graph("k", "8"), "c", edited), [x.rename("M", "gain", "k")]);
   assert.deepEqual(goBack("M", graph("k", "8"), graph("gain", "8"), "d", edited), [x.rename("M", "k", "gain")]);
@@ -442,7 +442,7 @@ test("undo of a new name gives the old one back wherever the class reads it, wha
 test("undo puts the class's text back while only this window has changed it (#583)", () => {
   const [one, two, three] = ["1", "2", "3"].map((v) => own({ k: real(v) })) as [Graph, Graph, Graph];
   const edit = (was: string, after: string, had: Graph, anew = true): Edited => ({
-    ...{ model: "M", was, after, had, anew },
+    ...{ was, after, had, anew },
     sent: [{ expr: after }],
   });
   const [first, second] = [edit("a", "b", one), edit("b", "c", two)];
@@ -602,9 +602,9 @@ test("undo of a Delete puts back what it took as it was, and sets what the step 
   };
   const sent: object[] = [];
   // a went first and b after it, moved and with another value by then
-  const first: Edited = { model: "M", was: "1", after: "2", had: then, sent, anew: false };
+  const first: Edited = { was: "1", after: "2", had: then, sent, anew: false };
   const had = { parts: { b: { ...gain(140, "5") }, c: gain(200) }, wires: [{ a: "b.y", b: "c.u" }], params: {} };
-  const last: Edited = { model: "M", was: "2", after: "3", had, sent, anew: false };
+  const last: Edited = { was: "2", after: "3", had, sent, anew: false };
   assert.deepEqual(restoreExprs("M", { parts: { c: gain(200) }, wires: [], params: {} }, then, [last, first]), [
     { of: last, parts: ["b"], wires: [["b.y", "c.u"]] },
     { of: first, parts: ["a"], wires: [["a.y", "b.u"]] },

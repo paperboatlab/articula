@@ -61,9 +61,9 @@ Drag a part to move it. These keys work on the selected parts; hold {kbd}`Ctrl` 
 
 The wheel zooms, and dragging the empty diagram moves it. The keys at the foot of the diagram zoom too, and fit the whole model into the view.
 
-With the three tools at the foot (4) you write a text, or draw a rectangle or a line, for example a frame around the electrical side of a motor.
+With the three tools at the foot (4) you write a text, or draw a rectangle or a line, for example a frame around the electrical side of a motor. Choose the tool, then click on the diagram.
 
-Every diagram has its own history. When you come back to a model, {kbd}`Ctrl Z` still takes back what you did there before. Choose the tool, then click on the diagram.
+Every diagram has its own history. When you come back to a model, {kbd}`Ctrl Z` still takes back what you did there before.
 
 ## Arrays and optional parts
 

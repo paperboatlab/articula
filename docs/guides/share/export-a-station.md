@@ -19,7 +19,7 @@ The example is the tank of [[guides/write/choose-the-interface|Choose inputs and
 
 Articula translates the equations to C++ and has them built in a container, which takes a minute or two the first time. Then a message names the file, `stations/tank.pst` in your folder.
 
-Open the file in Simplicial with {menu}`File > Open file…`. If the window works on another station, Simplicial asks before it changes: press **Switch**. Then press **New blank flow**. The flow starts with a test that is ready to run: a Step on the input `q_in`, the tank, and a Graph of its level `h`.
+To open it, click the file in **Files** and press **Open in Simplicial**. The window turns into Simplicial, in the same folder. There, press **New blank flow**. The flow starts with a test that is ready to run: a Step on the input `q_in`, the tank, and a Graph of its level `h`.
 
 The parameters `A` and `k` are properties of the tank on the Station page, and so is `h_start`, the level at the start. You can change them there without a new export. [[tutorials/station-for-simplicial|Control a model in Simplicial]] goes on from here and builds a controller around the tank.
 

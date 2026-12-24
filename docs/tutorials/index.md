@@ -66,8 +66,8 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 
 | **01 First-order decay** | **02 Mass-spring-damper** | **03 Tank loop** |
 | --- | --- | --- |
-| The smallest model: one variable, one equation. | A second-order system written as two equations. | A package of its own, with a connector, a record, a function and a block. |
+| The smallest model: one variable, one equation. | A second-order system written as two equations. | A pump fills a tank until the pressure of the water stops it. The model is a package of small parts. |
 | **04 DC motor** | **05 Double pendulum** | **06 Speed control** |
-| Electrical and mechanical parts in one model. | Two bodies on two joints, in 3D. | A controller with a limited torque holds a speed. |
+| A step of the voltage starts a rotor and its load: electrical and mechanical parts in one model. | Two bodies on two joints, in 3D. | A controller with a limited torque holds a speed. |
 | **DC drive as a station** | **Messages** | |
 | The motor as a C++ station for Simplicial. | A model with mistakes in it, to see the error, warning and info cards. | |

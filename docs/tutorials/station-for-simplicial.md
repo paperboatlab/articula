@@ -64,14 +64,15 @@ Articula writes the equations as a program and packs it into the file `stations/
 
 ## Open it in Simplicial
 
-1. In Simplicial, choose {menu}`File > Open file…` and open `tank.pst`. If the window works on another station, Simplicial asks first: press **Switch**.
-2. Press **New blank flow**.
+1. In **Files**, open the folder `stations` and click `tank.pst`. A card opens over the model.
+2. Press **Open in Simplicial**. The window turns into Simplicial and stays in the same folder; {kbd}`Alt Left` takes you back.
+3. Press **New blank flow**.
 
 The new flow already holds your first test: a Step on the input of the tank, and a Graph of its level. It needs the same numbers as before.
 
-3. Double-click the Step. On its card, set **at** to `50` and **value** to `0.01`.
-4. Point at **Run** at the foot of the window, open its **⋮** and set the length to `600`.
-5. Press {kbd}`Ctrl R`, then {kbd}`Alt 3` for the Board.
+4. Double-click the Step. On its card, set **at** to `50` and **value** to `0.01`.
+5. Point at **Run** at the foot of the window, open its **⋮** and set the length to `600`.
+6. Press {kbd}`Ctrl R`, then {kbd}`Alt 3` for the Board.
 
 The Graph draws the curve you know. Under it stands `0.997`, the level after 600 seconds, as in Articula.
 
@@ -122,7 +123,7 @@ The level ends at 1.000 m again, because the controller opens the pump further, 
 ## Go on from here
 
 - Make the tank twice as wide, with `A` at `1`. The level now goes a little over the mark, to 1.006 m, before it settles.
-- Change the model in Articula, for example with a second drain, and export it to the same file. Open the file in Simplicial again: the flow goes on working, because the tank still has its input `q_in` and its output `h`.
+- Change the model in Articula, for example with a second drain, and export it to the same file. When you open the file in Simplicial again, your flow still fits, because the tank has kept its input `q_in` and its output `h`.
 - [Tune a motor controller](pb:simplicial/tutorials/closed-loop-control) shows how to find good values for a PID.
 
 ## See also

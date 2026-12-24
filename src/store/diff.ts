@@ -51,7 +51,7 @@ export function restoreExprs(model: string, now: Graph, then: Graph): string[] {
     }
     if (!same(was.placement, p.placement)) {
       const place = written === undefined ? undefined : x.placeIn(written);
-      out.push(x.updateComponent(model, p.class, name, p.placement, undefined, place));
+      out.push(x.updateComponent(model, p.class, name, p.placement, place));
     }
     for (const [k, v] of Object.entries(p.params)) {
       const each = !!p.each?.includes(k),

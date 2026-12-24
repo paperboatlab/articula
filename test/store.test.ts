@@ -584,25 +584,43 @@ test("a move changes the origin or the extent's position, a turn and a flip the 
   );
 });
 
-test("Look port placement is written as each entry's iconTransformation", () => {
+test("a save of the icon writes the connectors moved there, their place on the icon alone (#535)", async () => {
   const m = model();
-  m.components.push(part("v", "Modelica.Blocks.Interfaces.RealInput", RIN, -100, 100));
+  const RealInput = "Modelica.Blocks.Interfaces.RealInput";
+  m.components.push(part("v", RealInput, RIN, -100, 100), part("top", RealInput, RIN, -100, 200));
   m.entries.push({ name: "v", kind: "input", target: "V1.u" });
-  const icon = {
-    w: 2 as const,
-    g: [],
-    ports: [
-      { id: "v", class: "RealInput", side: "left" as const, at: 25 },
-      { id: "gone", class: "RealInput", side: "top" as const, at: 50 },
-    ],
+  const port = (id: string, side: "left" | "top" | "bottom", at: number) => ({ id, class: "RealInput", side, at });
+  m.icon = { w: 1, h: 1, g: [], ports: [port("v", "left", 50), port("top", "top", 50)] };
+  const placement: Record<string, string> = {
+    v: "Placement(transformation(extent = {{-140, -20}, {-100, 20}}))",
+    top: "Placement(transformation(extent = {{-20, 60}, {20, 100}}), iconTransformation(origin = {0, 110.0}, extent = {{-15, -15}, {15, 15}}, rotation = 270))",
   };
-  const [one, ...rest] = iconPortExprs(m, icon);
-  assert.deepEqual(rest, []); // "gone" is not an entry
-  assert.match(
-    one,
-    /^updateComponent\(v, Modelica\.Blocks\.Interfaces\.RealInput, Circuit, annotate=Placement\(visible=true, transformation=transformation\(origin=\{-50, -50\}/,
-  );
-  assert.match(one, /iconTransformation=iconTransformation\(extent=\{\{-210, 40\}, \{-190, 60\}\}\)\)\)$/); // x = -200, y = 100 - 25% of 200
+  const saved = (icon: Partial<typeof m.icon>) =>
+    iconPortExprs(m, { ...m.icon!, ...icon }, async (name) => placement[name] ?? "");
+  const call = (name: string, place: string) =>
+    `updateComponent(${name}, ${RealInput}, Circuit, annotate=Placement(iconTransformation(${place})))`;
+
+  // the drawing alone: no connector is written
+  assert.deepEqual(await saved({ g: [{ t: "rect", x: 0, y: 0, w: 50, h: 50 }] }), []);
+  // the one that moved: as large as it was, turned as it was, and as far out of the block
+  assert.deepEqual(await saved({ ports: [port("v", "left", 50), port("top", "top", 25)] }), [
+    call("top", "origin={-50, 110}, extent={{-15, -15}, {15, 15}}, rotation=270"),
+  ]);
+  assert.deepEqual(await saved({ ports: [port("v", "bottom", 75), port("top", "top", 50), port("gone", "top", 5)] }), [
+    call("v", "extent={{30, -140}, {70, -100}}"), // on the icon it stood as on the diagram
+  ]);
+  // with no Placement: one of the usual size, on the edge
+  delete placement.v;
+  assert.deepEqual(await saved({ ports: [port("v", "left", 25), port("top", "top", 50)] }), [
+    call("v", "origin={-100, 50}, extent={{-10, -10}, {10, 10}}"),
+  ]);
+  // a wider block, or an icon written in coordinates of its own, which the save makes the usual ones: they all move
+  assert.deepEqual(await saved({ w: 2 }), [call("v", "origin={-200, 0}, extent={{-10, -10}, {10, 10}}")]); // the top's middle stays
+  m.iconExtent = [-150, -120, 150, 120];
+  assert.deepEqual(await saved({}), [
+    call("v", "origin={-100, 0}, extent={{-10, -10}, {10, 10}}"),
+    call("top", "origin={0, 100}, extent={{-15, -15}, {15, 15}}, rotation=270"),
+  ]);
 });
 
 test("class defaults: a parameter's value, else its start; non-numeric ones dropped", async () => {

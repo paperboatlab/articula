@@ -1,9 +1,11 @@
 // What each StudioApi action sends to omc, as plain data: the expressions, or the words why not.
 // The hook in index.tsx only runs them; a test can read them here.
 
-import { type IconDef } from "@paperboatlab/ui/canvas";
+import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
+import { syncPortsWithEntries } from "../icon/look.ts";
 import type { Connection, StudioModel } from "../model/types.ts";
 import * as x from "./exprs.ts";
+import { movedOnIcon, plateExtent } from "./read.ts";
 import { endOf, hasWire, portOf, split, wireError } from "./wires.ts";
 
 /** "R1.R" sets a part's modifier; "J" a top-level parameter's default, made (public) first when it isn't there. */
@@ -159,22 +161,31 @@ export function entryExprs(model: StudioModel, kind: "input" | "output", target:
   ];
 }
 
-/** The Look tab's port placement, written back as each entry's iconTransformation (the inverse of the importer's quantise_ports). */
-export function iconPortExprs(model: StudioModel, icon: IconDef): string[] {
-  const halfW = 100 * (icon.w ?? 1);
-  const halfH = 100 * (icon.h ?? 1);
+type Extent = [number, number, number, number];
+/** Where a connector stands on the icon (the inverse of the importer's quantise_ports). */
+const onEdge = ({ side, at }: IconPort, [x1, y1, x2, y2]: Extent): [number, number] =>
+  side === "left" || side === "right"
+    ? [side === "left" ? x1 : x2, y2 - (at / 100) * (y2 - y1)]
+    : [x1 + (at / 100) * (x2 - x1), side === "top" ? y2 : y1];
+
+/** The connectors moved on the icon, each one's new place there and nothing else (#535). One that stays is left as its
+ *  file has it. `written`: a connector's Placement as its class has it. */
+export async function iconPortExprs(
+  model: StudioModel,
+  icon: IconDef,
+  written: (part: string) => Promise<string>,
+): Promise<string[]> {
+  const was = syncPortsWithEntries(model.icon, model.entries);
+  const extent = model.iconExtent ?? plateExtent(was);
   const out: string[] = [];
   for (const port of icon.ports ?? []) {
     const part = model.components.find((c) => c.name === port.id);
     if (!part) continue;
-    const along = port.at / 100;
-    const at: [number, number] =
-      port.side === "left"
-        ? [-halfW, halfH - along * 2 * halfH]
-        : port.side === "right"
-          ? [halfW, halfH - along * 2 * halfH]
-          : [-halfW + along * 2 * halfW, port.side === "top" ? halfH : -halfH];
-    out.push(x.updateComponent(model.name, part.class, part.name, part.placement, at));
+    const old = was.ports?.find((p) => p.id === port.id);
+    const to = onEdge(port, plateExtent(icon));
+    if (old?.side === port.side && onEdge(old, extent).join() === to.join()) continue;
+    const place = movedOnIcon(await written(part.name), to, port.side, extent);
+    out.push(x.updateComponent(model.name, part.class, part.name, part.placement, place));
   }
   return out;
 }

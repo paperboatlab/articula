@@ -178,6 +178,24 @@ void complete(Omc& omc, const std::string& mat, std::vector<std::string>& names,
   }
 }
 
+/**
+ * Which of a run's variables the setup's variable filter keeps, as omc reads one: the whole name matches, and all do
+ * when it is no regular expression; and the time. omc also writes what a kept variable is another name of.
+ */
+std::vector<bool> kept(Omc& omc, const std::string& filter, const std::vector<std::string>& names) {
+  std::string list = quote("");  // matches whenever the filter can be read
+  for (const auto& name : names) list += ", " + quote(name);
+  const std::string said =
+      omc.call("{regexBool(name, " + quote("^(" + filter + ")$|^$") + ") for name in {" + list + "}}");
+  const auto cells = csv_cells(said.substr(std::min<std::size_t>(1, said.size())));
+  std::vector<bool> out(names.size(), true);
+  if (cells.size() == names.size() + 1 && trim(cells[0]).starts_with("true"))
+    for (std::size_t i = 0; i < names.size(); ++i)
+      // a name in quotes is listed without its spaces: as omc filtered it
+      out[i] = names[i] == "time" || names[i].find('\'') != std::string::npos || trim(cells[i + 1]).starts_with("true");
+  return out;
+}
+
 // A test stimulus for a top-level input, as Modelica: {kind: constant|step|ramp|sine, k, t0, f}.
 std::string stimulus(const json& s, bool boolean) {
   const auto num = [&](const char* key, double fallback) {
@@ -827,8 +845,14 @@ json simulate_run(Omc& omc, const json& in) {
                        method + "\", tolerance=" + num(tolerance);
     // a filtered run is plain CSV: just those variables, no shapes
     if (!filter.empty()) expr += ", outputFormat=\"csv\", variableFilter=" + quote(filter);
-    else if (format == "csv" || !wanted.empty())
-      expr += ", outputFormat=" + quote(format) + (wanted.empty() ? "" : ", variableFilter=" + quote(wanted));
+    else if (format == "csv" || !wanted.empty()) {
+      // The harness has x as m.x, and der(x) as der(m.x) (#554): all of those are written, and `kept` picks. A filter
+      // with an anchor, which would not be at a name's end there, has it all written.
+      std::string written = wanted;
+      if (!wanted.empty() && !prefix.empty())
+        written = wanted.find_first_of("^$") != std::string::npos ? "" : "m\\.(" + wanted + ")|der\\(m\\..*\\)";
+      expr += ", outputFormat=" + quote(format) + (written.empty() ? "" : ", variableFilter=" + quote(written));
+    }
     if (const std::string flags = joined(override_flag(overrides, prefix)); !flags.empty())
       expr += ", simflags=" + quote(flags);
     answer = omc.call(expr + ")", std::chrono::minutes(5));
@@ -891,11 +915,14 @@ json simulate_run(Omc& omc, const json& in) {
     for (std::size_t i = 0; i < columns.size() && i < row.size(); ++i) columns[i].push_back(row[i]);
   }
   if (!csv_out) complete(omc, mat, names, columns);
+  for (auto& name : names) name = unprefix(name);
+  const auto shown = wanted.empty() ? std::vector<bool>(names.size(), true) : kept(omc, wanted, names);
   json series = json::object();
   json all = json::array();
   for (std::size_t i = 1; i < names.size(); ++i) {
-    series[unprefix(names[i])] = columns[i];
-    all.push_back(unprefix(names[i]));
+    if (!shown[i]) continue;
+    series[names[i]] = columns[i];
+    all.push_back(names[i]);
   }
   json out{{"t", columns.empty() ? std::vector<json>{} : columns[0]},
            {"series", series},

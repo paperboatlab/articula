@@ -788,6 +788,56 @@ end Opposite;
   runs(watched["result"], 1);
 }
 
+TEST_CASE("the variable filter keeps the same variables when an input has a value (#554)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Filtered.mo";
+  std::ofstream(file) << R"(model Filtered
+  parameter Real k = 2;
+  Modelica.Blocks.Interfaces.RealInput u;
+  Real y = k * u + time, same = k;
+  Real x(start = 1, fixed = true), below = -x, xy[2] = {x + 1, y + 1};
+  Boolean late = time > 0.5, early = not late;
+equation
+  der(x) = -x;
+end Filtered;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const auto kept = [&](const std::string& filter, const std::string& format, const json& inputs) {
+    json run{{"op", "simulate"}, {"model", "Filtered"}, {"stop", 1.0}, {"intervals", 10}, {"inputs", inputs}};
+    run["filter"] = filter;
+    run["format"] = format;
+    const json result = op(omc, run).at("result");
+    std::set<std::string> names;
+    for (const auto& name : result.at("names"))
+      if (name != "time") names.insert(name);
+    std::set<std::string> series;
+    for (const auto& [name, values] : result.at("series").items())
+      if (name != "time") series.insert(name);
+    CHECK(series == names);
+    return names;
+  };
+  const json driven{{"u", {{"kind", "constant"}, {"k", 1.0}}}};
+  using Names = std::set<std::string>;
+  const std::vector<std::pair<std::string, Names>> filters{
+      {"x|y", {"x", "y"}},
+      {R"(y|der\(x\))", {"y", "der(x)"}},
+      {"^x$", {"x"}},
+      {R"([^u].*\[2\])", {"xy[2]"}},
+      {"below|early|same", {"below", "early", "same"}},  // not the x that below is the opposite of
+      {".*m.*", {"same"}},                               // nothing of the model that drives it
+      {"none", {}},
+  };
+  for (const auto& [filter, names] : filters) {
+    INFO(filter);
+    CHECK(kept(filter, "mat", json::object()) == names);
+    CHECK(kept(filter, "mat", driven) == names);
+  }
+  CHECK(kept("x|y", "csv", driven) == Names{"x", "y"});
+  // no regular expression: omc keeps all
+  CHECK(kept("(x", "mat", driven) == kept("", "mat", driven));
+}
+
 TEST_CASE("T, ▭, ╱ add a graphic to the Diagram as its source has it: the others keep their words (gap 05)",
           "[articula]") {
   const std::string text = R"mo(model Mixer "a \"note\" annotation(Diagram(graphics = {}))"

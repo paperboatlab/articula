@@ -17,7 +17,7 @@ The steps before the solver take most of the time. For the example *05 Double pe
 
 ## Steps of the solver
 
-The solver chooses its steps itself. Where a curve bends sharply it takes small ones, on a smooth part large ones, so that the error stays below the **tolerance** you give. The points you see in a plot are another thing: the result has 500 intervals unless you say otherwise, however many steps the solver took.
+The solver chooses its steps itself. Where a curve bends sharply it takes small ones, on a smooth part large ones, so that the error stays below the **tolerance** you give. The points you see in a plot are another thing: the result has 500 intervals, unless you or the model say otherwise, however many steps the solver took.
 
 An **event** is a moment at which something jumps: a ball hits the floor, a switch closes, a step begins. The solver finds the moment, stops there, applies the change and starts anew. That is why a jump in a curve is sharp, and why many events make a run slow.
 

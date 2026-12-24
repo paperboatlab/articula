@@ -35,13 +35,7 @@ der(C1.v) = C1.i / C1.C
 
 Four are left of the 23. OpenModelica has removed every equation that only says that two things are equal, and what remains is close to what you would write by hand: the current through the resistor, its loss, its voltage, and how fast the capacitor charges.
 
-The **Stage** decides how far the equations are worked on before they are written:
-
-| Stage | The file has |
-| --- | --- |
-| **Flat** | All equations, as in the flat model |
-| **Optimised** | The equations that are left when equal variables are merged |
-| **Back end** | The same, sorted, and for each equation the variable it is solved for |
+The **Stage** decides how these equations are written. With **Back end**, where the dialog starts, each is solved for the variable it gives, as above. With **Flat** or **Optimised** they stand as in the model: `C1.i = C1.C * der(C1.v)`.
 
 ## See also
 

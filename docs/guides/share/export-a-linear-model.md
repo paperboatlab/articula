@@ -35,7 +35,7 @@ The input is `tau`, the output `phi`. Without a controller, the arm falls at the
 3. Leave the operating point as it is.
 4. Press **Export linear model**.
 
-The operating point is the state around which the model is made linear. It is the start of the simulation, with every input at zero: here the arm stands upright and at rest. For another point, type other values of states and parameters under **Parameters**, for example `phi = 0.1`, or give a time in **At** to run the model that far first.
+The operating point is the state around which the model is made linear. It is the start of the simulation, with every input at its start value: here the arm stands upright and at rest, and the motor gives no torque. For another point, type other values of states and parameters under **Parameters**, for example `phi = 0.1`, or give a time in **At** to run the model that far first.
 
 The file `out/Pendulum-lin.py` has a function that returns the matrices, and the names of the states, the inputs and the outputs in their order:
 

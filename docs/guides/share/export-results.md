@@ -4,7 +4,7 @@ Take the numbers of a run into a script, a spreadsheet or a report. There are tw
 
 ## Save the curves of a plot
 
-Press **CSV** above a plot. The file has a column for the time and one for each curve of each run you see, for example `time (run 1)`, `T (run 1)`, `time (run 2)`, `T (run 2)`. Take this one to compare two runs.
+Press **CSV** above a plot. For each run you see, the file has a column with the time and one for each curve. The names say which run it was and what was changed for it, for example `time (run 1)`, `T (run 1)`, `time (run 2 · tau=1800)`, `T (run 2 · tau=1800)`. Take this file to compare runs.
 
 ## Save everything
 

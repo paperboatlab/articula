@@ -40,18 +40,19 @@ Plotted, the three runs look like this:
 
 *The speed of the load after the voltage is switched on. The heavier the load, the longer it takes.*
 
-The names are those of the model. `J_load` is one of its parameters, `load.w` the speed of the part `load`. You can set the parameters that the model declares itself; those of its parts are fixed when you export.
+The names are those of the model: `J_load` is one of its parameters, `load.w` the speed of the part `load`. You can set every parameter that has a number in the model, also one of a part, such as `source.V`. [[reference/export-fmu#what-another-program-can-set-and-read|FMU export]] has the full list.
 
 ## Choose the kind
 
-The dialog starts with FMI 2.0 and **Co-simulation**, which most programs take. Change it when the other program asks for something else.
+The dialog starts with **Co-simulation**, which most programs take. Change it when the other program asks for something else.
 
 | Setting | What it means |
 | --- | --- |
-| **FMI** 2.0 or 3.0 | The version of the standard. Many programs read only 2.0. |
 | **Co-simulation** | The FMU brings its own solver. The other program says how far to go and gets the values there. |
 | **Model exchange** | The FMU gives its equations, and the solver of the other program solves them together with its own. |
-| **CVODE** or **Euler** | The solver inside a co-simulation FMU. CVODE chooses its steps to keep the error small, Euler takes fixed ones. |
+| **CVODE** or **Euler** | The solver inside a co-simulation FMU. CVODE chooses its steps to keep the error small. Euler takes one step for each step of the other program. |
+
+**FMI** is the version of the standard. Leave it at **2.0**, the one that OpenModelica builds.
 
 ## Troubleshooting
 

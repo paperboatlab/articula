@@ -440,7 +440,8 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
   }
 
   nlohmann::json g = nlohmann::json::array();
-  // `as_written` keeps beside each graphic the colours its tokens stand for, for set_icon to write back.
+  // `as_written` keeps beside each graphic the colours its tokens stand for and the annotation it is of, for set_icon.
+  std::size_t layer = 0;
   const auto add = [&](nlohmann::json prim, const Rgb& line, const Rgb& fill) {
     if (as_written) {
       nlohmann::json written = nlohmann::json::object();
@@ -451,11 +452,13 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
       if (fill.valid && (filled == "none" || quantise_fill(fill, "Solid", unused) == filled))
         written["fill"] = {fill.r, fill.g, fill.b};
       prim["written"] = std::move(written);
+      prim["layer"] = layer;
     }
     g.push_back(std::move(prim));
   };
 
   for (const auto& anno : icon_annotations) {
+    layer = static_cast<std::size_t>(&anno - icon_annotations.data());
     const IconExtent ext = extract_extent(anno, final_ext);
     const double cur_ext_w = (std::abs(ext.x2 - ext.x1) > 1e-6) ? std::abs(ext.x2 - ext.x1) : 200.0;
     const OmValue* glist = extract_graphics_list(anno);
@@ -756,9 +759,10 @@ void ensure_msl_if_needed(Omc& omc, std::string_view text) {
   }
 }
 
-void collect_icon_hierarchy(Omc& omc, const std::string& cls, std::set<std::string>& visited,
+// The icons `cls` draws, its bases' first. True when the last is its own.
+bool collect_icon_hierarchy(Omc& omc, const std::string& cls, std::set<std::string>& visited,
                             std::vector<OmValue>& icons) {
-  if (!visited.insert(cls).second) return;
+  if (!visited.insert(cls).second) return false;
   const OmValue bases = parse_value(omc.call("getInheritedClasses(" + cls + ")"));
   for (const auto& b : bases.items) {
     if (b.atom.empty()) continue;
@@ -782,7 +786,9 @@ void collect_icon_hierarchy(Omc& omc, const std::string& cls, std::set<std::stri
     collect_icon_hierarchy(omc, base, visited, icons);
   }
   const OmValue anno = parse_value(class_graphics(omc, cls, "Icon"));
-  if (anno.is_list && !anno.items.empty()) icons.push_back(anno);
+  if (!anno.is_list || anno.items.empty()) return false;
+  icons.push_back(anno);
+  return true;
 }
 
 std::string sniff_first_class(const std::string& mo_text) {
@@ -810,9 +816,15 @@ std::string sniff_first_class(const std::string& mo_text) {
 nlohmann::json icon_as_written(Omc& omc, const std::string& cls) {
   std::set<std::string> visited;
   std::vector<OmValue> annos;
-  collect_icon_hierarchy(omc, cls, visited, annos);
+  const bool own = collect_icon_hierarchy(omc, cls, visited, annos);
+  const std::size_t bases = annos.size() - (own ? 1 : 0);
   ImportNotice notice;
-  return quantise_icon(annos, {}, notice, nullptr, true)["g"];
+  nlohmann::json g = quantise_icon(annos, {}, notice, nullptr, true)["g"];
+  for (auto& shape : g) {
+    shape["inherited"] = shape["layer"].get<std::size_t>() < bases;
+    shape.erase("layer");
+  }
+  return g;
 }
 
 ImportedModel import_class(Omc& omc, std::string_view class_name) {

@@ -452,6 +452,105 @@ end Coloured;
   fs::remove(file);
 }
 
+TEST_CASE("set_icon writes only the class's own shapes, however often it is saved (#524)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  const fs::path file = fs::temp_directory_path() / "Inherits.mo";
+  // the base's bar is too thin for the grid and its arc starts between two degrees: the page sends both rounded
+  std::ofstream(file) << R"(package Inherits
+  model Base
+    annotation(Icon(graphics={
+      Line(points={{-90,0},{90,0}}, color={40,40,220}),
+      Rectangle(extent={{-90,61},{90,59}}, fillPattern=FillPattern.Solid),
+      Ellipse(extent={{-40,40},{40,-40}}, startAngle=10.4, endAngle=200)}));
+  end Base;
+  model Own
+    extends Base;
+    annotation(Icon(graphics={Text(extent={{-20,20},{20,-20}}, textString="own")}));
+  end Own;
+  model Bare
+    extends Base;
+  end Bare;
+  model Under
+    extends Base;
+  end Under;
+  model Copied
+    extends Base;
+    annotation(Icon(graphics={Line(points={{-90,0},{90,0}}, color={40,40,220})}));
+  end Copied;
+end Inherits;
+)";
+  CHECK(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const auto read = [&](const std::string& cls) {
+    json icon = mo::import_class(omc, "Inherits." + cls).icon;
+    for (json& g : icon["g"]) {
+      for (const char* side : {"w", "h"})
+        if (g.contains(side)) g[side] = std::max(5, g[side].get<int>());
+      for (const char* angle : {"a0", "a1"})
+        if (g.contains(angle)) g[angle] = std::round(g[angle].get<double>());
+    }
+    return icon;
+  };
+  // saves `icon`, and gives the class as it then is in the file
+  const auto save = [&](const std::string& cls, const json& icon) {
+    const json reply = op(omc, {{"id", 2}, {"op", "set_icon"}, {"model", "Inherits." + cls}, {"icon", icon}});
+    INFO(reply.dump());
+    REQUIRE(reply["ok"] == true);
+    REQUIRE(op(omc, {{"id", 3}, {"op", "save"}, {"model", "Inherits." + cls}})["ok"] == true);
+    std::string text = read_text(file);
+    std::erase_if(text, [](unsigned char c) { return std::isspace(c) != 0; });
+    const std::size_t from = text.find("model" + cls), to = text.find("end" + cls + ";");
+    REQUIRE((from != std::string::npos && to != std::string::npos));
+    return text.substr(from, to - from);
+  };
+  using Catch::Matchers::ContainsSubstring;
+
+  json icon = read("Own");
+  REQUIRE(icon["g"].size() == 4);
+  icon["g"][3]["x"] = 60;
+  const std::string first = save("Own", icon);
+  CHECK_THAT(first, ContainsSubstring("textString=\"own\""));
+  for (const char* inherited : {"Line(", "Rectangle(", "Ellipse("}) CHECK_THAT(first, !ContainsSubstring(inherited));
+  for (int again = 0; again < 2; ++again) {
+    CHECK(read("Own")["g"] == icon["g"]);
+    CHECK(save("Own", read("Own")) == first);
+  }
+
+  // a base's shape brought over the class's own, and one recoloured under the others: drawn in the order asked for
+  const auto kinds = [](const json& g) {
+    std::string out;
+    for (const json& shape : g) out += shape["t"].get<std::string>() + " ";
+    return out;
+  };
+  icon = read("Own");
+  std::swap(icon["g"][2], icon["g"][3]);
+  const std::string over = save("Own", icon);
+  CHECK(kinds(read("Own")["g"]) == "line rect arc text arc ");
+  CHECK(save("Own", read("Own")) == over);
+  icon = read("Under");
+  icon["g"][1]["fill"] = "thermal";
+  const std::string under = save("Under", icon);
+  CHECK(kinds(read("Under")["g"]) == "line rect arc rect arc ");
+  CHECK(save("Under", read("Under")) == under);
+
+  // nothing of its own: a shape drawn and taken away again leaves no graphics
+  icon = read("Bare");
+  icon["g"].push_back({{"t", "rect"}, {"x", 20}, {"y", 20}, {"w", 30}, {"h", 30}});
+  CHECK_THAT(save("Bare", icon), ContainsSubstring("graphics={Rectangle("));
+  icon["g"].erase(3);
+  CHECK_THAT(save("Bare", icon), !ContainsSubstring("graphics"));
+
+  // a copy an earlier save left stays, once
+  icon = read("Copied");
+  REQUIRE(icon["g"].size() == 4);
+  const std::string copied = save("Copied", icon);
+  CHECK_THAT(copied, ContainsSubstring("graphics={Line("));
+  CHECK_THAT(copied, !ContainsSubstring("Rectangle("));
+  CHECK(read("Copied")["g"] == icon["g"]);
+  CHECK(save("Copied", read("Copied")) == copied);
+  fs::remove(file);
+}
+
 TEST_CASE("the MSL icon cache keeps its classes under its key, and starts afresh under another (#97)", "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "articula-icon-cache-test";
   fs::remove_all(dir);

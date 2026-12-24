@@ -65,7 +65,7 @@ In the dialog, **workspace root** stands for the top of the folder, outside ever
 
 ## Build on another class
 
-**base class (optional)** takes the full name of a class that the new one extends. The new class then has everything the other one has, and you add what is missing.
+**base class (optional)** takes the full name of a class that the new one extends. The new class then has everything the other one has, and you add what is missing. Its diagram draws only the parts that you add.
 
 This is how you write an electrical part of your own. `Modelica.Electrical.Analog.Interfaces.OnePort` has two pins, the voltage `v` between them and the current `i` through them, but no equation that relates the two. A light-emitting diode adds one:
 

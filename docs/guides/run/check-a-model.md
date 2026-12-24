@@ -63,7 +63,7 @@ In Files, right-click a package and choose **Check all**. Every model, block and
 
 Partial classes are skipped. They leave something open on purpose, for the classes that extend them.
 
-`articula check` does the same for one file in a terminal, for example in a script that tests your models: [[reference/commands|Commands]].
+In a terminal, `articula check` checks one file, for example in a script that tests your models. The script has to compare the two numbers itself: [[reference/commands#articula-check|Commands]] shows what the command prints.
 
 ## Troubleshooting
 

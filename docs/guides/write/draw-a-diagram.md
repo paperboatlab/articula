@@ -73,6 +73,7 @@ Some parts stand for more than one, or are there only sometimes. The diagram sho
 - An **array** of parts, such as three equal cells of a battery, is drawn as a stack with its size, `[3]`. Drop a wire on a connector that is an array and choose the element. The last choice adds a new one, so a sum block grows with each wire you bring to it.
 - A **conditional** part has a dashed outline and its condition, such as `if useHeatPort`. When the condition is false, the part isn't in the model, and its label starts with *off*.
 - A part in a `protected` section isn't drawn. The menu **⋮** of the notch says how many are hidden; the text shows them.
+- A part that the class **inherits** from another one isn't drawn either. Open the other class to see it.
 
 A part that you declared as text, without a place, stands in a row with the others until you drag it where you want it.
 
@@ -82,7 +83,7 @@ A part that you declared as text, without a place, stands in a row with the othe
 | --- | --- |
 | The Library has no parts | The Modelica Standard Library isn't installed: [[guides/organise/manage-libraries\|Install Modelica libraries]]. |
 | Parts can't be moved | The model is an example, which is read-only. Copy it to a folder of your own: [[guides/organise/open-examples\|Open an example]]. |
-| A part that the text declares isn't on the diagram | It stands in a `protected` section. The notch's menu **⋮** says how many such parts there are. |
+| A part that the text declares isn't on the diagram | It stands in a `protected` section, or it comes from the class that this one extends. Both are in the model all the same: [[reference/modelica-support#the-diagram\|Modelica support]] lists what the diagram draws. |
 
 ## See also
 

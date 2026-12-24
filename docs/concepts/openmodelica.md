@@ -22,7 +22,7 @@ If OpenModelica stops, Articula starts it again and loads your models as they we
 
 Most models are only equations. But a Modelica class can also call a function written in C, and there are functions that write files or start programs. OpenModelica may run such code when it does no more than read or check the model. A folder that you got from somebody else could use this.
 
-So Articula looks through the text first. If it finds something that could run a program, OpenModelica doesn't evaluate it, and a line above the model says *This folder has code that can run a program*, with the class and the function. Until you decide, the diagram is drawn without inherited parts and without computed values.
+So Articula looks through the text first. If it finds something that could run a program, OpenModelica doesn't evaluate it, and a line above the model says *This folder has code that can run a program*, with the class and the function. Until you decide, the diagram is drawn from the text alone, without the values that OpenModelica would compute.
 
 - **Show code** opens the place, so that you can read it.
 - **Allow** says that you trust it. The permission is for this code as it is now, on this computer. If a file changes, Articula asks again.

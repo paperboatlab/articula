@@ -127,7 +127,7 @@ wrote stations/tank.pst (1120833 bytes)
   with its station module (station.wasm)
 ```
 
-The lines below the first are notes on the station. A parameter that became no property is named here too. All options: [[reference/commands#the-command-line|Commands]].
+The lines below the first are notes on the station. A parameter that became no property is named here too. All options: [[reference/commands#articula-export|Commands]].
 
 ## See also
 

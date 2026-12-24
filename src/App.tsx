@@ -98,7 +98,9 @@ export function App() {
     // the settings first (theme, size: the first frame has them), then the studio; the editor's old copy here goes
     writeStored("articula.editor", null);
     void loadSettings(settingsIO(client, PAGE_SERVER)).then((settings) => {
-      if (live) setOmc({ client, settings });
+      if (!live) return;
+      client.ahead("workspace", "tree"); // the folder and its files, before all the studio asks as it mounts
+      setOmc({ client, settings });
     });
     return () => {
       live = false;
@@ -141,11 +143,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setSide,
     setSimWidth,
     sheet,
+    sheetRoom,
     sheetW,
     side,
     simWidth,
     toggle,
-    widest,
   } = useLayout();
   const [running, setRunning] = useState(false);
   // a shared hub's run that this window watches: somebody else's, or one's own from another window
@@ -885,6 +887,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 shapeRun,
                 shared,
                 sheet,
+                sheetRoom,
                 sheetW,
                 show,
                 shown,
@@ -892,7 +895,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 simSlot,
                 simWidth,
                 sourceLine,
-                widest,
                 filesW,
                 spinning,
                 stageOptions,

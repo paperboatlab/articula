@@ -22,10 +22,12 @@ bool until(Done done) {
 }
 
 /** A paperboatd on `sock`: answers `subscribe`, leaves `acquire` waiting (a start in progress) after saying `starts`,
- *  and says what `say` is given. */
+ *  and says what `say` is given. With `lease`, `acquire` answers it instead. `released`: the connection that asked for a
+ *  lease closed. */
 struct Daemon {
   int listener = -1;
-  std::atomic<bool> done{false}, acquiring{false};
+  std::atomic<bool> done{false}, acquiring{false}, released{false};
+  json lease;
   std::mutex mutex;
   std::vector<int> open, subscribed;
   std::vector<std::thread> threads;
@@ -50,6 +52,7 @@ struct Daemon {
     });
   }
   void serve(int c) {
+    bool leases = false;
     std::string line;
     for (char ch; !done.load();) {
       pollfd p{c, POLLIN, 0};
@@ -64,13 +67,15 @@ struct Daemon {
       const std::string op = m.value("op", "");
       if (op == "acquire") {
         if (!starts.empty()) say(starts);
-        acquiring = true;
-        continue;  // no answer: the runtime is still starting
+        leases = acquiring = true;
+        if (!lease.is_null()) write(c, {{"id", m.value("id", 0)}, {"ok", true}, {"result", lease}});
+        continue;  // no lease: no answer, the runtime is still starting
       }
       std::lock_guard lock(mutex);
       if (op == "subscribe") subscribed.push_back(c);
       write(c, {{"id", m.value("id", 0)}, {"ok", true}, {"result", json::object()}});
     }
+    if (leases && !done.load()) released = true;
   }
   static void write(int c, const json& m) {
     const std::string line = m.dump() + "\n";
@@ -183,7 +188,17 @@ struct Server {
       return up;
     }));
   }
-  // the stand-in is stopped first: a server still waiting for its runtime does not stop
+  /** SIGTERM: whether the server ended within a few seconds, of its own. */
+  bool ends() {
+    ::kill(pid, SIGTERM);
+    int status = 0;
+    for (int i = 0; i < 300; ++i, std::this_thread::sleep_for(10ms))
+      if (::waitpid(pid, &status, WNOHANG) == pid) {
+        pid = -1;
+        return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+      }
+    return false;
+  }
   ~Server() {
     if (pid > 0) {
       ::kill(pid, SIGTERM);
@@ -230,6 +245,35 @@ TEST_CASE("the server hears the start its own first omc call causes, paperboatd 
   Page page(server.port);
   CHECK(page.hears({"engine.starting"}) == Heard{"engine.starting"});
   daemon.stop();
+}
+
+TEST_CASE("SIGTERM ends the server at any point of omc's start, and lets its lease go (#411)", "[engine]") {
+  Server server("engine_stop");
+  SECTION("paperboatd not up yet") {
+    server.start();
+    std::this_thread::sleep_for(500ms);
+    CHECK(server.ends());
+  }
+  SECTION("the lease not given yet: a machine starting, an image pulled") {
+    Daemon daemon(server.sock());
+    server.start();
+    REQUIRE(until([&] { return daemon.acquiring.load(); }));
+    CHECK(server.ends());
+    CHECK(until([&] { return daemon.released.load(); }));
+  }
+  SECTION("the lease given, its runtime not up yet") {
+    Daemon daemon(server.sock());
+    daemon.lease = {{"id", "l1"},
+                    {"backend", "podman"},
+                    {"work", (server.tmp / "work").string()},
+                    {"deps", (server.tmp / "deps").string()},
+                    {"ipc", (server.tmp / "ipc").string()}};
+    server.start();
+    REQUIRE(until([&] { return daemon.acquiring.load(); }));
+    std::this_thread::sleep_for(300ms);  // it looks for the runtime's socket
+    CHECK(server.ends());
+    CHECK(until([&] { return daemon.released.load(); }));
+  }
 }
 
 TEST_CASE("a failed start, and a missing machine until it is being made, are told to a page that connects later",

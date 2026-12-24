@@ -24,7 +24,6 @@ import {
 } from "@xyflow/react";
 import { Key } from "@paperboatlab/ui";
 import {
-  EmptyCanvas,
   flipPlacement,
   netWireType,
   orthoPoints,
@@ -41,6 +40,7 @@ import {
 import {
   CanvasTools,
   CompactBlock,
+  EmptyCanvas,
   nodeGeometry,
   routeFromNodeLookup,
   SNAP,
@@ -63,7 +63,7 @@ import { DRAG_TYPE } from "../library/Library.tsx";
 import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
 import { arrayEnd, freeSpot } from "../store/plans.ts";
-import { Menu, type MenuEntry } from "@paperboatlab/ui";
+import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
@@ -202,8 +202,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const locked = !!api.readOnly; // rotate, flip, delete and the rest go through the store, which refuses them
   // a wire dropped on an array port: the picker for its element, at the port
   const [pick, setPick] = useState<
-    | (NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; left: number; top: number })
-    | null
+    (NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; at: ActionPoint }) | null
   >(null);
   const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null); // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
@@ -488,8 +487,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                       b,
                       end: eb ? "b" : "a",
                       ...(eb ?? ea)!,
-                      left: (r?.right ?? box.left) - box.left + 6,
-                      top: (r?.top ?? box.top) - box.top - 8,
+                      at: { x: (r?.right ?? box.left) + 6, y: (r?.top ?? box.top) - 10 },
                     });
                     return;
                   }
@@ -575,52 +573,53 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
           </Routes.Provider>
         </SetBends.Provider>
       </Locked.Provider>
-      {!locked && !model.components.length && <EmptyCanvas add="a part" />}
+      {!locked && !model.components.length && !model.diagram?.length && <EmptyCanvas add="a part" />}
       {actions.notice.failed && (
         <p className="notice" role="alert">
           {actions.notice.text}
         </p>
       )}
       {pick && (
-        <div className="port-pick" style={{ left: pick.left, top: pick.top }}>
-          <Menu
-            label={`Element of ${pick[pick.end]}`}
-            onClose={() => setPick(null)}
-            head={`Connect ${pick.end === "b" ? pick.a : pick.b} to ${pick[pick.end]}[ ]`}
-            items={[
-              ...Array.from({ length: pick.n }, (_, k): MenuEntry => {
-                const i = k + 1,
-                  other = pick.taken[i];
-                return {
-                  id: `e${i}`,
-                  label: `${split(pick[pick.end]).port}[${i}]`,
-                  disabled: !!other,
-                  why: other,
-                  meta: other ? undefined : "free",
-                  run: () =>
-                    void actions.wire(
-                      pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
-                      pick.end === "b" ? `${pick.b}[${i}]` : pick.b,
-                    ),
-                };
-              }),
-              // a size that is an expression (nu = nIn) is the model's: no grow over it
-              {
-                id: "grow",
-                label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`,
-                meta: pick.sizedBy ? undefined : `${pick.param} = ${pick.n + 1}`,
-                disabled: !!pick.sizedBy,
-                why: pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
+        <ActionMenu
+          open
+          aria-label={`Element of ${pick[pick.end]}`}
+          point={pick.at}
+          restoreFocusTo={root.current}
+          onClose={() => setPick(null)}
+          subtitle={`Connect ${pick.end === "b" ? pick.a : pick.b} to ${pick[pick.end]}[ ]`}
+          entries={[
+            ...Array.from({ length: pick.n }, (_, k): MenuEntry => {
+              const i = k + 1,
+                other = pick.taken[i];
+              return {
+                id: `e${i}`,
+                label: `${split(pick[pick.end]).port}[${i}]`,
+                disabled: !!other,
+                why: other,
+                meta: other ? undefined : "free",
                 run: () =>
                   void actions.wire(
-                    pick.end === "a" ? `${pick.a}[${pick.n + 1}]` : pick.a,
-                    pick.end === "b" ? `${pick.b}[${pick.n + 1}]` : pick.b,
-                    { part: pick.part, param: pick.param, n: pick.n + 1 },
+                    pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
+                    pick.end === "b" ? `${pick.b}[${i}]` : pick.b,
                   ),
-              },
-            ]}
-          />
-        </div>
+              };
+            }),
+            // a size that is an expression (nu = nIn) is the model's: no grow over it
+            {
+              id: "grow",
+              label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`,
+              meta: pick.sizedBy ? undefined : `${pick.param} = ${pick.n + 1}`,
+              disabled: !!pick.sizedBy,
+              why: pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
+              run: () =>
+                void actions.wire(
+                  pick.end === "a" ? `${pick.a}[${pick.n + 1}]` : pick.a,
+                  pick.end === "b" ? `${pick.b}[${pick.n + 1}]` : pick.b,
+                  { part: pick.part, param: pick.param, n: pick.n + 1 },
+                ),
+            },
+          ]}
+        />
       )}
       {quick && (
         <QuickAdd

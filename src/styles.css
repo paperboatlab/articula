@@ -459,58 +459,14 @@ body {
   width: 100%;
 }
 
-/* ---- New Class sheet (#43) --------------------------------------------------------- */
-.new-class-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 110;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgb(0 0 0 / 0.22);
-}
-.new-class-sheet {
-  width: min(800px, calc(100vw / var(--page-zoom, 1) - 48px));
-  max-height: calc(100vh / var(--page-zoom, 1) - 48px);
-  display: flex;
-  flex-direction: column;
-  background: var(--surface-panel);
-  border: 1.5px solid var(--line-ink);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-2);
-}
-.new-class-sheet form {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.new-class-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--line);
-}
-.new-class-head h2 {
-  margin: 0;
-  font: 600 var(--size-sm) var(--font-sans);
-}
-.new-class-head .sub {
-  font: 400 var(--size-3xs) var(--font-mono);
-  color: var(--text-muted);
-}
-.new-class-head .spacer {
-  flex: 1;
+/* ---- New class (#43) ---------------------------------------------------------------- */
+.dialog.new-class {
+  width: min(800px, calc(100vw / var(--page-zoom, 1) - 32px));
 }
 .new-class-body {
-  flex: 1;
-  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 330px;
   gap: 18px;
-  padding: 16px;
-  overflow: auto;
 }
 .new-class-field {
   display: flex;
@@ -561,14 +517,6 @@ body {
   font: 400 var(--size-3xs) var(--font-mono);
   color: var(--text-muted);
 }
-.new-class-error {
-  margin: 10px 0 0;
-  padding: 6px 9px;
-  border: 1px solid var(--danger);
-  border-radius: var(--radius-sm);
-  color: var(--danger-text);
-  font: 400 var(--size-2xs) var(--font-sans);
-}
 .new-class-skeleton {
   margin: 0;
   padding: 10px 12px;
@@ -579,20 +527,6 @@ body {
   border-radius: var(--radius-md);
   font: 400 var(--size-3xs) / 1.62 var(--font-mono);
   white-space: pre-wrap;
-}
-.new-class-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 11px 16px;
-  border-top: 1px solid var(--line);
-}
-.new-class-foot .note {
-  font: 400 var(--size-3xs) var(--font-mono);
-  color: var(--text-muted);
-}
-.new-class-foot .spacer {
-  flex: 1;
 }
 
 /* ---- Library & Component Browser --------------------------------------------- */
@@ -1002,11 +936,6 @@ body.dragging-card .library {
 .canvas .part-tag.part-if {
   top: 18px;
   color: var(--accent-text);
-}
-.canvas .port-pick {
-  position: absolute;
-  z-index: 40;
-  min-width: 220px;
 }
 /* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
 .canvas .react-flow__viewport-portal {
@@ -1706,12 +1635,7 @@ body.dragging-card .library {
 .opening-log .error {
   color: var(--danger-text);
 }
-/* a library class (gap 08): its card's menu, its text read-only under a banner, Extend… */
-.lib-card-menu {
-  position: fixed;
-  z-index: 120;
-  min-width: 240px;
-}
+/* a library class (gap 08): its text read-only under a banner, Extend… */
 .lib-class {
   flex: 1;
   min-height: 0;

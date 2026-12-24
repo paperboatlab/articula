@@ -337,9 +337,11 @@ std::string_view name(OmcState state) {
 
 struct Omc::Impl {
   Options options;
-  std::recursive_mutex mutex;    // the queue: one request in flight, held from its check (judge) to its answer
-  int control = -1;              // the paperboatd connection: the lease lives as long as it stays open
-  int runtime = -1;              // <ipc>/runtime.sock, paperboat-runtime/0
+  std::recursive_mutex mutex;  // the queue: one request in flight, held from its check (judge) to its answer
+  // the paperboatd connection (the lease lives as long as it stays open) and <ipc>/runtime.sock, paperboat-runtime/0;
+  // atomic, as a stop cuts them from its own thread while a start waits on them
+  std::atomic<int> control = -1;
+  std::atomic<int> runtime = -1;
   std::atomic<int> next_id = 1;  // the queue's requests, and Cancel's runtime.cancel from another thread
   json lease;
   // host folder → the path omc sees (the lease's mounts); empty natively, where they are the same
@@ -350,8 +352,9 @@ struct Omc::Impl {
   OmcState state = OmcState::Ready;
   int restarts = 0;  // in a row
   bool started_once = false;
-  bool shutting_down = false;          // a stop was asked for; never start again
-  std::atomic<bool> cancelled{false};  // Cancel ended the call in flight: fail it, don't retry it
+  std::atomic<bool> shutting_down{false};  // a stop was asked for; never start again
+  std::atomic<bool> starting{false};       // start() is at work, holding the queue for as long as paperboatd takes
+  std::atomic<bool> cancelled{false};      // Cancel ended the call in flight: fail it, don't retry it
   // runtime.cancel (paperboat#1): the lease a running session in a container holds ("" natively or while none runs).
   // Cancel asks it on the lease's connection, from its own thread: set once the session runs, cleared before the
   // connection closes.
@@ -501,15 +504,27 @@ struct Omc::Impl {
     fs::create_directories(sock.parent_path());
     posix::spawn_daemon(d, {"--socket", sock.string()}, (sock.parent_path() / "paperboatd.log").string());
     for (int i = 0; i < 200; ++i) {  // up to 20 s: a first start probes podman and docker
+      not_stopped();
       std::this_thread::sleep_for(100ms);
       if (const int fd = connect_unix(sock); fd >= 0) return fd;
     }
     throw OmcError("paperboatd did not start; see " + (sock.parent_path() / "paperboatd.log").string());
   }
 
-  void start() {
+  void not_stopped() const {
     if (shutting_down) throw OmcError("omc is shutting down");
+  }
+
+  // A stop may come at any point: it cuts the connections made by then (Omc::shutdown), and what is made after sees it.
+  void start() {
+    starting = true;
+    const struct Done {
+      std::atomic<bool>& starting;
+      ~Done() { starting = false; }
+    } done{starting};
+    not_stopped();
     control = open_control();
+    not_stopped();
     json args = {{"runtime", options.runtime}, {"mode", "session"}, {"owner", "articula:" + options.project.string()}};
     if (!options.project.empty()) {
       args["project"] = fs::absolute(options.project).string(),
@@ -533,8 +548,10 @@ struct Omc::Impl {
          (runtime = connect_unix(sock)) < 0;) {  // the image may still be pulling
       if (Clock::now() > until) throw OmcError("omc did not start (" + sock.string() + ")");
       if (const std::string why = ended(); !why.empty()) throw OmcError(why);
+      not_stopped();
       std::this_thread::sleep_for(100ms);
     }
+    not_stopped();
     json hello;
     if (!read_frame(hello, Clock::now() + 2min) || hello.value("type", "") != "hello")
       throw OmcError("omc said no hello");
@@ -1084,8 +1101,13 @@ std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) 
 }
 
 void Omc::shutdown() {
-  std::lock_guard lock(impl_->mutex);
   impl_->shutting_down = true;
+  // A start holds the queue's lock while paperboatd makes a machine or pulls an image, for minutes: its connections are
+  // cut, so it fails at once, and the lease it asked for goes with them (#411).
+  if (impl_->starting)
+    for (const int fd : {impl_->control.load(), impl_->runtime.load()})
+      if (fd >= 0) ::shutdown(fd, SHUT_RDWR);
+  std::lock_guard lock(impl_->mutex);
   impl_->stop();
 }
 

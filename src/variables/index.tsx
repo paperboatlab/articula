@@ -32,7 +32,8 @@ export type InterfaceSheetProps = {
   /** Its open width, and the drag of its inner edge that changes it (the kit's Panel `onWidth`). */
   width?: number;
   onWidth?: (width: number) => void;
-  maxWidth?: number;
+  /** How wide the window lets it be dragged. */
+  roomWidth?: number;
 };
 
 type SheetTab = "interface" | "paperboat";
@@ -56,7 +57,7 @@ export function InterfaceSheet({
   slot,
   width = SHEET_W,
   onWidth,
-  maxWidth,
+  roomWidth,
 }: InterfaceSheetProps) {
   const api = useStudio();
   const ro = api.readOnly; // an example: nothing to remove
@@ -82,7 +83,7 @@ export function InterfaceSheet({
         icon="a-variables"
         width={width}
         onWidth={onWidth}
-        maxWidth={maxWidth === undefined ? undefined : Math.min(640, maxWidth)}
+        roomWidth={roomWidth}
         defaultWidth={SHEET_W}
         hidden={hidden}
         overlay={overlay}

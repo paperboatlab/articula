@@ -282,7 +282,7 @@ test("a file that is gone is written again only once the person has said so, and
 
     // typed text
     await view("Text");
-    const code = page.locator(".cm-content");
+    const code = page.getByRole("textbox", { name: "Modelica source editor" });
     await code.getByText("model Rig").waitFor({ timeout: 20_000 });
     await code.click();
     await page.keyboard.press("ControlOrMeta+End");

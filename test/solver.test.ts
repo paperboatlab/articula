@@ -1,7 +1,39 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fromAnnotations, overridesOf, setupAnnotations, summary, type SolverChoice } from "../src/simulate/solver.ts";
+import {
+  fromAnnotations,
+  loadSolver,
+  overridesOf,
+  saveSolver,
+  setupAnnotations,
+  summary,
+  type SolverChoice,
+} from "../src/simulate/solver.ts";
 import { classAnnotation } from "../src/store/exprs.ts";
+
+const storage = new Map<string, string>();
+Object.defineProperty(globalThis, "localStorage", {
+  configurable: true,
+  value: {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem: (k: string, v: string) => void storage.set(k, v),
+    removeItem: (k: string) => void storage.delete(k),
+  },
+});
+
+test("a model's solver saved under Articula's old name is still its solver, and is kept under today's (#78)", () => {
+  storage.clear();
+  const cvode: SolverChoice = { method: "cvode", tolerance: 1e-8 };
+  storage.set("squero-solver:Tank", JSON.stringify(cvode));
+  assert.deepEqual(loadSolver("Tank"), cvode);
+  assert.deepEqual([...storage], [["articula-solver:Tank", JSON.stringify(cvode)]]);
+  // a choice made since is newer than the old one
+  saveSolver("Tank", { method: "ida" });
+  storage.set("squero-solver:Tank", JSON.stringify(cvode));
+  assert.deepEqual(loadSolver("Tank"), { method: "ida" });
+  assert.deepEqual([...storage.keys()], ["articula-solver:Tank"]);
+  assert.deepEqual(loadSolver("Pump"), { method: "dassl" });
+});
 
 test("the dock's summary of a solver", () => {
   assert.equal(summary({ method: "cvode", tolerance: 1e-8 }), "CVODE · 1e-8");

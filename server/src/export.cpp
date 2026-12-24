@@ -234,14 +234,16 @@ std::string slurp(const fs::path& p) {
   return {std::istreambuf_iterator<char>(f), {}};
 }
 
-// omc's linearize at the operating point, its model written in `lang` (julia, python, matlab, modelica): the file.
-fs::path linearize(Omc& omc, const std::string& model, const json& in, const std::string& lang) {
+// omc's linearize at the operating point, its model written in `lang` (julia, python, matlab, modelica): the file, and
+// the values of the point that omc didn't take (untaken).
+std::pair<fs::path, json> linearize(Omc& omc, const std::string& model, const json& in, const std::string& lang) {
   static const std::map<std::string, std::string> ext{
       {"julia", "jl"}, {"python", "py"}, {"matlab", "m"}, {"modelica", "mo"}};
   if (!ext.contains(lang))
     throw say("articula.msg.bad-request", {{"why", "the language is julia, python, matlab or modelica, not " + lang}});
   const double at = in.value("at", 0.0);
-  const std::string flags = overrides(in.value("set", json::object()));
+  const json set = in.value("set", json::object());
+  const std::string flags = overrides(set);
   omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=" + lang + "\")");
   const fs::path file = fs::path(omc.workdir()) / ("linearized_model." + ext.at(lang));
   std::error_code ec;
@@ -251,7 +253,8 @@ fs::path linearize(Omc& omc, const std::string& model, const json& in, const std
                                     std::chrono::minutes(10));
   omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=modelica\")");
   if (!fs::is_regular_file(file)) throw say("articula.msg.linearize-failed", {{"omc", omc.errors()}, {"said", said}});
-  return file;
+  if (flags.empty()) return {file, json::array()};
+  return {file, untaken(omc, model, fs::path(omc.workdir()) / (model + "_init.xml"), "", set)};
 }
 
 // The julia dump's matrices and names (`local A = [0 1; …]`, `inputVars = ["u"]`).
@@ -371,6 +374,11 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   };
   const auto copy = [&](const fs::path& from) { write_file(out, read_whole(from)); };
   json notes = json::array();
+  const auto went_without = [&](const json& left) {
+    for (const auto& one : left)
+      notes.push_back(overrides({{one["name"].get<std::string>(), one["value"]}}) +
+                      " was not used: " + one["why"].get<std::string>());
+  };
   if (kind == "station") {
     json g = in;
     g["mode"] = "pst";
@@ -380,12 +388,16 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     notes.push_back("with its station module (station.wasm)");
   } else if (kind == "linear") {
     stage("linearizing");
-    copy(linearize(omc, model, in, in.value("lang", "julia")));
+    const auto [file, left] = linearize(omc, model, in, in.value("lang", "julia"));
+    copy(file);
+    went_without(left);
   } else if (kind == "linear-station") {
     stage("linearizing");
-    const Linear l = read_linear(slurp(linearize(omc, model, in, "julia")));
+    const auto [linearized, left] = linearize(omc, model, in, "julia");
+    const Linear l = read_linear(slurp(linearized));
+    went_without(left);
     std::string stem = model.substr(model.rfind('.') == std::string::npos ? 0 : model.rfind('.') + 1) + "Linear";
-    std::string at = overrides(in.value("set", json::object()));
+    const std::string at = overrides(taken(in.value("set", json::object()), left));
     const std::string comment = model + " linearised at " + (at.empty() ? "its start" : at) + " (Articula)";
     const fs::path file = fs::path(omc.workdir()) / (stem + ".mo");
     std::ofstream(file) << linear_class(l, stem, comment);

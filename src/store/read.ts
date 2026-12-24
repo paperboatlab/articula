@@ -38,6 +38,14 @@ export function placementOf(text: Val | undefined): Placement | null {
   );
 }
 
+/** The numbers each Placement was read from, for an undo to tell whether the part's was changed since (#540). */
+const asRead = new WeakMap<Placement, number[]>();
+const numbers = (origin: number[], extent: number[][], rotation: number) =>
+  [...origin, ...extent.flat(), rotation].map((v) => (Number.isFinite(v) ? v : 0));
+/** getModelInstance gives six digits of a number. */
+const alike = (a?: number[], b?: number[]) =>
+  a === b || (!!a && !!b && a.every((v, i) => Math.abs(v - b[i]!) <= 1e-5 * Math.abs(v)));
+
 /** A transformation's origin, extent and rotation (any may be missing) → the plate's centre in px; an MSL-style
  *  `extent` with no `origin` sits at the extent's centre. An extent drawn right to left is a mirror; one drawn top to
  *  bottom is a mirror turned half round (flipped first, then turned, as Modelica does); both is a half turn. */
@@ -56,12 +64,14 @@ function placed(
   const flipX = Number(x1) > Number(x2),
     flipY = Number(y1) > Number(y2);
   const turn = (Number.isFinite(rotation) ? Math.round(rotation! / 90) * 90 : 0) + (flipY ? 180 : 0);
-  return {
+  const place: Placement = {
     x: snap(x),
     y: snap(y),
     rotation: (((turn % 360) + 360) % 360) as Placement["rotation"],
     ...(flipX !== flipY ? { mirror: true } : {}),
   };
+  asRead.set(place, numbers(origin ?? [0, 0], extent!, rotation ?? 0));
+  return place;
 }
 
 /** What a transformation's text says in numbers. `placed`: it has an origin of its own. */
@@ -153,6 +163,20 @@ export function movedPlace(placement: string, to: Placement): string {
     shift(t, dx, dy);
   });
   return place === null ? placeIn(placementAnnotation(to)) : `Placement(transformation(${place}))`;
+}
+
+/** What an undo gives a part that stands at `from` and stood at `to`, where its Placement was `written` so: that. When
+ *  its Placement of now was changed since the part came to `from`, in the text or in another window, that one is moved
+ *  to `to`: a size typed meanwhile stays (#540). */
+export function placedBack(placement: string, from: Placement | undefined, to: Placement, written?: string): string {
+  let now: number[] | undefined;
+  try {
+    changed(recordIn(placement, "transformation"), (t) => (now = numbers(t.origin, t.extent, t.turn)));
+  } catch {
+    // it holds more than numbers
+  }
+  const kept = alike(now, from && asRead.get(from));
+  return written !== undefined && kept ? placeIn(written) : movedPlace(placement, to);
 }
 
 /** The way out of a block at each of its sides, and its angle. */
@@ -423,6 +447,7 @@ async function readParams(
 type Mods = string | { [key: string]: Mods | boolean };
 type Element = {
   $kind?: string;
+  generated?: boolean;
   name: string;
   baseClass?: Inst;
   type: string | Inst;
@@ -485,7 +510,8 @@ function stopTimeOf(i: Inst): number | undefined {
   }
   return undefined;
 }
-const components = (i: Inst) => (i.elements ?? []).filter((e) => e.$kind === "component");
+/** Its parts. omc adds an `inner` one, `generated`, for an `outer` that has none: the same part once more. */
+const components = (i: Inst) => (i.elements ?? []).filter((e) => e.$kind === "component" && !e.generated);
 const variabilityOf = (e: Element) => e.prefixes?.variability ?? "unspecified";
 /** A part's Placement: its own, else the one after its `constrainedby`, which omc has as the constraint's (#539). */
 const placementIn = ({ annotation, prefixes }: Element) => {

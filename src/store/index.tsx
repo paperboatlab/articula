@@ -28,13 +28,14 @@ import {
   type Back,
   type Deleted,
   type Graph,
+  type Move,
   type PartSnap,
 } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { useLiveFile } from "../live/hub.ts";
 import type { LiveFile } from "../live/types.ts";
-import { forgetClasses, movedPlace, readModel } from "./read.ts";
+import { forgetClasses, movedPlace, placedBack, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
   addVariableExprs,
@@ -62,7 +63,7 @@ type Step =
   | { back: Omit<Back, "of"> & Pick<Deleted, "was" | "after"> };
 /** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, or what a
  *  Delete took. */
-type Edit = string | { part: string; class: string; to: Placement } | Back;
+type Edit = string | Move | Back;
 type WireEdge = Edge<{ a: string; b: string; points?: [number, number][] }>;
 
 /** What the canvas, library and quick-add do beyond the StudioApi the other views see. */
@@ -301,8 +302,10 @@ export function useStudioStore(
   const looks = useRef<IconCache>(new Map());
   const current = useRef<StudioModel | null>(null);
   /** Shows `next`, and `current` has it at once: a queued job runs before React renders, and must not find the model
-   *  that was shown before. */
-  const setModel = useCallback((next: StudioModel | null) => {
+   *  that was shown before. `step`: the one of the history an undo has gone back to. */
+  const setModel = useCallback((next: StudioModel | null, step?: Graph) => {
+    const was = current.current;
+    if (next && next.name === was?.name) keepPlaces(was, next, step); // the history is by name too
     current.current = next;
     setShown(next);
   }, []);
@@ -326,15 +329,17 @@ export function useStudioStore(
     return next;
   }, []);
 
-  const refresh = useCallback(async () => {
-    const m = current.current;
-    if (!m) return;
-    const next = await readModel(omc, m.name, m.file, looks.current);
-    // another model shown while this one was read stays
-    if (current.current !== m) return;
-    keepPlaces(m, next);
-    setModel(next);
-  }, [omc, setModel]);
+  const refresh = useCallback(
+    async (step?: Graph) => {
+      const m = current.current;
+      if (!m) return;
+      const next = await readModel(omc, m.name, m.file, looks.current);
+      // another model shown while this one was read stays
+      if (current.current !== m) return;
+      setModel(next, step);
+    },
+    [omc, setModel],
+  );
 
   /** The model's file loaded into omc again, and the journal made again on it: omc lost the class (another folder or
    *  hub was open since), or holds another file's class of its name (another window opened it). */
@@ -392,7 +397,7 @@ export function useStudioStore(
 
   /** omc's words for a failed call: what it said since the last one. `of`: the class and file edited. */
   const run = useCallback(
-    async (edits: Edit[], of: Of | undefined) => {
+    async (edits: Edit[], of: Of | undefined, step?: Graph) => {
       const had = current.current;
       const deletes = edits.some((one) => typeof one === "string" && one.startsWith("delete"));
       const first = !dirtyNow.current && baseline.current === null;
@@ -415,10 +420,12 @@ export function useStudioStore(
         // a part that leaves its place: how that was written, for the move and for its undo
         const part = typeof one === "string" ? /^(?:update|delete)Component\((\w+),/.exec(one)?.[1] : one.part;
         const written = part && of ? await placeOf(of, part) : "";
-        const expr =
-          typeof one === "string"
-            ? one
-            : x.updateComponent(of!.model, one.class, one.part, one.to, movedPlace(written, one.to));
+        let expr = one as string;
+        if (typeof one !== "string") {
+          const from = current.current?.components.find((c) => c.name === part)?.placement;
+          const place = "as" in one ? placedBack(written, from, one.to, one.as) : movedPlace(written, one.to);
+          expr = x.updateComponent(of!.model, one.class, one.part, one.to, place);
+        }
         const answer = await own(() => omc.call(expr, of));
         if (answer === "false" || answer === "") {
           const why = (await omc.call("getErrorString()").catch(() => ""))
@@ -427,12 +434,12 @@ export function useStudioStore(
             .trim();
           throw new Error(why || `omc refused ${expr.slice(0, expr.indexOf("("))}`);
         }
-        const step = { expr };
-        journal.current.push(step);
-        if (expr.startsWith("delete")) sent.push(step);
+        const made = { expr };
+        journal.current.push(made);
+        if (expr.startsWith("delete")) sent.push(made);
       }
       setDirty(true);
-      await refresh();
+      await refresh(step);
       // dirty while the model differs from what was saved: an undo back to it leaves the dot (#252)
       const was = baseline.current;
       const now = was !== null && of ? await textOfModel(of) : null;
@@ -445,17 +452,17 @@ export function useStudioStore(
   );
 
   const edit = useCallback(
-    (exprs: Edit[]) => {
+    (exprs: Edit[], step?: Graph) => {
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
       return locked.current
         ? writable()
-        : enqueue(() => run(exprs, of)).then(
+        : enqueue(() => run(exprs, of, step)).then(
             () => setNotice(QUIET),
             (e: Error) => {
               setNotice({ text: e.message, failed: true });
-              void enqueue(refresh); // omc may have applied some of it; show what it has
+              void enqueue(() => refresh()); // omc may have applied some of it; show what it has
               throw e;
             },
           );
@@ -588,7 +595,7 @@ export function useStudioStore(
         wires: e.map((w) => ({ a: w.data!.a, b: w.data!.b, ...(w.data!.points ? { points: w.data!.points } : {}) })),
       };
       const mine = deleted.current.filter((d) => d.model === m.name && d.file === m.file);
-      void edit(restoreExprs(m.name, asGraph(m), then, mine)).catch(() => undefined);
+      void edit(restoreExprs(m.name, asGraph(m), then, mine), then).catch(() => undefined);
     });
   }, [edit]);
   const history = useUndo<PartNode, WireEdge>(

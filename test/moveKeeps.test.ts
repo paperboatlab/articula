@@ -261,3 +261,43 @@ test("undo of a Delete gives a part and its wire back as they were declared, and
     await close();
   }
 });
+
+test("undo of a move keeps a size that was typed in the text after it (#540)", { skip, timeout: 300_000 }, async () => {
+  const tmp = tempDir("articula-sized-");
+  const file = path.join(tmp, "work", "Rig.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, RIG);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const big = page.locator('.react-flow__node[data-id="big"]');
+    await big.waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500); // the first layout settles
+    await dragRight(page, big);
+    await markOf(page, true);
+    await page.waitForTimeout(1000); // the canvas settles into one undo step
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    // twice the size, about the same middle
+    const typed = RIG.replace("{{-60,-20},{-20,20}}", "{{-30,-40},{50,40}}");
+    await page.getByRole("radio", { name: "Text" }).click();
+    const editor = page.locator(".stage-text .cm-content");
+    await editor.getByText("model Rig").waitFor();
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText(typed);
+    await markOf(page, true);
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    assert.equal(fs.readFileSync(file, "utf8"), typed);
+    await page.getByRole("radio", { name: "Diagram" }).click();
+    await big.waitFor();
+    await page.keyboard.press("ControlOrMeta+z");
+    await markOf(page, true);
+    await page.waitForTimeout(1000);
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    assert.equal(fs.readFileSync(file, "utf8"), typed.replace("{{-30,-40},{50,40}}", "{{-80,-40},{0,40}}"));
+  } finally {
+    await close();
+  }
+});

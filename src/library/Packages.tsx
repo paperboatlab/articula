@@ -84,7 +84,8 @@ export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPack
         status && {
           path: off ? "on the host's computer" : status.path, // the server's words are the host's own
           packages: status.libraries.map((l) => ({ name: l.name, version: l.versions.join(", ") })),
-          empty: "No libraries installed.",
+          // a guest is told of those the hub uses, Paperboat's and the ones loaded (shared.cpp), not of every one there is
+          empty: off ? "None of the libraries this hub uses is installed." : "No libraries installed.",
           actions: [
             {
               label: "Reload",

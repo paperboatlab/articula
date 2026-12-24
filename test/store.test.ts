@@ -870,6 +870,9 @@ test("a part dropped on another goes to the next free spot, on the grid", () => 
   assert.deepEqual(freeSpot(m, { x: 1000, y: 1000 }), { x: 1000, y: 1000, rotation: 0 });
   assert.deepEqual(freeSpot(m, { x: 203, y: 4 }), { x: 620, y: 0, rotation: 0 }); // R1 and L1 are in the way, so along
   assert.equal(freeSpot(m).x % 20, 0);
+  // dropped close to R1 it stays there, and on R1 it goes along as well
+  assert.deepEqual(freeSpot(m, { x: 200, y: 60 }, true), { x: 200, y: 60, rotation: 0 });
+  assert.deepEqual(freeSpot(m, { x: 203, y: 4 }, true), { x: 620, y: 0, rotation: 0 });
 });
 
 test("a move changes the origin or the extent's position, a turn and a flip the way it faces, and never the size (#533)", async () => {

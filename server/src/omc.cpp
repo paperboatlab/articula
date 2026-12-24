@@ -451,6 +451,7 @@ struct Omc::Impl {
   mutable std::mutex state_mutex;
   std::string last_raw;  // getErrorString() as the last drain saw it
   std::vector<OmcMessage> last_msgs;
+  std::set<std::string> last_classes;
   std::string failure;  // why omc failed, in paperboatd's words (#268); "" unless failed
 
   void set_state(OmcState s, std::string why = "") {
@@ -864,6 +865,12 @@ struct Omc::Impl {
           if ((expr.starts_with("loadModel(") || expr.starts_with("loadFile(")) && *out == "true")
             if (std::find(replay.begin(), replay.end(), expr) == replay.end()) replay.emplace_back(expr);
           if (*out != "false") edited(expr, timeout);
+          if (expr == "getClassNames()") {
+            std::set<std::string> held;
+            for (const auto& c : parse_value(*out).items) held.insert(c.atom);
+            std::lock_guard said(state_mutex);
+            last_classes = std::move(held);
+          }
           set_state(OmcState::Ready);
           return *out;
         }
@@ -1224,6 +1231,11 @@ std::vector<OmcMessage> Omc::messages() { return impl_->drain().second; }
 std::vector<OmcMessage> Omc::last_messages() const {
   std::lock_guard lock(impl_->state_mutex);
   return impl_->last_msgs;
+}
+
+std::set<std::string> Omc::last_classes() const {
+  std::lock_guard lock(impl_->state_mutex);
+  return impl_->last_classes;
 }
 
 std::string Omc::take_errors() {

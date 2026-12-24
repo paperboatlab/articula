@@ -806,9 +806,8 @@ json simulate_run(Omc& omc, const json& in) {
   const double stop = in.value("stop", 1.0);
   if (!(stop > 0.0) || !std::isfinite(stop)) throw say("articula.msg.stop-time");
   // The solver settings (Studio's Simulate ▸ solver): omc's method, its tolerance, the output
-  // intervals and the start time.
-  static const std::set<std::string> methods = {"dassl",      "ida",      "cvode",     "euler", "heun",
-                                                "rungekutta", "impeuler", "trapezoid", "gbode"};
+  // intervals and the start time. The page sends the other fixed-step methods as GBODE's (solver.ts).
+  static const std::set<std::string> methods = {"dassl", "ida", "cvode", "euler", "gbode"};
   const std::string method = in.value("method", "dassl");
   if (!methods.contains(method)) throw say("articula.msg.no-solver", {{"name", method}});
   const double tolerance = in.value("tolerance", 1e-6), start = in.value("start", 0.0);
@@ -854,12 +853,11 @@ json simulate_run(Omc& omc, const json& in) {
          flag.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.,:+-=", eq) !=
              std::string::npos))
       throw say("articula.msg.not-flag", {{"flag", flag}});
+    // omc takes each flag once: one that is there already (a fixed-step solver's -gbm) stops the run with its whole usage
+    if (std::ranges::any_of(run_flags, [&](const auto& f) { return f.substr(1, f.find('=') - 1) == name; }))
+      throw say("articula.msg.flag-own", {{"flag", flag}});
     run_flags.push_back(flag);
   }
-  const auto joined = [&](std::string first) {
-    for (const auto& f : run_flags) first += (first.empty() ? "" : " ") + f;
-    return first;
-  };
 
   // Top-level inputs have nothing driving them on their own: simulate a harness that holds the model as `m` and feeds
   // each input its stimulus, else what it is held at, then name things as the model does. None where omc runs the model
@@ -965,8 +963,11 @@ json simulate_run(Omc& omc, const json& in) {
         written = wanted.find_first_of("^$") != std::string::npos ? "" : "m\\.(" + wanted + ")|der\\(m\\..*\\)";
       expr += ", outputFormat=" + quote(format) + (written.empty() ? "" : ", variableFilter=" + quote(written));
     }
-    if (const std::string flags = joined(override_flag(overrides, prefix)); !flags.empty())
-      expr += ", simflags=" + quote(flags);
+    // -s too: without a simflags omc takes the flags of the model's own annotation, its -s before `method`
+    std::string flags = "-s=" + method;
+    if (const std::string set = override_flag(overrides, prefix); !set.empty()) flags += " " + set;
+    for (const auto& f : run_flags) flags += " " + f;
+    expr += ", simflags=" + quote(flags);
     answer = omc.call(expr + ")", std::chrono::minutes(5));
     const auto at = answer.find("resultFile = \"");
     if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);

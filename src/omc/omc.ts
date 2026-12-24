@@ -114,6 +114,8 @@ export class OmcClient {
   /** Answers asked for before anybody wanted them (`ahead`), each for the first `op` of its name. */
   private readonly early = new Map<string, Promise<unknown>>();
   private next = 1;
+  /** Readings of the library that go on (`readLibrary`). */
+  private unasked = 0;
   private closing = false;
   /** The root of the folder or hub this window is on ("": the Start page), which every request names: the server reads
    *  and writes nothing for another. Unknown until the server first says which is open. */
@@ -388,9 +390,20 @@ export class OmcClient {
     return text;
   }
 
+  /**
+   * Has omc read the Modelica Standard Library, where it hasn't yet: a part's icon asks for it. Aside, as that takes
+   * seconds in which this window asks for other things. Nobody asked for it, so what omc says of it meanwhile (that it
+   * finds no library) is told in the Console as information, not as an error.
+   */
+  async readLibrary(): Promise<void> {
+    this.unasked++;
+    await this.aside({ op: "icon", class: "Modelica.Blocks.Math.Gain", workspace: this.on }, 180_000);
+    setTimeout(() => this.unasked--, 500); // its last words come on this connection, maybe after the answer
+  }
+
   /** `message` on a connection of its own, since the server answers one message at a time per connection: its reply,
-   *  or undefined with none. */
-  private aside(message: Record<string, unknown>): Promise<Reply | undefined> {
+   *  or undefined with none `within` that many ms. */
+  private aside(message: Record<string, unknown>, within = 5000): Promise<Reply | undefined> {
     if (serverReplaced(this.url)) return Promise.resolve(undefined); // another server's port now: nothing of ours there
     return new Promise((resolve) => {
       const side = new WebSocket(this.url);
@@ -408,7 +421,8 @@ export class OmcClient {
         if (m.id === 0) done(m);
       };
       side.onerror = () => done();
-      setTimeout(() => done(), 5000);
+      side.onclose = () => done(); // lost before the answer
+      setTimeout(() => done(), within);
     });
   }
 
@@ -487,7 +501,7 @@ export class OmcClient {
     }
     if (msg.op === "log" && msg.text !== undefined) {
       const log: OmcLog = {
-        level: msg.level ?? "info",
+        level: this.unasked && !msg.file ? "info" : (msg.level ?? "info"), // one with a file is about a model
         text: msg.text,
         ...(msg.file ? { file: msg.file } : {}),
         ...(msg.line !== undefined ? { line: msg.line } : {}),

@@ -53,6 +53,7 @@ function classHelp(omc: OmcCalls): HelpProvider {
   const loadNames = () => {
     names ??= (async () => {
       const tops = list(parseValue(await omc.call("getClassNames()"))).map(atom);
+      if (!tops.includes("Modelica")) names = null; // not loaded yet: asked again
       return (await Promise.all(tops.map((t) => flat(omc, t).catch(() => [] as string[])))).flat();
     })().catch(() => {
       names = null;

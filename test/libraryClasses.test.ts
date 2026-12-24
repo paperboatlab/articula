@@ -3,10 +3,10 @@ import { test } from "node:test";
 import {
   categoriesOf,
   domainOf,
+  KNOWN_METADATA,
   makeComponentItem,
   searchComponents,
   packageCounts,
-  DEFAULT_MSL_CLASSES,
   type ComponentCardItem,
 } from "../src/library/classes.ts";
 
@@ -108,7 +108,7 @@ test("library: parts with one name stand in the tree's order, so a path typed wh
 });
 
 test("library: searchComponents respects category filter", () => {
-  const items: ComponentCardItem[] = DEFAULT_MSL_CLASSES.map((cls) => makeComponentItem(cls));
+  const items: ComponentCardItem[] = Object.keys(KNOWN_METADATA).map((cls) => makeComponentItem(cls));
 
   const electricalOnly = searchComponents(items, "", "Electrical");
   assert.ok(electricalOnly.length > 0);

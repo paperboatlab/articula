@@ -27,6 +27,7 @@ export function reply(m: { op: string; expr?: string }): unknown {
     if (/^getErrorString/.test(omc)) return '""';
     if (/^checkModel/.test(omc))
       return '"Check of Tank completed successfully.\nClass Tank has 1 equation(s) and 1 variable(s).\n1 of these are trivial equation(s)."';
+    if (omc === "getClassNames(Modelica, recursive=true)") return "{Modelica.Electrical.Analog.Basic.Resistor}"; // the library
     return "{}"; // no parts, no wires, no parameters; getModelInstance's {} makes it read them call by call
   }
   switch (m.op) {

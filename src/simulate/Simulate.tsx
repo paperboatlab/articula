@@ -671,10 +671,11 @@ export function Simulate({
   acts.current = actions;
   useEffect(() => {
     let live = true;
-    setSolverState(loadSolver(target)), setKeep(!readOnly);
+    const saved = loadSolver(target);
+    setSolverState(saved), setKeep(!readOnly && !saved.browser);
     void acts.current.readSetup?.(target).then(
       (read) => {
-        const got = live && fromAnnotations(loadSolver(target), read);
+        const got = live && fromAnnotations(saved, read);
         if (!got) return;
         setSolverState(got.solver);
         if (got.stop) setStop(String(got.stop));
@@ -683,7 +684,10 @@ export function Simulate({
     );
     return () => void (live = false);
   }, [target]);
-  const setSolver = (v: SolverChoice) => (setSolverState(v), saveSolver(target, v));
+  const setSolver = (v: SolverChoice, kept = keep && own && !readOnly) => {
+    const next = { ...v, browser: kept ? undefined : true };
+    setSolverState(next), saveSolver(target, next);
+  };
   const [solverOpen, setSolverOpen] = useState(false);
   // what the model had when the setup opened: Done writes it back only when it changed
   const opened = useRef("");
@@ -1235,7 +1239,7 @@ export function Simulate({
                   label="Keep in the model"
                   checked={keep && !readOnly}
                   disabled={!own || !!readOnly}
-                  onChange={setKeep}
+                  onChange={(on) => (setKeep(on), setSolver(solver, on))}
                 />
                 <span>
                   <b>Keep in the model</b>: read back from it when it opens, so OMEdit and another machine see the same

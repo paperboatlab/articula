@@ -8,8 +8,8 @@
 namespace articula {
 
 // A change made on the diagram, written into a .mo file's own text: `text`, the whole file, with the page's editing
-// calls `calls` (add, update and delete a component, add and delete a connection, set a modifier, a binding or a
-// parameter) made to its class `model`. Only the declarations, connect statements and annotations a call names change;
+// calls `calls` (add, update, rename and delete a component, add and delete a connection, set a modifier, a binding or
+// a parameter) made to its class `model`. Only the declarations, connect statements and annotations a call names change;
 // every other byte stays, and a comment inside what changes is kept. The class is never written anew as omc would
 // list it, and omc never reads the text for this.
 //

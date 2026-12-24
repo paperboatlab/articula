@@ -500,7 +500,7 @@ export function createFakeStudio(options: FakeStudioOptions = {}): FakeStudio {
 
     iconDraft: null,
     drawIcon(change) {
-      api.iconDraft = change(api.iconDraft);
+      api.iconDraft = change(api.iconDraft ?? model.icon ?? { w: 1, h: 1, g: [] });
       notify();
     },
 

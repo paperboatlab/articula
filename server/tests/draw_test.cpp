@@ -62,13 +62,48 @@ std::string in_tank(const std::string& call) { return mo::drawn(tank, "Tank", {c
 
 TEST_CASE("a move changes a component's place and nothing else", "[draw]") {
   // the Dialog, the icon's own place and the comment stay
-  CHECK(in_tank(moving("drain")) == but(tank, "transformation(extent = {{-80, 20}, {-60, 40}})", placed));
+  CHECK(in_tank(moving("drain")) ==
+        but(tank, "transformation(extent = {{-80, 20}, {-60, 40}})",
+            "transformation(extent = {{-10, -10}, {10, 10}}, origin = {20, -30}, rotation = 90.0)"));
   // one of several in a statement, with no annotation yet
   CHECK(in_tank(moving("fill")) ==
         but(tank, "R fill,", "R fill annotation(\n    Placement(visible = true, " + placed + ")),"));
   // an annotation that has no Placement yet
   CHECK(in_tank(moving("last")) ==
         but(tank, "Dialog(tab = \"y\")", "Dialog(tab = \"y\"), Placement(visible = true, " + placed + ")"));
+}
+
+TEST_CASE("a move writes only the numbers that change, and an undo puts them back (#533)", "[draw]") {
+  const auto place = [](const std::string& given) {
+    return "updateComponent(u, R, Tank, annotate=Placement(" + given + "))";
+  };
+  // omc's copy of the class: the annotation as getElementAnnotation gives it
+  const std::string was =
+      "(Dialog(group = \"a, (b\"), Placement(visible = false, transformation(extent = {{-60, -20}, {-20, 20}}, "
+      "rotation = "
+      "90), iconTransformation(origin = {0, 100}), iconVisible = true))";
+  const std::string now = mo::placed(was, place("transformation(extent={{-60, -20}, {-20, 20}}, rotation=90, "
+                                                "origin={10, 0})"));
+  CHECK(now == but(was, "rotation = 90)", "rotation = 90, origin = {10, 0})"));
+  CHECK(mo::placed(now, place("transformation(extent={{-60, -20}, {-20, 20}}, rotation=90)")) == was);
+  // a part with no Placement gets one, and loses it again
+  for (const std::string bare :
+       {"()", "(Dialog(group = \"x\"))", "(Placement(iconTransformation(origin = {0, 100})))"}) {
+    INFO(bare);
+    const std::string there = mo::placed(bare, place("transformation(origin={1, 2})"));
+    CHECK(there.find("transformation(origin = {1, 2})") != std::string::npos);
+    CHECK(mo::placed(there, place("")) == bare);
+  }
+  // the same in a file, which keeps the way its numbers are written
+  const std::string file =
+      "model Tank\n  R u  annotation (Placement(transformation(extent={{-60,-20},{-20,20}},  // size\n    "
+      "origin={5,0}))), v;\nend Tank;\n";
+  const auto drawn = [&](const std::string& text, const std::string& call) { return mo::drawn(text, "Tank", {call}); };
+  const std::string there = drawn(file, place("transformation(extent={{-60, -20}, {-20, 20}}, origin={-15, 0})"));
+  CHECK(there == but(file, "{5,0}", "{-15,0}"));
+  CHECK(drawn(there, place("transformation(extent={{-60, -20}, {-20, 20}}, origin={5, 0})")) == file);
+  const std::string v = "updateComponent(v, R, Tank, annotate=Placement(";
+  CHECK(drawn(drawn(file, v + "transformation(origin={1, 2})))"), v + "))") == file);
 }
 
 TEST_CASE("a new component goes after the last public element", "[draw]") {

@@ -1,3 +1,5 @@
+#include <regex>
+
 #include "support.hpp"
 
 #include "articula/write.hpp"
@@ -375,6 +377,58 @@ TEST_CASE("a save changes the class that was edited and keeps everything else in
   CHECK(lost["msg"] == "articula.msg.save-unplaced");
   CHECK(read_text(ws / "Two.mo") == other);
   CHECK(no_leftovers(ws));
+}
+
+TEST_CASE("a save of moves alone changes their Placements and no other byte (#533)", "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string by_hand =
+      "within ;\n// by hand\nmodel Q Real x(start=0,fixed=true)=2; end Q;\nmodel Rig \"a \\\"rig\\\", 5 \xC2\xB5m\"\n"
+      "  Q a   annotation (Dialog(group=\"x\"), Placement(transformation(extent={{-60,-20},{-20,20}}),\n"
+      "        iconTransformation(origin={0,100}), iconVisible=true));  // held \xC3\xA0 la main\n"
+      "  Q n, m \"two in one\";  Real k=1.50; // same line\n\n\nequation\n  // last\nend Rig;\n";
+  const std::string call =
+      "updateComponent(a, Q, Rig, annotate=Placement(transformation(extent={{-50, -20}, {-10, 20}})))";
+  const std::string there = "updateComponent(n, Q, Rig, annotate=Placement(transformation(extent={{0, 0}, {20, 20}})))";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  for (const bool windows : {false, true}) {  // with a BOM and CRLF
+    std::string text = by_hand;
+    if (windows) text = "\xEF\xBB\xBF" + std::regex_replace(text, std::regex("\n"), "\r\n");
+    const fs::path file = ws / (windows ? "Win.mo" : "Rig.mo");
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    for (const std::string& one : {call, there}) CHECK(run({{"op", "omc"}, {"expr", one}}) == "true");
+    // omc's own copy keeps the rest of the annotation too
+    CHECK_THAT(run({{"op", "omc"}, {"expr", "getElementAnnotation(Rig.a)"}}).get<std::string>(),
+               ContainsSubstring("Dialog(") && ContainsSubstring("{{-50, -20}, {-10, 20}}") &&
+                   ContainsSubstring("iconVisible = true"));
+    run({{"op", "save"}, {"model", "Rig"}, {"calls", {call, there}}});
+    std::string want = text;
+    want.replace(want.find("{{-60,-20},{-20,20}}"), 20, "{{-50,-20},{-10,20}}");
+    const std::string placed = std::string(" annotation(") + (windows ? "\r\n" : "\n") +
+                               "    Placement(transformation(extent = {{0, 0}, {20, 20}})))";
+    want.insert(want.find("Q n,") + 3, placed);
+    CHECK(read_text(file) == want);
+  }
+  // calls that aren't all that changed: omc's text is written, with all of it
+  run({{"op", "omc"}, {"expr", "setComponentModifierValue(Rig, k, $Code(=7))"}});
+  run({{"op", "omc"}, {"expr", call}});
+  run({{"op", "save"}, {"model", "Rig"}, {"calls", {call}}});
+  CHECK_THAT(read_text(ws / "Win.mo"), ContainsSubstring("k = 7"));
+  // a move is unsaved work: a file that changes outside is not read over it
+  run({{"op", "omc"}, {"expr", there}});
+  put(ws / "Win.mo", by_hand);
+  omc.read_again();
+  CHECK_THAT(omc.call("getElementAnnotation(Rig.n)"), ContainsSubstring("{{0, 0}, {20, 20}}"));
 }
 
 TEST_CASE("a text save over a file that changed since it was read is refused (#418)", "[articula][omc]") {

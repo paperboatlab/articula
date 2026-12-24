@@ -7,11 +7,30 @@ import * as x from "./exprs.ts";
 
 export type PartSnap = { class: string; params: Record<string, string>; placement: Placement; each?: string[] };
 export type WireSnap = { a: string; b: string; points?: [number, number][] };
+type Parts = { components: { name: string; placement: Placement }[] };
 export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[] };
+
+/** Each placement's text as its class had it, to put the part back so; "": it had none. By the placement of a step, not
+ *  by where it is: a part turned four times stands where it began, written another way. Beside the placement and not in
+ *  it: a step of the history is what the canvas shows, and a pin moved on the icon changes only this. */
+export const asWritten = new WeakMap<Placement, string | undefined>();
 
 const key = (w: WireSnap) => [w.a, w.b].sort().join("|");
 export const same = (p: Placement, q: Placement) =>
   p.x === q.x && p.y === q.y && p.rotation === q.rotation && !!p.mirror === !!q.mirror;
+
+/** The model read again: a part that stayed keeps the Placement it had, which the steps of the history hold, with its
+ *  text as it is now. */
+export function keepPlaces(before: Parts, now: Parts) {
+  const were = new Map(before.components.map((c) => [c.name, c.placement]));
+  for (const c of now.components) {
+    const was = were.get(c.name);
+    if (!was || !same(was, c.placement)) continue;
+    asWritten.set(was, asWritten.get(c.placement));
+    c.placement = was;
+  }
+}
+
 const bends = (w: WireSnap) => JSON.stringify(w.points ?? []);
 
 /** A modifier as a snapshot has it: written `each` again (R[3](each R = 10)), or plain again when it was `each` and the
@@ -36,12 +55,16 @@ export function restoreExprs(model: string, now: Graph, then: Graph): string[] {
   for (const name of Object.keys(now.parts)) if (!then.parts[name]) out.push(x.deleteComponent(model, name));
   for (const [name, p] of Object.entries(then.parts)) {
     const was = now.parts[name];
+    const written = asWritten.get(p.placement);
     if (!was) {
-      out.push(x.addComponent(model, p.class, name, p.placement));
+      out.push(x.addComponent(model, p.class, name, p.placement, written || undefined));
       for (const [k, v] of Object.entries(p.params)) out.push(put(model, name, k, v, !!p.each?.includes(k), false));
       continue;
     }
-    if (!same(was.placement, p.placement)) out.push(x.updateComponent(model, p.class, name, p.placement));
+    if (!same(was.placement, p.placement)) {
+      const place = written === undefined ? undefined : x.placeIn(written);
+      out.push(x.updateComponent(model, p.class, name, p.placement, place));
+    }
     for (const [k, v] of Object.entries(p.params)) {
       const each = !!p.each?.includes(k),
         wasEach = !!was.each?.includes(k);

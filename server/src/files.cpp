@@ -47,6 +47,7 @@
 #include <unistd.h>
 #endif
 
+#include "articula/draw.hpp"
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
@@ -755,6 +756,25 @@ std::string saved_text(Omc& omc, const std::string& model, const std::string& so
   return fs::exists(source, gone) ? with_class(read_whole(source), saved, top, source) : saved;
 }
 
+// The file's own text with the page's editing `calls` made in it, where they are all that `saved`, omc's text of the
+// file, has new: omc lays a class out anew, and a moved part needn't change more than its Placement (#533). omc itself
+// says whether the two are one model, comments too: its diff of them is then the first as it stands.
+std::string in_its_layout(Omc& omc, const json& calls, const std::string& model, const std::string& source,
+                          const std::string& saved) {
+  const auto plain = [](std::string text) {  // omc's diff has no CR
+    std::erase(text, '\r');
+    return text.starts_with("\xEF\xBB\xBF") ? text.substr(3) : text;
+  };
+  try {
+    const std::string text = drawn(read_whole(source), model, calls.get<std::vector<std::string>>());
+    if (text_of(omc.call("diffModelicaFileListings(" + quote(plain(text)) + ", " + quote(plain(saved)) +
+                         ", OpenModelica.Scripting.DiffFormat.plain)")) == plain(text))
+      return text;
+  } catch (const Said&) {  // it can't be done in the text
+  } catch (const json::exception&) {}
+  return saved;
+}
+
 }  // namespace
 
 json op_save(Omc& omc, const json& in) {
@@ -800,7 +820,8 @@ json op_save(Omc& omc, const json& in) {
     fs::create_directories(fs::absolute(file).parent_path());
     omc.saves(of, false, [&] { write_file(file, listed + "\n"); });
   } else {
-    const std::string text = saved_text(omc, model, source);
+    std::string text = saved_text(omc, model, source);
+    if (in.contains("calls")) text = in_its_layout(omc, in["calls"], model, source, text);
     std::error_code ec;
     const bool over = omc.changed_outside(of);
     // never over a change from outside before the person is asked (#420); deleted outside, there is nothing to write over

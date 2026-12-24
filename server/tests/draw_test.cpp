@@ -631,6 +631,63 @@ end M;
         "model M\n  Real x; protected parameter Real a; // one \n  equation x = a;\nend M;\n");
 }
 
+TEST_CASE("a new name of a parameter is written wherever its class reads it, and nowhere else (#592)", "[draw]") {
+  // each `@` is the name; every other k is somebody else's
+  const std::string marked = R"(within Lab;
+model M "k of M"
+  import k2 = Lab.k;
+  extends Base(k = @, gain(k = 2*@));
+  type State = enumeration(k, on "k");
+  function f
+    input Real k;
+    output Real y = k;
+  end f;
+  // k: the gain
+  parameter Real j = 1, @(unit="1/s", min = 0) = 1.50 "the k"  annotation (Dialog(group="k", enable = @ > 0));
+  Lab.k g(k=@*2, y(start = @), redeclare Real k = @, final k = if (@ == 1) then @ else -@) if @ > 0;
+  Real x[integer(@)](each start=@, each k = 1), z = f(k = @) + a.k + g.y /* k */;
+  replaceable Gain h constrainedby Gain(k = @);
+initial equation
+  x = {@ for i in 1:3};
+equation
+  if @ > 1 then
+    der(z) = -@*z + f(@) + @^2 + M.State.k;
+  end if;
+  for i in 1:integer(@) loop
+    (x[i], z) = f(@, i);
+  end for;
+  annotation(Icon(graphics={Text(textString="%@, %{@}, %k2, %%k, %name", visible = @ > 0), Text(textString = "k")}),
+    experiment(StopTime = @), Documentation(info = "%k k"));
+end M;
+)";
+  const auto named = [&](const std::string& name) {
+    std::string out = marked;
+    for (std::size_t at = 0; (at = out.find('@', at)) != std::string::npos;) out.replace(at, 1, name);
+    return out;
+  };
+  const auto to = [](const std::string& name) { return "renameComponentInClass(Lab.M, k, " + name + ")"; };
+  CHECK(mo::drawn(named("k"), "Lab.M", {to("rate")}) == named("rate"));
+  CHECK(mo::drawn(named("k"), "Lab.M", {to("rate"), "renameComponentInClass(Lab.M, rate, k)"}) == named("k"));
+  // a name that means something in the class already, or is none
+  for (const std::string name : {"j", "x", "f", "State", "k2", "i", "Gain", "Base", "integer", "equation", "a.b"}) {
+    INFO(name);
+    CHECK(refusal(named("k"), "Lab.M", to(name)) == "articula.msg.draw-refused");
+  }
+  // its own, where that isn't the class's alone
+  const auto refused = [](const std::string& text) {
+    return refusal(text, "M", "renameComponentInClass(M, k, rate)") == "articula.msg.draw-refused";
+  };
+  CHECK(refused("model M\n  parameter Real k = 1;\n  Real x[2] = {k for k in 1:2};\nend M;\n"));
+  CHECK(refused("model M\n  parameter Real k = 1;\nequation\n  for k in 1:2 loop\n  end for;\nend M;\n"));
+  CHECK(refused("model M\n  inner parameter Real k = 1;\nend M;\n"));
+  CHECK(refused("model M\n  extends B;\nend M;\n"));
+  // the file's other classes, and its line endings
+  const std::string two =
+      "package Lab\r\n  model A\r\n    parameter Real k = 1;\r\n    Real y = k;\r\n  end A;\r\n"
+      "  model M\r\n    parameter Real k=1.50; // k\r\n    A a(k=k);\r\n  end M;\r\nend Lab;\r\n";
+  CHECK(mo::drawn(two, "Lab.M", {to("rate")}) == but(but(two, "Real k=1.50", "Real rate=1.50"), "a(k=k)", "a(k=rate)"));
+}
+
 TEST_CASE("a modifier that can't be written as asked is refused", "[draw]") {
   for (const std::string& call :
        {setting("a.R", "=1, T = 2"), setting("a.R", "=1) , z(q = 1"), setting("a.R", "=1 // x\n"), setting("a.R", "x"),

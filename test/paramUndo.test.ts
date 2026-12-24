@@ -17,6 +17,9 @@ model Tank "by hand"
   parameter Real k=1.50,  j = 2 "both";
   parameter Real free(unit="m") "no value";
   Modelica.Blocks.Math.Gain g(k=j*2) annotation (Placement(transformation(extent={{-10,-10},{10,10}})));
+  Real x;
+equation
+  x = k*time; // it follows
 end Tank;
 `;
 
@@ -106,12 +109,22 @@ test("undo and redo of the model's own parameters: set, added, renamed, removed 
       return fs.readFileSync(file, "utf8");
     };
     assert.equal(await save(), TANK);
+    // a new name is in the equations too, and in the file there is nothing else new (#592)
+    await page.getByRole("radio", { name: "variables" }).click();
+    await type("Name of k", "rate");
+    await until("renamed", (now) => /parameter Real rate = 1\.50, j = 2 .*x = rate\*time;/s.test(now.text));
+    const renamed = TANK.replace("Real k=1.50", "Real rate=1.50").replace("x = k*time", "x = rate*time");
+    assert.equal(await save(), renamed);
+    await type("Name of rate", "k");
+    await until("renamed back", (now) => /Real k = 1\.50/.test(now.text));
+    assert.equal(await save(), TANK);
     // and with one made private, no more than that (#591)
+    await page.getByRole("radio", { name: "paperboat" }).click();
     await hide("k");
     await until("made private", (now) => /protected\s+parameter Real k/.test(now.text));
     assert.equal(
       await save(),
-      TANK.replace("k=1.50,  j", "j").replace("end Tank", "protected\n  parameter Real k=1.50;\nend Tank"),
+      TANK.replace("k=1.50,  j", "j").replace("equation", "protected\n  parameter Real k=1.50;\nequation"),
     );
   } finally {
     await close();

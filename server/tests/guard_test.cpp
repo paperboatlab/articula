@@ -485,6 +485,7 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
       {"setElementModifierValue", m + ", a.k, $Code(=Guarded.Own())"},
       {"setParameterValue", "Guarded.Part, k, 3"},
       {"setComponentProperties", m + ", a, {false, false, false, false}, {\"\"}, {false, false}, {\"\"}"},
+      {"renameComponentInClass", "Guarded.External, x, z"},
       {"setSourceFile", m + ", " + file},
       {"setCommandLineOptions", mo::quote("")},
       {"copyClass", "Guarded.Parts, \"Copied\""},

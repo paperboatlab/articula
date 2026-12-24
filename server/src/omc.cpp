@@ -1278,6 +1278,7 @@ const std::vector<std::string>& allowed_calls() {
       "getParameterValue",  // read-only: the canvas
       "setParameterValue",
       "setComponentProperties",
+      "renameComponentInClass",  // made in the class's text (page_call): omc's own leaves the old name in modifiers
       "updateComponent",
       "updateConnection",
       "setElementModifierValue",  // the component dialog: an array's `each fixed`, merged into its modifier

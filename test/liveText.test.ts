@@ -94,3 +94,55 @@ test("two windows type into one text; each takes back only its own, and a drawin
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a sentence in the text's head has a line of its own, and comes and goes without moving the text", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tlive-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("liveText", dir);
+    const page = await browser.newPage({ viewport: { width: 480, height: 700 } });
+    await page.goto(url);
+    await page.locator("#mira .cm-line", { hasText: "equation" }).waitFor();
+    const rows = Array.from({ length: 80 }, (_, i) => `  // row ${i}`).join("\n");
+    await page.evaluate((rows) => window.liveDraw("equation", `equation\n${rows}`), rows);
+    const scroller = page.locator("#mira .cm-scroller");
+    await scroller.evaluate((e) => {
+      e.scrollTop = 600;
+    });
+    await page.locator("#mira .cm-line", { hasText: "row 34" }).click();
+    await page.keyboard.press("End");
+    const stands = () =>
+      page.evaluate(() => {
+        const caret = getSelection() as Selection;
+        const line = caret.anchorNode?.parentElement?.closest(".cm-line")?.textContent;
+        return [line, caret.anchorOffset, document.querySelector("#mira .cm-scroller")?.scrollTop];
+      });
+    const head = page.locator("#mira .code-head"),
+      status = head.getByRole("status");
+    const box = async (what: typeof head) => (await what.boundingBox()) as { y: number; width: number; height: number };
+    await status.filter({ hasText: /^saved$/ }).waitFor();
+    const before = await stands(),
+      height = (await box(head)).height;
+    assert.equal(before[0], "  // row 34");
+
+    const why = "What you typed can't be saved in this file: it would be larger than 8 MB. A copy is kept.";
+    await page.evaluate((why) => window.liveHeld(why), why);
+    await status.filter({ hasText: why }).waitFor();
+    const name = await box(head.locator("b")),
+      sentence = await box(status);
+    assert.ok(sentence.y >= name.y + name.height, "under the file's name");
+    assert.ok(sentence.width > 0.9 * (await box(head)).width, "as wide as the head");
+    assert.deepEqual(await stands(), before, "it came");
+
+    await page.evaluate(() => window.liveHeld());
+    await status.filter({ hasText: /^saved$/ }).waitFor();
+    assert.equal((await box(head)).height, height);
+    assert.deepEqual(await stands(), before, "it went");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

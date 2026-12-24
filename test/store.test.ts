@@ -441,6 +441,9 @@ test("undo puts the class's text back while only this window has changed it (#58
     "setElementModifierValue(M, k, $Code(=1))",
   ]);
   assert.deepEqual(goBack("M", two, two, "b", [first]), []);
+  // this window kept the simulation setup in the model since then: no step has it, and it stays
+  const setup = edit("c", "e", three);
+  assert.deepEqual(goBack("M", three, two, "e", [setup, second, first]), alone);
 
   // the first wire: omc's call leaves an empty `equation` (#415)
   const wired = { ...one, wires: [{ a: "a.y", b: "b.u" }] };

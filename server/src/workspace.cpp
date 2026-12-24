@@ -270,10 +270,11 @@ namespace {
 std::string folder_name(const fs::path& dir) { return dir.has_filename() ? dir.filename().string() : dir.string(); }
 
 // The known hub whose folder is `path` (exact) or holds it; null when none (no Malachite, no hub). A link on the way
-// changes nothing: a home folder that is a link to a drive still has its hubs (#460).
+// changes nothing: a home folder that is a link to a drive still has its hubs (#460). One whose hub.toml can't be read
+// (`problem`) is a hub too, never a plain folder (paperboat#751): hub_place refuses it.
 json hub_at(const fs::path& path, bool exact) {
   for (const json& h : op_hubs()) {
-    if (h.value("missing", false)) continue;
+    if (h.value("missing", false) && !h.contains("problem")) continue;
     const fs::path root = fs::path(h.value("root", "")).lexically_normal();
     std::error_code ec;
     if (exact ? path == root || fs::equivalent(path, root, ec)
@@ -283,7 +284,13 @@ json hub_at(const fs::path& path, bool exact) {
   return nullptr;
 }
 
+// The place a known hub is. One whose hub.toml can't be read is refused with the reason, but for the hub that is open: it
+// stays open as it is.
 Place hub_place(const json& h) {
+  if (h.contains("problem")) {
+    if (const Place now = current_place(); now.kind == "hub" && h["id"] == now.hub) return now;
+    throw say("articula.msg.paperboat-said", {{"why", h["problem"]}});
+  }
   return {"hub", fs::path(h.value("root", "")).lexically_normal(), h.value("name", ""), h["id"].get<std::string>()};
 }
 
@@ -484,7 +491,8 @@ json op_connect(Omc& omc, const json& in) {
   const std::string id = in.value("hub", "");
   for (const json& h : op_hubs()) {
     if (h["id"] != id) continue;
-    if (h.value("missing", false)) throw say("articula.msg.hub-folder-missing", {{"name", h.value("name", id)}});
+    if (h.value("missing", false) && !h.contains("problem"))
+      throw say("articula.msg.hub-folder-missing", {{"name", h.value("name", id)}});
     return work_in(omc, hub_place(h));
   }
   throw say("articula.msg.no-hub", {{"id", id}});

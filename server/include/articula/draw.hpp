@@ -48,6 +48,17 @@ std::string put_back(std::string_view now, std::string_view was, std::string_vie
                      const std::vector<std::string>& parts,
                      const std::vector<std::pair<std::string, std::string>>& wires);
 
+// A component as its class declares it: what its `if` says, and its annotation, `(Placement(…),Dialog(…))` without blanks
+// and comments, with what stands after a `constrainedby` behind its own; "" where it has none.
+struct Declared {
+  std::string name, condition, annotation;
+};
+
+// The components the class `model` of `text` declares. They are found by name: omc's own lists don't follow its
+// getComponents where a statement declares several, `Gain c, d;` (#575). Its getComponentAnnotations gives those back to
+// front in one of its two implementations, and its getNthComponentCondition counts statements.
+std::vector<Declared> declared(std::string_view text, std::string_view model);
+
 // The class `model` of the file `text` as omc loads it by itself: each of its words on the line it has in the file,
 // with the `within` that puts it back in its package.
 std::string alone(std::string_view text, std::string_view model);

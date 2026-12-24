@@ -343,6 +343,20 @@ end CustomThermal;
   CHECK(wall.icon["ports"][0]["id"] == "port_a");
   CHECK(wall.icon["ports"][1]["id"] == "port_b");
   CHECK(wall.icon["ports"][1]["side"] == "top");  // omc evaluates no Placement with `iconVisible`
+
+  // two connectors in one statement, and one with a condition after them: each has its own side and condition (#575)
+  std::ofstream(tmp / "Shared.mo") << R"(block Shared
+  parameter Boolean on = true;
+  Modelica.Blocks.Interfaces.RealInput low annotation(Placement(transformation(extent = {{-120, -80}, {-80, -40}}))),
+    high if on annotation(Placement(transformation(extent = {{-120, 40}, {-80, 80}})));
+  Modelica.Blocks.Interfaces.RealOutput y if not on annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+end Shared;
+)";
+  const json ports = mo::import_model(omc, tmp / "Shared.mo", "Shared").icon["ports"];
+  REQUIRE(ports.size() == 3);
+  CHECK(ports[0] == json{{"id", "low"}, {"class", "RealInput"}, {"side", "left"}, {"at", 80}});
+  CHECK(ports[1] == json{{"id", "high"}, {"class", "RealInput"}, {"side", "left"}, {"at", 20}, {"if", "on"}});
+  CHECK(ports[2] == json{{"id", "y"}, {"class", "RealOutput"}, {"side", "right"}, {"at", 50}, {"if", "not on"}});
   fs::remove_all(tmp);
 }
 

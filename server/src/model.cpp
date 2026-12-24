@@ -208,6 +208,17 @@ json op_diagram(Omc& omc, const json& in) {
   return json{{"art", icon_art({parse_value(class_graphics(omc, cls, "Diagram"))})}};
 }
 
+// What the class says of each of its components: its annotation, and the condition of its `if`.
+json op_components(Omc& omc, const json& in) {
+  const std::string cls = in.value("class", "");
+  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos)
+    throw say("articula.msg.bad-request", {{"why", "components needs a class name"}});
+  json out = json::array();
+  for (const Declared& c : declared_in(omc, cls))
+    out.push_back({{"name", c.name}, {"condition", c.condition}, {"annotation", c.annotation}});
+  return out;
+}
+
 namespace {
 
 // A string or a comment at i: the index after it, else i.

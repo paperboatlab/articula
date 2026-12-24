@@ -95,6 +95,7 @@ struct Part {
   std::size_t named = 0;                       // past its name and subscripts, where `(` goes
   std::size_t open = none;                     // the `(` of its modifiers
   std::size_t value = none, value_end = none;  // the words of its value
+  std::size_t when = none, when_end = none;    // the words of its condition
   std::size_t note = none;                     // the `(` of its annotation
 };
 
@@ -118,7 +119,10 @@ Part part_at(const Code& c, std::size_t i) {
     p.value = i + (c.at(i) == "=" ? 1 : 2);
     i = p.value_end = past_value(c, p.value);
   }
-  if (c.at(i) == "if") i = past_value(c, i + 1);
+  if (c.at(i) == "if") {
+    p.when = i + 1;
+    i = p.when_end = past_value(c, p.when);
+  }
   while (c.at(i).starts_with('"') || c.at(i) == "+") ++i;
   if (c.at(i) == "annotation" && c.at(i + 1) == "(") {
     p.note = i + 1;
@@ -1238,6 +1242,25 @@ std::string put_back(std::string_view now, std::string_view was, std::string_vie
     out = put_there ? std::move(*put_there) : in_equations(c, there, [&](const std::string&) {
       return std::string(old.text.substr(old.begin(first), old.end(semi) - old.begin(first)));
     });
+  }
+  return out;
+}
+
+std::vector<Declared> declared(std::string_view text, std::string_view model) {
+  const Code c(text);
+  std::vector<Declared> out;
+  for (const Clause& clause : class_of(c, model).clauses) {
+    for (const Part& part : clause.names) {
+      Declared one{.name = part.name, .condition = {}, .annotation = {}};
+      if (part.when != none)
+        one.condition = c.text.substr(c.begin(part.when), c.end(part.when_end - 1) - c.begin(part.when));
+      for (const std::size_t note : {part.note, clause.note}) {
+        if (note == none || c.at(note + 1) == ")") continue;
+        one.annotation += (one.annotation.empty() ? "(" : ",") + c.joined(note + 1, closer(c, note));
+      }
+      if (!one.annotation.empty()) one.annotation += ')';
+      out.push_back(std::move(one));
+    }
   }
   return out;
 }

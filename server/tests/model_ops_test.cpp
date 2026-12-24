@@ -455,6 +455,17 @@ TEST_CASE("a run says what omc said as it translated: a start value it assumed (
 }
 #endif
 
+// The last value of each of `vars` in a run of `model`, its inputs `given` a stimulus.
+static std::vector<double> ends(mo::Omc& omc, const std::string& model, const std::vector<std::string>& vars,
+                                const json& given = json::object()) {
+  const json sim = op(omc, {{"op", "simulate"}, {"model", model}, {"stop", 1.0}, {"inputs", given}});
+  INFO(sim.dump());
+  REQUIRE(sim["ok"] == true);
+  std::vector<double> out;
+  for (const auto& v : vars) out.push_back(sim["result"]["series"].at(v).back().get<double>());
+  return out;
+}
+
 TEST_CASE("an input of a base class, an array and a Digital signal are driven in a run (#507)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path file = fs::temp_directory_path() / "Driven.mo";
@@ -501,28 +512,69 @@ end Driven;
 )";
   mo::Omc omc(in_tmp());
   REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
-  // the last value of each of `vars` in a run of `model`
-  const auto ends = [&](const std::string& model, const std::vector<std::string>& vars, const json& given = {}) {
-    json in = {{"op", "simulate"}, {"model", "Driven." + model}, {"stop", 1.0}};
-    if (!given.is_null()) in["inputs"] = given;
-    const json sim = op(omc, in);
-    INFO(sim.dump());
-    REQUIRE(sim["ok"] == true);
-    std::vector<double> out;
-    for (const auto& v : vars) out.push_back(sim["result"]["series"].at(v).back().get<double>());
-    return out;
-  };
   // Logic's '0' is its third value, '1' its fourth
-  CHECK(ends("Gate", {"x[1]", "x[2]", "y"}) == std::vector<double>{3, 3, 3});
-  CHECK(ends("Levels", {"x[1]", "x[2]", "y[1]", "y[2]"}) == std::vector<double>{0, 0, 3, 3});
-  CHECK(ends("Levels", {"y[1]", "y[2]"}, {{"x", {{"kind", "constant"}, {"k", 1}}}}) == std::vector<double>{4, 4});
+  CHECK(ends(omc, "Driven.Gate", {"x[1]", "x[2]", "y"}) == std::vector<double>{3, 3, 3});
+  CHECK(ends(omc, "Driven.Levels", {"x[1]", "x[2]", "y[1]", "y[2]"}) == std::vector<double>{0, 0, 3, 3});
+  CHECK(ends(omc, "Driven.Levels", {"y[1]", "y[2]"}, {{"x", {{"kind", "constant"}, {"k", 1}}}}) ==
+        std::vector<double>{4, 4});
   // what `extends` gives a value keeps it, and one that is switched off is left alone
-  CHECK(ends("Bound", {"u", "w", "z", "s"}) == std::vector<double>{0, 3, 0, 3});
+  CHECK(ends(omc, "Driven.Bound", {"u", "w", "z", "s"}) == std::vector<double>{0, 3, 0, 3});
   // with nothing to drive, a run is omc's own: an input stays at its start value, and an output that stays 0 is listed
-  CHECK(ends("Started", {"u", "s"}) == std::vector<double>{5, 5});
-  CHECK(ends("Late", {"x", "y"}) == std::vector<double>{1, 1});  // 'U', the library's start value
-  CHECK(ends("Still", {"u", "y"}) == std::vector<double>{0, 0});
-  CHECK(ends("Still", {"u", "y"}, {{"u", {{"kind", "step"}, {"t0", 0.5}}}}) == std::vector<double>{1, 1});
+  CHECK(ends(omc, "Driven.Started", {"u", "s"}) == std::vector<double>{5, 5});
+  CHECK(ends(omc, "Driven.Late", {"x", "y"}) == std::vector<double>{1, 1});  // 'U', the library's start value
+  CHECK(ends(omc, "Driven.Still", {"u", "y"}) == std::vector<double>{0, 0});
+  CHECK(ends(omc, "Driven.Still", {"u", "y"}, {{"u", {{"kind", "step"}, {"t0", 0.5}}}}) == std::vector<double>{1, 1});
+  fs::remove(file);
+}
+
+TEST_CASE("a run leaves an input alone that is switched off, and drives every other kind of input (#547)",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path file = fs::temp_directory_path() / "Switched.mo";
+  std::ofstream(file) << R"(package Switched
+  model Off
+    parameter Boolean useV = false;
+    Modelica.Blocks.Interfaces.RealInput v if useV;
+    Modelica.Blocks.Interfaces.RealInput a[2] if useV;
+    Modelica.Blocks.Interfaces.RealInput u;
+    Modelica.Blocks.Math.Sum s(nin = 3) if useV;
+    Real x(start = 1, fixed = true);
+  equation
+    connect(v, s.u[1]);
+    connect(a, s.u[2:3]);
+    der(x) = u;
+  end Off;
+  model On
+    extends Off(useV = true);
+  end On;
+  connector Speed = input Real "not named as an input";
+  record Pair
+    Real a;
+    Boolean b;
+  end Pair;
+  model Gate
+    Modelica.Electrical.Digital.Interfaces.DigitalInput d;
+    input Pair p;
+    Speed w;
+    input Real 'odd [name' "with (a bracket";
+    Real y = 'odd [name' + w + p.a + (if p.b then 1 else 0);
+  end Gate;
+  model Inherited
+    extends Gate;
+  end Inherited;
+end Switched;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const json two = {{"kind", "constant"}, {"k", 2}};
+  CHECK(ends(omc, "Switched.Off", {"u", "x"}) == std::vector<double>{0, 1});
+  // a stimulus set while it was on doesn't hold back the run
+  CHECK(ends(omc, "Switched.Off", {"u"}, {{"u", two}, {"v", two}}) == std::vector<double>{2});
+  CHECK(ends(omc, "Switched.On", {"v", "a[1]", "a[2]", "s.y"}, {{"v", {{"kind", "step"}, {"k", 3}}}, {"a", two}}) ==
+        std::vector<double>{3, 2, 2, 7});
+  // a Digital signal has to be held at '0', its third value: then so are a record's fields and a connector of any name
+  for (const std::string model : {"Switched.Gate", "Switched.Inherited"})
+    CHECK(ends(omc, model, {"d", "p.a", "p.b", "w", "y"}) == std::vector<double>{3, 0, 0, 0, 0});
   fs::remove(file);
 }
 

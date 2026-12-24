@@ -202,6 +202,27 @@ test("deleting a part cuts its wires first, each once", () => {
   assert.deepEqual(removeExprs(m, [], [{ a: "R1.n", b: "L1.p" }]), ["deleteConnection(R1.n, L1.p, Circuit)"]);
 });
 
+test("a wire with a loop's index goes with its part and is refused by itself, and one in two branches goes once (#565)", () => {
+  const m = model();
+  m.connections.push({ a: "plug.pin[[object Object]]", b: "R1.p" }, { a: "R1.n", b: "L1.p" });
+  const cut = ["deleteConnection(R1.n, L1.p, Circuit)", "deleteComponent(R1, Circuit)"];
+  assert.deepEqual(removeExprs(m, ["R1"], []), cut);
+  assert.deepEqual(removeEntryExprs(m, "R1"), cut);
+  assert.throws(
+    () => removeExprs(m, [], [m.connections.at(-2)!]),
+    /^Error: The wire from plug to R1 has an index that is no number, as in a loop: delete it in the Text view$/,
+  );
+  // undone and made again
+  const R1 = { class: "A.Res", params: {}, placement: { x: 0, y: 0, rotation: 0 as const } };
+  const had: Graph = { parts: { R1 }, wires: m.connections.filter((w) => w.a !== "G.p") };
+  const [now, then] = [had, { parts: {}, wires: [] }];
+  assert.deepEqual(restoreExprs("Circuit", now, then), cut);
+  const gone: Deleted = { model: "Circuit", was: "", after: "", had, sent: [] };
+  assert.deepEqual(restoreExprs("Circuit", then, now, [gone]), [
+    { of: gone, parts: ["R1"], wires: had.wires.filter((w) => w.a === "R1.n").map((w) => [w.a, w.b]) },
+  ]);
+});
+
 test("splice: delete the wire, add the part, two wires through it, in that order", () => {
   const m = model();
   const through = throughPorts(Resistor.ports!, connectors, "NegativePin");

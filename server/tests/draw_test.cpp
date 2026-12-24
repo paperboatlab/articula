@@ -167,8 +167,9 @@ TEST_CASE("a delete takes the declaration and keeps every comment", "[draw]") {
         but(tank, "/* kept for later */, last annotation(Dialog(tab = \"y\"));", "/* kept for later */;"));
   CHECK(gone("J") == but(tank, "parameter Real J = if true then 1 else 2 \"j\" ;  // trailing", "// trailing"));
   CHECK(gone("z") == but(tank, "  Real z;\n", ""));
-  CHECK(gone("drain") ==
-        but(tank, tank.substr(tank.find("R drain"), tank.find("  R fill") - tank.find("R drain")), "// old place\n"));
+  CHECK(gone("drain") == but(but(tank, tank.substr(tank.find("R drain"), tank.find("  R fill") - tank.find("R drain")),
+                                 "// old place\n"),
+                             "  connect(drain.p, fill.p);\n", ""));
 }
 
 TEST_CASE("a change that can't be made in place is refused, and says why", "[draw]") {
@@ -405,9 +406,68 @@ TEST_CASE("a new connection goes at the end of the equations, a deleted one take
   CHECK(in_rig("deleteConnection(b.n, a.p, Rig)") ==
         but(rig, "connect(a.p, b.n) annotation(\n    Line(points = {{0, 0}, {1, 1}}));  // first", "// first"));
   CHECK(in_rig("deleteConnection(b.p, a.n, Rig)") == but(rig, "  connect(b.p, a.n);\n", ""));
-  CHECK(refusal(rig, "Rig", "deleteConnection(f[k].p, c.n, Rig)") == "articula.msg.draw-refused");
   CHECK(refusal(tank, "Tank", "deleteConnection(drain.p, last.p, Tank)") == "articula.msg.draw-gone");
   CHECK(refusal(rig, "Rig", "addConnection(z.p, a.n, Rig)") == "articula.msg.draw-gone");
+}
+
+TEST_CASE("a connection inside an `if` or a loop goes, and what is left empty with it (#565)", "[draw]") {
+  const std::string on = "  if on then // the switch\n    connect(a.y, b.u) \"on\";\n  end if;\n";
+  const std::string both =
+      "  if on then\n    connect(b.y, c.u);\n  elseif off then\n    connect(a.y,c.u); // other\n"
+      "  else\n    connect(b.y, c.u);\n    x = 1;\n  end if;\n";
+  const std::string deep =
+      "  for i in 1:2 loop\n    if i > 1 then if on then connect(e[i].y, c.u); end if; end if;\n  end for;\n";
+  const std::string loop = "  for i in 1:2 loop\n    connect(e[i].y, a.v[i]);\n    x[i] = 2;\n  end for;\n";
+  const std::string text = "model Rig\n  Gain a;\n  Gain b, c;\n  Gain e[2];\nequation\n  connect(c.y, a.u);\n" + on +
+                           both + deep + loop + "end Rig;\n";
+  const auto rig_without = [&](const std::string& call) { return mo::drawn(text, "Rig", {call}); };
+  CHECK(rig_without("deleteConnection(b.u, a.y, Rig)") == but(text, on, "  // the switch\n"));
+  // a branch that is left empty stays, for the others to hold when they did; every branch that has it loses it
+  CHECK(rig_without("deleteConnection(a.y, c.u, Rig)") == but(text, "connect(a.y,c.u); // other", "// other"));
+  const std::string one = "    connect(b.y, c.u);\n";
+  const std::string neither = but(but(text, one + "  elseif", "  elseif"), one + "    x = 1", "    x = 1");
+  CHECK(rig_without("deleteConnection(b.y, c.u, Rig)") == neither);
+  // each block that is left empty, and no other
+  CHECK(rig_without("deleteConnection(e[i].y, c.u, Rig)") == but(text, deep, ""));
+  CHECK(rig_without("deleteConnection(e[i].y, a.v[i], Rig)") == but(text, "    connect(e[i].y, a.v[i]);\n", ""));
+  CHECK(refusal(text, "Rig", "deleteConnection(a.y, e.u, Rig)") == "articula.msg.draw-gone");
+  // a part takes the connections at it along, wherever they stand
+  const std::string no_e = but(but(but(text, "  Gain e[2];\n", ""), deep, ""), "    connect(e[i].y, a.v[i]);\n", "");
+  CHECK(rig_without("deleteComponent(e, Rig)") == no_e);
+  CHECK(rig_without("deleteComponent(b, Rig)") == but(but(neither, on, "  // the switch\n"), "Gain b, c", "Gain c"));
+
+  for (const auto& [call, in_text] : {std::pair<std::string, bool>{"deleteConnection(c.y, a.u, Rig)", false},
+                                      {"deleteConnection(b.u, a.y, Rig)", true},
+                                      {"deleteConnection(a.y, e.u, Rig)", false},
+                                      {"deleteComponent(e, Rig)", true},
+                                      {"deleteComponent(c, Rig)", true},
+                                      {"deleteComponent(z, Rig)", false}}) {
+    INFO(call);
+    CHECK(mo::goes_in_text(text, "Rig", call) == in_text);
+  }
+  CHECK_FALSE(mo::goes_in_text("model E\n  R x;\n  R y;\nend E;", "E", "deleteComponent(x, E)"));
+
+  // an undo: an `if` that went comes back with its comments, and one that stayed gets what it had
+  using Wires = std::vector<std::pair<std::string, std::string>>;
+  const auto back = [&](const std::string& now, const std::vector<std::string>& parts, const Wires& wires) {
+    return mo::put_back(now, text, "Rig", parts, wires);
+  };
+  CHECK(back(but(text, on, "  // the switch\n"), {}, {{"a.y", "b.u"}}) == text);
+  CHECK(back(but(text, deep, ""), {}, {{"e[i].y", "c.u"}}) == text);
+  CHECK(back(but(but(text, on, "  // the switch\n"), "Gain b, c", "Gain b, c, d"), {}, {{"a.y", "b.u"}}) ==
+        but(text, "Gain b, c", "Gain b, c, d"));
+  CHECK(back(neither, {}, {{"b.y", "c.u"}}) == text);
+  CHECK(back(no_e, {"e"}, {}) == text);
+  CHECK(back(mo::drawn(neither, "Rig", {"deleteConnection(c.y, a.u, Rig)"}), {}, {{"b.y", "c.u"}}) ==
+        but(text, "  connect(c.y, a.u);\n", ""));
+  // omc lists no empty `else`
+  const std::string last =
+      "model E\n  R a, b;\nequation\n  if on then\n    x = 1;\n  else\n    connect(a.p, b.p);\n"
+      "  end if;\nend E;";
+  CHECK(mo::put_back(but(last, "  else\n    connect(a.p, b.p);\n", ""), last, "E", {}, {{"a.p", "b.p"}}) == last);
+  // not where it says something else by now, or another comment
+  CHECK_THROWS_AS(back(but(neither, "    x = 1;", "    x = 2;"), {}, {{"b.y", "c.u"}}), mo::Said);
+  CHECK_THROWS_AS(back(but(neither, "// other", "// another"), {}, {{"b.y", "c.u"}}), mo::Said);
 }
 
 TEST_CASE("a modifier changes where it stands, else is added where it belongs", "[draw]") {

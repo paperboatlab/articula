@@ -13,6 +13,8 @@ namespace articula {
 // every other byte stays, and a comment inside what changes is kept. The class is never written anew as omc would
 // list it, and omc never reads the text for this.
 //
+// A component goes with the connections at it, a connection with an `if` or a loop that has nothing else in it (#565).
+//
 // Throws articula.msg.does-not-parse (the file can't be read through), articula.msg.draw-gone (what a call names
 // isn't there) and articula.msg.draw-refused (it can't be done in place).
 std::string drawn(std::string_view text, std::string_view model, const std::vector<std::string>& calls);
@@ -30,9 +32,10 @@ std::string place_after(std::string_view text, std::string_view model, std::stri
 // changes the annotation of one (#545).
 bool goes_public(std::string_view text, std::string_view model);
 
-// Whether the statement that declares `part` in the class `model` of `text` declares others too: `Gain c, d;`. omc's
-// deleteComponent takes nothing out of one, and answers as if it had (#564).
-bool one_of_several(std::string_view text, std::string_view model, std::string_view part);
+// Whether the page's deleteComponent or deleteConnection `call` has to be made in the text: omc's own takes nothing out
+// of a statement that declares several, `Gain c, d;` (#564), or out of an `if` (#565), and leaves the connections of a
+// component it takes. It answers as if it had done all of it.
+bool goes_in_text(std::string_view text, std::string_view model, std::string_view call);
 
 // An undo of a Delete (#538): `now`, omc's listing of the class `name`, with the components `parts` and the
 // connections `wires` of `was`, its listing before they went. Each is the statement it was: dimensions, condition,
@@ -40,7 +43,7 @@ bool one_of_several(std::string_view text, std::string_view model, std::string_v
 // still there; one of several names in a statement goes back among the others (#564).
 //
 // Throws articula.msg.draw-gone (`was` has no such statement, or a connection's end is gone) and
-// articula.msg.draw-refused (another component has the name by now).
+// articula.msg.draw-refused (another component has the name by now, or a connection was in an `if` that stayed).
 std::string put_back(std::string_view now, std::string_view was, std::string_view name,
                      const std::vector<std::string>& parts,
                      const std::vector<std::pair<std::string, std::string>>& wires);

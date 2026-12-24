@@ -60,7 +60,6 @@ import {
   type DragEvent,
 } from "react";
 import { DRAG_TYPE } from "../library/Library.tsx";
-import { useGuestWhy } from "../shell/guest.ts";
 import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
 import { arrayEnd, freeSpot } from "../store/plans.ts";
@@ -201,8 +200,6 @@ type Props = {
 export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const { model, selection } = api;
   const locked = !!api.readOnly; // rotate, flip, delete and the rest go through the store, which refuses them
-  const guestWhy = useGuestWhy("diagram.draw");
-  const drawOff = api.readOnly ?? guestWhy;
   // a wire dropped on an array port: the picker for its element, at the port
   const [pick, setPick] = useState<
     (NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; at: ActionPoint }) | null
@@ -547,8 +544,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                       key={t}
                       size="sm"
                       aria-pressed={tool === t}
-                      disabled={!!drawOff}
-                      title={drawOff ?? `${what}: then a click on the diagram`}
+                      disabled={locked}
+                      title={api.readOnly ?? `${what}: then a click on the diagram`}
                       aria-label={what}
                       onClick={() => setTool(tool === t ? null : t)}
                     >

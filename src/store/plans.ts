@@ -168,20 +168,23 @@ const onEdge = ({ side, at }: IconPort, [x1, y1, x2, y2]: Extent): [number, numb
     : [x1 + (at / 100) * (x2 - x1), side === "top" ? y2 : y1];
 
 /** The connectors moved on the icon, each one's new place there and nothing else (#535). One that stays is left as its
- *  file has it. `written`: a connector's Placement as its class has it. */
+ *  file has it. `written`: a connector's Placement as its class has it. `kept`: the icon keeps its coordinates while its
+ *  plate stays; else it gets its plate's own. */
 export async function iconPortExprs(
   model: StudioModel,
   icon: IconDef,
   written: (part: string) => Promise<string>,
+  kept = false,
 ): Promise<string[]> {
   const was = syncPortsWithEntries(model.icon, model.entries);
   const extent = model.iconExtent ?? plateExtent(was);
+  const stays = kept && plateExtent(was).join() === plateExtent(icon).join();
   const out: string[] = [];
   for (const port of icon.ports ?? []) {
     const part = model.components.find((c) => c.name === port.id);
     if (!part) continue;
     const old = was.ports?.find((p) => p.id === port.id);
-    const to = onEdge(port, plateExtent(icon));
+    const to = onEdge(port, stays ? extent : plateExtent(icon));
     if (old?.side === port.side && onEdge(old, extent).join() === to.join()) continue;
     const place = movedOnIcon(await written(part.name), old?.side ?? port.side, port.side, to, extent);
     out.push(x.updateComponent(model.name, part.class, part.name, part.placement, place));

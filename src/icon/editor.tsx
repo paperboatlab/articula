@@ -17,8 +17,7 @@ import {
 import type { IconDef, IconPort, Prim } from "@paperboatlab/ui/canvas";
 import { commandKey, dialogOpen, moveItems } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
-import { useGuestWhy } from "../shell/guest.ts";
-import { movePrims, syncPortsWithEntries, updatePrimTokens, sanitizeIconDef, removePrimAt } from "./look.ts";
+import { begun, movePrims, syncPortsWithEntries, updatePrimTokens, sanitizeIconDef, removePrimAt } from "./look.ts";
 
 export type Tool = "select" | "line" | "poly" | "rect" | "ellipse" | "arc" | "text" | "pin";
 
@@ -78,12 +77,10 @@ export function IconEditorProvider({
   children?: ReactNode;
 }) {
   const api = useStudio();
-  const guestWhy = useGuestWhy("icon.edit");
-  // an example, or a shared hub's guest: the icon shows and shapes can be picked, nothing changes
-  const ro = api.readOnly ?? guestWhy;
+  const ro = api.readOnly; // an example: the icon shows and shapes can be picked, nothing changes
   // the unsaved drawing is the store's (articula#419): it counts as unsaved and stays when the view changes
   const kept = useMemo(
-    () => syncPortsWithEntries(api.iconDraft ?? api.model.icon, api.model.entries),
+    () => syncPortsWithEntries(api.iconDraft ?? (api.model.icon && begun(api.model.icon)), api.model.entries),
     [api.iconDraft, api.model.icon, api.model.entries],
   );
   // a move, resize or pin drag shows here and goes to the store when let go: not a render of the app each move

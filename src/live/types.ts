@@ -14,8 +14,9 @@ export interface LiveText {
   state(): EditorState;
   /** Typing: sent, and in this person's text history. */
   dispatch(spec: TransactionSpec): void;
-  /** A diagram edit: sent, and in this person's diagram history only. */
-  draw(changes: ChangeSpec): void;
+  /** A diagram edit: sent, and in this person's diagram history only. "typed": in their text history instead, as what
+   *  the diagram doesn't show. */
+  draw(changes: ChangeSpec, how?: "typed"): void;
   /** False when there is no drawing to take back, or someone changed its lines since: then nothing happens. */
   undoDraw(): boolean;
   redoDraw(): boolean;

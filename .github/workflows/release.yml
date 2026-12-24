@@ -61,7 +61,7 @@ jobs:
         run: |
           d=$RUNNER_TEMP/share
           gh release download -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -D "$d"
-          for app in malachite simplicial; do gh release download -R paperboatlab/$app -p "$app-*.tar.gz" -D "$d"; done
+          for app in malachite simplicial julix; do gh release download -R paperboatlab/$app -p "$app-*.tar.gz" -D "$d"; done
           rm "$d"/*-darwin-*.tar.gz
           dpkg-deb -x "$d"/paperboat-cli_*_amd64.deb "$d/root"
           PATH="$d/root/usr/bin:$PATH" scripts/sandbox.sh -- scripts/pack-check.sh "$TARBALL" "$d"

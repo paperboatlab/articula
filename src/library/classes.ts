@@ -274,10 +274,7 @@ export function makeComponentItem(full: string, comment = ""): ComponentCardItem
   };
 }
 
-/**
- * Instant fuzzy scoring for component items matching Paperboat's Browser.tsx.
- * Matches short names, full paths, categories, descriptions, and port IDs.
- */
+/** The parts of `category` that `query` finds, by their names, paths, packages, descriptions and ports. */
 export function searchComponents(items: ComponentCardItem[], query: string, category = "All"): ComponentCardItem[] {
   const q = query.trim().toLowerCase();
   const byCategory = (it: ComponentCardItem) =>
@@ -287,7 +284,7 @@ export function searchComponents(items: ComponentCardItem[], query: string, cate
 
   const filtered = items.filter(byCategory);
   if (!q) return filtered;
-  // the kit's rank: the short name, then the full path, then the rest; shorter names first, then by path
+  // the kit's rank: by the short name, then by all the rest; shorter names first, then by path
   return rank(
     filtered,
     q,
@@ -391,7 +388,7 @@ async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {
   );
 }
 
-/** Matches of `query` among `names` by short name first, then by path: "res" finds Resistor. */
+/** Matches of `query` among `names` by short name first, then by path, one typo forgiven: "res" finds Resistor. */
 export function search(names: string[], query: string, limit = 40): string[] {
   if (!query.trim()) return [];
   return rank(names, query, (n) => [n.slice(n.lastIndexOf(".") + 1), n], { limit, tie: (a, b) => a.length - b.length });

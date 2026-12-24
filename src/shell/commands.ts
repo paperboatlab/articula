@@ -6,6 +6,7 @@ import {
   exampleCommands,
   focusCommand,
   helpCommand,
+  oneRowPerId,
   transferMenu,
   searchCommand,
   type Command,
@@ -19,7 +20,7 @@ import { editorKeyCommands, keepCommand, type EditorSettings } from "@paperboatl
 import { fileMenu, hubCommands, type Workspace } from "@paperboatlab/ui/workspace";
 import { MAKE_LABEL } from "@paperboatlab/ui/packages";
 import { F1_DOES } from "./docs.ts";
-import { withWords } from "./searchWords.ts";
+import { COMMAND_WORDS } from "./searchWords.ts";
 
 export { MENUS } from "./menus.ts";
 
@@ -450,5 +451,5 @@ export function articulaCommands(c: CommandsOf): Command[] {
   ];
   // an example's window: nothing that would write into it runs (Save as still goes elsewhere: a copy the user keeps)
   if (c.readOnly) for (const x of commands) if (WRITES.has(x.id)) Object.assign(x, { enabled: false, why: c.readOnly });
-  return withWords(commands);
+  return oneRowPerId(commands, COMMAND_WORDS);
 }

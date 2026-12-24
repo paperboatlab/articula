@@ -2,7 +2,6 @@
 // letters) and, for a command, one sentence that says what it does. The commands the kit makes (File, Editor keys, Focus
 // mode, screenshots) have the kit's words; a part's sentence is its library's. test/searchWords.test.ts holds the words
 // people typed in a study, each with the row it must find.
-import type { Command } from "@paperboatlab/ui";
 
 type Words = { description: string; alias: string[] };
 const words = (description: string, ...alias: string[]): Words => ({ description, alias });
@@ -139,13 +138,6 @@ export const COMMAND_WORDS: Readonly<Record<string, Words>> = {
     "distribute",
   ),
 };
-
-/** The commands with their words; the words a command came with go after them. */
-export const withWords = (commands: Command[]): Command[] =>
-  commands.map((c) => {
-    const w = COMMAND_WORDS[c.id];
-    return w ? { ...c, alias: [...w.alias, ...(c.alias ?? [])], description: w.description } : c;
-  });
 
 /** By a part's name after "Modelica." (Electrical.Analog.Basic.Resistor). */
 const PARTS: Readonly<Record<string, readonly string[]>> = {

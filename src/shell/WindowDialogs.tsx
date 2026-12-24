@@ -43,7 +43,7 @@ import { ConsoleDialog } from "./ConsoleDialog.tsx";
 import { LibraryModal } from "./Dialogs.tsx";
 import { failed, HELP, toast } from "./docs.ts";
 import { useIsGuest } from "./guest.ts";
-import { firstSteps } from "./menus.ts";
+import { startWith } from "./menus.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
 import { SettingsDialog } from "./SettingsDialog.tsx";
 
@@ -59,7 +59,7 @@ export type WindowDialogsProps = {
   dialogs: DialogsView;
   editor: EditorSettings;
   example: PlaceExample | null;
-  exampleFooter: (sel: SearchItem | undefined) => string | undefined;
+  exampleSays: (sel: SearchItem | undefined) => string | undefined;
   exportReady: boolean;
   exportWhy: string;
   helpProvider: HelpProvider;
@@ -107,7 +107,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
     dialogs,
     editor,
     example,
-    exampleFooter,
+    exampleSays,
     exportReady,
     exportWhy,
     helpProvider,
@@ -247,10 +247,10 @@ export function WindowDialogs(o: WindowDialogsProps) {
               sel?.group === "Parts" && !sel.disabled && !sel.description ? (
                 <PartSays key={sel.id} omc={omc} cls={sel.id} />
               ) : (
-                exampleFooter(sel)
+                exampleSays(sel)
               )
             }
-            start={firstSteps(searchItems)}
+            start={startWith(searchItems)}
             extra={() => indexRow(classes)}
             onClose={() => closeDialog("search")}
           />

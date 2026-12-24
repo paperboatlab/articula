@@ -2,7 +2,16 @@
 // the documents opened and closed in it, Save as, a new hub, and an example's copy.
 /** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
  *  the page loads. Its banner tops the stage. */
-import { ExampleBanner, exampleFromUrl, examplePackage, hubsWindow, type Log, type useToasts } from "@paperboatlab/ui";
+import {
+  ExampleBanner,
+  exampleFooter,
+  exampleFromUrl,
+  examplePackage,
+  hubsWindow,
+  type Log,
+  type SearchItem,
+  type useToasts,
+} from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
 import type { Hub } from "@paperboatlab/ui/hub";
 import {
@@ -331,15 +340,13 @@ export function usePlace(o: PlaceOf) {
   // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
   const copyTo = example ? exampleTo : place?.root;
   // the examples for Ctrl K, Open example, and the offer to install the package of one you don't have
-  const {
-    examples,
-    offer,
-    offerExample,
-    closeOffer,
-    openExample,
-    offerAdapter,
-    footer: exampleFooter,
-  } = useExamples(omc, copyTo, show, fail, state.dialogs.search);
+  const { examples, offer, offerExample, closeOffer, openExample, offerAdapter } = useExamples(
+    omc,
+    copyTo,
+    show,
+    fail,
+    state.dialogs.search,
+  );
   /** A guest's example: a copy in a new folder of the hub, then its model; nothing opens on the host's computer. */
   const copyIntoHub = async (id: string) => {
     const root = place!.root;
@@ -497,9 +504,10 @@ export function usePlace(o: PlaceOf) {
     closeOffer,
     closePlace,
     copyExample,
-    exampleFooter: guest
-      ? (sel: Parameters<typeof exampleFooter>[0]) => exampleFooter(sel) && "Its package isn't on the host's computer"
-      : exampleFooter,
+    exampleSays: (sel: SearchItem | undefined) => {
+      const said = exampleFooter(examples, sel);
+      return said && guest ? "Its package isn't on the host's computer" : said;
+    },
     examples,
     guard,
     offerAdapter,

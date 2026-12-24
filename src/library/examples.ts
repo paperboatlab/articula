@@ -5,14 +5,11 @@
 // install does (package_install), then opens it.
 import { useCallback, useEffect, useState } from "react";
 import {
-  EXAMPLES_TO_INSTALL_LABEL,
-  exampleLine,
   installOffer,
   offeredAddons,
   type Example,
   type ExampleOfferAdapter,
   type OfferedAddon,
-  type SearchItem,
   type useToasts,
 } from "@paperboatlab/ui";
 import type { MessageId } from "../messages.ts";
@@ -128,13 +125,5 @@ export function useExamples(
       error: (cause) => (cause instanceof Error ? cause.message : String(cause)),
     };
   };
-  // Ctrl K's line over the keys for an example of a package you don't have: what Enter does
-  const footer = (sel: SearchItem | undefined) => {
-    const e =
-      sel?.group === EXAMPLES_TO_INSTALL_LABEL
-        ? examples.find((x) => `example:${x.id}` === sel.id && x.source === "index")
-        : undefined;
-    return e ? exampleLine(e) : undefined;
-  };
-  return { examples, offer, offerExample, closeOffer: () => setOffer(null), openExample, offerAdapter, footer };
+  return { examples, offer, offerExample, closeOffer: () => setOffer(null), openExample, offerAdapter };
 }

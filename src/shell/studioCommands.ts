@@ -39,7 +39,7 @@ import { articulaCommands, type Focus, type Stage, showSource } from "./commands
 import { f1Key, HELP, keyWords } from "./docs.ts";
 import { type Guest, guestCommands } from "./guest.ts";
 import { omHelp } from "./help.ts";
-import { commandItems } from "./menus.ts";
+import { commandRows } from "./menus.ts";
 import { inWorkspace, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 export type StudioCommandsOf = {
@@ -382,7 +382,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
   );
   const searchItems = useMemo<SearchItem[]>(
     () => [
-      ...commandItems(commands),
+      ...commandRows(commands),
       ...parts,
       ...(workspace?.entries ?? [])
         .filter((e) => e.kind === "class")

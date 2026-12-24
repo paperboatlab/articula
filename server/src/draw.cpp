@@ -763,32 +763,97 @@ std::string as_parameter(const std::string& text, std::string_view model, const 
   return replaced(now, at, at, margin + "protected" + newline(now) + margin + "  " + statement + newline(now));
 }
 
-// updateComponent: the declaration's Placement gets the call's transformation and iconTransformation. What else the
-// annotation and the Placement say stays (omc would drop it: a Dialog, an icon's own place).
-std::string moved(std::string text, std::string_view model, const Call& call) {
-  const std::string name = call.arg(0);
-  const Part placement = call.annotation(3);
+// The record `old` of the text, `transformation(…)`, saying what `with` says: an argument that says the same stays as it
+// is written, comments and all
+std::string refreshed(const Code& c, const Part& old, const std::string& with) {
+  const Code now(with);
+  std::string out(c.text.substr(c.begin(old.first), c.end(old.end - 1) - c.begin(old.first)));
+  for (const Part& arg : arguments(now, 1)) {
+    const Code was(out);
+    const std::vector<Part> list = arguments(was, 1);
+    const std::string words = now.joined(arg.first, arg.end);
+    const auto there = std::ranges::find(list, arg.name, &Part::name);
+    const std::string before = there == list.end() ? "" : was.joined(there->first, there->end);
+    if (before == words) continue;
+    const bool tight = !before.empty() && was.text.substr(was.begin(there->first)).starts_with(before);  // `a={1,2}`
+    out = with_argument(was, 1, arg.name, tight ? words : written(now, arg));
+  }
+  for (;;) {  // and what `with` doesn't say goes
+    const Code was(out);
+    const std::vector<Part> list = arguments(was, 1), kept = arguments(now, 1);
+    const auto extra = std::ranges::find_if(
+        list, [&](const Part& p) { return std::ranges::find(kept, p.name, &Part::name) == kept.end(); });
+    if (extra == list.end() || list.size() == 1) break;
+    out = without_item(was, list, static_cast<std::size_t>(extra - list.begin()));
+  }
+  return std::string(c.text.substr(0, c.begin(old.first))).append(out).append(c.text.substr(c.end(old.end - 1)));
+}
+
+// The text without the place on the diagram that the annotation at `open` gives, nor what is left empty around it
+std::string unplaced(const Code& c, std::size_t open) {
+  const std::vector<Part> notes = arguments(c, open);
+  const auto placement = std::ranges::find(notes, "Placement", &Part::name);
+  if (placement == notes.end()) return std::string(c.text);
+  const std::vector<Part> records = placement->open == none ? std::vector<Part>{} : arguments(c, placement->open);
+  const auto place = std::ranges::find(records, "transformation", &Part::name);
+  if (place == records.end() && !records.empty()) return std::string(c.text);
+  if (records.size() > 1) return without_item(c, records, static_cast<std::size_t>(place - records.begin()));
+  if (notes.size() > 1) return without_item(c, notes, static_cast<std::size_t>(placement - notes.begin()));
+  if (open == 0) return "()";
+  return replaced(c, c.end(open - 2), c.end(closer(c, open)), "");  // the word `annotation` with it
+}
+
+// The Placement an updateComponent gives
+Part given_placement(const Call& call) {
+  Part placement = call.annotation(3);
   if (placement.name != "Placement" || placement.open == none) throw refused("only a Placement moves a component");
-  for (const Part& given : arguments(call.code, placement.open)) {
+  return placement;
+}
+
+// The annotation whose `(` is where `open` finds it, with the call's transformation and iconTransformation. What else it
+// and its Placement say stays (omc would drop it: a Dialog, an icon's own place). `Placement()` takes the place on the
+// diagram away.
+template <class Open>
+std::string replaced_place(std::string text, const Call& call, const Open& open) {
+  const Part placement = given_placement(call);
+  const std::vector<Part> records = arguments(call.code, placement.open);
+  if (records.empty()) {
+    const Code c(text);
+    return unplaced(c, open(c));
+  }
+  for (const Part& given : records) {
     if (given.name != "transformation" && given.name != "iconTransformation") continue;
     const Code c(text);
-    const Class cls = class_of(c, model);
-    const auto [clause, i] = declaration(cls, name);
-    if (!clause) throw not_here(cls, name);
-    const Part& decl = clause->names[i];
-    if (decl.note == none) {
-      const std::size_t at = c.end(decl.end - 1);
-      return replaced(
-          c, at, at,
-          " annotation(" + newline(c) + indent(c, c.begin(decl.first)) + "  " + record(call.code, placement) + ")");
+    const std::size_t from = open(c);
+    const std::vector<Part> notes = arguments(c, from);
+    const auto at = std::ranges::find(notes, "Placement", &Part::name);
+    if (at == notes.end() || at->open == none) {
+      text = with_argument(c, from, "Placement", record(call.code, placement));
+      continue;
     }
-    const std::vector<Part> notes = arguments(c, decl.note);
-    const auto old = std::ranges::find(notes, "Placement", &Part::name);
-    text = old == notes.end() || old->open == none
-               ? with_argument(c, decl.note, "Placement", record(call.code, placement))
-               : with_argument(c, old->open, given.name, written(call.code, given));
+    const std::vector<Part> old = arguments(c, at->open);
+    const auto same = std::ranges::find(old, given.name, &Part::name);
+    const std::string with = written(call.code, given);
+    text = same != old.end() && same->open != none && same->value == none
+               ? refreshed(c, *same, with)
+               : with_argument(c, at->open, given.name, with);
   }
   return text;
+}
+
+// updateComponent: the declaration's Placement gets the call's place
+std::string moved(const std::string& text, std::string_view model, const Call& call) {
+  const std::string name = call.arg(0);
+  const Part placement = given_placement(call);
+  const Code c(text);
+  const Part decl = part_of(c, model, name);
+  if (decl.note != none)
+    return replaced_place(text, call, [&](const Code& now) { return part_of(now, model, name).note; });
+  if (arguments(call.code, placement.open).empty()) return text;
+  const std::size_t at = c.end(decl.end - 1);
+  return replaced(
+      c, at, at,
+      " annotation(" + newline(c) + indent(c, c.begin(decl.first)) + "  " + record(call.code, placement) + ")");
 }
 
 // The calls that are written into the text: each with the place of its argument that names the class, and how many
@@ -836,6 +901,10 @@ std::string made(const std::string& text, std::string_view model, std::string_vi
 }
 
 }  // namespace
+
+std::string placed(std::string_view annotation, std::string_view call) {
+  return replaced_place(std::string(annotation), Call(call), [](const Code&) { return std::size_t{0}; });
+}
 
 std::string drawn(std::string_view text, std::string_view model, const std::vector<std::string>& calls) {
   std::string out(text);

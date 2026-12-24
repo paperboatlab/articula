@@ -1,0 +1,185 @@
+// End to end in a browser (articula#533): a part dragged, turned and flipped on the diagram keeps its size, its place on
+// the icon and the rest of its annotation; an undo and a redo go back and forth between the same texts; and the file's
+// own text, written by hand, stays as it is outside that Placement. For a part with a size of its own, a connector with
+// an iconTransformation, and a part with no Placement. Needs the built page (npm run build), the built server
+// (npm run build:server), omc (paperboat's omc runtime) and a Chrome or Chromium; skipped without.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import type { Locator, Page } from "playwright-core";
+import { skipServer, startApp, tempDir } from "./browser.ts";
+
+const skip = skipServer("moveKeeps.test.ts", { omc: true });
+
+const RIG = `within ;
+// a rig written by hand
+model Rig "two in one"
+  Modelica.Blocks.Math.Gain big(k=2)   annotation (Dialog(group="x"), Placement(visible=true, transformation(extent={{-60,-20},{-20,20}})));  // its own size
+  Modelica.Blocks.Interfaces.RealInput u annotation (Placement(transformation(extent={{-140,-20},{-100,20}}),
+        iconTransformation(origin={0,100}, extent={{-20,-20},{20,20}}, rotation=270), iconVisible=true));
+  Modelica.Blocks.Math.Gain bare(k=3), other(k=1.50) "both";  Real x1=1; // same line
+
+
+equation
+  /* a remark */
+  connect(u,  big.u) annotation (Line(points={{-100,0},{-60,0}}));
+end Rig;
+`;
+
+/** What each part's Placement says of the diagram: as written, dragged 50 to the right, turned clockwise, flipped. */
+const STEPS = {
+  big: [
+    "transformation(extent={{-60,-20},{-20,20}})",
+    "transformation(extent={{-10,-20},{30,20}})",
+    "transformation(extent={{-20,-20},{20,20}}, origin = {10, 0}, rotation = 270.0)",
+    "transformation(extent={{20,-20},{-20,20}}, origin = {10, 0}, rotation = 90.0)",
+  ],
+  u: [
+    "transformation(extent={{-140,-20},{-100,20}})",
+    "transformation(extent={{-90,-20},{-50,20}})",
+    "transformation(extent={{-20,-20},{20,20}}, origin = {-70, 0}, rotation = 270.0)",
+    "transformation(extent={{20,-20},{-20,20}}, origin = {-70, 0}, rotation = 90.0)",
+  ],
+};
+
+async function markOf(page: Page, on: boolean) {
+  for (let i = 0; i < 80 && (await page.title()).startsWith("●") !== on; i++) await page.waitForTimeout(250);
+  assert.equal((await page.title()).startsWith("●"), on, on ? "unsaved" : "saved");
+}
+
+async function dragRight(page: Page, node: Locator) {
+  const zoom = await page
+    .locator(".react-flow__viewport")
+    .evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a);
+  const box = (await node.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + 8]; // no connector there
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 110 * zoom, y, { steps: 8 }); // to the grid's 100, less what starts the drag
+  await page.mouse.up();
+}
+
+for (const part of ["big", "u", "bare"] as const)
+  test(`${part}: a move, a turn, a flip, their undo and redo change its place on the diagram and no other byte`, {
+    skip,
+    timeout: 300_000,
+  }, async () => {
+    const tmp = tempDir("articula-moves-");
+    const file = path.join(tmp, "work", "Rig.mo");
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, RIG);
+    const { page, close } = await startApp(file, tmp);
+    try {
+      const node = page.locator(`.react-flow__node[data-id="${part}"]`);
+      await node.waitFor({ timeout: 120_000 });
+      await page.waitForTimeout(1500); // the first layout settles
+      const marked = (on: boolean) => markOf(page, on);
+      /** What the file says after `act` and a save. */
+      const after = async (act: () => Promise<unknown>) => {
+        await act();
+        await marked(true);
+        await page.waitForTimeout(1000); // the canvas settles into one undo step
+        await page.keyboard.press("ControlOrMeta+s");
+        await marked(false);
+        return fs.readFileSync(file, "utf8");
+      };
+      const drag = () => dragRight(page, node);
+      /** `key` pressed with the part chosen. */
+      const press = async (key: string) => {
+        await node.click({ position: { x: 16, y: 8 } });
+        await page.keyboard.press(key);
+      };
+      const texts = [RIG];
+      texts.push(await after(drag));
+      texts.push(await after(() => press("r")));
+      texts.push(await after(() => press("f")));
+
+      if (part !== "bare") {
+        for (const [i, says] of STEPS[part].entries())
+          assert.equal(texts[i], RIG.replace(STEPS[part][0]!, says), `after step ${i}`);
+      } else {
+        // its place is where the canvas had put it; the other part of the statement gets none
+        const placed =
+          / annotation\(\n {4}Placement\(transformation\(origin = \{-?\d+, -?\d+\}, extent = \{\{(-?10), -10\}, \{(-?10), 10\}\}(?:, rotation = (\d+)\.0)?\)\)\)/;
+        const seen = texts.slice(1).map((text) => {
+          assert.equal(text.replace(placed, ""), RIG);
+          return placed.exec(text)!.slice(1);
+        });
+        assert.deepEqual(seen, [
+          ["-10", "10", undefined],
+          ["-10", "10", "270"],
+          ["10", "-10", "90"],
+        ]);
+      }
+      for (const i of [2, 1, 0])
+        assert.equal(await after(() => page.keyboard.press("ControlOrMeta+z")), texts[i], `undone to step ${i}`);
+      for (const i of [1, 2, 3])
+        assert.equal(await after(() => page.keyboard.press("ControlOrMeta+Shift+z")), texts[i], `redone to step ${i}`);
+      // an undo back to what was saved, with no save between, takes the mark off
+      await page.keyboard.press("ControlOrMeta+z");
+      await marked(true);
+      await page.waitForTimeout(1000);
+      await page.keyboard.press("ControlOrMeta+Shift+z");
+      await marked(false);
+    } finally {
+      await close();
+    }
+  });
+
+test("undo of four turns, of one move among others and of a Delete puts each part back as it was written", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-undoes-");
+  const file = path.join(tmp, "work", "Rig.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, RIG);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const [big, u] = ["big", "u"].map((name) => page.locator(`.react-flow__node[data-id="${name}"]`));
+    await big!.waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500); // the first layout settles
+    /** One step of the history: `act`, once it has settled. */
+    const step = async (act: () => Promise<unknown>) => {
+      await act();
+      await page.waitForTimeout(1500);
+    };
+    const press = (node: Locator, key: string) => async () => {
+      await node.click({ position: { x: 16, y: 8 } });
+      await page.keyboard.press(key);
+    };
+    const undo = () => page.keyboard.press("ControlOrMeta+z");
+    // turned all the way round it stands where it began, written another way
+    for (let i = 0; i < 4; i++) await step(press(big!, "r"));
+    await markOf(page, true);
+    for (let i = 0; i < 4; i++) await step(undo);
+    await markOf(page, false);
+    // the part whose move was undone keeps its own lines and blanks in the file
+    await step(() => dragRight(page, big!));
+    await step(() => dragRight(page, u!));
+    await step(undo);
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    const saved = fs.readFileSync(file, "utf8");
+    assert.equal(saved, RIG.replace(STEPS.big[0]!, STEPS.big[1]!));
+    // deleted and back: with `visible`, and with a place on the icon
+    for (const node of [big!, u!]) {
+      await step(press(node, "Delete"));
+      await node.waitFor({ state: "detached" });
+      await step(undo);
+      await node.waitFor();
+    }
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    const text = fs.readFileSync(file, "utf8");
+    assert.match(text, /big.*visible = true, transformation\(extent = \{\{-10, -20\}, \{30, 20\}\}\)/s);
+    assert.match(
+      text,
+      /RealInput u.*iconTransformation\(origin = \{0, 100\}, extent = \{\{-20, -20\}, \{20, 20\}\}, rotation = 270/s,
+    );
+    assert.match(text, /connect\(u, big\.u\)/);
+  } finally {
+    await close();
+  }
+});

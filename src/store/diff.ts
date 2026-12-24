@@ -25,6 +25,7 @@ export type Back = { of: Deleted; parts: string[]; wires: [string, string][] };
 export const asWritten = new WeakMap<Placement, string | undefined>();
 
 const key = (w: WireSnap) => [w.a, w.b].sort().join("|");
+const isAt = (w: WireSnap, part: string) => [w.a, w.b].some((end) => /^\w+/.exec(end)?.[0] === part);
 export const same = (p: Placement, q: Placement) =>
   p.x === q.x && p.y === q.y && p.rotation === q.rotation && !!p.mirror === !!q.mirror;
 
@@ -41,6 +42,54 @@ export function keepPlaces(before: Parts, now: Parts, step?: Graph) {
 }
 
 const bends = (w: WireSnap) => JSON.stringify(w.points ?? []);
+
+/** What somebody else changed of the model (another window, another program): how it was, and how it was found. */
+export type Theirs = { from: Graph; to: Graph };
+
+/** A step of the history, with what others changed after it: an undo or a redo takes back what this window did, and a
+ *  value, a part or a wire that somebody else has changed since stays as theirs (#566). */
+export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
+  const parts = { ...step.parts };
+  const wires = new Map(step.wires.map((w) => [key(w), w]));
+  for (const { from, to } of theirs) {
+    for (const name of new Set([...Object.keys(from.parts), ...Object.keys(to.parts)])) {
+      const [was, is, mine] = [from.parts[name], to.parts[name], parts[name]];
+      if (!is) {
+        delete parts[name];
+        for (const [k, w] of wires) if (isAt(w, name)) wires.delete(k);
+        continue;
+      }
+      const moved = !was || !same(was.placement, is.placement);
+      const [said, says] = [was, is].map((p) => (k: string) => `${p?.params[k]}|${p?.each?.includes(k)}`);
+      const set = Object.keys({ ...was?.params, ...is.params }).filter((k) => said(k) !== says(k));
+      if (was?.class === is.class && !moved && !set.length) continue;
+      // added, or of another class now; or a part this window has added since then: it stays, all of it
+      if (was?.class !== is.class || !mine) {
+        parts[name] = is;
+        continue;
+      }
+      const [params, each] = [{ ...mine.params }, new Set(mine.each)];
+      for (const k of set) {
+        const value = is.params[k];
+        if (value === undefined) delete params[k];
+        else params[k] = value;
+        if (is.each?.includes(k)) each.add(k);
+        else each.delete(k);
+      }
+      const placement = moved ? is.placement : mine.placement;
+      parts[name] = { class: mine.class, params, placement, ...(each.size ? { each: [...each] } : {}) };
+    }
+    const [had, has] = [from, to].map((g) => new Map(g.wires.map((w) => [key(w), w]))) as [typeof wires, typeof wires];
+    for (const k of had.keys()) if (!has.has(k)) wires.delete(k);
+    for (const [k, w] of has) {
+      const before = had.get(k);
+      if (before && bends(before) === bends(w)) continue;
+      wires.set(k, w);
+      for (const [name, is] of Object.entries(to.parts)) if (!parts[name] && isAt(w, name)) parts[name] = is;
+    }
+  }
+  return { parts, wires: [...wires.values()] };
+}
 
 /** A modifier as a snapshot has it: written `each` again (R[3](each R = 10)), or plain again when it was `each` and the
  *  snapshot's isn't (a merge at its parent drops the `each`; a plain set would keep it). */

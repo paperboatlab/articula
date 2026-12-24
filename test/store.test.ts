@@ -8,7 +8,7 @@ import type { ComponentInst, Placement, StudioModel } from "../src/model/types.t
 import type { OmcCalls } from "../src/omc/omc.ts";
 import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
-import { asWritten, keepPlaces, restoreExprs, type Deleted, type Graph } from "../src/store/diff.ts";
+import { asWritten, keepPlaces, restoreExprs, withTheirs, type Deleted, type Graph } from "../src/store/diff.ts";
 import * as x from "../src/store/exprs.ts";
 import {
   addVariableExprs,
@@ -321,6 +321,59 @@ test("undo replays the difference: wires out, parts, wires in; a splice undoes a
     "setComponentModifierValue(M, R1.R, $Code(()))",
   ]);
   assert.deepEqual(restoreExprs("M", before, before), []);
+});
+
+test("a step of the undo keeps what somebody else has changed since (#566)", () => {
+  const part = (x: number, params: Record<string, string> = {}, each?: string[]) => ({
+    ...{ class: "A.Gain", params, placement: { x, y: 0, rotation: 0 as const } },
+    ...(each ? { each } : {}),
+  });
+  const wire = (a: string, b: string, ...points: [number, number][]) => ({
+    a,
+    b,
+    ...(points.length ? { points } : {}),
+  });
+  const step: Graph = { parts: { a: part(0, { k: "1" }), b: part(100) }, wires: [wire("a.y", "b.u")] };
+  // this window has since moved `a` and added `c`: what others then found and left
+  const from: Graph = { parts: { a: part(50, { k: "1" }), b: part(100), c: part(200) }, wires: step.wires };
+  const after = (to: Graph) => withTheirs(step, [{ from, to }]);
+  const but = (parts: Graph["parts"], wires = from.wires): Graph => ({ parts: { ...from.parts, ...parts }, wires });
+  assert.deepEqual(after(from), step, "nothing of theirs");
+
+  // a value set, dropped, or made `each`; the place is this window's
+  assert.deepEqual(after(but({ a: part(50, { k: "7" }) })).parts.a, part(0, { k: "7" }));
+  assert.deepEqual(after(but({ a: part(50) })).parts.a, part(0));
+  assert.deepEqual(after(but({ a: part(50, { k: "1" }, ["k"]) })).parts.a, part(0, { k: "1" }, ["k"]));
+  // a place; another class
+  assert.deepEqual(after(but({ a: part(80, { k: "1" }) })).parts.a, part(80, { k: "1" }));
+  const other = { ...part(50), class: "A.Sum" };
+  assert.deepEqual(after(but({ a: other })).parts.a, other);
+
+  // a part deleted takes its wires; one added comes with its own
+  const { b: _gone, ...left } = from.parts;
+  assert.deepEqual(after({ parts: left, wires: [] }), { parts: { a: step.parts.a }, wires: [] });
+  const added = after(but({ d: part(300) }, [...from.wires, wire("d.y", "a.u")]));
+  assert.deepEqual(added.parts.d, part(300));
+  assert.deepEqual(added.wires, [wire("a.y", "b.u"), wire("d.y", "a.u")]);
+  // a wire deleted, and one bent
+  assert.deepEqual(after(but({}, [])).wires, []);
+  const bent = [wire("a.y", "b.u", [0, 0], [0, 40], [100, 40])];
+  assert.deepEqual(after(but({}, bent)).wires, bent);
+
+  // the part this window has added stays once somebody else has wired it or set it
+  assert.deepEqual(after(but({}, [...from.wires, wire("b.y", "c.u")])).parts.c, part(200));
+  assert.deepEqual(after(but({ c: part(200, { k: "5" }) })).parts.c, part(200, { k: "5" }));
+  assert.equal(after(but({ a: part(50) })).parts.c, undefined);
+
+  // two of theirs, with a change of this window's between: the last word on each
+  const [one, two] = [but({ a: part(50, { k: "7" }) }), but({ a: part(50, { k: "8" }) })];
+  assert.deepEqual(
+    withTheirs(step, [
+      { from, to: one },
+      { from: one, to: two },
+    ]).parts.a,
+    part(0, { k: "8" }),
+  );
 });
 
 test("undo puts a moved part's Placement back as its class had it (#415)", () => {

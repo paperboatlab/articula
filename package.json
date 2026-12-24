@@ -36,7 +36,7 @@
     "@codemirror/lint": "^6.9.8",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
-    "@paperboatlab/collab": "github:paperboatlab/paperboat-collab#690093642e2614afe7ac328240e8385d50358c26",
+    "@paperboatlab/collab": "github:paperboatlab/paperboat-collab#db88cb2a5ba2d8578fe9a7c80ea96237dbfce795",
     "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#4f2de1941ee0d2382d656ee5c825d9593dbb26b9",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",

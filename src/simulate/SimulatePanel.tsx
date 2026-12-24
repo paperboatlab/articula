@@ -83,12 +83,13 @@ export function SimulatePanel(o: SimulatePanelProps) {
   // the icon tools are drawn from their first visit on, and then stay as they were left
   const [seen, setSeen] = useState(false);
   if (icon && !seen) setSeen(true);
+  const side = fit.panel("r");
   return (
     <Panel
       help={HELP.simulate}
       side="right"
       width={simWidth}
-      {...fit.panel("r")}
+      {...side}
       className={`simside focus-${focus}`}
       content={icon ? "icon" : "simulate"}
       contents={[
@@ -113,6 +114,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
               <Simulate
                 slot={simSlot}
+                inView={!icon && focus !== "code" && (!side.hidden || !!side.overlay)}
                 actions={actions}
                 model={model}
                 models={shownDocs.map((d) => d.name)}

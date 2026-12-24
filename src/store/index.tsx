@@ -775,7 +775,12 @@ export function useStudioStore(
       onSharedLine: (fn) => omc.onLine(fn),
       sharedResult: (run) => omc.op("run_result", { run }),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
-      heldInputs: (model) => omc.op<{ inputs: Record<string, number[]> }>("inputs", { model }).then((r) => r.inputs),
+      async heldInputs(model) {
+        const as = current.current;
+        await queue.current; // an edit on its way goes first, and the model it leaves is asked about then
+        if (current.current !== as) throw new Error("edited since");
+        return (await omc.op<{ inputs: Record<string, number[]> }>("inputs", { model })).inputs;
+      },
       async readSetup(model) {
         const names = async (ann: string) =>
           list(parseValue(await omc.call(`getAnnotationNamedModifiers(${model}, "${ann}")`).catch(() => "{}")))

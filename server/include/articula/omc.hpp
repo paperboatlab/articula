@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -119,6 +120,8 @@ class Omc {
   // asked for a run (guard.hpp).
   std::string call(std::string_view expr);
   std::string call(std::string_view expr, std::chrono::milliseconds timeout);
+  // Keeps omc for this thread while what it returns lives: no other request's call comes between two of its own.
+  std::unique_lock<std::recursive_mutex> alone();
 
   // The code omc holds, where evaluating it takes the person's word (guard.hpp, allow.hpp).
   struct Held {
@@ -133,6 +136,9 @@ class Omc {
     std::map<std::filesystem::path, std::string> files;  // what the key names (allow::Contents)
   };
   Held held_code();
+  // Throws Said when the code omc holds would run or write something when evaluated, and wasn't allowed: what each call
+  // that evaluates is asked first.
+  void judge();
   // Allows the code as it is, if `key` still names it: false otherwise.
   bool allow_code(const std::string& key);
   // Allows the code as it is: a person asked to run it.
@@ -200,8 +206,6 @@ class Omc {
   std::string mode() const;
 
  private:
-  // throws Said when the code omc holds would run or write something when evaluated, and wasn't allowed
-  void judge();
   // held_code, its `file` and `cls` only when `where`
   Held look(bool where);
   // throws Said when `expr` calls a class, which would run it

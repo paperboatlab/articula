@@ -1,112 +1,313 @@
 # The station generator
 
-How Articula turns a model into the C++ of a station. What a user needs is in [[reference/export-station|Station export]].
+The station generator turns a Modelica model into a C++ program, which Paperboat then compiles into a station. This page says what becomes of each part of a model, how the program solves the equations, and where to change it. What a user needs to know is in [[reference/export-station|Station export]].
 
-## Equations solved together
+## A model and its program
 
-Most of a model's equations each give one unknown from what is known. Some must be solved together: a motor's rotor geared rigidly to a mass gives four (the mass's and the rotor's accelerations and the two forces in the gear) that each need the others. omc groups these as a *torn set*.
+Here is a tank with a pump and a drain:
 
-On the equations path a torn set that is **linear** in its unknowns is solved at each evaluation of the equations: the station assembles it as A·z = b, its coefficients computed from the state, the inputs and the props, and solves it by Gaussian elimination with partial pivoting, in a fixed order, in its own code. The station's `domain/<model>.cpp` shows each set and the equations it comes from. A set is linear when each unknown appears only added, subtracted, multiplied by an expression free of the set's unknowns or divided by one.
+```modelica
+model Tank "A tank with a pump and a drain"
+  parameter Real A = 0.5 "Area of the base in m2";
+  parameter Real k = 0.01 "Size of the drain";
+  Modelica.Blocks.Interfaces.RealInput q_in "Flow from the pump in m3/s";
+  Modelica.Blocks.Interfaces.RealOutput h(start = 0, fixed = true) "Level in m";
+equation
+  A * der(h) = q_in - k * sqrt(max(h, 0));
+end Tank;
+```
 
-A **nonlinear** set (an unknown under a function, a power, an `if` or in a product of two) is solved at each evaluation by damped Newton's method. It starts from each unknown's `start` value (0 when it has none), every time, so f is a function of the time, the state, the inputs and the props alone: the same values give the same result, bit for bit, whatever called it before. The Jacobian is derived from the equations by the generator. A step halves while it doesn't lower the largest residual, at most 10 times. The solve has converged when a full Newton step would move no unknown by more than 1e-12 of its size (or 1e-12 near zero), or by no more than 1e-8 once that step no longer lowers the largest residual (the rounding floor of an ill-conditioned set); a residual that isn't a number is never taken as lower. It gives up after 50 iterations. Then the run stops, and its log says `the nonlinear torn set of equations … did not converge at t = … in 50 iterations (|r| = …)`. A model whose start values are far from the solution can fail where a better `start` would not, as in OpenModelica. A set calling a function the generator can't differentiate is refused, with its reason.
+`articula generate Tank.mo --model Tank` writes its program into the folder `tank-cpp`. The heart of it is one function in `domain/tank.cpp`. It goes through the equations once, in the order in which OpenModelica solves them:
 
-A set can be singular at some states (a mechanism at a dead point). There the run stops, and its log says `the torn set of equations … is singular at t = …`: a pivot was zero, not a number, or at most 1e-12 of its equation's largest coefficient (so an equation written in small units is not taken for a singular one).
+```cpp
+Vars eval(double t, const State& x, const Values& in, const Params& p_) {
+  Vars v;
+  v.q_in = get_or(in, "q_in");
+  v.der_h = ((v.q_in - (p_.k * std::sqrt(std::max(x[0], 0.0)))) / p_.A);
+  return v;
+}
+```
 
-## The initial state
+`x` holds the states, `in` the inputs and `p_` the parameters. The derivatives, the outputs, the events and the shapes all come from what `eval` returns. {menu}`View > Causal ODE (C++)` shows this file for the open model.
 
-A state with `fixed = true` starts at its `start` value, which is a prop of the station (`<state>_start`). The others start where the model's `initial equation` section puts them: the station solves the initial equations for them when it starts, by the same damped Newton, from their `start` values, at t = 0 with the inputs at 0 (no input has arrived yet). A variable other than a state with `fixed = true` (a mass's position, when omc picked a spring's stretch for the state) is held at its `start` value there too, as in OpenModelica. `homotopy(actual, simplified)` takes the actual expression. The Jacobian is by forward differences, column by column in a fixed order, so the same props give the same initial state, bit for bit. If it doesn't converge, the run stops at its start and its log says `the initial problem for … did not converge at t = 0 …`. An `assert` or `terminate` in an `initial equation` section is a check, not an equation: it isn't counted.
+## From the model to the files
 
-**The inputs at the start differ from OpenModelica's.** Simplicial makes the station from its props before any input arrives, so the initial equations see every input at 0. OpenModelica solves them with the inputs' values at the start time. With `initial equation der(x) = 0` and `der(x) = u - x`, a station whose input u is 1 at t = 0 starts at x = 0, where OpenModelica starts at x = 1. A model whose initial state depends on an input that isn't 0 at the start needs a start value that says so until the station can be given its inputs before it starts.
+1. OpenModelica checks the model. One that has errors goes no further.
+2. A model with parts of `MultiBody` is built once and started, to find its [shapes](#shapes).
+3. Parameters that OpenModelica would build into the equations are marked, so that they stay parameters: [Properties and names](#properties-and-names).
+4. OpenModelica writes the equations in solving order (`dumpXMLDAE` at the stage `backEnd`). The flat model (`instantiateModel`) gives what is missing there: the initial equations, and all branches of a `when`.
+5. The C sources of external functions are looked up and copied.
+6. The icon and the connectors are read, and the files are written.
 
-The initial equations must be as many as the states not fixed. Where they are fewer or more, or the model has an `initial algorithm`, it isn't a station, and the export says why. A model with no initial equations at all starts each state not fixed at its `start` value, as OpenModelica does (with a warning), and the export's notes name each one.
+What the program can't hold ends the export with a reason: [[reference/export-station#what-a-station-cannot-take|What a station cannot take]]. The folder has these files:
+
+| File | What is in it | When you generate again |
+| --- | --- | --- |
+| `domain/<name>.cpp`, `.hpp` | The model | Written again |
+| `domain/externals/` | The C of the external functions | Emptied and written again |
+| `main.cpp`, `CMakeLists.txt` | The program around the model | Written again |
+| `modelica/<Model>.mo` | The model as text | Written again |
+| `station.toml`, `descriptor.toml`, `README.md` | The name of the station, the flow it opens with, some words on it | Kept, with your changes. Only the view of the station follows when the model gets shapes or loses them |
+| `build-wasm/` | The compiled module | Removed, so that an old module never goes with new sources |
+
+## The model class
+
+The program holds the model as a class of its own, derived from `paperboat::Model`. In a run, Simplicial's solver takes the steps, for the model and the blocks around it together, and calls these functions:
+
+| Function | What it gives |
+| --- | --- |
+| `derivatives(t, x, in)` | The derivatives of the states, at each stage of the solver |
+| `outputs(t, x, in)` | The outputs of the block, at the time and the state that the run passes. So a trial step that the solver throws away leaves no trace in them |
+| `feedthrough()` | Whether an output depends on an input at the same moment. If it does, `outputs` gets the inputs, and the block counts in an algebraic loop. If not, a controller can close a loop around it |
+| `states()` | The name and unit of each state, in OpenModelica's order, which isn't always the order in the model |
+| `linear()` | The matrices A, B, C and D, only in a **Linear station**. They are read from its properties, so a changed `A[1,1]` changes them too |
+| `read()` | The outputs from the state alone, at t = 0 and without inputs, for the end of a run or a log |
+| `events()`, `on_event()`, `discrete_states()` | Only in a model with [events](#events): the functions that announce an event, what happens at one, and the names of the discrete state |
+| `entities()` | The [shapes](#shapes), where they are now |
+
+An output has *feedthrough* when it reads an input through the equations. One that equals a state, or a state times a parameter, has none. In a set of equations that are solved together, each unknown reads all that the set reads. A value that is held between events isn't an input. For a linear station, the matrix D decides.
+
+In a [step flow](pb:simplicial/guides/write/write-a-step-flow) the model takes one step of its own at each tick of the clock, and its outputs are those at the end of the step.
+
+[C++ API](pb:simplicial/reference/cpp-api) describes the class `Model`.
+
+## Equations that are solved together
+
+Most equations give one unknown from values that are already known. Some need each other. In this divider, the current `i` depends on the voltage `v`, and `v` on `i`:
+
+```modelica
+  u - v = R1 * i;
+  v = R2 * i + x;
+```
+
+OpenModelica hands them over as one *torn set*. The program solves the set each time it goes through the equations:
+
+```cpp
+  // the torn set of equations 1, 2, linear in i v
+  double torn_1_a[] = {(-(1.0 * p_.R1)), (-1.0), (-(1.0 * p_.R2)), 1.0};
+  double torn_1_b[] = {-(v.u), -((-x[0]))};
+  solve_torn(torn_1_a, torn_1_b, 2, "the torn set of equations 1, 2", t);
+```
+
+| | Linear set | Nonlinear set |
+| --- | --- | --- |
+| Which one | Each unknown is only added, subtracted, or multiplied or divided by something without an unknown of the set | An unknown stands in a function, a power or an `if`, or two are multiplied |
+| How | Gaussian elimination with partial pivoting | Newton's method with damping. The derivatives are worked out from the equations when the program is written |
+| Where it starts | It needs no start | At the `start` value of each unknown, or at 0 |
+| When it is done | After one pass | When a full step moves no unknown by more than 1e-12 of its size |
+| When it fails | A pivot is 0, not a number, or at most 1e-12 of the largest coefficient in its equation | After 50 steps, or when its matrix is singular |
+
+The size counts as 1 for an unknown close to 0. A step that doesn't make the largest error smaller is halved, up to ten times. When a full step of 1e-8 or less doesn't make it smaller either, only the rounding of the computer is left, and the search is done. An error that isn't a number never counts as smaller. The limit for a pivot is measured in each equation by itself, so one with small units isn't taken for a singular one.
+
+The search begins at the `start` values at every pass, and not at the last solution. So the same time, state, inputs and parameters always give the same result to the last digit, whatever was computed before. The price is that a start value far from the solution can fail where a better one works, as in OpenModelica.
+
+When a set fails, the run stops, and its log says one of these:
+
+```text
+the torn set of equations 15, 14 is singular at t = 0.5
+the nonlinear torn set of equations 3, 1, 2 did not converge at t = 0.5
+in 50 iterations (|r| = 0.12)
+```
+
+A nonlinear set that calls a function the generator can't differentiate stops the export.
+
+## The start
+
+| The state | Where it starts |
+| --- | --- |
+| Its `start` is a number | At the property `<state>_start`, whether it says `fixed = true` or not |
+| Its `start` is a parameter or a formula | At that value, so it follows the parameter |
+| An `initial equation` sets it | Where the equation puts it. The search for that place begins at the `start` value, which becomes no property |
+
+The station solves the initial equations when it is made, with the same Newton's method, at t = 0. No signal has reached it at that moment, so every input counts as 0. **Here a station differs from OpenModelica**, which takes the value that an input has at the start. With `der(x) = u - x`, the initial equation `der(x) = 0` and an input `u` of 1, OpenModelica starts at x = 1 and the station at x = 0. Such a model needs a start value that says where it begins.
+
+A model with initial equations needs one for each state that isn't fixed. With more or fewer, or with an `initial algorithm`, it can't be a station. These points decide what counts:
+
+- A variable with `fixed = true` that isn't a state is held at its `start` value like an initial equation. That happens to the position of a mass when OpenModelica has taken the stretch of a spring as the state.
+- An `assert` or `terminate` in the section is a check and doesn't count.
+- `homotopy(actual, simplified)` stands for `actual`.
+
+The derivatives for this search are differences, one unknown after the other, so that the same properties always give the same start. If the search fails, the run ends at once with *the initial problem for … did not converge at t = 0*.
 
 ## Events
 
-On the equations path a relation outside `noEvent` and `smooth` (`x < lo`, `time >= 2`) holds its value between events, as in OpenModelica, so the equations stay smooth inside a solver step. A sign change of its `a - b` is an event: Simplicial locates it inside the step and ends the step there. At an event the station runs Modelica's event iteration. It takes the discrete variables and the relations from the equations, with `pre(v)` reading the round before, until none changes. The relation that crossed takes the side it crossed to, and one exactly at zero keeps its value. After 100 rounds the run stops, and its log says `the event iteration at t = … did not settle in 100 rounds`. `edge(b)` and `change(v)` read `pre` too.
+A comparison such as `T > high`, in Modelica a *relation*, keeps its value between two events. So the equations have no jump inside a step of the solver. This is the part of a thermostat that switches:
 
-Simplicial fires an event when a function goes from one side into or through zero, never when it leaves an exact zero that no event put there. So the station reports a relation whose `a - b` is exactly zero on the side its held value has. A relation at zero on a step's end (`time >= 1` with steps of 0.25 s) then turns at the start of the next step, at most 1e-12 s later. One that starts at zero (`v > 0` with `v` starting at 0) turns as `v` leaves zero.
+```modelica
+  when T > high then
+    heating = false;
+  elsewhen T < low then
+    heating = true;
+  end when;
+```
 
-The discrete variables and the held relations are the station's discrete state. A solver doesn't see them, and the model's states don't include them. **Path** `Auto` takes the equations path for a model with events.
+For each relation the program gives Simplicial a function that changes its sign when the relation changes:
 
-A `when` clause runs at the event where its condition becomes true. Its first branch (`when`, then each `elsewhen`) whose condition rises runs. It assigns discrete variables from `pre` values, and its `reinit(x, e)` sets a state once the round ends, with `pre(x)` in `e` reading x before the event. A discrete variable a `when` clause assigns holds its value between events. At the start, only a `when initial()` clause runs; a condition that is already true then runs only when it becomes true again, as in OpenModelica. `assert` in a `when` clause is a check and is skipped. omc's equation dump keeps only the first branch of a clause, so Articula reads the clauses from the flattened model. A `when` on a vector of conditions (`when {a, b}`) runs when any of them becomes true. A clause's equations hold together: each reads the new value of a variable another of them assigns (a `CombiTimeTable`'s `nextTimeEvent` from the `nextTimeEventScaled` just found), so they run in the order they read each other, and equations that read each other in a loop are refused.
+```cpp
+  return {
+      (x[0]) - (p_.low),  // T < low
+      (x[0]) - (p_.high)  // T > high
+  };
+```
 
-What the equations path refuses is listed in [[reference/export-station#what-a-station-cannot-take|What a station cannot take]].
+Then this happens:
 
-A relation inside a nonlinear torn set is evaluated as it is, without an event, since the Newton solve reads it at each iterate. OpenModelica makes an event of it, so the export's notes name the relation. `pre(v)` there reads the discrete state, which holds through the solve.
+1. Simplicial finds the moment at which one of them changes its sign, and ends the step there.
+2. The relation takes the side to which it has crossed.
+3. The program computes the relations and the discrete variables from the equations, round after round, until none of them changes. This is Modelica's *event iteration*. In it, `pre(v)` is the value from the round before, also for `edge(v)` and `change(v)`.
+4. In the round in which the condition of a `when` becomes true, its equations run. Of `when` and its `elsewhen` branches, the first one that becomes true runs. A `reinit` sets its state when the round is over, and `pre(x)` in it is the value before the event.
+5. After 100 rounds without an end the run stops with *the event iteration at t = … did not settle in 100 rounds*.
+
+The discrete variables and the relations are the *discrete state* of the station. The solver doesn't see it, and `states()` doesn't list it. A discrete variable that a `when` sets holds its value until the next event.
+
+| In the model | What the station does |
+| --- | --- |
+| A condition that is true from the start | Its `when` runs when the condition becomes true again, as in OpenModelica. Only `when initial()` runs at the start |
+| `when {a, b}` | Runs when one of them becomes true |
+| Several equations in one branch | Each reads the new values of the others, so they run in that order. A loop among them is refused |
+| `assert` in a `when` | Left out |
+| `noEvent`, `smooth` | No event. The relation inside is computed as it is |
+| A relation inside a nonlinear set | No event either, since the search tries values on both sides. OpenModelica makes one, so the export names the relation in a note. `pre(v)` keeps the held value |
+| A relation whose two sides are equal | It keeps its value until they differ |
+
+Simplicial sees an event when a function reaches or passes 0, and none when it leaves a 0 that no event has put there. So the program reports a function that is 0 with the sign that fits the value of its relation. `v > 0` with a `v` that starts at 0 then turns when `v` leaves 0. And `time >= 1`, with steps of 0.25 s, turns at the start of the step after 1 s, at most 1e-12 s late.
 
 ## External functions
 
-A function declared `external "C"` runs in the station as C, compiled from its sources into the station. The export finds its C where Modelica says, wherever its library lies:
+A function with `external "C"` runs in the station too, compiled from its source. This one is in a package `Ext`:
 
-- its `Include` annotation, and each file it includes with a quoted `#include "…"`, found beside the including file or in its `IncludeDirectory` (by default `modelica://<Library>/Resources/Include`);
-- each name in its `Library` annotation as a source file, `<name>.c`, in its `SourceDirectory`, else `modelica://<Library>/Resources/Source`, else `Resources/C-Sources` (where the Modelica Standard Library keeps its own), with what it includes. `m`, the C maths library, is the C library's own.
-- the Modelica Standard Library's own libraries are several files each, as its `Resources/C-Sources/readme.txt` lists them: `ModelicaStandardTables` is `ModelicaStandardTables.c` and `ModelicaStandardTablesUsertab.c`, `ModelicaExternalC` is `ModelicaFFT.c`, `ModelicaInternal.c`, `ModelicaRandom.c` and `ModelicaStrings.c`. Each is copied whole, and begins with the switches the MSL's C offers for a place with no file system, clock or process id (`NO_FILE_SYSTEM`, `NO_TIME`, `NO_PID`, and `DUMMY_FUNCTION_USERTAB`: a table comes from the model, never from `usertab()`), since a station's module has none of them. `ModelicaIO`, `ModelicaMatIO` and `zlib` read and write files: a table reaches them only to read itself from a file, which those switches compile out, so they aren't copied. A function of their own is refused.
+```modelica
+function twice
+  input Real x;
+  output Real y;
+  external "C" y = ext_twice(x)
+    annotation(Include = "#include \"ext_twice.h\"", Library = "ext_twice");
+end twice;
+```
 
-Each file is copied into the station's `domain/externals/`, under `<Library>/include/` or `<Library>/lib/`, its includes pointed at the copies. A `.c` file pulled in by an `#include` is renamed `.c.inc`, so only a library's sources are compiled on their own. Beside them, `domain/externals/<station>_externals.c` holds the model's `Include` texts and one wrapper per function, which calls it as its external clause says, with the types Modelica's external interface gives (MLS 12.9.1): a `Real` input passed as `double`, an `Integer`, `Boolean` or enumeration input as `int`, a `String` as `const char*`, an array as a pointer to its elements in row-major order (`const double*`, `const int*`) with its sizes (`size(a, k)`, a `size_t`), an external object as `void*`, and an output passed by pointer when the clause names it. A library that includes `ModelicaUtilities.h` and has none of its own gets Articula's. All of this is C, compiled as C, both into the station's program and into its module, so it may use C that isn't C++. `domain/externals/` is rewritten on every export.
+The station gets its C and one file that calls it:
 
-`ModelicaUtilities.h`'s functions are the station's: `ModelicaMessage` and `ModelicaWarning` write to the station's log, and `ModelicaError` ends the run with its message, as a singular torn set does.
+```text
+domain/externals/Ext/include/ext_twice.h
+domain/externals/Ext/lib/ext_twice.c
+domain/externals/amplifier_externals.c
+```
 
-The equations path takes an external function whose inputs are `Real`, `Integer`, `Boolean` or enumeration scalars or arrays, `String` values and external objects, with one `Real`, `Integer` or `Boolean` output. An array argument is a parameter array omc has scalarised (`table[1,1]` …), or an array written out (`{a, b}`, `[a, b; c, d]`). A `String` argument is a constant: a literal, or a parameter bound to one. These it refuses, naming the function and the reason:
+### Where the C comes from
 
-- a function whose library comes as a binary only: no `<name>.c` in any of the folders above (the message names the library and the folders);
-- a function whose C includes a file lying outside its library's include and source folders (the message names the file): the station carries only what is copied into it, so nothing is read from this computer when it is built;
-- a record argument, an array or `String` output, more than one output, or a `String` argument computed from other values;
-- a language other than C (`external "FORTRAN 77"`);
-- an external call passing an expression other than an input, an output or an array's size (`size(x, 1)`).
-
-## External objects
-
-An external object (`ExternalObject`, an MSL table's `tableID`) is made once, when the station's model is made from its props: its constructor runs with the parameters it is bound to, and the object is held with them. Its destructor runs when the model goes. Each function the equations call with it gets the object's pointer. An object's C may keep state between calls, as a `CombiTimeTable` keeps the interval its last time event left it in.
-
-## The Modelica Standard Library's tables
-
-`CombiTable1Ds` and `CombiTimeTable` take the equations path when their table is given in the model (`table = [0, 0; 1, 2]`, `tableOnFile = false`), and so do the other tables built the same way (`CombiTable1Dv`, `CombiTable2Ds`). They run the MSL's own C, so a station interpolates and extrapolates as OpenModelica does.
-
-A `CombiTimeTable` makes its time events through a `when` on a vector of conditions, `when {time >= pre(nextTimeEvent), initial()}`. The relation `time >= pre(nextTimeEvent)` is held like any other, so the run ends a step where time reaches the table's next point (to within 1e-12 s of it), and the event iteration finds the next point. A jump in the table falls between two steps, as in OpenModelica, wherever the run's clock lies.
-
-A table read from a file (`tableOnFile = true`) is refused: a station's module has no file access, so the message asks for the table in the model.
-
-## Outputs on the equations path
-
-On the equations path the station is the model's ODE: its state x, the derivatives f(t, x, u) and the outputs g(t, x, u), each a function of the time, the state and the inputs u. On the run's solver (the default) Simplicial integrates x with the flow's other states and evaluates f at each of the solver's stages. The block's outputs are g, evaluated by the run at each pass's own time and state, and at its own inputs when an output reads one: an adaptive solver's trial points and rejected steps, a stage's order or a discrete input changing at a hit (a Step at 0.5 s) don't change them. When the run steps the model instead (under a Step flow), they are g at the end of each step.
-
-## The generated model class
-
-The station's `domain/<model>.cpp` holds the model as a `paperboat::Model`. Besides the derivatives, it overrides:
-
-| Override | What it gives the run |
+| In the annotation | What is copied |
 | --- | --- |
-| `outputs(t, x, in)` | g at the time, the state and the inputs the run passes: the block's outputs. |
-| `feedthrough()` | Whether an output reads an input, through the model's equations (an output equal to a state, or to a state times a parameter, does not; each unknown of a torn set reads all that the set reads); on a **Linear station**, whether D has a nonzero entry, from its props as they are. With feedthrough the run passes each pass's inputs to `outputs()` and counts the block in an algebraic loop; without, it reads the outputs before the pass and passes no inputs, so a strictly proper plant (D = 0) closes a loop with a controller as an ODE. |
-| `states()` | Each state's name and unit, in the order the state vector holds them (omc's order, which is not always the declaration's). |
-| `linear()` | Only on a station exported as **Linear station**: its exact A, B, C and D, row by row over the states as `states()` names them and the block's inputs and outputs, so Simplicial need not linearise it again. They are read from its props (`A[1,1]` …), so a changed entry changes `linear()` as it changes f and g. |
-| `read()` | A readout of the state alone, g at t = 0 with no inputs (the end of a run, a log). Runs read `outputs()`. |
-| `events()`, `on_event()`, `discrete_states()` | Only on a station with events ([Events](#events)): its held relations' functions, the event iteration at an event, and the names of its discrete state. A value held in the discrete state is no input, so an output that reads one has no feedthrough through it. |
+| `Include` | Its text, and every file that it includes with `#include "…"`. It is looked for beside the file that includes it, and in `IncludeDirectory`, which is `modelica://<Library>/Resources/Include` when nothing is said |
+| `Library = "name"` | `name.c` from `SourceDirectory`, from `Resources/Source` or from `Resources/C-Sources`, with what it includes |
+| `Library = "m"` | Nothing. The mathematics of C is there already |
+| A `Library` of the Modelica Standard Library | All files that belong to it. For `ModelicaStandardTables` these are `ModelicaStandardTables.c` and `ModelicaStandardTablesUsertab.c`, for `ModelicaExternalC` they are `ModelicaFFT.c`, `ModelicaInternal.c`, `ModelicaRandom.c` and `ModelicaStrings.c` |
 
-## The station module
+The files go to `include` or `lib` in a folder with the name of the library, and their `#include` lines point to the copies. A `.c` file that another file includes is called `.c.inc`, so that it isn't compiled a second time.
 
-A station runs from its module, `station.wasm`, in Simplicial and, through JulixBase.jl, in Julix. It is the generated sources compiled to WebAssembly in Paperboat's build image by `paperboat module build <station dir>`, which puts it in the station's `build-wasm/` folder with `station.wasm.json` beside it. **Station** and **Linear station** build it and pack it, and the `.pst`'s `PACKAGE.json` gets a `module` entry:
+A station has no files, no clock and no number of a process. So the C of the Modelica Standard Library is compiled with the switches that it has for such a place: `NO_FILE_SYSTEM`, `NO_TIME`, `NO_PID` and `DUMMY_FUNCTION_USERTAB`. `ModelicaIO`, `ModelicaMatIO` and `zlib` only read and write files. They aren't copied, and a function of theirs is refused.
 
-| Key | Meaning |
+### How a function is called
+
+`amplifier_externals.c` has a small function for each external one. It passes the values as Modelica's specification says:
+
+| In Modelica | In C |
 | --- | --- |
-| `path` | The module in the archive: `station.wasm`, at its top. |
-| `sha256` | The module's SHA-256; unpacking refuses a module whose bytes differ. |
-| `abi` | The station module interface it exports (`paperboat/system.h`). |
-| `build_image` | What built it: the build image's name and version. |
+| `Real` | `double` |
+| `Integer`, `Boolean`, an enumeration | `int` |
+| `String` | `const char*` |
+| An array | A pointer to its elements, row by row: `const double*` or `const int*`. `size(a, 1)` is a `size_t` |
+| An external object | `void*` |
+| An output that is named in the call | A pointer |
 
-Each export generates the station afresh and removes an older `build-wasm/`, so a module built from the last export's sources is never packed with this one's.
+Everything here is compiled as C, so it may use what C++ doesn't know. `ModelicaMessage` and `ModelicaWarning` write to the log of the station, and `ModelicaError` ends the run with its text. A library that includes `ModelicaUtilities.h` and doesn't bring it gets Articula's.
 
-## Building the module
+An array must be a parameter, or be written out as `{a, b}` or `[a, b; c, d]`. A `String` must be a text in quotation marks, or a parameter bound to one. The export refuses a function and says why when
 
-The export runs `paperboat module build` on the generated station before it packs it. The build runs in Paperboat's build image (the `wasm-build` runtime), pulled on first use and then used offline, so packing needs podman or docker and no compiler. The output shows in the log and stays in `articula_<model>.module.log` in the temporary folder. When the module cannot be built, the export fails with Paperboat's words and writes no `.pst`. The module is built from the station's `main.cpp` and `domain/`, the external functions' C included.
+- its library comes only as a binary, without `name.c` in the folders above,
+- its C includes a file from outside the folders of its library, because the station has only what was copied,
+- it takes a record or a text that is computed, or gives an array, a text or more than one result,
+- it isn't written in C, as with `external "FORTRAN 77"`,
+- its call passes a formula instead of an input, an output or a size.
 
-## Shapes, names and props
+### External objects and tables
 
-## The C++ you can read
+An `ExternalObject`, such as the data of a table, is made once, when the station is made from its properties. Its destructor runs when the station goes. Every function that gets the object gets the same pointer, so its C can remember something between two calls.
 
-The station's `domain/<model>.cpp` holds the sets and equations. **View > Causal ODE (C++)** shows the same kind of source for the open model.
+`CombiTimeTable`, `CombiTable1Ds`, `CombiTable1Dv` and `CombiTable2Ds` run the C of the Modelica Standard Library in this way. So a station reads between and beyond their points as OpenModelica does. The table must be in the model. One that is read from a file is refused.
+
+A `CombiTimeTable` finds its next point in a `when` with two conditions, `when {time >= pre(nextTimeEvent), initial()}`. This is a relation like any other. The step of the solver ends where the time reaches the point, to within 1e-12 s, so a jump in the table lies between two steps. If such an event fails, the table gets back what it remembered before.
+
+## Shapes
+
+The bodies and joints of `MultiBody` move in Simplicial as they do in Articula's own 3D view. The list of the shapes comes from OpenModelica's animation (`-d=visxml`). For each one, the program computes 24 values from the variables of the model: how it is turned, where it is, and its size.
+
+- Boxes, spheres and cylinders are drawn as they are. Cones, pipes, gears and springs become cylinders of the same length and width, and a shape from a CAD file its box.
+- They are drawn at the time and with the inputs that the run has reached.
+- A value that the equations don't have counts as 0, and the export names it in a note.
+- The arrows and letters of the `World` are left out.
+- The camera starts where it sees all shapes at their first position.
+
+A model without shapes has no scene.
+
+## Properties and names
+
+The name of a station is the name of the model in small letters with hyphens: `MotorMSD` becomes `motor-msd`. The program calls itself by the same name, so Simplicial opens a flow that was saved with the station without a question.
+
+A `parameter Real` of the model becomes a property of the station's object, in the code a *prop*. What depends on it follows when somebody changes it. That needs some care, because OpenModelica builds a parameter into the equations when it decides how the model is put together. It does the same with every parameter that this one is computed from. `LimPID` is an example: it compares its limit `yMax` with its start value in an `if`. In a model with `yMax = umax`, the parameter `umax` would be gone.
+
+So the generator works on a copy of the model, `<Model>__articula_station`, in which these parameters have the mark `annotation(Evaluate = false)`. The copy is in OpenModelica's memory only and goes at the end of the export, also when you cancel it. Your model and its file stay as they are.
+
+Some parameters can't be kept. That is so for one that decides whether a part exists, and for every `Integer` or `Boolean` one that shapes the model. They are fixed, and the export says so:
+
+```text
+note: parameter n = 3 is fixed in the station, not a prop: omc evaluates it, as it
+decides the model's structure (change it in the model and export again)
+```
+
+## The module
+
+For a `.pst` file, the export calls `paperboat module build` on the folder. It compiles `main.cpp` and `domain` to WebAssembly in Paperboat's build image, which is downloaded the first time, and puts `station.wasm` into `build-wasm`. That needs Podman or Docker, and no compiler. Simplicial runs this module, and Julix does too, through JulixBase.jl.
+
+What the build says is shown during the export and stays in the folder for temporary files, as `articula_<model>.module.log`. If the build fails, the export ends with Paperboat's reason and writes no `.pst`.
+
+`PACKAGE.json` in the `.pst` describes the module:
+
+| Key | What it is |
+| --- | --- |
+| `path` | Its place in the file, `station.wasm` |
+| `sha256` | Its checksum. A module with another one isn't unpacked |
+| `abi` | The version of the interface between a module and the program that runs it |
+| `build_image`, `build_digest` | The image that built it |
+| `sources` | A checksum of the C++ and C it was built from |
+
+[Write a station](pb:paperboat/develop/stations) and [Station modules](pb:simplicial/technical/station-modules) have the rest.
+
+## Change the generator
+
+All of it is in `server/src/generate.cpp`:
+
+| Where | What it does |
+| --- | --- |
+| `generate()` | Goes through the [steps](#from-the-model-to-the-files) above |
+| `parse_dae()` | Reads the equations that OpenModelica has written |
+| `SpecBuilder` | Makes the description of a station from them: properties, inputs, outputs, states, sets and events |
+| `Translator` | Turns one Modelica expression into C++ |
+| `find_c()` | Finds the C of external functions |
+| `multibody_shapes()` | Finds the shapes and places the camera |
+| `ode_cpp()` | Writes `domain/<name>.cpp` |
+
+A quick way to work on it is to write a small model, call `articula generate`, and read the file it gives. The tests are in `server/tests/generate_test.cpp`, for names, expressions and what is refused, and in `server/tests/station_test.cpp`, which compiles stations and runs them. This runs the second kind:
+
+```sh
+npm run build:server
+scripts/sandbox.sh -- server/build/articula_tests "[station]"
+```
+
+They need `paperboatd`, CMake, Ninja and Simplicial's C++ library, whose place is in the variable `Paperboat_DIR`. A test that misses something is skipped and says what.
 
 ## See also
 
-- [[reference/export-station|Station export]]
-- [[technical/architecture|Architecture]]
+- **Topics:** [[guides/share/export-a-station|Export a station]]
+- **Concepts:** [[concepts/stations|Stations]], [[concepts/balance|Balanced models]]
+- **Reference:** [[reference/export-station|Station export]], [[reference/commands|Commands]]
+- **For developers:** [[technical/architecture|Architecture]], [C++ API](pb:simplicial/reference/cpp-api)

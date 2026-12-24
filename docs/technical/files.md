@@ -1,21 +1,48 @@
 # What the server reads and writes
 
-The limits the server keeps on files.
+Articula's server works on your files with your own rights. This page says which files it touches, how it writes one, and what a guest of a shared hub can reach. The rules are in `server/src/files.cpp` and `server/src/shared.cpp`.
 
-## Writing
+## What it reads
 
-- A save writes inside the open folder or hub only.
-- **Save as** may go outside only when the path came from the system's Save dialog of a Paperboat window, ends in `.mo`, is not inside a loaded library or Paperboat's own folder or install, and is not a symlink that points elsewhere. The folder then switches to it.
-- A save changes the class's own text and keeps every other byte of the file.
+Articula reads the files in the open folder or hub, and those of the libraries that it has loaded. A library can't be changed.
 
-## Reading
+It follows a path to its end before it opens the file. One that leads out of these places, with `..`, as an absolute path or through a link in the folder, is refused with *… is outside the workspace …*.
 
-A file is read from the open folder or hub, or from a loaded library, where it is read-only. Nothing else is reached: not `..`, not another absolute path, not a symlink out of those places.
+OpenModelica sees less, because it runs in a container. It gets the open folder, a work folder, the packages of the folder and your libraries. The last two are there to read only.
 
-## Shared hubs
+## What it writes
 
-In a shared hub a guest reads and writes only hub files, none hidden and none through a link, and never the hub's packages or a hub inside it. A guest sees paths from the hub's root, and the host's home as `~`.
+| What | Where it goes |
+| --- | --- |
+| What you save, and new classes, pictures and data | Into the open folder or hub |
+| What you delete in **Files** | Into the trash of the folder or hub: [[reference/formats#what-articula-keeps-for-itself\|File formats]] |
+| **Save as** | Into the open folder, or to another place that you choose in the system's own dialog. There it must be a `.mo` file, and no link, and it can't lie in a library or in Paperboat's own folders. Articula then opens that folder |
+| An export | In a hub, into the hub. In a folder, also to any other place that you type or choose. A file that is there already is replaced only when you say so |
+| What Articula remembers | Into Paperboat's folder: the recent models, the settings, and which code you have allowed |
+| Programs and logs of a build | Into the folder for temporary files, with names that begin with `articula` |
+
+Nothing is written into an example, wherever it lies.
+
+## How a file is written
+
+- **As a whole.** The new text goes into a second file beside the old one. When it is safely on the disk, it takes the place of the old one. If something goes wrong on the way, such as a full disk, the old file is still there as it was, and a message says *cannot write …* with the reason.
+- **Only where it changed.** A change on the diagram is made in the text of the class. All other bytes of the file stay, with your comments, the order and the ends of the lines.
+- **Not over the work of others.** If another program has changed the file since Articula read it, both changes are kept. When they changed the same thing, Articula asks you which one stays.
+- **Not against its rights.** A file or folder that is read-only stays untouched.
+
+## In a shared hub
+
+The guests of a [[guides/share/work-in-a-shared-hub|shared hub]] work through the host's server, so it is stricter with them:
+
+- A guest reads and writes files of the hub only. Hidden files, such as those in `.paperboat`, and files behind a link are left out.
+- The packages of the hub, and a hub that lies inside it, are changed by the host only. The host's computer installs them.
+- A guest sees each path from the folder of the hub, and the host's home folder as `~`. So no path shows the name of the host's account.
+- A guest's questions to OpenModelica can only read. What a guest draws goes into the text of the file.
+- A run needs the host's permission, because it starts a program on the host's computer.
 
 ## See also
 
-- [[guides/share/work-in-a-shared-hub|Work in a shared hub]]
+- **Topics:** [[guides/organise/open-and-save|Open and save models]], [[guides/share/work-in-a-shared-hub|Work in a shared hub]]
+- **Concepts:** [[concepts/workspaces|Folders and hubs]], [[concepts/openmodelica|OpenModelica and Articula]]
+- **Reference:** [[reference/formats|File formats]]
+- **For developers:** [[technical/architecture|Architecture]]

@@ -19,7 +19,7 @@ Whoever opens the file needs Simplicial and nothing more.
 | `RealInput` | An input of the block |
 | `RealOutput` | An output of the block |
 | A parameter, unless you keep it back | A property of the thing, to be changed in Simplicial |
-| A start value with `fixed = true` | A property too: `h_start` for the variable `h` |
+| The start value of a state, such as `h(start = 0)` | A property too: `h_start` |
 | The bodies of a `MultiBody` model | The scene, drawn in 3D |
 | Everything else | Not visible |
 
@@ -29,7 +29,7 @@ During a run, Simplicial's solver takes the steps, for your model and for the bl
 
 ## The start
 
-A flow starts before anything has reached the inputs. So the station begins with every input at zero, while OpenModelica begins with the value that the input has at the start. For most models it makes no difference. It does for one that starts *in balance*, such as a tank whose level should be constant for the inflow it gets. Give such a model start values with `fixed = true` instead.
+A flow starts before anything has reached the inputs. So the station begins with every input at zero, while OpenModelica begins with the value that the input has at the start. For most models it makes no difference. It does for one that starts *in balance*, such as a tank whose level should be constant for the inflow it gets. Take the initial equation out of such a model and give it a start value instead.
 
 ## What can't be a station
 

@@ -51,12 +51,12 @@ In Simplicial it is a block with the input `on` and the outputs `T` and `warm`. 
 | A parameter that follows from others, `tau` | No property. When you change `C`, it follows |
 | A parameter of a part | No property. [[guides/write/set-parameters\|Join it to a parameter of the model]] to make it one |
 | A parameter that decides how the model is built: the size of an array, or whether a part is there | No property. It keeps its value, and the export says *parameter n = 3 is fixed in the station* |
-| A start value, `T(start = 18)` | A property, `T_start`. That of `joint.phi`, inside a part, is `joint_phi_start` |
+| A start value, `T(start = 18)` | A property, `T_start`. That of `joint.phi`, inside a part, is `joint_phi_start`. One that is a parameter, `T(start = T0)`, follows it |
 | An `assert` | Nothing. The station goes on where a run in Articula would stop |
 | The icon | The face of the block |
 | Bodies of `MultiBody` | A scene in 3D. Boxes, spheres and cylinders look as they do in Articula. Pipes, gears and springs become cylinders, and shapes from a CAD file boxes |
 
-A station begins before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations at its start with every input at 0.
+A station begins before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations at its start with every input at 0. The states they decide have no property for their start.
 
 ## Library parts in a station
 

@@ -239,24 +239,19 @@ test("undo of a Delete gives a part and its wire back as they were declared, and
       assert.equal(await wires.count(), 1, `${part}'s wire`);
     }
     assert.equal(fs.readFileSync(file, "utf8"), KEPT);
-    // saved without it, and undone after that: the declaration as it was, where it stood
+    // saved without it, and undone after that
     await press("a", "Delete");
     await markOf(page, true);
     await page.waitForTimeout(1000);
     await page.keyboard.press("ControlOrMeta+s");
     await markOf(page, false);
-    const without = fs.readFileSync(file, "utf8");
-    assert.doesNotMatch(without, /Gain a/);
+    assert.doesNotMatch(fs.readFileSync(file, "utf8"), /Gain a/);
     await page.keyboard.press("ControlOrMeta+z");
     await markOf(page, true);
     await page.waitForTimeout(1000);
     await page.keyboard.press("ControlOrMeta+s");
     await markOf(page, false);
-    const a = `  // first
-  Modelica.Blocks.Math.Gain a[3](k = {1, 2, 3}) if useA "the first gains" annotation(
-    Placement(transformation(extent = {{-60, -20}, {-20, 20}})));
-`;
-    assert.equal(fs.readFileSync(file, "utf8").replace(a, "  // first\n"), without);
+    assert.equal(fs.readFileSync(file, "utf8"), KEPT); // as it was before that save (#624)
   } finally {
     await close();
   }
@@ -316,10 +311,7 @@ test("Delete of one part takes it out of a statement with several, and no other 
     assert.equal(await saved(), without);
     await undo("b", true);
     assert.equal(await wires.count(), 2);
-    assert.equal(
-      await saved(),
-      THREE.replace(b, "b(k = 3.0) annotation(\n    Placement(transformation(extent = {{-20, -20}, {20, 20}}))), "),
-    );
+    assert.equal(await saved(), THREE); // as it was before that save (#624)
   } finally {
     await close();
   }

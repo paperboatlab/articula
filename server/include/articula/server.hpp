@@ -49,7 +49,8 @@
 //   read_file {file}                           → {text}             the .mo file's own text, for the editor
 //   config    {}                                → {path, text|null}  the user's articula.toml, null when absent
 //   config_write {text}                        → {path}             write it, making the folder
-//   save      {model}                           → {file}             `save(model)`: the model's own .mo
+//   save      {model}                           → {file, was?, now?}  the model's own .mo; `was` and `now` name its
+//                                                  texts before and after, for put_back's `calls`
 //   catch_up  {model}                           → {state, messages}  the class's file, which another program wrote, read
 //                                                  again: "read", "same", "kept" (half typed, unsaved edits) or "gone"
 //   icon      {class}                           → {icon, connectors, notice}

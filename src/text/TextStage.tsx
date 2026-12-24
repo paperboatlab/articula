@@ -182,6 +182,7 @@ function LiveStage({
   });
   const s = live.status();
   const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked();
+  const said = s.joined || live.revoked() || s.off || s.away ? standing(live) : "";
   const extra = useMemo(() => [FOCUSABLE, live.editing(again), lint], [live, made]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ctrl S and `:w` have nothing to save: they write what was just typed without waiting
   const editorKeys = useMemo<KeyBinding[]>(
@@ -196,8 +197,8 @@ function LiveStage({
         <b>{name}</b>
         <span className="lbl">· {model.name}</span>
         <span className="spacer" />
-        <span className="lbl" role="status">
-          {s.joined || live.revoked() || s.off || s.away ? standing(live) : ""}
+        <span className={said.endsWith(".") ? "lbl sentence" : "lbl"} role="status">
+          {said}
         </span>
         {s.joined && !s.off && s.head === "not saved" && (
           <Key size="sm" disabled={s.away} onClick={() => void live.save()}>

@@ -37,6 +37,10 @@ export function memoryHub(files: Record<string, string>) {
   return {
     /** The file as the host has it. */
     text: (path: string) => fileText.write(file(path).state),
+    /** Every window hears that the file can't be written, and `why`; or, without it, that it is written again. */
+    held(path: string, why?: string) {
+      say(path, { type: why ? "live-held" : "live-saved", ...file(path).order.position, why });
+    },
     /** The file replaced from outside with no steps to follow: every window reads it again. */
     replace(path: string, text: string) {
       const doc = file(path);

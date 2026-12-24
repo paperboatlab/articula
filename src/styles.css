@@ -203,6 +203,14 @@ body {
 .stage-text .code-head .spacer {
   flex: 1;
 }
+/* a sentence in place of "saved" has a line of its own, under the name and the keys */
+.stage-text .code-head:has(.sentence) {
+  flex-wrap: wrap;
+}
+.stage-text .code-head .sentence {
+  order: 1;
+  flex-basis: 100%;
+}
 .stage-text .code-view {
   flex: 1;
   min-height: 0;

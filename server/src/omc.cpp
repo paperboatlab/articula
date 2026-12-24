@@ -344,9 +344,9 @@ struct Omc::Impl {
   std::atomic<int> runtime = -1;
   std::atomic<int> next_id = 1;  // the queue's requests, and Cancel's runtime.cancel from another thread
   json lease;
-  // host folder → the path omc sees (the lease's mounts); empty natively, where they are the same
-  std::vector<std::pair<std::string, std::string>> paths;
-  // read by any thread (a window that opens): written under state_mutex
+  // read by any thread (a window that opens, an export, a library's install): written under state_mutex
+  using Paths = std::vector<std::pair<std::string, std::string>>;
+  Paths paths;  // host folder → the path omc sees (the lease's mounts); empty natively, where they are the same
   fs::path workdir;
   std::string version;
   std::string backend;
@@ -534,18 +534,19 @@ struct Omc::Impl {
       if (!options.writable_project) args["readonly"] = true;
     }
     lease = control_call("acquire", args);
+    Paths mounts;
+    if (lease.value("backend", "") != "native") {  // the manifest's default mounts (paperboat/docs/control.md)
+      if (!options.project.empty()) mounts.emplace_back(fs::absolute(options.project).string(), "/work/project");
+      mounts.emplace_back(lease.value("work", ""), "/work/out");
+      mounts.emplace_back(lease.value("deps", ""), "/work/deps");
+      // the user volume: your libraries, in every workspace (the owner, 2026-12-06); a paperboatd before it said none
+      if (!lease.value("user", "").empty()) mounts.emplace_back(lease.value("user", ""), "/work/user");
+    }
     {
       std::lock_guard lock(state_mutex);
       backend = lease.value("backend", "");
       workdir = lease.value("work", "");
-    }
-    paths.clear();
-    if (backend != "native") {  // the manifest's default mounts (paperboat/docs/control.md)
-      if (!options.project.empty()) paths.emplace_back(fs::absolute(options.project).string(), "/work/project");
-      paths.emplace_back(lease.value("work", ""), "/work/out");
-      paths.emplace_back(lease.value("deps", ""), "/work/deps");
-      // the user volume: your libraries, in every workspace (the owner, 2026-12-06); a paperboatd before it said none
-      if (!lease.value("user", "").empty()) paths.emplace_back(lease.value("user", ""), "/work/user");
+      paths = std::move(mounts);
     }
     const fs::path sock = fs::path(lease.value("ipc", "")) / "runtime.sock";
     for (const auto until = Clock::now() + 5min;
@@ -598,6 +599,14 @@ struct Omc::Impl {
     return true;
   }
 
+  // Ends connections from another thread than the session's own. Under stop()'s lock: a number it lets go could be
+  // another window's connection by then.
+  void cut(std::initializer_list<const std::atomic<int>*> connections) {
+    std::lock_guard lock(cancel_mutex);
+    for (const std::atomic<int>* connection : connections)
+      if (const int fd = *connection; fd >= 0) ::shutdown(fd, SHUT_RDWR);
+  }
+
   // The lease goes with its connection: closing it releases omc, wherever it runs.
   void stop() {
     std::lock_guard lock(cancel_mutex);
@@ -607,12 +616,17 @@ struct Omc::Impl {
     runtime = control = -1;
   }
 
+  // a copy: a long text is gone through without the lock
+  Paths paths_now() const {
+    std::lock_guard lock(state_mutex);
+    return paths;
+  }
   std::string to_omc(std::string s) const {
-    for (const auto& [host, inside] : paths) s = replace_all(std::move(s), host, inside);
+    for (const auto& [host, inside] : paths_now()) s = replace_all(std::move(s), host, inside);
     return s;
   }
   std::string from_omc(std::string s) const {
-    for (const auto& [host, inside] : paths) s = replace_all(std::move(s), inside, host);
+    for (const auto& [host, inside] : paths_now()) s = replace_all(std::move(s), inside, host);
     return s;
   }
 
@@ -1118,9 +1132,7 @@ void Omc::shutdown() {
   impl_->shutting_down = true;
   // A start holds the queue's lock while paperboatd makes a machine or pulls an image, for minutes: its connections are
   // cut, so it fails at once, and the lease it asked for goes with them (#411).
-  if (impl_->starting)
-    for (const int fd : {impl_->control.load(), impl_->runtime.load()})
-      if (fd >= 0) ::shutdown(fd, SHUT_RDWR);
+  if (impl_->starting) impl_->cut({&impl_->control, &impl_->runtime});
   std::lock_guard lock(impl_->mutex);
   impl_->stop();
 }
@@ -1138,7 +1150,7 @@ void Omc::cancel() {
   // Not under the queue's lock (the call it ends holds it). omc can't stop a call, so the session
   // ends; the next call starts a new one and loads again what this one had.
   impl_->cancelled = true;
-  if (const int fd = impl_->runtime; fd >= 0) ::shutdown(fd, SHUT_RDWR);
+  impl_->cut({&impl_->runtime});
 }
 
 int Omc::cancel_run() {

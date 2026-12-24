@@ -266,21 +266,15 @@ std::pair<std::size_t, std::size_t> named(std::string_view s, std::size_t from, 
 
 }  // namespace
 
-// One of the page's calls to omc. A part that is moved keeps what else its annotation says (#533), where omc's own
-// updateComponent writes the annotation anew.
-std::string page_call(Omc& omc, const std::string& expr) {
-  static const std::regex moves(R"(^\s*updateComponent\(\s*(\w+)\s*,[^,]*,\s*([\w.]+)\s*,)");
-  std::smatch m;
-  if (!std::regex_search(expr, m, moves)) return omc.call(expr);
-  const std::string part = m[2].str() + "." + m[1].str();
-  const std::string now = text_of(omc.call("getElementAnnotation(" + part + ")"));
-  if (now.empty()) return omc.call(expr);  // no component of the class's own: omc says so
-  return omc.call("setElementAnnotation(" + part + ", $Code(" + placed(now, expr) + "))");
-}
-
 namespace {
 
 std::string listing(Omc& omc, const std::string& model) { return text_of(omc.call("list(" + model + ")")); }
+
+// What puts a listing of `model` back in its package
+std::string within(const std::string& model) {
+  const std::size_t dot = model.rfind('.');
+  return dot == std::string::npos ? "" : "within " + model.substr(0, dot) + ";\n";
+}
 
 // omc sets the later lines of a comment or a description further in each time it lists them: `text`, a listing, with
 // each line as far out as `again`, the listing of what `text` was read as, has put it in.
@@ -308,10 +302,8 @@ bool hold(Omc& omc, const std::string& model, const std::string& text, const jso
     omc.holds_unsaved(source);
     return listing(omc, model);
   };
-  const std::size_t dot = model.rfind('.');
-  const std::string within = dot == std::string::npos ? "" : "within " + model.substr(0, dot) + ";\n";
-  std::string kept = within + text;
-  if (const std::string again = load(kept); again != text) load(kept = within + set_out(text, again));
+  std::string kept = within(model) + text;
+  if (const std::string again = load(kept); again != text) load(kept = within(model) + set_out(text, again));
   if (!calls.is_array()) return false;
   try {
     const std::string file = as_read(as_utf8(read_whole(source)));
@@ -323,6 +315,29 @@ bool hold(Omc& omc, const std::string& model, const std::string& text, const jso
 }
 
 }  // namespace
+
+// One of the page's calls to omc. A part that is moved keeps what else its annotation says (#533), where omc's own
+// updateComponent writes the annotation anew. A Placement after `constrainedby` is the part's (#539): omc says there is
+// none, and has no call that changes it.
+std::string page_call(Omc& omc, const std::string& expr) {
+  static const std::regex moves(R"(^\s*updateComponent\(\s*(\w+)\s*,[^,]*,\s*([\w.]+)\s*,)");
+  static const std::regex asks(R"(^\s*getElementAnnotation\(\s*([\w.]+)\.(\w+)\s*\)\s*$)");
+  std::smatch m;
+  const bool move = std::regex_search(expr, m, moves);
+  if (!move && !std::regex_search(expr, m, asks)) return omc.call(expr);
+  const std::string part = m[move ? 1 : 2], model = m[move ? 2 : 1], of = model + "." + part;
+  const std::string answer = omc.call("getElementAnnotation(" + of + ")"), now = text_of(answer);
+  if (now.empty()) return move ? omc.call(expr) : answer;  // no component of the class's own: omc says so
+  if (now.find("Placement") == std::string::npos) {
+    const std::string text = within(model) + listing(omc, model), after = place_after(text, model, part);
+    if (!after.empty() && !move) return quote(after);
+    if (!after.empty()) {
+      hold(omc, model, drawn(text, model, {expr}).substr(within(model).size()), json::array({expr}));
+      return "true";
+    }
+  }
+  return move ? omc.call("setElementAnnotation(" + of + ", $Code(" + placed(now, expr) + "))") : answer;
+}
 
 // Ctrl Z after a Delete (#538): the components `parts` and the connections `wires` of `was`, the class's text before
 // it, back as the statements they were, where omc's calls would make new ones of what the canvas knows. `after` is the

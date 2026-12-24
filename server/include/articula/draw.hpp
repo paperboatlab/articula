@@ -22,6 +22,10 @@ std::string drawn(std::string_view text, std::string_view model, const std::vect
 // drops what the call doesn't say: the part's place on the icon, a `visible`, a Dialog.
 std::string placed(std::string_view annotation, std::string_view call);
 
+// The annotation after the `constrainedby` of `part` in the class `model` of `text`, `(Placement(…))`, where that one
+// gives the part its place (#539): omc counts it the constraint's, and says the part has none. "" for any other part.
+std::string place_after(std::string_view text, std::string_view model, std::string_view part);
+
 // An undo of a Delete (#538): `now`, omc's listing of the class `name`, with the components `parts` and the
 // connections `wires` of `was`, its listing before they went. Each is the statement it was: dimensions, condition,
 // prefixes, description, annotation, comments. It goes after the one it stood after, or the nearest before it that is

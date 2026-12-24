@@ -80,7 +80,7 @@ std::size_t past_value(const Code& c, std::size_t from) {
   std::size_t i = from;
   for (; i < c.size(); ++i) {
     const std::string_view w = c.at(i);
-    if (w == "," || w == ";" || w == "annotation" || closes(w)) break;
+    if (w == "," || w == ";" || w == "annotation" || w == "constrainedby" || closes(w)) break;
     if (i > from && (w == "if" || w.starts_with('"')) && ends_operand(c.at(i - 1))) break;
     if (opens(w)) i = closer(c, i);
   }
@@ -146,6 +146,7 @@ struct Clause {  // `parameter Real a = 1, b;`
   std::size_t first, type, semi;
   bool hidden;  // protected
   std::vector<Part> names;
+  std::size_t note = none;  // the `(` of the annotation after its `constrainedby`
 };
 
 struct Piece {  // an element or a statement, or the word a section begins with; the first stands for the class's head
@@ -258,7 +259,11 @@ Clause clause_at(const Code& c, std::size_t i, bool hidden) {
     i = out.names.back().end;
     if (c.at(i) != ",") break;
   }
-  if (c.at(i) == "constrainedby") i = find(c, i, {";"});
+  if (c.at(i) == "constrainedby") {
+    i = find(c, i, {"annotation", ";"});
+    if (c.at(i) == "annotation" && c.at(i + 1) == "(") out.note = i + 1;
+    i = find(c, i, {";"});
+  }
   if (c.at(i) != ";") throw broken();
   out.semi = i;
   return out;
@@ -876,14 +881,32 @@ std::string replaced_place(std::string text, const Call& call, const Open& open)
   return text;
 }
 
+// Whether the annotation at `open`, `none` for none, has a Placement
+bool has_place(const Code& c, std::size_t open) {
+  if (open == none) return false;
+  const std::vector<Part> notes = arguments(c, open);
+  return std::ranges::find(notes, "Placement", &Part::name) != notes.end();
+}
+
+// The declaration of `name`, and the `(` of the annotation a move of it changes: its own, or the one after
+// `constrainedby` where only that has a Placement (#539). A statement of several parts places them all with that one.
+std::pair<Part, std::size_t> placed_at(const Code& c, std::string_view model, const std::string& name) {
+  const Class cls = class_of(c, model);
+  const auto [clause, i] = declaration(cls, name);
+  if (!clause) throw not_here(cls, name);
+  const Part& part = clause->names[i];
+  const bool after = clause->names.size() == 1 && !has_place(c, part.note) && has_place(c, clause->note);
+  return {part, after ? clause->note : part.note};
+}
+
 // updateComponent: the declaration's Placement gets the call's place
 std::string moved(const std::string& text, std::string_view model, const Call& call) {
   const std::string name = call.arg(0);
   const Part placement = given_placement(call);
   const Code c(text);
-  const Part decl = part_of(c, model, name);
-  if (decl.note != none)
-    return replaced_place(text, call, [&](const Code& now) { return part_of(now, model, name).note; });
+  const auto [decl, note] = placed_at(c, model, name);
+  if (note != none)
+    return replaced_place(text, call, [&](const Code& now) { return placed_at(now, model, name).second; });
   if (arguments(call.code, placement.open).empty()) return text;
   const std::size_t at = c.end(decl.end - 1);
   return replaced(
@@ -977,6 +1000,14 @@ std::string made(const std::string& text, std::string_view model, std::string_vi
 
 std::string placed(std::string_view annotation, std::string_view call) {
   return replaced_place(std::string(annotation), Call(call), [](const Code&) { return std::size_t{0}; });
+}
+
+std::string place_after(std::string_view text, std::string_view model, std::string_view part) {
+  const Code c(text);
+  const Class cls = class_of(c, model);
+  const auto [clause, i] = declaration(cls, part);
+  if (!clause || has_place(c, clause->names[i].note) || !has_place(c, clause->note)) return "";
+  return std::string(c.text.substr(c.begin(clause->note), c.end(closer(c, clause->note)) - c.begin(clause->note)));
 }
 
 std::string drawn(std::string_view text, std::string_view model, const std::vector<std::string>& calls) {

@@ -1,8 +1,9 @@
 // End to end in a browser (articula#533): a part dragged, turned and flipped on the diagram keeps its size, its place on
 // the icon and the rest of its annotation; an undo and a redo go back and forth between the same texts; and the file's
 // own text, written by hand, stays as it is outside that Placement. For a part with a size of its own, a connector with
-// an iconTransformation, and a part with no Placement. Needs the built page (npm run build), the built server
-// (npm run build:server), omc (paperboat's omc runtime) and a Chrome or Chromium; skipped without.
+// an iconTransformation, a part with its Placement after constrainedby (#539), and one with none. Needs the built page
+// (npm run build), the built server (npm run build:server), omc (paperboat's omc runtime) and a Chrome or Chromium;
+// skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,6 +19,8 @@ model Rig "two in one"
   Modelica.Blocks.Math.Gain big(k=2)   annotation (Dialog(group="x"), Placement(visible=true, transformation(extent={{-60,-20},{-20,20}})));  // its own size
   Modelica.Blocks.Interfaces.RealInput u annotation (Placement(transformation(extent={{-140,-20},{-100,20}}),
         iconTransformation(origin={0,100}, extent={{-20,-20},{20,20}}, rotation=270), iconVisible=true));
+  replaceable Modelica.Blocks.Math.Gain swap(k=4) constrainedby Modelica.Blocks.Interfaces.SISO "swap me"
+    annotation (Placement(transformation(extent={{-60,-90},{-20,-50}})));
   Modelica.Blocks.Math.Gain bare(k=3), other(k=1.50) "both";  Real x1=1; // same line
 
 
@@ -41,6 +44,12 @@ const STEPS = {
     "transformation(extent={{-20,-20},{20,20}}, origin = {-70, 0}, rotation = 270.0)",
     "transformation(extent={{20,-20},{-20,20}}, origin = {-70, 0}, rotation = 90.0)",
   ],
+  swap: [
+    "transformation(extent={{-60,-90},{-20,-50}})",
+    "transformation(extent={{-10,-90},{30,-50}})",
+    "transformation(extent={{-20,-20},{20,20}}, origin = {10, -70}, rotation = 270.0)",
+    "transformation(extent={{20,-20},{-20,20}}, origin = {10, -70}, rotation = 90.0)",
+  ],
 };
 
 async function markOf(page: Page, on: boolean) {
@@ -60,7 +69,7 @@ async function dragRight(page: Page, node: Locator) {
   await page.mouse.up();
 }
 
-for (const part of ["big", "u", "bare"] as const)
+for (const part of ["big", "u", "swap", "bare"] as const)
   test(`${part}: a move, a turn, a flip, their undo and redo change its place on the diagram and no other byte`, {
     skip,
     timeout: 300_000,

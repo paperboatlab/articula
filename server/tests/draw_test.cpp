@@ -106,6 +106,35 @@ TEST_CASE("a move writes only the numbers that change, and an undo puts them bac
   CHECK(drawn(drawn(file, v + "transformation(origin={1, 2})))"), v + "))") == file);
 }
 
+TEST_CASE("a move changes the Placement that stands after constrainedby (#539)", "[draw]") {
+  const std::string file =
+      "within Lab;\nmodel Tank\n"
+      "  inner replaceable R a(k=2) if b constrainedby S(y(start = 1)) \"why\"\n    annotation (Dialog(group=\"x\"), "
+      "Placement(transformation(extent={{-60,-20},{-20,20}}))); // a\n"
+      "  replaceable R b annotation(Placement(transformation(extent={{1,1},{2,2}}))) constrainedby S "
+      "annotation(Placement(transformation(extent={{3,3},{4,4}})));\n"
+      "  replaceable R c constrainedby S annotation(choicesAllMatching=true);\n"
+      "  replaceable R d, e constrainedby S annotation(Placement(transformation(extent={{5,5},{6,6}})));\n"
+      "end Tank;\n";
+  const auto moved = [&](const std::string& part) {
+    return mo::drawn(
+        file, "Lab.Tank",
+        {"updateComponent(" + part + ", R, Lab.Tank, annotate=Placement(transformation(extent={{0, 0}, {40, 40}})))"});
+  };
+  const auto place = [&](const std::string& part) { return mo::place_after(file, "Lab.Tank", part); };
+  CHECK(moved("a") == but(file, "{{-60,-20},{-20,20}}", "{{0,0},{40,40}}"));
+  CHECK(place("a") == "(Dialog(group=\"x\"), Placement(transformation(extent={{-60,-20},{-20,20}})))");
+  // the part's own is the one that counts, and a constraint's other notes give no place
+  const std::string own = " annotation(\n    Placement(transformation(extent = {{0, 0}, {40, 40}})))";
+  CHECK(moved("b") == but(file, "{{1,1},{2,2}}", "{{0,0},{40,40}}"));
+  CHECK(place("b") == "");
+  CHECK(moved("c") == but(file, "R c", "R c" + own));
+  CHECK(place("c") == "");
+  // of several parts, the one that moves gets its own
+  CHECK(moved("d") == but(file, "R d", "R d" + own));
+  CHECK(place("e") == "(Placement(transformation(extent={{5,5},{6,6}})))");
+}
+
 TEST_CASE("a new component goes after the last public element", "[draw]") {
   CHECK(in_tank("addComponent(R2, R, Tank, " + at + ")") ==
         but(tank, "// trailing", "// trailing\n  R R2 annotation(\n    Placement(visible = true, " + placed + "));"));

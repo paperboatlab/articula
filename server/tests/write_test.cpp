@@ -431,6 +431,48 @@ TEST_CASE("a save of moves alone changes their Placements and no other byte (#53
   CHECK_THAT(omc.call("getElementAnnotation(Rig.n)"), ContainsSubstring("{{0, 0}, {20, 20}}"));
 }
 
+TEST_CASE("a part moves by the Placement after its constrainedby, and gets no second one (#539)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string by_hand =
+      "package Lab\n  model G\n    parameter Real k=1;\n  end G;\n\n  // the rig\n  model Rig\n"
+      "    replaceable G a(k=2)   constrainedby G \"why\"\n"
+      "      annotation (Dialog(group=\"x\"), Placement(transformation(extent={{-60,-20},{-20,20}})));\n"
+      "    G b   annotation (Placement(transformation(extent={{0,0},{20,20}})));\n  end Rig;\nend Lab;\n";
+  const std::string text = "\xEF\xBB\xBF" + std::regex_replace(by_hand, std::regex("\n"), "\r\n");
+  const fs::path file = ws / "Lab.mo";
+  put(file, text);
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto place = [&](const std::string& part) {
+    const json asked = {{"op", "omc"}, {"expr", "getElementAnnotation(Lab.Rig." + part + ")"}};
+    return mo::parse_value(run(asked).get<std::string>()).atom;
+  };
+  const auto move = [](const std::string& part, const std::string& extent) {
+    return "updateComponent(" + part + ", Lab.G, Lab.Rig, annotate=Placement(transformation(extent=" + extent + ")))";
+  };
+  run({{"op", "open"}, {"file", file.string()}});
+  CHECK(place("a") ==
+        "(\n     Dialog(group = \"x\"),\n     Placement(transformation(extent = {{-60, -20}, {-20, 20}})))");
+  const std::string a = move("a", "{{-10, -20}, {30, 20}}"), b = move("b", "{{5, 0}, {25, 20}}");
+  for (const std::string& one : {b, a}) CHECK(run({{"op", "omc"}, {"expr", one}}) == "true");
+  CHECK(place("a").find("{{-10, -20}, {30, 20}}") != std::string::npos);
+  const std::string listed = mo::parse_value(omc.call("list(Lab.Rig)")).atom;
+  CHECK(std::ranges::count(listed, 'P') == 2);
+  run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {b, a}}});
+  std::string want = text;
+  want.replace(want.find("{{-60,-20},{-20,20}}"), 20, "{{-10,-20},{30,20}}");
+  want.replace(want.find("{{0,0},{20,20}}"), 15, "{{5,0},{25,20}}");
+  CHECK(read_text(file) == want);
+}
+
 TEST_CASE("an undo of a Delete gives the class back as it was (#538)", "[articula][omc]") {
   using Catch::Matchers::ContainsSubstring;
   if (!have_omc()) SKIP("omc not installed");

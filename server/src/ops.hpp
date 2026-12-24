@@ -191,6 +191,11 @@ json op_build_fresh(Omc& omc, const json& in);
 json op_inputs(Omc& omc, const json& in);
 json op_simulate(Omc& omc, const json& in, const Session& session);
 json op_run_result(const json& in);  // what a shared hub's last run answered, for who watched it
+// Which of the values `given` to a build the run goes without: [{name, value, why}], `why` in a few words. `init`: the
+// build's <model>_init.xml, where names have `prefix`. A number that omc would read as another value is refused.
+json untaken(Omc& omc, const std::string& model, const std::filesystem::path& init, const std::string& prefix,
+             const json& given);
+json taken(json given, const json& left);  // `given` without those
 
 // ── export.cpp: Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results), export --from-pst.
 

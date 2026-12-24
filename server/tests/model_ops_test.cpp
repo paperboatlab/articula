@@ -1012,3 +1012,114 @@ TEST_CASE("draw answers a live text with the diagram's edits in it, and writes n
     CHECK(draw(text, one)["msg"] == "articula.msg.bad-request");
   fs::remove_all(dir);
 }
+
+// omc runs on without an override that it doesn't take (#633): the run was named after a value it never had.
+TEST_CASE("a run says which of its overrides OpenModelica left out", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-untaken-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Fall.mo";
+  std::ofstream(file) << R"(model Fall
+  model Arm
+    parameter Real g = 1;
+    parameter Real h = 1;
+  end Arm;
+  final parameter Real mass = 0.1;
+  parameter Integer n = 2;
+  parameter Real k = 1;
+  parameter Real twice = 2 * k;
+  parameter Real p[2] = {1, 2};
+  parameter Integer whole = 2;
+  parameter Boolean on = true;
+  Arm arm(final g = 3);
+  Real x(start = 1, fixed = true);
+  Real y[n] = fill(x * twice * p[1] * arm.g * arm.h * whole, n);
+equation
+  der(x) = -mass * k * (if on then 1 else 2) * x;
+end Fall;
+model Driven
+  input Real u;
+  final parameter Real gain = 2;
+  parameter Real k = 1;
+  Real y = gain * k * u;
+end Driven;
+)";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{[](const std::string&) {}, file};
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto run = [&](const std::string& model, const json& overrides, bool rerun) {
+    json r = op(omc, {{"op", "simulate"}, {"model", model}, {"stop", 1.0}, {"overrides", overrides}, {"rerun", rerun}},
+                session);
+    INFO(r.dump().substr(0, 2000));
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto why = [](const json& result) {
+    json out = json::object();
+    for (const auto& one : result.value("unused", json::array())) out[one["name"].get<std::string>()] = one["why"];
+    return out;
+  };
+  const auto end = [](const json& result, const char* name) { return result["series"][name].back().get<double>(); };
+
+  const std::string is_final = "it is final", missing = "the model has no parameter of this name",
+                    built = "it is fixed when the model is built, as what sets a size is";
+  const json given = {{"mass", 0.4}, {"n", 3},    {"masss", 0.4}, {"k", 2.0},   {"twice", 9},   {"p", 5},
+                      {"p[1]", 5},   {"y[1]", 7}, {"arm.g", 5},   {"arm.h", 5}, {"stopTime", 9}};
+  const json left = {{"mass", is_final},
+                     {"arm.g", is_final},
+                     {"n", built},
+                     {"masss", missing},
+                     {"stopTime", missing},
+                     {"twice", "it is worked out from other values"},
+                     {"y[1]", "it is a variable, not a parameter"},
+                     {"p", "it is an array: set its values one by one, as p[1]"}};
+  // a build and the built model again: the same is left out, and the run has the model's values there, k's and p[1]'s its own
+  for (const bool rerun : {false, true}) {
+    const json r = run("Fall", given, rerun);
+    INFO("rerun " << rerun);
+    CHECK(r["rebuilt"] == !rerun);
+    CHECK(why(r) == left);
+    CHECK(end(r, "x") == Catch::Approx(std::exp(-0.1 * 2)).epsilon(1e-4));
+    CHECK(end(r, "y[2]") == Catch::Approx(std::exp(-0.1 * 2) * 4 * 5 * 3 * 5 * 2).epsilon(1e-4));
+    CHECK_FALSE(r["series"].contains("y[3]"));
+  }
+  CHECK(run("Fall", {{"mass", 0.4}}, true)["unused"] ==
+        json::array({{{"name", "mass"}, {"value", 0.4}, {"why", is_final}}}));
+  CHECK_FALSE(run("Fall", {{"k", 2.0}, {"x", 3}}, true).contains("unused"));
+  CHECK_FALSE(run("Fall", json::object(), true).contains("unused"));
+
+  // a number that omc reads as another value: no run is shown
+  for (const auto& [name, value, says] : {std::tuple{"whole", 2.5, "whole takes a whole number, not 2.5"},
+                                          {"on", 1.0, "on takes true or false, not 1.0"}})
+    for (const bool rerun : {true, false}) {
+      const json r = op(
+          omc, {{"op", "simulate"}, {"model", "Fall"}, {"stop", 1.0}, {"overrides", {{name, value}}}, {"rerun", rerun}},
+          session);
+      INFO(r.dump().substr(0, 2000));
+      CHECK(r["ok"] == false);
+      CHECK(r.value("error", "") == says);
+    }
+  CHECK_FALSE(run("Fall", {{"whole", 3.0}}, true).contains("unused"));
+
+  // a model with inputs runs in a harness, where its names have a prefix
+  for (const bool rerun : {false, true}) {
+    const json r = run("Driven", {{"gain", 5}, {"k", 3}, {"nope", 1}}, rerun);
+    CHECK(why(r) == json{{"gain", is_final}, {"nope", missing}});
+  }
+
+  // an operating point: the linear model says it too
+  const json lin = op(omc,
+                      {{"op", "transfer"},
+                       {"mode", "export"},
+                       {"kind", "linear"},
+                       {"model", "Fall"},
+                       {"out", (dir / "Fall-lin.jl").string()},
+                       {"set", {{"mass", "0.4"}, {"k", "2"}}}},
+                      session);
+  INFO(lin.dump());
+  REQUIRE(lin["ok"] == true);
+  CHECK(lin["result"]["notes"] == json{"mass=0.4 was not used: it is final"});
+  const std::string text = read_text(dir / "Fall-lin.jl");
+  CHECK(std::stod(text.substr(text.find("A = [") + 5)) == Catch::Approx(-0.2).epsilon(1e-4));
+}

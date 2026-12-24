@@ -469,6 +469,17 @@ export const MESSAGES = msg([
     fix: "Nothing to do.",
   },
   {
+    id: "articula.msg.values-unused",
+    level: "warning",
+    from: "page",
+    title: "{model} ran without {values}",
+    detail: "{why}",
+    params: { model: "the model", values: "the values that were not used", why: "why, for each" },
+    meaning:
+      "OpenModelica doesn't take these values for a model that is built: the run has the model's own. Re-simulate adds no run when that leaves nothing changed.",
+    fix: "Keep in model writes a value into the model, and Simulate builds the model with it. Correct a name the model doesn't have.",
+  },
+  {
     id: "articula.msg.run-stopped",
     level: "error",
     from: "page",
@@ -1148,6 +1159,15 @@ export const MESSAGES = msg([
     params: { name: "the parameter" },
     meaning: "A parameter override is a finite number.",
     fix: "Type a number.",
+  },
+  {
+    id: "articula.msg.value-kind",
+    level: "error",
+    from: "server",
+    title: "{name} takes {kind}, not {value}",
+    params: { name: "the parameter", kind: "a whole number, or true or false", value: "what was given" },
+    meaning: "OpenModelica would run the model with another value than the one given, so the run isn't shown.",
+    fix: "Give a whole number; set a parameter that is true or false in the model.",
   },
   {
     id: "articula.msg.not-variable",

@@ -39,7 +39,7 @@ test("library: makeComponentItem populates rich metadata, ports, and docstring",
   const item = makeComponentItem("Modelica.Electrical.Analog.Basic.Resistor");
   assert.equal(item.name, "Resistor");
   assert.equal(item.category, "Electrical");
-  assert.equal(item.subpackage, "Electrical.Analog.Basic");
+  assert.equal(item.subpackage, "Analog.Basic");
   assert.ok(item.comment.includes("resistor"));
   assert.ok(item.ports && item.ports.length >= 2);
   assert.deepEqual(
@@ -51,6 +51,14 @@ test("library: makeComponentItem populates rich metadata, ports, and docstring",
   assert.equal(inertia.name, "Inertia");
   assert.equal(inertia.category, "Mechanics");
   assert.ok(inertia.ports && inertia.ports.some((p) => p.id === "flange_a"));
+});
+
+test("library: two classes of the same name say which package each is in (#170)", () => {
+  const where = (full: string) => makeComponentItem(full).subpackage;
+  assert.equal(where("Modelica.Mechanics.MultiBody.Joints.Revolute"), "MultiBody.Joints");
+  assert.equal(where("Modelica.Mechanics.MultiBody.Joints.Constraints.Revolute"), "Joints.Constraints");
+  assert.equal(where("Modelica.Blocks.Sources.Sine"), "Blocks.Sources");
+  assert.equal(where("Modelica.Fluid.System"), "Fluid");
 });
 
 test("library: searchComponents ranks exact short name first, then prefix, words, and full path", () => {

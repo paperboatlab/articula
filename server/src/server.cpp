@@ -944,12 +944,15 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             << "opens "
             << (file.empty() ? given.empty() ? std::string("the Start page") : given.string() : file.string())
             << std::endl;
-  // Start omc now so the first status a client sees is real.
-  try {
-    omc.call("getVersion()");
-  } catch (const std::exception& e) {
-    std::cerr << "omc: " << e.what() << '\n';
-  }
+  // Start omc now so the first status a client sees is real: aside, as a start can take minutes and a stop must not wait
+  // for it (#411).
+  std::thread first([&] {
+    try {
+      omc.call("getVersion()");
+    } catch (const std::exception& e) {
+      std::cerr << "omc: " << e.what() << '\n';
+    }
+  });
   // Wait for a stop signal (or forever), polling so the handler's flag is seen.
   while (!stop_requested.load(std::memory_order_relaxed)) std::this_thread::sleep_for(std::chrono::milliseconds(100));
   stop_watch = true;
@@ -962,6 +965,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   }
   making.thread = {};
   omc.shutdown();
+  first.join();
   server.stop();
   server_state().runs.changed = nullptr;  // what it tells is this scope's
   return 0;

@@ -124,6 +124,9 @@ json op_allow_code(Omc& omc, const json& in);
 
 // ── files.cpp: The workspace's files: the tree of classes, a class file made, renamed, moved or deleted with its package.order, the trash, read and save, the config file, a screenshot, data for an import.
 
+// A name the Files tree and the hub picker leave out, as the other apps' trees do: a leading dot, node_modules, a write
+// in progress (.tmp).
+bool hidden_name(const std::string& name);
 json tree_of(const fs::path& root);
 json op_create_class(const json& in);
 json op_new_package(const json& in);

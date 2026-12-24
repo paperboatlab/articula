@@ -96,17 +96,55 @@ std::vector<std::string> package_order(const fs::path& dir) {
 
 }  // namespace
 
+bool hidden_name(const std::string& name) {
+  return name.starts_with(".") || name == "node_modules" || name.ends_with(".tmp");
+}
+
 // The workspace's tree, for the Files rail: every package (a folder with a package.mo) down to its
-// classes, and the .mo files beside them. `others`: the top folder's other folders and files, and all of each such
-// folder (a .mo there too), in tree order below the classes: read-only rows that show here or open in their app.
+// classes, and the .mo files beside them. `others`: the other folders and files of the top folder and of each package,
+// and all of each such folder (a .mo there too): read-only rows that show here or open in their app. They come below
+// the classes of the folder that holds them: before the entry `at`.
 json tree_of(const fs::path& root) {
-  const std::set<std::string> skip = {".git", "build", "dist", "node_modules", ".cache", "__pycache__"};
-  json entries = json::array();
+  json entries = json::array(), others = json::array();
   // Deep libraries list whole; the caps only stop a link loop or a runaway folder. A package the walk
   // stops in is marked "cut", so its open row says it is not all here (the root: the tree's "cut").
   constexpr int max_depth = 64;
   constexpr std::size_t max_entries = 20000;
   bool root_cut = false;
+  // the other folders (all of each) and files of `dir`, folders first, each by name; `top` for a folder of classes,
+  // which are in `entries`
+  std::function<void(const fs::path&, int, bool)> rest = [&](const fs::path& dir, int depth, bool top) {
+    std::vector<fs::path> dirs, files;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
+      const std::string name = entry.path().filename().string();
+      if (hidden_name(name) || entry.is_symlink(ec)) continue;
+      if (entry.is_directory(ec)) {
+        if (!top || !fs::exists(entry.path() / "package.mo", ec)) dirs.push_back(entry.path());
+      } else if (entry.is_regular_file(ec) &&
+                 (!top || (entry.path().extension() != ".mo" && name != "package.order"))) {
+        files.push_back(entry.path());
+      }
+    }
+    std::sort(dirs.begin(), dirs.end());
+    std::sort(files.begin(), files.end());
+    const auto add = [&](const fs::path& path, const char* kind) {
+      others.push_back({{"name", path.filename().string()},
+                        {"path", path.string()},
+                        {"kind", kind},
+                        {"depth", depth},
+                        {"at", entries.size()}});
+    };
+    for (const fs::path& d : dirs) {
+      if (entries.size() + others.size() >= max_entries) return void(root_cut = true);
+      add(d, "folder");
+      if (depth < max_depth) rest(d, depth + 1, false);
+    }
+    for (const fs::path& f : files) {
+      if (entries.size() + others.size() >= max_entries) return void(root_cut = true);
+      add(f, "file");
+    }
+  };
   std::function<void(const fs::path&, int, std::ptrdiff_t)> walk = [&](const fs::path& dir, int depth,
                                                                        std::ptrdiff_t self) {
     const auto cut = [&] {
@@ -130,7 +168,7 @@ json tree_of(const fs::path& root) {
     }
     for (const fs::path& path : children) {
       const std::string name = path.filename().string();
-      if (skip.contains(name) || name.starts_with(".")) continue;
+      if (hidden_name(name)) continue;
       if (entries.size() >= max_entries) return cut();
       if (fs::is_directory(path, ec)) {
         if (!fs::exists(path / "package.mo", ec)) continue;  // only packages make the tree; a plain one is in `others`
@@ -144,37 +182,9 @@ json tree_of(const fs::path& root) {
                            {"depth", depth}});
       }
     }
+    rest(dir, depth, true);
   };
   walk(root, 0, -1);
-  // the top folder's other folders (all of each) and files, folders first, each by name
-  json others = json::array();
-  std::function<void(const fs::path&, int, bool)> rest = [&](const fs::path& dir, int depth, bool top) {
-    std::vector<fs::path> dirs, files;
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
-      const std::string name = entry.path().filename().string();
-      if (skip.contains(name) || name.starts_with(".")) continue;
-      if (entry.is_symlink(ec)) continue;
-      if (entry.is_directory(ec)) {
-        if (!top || !fs::exists(entry.path() / "package.mo", ec)) dirs.push_back(entry.path());
-      } else if (entry.is_regular_file(ec) &&
-                 (!top || (entry.path().extension() != ".mo" && name != "package.order"))) {
-        files.push_back(entry.path());
-      }
-    }
-    std::sort(dirs.begin(), dirs.end());
-    std::sort(files.begin(), files.end());
-    for (const fs::path& d : dirs) {
-      if (entries.size() + others.size() >= max_entries) return void(root_cut = true);
-      others.push_back({{"name", d.filename().string()}, {"path", d.string()}, {"kind", "folder"}, {"depth", depth}});
-      if (depth < max_depth) rest(d, depth + 1, false);
-    }
-    for (const fs::path& f : files) {
-      if (entries.size() + others.size() >= max_entries) return void(root_cut = true);
-      others.push_back({{"name", f.filename().string()}, {"path", f.string()}, {"kind", "file"}, {"depth", depth}});
-    }
-  };
-  rest(root, 0, true);
   // the .mo files in plain folders (no package.mo, so not in the tree): a hub keeps its models so (pedal/ToneFilter.mo),
   // and the page points to them when the tree is empty
   json loose = json::array();
@@ -184,8 +194,7 @@ json tree_of(const fs::path& root) {
     const fs::path& path = it->path();
     const std::string name = path.filename().string();
     if (it->is_directory(ec)) {
-      if (skip.contains(name) || name.starts_with(".") || fs::exists(path / "package.mo", ec) || it.depth() > 3)
-        it.disable_recursion_pending();
+      if (hidden_name(name) || fs::exists(path / "package.mo", ec) || it.depth() > 3) it.disable_recursion_pending();
     } else if (it.depth() > 0 && path.extension() == ".mo" && name != "package.mo") {
       loose.push_back(path.lexically_relative(root).generic_string());
     }

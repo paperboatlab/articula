@@ -19,7 +19,7 @@ export type ComponentCardItem = {
   name: string; // e.g. "Resistor"
   full: string; // e.g. "Modelica.Electrical.Analog.Basic.Resistor"
   category: string; // e.g. "Electrical"
-  subpackage: string; // e.g. "Electrical.Analog.Basic"
+  subpackage: string; // the last two packages it is in, e.g. "Analog.Basic": a card has room for no more
   comment: string; // Docstring / description
   ports?: ComponentPortSummary[];
 };
@@ -262,7 +262,7 @@ export function makeComponentItem(full: string, comment = ""): ComponentCardItem
   const parts = full.split(".");
   const name = parts[parts.length - 1];
   const category = domainOf(full);
-  const subpackage = parts.length > 2 ? parts.slice(1, -1).join(".") : category;
+  const subpackage = parts.length > 2 ? parts.slice(1, -1).slice(-2).join(".") : category;
   const meta = KNOWN_METADATA[full];
   return {
     name,

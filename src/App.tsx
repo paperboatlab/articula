@@ -98,7 +98,9 @@ export function App() {
     // the settings first (theme, size: the first frame has them), then the studio; the editor's old copy here goes
     writeStored("articula.editor", null);
     void loadSettings(settingsIO(client, PAGE_SERVER)).then((settings) => {
-      if (live) setOmc({ client, settings });
+      if (!live) return;
+      client.ahead("workspace", "tree"); // the folder and its files, before all the studio asks as it mounts
+      setOmc({ client, settings });
     });
     return () => {
       live = false;

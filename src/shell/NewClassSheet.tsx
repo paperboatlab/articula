@@ -1,9 +1,8 @@
-// New Class: a bottom sheet over the shell, not a modal. The five kinds, the target package, an
-// optional base class, and the skeleton the server will write. The sheet computes the file and
-// asks the app to create it; the app opens it next.
+// New class, in the kit's Dialog: the five kinds, the target package, an optional base class, and the skeleton the
+// server will write. It computes the file and asks the app to create it; the app opens it next.
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Select } from "@paperboatlab/ui";
+import { useState, type FormEvent } from "react";
+import { Dialog, Key, Select } from "@paperboatlab/ui";
 import type { StudioModel } from "../model/types.ts";
 import type { Workspace } from "./workspace.ts";
 import {
@@ -43,18 +42,6 @@ export function NewClassSheet({
   const [base, setBase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    input.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
-
   const trimmed = name.trim();
   const valid = IDENTIFIER.test(trimmed);
   const file = fileFor(workspace, within, trimmed || "NewClass");
@@ -73,102 +60,88 @@ export function NewClassSheet({
   };
 
   return (
-    <div className="new-class-overlay" role="presentation" onClick={() => !busy && onClose()}>
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the click only stops a click inside the sheet from closing it */}
-      <section
-        className="new-class-sheet"
-        data-help={HELP["new-class"]}
-        role="dialog"
-        aria-modal="true"
-        aria-label="New class"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="new-class-head">
-          <h2>New Class</h2>
-          <span className="sub">{within || "workspace root"}</span>
-          <span className="spacer" />
-          <button type="button" className="key sm" onClick={onClose} disabled={busy}>
-            Close
-          </button>
-        </header>
-        <form onSubmit={submit}>
-          <div className="new-class-body">
-            <div>
-              <div className="new-class-field">
-                <label htmlFor="new-class-name">name</label>
-                <span className="well">
-                  <input
-                    id="new-class-name"
-                    ref={input}
-                    value={name}
-                    placeholder="ExpansionValve"
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </span>
-              </div>
-              <div className="new-class-field">
-                <label>kind</label>
-                <div className="new-class-kinds">
-                  {KINDS.map((entry) => (
-                    <button
-                      key={entry.kind}
-                      type="button"
-                      className={`new-class-kind${kind === entry.kind ? " on" : ""}`}
-                      aria-pressed={kind === entry.kind}
-                      onClick={() => setKind(entry.kind)}
-                    >
-                      <b>{entry.label}</b>
-                      <span>{entry.hint}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="new-class-field">
-                <label>package</label>
-                <Select label="package" value={within} options={options} onChange={setWithin} />
-              </div>
-              <div className="new-class-field">
-                <label htmlFor="new-class-base">base class (optional)</label>
-                <span className="well">
-                  <input
-                    id="new-class-base"
-                    value={base}
-                    placeholder="Chiller.Interfaces.PartialTwoPort"
-                    onChange={(e) => setBase(e.target.value)}
-                  />
-                </span>
-              </div>
-              <div className="new-class-field" style={{ marginBottom: 0 }}>
-                <label>file</label>
-                <span className="new-class-file" title={file}>
-                  {file}
-                </span>
-              </div>
-              {error && (
-                <p className="new-class-error" role="alert">
-                  {error}
-                </p>
-              )}
-            </div>
-            <div>
-              <div className="new-class-field" style={{ marginBottom: 0 }}>
-                <label>skeleton</label>
-                <pre className="new-class-skeleton">{skeleton(kind, trimmed || "NewClass", within, base.trim())}</pre>
-              </div>
+    <Dialog
+      help={HELP["new-class"]}
+      title="New class"
+      tags={[within || "workspace root"]}
+      className="new-class"
+      focus="#new-class-name"
+      onClose={() => !busy && onClose()}
+      actions={
+        <>
+          <Key type="submit" form="new-class-form" kind="primary" disabled={!valid || busy} busy={busy}>
+            {busy ? "Creating…" : "Create class"}
+          </Key>
+          <Key onClick={onClose} disabled={busy}>
+            Cancel
+          </Key>
+        </>
+      }
+    >
+      <form id="new-class-form" className="new-class-body" onSubmit={submit}>
+        <div>
+          <div className="new-class-field">
+            <label htmlFor="new-class-name">name</label>
+            <span className="well">
+              <input
+                id="new-class-name"
+                value={name}
+                placeholder="ExpansionValve"
+                onChange={(e) => setName(e.target.value)}
+              />
+            </span>
+          </div>
+          <div className="new-class-field">
+            <label>kind</label>
+            <div className="new-class-kinds">
+              {KINDS.map((entry) => (
+                <button
+                  key={entry.kind}
+                  type="button"
+                  className={`new-class-kind${kind === entry.kind ? " on" : ""}`}
+                  aria-pressed={kind === entry.kind}
+                  onClick={() => setKind(entry.kind)}
+                >
+                  <b>{entry.label}</b>
+                  <span>{entry.hint}</span>
+                </button>
+              ))}
             </div>
           </div>
-          <footer className="new-class-foot">
-            <span className="note">the workspace stays visible behind it</span>
-            <span className="spacer" />
-            <button type="button" className="key sm" onClick={onClose} disabled={busy}>
-              Cancel
-            </button>
-            <button type="submit" className="key sm primary" disabled={!valid || busy}>
-              {busy ? "Creating…" : "Create class"}
-            </button>
-          </footer>
-        </form>
-      </section>
-    </div>
+          <div className="new-class-field">
+            <label>package</label>
+            <Select label="package" value={within} options={options} onChange={setWithin} />
+          </div>
+          <div className="new-class-field">
+            <label htmlFor="new-class-base">base class (optional)</label>
+            <span className="well">
+              <input
+                id="new-class-base"
+                value={base}
+                placeholder="Chiller.Interfaces.PartialTwoPort"
+                onChange={(e) => setBase(e.target.value)}
+              />
+            </span>
+          </div>
+          <div className="new-class-field" style={{ marginBottom: 0 }}>
+            <label>file</label>
+            <span className="new-class-file" title={file}>
+              {file}
+            </span>
+          </div>
+          {error && (
+            <small className="field-error" role="alert">
+              {error}
+            </small>
+          )}
+        </div>
+        <div>
+          <div className="new-class-field" style={{ marginBottom: 0 }}>
+            <label>skeleton</label>
+            <pre className="new-class-skeleton">{skeleton(kind, trimmed || "NewClass", within, base.trim())}</pre>
+          </div>
+        </div>
+      </form>
+    </Dialog>
   );
 }

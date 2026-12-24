@@ -22,12 +22,14 @@ import type { Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.t
 import { atom, list, parseValue } from "../omc/parse.ts";
 import {
   asWritten,
+  goBack,
+  isAnew,
   keepPlaces,
-  restoreExprs,
   same,
   withTheirs,
   type Back,
-  type Deleted,
+  type Edit,
+  type Edited,
   type Graph,
   type Move,
   type Theirs,
@@ -63,14 +65,12 @@ export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number;
 type Own = { graph: Graph; theirs: number };
 type OwnNode = Node<Own>;
 const NO_EDGES: Edge[] = [];
+const NOTHING: Graph = { parts: {}, wires: [], params: {} };
 /** A change omc holds and the file doesn't: an edit, or a graphic drawn. */
 type Step =
   | { expr: string }
   | { draw: { tool: "text" | "rect" | "line"; x: number; y: number } }
-  | { back: Omit<Back, "of"> & Pick<Deleted, "was" | "after"> };
-/** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, or what a
- *  Delete took. */
-type Edit = string | Move | Back;
+  | { back: Omit<Back, "of"> & Pick<Edited, "was" | "after"> };
 
 /** What the canvas, library and quick-add do beyond the StudioApi the other views see. */
 export type Notice = { text: string; failed?: boolean };
@@ -253,6 +253,12 @@ const asGraph = (m: StudioModel): Graph => ({
     ]),
   ),
   wires: m.connections.map((c) => ({ a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) })),
+  params: Object.fromEntries(
+    m.params.map((p) => [
+      p.id,
+      { class: p.modelica ?? "Real", value: p.written ?? String(p.default), private: !!p.private },
+    ]),
+  ),
 });
 
 /** What the first open waits on (the splash): omc's session, the MSL, the file, then reading the model. */
@@ -283,11 +289,11 @@ export function useStudioStore(
   const journal = useRef<Step[]>([]);
   /** The model's text after the last of them. */
   const changed = useRef<string | null>(null);
-  /** What an undo puts back from: this window's Deletes, and the texts it saved, which may have taken a part too. The
-   *  last one first. */
-  const deleted = useRef<Deleted[]>([]);
-  const keepDeleted = useCallback((one: Deleted) => {
-    deleted.current = [one, ...deleted.current].slice(0, 50);
+  /** What an undo puts back from: this window's edits, and the texts it saved, which may have taken a part too. The last
+   *  one first, and as many as the history has steps. */
+  const edited = useRef<Edited[]>([]);
+  const keepEdited = useCallback((one: Edited) => {
+    edited.current = [one, ...edited.current].slice(0, 200);
   }, []);
   const setDirty = useCallback((d: boolean) => {
     dirtyNow.current = d;
@@ -315,7 +321,7 @@ export function useStudioStore(
   const current = useRef<StudioModel | null>(null);
   /** What others changed of the model shown, in order, and the last step of this window's own history. */
   const theirs = useRef<Theirs[]>([]);
-  const mine = useRef<Own>({ graph: { parts: {}, wires: [] }, theirs: 0 });
+  const mine = useRef<Own>({ graph: NOTHING, theirs: 0 });
   /** Shows `next`, and `current` has it at once: a queued job runs before React renders, and must not find the model
    *  that was shown before. `own`: this window's edit, or the step of the history an undo has gone back to; without it,
    *  what is new was changed elsewhere, and is no step (#566). */
@@ -333,7 +339,7 @@ export function useStudioStore(
       else if (changed) all.push({ from, to });
     } else {
       theirs.current = [];
-      mine.current = { graph: next ? asGraph(next) : { parts: {}, wires: [] }, theirs: 0 };
+      mine.current = { graph: next ? asGraph(next) : NOTHING, theirs: 0 };
     }
     current.current = next;
     setShown(next);
@@ -507,24 +513,27 @@ export function useStudioStore(
       if (back && (!had || had.name !== of?.model)) return ""; // another model shows since
       const step = back && withTheirs(back.graph, theirs.current.slice(back.theirs));
       if (step && had) {
-        const gone = deleted.current.filter((d) => d.model === had.name && d.file === had.file);
-        edits = restoreExprs(had.name, asGraph(had), step, gone);
+        const own = edited.current.filter((d) => d.model === had.name && d.file === had.file);
+        edits = goBack(had.name, asGraph(had), step, before, own);
       }
-      const deletes = edits.some((one) => typeof one === "string" && one.startsWith("delete"));
       const first = !dirtyNow.current && baseline.current === null;
       if (first) baseline.current = before;
       const sent: Step[] = [];
+      const note = (step: Step) => {
+        journal.current.push(step);
+        sent.push(step);
+      };
       for (const one of edits) {
         if (typeof one !== "string" && "of" in one) {
           const { of: gone, ...what } = one;
           const back = { ...what, was: gone.was, after: gone.after };
-          // not saved since: without the Delete, the changes are the file's own text with these calls in it
+          // not saved since: without that edit, the changes are the file's own text with these calls in it
           const left = journal.current.filter((step) => !gone.sent.includes(step));
           const calls = left.flatMap((step) => ("expr" in step ? [step.expr] : []));
-          const whole = left.length + gone.sent.length === journal.current.length && calls.length === left.length;
-          const ask = { ...of, ...back, ...(whole ? { calls } : {}) };
+          const saved = gone.sent.length > 0 && left.length === journal.current.length;
+          const ask = { ...of, ...back, ...(!saved && calls.length === left.length ? { calls } : {}) };
           if ((await own(() => omc.op<{ own: boolean }>("put_back", ask))).own) journal.current = left;
-          else journal.current.push({ back });
+          else note({ back });
           continue;
         }
         const expr = await callOf(one, of);
@@ -536,21 +545,22 @@ export function useStudioStore(
             .trim();
           throw new Error(why || `omc refused ${expr.slice(0, expr.indexOf("("))}`);
         }
-        const made = { expr };
-        journal.current.push(made);
-        if (expr.startsWith("delete")) sent.push(made);
+        note({ expr });
       }
       setDirty(true);
       const now = await refresh(step ?? true);
       // dirty while the model differs from what was saved: an undo back to it leaves the dot (#252)
       const was = baseline.current;
-      if (deletes && had && before !== null)
-        keepDeleted({ model: had.name, file: had.file, was: before, after: now, had: asGraph(had), sent });
+      if (had && before !== null)
+        keepEdited({
+          ...{ model: had.name, file: had.file, was: before, after: now },
+          ...{ had: asGraph(had), sent, anew: edits.some(isAnew) },
+        });
       changed.current = now;
       setDirty(was === null || now === null || now !== was);
       return step && !edits.length ? "Nothing to take back: it was changed elsewhere since" : "";
     },
-    [omc, live, inLive, own, callOf, refresh, catchUp, setDirty, keepDeleted],
+    [omc, live, inLive, own, callOf, refresh, catchUp, setDirty, keepEdited],
   );
 
   const edit = useCallback(
@@ -1138,7 +1148,14 @@ export function useStudioStore(
               if (as) throw Object.assign(new Error((e as Error).message), { copyWritten: true });
               throw e;
             }
-            if (was !== null) keepDeleted({ model: m.name, file: m.file, was, after: null, had: asGraph(m), sent: [] });
+            const had = current.current ?? m;
+            if (was !== null)
+              keepEdited({
+                ...{ model: m.name, file: m.file, was, after: null },
+                ...{ had: asGraph(had), sent: [], anew: true },
+              });
+            // the parameters typed there are the text's own to undo: equations typed with them may read them
+            setModel({ ...had, params: next.params });
             setModel(next, true);
             setDirty(false);
             setSelection([]);
@@ -1206,7 +1223,7 @@ export function useStudioStore(
       live,
       setModel,
       textOfModel,
-      keepDeleted,
+      keepEdited,
     ],
   );
 

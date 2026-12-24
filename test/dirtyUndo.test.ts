@@ -61,3 +61,40 @@ test("undo on the canvas back to the saved state clears the unsaved mark; anothe
     await close();
   }
 });
+
+test("undo of a model's first wire leaves nothing of it: no mark, and the file as it was (#415)", {
+  skip,
+  timeout: 240_000,
+}, async () => {
+  const tmp = tempDir("articula-wire-");
+  const file = path.join(tmp, "work", "Two.mo");
+  const at = (x: number) => `annotation(Placement(transformation(extent={{${x},-10},{${x + 20},10}})))`;
+  const text = `model Two\n  Modelica.Blocks.Math.Gain a(k=1.50) ${at(-50)};\n  Modelica.Blocks.Math.Gain b ${at(30)};\nend Two;\n`;
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, text);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const port = (part: string, name: string) =>
+      page.locator(`.react-flow__node[data-id="${part}"] .react-flow__handle[data-handleid="${name}"]`);
+    await port("b", "u").waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500); // the first layout settles
+    const [from, to] = [(await port("a", "y").boundingBox())!, (await port("b", "u").boundingBox())!];
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await page.locator(".react-flow__edge").waitFor({ state: "attached" });
+    for (let i = 0; i < 80 && !(await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
+    assert.equal(await page.title(), "● Two.mo · Articula", "wired: unsaved");
+    await page.waitForTimeout(1000); // the canvas settles into one undo step
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.locator(".react-flow__edge").waitFor({ state: "detached" });
+    for (let i = 0; i < 80 && (await page.title()).startsWith("●"); i++) await page.waitForTimeout(250);
+    assert.equal(await page.title(), "Two.mo · Articula", "the wire is gone: no mark");
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForTimeout(1000);
+    assert.equal(fs.readFileSync(file, "utf8"), text);
+  } finally {
+    await close();
+  }
+});

@@ -8,7 +8,16 @@ import type { ComponentInst, Placement, StudioModel } from "../src/model/types.t
 import type { OmcCalls } from "../src/omc/omc.ts";
 import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
-import { asWritten, keepPlaces, restoreExprs, withTheirs, type Deleted, type Graph } from "../src/store/diff.ts";
+import {
+  asWritten,
+  goBack,
+  keepPlaces,
+  restoreExprs,
+  withTheirs,
+  type Edited,
+  type Graph,
+  type ParamSnap,
+} from "../src/store/diff.ts";
 import * as x from "../src/store/exprs.ts";
 import {
   addVariableExprs,
@@ -214,10 +223,10 @@ test("a wire with a loop's index goes with its part and is refused by itself, an
   );
   // undone and made again
   const R1 = { class: "A.Res", params: {}, placement: { x: 0, y: 0, rotation: 0 as const } };
-  const had: Graph = { parts: { R1 }, wires: m.connections.filter((w) => w.a !== "G.p") };
-  const [now, then] = [had, { parts: {}, wires: [] }];
+  const had: Graph = { parts: { R1 }, wires: m.connections.filter((w) => w.a !== "G.p"), params: {} };
+  const [now, then] = [had, { parts: {}, wires: [], params: {} }];
   assert.deepEqual(restoreExprs("Circuit", now, then), cut);
-  const gone: Deleted = { model: "Circuit", was: "", after: "", had, sent: [] };
+  const gone: Edited = { model: "Circuit", was: "", after: "", had, sent: [], anew: false };
   assert.deepEqual(restoreExprs("Circuit", then, now, [gone]), [
     { of: gone, parts: ["R1"], wires: had.wires.filter((w) => w.a === "R1.n").map((w) => [w.a, w.b]) },
   ]);
@@ -283,13 +292,18 @@ test("undo replays the difference: wires out, parts, wires in; a splice undoes a
     params: {},
     placement: { x: x0, y: 0, rotation: 0 as const },
   });
-  const before: Graph = { parts: { R1: part("A.Res", 0), L1: part("A.Ind", 200) }, wires: [{ a: "R1.n", b: "L1.p" }] };
+  const before: Graph = {
+    parts: { R1: part("A.Res", 0), L1: part("A.Ind", 200) },
+    wires: [{ a: "R1.n", b: "L1.p" }],
+    params: {},
+  };
   const after: Graph = {
     parts: { ...before.parts, R2: part("A.Res", 100) },
     wires: [
       { a: "R1.n", b: "R2.p" },
       { a: "R2.n", b: "L1.p" },
     ],
+    params: {},
   };
   assert.deepEqual(restoreExprs("M", after, before), [
     "deleteConnection(R1.n, R2.p, M)",
@@ -310,6 +324,7 @@ test("undo replays the difference: wires out, parts, wires in; a splice undoes a
       R1: { ...before.parts.R1, placement: { x: 40, y: 0, rotation: 0 as const }, params: { R: "5" } },
     },
     wires: before.wires,
+    params: {},
   };
   const move = (to: Placement) => ({ part: "R1", class: "A.Res", to, as: undefined });
   assert.deepEqual(restoreExprs("M", before, edited), [
@@ -333,11 +348,15 @@ test("a step of the undo keeps what somebody else has changed since (#566)", () 
     b,
     ...(points.length ? { points } : {}),
   });
-  const step: Graph = { parts: { a: part(0, { k: "1" }), b: part(100) }, wires: [wire("a.y", "b.u")] };
+  const step: Graph = { parts: { a: part(0, { k: "1" }), b: part(100) }, wires: [wire("a.y", "b.u")], params: {} };
   // this window has since moved `a` and added `c`: what others then found and left
-  const from: Graph = { parts: { a: part(50, { k: "1" }), b: part(100), c: part(200) }, wires: step.wires };
+  const from: Graph = { parts: { a: part(50, { k: "1" }), b: part(100), c: part(200) }, wires: step.wires, params: {} };
   const after = (to: Graph) => withTheirs(step, [{ from, to }]);
-  const but = (parts: Graph["parts"], wires = from.wires): Graph => ({ parts: { ...from.parts, ...parts }, wires });
+  const but = (parts: Graph["parts"], wires = from.wires): Graph => ({
+    parts: { ...from.parts, ...parts },
+    wires,
+    params: {},
+  });
   assert.deepEqual(after(from), step, "nothing of theirs");
 
   // a value set, dropped, or made `each`; the place is this window's
@@ -351,7 +370,11 @@ test("a step of the undo keeps what somebody else has changed since (#566)", () 
 
   // a part deleted takes its wires; one added comes with its own
   const { b: _gone, ...left } = from.parts;
-  assert.deepEqual(after({ parts: left, wires: [] }), { parts: { a: step.parts.a }, wires: [] });
+  assert.deepEqual(after({ parts: left, wires: [], params: {} }), {
+    parts: { a: step.parts.a },
+    wires: [],
+    params: {},
+  });
   const added = after(but({ d: part(300) }, [...from.wires, wire("d.y", "a.u")]));
   assert.deepEqual(added.parts.d, part(300));
   assert.deepEqual(added.wires, [wire("a.y", "b.u"), wire("d.y", "a.u")]);
@@ -376,6 +399,81 @@ test("a step of the undo keeps what somebody else has changed since (#566)", () 
   );
 });
 
+const own = (params: Graph["params"]): Graph => ({ parts: {}, wires: [], params });
+const real = (value: string, more: Partial<ParamSnap> = {}): ParamSnap => ({
+  ...{ class: "Real", value, private: false },
+  ...more,
+});
+
+test("undo sets, adds and removes the model's own parameters (#583)", () => {
+  const back = (now: Graph["params"], then: Graph["params"]) => restoreExprs("M", own(now), own(then));
+  assert.deepEqual(back({ k: real("6.5") }, { k: real("1.50") }), ["setElementModifierValue(M, k, $Code(=1.50))"]);
+  assert.deepEqual(back({ k: real("1"), v: real("0") }, { k: real("1") }), ["deleteComponent(v, M)"]);
+  assert.deepEqual(back({}, { k: real("2", { private: true }) }), [
+    x.addPlain("M", "Real", "k"),
+    x.setVariable("M", "k", true),
+    x.setParameter("M", "k", "2"),
+  ]);
+  // omc takes the unit with a value, and the `final` with `protected`: such a one goes, and comes back from the edit
+  const had = own({ k: real("") });
+  const of: Edited = { model: "M", was: "1", after: "2", had, sent: [], anew: true };
+  assert.deepEqual(restoreExprs("M", own({ k: real("3") }), had, [of]), [
+    "deleteComponent(k, M)",
+    { of, parts: ["k"], wires: [] },
+  ]);
+});
+
+test("undo puts the class's text back while only this window has changed it (#583)", () => {
+  const [one, two, three] = ["1", "2", "3"].map((v) => own({ k: real(v) })) as [Graph, Graph, Graph];
+  const edit = (was: string, after: string, had: Graph, anew = true): Edited => ({
+    ...{ model: "M", was, after, had, anew },
+    sent: [{ expr: after }],
+  });
+  const [first, second] = [edit("a", "b", one), edit("b", "c", two)];
+  const whole = (of: Edited) => [{ of, parts: [], wires: [] }];
+  assert.deepEqual(goBack("M", three, two, "c", [second, first]), whole({ ...second, after: "c" }));
+  const both = { ...first, after: "c", sent: [...second.sent, ...first.sent] };
+  assert.deepEqual(goBack("M", three, one, "c", [second, first]), whole(both), "two steps at once");
+  // somebody else's text lies between: the value alone
+  const alone = ["setElementModifierValue(M, k, $Code(=2))"];
+  assert.deepEqual(goBack("M", three, two, "d", [second, first]), alone);
+  assert.deepEqual(goBack("M", three, one, "c", [second, { ...first, after: "x" }]), [
+    "setElementModifierValue(M, k, $Code(=1))",
+  ]);
+  assert.deepEqual(goBack("M", two, two, "b", [first]), []);
+  // this window kept the simulation setup in the model since then: no step has it, and it stays
+  const setup = edit("c", "e", three);
+  assert.deepEqual(goBack("M", three, two, "e", [setup, second, first]), alone);
+
+  // the first wire: omc's call leaves an empty `equation` (#415)
+  const wired = { ...one, wires: [{ a: "a.y", b: "b.u" }] };
+  assert.deepEqual(goBack("M", wired, one, "b", [first]), whole(first));
+  // a Delete writes nothing anew: its undo keeps the file's own text
+  const cut = edit("b", "c", wired, false);
+  assert.deepEqual(goBack("M", one, wired, "c", [cut]), restoreExprs("M", one, wired, [cut]));
+});
+
+test("a step of the undo keeps what somebody else has done to a parameter (#583)", () => {
+  const step = own({ k: real("1"), j: real("2") });
+  // this window has since set k, and added v
+  const from = own({ k: real("5"), j: real("2"), v: real("0") });
+  const after = (to: Graph) => withTheirs(step, [{ from, to }]).params;
+  const but = (params: Graph["params"]) => own({ ...from.params, ...params });
+  assert.deepEqual(after(from), step.params, "nothing of theirs");
+  assert.deepEqual(after(but({ k: real("9") })), { ...step.params, k: real("9") });
+  assert.deepEqual(after(but({ k: real("5", { private: true }) })).k, real("1", { private: true }));
+  assert.deepEqual(after(but({ w: real("7") })), { ...step.params, w: real("7") });
+  const { j: _gone, ...left } = from.params;
+  assert.deepEqual(after(own(left)), { k: real("1") });
+  // theirs reads the one this window added: it stays, with what it reads itself
+  assert.deepEqual(after(but({ j: real("v*2"), v: real("w"), w: real("3") })), {
+    ...{ k: real("1"), j: real("v*2") },
+    ...{ v: real("w"), w: real("3") },
+  });
+  const g = { class: "A.Gain", params: { k: "v" }, placement: { x: 0, y: 0, rotation: 0 as const } };
+  assert.deepEqual(after({ ...from, parts: { g } }), { ...step.params, v: real("0") });
+});
+
 test("undo puts a moved part's Placement back as its class had it (#415)", () => {
   const placement = {
     transformation: {
@@ -395,15 +493,19 @@ test("undo puts a moved part's Placement back as its class had it (#415)", () =>
   };
   const at = { x: 0, y: -40, rotation: 90 as const };
   asWritten.set(at, x.placementText(placement)!);
-  const then: Graph = { parts: { u: { class: "A.In", params: {}, placement: at } }, wires: [] };
-  const now: Graph = { parts: { u: { class: "A.In", params: {}, placement: { ...at, x: 40 } } }, wires: [] };
+  const then: Graph = { parts: { u: { class: "A.In", params: {}, placement: at } }, wires: [], params: {} };
+  const now: Graph = {
+    parts: { u: { class: "A.In", params: {}, placement: { ...at, x: 40 } } },
+    wires: [],
+    params: {},
+  };
   const place = "transformation(extent={{-20.5, 0}, {20, 40}}, rotation=90)";
   assert.deepEqual(restoreExprs("M", now, then), [
     { part: "u", class: "A.In", to: at, as: x.placementText(placement) },
   ]);
   // a move back gives the place alone: the server keeps the rest as it is
   assert.equal(placedBack("", undefined, at, x.placementText(placement)), `Placement(${place})`);
-  assert.deepEqual(restoreExprs("M", { parts: {}, wires: [] }, then), [
+  assert.deepEqual(restoreExprs("M", { parts: {}, wires: [], params: {} }, then), [
     `addComponent(u, A.In, M, annotate=Placement(transformation=${place}, iconTransformation=iconTransformation(origin={0, 100}, extent={{-10, -10}, {10, 10}})))`,
   ]);
   // it had no Placement: none is left
@@ -418,6 +520,7 @@ test("undo puts back the Placement of its own step, though the part stood there 
   const graph = (placement: Placement): Graph => ({
     parts: { u: { class: "A.In", params: {}, placement } },
     wires: [],
+    params: {},
   });
   const [first, turned, again] = [0, 90, 0].map((rotation) => ({ x: 0, y: 0, rotation }) as Placement);
   asWritten.set(first!, "Placement(transformation(extent={{-60,-20},{-20,20}}))");
@@ -459,12 +562,12 @@ test("undo of a move keeps a size that was changed after it (#540)", () => {
 
 test("undo of a Delete names the records of a Placement, as omc's addComponent wants them", () => {
   const at = { x: -80, y: 0, rotation: 0 as const };
-  const then: Graph = { parts: { u: { class: "A.In", params: {}, placement: at } }, wires: [] };
+  const then: Graph = { parts: { u: { class: "A.In", params: {}, placement: at } }, wires: [], params: {} };
   const [place, icon] = ["transformation(extent={{-60,-20},{-20,20}})", "iconTransformation(origin={0,100})"];
   const named = `visible=true, transformation=${place}, iconTransformation=${icon}`;
   for (const written of [`Placement(visible=true, ${place}, ${icon})`, `Placement(${named})`]) {
     asWritten.set(at, written);
-    assert.deepEqual(restoreExprs("M", { parts: {}, wires: [] }, then), [
+    assert.deepEqual(restoreExprs("M", { parts: {}, wires: [], params: {} }, then), [
       `addComponent(u, A.In, M, annotate=Placement(${named}))`,
     ]);
   }
@@ -479,23 +582,30 @@ test("undo of a Delete puts back what it took as it was, and sets what the step 
       { a: "a.y", b: "b.u" },
       { a: "b.y", b: "c.u" },
     ],
+    params: {},
   };
   const sent: object[] = [];
   // a went first and b after it, moved and with another value by then
-  const first: Deleted = { model: "M", was: "1", after: "2", had: then, sent };
-  const had = { parts: { b: { ...gain(140, "5") }, c: gain(200) }, wires: [{ a: "b.y", b: "c.u" }] };
-  const last: Deleted = { model: "M", was: "2", after: "3", had, sent };
-  assert.deepEqual(restoreExprs("M", { parts: { c: gain(200) }, wires: [] }, then, [last, first]), [
+  const first: Edited = { model: "M", was: "1", after: "2", had: then, sent, anew: false };
+  const had = { parts: { b: { ...gain(140, "5") }, c: gain(200) }, wires: [{ a: "b.y", b: "c.u" }], params: {} };
+  const last: Edited = { model: "M", was: "2", after: "3", had, sent, anew: false };
+  assert.deepEqual(restoreExprs("M", { parts: { c: gain(200) }, wires: [], params: {} }, then, [last, first]), [
     { of: last, parts: ["b"], wires: [["b.y", "c.u"]] },
     { of: first, parts: ["a"], wires: [["a.y", "b.u"]] },
     { part: "b", class: "B.Gain", to: at(100), as: undefined },
     "setComponentModifierValue(M, b.k, $Code(=1))",
   ]);
   // a wire with other bends than it had, and a part no Delete here took, are made anew
-  const bent: Graph = { parts: { c: then.parts.c!, d: gain(300) }, wires: [{ a: "c.y", b: "d.u", points: [[0, 0]] }] };
-  const straight = { ...first, had: { parts: { c: then.parts.c! }, wires: [{ a: "c.y", b: "d.u" }] } };
+  const bent: Graph = {
+    parts: { c: then.parts.c!, d: gain(300) },
+    wires: [{ a: "c.y", b: "d.u", points: [[0, 0]] }],
+    params: {},
+  };
+  const straight = { ...first, had: { parts: { c: then.parts.c! }, wires: [{ a: "c.y", b: "d.u" }], params: {} } };
   assert.deepEqual(
-    restoreExprs("M", { parts: { c: then.parts.c! }, wires: [] }, bent, [straight]).map((e) => String(e).split("(")[0]),
+    restoreExprs("M", { parts: { c: then.parts.c! }, wires: [], params: {} }, bent, [straight]).map(
+      (e) => String(e).split("(")[0],
+    ),
     ["addComponent", "setComponentModifierValue", "addConnection"],
   );
 });
@@ -505,8 +615,9 @@ test("undo and redo write an array variable's fixed back as `each fixed` (gap 02
   const fixed: Graph = {
     parts: { b: { class: "A.Body", params: { "r_0.fixed": "true" }, placement: at, each: ["r_0.fixed"] } },
     wires: [],
+    params: {},
   };
-  const none: Graph = { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [] };
+  const none: Graph = { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [], params: {} };
   assert.deepEqual(restoreExprs("M", none, fixed), ["setElementModifierValue(M, b.r_0, $Code((each fixed = true)))"]);
   assert.deepEqual(restoreExprs("M", fixed, none), ["setComponentModifierValue(M, b.r_0.fixed, $Code(()))"]);
 });
@@ -527,18 +638,28 @@ test("an array's parameters: each, or per element; undo writes `each` back as it
     "setElementModifierValue(Mixer, R, $Code((R = {10, 10, 22})))",
   ]);
   const at = { x: 0, y: 0, rotation: 0 as const };
-  const each: Graph = { parts: { R: { class: "A.Res", params: { R: "10" }, placement: at, each: ["R"] } }, wires: [] };
-  const per: Graph = { parts: { R: { class: "A.Res", params: { R: "{10, 10, 22}" }, placement: at } }, wires: [] };
+  const each: Graph = {
+    parts: { R: { class: "A.Res", params: { R: "10" }, placement: at, each: ["R"] } },
+    wires: [],
+    params: {},
+  };
+  const per: Graph = {
+    parts: { R: { class: "A.Res", params: { R: "{10, 10, 22}" }, placement: at } },
+    wires: [],
+    params: {},
+  };
   assert.deepEqual(restoreExprs("Mixer", per, each), ["setElementModifierValue(Mixer, R, $Code((each R = 10)))"]);
   assert.deepEqual(restoreExprs("Mixer", each, per), ["setElementModifierValue(Mixer, R, $Code((R = {10, 10, 22})))"]);
   // an array variable's fixed (gap 02): each, at its parent
   const fixed: Graph = {
     parts: { b: { class: "A.Body", params: { "r_0.fixed": "true" }, placement: at, each: ["r_0.fixed"] } },
     wires: [],
+    params: {},
   };
-  assert.deepEqual(restoreExprs("M", { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [] }, fixed), [
-    "setElementModifierValue(M, b.r_0, $Code((each fixed = true)))",
-  ]);
+  assert.deepEqual(
+    restoreExprs("M", { parts: { b: { ...fixed.parts.b, params: {}, each: [] } }, wires: [], params: {} }, fixed),
+    ["setElementModifierValue(M, b.r_0, $Code((each fixed = true)))"],
+  );
 });
 
 test("a placement's flipped extent: right to left is a mirror, top to bottom a mirror turned half round, both a half turn", () => {

@@ -892,9 +892,7 @@ export function ArticulaTransfer({
             m === "export"
               ? SAY[k]
               : k === "parameters"
-                ? o.into
-                  ? "Changes the modifiers: Undo takes them back"
-                  : "Changes the model's own parameters"
+                ? `Changes ${o.into ? "the modifiers" : "the model's own parameters"}: Undo takes them back`
                 : "Adds a component to the model: Undo takes it back"
           }
           onKind={(m, k) => {

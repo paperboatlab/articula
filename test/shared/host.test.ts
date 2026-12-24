@@ -21,7 +21,7 @@ end Rig;
 test("the host's window saves a drawing beside what a guest typed meanwhile", {
   skip: needs("share", "guestRules", "liveRoutes", "liveText"),
   timeout: 90_000,
-}, async () => {
+}, async (t) => {
   const tmp = tempDir("articula-shared-host-");
   const root = path.join(tmp, "Furuta Lab");
   fs.mkdirSync(path.join(root, ".paperboat"), { recursive: true });
@@ -43,13 +43,20 @@ test("the host's window saves a drawing beside what a guest typed meanwhile", {
     await openText(ben, "Rig.mo");
 
     // the host moves a part, and saves while Ben types
-    const box = (await part.boundingBox())!;
-    const at = { x: box.x + box.width / 2, y: box.y + 6 };
-    await host.mouse.move(at.x, at.y);
-    await host.mouse.down();
-    await host.mouse.move(at.x, at.y + 80, { steps: 8 });
-    await host.mouse.up();
-    assert.ok(await until(async () => (await host.title()).startsWith("●")), "the host's window has it unsaved");
+    const unsaved = async () => (await host.title()).startsWith("●");
+    for (let tries = 1; !(await unsaved()); tries++) {
+      const box = (await part.boundingBox())!;
+      const at = { x: box.x + box.width / 2, y: box.y + 6 };
+      await host.mouse.move(at.x, at.y);
+      await host.mouse.down();
+      await host.mouse.move(at.x, at.y + 80, { steps: 8 });
+      await host.mouse.up();
+      if (await until(unsaved, 5000)) break;
+      // the drag did nothing: what the window shows then, to tell why
+      const now = JSON.stringify([box, await part.boundingBox(), await host.locator("body").innerText()]);
+      t.diagnostic(`drag ${tries} left nothing unsaved: ${now}`);
+      assert.ok(tries < 3, "the host's window has it unsaved");
+    }
     const typing = typeAfter(ben, "// by hand", "// Ben types this while the host saves what was moved");
     assert.ok(await until(() => disk().includes("// Ben types")));
     await host.keyboard.press("ControlOrMeta+s");

@@ -47,3 +47,41 @@ test("a package's other files stand below its classes in Files, and fold with it
     await browser.close();
   }
 });
+
+test("Files > More > Modelica files only hides the other files, says so, and is kept; off brings them back", {
+  skip: skipBuilt,
+  timeout: 60_000,
+}, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const open = () =>
+      openTank(page, dist, (message) => (message.op === "tree" ? { root: "/w", entries, others } : reply(message)));
+    await open();
+    const rows = page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem");
+    const names = async () => (await rows.allInnerTexts()).map((text) => text.trim().split("\n").at(-1));
+    const notes = rows.filter({ hasText: "notes.md" });
+    await notes.waitFor();
+    const all = await names();
+    const toggle = async () => {
+      await page.getByRole("button", { name: /^More in Files/ }).click();
+      await page.getByRole("menuitemcheckbox", { name: "Modelica files only" }).click();
+    };
+    await toggle();
+    await notes.waitFor({ state: "detached" });
+    assert.deepEqual(await names(), ["FurutaLab", "Tank"]);
+    const chip = page.locator(".files-chip");
+    assert.equal(await chip.innerText(), "Modelica files only");
+    await shot(page, "files-modelica-only");
+    await page.reload();
+    await open();
+    await chip.waitFor();
+    assert.deepEqual(await names(), ["FurutaLab", "Tank"], "kept between visits");
+    await toggle();
+    await notes.waitFor();
+    assert.deepEqual(await names(), all, "the tree of before");
+    assert.equal(await chip.count(), 0);
+  } finally {
+    await browser.close();
+  }
+});

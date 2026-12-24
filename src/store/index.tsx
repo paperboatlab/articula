@@ -694,8 +694,15 @@ export function useStudioStore(
       async setParam(path, value) {
         return edit(setParamExprs(model, path, value));
       },
-      async addComponent(cls, partName, at, wires = []) {
-        await edit([x.addComponent(name, cls, partName, at), ...wires.map(([a, b]) => x.addConnection(name, a, b))]);
+      async setParams(values) {
+        return edit(values.flatMap(([path, value]) => setParamExprs(model, path, value)));
+      },
+      async addComponent(cls, partName, at, wires = [], mods = {}) {
+        await edit([
+          x.addComponent(name, cls, partName, at),
+          ...Object.entries(mods).map(([param, value]) => x.setModifier(name, `${partName}.${param}`, value)),
+          ...wires.map(([a, b]) => x.addConnection(name, a, b)),
+        ]);
       },
       async addVariable(id, value, isPrivate) {
         await edit(addVariableExprs(model, id, value, isPrivate));

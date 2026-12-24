@@ -9,7 +9,8 @@ import { MAKE_WHY, makeFiles } from "../library/make.ts";
 import {
   emptyFiles,
   gitMark,
-  visibleEntries,
+  isOther,
+  treeRows,
   workspaceName,
   type GitState,
   type Workspace,
@@ -151,7 +152,9 @@ export function Rail({
   const why = useGuestWhy("package.make"); // making one is the host's
   const makeOff = why ? { disabled: true, why } : {};
   const mark = (cls: string) => (marks[cls] === undefined ? undefined : marks[cls] ? "✓" : "✗");
-  const entries: FileEntry[] = visibleEntries(workspace?.entries ?? [], new Set()).flatMap((entry): FileEntry[] => {
+  const entries: FileEntry[] = (workspace ? treeRows(workspace) : []).flatMap((entry): FileEntry[] => {
+    // another folder or file: read only, no glyph (the kit's icon for the file's type)
+    if (isOther(entry)) return [{ path: entry.path, name: entry.name, depth: entry.depth, kind: entry.kind }];
     const inner = nested[entry.path];
     const row: FileEntry = {
       path: entry.path,
@@ -187,9 +190,7 @@ export function Rail({
       ),
     ];
   });
-  // the other folders and files, below the classes: read only, no glyph (the kit's icon for the file's type)
   const others = workspace?.others ?? [];
-  entries.push(...others.map((o): FileEntry => ({ path: o.path, name: o.name, depth: o.depth, kind: o.kind })));
   const other = (entry?: FileEntry) => (entry ? others.find((o) => o.path === entry.path) : undefined);
   const find = (entry?: FileEntry) =>
     entry && !other(entry) ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined;

@@ -28,7 +28,6 @@ import {
   keepPlaces,
   same,
   withTheirs,
-  type Back,
   type Edit,
   type Edited,
   type Graph,
@@ -40,6 +39,7 @@ import { classLook, type IconCache } from "./looks.ts";
 import { paced, pointerWatch } from "./follow.ts";
 import { drawLive, type IconEdit, type LiveModel, useDraws } from "../live/draw.ts";
 import { useLiveFile } from "../live/hub.ts";
+import { atRest, callsOf, type Change, type Journal, type Saved, type Step, takenBack, withSave } from "./journal.ts";
 import type { LiveFile } from "../live/types.ts";
 import { forgetClasses, movedPlace, placedBack, plateExtent, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
@@ -82,8 +82,9 @@ type Own = { graph: Graph; theirs: number; of: number };
 /** What the undo history of one file's class goes by, beside the steps that the kit has: the last step of this window's
  *  own, what others changed, in order, and what an undo puts back from: this window's edits, and the texts it saved, which
  *  may have taken a part too. The last edit first, and as many as the history has steps. `shapes`: the words that shapes
- *  of its icon had before, the last ones last, for one that is brought back to what it was (#433). */
-type Ledger = { mine: Own; theirs: Theirs[]; edited: Edited[]; shapes: string[]; pen: Pen };
+ *  of its icon had before, the last ones last, for one that is brought back to what it was (#433). `saves`: this window's,
+ *  the last one last, for an undo of what was saved (#624). */
+type Ledger = { mine: Own; theirs: Theirs[]; edited: Edited[]; shapes: string[]; saves: Saved[]; pen: Pen };
 /** A step of the icon's own history (#610): the icon as this window's change left it, with how many of the others'
  *  changes it has in it, as in `Own`. */
 type Drawing = { icon: IconDef; theirs: number; of: number };
@@ -96,24 +97,6 @@ type OwnNode = Node<Own>;
 type PenNode = Node<Drawing>;
 const NO_EDGES: Edge[] = [];
 const NOTHING: Graph = { parts: {}, wires: [], params: {} };
-/** A change omc holds and the file doesn't: an edit, a graphic drawn, the icon as drawn. */
-type Step =
-  | { expr: string }
-  | { graphic: { tool: "text" | "rect" | "line"; x: number; y: number } }
-  | { icon: IconEdit }
-  | { back: Omit<Back, "of"> & Pick<Edited, "was" | "after"> };
-/** `steps` as the server makes them in the file's own text, for an edit or a save after them. The last move of each part
- *  says where it stands: one that was undone changes nothing. */
-function callsOf(steps: Step[]): (string | object)[] {
-  const last = new Map<Step | string, string | object>();
-  for (const step of steps) {
-    const key = ("expr" in step && /^updateComponent\(\w+,/.exec(step.expr)?.[0]) || step;
-    last.delete(key);
-    last.set(key, "expr" in step ? step.expr : "back" in step ? step.back : step);
-  }
-  return [...last.values()];
-}
-
 const unnumbered = ({ id: _, ...p }: IconShape) => p;
 /** What the drawing `d` has otherwise than the icon it was drawn on. */
 const drawnIn = (d: { icon: IconDef; of: StudioModel }) =>
@@ -122,7 +105,7 @@ const drawnIn = (d: { icon: IconDef; of: StudioModel }) =>
 function emptyLedger(of: number, graph: Graph, base: IconDef): Ledger {
   const icon = numbered(base);
   const pen: Pen = { mine: { icon, theirs: 0, of }, theirs: [], base: icon, saves: 0 };
-  return { mine: { graph, theirs: 0, of }, theirs: [], edited: [], shapes: [], pen };
+  return { mine: { graph, theirs: 0, of }, theirs: [], edited: [], shapes: [], saves: [], pen };
 }
 
 /** What the canvas, library and quick-add do beyond the StudioApi the other views see. */
@@ -362,14 +345,14 @@ export function useStudioStore(
   /** The model's text as it was saved or opened, read at the first edit after: an undo back to it is clean (#252). */
   const baseline = useRef<string | null>(null);
   /** What was changed since then, in order: made again on the file when omc's class is lost (`reload`). */
-  const journal = useRef<Step[]>([]);
+  const journal = useRef<Journal>({ steps: [] });
   /** The model's text after the last of them. */
   const changed = useRef<string | null>(null);
   const setDirty = useCallback((d: boolean) => {
     dirtyNow.current = d;
     if (!d) {
       baseline.current = null;
-      journal.current = [];
+      journal.current = { steps: [] };
       changed.current = null;
     }
     setDirtyState(d);
@@ -550,6 +533,7 @@ export function useStudioStore(
     [omc, read, setModel],
   );
 
+  const calls = useCallback(() => callsOf(journal.current, ledger.current.saves), []);
   /** The model's file loaded into omc again, and the journal made again on it: omc lost the class (another folder or
    *  hub was open since), or holds another file's class of its name (another window opened it). */
   const reload = useCallback(async () => {
@@ -559,8 +543,16 @@ export function useStudioStore(
     await omc.op("open", { file: m.file });
     const of = { model: m.name, from: m.file };
     let lost = 0;
-    for (const [i, step] of journal.current.entries()) {
-      const calls = callsOf(journal.current.slice(0, i));
+    const { steps, since } = journal.current;
+    if (since) {
+      // back past a save: all of it at once, as nothing but the text before that save takes it
+      const after = String(parseValue(await omc.call(`list(${m.name})`, of)));
+      const whole = { was: changed.current, after, parts: [], wires: [], calls: calls() };
+      const back = omc.op<{ own: boolean }>("put_back", { ...of, ...whole }).catch(() => ({ own: false }));
+      if (!(await back).own) lost = 1;
+    }
+    for (const [i, step] of since ? [] : steps.entries()) {
+      const calls = callsOf({ steps: steps.slice(0, i) }, []);
       if ("graphic" in step) await omc.op("add_graphic", { ...of, ...step.graphic, calls });
       else if ("icon" in step) await omc.op("set_icon", { ...of, ...step, calls }).catch(() => lost++);
       else if ("back" in step) await omc.op("put_back", { ...of, ...step.back, calls }).catch(() => lost++);
@@ -719,26 +711,30 @@ export function useStudioStore(
       if (asked.length && !edits.length) return "";
       const had = current.current;
       const step = back && withTheirs(back.graph, ledger.current.theirs.slice(back.theirs));
-      if (step && had) edits = goBack(had.name, asGraph(had), step, before, ledger.current.edited);
+      const { saves, edited } = ledger.current;
+      const saved = (changes: Change[]) => !!takenBack(journal.current, saves, changes)?.journal.since;
+      if (step && had) edits = goBack(had.name, asGraph(had), step, before, edited, saved);
       const first = !dirtyNow.current && baseline.current === null;
       if (first) baseline.current = before;
-      const sent: Step[] = [];
+      const did: Change = { sent: [], took: [] };
       const note = (step: Step) => {
-        journal.current.push(step);
-        sent.push(step);
+        journal.current.steps.push(step);
+        did.sent.push(step);
       };
       for (const one of edits) {
         if (typeof one !== "string" && "of" in one) {
-          const { of: gone, ...what } = one;
+          const { of: gone, changes, ...what } = one;
           const back = { ...what, was: gone.was, after: gone.after };
-          // not saved since: without that edit, the changes are the file's own text with these calls in it
-          const left = journal.current.filter((step) => !gone.sent.includes(step));
-          const saved = gone.sent.length > 0 && left.length === journal.current.length;
-          const ask = { ...of, ...back, ...(saved ? {} : { calls: callsOf(left) }) };
+          // without that edit, the changes are the file's own text with these calls in it
+          const left = takenBack(journal.current, saves, changes);
+          const ask = { ...of, ...back, ...(left ? { calls: callsOf(left.journal, saves) } : {}) };
           const kept = await own(() => omc.op<{ own: boolean }>("put_back", ask));
           still();
-          if (kept.own) journal.current = left;
-          else note({ back });
+          if (left && kept.own) {
+            journal.current = left.journal;
+            did.sent.push(...left.did.sent);
+            did.took.push(...left.did.took);
+          } else note({ back });
           continue;
         }
         const expr = await callOf(one, of);
@@ -761,10 +757,12 @@ export function useStudioStore(
       if (had && before !== null)
         keepEdited({
           ...{ was: before, after: now, had: asGraph(had) },
-          ...{ sent, anew: edits.some(isAnew) },
+          ...{ ...did, anew: edits.some(isAnew) },
         });
       changed.current = now;
+      const rest = atRest(journal.current);
       setDirty(was === null || now === null || now !== was);
+      if (!dirtyNow.current) journal.current = rest;
       return step && !edits.length ? "Nothing to take back: it was changed elsewhere since" : "";
     },
     [omc, live, inLive, own, callOf, refresh, catchUp, setDirty, keepEdited],
@@ -824,13 +822,13 @@ export function useStudioStore(
         if (live)
           await inLive(async (text) => isIn(await drawLive(omc, text, m.file!, m.name, { exprs, icon }, "typed")));
         else {
-          const set = () => omc.op<{ gone: string[] }>("set_icon", { ...at, icon, calls: callsOf(journal.current) });
+          const set = () => omc.op<{ gone: string[] }>("set_icon", { ...at, icon, calls: calls() });
           isIn((await own(set)).gone);
-          journal.current.push({ icon });
+          journal.current.steps.push({ icon });
           setDirty(true); // omc's model has it, the file not yet
           for (const expr of exprs) {
             await own(() => omc.call(expr, at));
-            journal.current.push({ expr });
+            journal.current.steps.push({ expr });
           }
           changed.current = await textOfModel(at);
           await refresh();
@@ -858,13 +856,13 @@ export function useStudioStore(
       const d = drawn.current?.model === m.name ? drawn.current : null;
       if (d) await putIcon(m, d);
       if (live) return; // a shared hub's text has every other edit already
-      const { others } = await own(() =>
-        omc.op<{ others?: boolean }>("save", {
+      const { others, was, now } = await own(() =>
+        omc.op<{ others?: boolean; was?: string; now?: string }>("save", {
           ...{ model: m.name, from: m.file },
           ...(asked ? {} : { unasked: true }),
           ...(base === undefined ? {} : { base }),
           // what the file's own text takes, where omc would lay the class out anew
-          ...(file ? { file } : { calls: callsOf(journal.current) }),
+          ...(file ? { file } : { calls: calls() }),
         }),
       ).catch((e) => {
         // the class has the drawing and the file doesn't: the Icon tab still has it to save
@@ -873,6 +871,8 @@ export function useStudioStore(
           setDrawn({ model: now.name, icon: now.icon, of: now, theirs: ledger.current.pen.theirs.length });
         throw e;
       });
+      const { saves } = ledger.current;
+      ledger.current.saves = was && now ? withSave(journal.current, saves, was, now) : [];
       setDirty(false);
       if (others) await refresh(); // the file has what another program wrote, too (a guest of a shared hub's typing)
     },
@@ -1173,12 +1173,11 @@ export function useStudioStore(
               // the server writes the graphic into the Diagram as its source has it
               const draw = { tool, x: at, y };
               if (live) return inLive((text) => drawLive(omc, text, m.file!, m.name, { graphic: draw }));
-              const add = () =>
-                omc.op("add_graphic", { model: m.name, from: m.file, ...draw, calls: callsOf(journal.current) });
+              const add = () => omc.op("add_graphic", { model: m.name, from: m.file, ...draw, calls: calls() });
               await own(add);
               const text = await textOfModel({ model: m.name, from: m.file });
               if (!shows({ model: m.name, from: m.file })) return;
-              journal.current.push({ graphic: draw });
+              journal.current.steps.push({ graphic: draw });
               changed.current = text;
               setDirty(true);
               await refresh();
@@ -1492,7 +1491,7 @@ export function useStudioStore(
             if (was !== null)
               keepEdited({
                 ...{ was, after: null, had: asGraph(had) },
-                ...{ sent: [], anew: true },
+                ...{ sent: [], took: [], anew: true },
               });
             // the parameters typed there are the text's own to undo: equations typed with them may read them
             setModel({ ...had, params: next.params });

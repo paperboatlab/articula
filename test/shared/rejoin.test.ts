@@ -31,7 +31,9 @@ async function threeOnThePendulum(t: TestContext) {
       await page.evaluate(() => {
         const send = WebSocket.prototype.send;
         WebSocket.prototype.send = function (data) {
-          if (this.url.endsWith("/articula/")) Object.assign(window, { line: this });
+          // the page's own line: what it asks aside, on a socket of its own for each, has the number 0 (src/omc/omc.ts)
+          if (this.url.endsWith("/articula/") && JSON.parse(String(data)).id !== 0)
+            Object.assign(window, { line: this });
           const page = window as unknown as { asked?: number };
           if (String(data).includes('"op":"simulate"')) page.asked = (page.asked ?? 0) + 1;
           send.call(this, data);

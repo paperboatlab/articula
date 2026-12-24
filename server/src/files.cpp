@@ -916,14 +916,16 @@ json op_save(Omc& omc, const json& in) {
     fs::create_directories(fs::absolute(file).parent_path());
     omc.saves(of, false, [&] { write_file(file, listed + "\n"); });
   } else {
-    const std::string text = text_to_save(omc, model, source, in.value("calls", json()));
+    std::string text = text_to_save(omc, model, source, in.value("calls", json()));
     std::error_code ec;
+    std::string was = fs::exists(file, ec) ? read_whole(file) : "";
     const bool over = omc.changed_outside(of);
     // never over a change from outside before the person is asked (#420); deleted outside, there is nothing to write over
     if (over && says_other()) throw say("articula.msg.changed-on-disk", {{"path", file}});
     if (!fs::exists(file, ec)) fs::create_directories(fs::absolute(file).parent_path());  // deleted outside, folder too
     omc.saves(of, true, [&] { write_file(file, text); });
     if (over) omc.read_again();  // what was written over the change is what omc has read from here on
+    return {{"file", file}, {"was", kept_text(std::move(was))}, {"now", kept_text(std::move(text))}};
   }
   return {{"file", file}};
 }

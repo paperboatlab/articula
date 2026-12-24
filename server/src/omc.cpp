@@ -264,6 +264,12 @@ bool lookup_noise(const OmcMessage& message) {
          message.text.ends_with(" not found in scope <TOP>.");
 }
 
+bool index_lookup(const OmcMessage& message) {
+  return message.file.empty() &&
+         (message.text.starts_with("Failed to download package index ") ||
+          (message.text.starts_with("Curl error for URL ") && message.text.find("/index.json: ") != std::string::npos));
+}
+
 std::vector<OmcMessage> parse_messages(std::string_view raw) {
   std::vector<OmcMessage> out;
   std::size_t at = 0;
@@ -923,6 +929,8 @@ struct Omc::Impl {
     const std::string raw = trim(parse_value(call("getErrorString()", options.timeout)).atom);
     std::vector<OmcMessage> messages = parse_messages(raw);
     std::erase_if(messages, lookup_noise);  // the page's lookups, not the user's errors (#152): raw keeps them
+    for (OmcMessage& message : messages)
+      if (index_lookup(message)) message.level = "info";
     {
       std::lock_guard lock(state_mutex);
       last_raw = raw;
@@ -1111,6 +1119,16 @@ Omc::Edits Omc::edits(const fs::path& file) {
   const std::lock_guard lock(impl_->mutex);
   const Impl::Read* read = impl_->record(file);
   return read ? read->edits : Edits{};
+}
+
+void Omc::left(const fs::path& file, const std::string& cls, const std::vector<Edit>& made) {
+  const std::lock_guard lock(impl_->mutex);
+  Impl::Read* read = impl_->record(file);
+  if (!read) return;
+  std::vector<Edit>& all = read->edits.made;
+  std::erase_if(all, [&](const Edit& one) { return one.cls == cls; });
+  all.insert(all.end(), made.begin(), made.end());
+  read->unsaved = !all.empty();
 }
 
 void Omc::took_back(const fs::path& file) {

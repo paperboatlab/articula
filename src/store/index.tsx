@@ -20,7 +20,7 @@ import type {
 } from "../model/types.ts";
 import type { Of, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
-import { asWritten, placeKey, restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
+import { asWritten, keepPlaces, restoreExprs, same, type Graph, type PartSnap } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { useLiveFile } from "../live/hub.ts";
@@ -312,7 +312,9 @@ export function useStudioStore(
     if (!m) return;
     const next = await readModel(omc, m.name, m.file, looks.current);
     // another model shown while this one was read stays
-    if (current.current === m) setModel(next);
+    if (current.current !== m) return;
+    keepPlaces(m, next);
+    setModel(next);
   }, [omc, setModel]);
 
   /** The model's file loaded into omc again, and the journal made again on it: omc lost the class (another folder or
@@ -356,14 +358,13 @@ export function useStudioStore(
     [omc, own],
   );
 
-  /** The part's Placement as its class has it now, kept by where the canvas shows the part, so that an undo puts it back
-   *  as it is written. */
+  /** The part's Placement as its class has it now, kept for an undo to put it back as it is written. */
   const placeOf = useCallback(
     async (of: Of, part: string) => {
       const annotation = await own(() => omc.call(`getElementAnnotation(${of.model}.${part})`, of));
       const written = x.recordIn(String(parseValue(annotation)), "Placement");
       const at = current.current?.components.find((c) => c.name === part)?.placement;
-      if (at) asWritten.set(placeKey(of.model, part, at), written);
+      if (at) asWritten.set(at, written);
       return written;
     },
     [omc, own],
@@ -444,13 +445,19 @@ export function useStudioStore(
           setDirty(true); // omc's model has it, the file not yet
           await refresh();
         }
-        // parts only moved: the file keeps its own text, where omc would lay the class out anew
-        const calls = journal.current.map((step) => ("expr" in step ? step.expr : ""));
-        const moves = !d && !file && calls.length > 0 && calls.every((c) => c.startsWith("updateComponent("));
+        // parts only moved: the file keeps its own text, where omc would lay the class out anew. The last move of each
+        // says where it stands: one that was undone changes nothing
+        const last = new Map(
+          journal.current.map((step) => {
+            const expr = "expr" in step ? step.expr : "";
+            return [/^updateComponent\((\w+),/.exec(expr)?.[1], expr];
+          }),
+        );
+        const moves = !d && !file && last.size > 0 && !last.has(undefined);
         const how = {
           ...(asked ? {} : { unasked: true }),
           ...(base === undefined ? {} : { base }),
-          ...(moves ? { calls } : {}),
+          ...(moves ? { calls: [...last.values()] } : {}),
         };
         await omc.op("save", { ...of, ...(file ? { file } : {}), ...how });
       });

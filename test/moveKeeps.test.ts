@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import type { Locator, Page } from "playwright-core";
 import { skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("moveKeeps.test.ts", { omc: true });
@@ -42,6 +43,23 @@ const STEPS = {
   ],
 };
 
+async function markOf(page: Page, on: boolean) {
+  for (let i = 0; i < 80 && (await page.title()).startsWith("●") !== on; i++) await page.waitForTimeout(250);
+  assert.equal((await page.title()).startsWith("●"), on, on ? "unsaved" : "saved");
+}
+
+async function dragRight(page: Page, node: Locator) {
+  const zoom = await page
+    .locator(".react-flow__viewport")
+    .evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a);
+  const box = (await node.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + 8]; // no connector there
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 110 * zoom, y, { steps: 8 }); // to the grid's 100, less what starts the drag
+  await page.mouse.up();
+}
+
 for (const part of ["big", "u", "bare"] as const)
   test(`${part}: a move, a turn, a flip, their undo and redo change its place on the diagram and no other byte`, {
     skip,
@@ -56,10 +74,7 @@ for (const part of ["big", "u", "bare"] as const)
       const node = page.locator(`.react-flow__node[data-id="${part}"]`);
       await node.waitFor({ timeout: 120_000 });
       await page.waitForTimeout(1500); // the first layout settles
-      const marked = async (on: boolean) => {
-        for (let i = 0; i < 80 && (await page.title()).startsWith("●") !== on; i++) await page.waitForTimeout(250);
-        assert.equal((await page.title()).startsWith("●"), on, on ? "unsaved" : "saved");
-      };
+      const marked = (on: boolean) => markOf(page, on);
       /** What the file says after `act` and a save. */
       const after = async (act: () => Promise<unknown>) => {
         await act();
@@ -69,17 +84,7 @@ for (const part of ["big", "u", "bare"] as const)
         await marked(false);
         return fs.readFileSync(file, "utf8");
       };
-      const drag = async () => {
-        const zoom = await page
-          .locator(".react-flow__viewport")
-          .evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a);
-        const box = (await node.boundingBox())!;
-        const [x, y] = [box.x + box.width / 2, box.y + 8]; // no connector there
-        await page.mouse.move(x, y);
-        await page.mouse.down();
-        await page.mouse.move(x + 110 * zoom, y, { steps: 8 }); // to the grid's 100, less what starts the drag
-        await page.mouse.up();
-      };
+      const drag = () => dragRight(page, node);
       /** `key` pressed with the part chosen. */
       const press = async (key: string) => {
         await node.click({ position: { x: 16, y: 8 } });
@@ -121,3 +126,60 @@ for (const part of ["big", "u", "bare"] as const)
       await close();
     }
   });
+
+test("undo of four turns, of one move among others and of a Delete puts each part back as it was written", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-undoes-");
+  const file = path.join(tmp, "work", "Rig.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, RIG);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const [big, u] = ["big", "u"].map((name) => page.locator(`.react-flow__node[data-id="${name}"]`));
+    await big!.waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500); // the first layout settles
+    /** One step of the history: `act`, once it has settled. */
+    const step = async (act: () => Promise<unknown>) => {
+      await act();
+      await page.waitForTimeout(1500);
+    };
+    const press = (node: Locator, key: string) => async () => {
+      await node.click({ position: { x: 16, y: 8 } });
+      await page.keyboard.press(key);
+    };
+    const undo = () => page.keyboard.press("ControlOrMeta+z");
+    // turned all the way round it stands where it began, written another way
+    for (let i = 0; i < 4; i++) await step(press(big!, "r"));
+    await markOf(page, true);
+    for (let i = 0; i < 4; i++) await step(undo);
+    await markOf(page, false);
+    // the part whose move was undone keeps its own lines and blanks in the file
+    await step(() => dragRight(page, big!));
+    await step(() => dragRight(page, u!));
+    await step(undo);
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    const saved = fs.readFileSync(file, "utf8");
+    assert.equal(saved, RIG.replace(STEPS.big[0]!, STEPS.big[1]!));
+    // deleted and back: with `visible`, and with a place on the icon
+    for (const node of [big!, u!]) {
+      await step(press(node, "Delete"));
+      await node.waitFor({ state: "detached" });
+      await step(undo);
+      await node.waitFor();
+    }
+    await page.keyboard.press("ControlOrMeta+s");
+    await markOf(page, false);
+    const text = fs.readFileSync(file, "utf8");
+    assert.match(text, /big.*visible = true, transformation\(extent = \{\{-10, -20\}, \{30, 20\}\}\)/s);
+    assert.match(
+      text,
+      /RealInput u.*iconTransformation\(origin = \{0, 100\}, extent = \{\{-20, -20\}, \{20, 20\}\}, rotation = 270/s,
+    );
+    assert.match(text, /connect\(u, big\.u\)/);
+  } finally {
+    await close();
+  }
+});

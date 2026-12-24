@@ -264,10 +264,6 @@ std::pair<std::size_t, std::size_t> named(std::string_view s, std::size_t from, 
   return found;
 }
 
-}  // namespace
-
-namespace {
-
 std::string listing(Omc& omc, const std::string& model) { return text_of(omc.call("list(" + model + ")")); }
 
 // What puts a listing of `model` back in its package
@@ -291,34 +287,41 @@ std::string set_out(const std::string& text, const std::string& again) {
   return out;
 }
 
-// omc's class `model` made what `text` says, its own listing of the class with a change that no call of omc's makes.
-// The class keeps its file and its place in its package. True when the file with the page's edits `calls` in it says
-// the same: omc has then read that, and says a message's line as the file has it.
-bool hold(Omc& omc, const std::string& model, const std::string& text, const json& calls) {
-  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+}  // namespace
+
+std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls) {
+  if (!calls.is_array()) return std::nullopt;
+  try {
+    return drawn(read_whole(source), model, calls.get<std::vector<std::string>>());
+  } catch (const Said&) {  // it can't be done in the text
+  } catch (const json::exception&) {}
+  return std::nullopt;
+}
+
+bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::optional<std::string>& file) {
+  const std::string source = text_of(omc.call("getSourceFile(" + cls + ")"));
   const auto load = [&](const std::string& what) {
     if (omc.call("loadString(" + quote(what) + ", " + quote(source) + ", \"UTF-8\", false)") != "true")
       throw say("articula.msg.draw-failed", {{"omc", omc.errors()}});
     omc.holds_unsaved(source);
-    return listing(omc, model);
+    return listing(omc, cls);
   };
-  std::string kept = within(model) + text;
-  if (const std::string again = load(kept); again != text) load(kept = within(model) + set_out(text, again));
-  if (!calls.is_array()) return false;
-  try {
-    const std::string file = as_read(as_utf8(read_whole(source)));
-    if (load(alone(drawn(file, model, calls.get<std::vector<std::string>>()), model)) == text) return true;
-  } catch (const Said&) {  // a call that can't be made in the text
-  } catch (const json::exception&) {}
-  load(kept);
+  const auto load_text = [&] {
+    if (const std::string again = load(within(cls) + text); again != text) load(within(cls) + set_out(text, again));
+  };
+  if (file) {
+    try {
+      if (load(alone(as_read(as_utf8(*file)), cls)) == text) return true;
+    } catch (const Said&) {}  // the class isn't in it
+  }
+  if (listing(omc, cls) != text) load_text();
   return false;
 }
 
-}  // namespace
-
 // One of the page's calls to omc. A part that is moved keeps what else its annotation says (#533), where omc's own
-// updateComponent writes the annotation anew. A Placement after `constrainedby` is the part's (#539): omc says there is
-// none, and has no call that changes it.
+// updateComponent writes the annotation anew. The move is made in the class's text where omc has no call for it: a
+// Placement after `constrainedby` is the part's (#539), and omc says there is none; and in a class that goes back to
+// `public` its call would move the other parts' declarations too (#545).
 std::string page_call(Omc& omc, const std::string& expr) {
   static const std::regex moves(R"(^\s*updateComponent\(\s*(\w+)\s*,[^,]*,\s*([\w.]+)\s*,)");
   static const std::regex asks(R"(^\s*getElementAnnotation\(\s*([\w.]+)\.(\w+)\s*\)\s*$)");
@@ -328,15 +331,17 @@ std::string page_call(Omc& omc, const std::string& expr) {
   const std::string part = m[move ? 1 : 2], model = m[move ? 2 : 1], of = model + "." + part;
   const std::string answer = omc.call("getElementAnnotation(" + of + ")"), now = text_of(answer);
   if (now.empty()) return move ? omc.call(expr) : answer;  // no component of the class's own: omc says so
-  if (now.find("Placement") == std::string::npos) {
-    const std::string text = within(model) + listing(omc, model), after = place_after(text, model, part);
-    if (!after.empty() && !move) return quote(after);
-    if (!after.empty()) {
-      hold(omc, model, drawn(text, model, {expr}).substr(within(model).size()), json::array({expr}));
-      return "true";
-    }
-  }
-  return move ? omc.call("setElementAnnotation(" + of + ", $Code(" + placed(now, expr) + "))") : answer;
+  std::string after, text;
+  try {
+    const std::string was = within(model) + listing(omc, model);
+    if (now.find("Placement") == std::string::npos) after = place_after(was, model, part);
+    if (move && (!after.empty() || goes_public(was, model))) text = drawn(was, model, {expr});
+  } catch (const Said&) {}  // text that isn't read here
+  if (!move) return after.empty() ? answer : quote(after);
+  if (text.empty()) return omc.call("setElementAnnotation(" + of + ", $Code(" + placed(now, expr) + "))");
+  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+  hold(omc, model, text.substr(within(model).size()), file_with(source, model, json::array({expr})));
+  return "true";
 }
 
 // Ctrl Z after a Delete (#538): the components `parts` and the connections `wires` of `was`, the class's text before
@@ -354,11 +359,12 @@ json op_put_back(Omc& omc, const json& in) {
   } catch (const json::exception&) {
     throw say("articula.msg.bad-request", {{"why", "put_back needs was, parts and wires"}});
   }
-  refuse_in_example(text_of(omc.call("getSourceFile(" + model + ")")));
+  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+  refuse_in_example(source);
   const std::string now = listing(omc, model), was = in["was"], name = short_name(model);
   const bool same = in.contains("after") && in["after"] == now;
   const std::string text = same ? alone(was, name) : put_back(now, was, name, parts, wires);
-  return {{"own", hold(omc, model, text, in.value("calls", json()))}};
+  return {{"own", hold(omc, model, text, file_with(source, model, in.value("calls", json())))}};
 }
 
 // T, ▭, ╱ on the canvas (gap 05): a graphic on the model's Diagram. addClassAnnotation replaces the Diagram and keeps the

@@ -725,17 +725,14 @@ namespace {
 // What a save writes into the model's file: omc's save() of its class, without letting it write there (#412): it writes
 // over a read-only file, and empties one before it finds the disk full. Every class in the file points at a scratch file
 // for the one save, and back.
-std::string saved_text(Omc& omc, const std::string& model, const std::string& source) {
+std::string saved_text(Omc& omc, const std::string& model, const std::string& top, const std::string& source) {
   const auto failed = [&](const std::string& why) {
     return say("articula.msg.save-failed", {{"model", model}, {"omc", why}});
   };
   const auto in_source = [&](const std::string& cls) {
     return text_of(omc.call("getSourceFile(" + cls + ")")) == source;
   };
-  // the outermost class written in that file: save() writes the file from it
-  std::string top = model;
-  for (std::size_t dot; (dot = top.rfind('.')) != std::string::npos && in_source(top.substr(0, dot));) top.resize(dot);
-  // and the classes inside it that the file holds (a package.mo's others have files of their own)
+  // `top` and the classes inside it that the file holds (a package.mo's others have files of their own)
   const bool package = fs::path(source).filename() == "package.mo";
   std::vector<std::string> held = {top};
   for (std::size_t i = 0; i < held.size(); ++i) {
@@ -765,20 +762,27 @@ std::string saved_text(Omc& omc, const std::string& model, const std::string& so
   return fs::exists(source, gone) ? with_class(read_whole(source), saved, top, source) : saved;
 }
 
-// The file's own text with the page's editing `calls` made in it, where they are all that `saved`, omc's text of the
-// file, has new: omc lays a class out anew, and a moved part needn't change more than its Placement (#533). omc itself
-// says whether the two are one model, comments too: its diff of them is then the first as it stands.
-std::string in_its_layout(Omc& omc, const json& calls, const std::string& model, const std::string& source,
-                          const std::string& saved) {
-  try {
-    const std::string text = drawn(read_whole(source), model, calls.get<std::vector<std::string>>());
-    const std::string plain = as_read(text);  // omc's diff has no CR
-    if (text_of(omc.call("diffModelicaFileListings(" + quote(plain) + ", " + quote(as_read(saved)) +
-                         ", OpenModelica.Scripting.DiffFormat.plain)")) == plain)
-      return text;
-  } catch (const Said&) {  // it can't be done in the text
-  } catch (const json::exception&) {}
-  return saved;
+// What a save writes into the model's file: its own text with the page's edits `calls` in it, where that says all that
+// omc holds of the file, else omc's. omc lays a class out anew, and a moved part needn't change more than its Placement
+// (#533).
+std::string text_to_save(Omc& omc, const std::string& model, const std::string& source, const json& calls) {
+  // the outermost class written in that file
+  std::string top = model;
+  for (std::size_t dot; (dot = top.rfind('.')) != std::string::npos &&
+                        text_of(omc.call("getSourceFile(" + top.substr(0, dot) + ")")) == source;)
+    top.resize(dot);
+  const std::optional<std::string> own = file_with(source, model, calls);
+  // omc reads that text, and lists the class as it did before, comments and all. Before saved_text, whose calls put the
+  // public parts of a class with a class in it together (#545).
+  const bool package = fs::path(source).filename() == "package.mo";
+  if (own && !package && hold(omc, top, text_of(omc.call("list(" + top + ")")), own)) return *own;
+  const std::string saved = saved_text(omc, model, top, source);
+  if (!own || !package) return saved;
+  // a package.mo read alone would take the package's other files out of omc: its diff of the two is the first as it is
+  const std::string plain = as_read(*own);  // no CR in it
+  const std::string diff = text_of(omc.call("diffModelicaFileListings(" + quote(plain) + ", " + quote(as_read(saved)) +
+                                            ", OpenModelica.Scripting.DiffFormat.plain)"));
+  return diff == plain ? *own : saved;
 }
 
 }  // namespace
@@ -826,8 +830,7 @@ json op_save(Omc& omc, const json& in) {
     fs::create_directories(fs::absolute(file).parent_path());
     omc.saves(of, false, [&] { write_file(file, listed + "\n"); });
   } else {
-    std::string text = saved_text(omc, model, source);
-    if (in.contains("calls")) text = in_its_layout(omc, in["calls"], model, source, text);
+    const std::string text = text_to_save(omc, model, source, in.value("calls", json()));
     std::error_code ec;
     const bool over = omc.changed_outside(of);
     // never over a change from outside before the person is asked (#420); deleted outside, there is nothing to write over

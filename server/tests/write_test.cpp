@@ -473,6 +473,63 @@ TEST_CASE("a part moves by the Placement after its constrainedby, and gets no se
   CHECK(read_text(file) == want);
 }
 
+TEST_CASE("a move in a class that goes back to public, or has comments anywhere, changes no other byte (#545)",
+          "[articula][omc]") {
+  using Catch::Matchers::ContainsSubstring;
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  // `public` again, with a class in it; a comment among the values, one over two lines and a description over two, beside
+  // other classes
+  const std::string by_hand =
+      "package Lab\n  model G\n    parameter Real k=1;\n  end G;\n  /* over Rig,\n       two lines */\n  model Rig\n"
+      "    G a(k=2 /* tuned */)   annotation (Placement(transformation(extent={{0,0},{20,20}}))); // a\n"
+      "  protected\n    G  p;\n    /* under p,\n         two lines */\n  public\n    model In\n      Real  y;\n    end "
+      "In;\n"
+      "    G b(k=1.50) \"the\n      second\"\n      annotation (Placement(transformation(extent={{40,0},{60,20}})));\n"
+      "  end Rig;\n\n  model Other\n    Real   o=1; /* kept,\n      too */\n  end Other;\nend Lab;\n";
+  const std::string text = "\xEF\xBB\xBF" + std::regex_replace(by_hand, std::regex("\n"), "\r\n");
+  const fs::path file = ws / "Lab.mo";
+  put(file, text);
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto list = [&](const std::string& cls) { return mo::parse_value(omc.call("list(" + cls + ")")).atom; };
+  const auto move = [](const std::string& part, const std::string& extent) {
+    return "updateComponent(" + part + ", Lab.G, Lab.Rig, annotate=Placement(transformation(extent=" + extent + ")))";
+  };
+  run({{"op", "open"}, {"file", file.string()}});
+  const std::string was = list("Lab.Rig");
+  const std::string there = move("b", "{{45, 0}, {65, 20}}"), a = move("a", "{{5, 0}, {25, 20}}");
+  // a move and its undo leave the class as it was, its sections too
+  for (const std::string& one : {there, move("b", "{{40, 0}, {60, 20}}")})
+    CHECK(run({{"op", "omc"}, {"expr", one}}) == "true");
+  CHECK(list("Lab.Rig") == was);
+  for (const std::string& one : {there, a}) CHECK(run({{"op", "omc"}, {"expr", one}}) == "true");
+  run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {there, a}}});
+  std::string want = text;
+  want.replace(want.find("{{40,0},{60,20}}"), 16, "{{45,0},{65,20}}");
+  want.replace(want.find("{{0,0},{20,20}}"), 15, "{{5,0},{25,20}}");
+  CHECK(read_text(file) == want);
+  // more than moves, in the class or in another of the file: omc's text is written, with all of it
+  const std::string value = "setComponentModifierValue(Lab.Rig, p.k, $Code(=7))",
+                    other = "setParameterValue(Lab.Other, o, 2)";
+  for (const std::string& more : {value, other}) {
+    INFO(more);
+    put(file, text);
+    run({{"op", "open"}, {"file", file.string()}});
+    for (const std::string& one : {more, a}) run({{"op", "omc"}, {"expr", one}});
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", {a}}});
+    for (const std::string& says : {read_text(file), list("Lab")})
+      CHECK_THAT(says, ContainsSubstring("{{5, 0}, {25, 20}}") && ContainsSubstring(more == value ? "k = 7" : "o = 2"));
+  }
+}
+
 TEST_CASE("an undo of a Delete gives the class back as it was (#538)", "[articula][omc]") {
   using Catch::Matchers::ContainsSubstring;
   if (!have_omc()) SKIP("omc not installed");

@@ -17,11 +17,6 @@ std::string word(const json& row, const char* key) {
   return it != row.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
 
-bool same_folder(const fs::path& a, const fs::path& b) {
-  std::error_code ec;
-  return !a.empty() && !b.empty() && fs::equivalent(a, b, ec) && !ec;
-}
-
 std::string read_file(const fs::path& file) {
   std::ifstream in(file, std::ios::binary);
   return {std::istreambuf_iterator<char>(in), {}};
@@ -48,35 +43,20 @@ void add_uses(const std::string& text, std::set<std::string>& out) {
 
 }  // namespace
 
-GuestList::GuestList(const json& rows, const fs::path& hub) : told_(rows.is_array()) {
+GuestList::GuestList(const json& rows) : told_(rows.is_array()) {
   if (!told_) return;
-  std::set<std::string> host_packages, host_libraries;  // names something of the host's own has too: never told
   for (const json& row : rows) {
-    if (!row.is_object()) continue;
-    const std::string id = word(row, "id"), kind = word(row, "kind"), from = word(row, "from");
-    const std::string name = id.substr(id.find_last_of(":/") + 1), package = word(row, "package");
-    const bool known = from == "paperboat" || (from == "hub" && same_folder(word(row, "hub"), hub));
-    if (!package.empty()) (known ? packages_ : host_packages).insert(package);
-    if (kind == "modelica-library") {
-      (known ? libraries_ : host_libraries).insert(name);
-      brought_by_.emplace(name, package);
-    }
-    if (known && kind == "example") examples_.insert(id.substr(id.find(':') + 1));
-    if (known && kind == "runtime") runtimes_.insert(name);
+    const std::string id = word(row, "id"), kind = word(row, "kind"), name = id.substr(id.find_last_of(":/") + 1);
+    if (const std::string package = word(row, "package"); !package.empty()) packages_.insert(package);
+    if (kind == "modelica-library") libraries_.insert(name);
+    if (kind == "example") examples_.insert(id.substr(id.find(':') + 1));
+    if (kind == "runtime") runtimes_.insert(name);
   }
-  for (const std::string& name : host_packages) packages_.erase(name);
-  for (const std::string& name : host_libraries) libraries_.erase(name);
 }
 
 GuestList GuestList::ask(const fs::path& hub) {
-  return {json::parse(paperboat_output("list --json"), nullptr, /*allow_exceptions=*/false), hub};
-}
-
-std::set<std::string> GuestList::packages_of(const std::string& library) const {
-  std::set<std::string> out;
-  const auto [from, to] = brought_by_.equal_range(library);
-  for (auto it = from; it != to; ++it) out.insert(it->second);
-  return out;
+  const std::string said = paperboat_output("list --guest " + quoted_folder(hub.string()) + " --json");
+  return GuestList(json::parse(said, nullptr, /*allow_exceptions=*/false));
 }
 
 std::set<std::string> packages_asked_for(const fs::path& hub) {

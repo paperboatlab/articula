@@ -9,6 +9,7 @@ import { buildPage, launch, shot, skipPage } from "./browser.ts";
 
 type Win = {
   held: Record<string, number[]>;
+  off: string[];
   read: () => void;
   show: (on: boolean) => void;
   runs: unknown[];
@@ -62,6 +63,52 @@ test("an input's row shows its start value, and a 0 somebody types is sent", {
     assert.deepEqual(await run(), { u: { kind: "constant", k: 0 }, v: { kind: "constant", k: 42 } });
     await shows("u value", "0");
     await shows("v value", "42");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an input that is switched off has no row, and its value is back when it is on again (#568)", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-inputrows-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("inputRows", dir);
+    const page = await browser.newPage();
+    await page.goto(url);
+    const switchOff = (off: string[]) =>
+      page.evaluate((names) => {
+        const w = window as unknown as Win;
+        w.off = names;
+        w.read();
+      }, off);
+    const rows = () => page.locator(".stimulus > .mono").allInnerTexts();
+    const run = async () => {
+      const before = await page.evaluate(() => (window as unknown as Win).runs.length);
+      await page.getByRole("button", { name: "Simulate", exact: true }).click();
+      await page.waitForFunction((n) => (window as unknown as Win).runs.length > n, before);
+      return page.evaluate(() => (window as unknown as Win).runs.at(-1));
+    };
+    const field = page.getByRole("textbox", { name: "u value", exact: true });
+    await field.fill("3");
+    assert.deepEqual(await rows(), ["u", "v", "w", "on", "n"]);
+
+    await switchOff(["u", "w"]);
+    await field.waitFor({ state: "detached" });
+    assert.deepEqual(await rows(), ["v", "on", "n"]);
+    assert.deepEqual(await run(), {}, "nothing is sent for it");
+
+    await switchOff(["w"]);
+    await field.waitFor();
+    assert.deepEqual(await rows(), ["u", "v", "on", "n"]);
+    assert.equal(await field.inputValue(), "3");
+    assert.deepEqual(await run(), { u: { kind: "constant", k: 3 } });
+
+    await switchOff(["u", "v", "w", "on", "n"]);
+    await page.getByRole("group", { name: "Input stimuli" }).waitFor({ state: "detached" });
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

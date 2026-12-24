@@ -82,52 +82,118 @@ std::vector<json> numbers(const std::string& line) {
   return out;
 }
 
+/// The attributes of one tag of omc's XML, as they are written there.
+std::map<std::string_view, std::string_view> attributes(std::string_view tag) {
+  std::map<std::string_view, std::string_view> out;
+  for (std::size_t at = tag.find_first_of(" \n"); at != std::string_view::npos;) {
+    const auto name = tag.find_first_not_of(" \n", at);
+    const auto open = tag.find('"', at);
+    if (open == std::string_view::npos) break;
+    const auto close = tag.find('"', open + 1);
+    if (close == std::string_view::npos) break;
+    out[tag.substr(name, tag.find_first_of(" =", name) - name)] = tag.substr(open + 1, close - open - 1);
+    at = close + 1;
+  }
+  return out;
+}
+
+std::string unescaped(std::string_view text) {
+  std::string out(text);
+  static const std::pair<std::string_view, std::string_view> entities[] = {
+      {"&#39;", "'"}, {"&#34;", "\""}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}};
+  for (const auto& [entity, c] : entities)
+    for (std::size_t i = 0; (i = out.find(entity, i)) != std::string::npos; ++i) out.replace(i, entity.size(), c);
+  return out;
+}
+
 /**
- * The variables of a run that omc's result file lists with the parameters, each with its value (#548). With u held at 1,
- * `y = k * u` is another name of the parameter k to omc, so the series leave it out. <model>_init.xml, which the build
- * writes next to the file, tells such a variable from a parameter.
+ * Puts right what a run's columns, read from omc's .mat, lack or have wrong. <model>_init.xml, which the build writes
+ * next to the file, says what each variable is.
+ * - The file lists a variable that is another name of a parameter with the parameters (#548): with u held at 1,
+ *   `y = k * u` is k to omc. It gets a column.
+ * - The file has a row for each Boolean that is the opposite of another, but omc 1.27 doesn't write those of a
+ *   parameter's opposites, so they and the ones after them are read from a wrong row (#555). An opposite is 1 minus
+ *   the Boolean it is the opposite of, which is in the file, whatever the variable filter says.
  */
-std::vector<std::pair<std::string, json>> constant_variables(Omc& omc, const std::string& mat,
-                                                             const std::vector<std::string>& listed) {
-  std::string all =
-      trim(omc.call("readSimulationResultVars(" + quote(mat) + ", readParameters=true, openmodelicaStyle=true)"));
-  if (!all.starts_with('{') || !all.ends_with('}')) return {};
+void complete(Omc& omc, const std::string& mat, std::vector<std::string>& names,
+              std::vector<std::vector<json>>& columns) {
+  if (columns.empty()) return;
+  std::map<std::string, std::size_t> column;  // each variable's, by its name as the file writes it
+  for (std::size_t i = 0; i < names.size(); ++i) column.emplace(names[i], i);
   std::set<std::string> left;
-  for (const auto& cell : csv_cells(all.substr(1, all.size() - 2))) left.insert(trim(cell));
-  for (const auto& name : listed) left.erase(name);
+  const std::string all =
+      trim(omc.call("readSimulationResultVars(" + quote(mat) + ", readParameters=true, openmodelicaStyle=true)"));
+  if (all.starts_with('{') && all.ends_with('}'))
+    for (const auto& cell : csv_cells(all.substr(1, all.size() - 2)))
+      if (!column.contains(trim(cell))) left.insert(trim(cell));
+
+  struct Constant {
+    std::string name, cref;  // the variable, and what its value is read from
+    bool opposite;
+  };
+  std::vector<Constant> constants;
+  std::vector<std::pair<std::size_t, std::size_t>> opposites;  // columns: an opposite, and what it is the opposite of
+  const auto written = [](std::string cref) {
+    std::erase(cref, ' ');
+    return cref;
+  };
   std::ifstream file(mat.substr(0, mat.size() - 8) + "_init.xml");
   const std::string xml((std::istreambuf_iterator<char>(file)), {});
-  const auto attribute = [](std::string_view tag, const std::string& name) {
-    const std::string open = "\n    " + name + " = \"";  // omc's fixed layout: one to a line
-    const auto a = tag.find(open);
-    if (a == std::string_view::npos) return std::string();
-    std::string out(tag.substr(a + open.size(), tag.find('"', a + open.size()) - a - open.size()));
-    static const std::pair<std::string_view, std::string_view> entities[] = {
-        {"&#39;", "'"}, {"&#34;", "\""}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}};
-    for (const auto& [entity, c] : entities)
-      for (std::size_t i = 0; (i = out.find(entity, i)) != std::string::npos; ++i) out.replace(i, entity.size(), c);
-    return out;
-  };
-  std::vector<std::pair<std::string, json>> found;
-  std::string values;
   for (std::size_t at = 0; (at = xml.find("<ScalarVariable\n", at)) != std::string::npos;) {
     const auto end = xml.find('>', at);
-    const auto tag = std::string_view(xml).substr(at, end - at);
+    auto tag = attributes(std::string_view(xml).substr(at, end - at));
     at = end;
-    if (attribute(tag, "variability") == "parameter") continue;
-    const std::string cref = attribute(tag, "name");
-    std::string name = cref;
-    std::erase(name, ' ');  // as the result file writes it
-    if (!left.contains(name)) continue;
-    found.emplace_back(name, json());
-    values += (values.empty() ? "" : ", ") + ("val(" + cref + ", 0.0, " + quote(mat) + ")");
+    if (tag["variability"] == "parameter") continue;
+    const std::string cref = unescaped(tag["name"]), name = written(cref);
+    const auto own = column.find(name);
+    if (own == column.end() && !left.contains(name)) continue;
+    if (tag["classType"] == "bAli" && tag["alias"] == "negatedAlias") {
+      const std::string root = unescaped(tag["aliasVariable"]);
+      const auto of = column.find(written(root));
+      if (own != column.end() && of != column.end()) opposites.emplace_back(own->second, of->second);
+      else constants.push_back({name, root, true});
+    } else if (own == column.end()) constants.push_back({name, cref, false});
   }
-  if (found.empty()) return {};
-  values = trim(omc.call("{" + values + "}"));
-  const auto row = numbers(values.substr(std::min<std::size_t>(1, values.size())));
-  if (row.size() != found.size()) return {};
-  for (std::size_t i = 0; i < row.size(); ++i) found[i].second = row[i];
-  return found;
+
+  for (const auto& [to, from] : opposites)
+    for (std::size_t i = 0; i < std::min(columns[to].size(), columns[from].size()); ++i)
+      columns[to][i] = columns[from][i].is_number() ? json(1 - columns[from][i].get<double>()) : json();
+  if (constants.empty()) return;
+  std::string asked;
+  for (const auto& c : constants) asked += (asked.empty() ? "val(" : ", val(") + c.cref + ", 0.0, " + quote(mat) + ")";
+  const std::string values = trim(omc.call("{" + asked + "}"));
+  auto row = numbers(values.substr(std::min<std::size_t>(1, values.size())));
+  const bool read = row.size() == constants.size();
+  row.resize(constants.size());
+  for (std::size_t i = 0; i < row.size(); ++i) {
+    const auto& [name, cref, opposite] = constants[i];
+    // a value omc doesn't tell is none, rather than a wrong one
+    const json value = !read ? json() : opposite && row[i].is_number() ? json(1 - row[i].get<double>()) : row[i];
+    if (const auto own = column.find(name); own != column.end())
+      std::fill(columns[own->second].begin(), columns[own->second].end(), value);
+    else if (read) {
+      names.push_back(name);
+      columns.emplace_back(columns[0].size(), value);
+    }
+  }
+}
+
+/**
+ * Which of a run's variables the setup's variable filter keeps, as omc reads one: the whole name matches, and all do
+ * when it is no regular expression; and the time. omc also writes what a kept variable is another name of.
+ */
+std::vector<bool> kept(Omc& omc, const std::string& filter, const std::vector<std::string>& names) {
+  std::string list = quote("");  // matches whenever the filter can be read
+  for (const auto& name : names) list += ", " + quote(name);
+  const std::string said =
+      omc.call("{regexBool(name, " + quote("^(" + filter + ")$|^$") + ") for name in {" + list + "}}");
+  const auto cells = csv_cells(said.substr(std::min<std::size_t>(1, said.size())));
+  std::vector<bool> out(names.size(), true);
+  if (cells.size() == names.size() + 1 && trim(cells[0]).starts_with("true"))
+    for (std::size_t i = 0; i < names.size(); ++i)
+      // a name in quotes is listed without its spaces: as omc filtered it
+      out[i] = names[i] == "time" || names[i].find('\'') != std::string::npos || trim(cells[i + 1]).starts_with("true");
+  return out;
 }
 
 // A test stimulus for a top-level input, as Modelica: {kind: constant|step|ramp|sine, k, t0, f}.
@@ -779,8 +845,14 @@ json simulate_run(Omc& omc, const json& in) {
                        method + "\", tolerance=" + num(tolerance);
     // a filtered run is plain CSV: just those variables, no shapes
     if (!filter.empty()) expr += ", outputFormat=\"csv\", variableFilter=" + quote(filter);
-    else if (format == "csv" || !wanted.empty())
-      expr += ", outputFormat=" + quote(format) + (wanted.empty() ? "" : ", variableFilter=" + quote(wanted));
+    else if (format == "csv" || !wanted.empty()) {
+      // The harness has x as m.x, and der(x) as der(m.x) (#554): all of those are written, and `kept` picks. A filter
+      // with an anchor, which would not be at a name's end there, has it all written.
+      std::string written = wanted;
+      if (!wanted.empty() && !prefix.empty())
+        written = wanted.find_first_of("^$") != std::string::npos ? "" : "m\\.(" + wanted + ")|der\\(m\\..*\\)";
+      expr += ", outputFormat=" + quote(format) + (written.empty() ? "" : ", variableFilter=" + quote(written));
+    }
     if (const std::string flags = joined(override_flag(overrides, prefix)); !flags.empty())
       expr += ", simflags=" + quote(flags);
     answer = omc.call(expr + ")", std::chrono::minutes(5));
@@ -836,26 +908,22 @@ json simulate_run(Omc& omc, const json& in) {
         return (from.size() > prefix.size() ? "der(" : "") + cell.substr(from.size());
     return cell;
   };
-  json names = json::array();
-  std::vector<std::vector<json>> columns;
-  const auto header_names = csv_cells(header);
-  for (const auto& cell : header_names) names.push_back(unprefix(cell));
-  columns.resize(names.size());
+  auto names = csv_cells(header);
+  std::vector<std::vector<json>> columns(names.size());
   for (std::string line; std::getline(csv, line);) {
     const auto row = numbers(line);
     for (std::size_t i = 0; i < columns.size() && i < row.size(); ++i) columns[i].push_back(row[i]);
   }
+  if (!csv_out) complete(omc, mat, names, columns);
+  for (auto& name : names) name = unprefix(name);
+  const auto shown = wanted.empty() ? std::vector<bool>(names.size(), true) : kept(omc, wanted, names);
   json series = json::object();
   json all = json::array();
   for (std::size_t i = 1; i < names.size(); ++i) {
-    series[names[i].get<std::string>()] = columns[i];
+    if (!shown[i]) continue;
+    series[names[i]] = columns[i];
     all.push_back(names[i]);
   }
-  if (!csv_out)
-    for (const auto& [name, value] : constant_variables(omc, mat, header_names)) {
-      series[unprefix(name)] = std::vector<json>(columns.empty() ? 0 : columns[0].size(), value);
-      all.push_back(unprefix(name));
-    }
   json out{{"t", columns.empty() ? std::vector<json>{} : columns[0]},
            {"series", series},
            {"names", all},

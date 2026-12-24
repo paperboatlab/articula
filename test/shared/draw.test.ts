@@ -58,6 +58,19 @@ model Sky "The weather, which every part looks for as sky"
   annotation(defaultComponentName="sky", defaultComponentPrefixes="inner");
 end Sky;
 `,
+  "Lab/Base.mo": `within Lab;
+model Base "What both show"
+  annotation(Icon(graphics={
+    Rectangle(extent={{-80,80},{80,-80}}, lineColor={0,0,0}),
+    Line(points={{-50,0},{50,0}}, color={0,0,0})}));
+end Base;
+`,
+  "Lab/Part.mo": `within Lab;
+model Part "by hand"
+  extends Base;
+  annotation(Icon(graphics={Ellipse(extent={{-20,20},{20,-20}}, lineColor={0,0,0})}));
+end Part;
+`,
   "data/gains.toml": "k = 6.5\n",
   "data/ramp.csv": "time,u,y\n0,0,1\n1,.5,2\n",
 };
@@ -313,6 +326,44 @@ test("parts one adds right after another each have a name and a place of their o
       assert.ok(await until(() => added().length === left), disk());
     }
     assert.equal(disk(), before);
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("an inherited shape of an icon is changed and saved, and the class's own after it", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const { ada, ben, close, errors, file: rig } = await twoOnRig();
+  const file = path.join(path.dirname(rig), "Part.mo");
+  const disk = () => fs.readFileSync(file, "utf8");
+  /** Chooses the shape at that place of the plate, in percent, makes its line red, and saves. */
+  const reddenAndSave = async (p: Page, x: number, y: number) => {
+    const box = (await p.locator(".icon-stage").boundingBox())!;
+    await p.mouse.click(box.x + (box.width * x) / 100, box.y + (box.height * y) / 100);
+    await p.getByRole("radio", { name: "stroke: red" }).click();
+    await p.waitForFunction(() => document.title.startsWith("● "));
+    await p
+      .getByRole("button", { name: /^Saved?$/ })
+      .first()
+      .click();
+    await p.waitForFunction(() => !document.title.startsWith("● "));
+  };
+  try {
+    for (const page of [ada, ben]) {
+      await page.locator('.file-row[data-path$="/Part.mo"]').click();
+      await page.getByRole("radio", { name: "Icon", exact: true }).click();
+      await page.locator(".icon-stage ellipse").waitFor();
+    }
+    await reddenAndSave(ada, 30, 50); // the line of Base
+    const red = /Line\(points = \{\{-50, 0\}, \{50, 0\}\}, color = \{(?!0, 0, 0)/;
+    assert.ok(await until(() => red.test(disk())), disk());
+    await reddenAndSave(ben, 50, 40); // the class's own ellipse, by the other one
+    assert.ok(await until(() => /Ellipse\(.*lineColor=\{(?!0,0,0)/.test(disk())), disk());
+    assert.match(disk(), red);
+    assert.equal(disk().match(/Line\(/g)?.length, 1, disk());
     assert.deepEqual(errors(), []);
   } finally {
     await close();

@@ -664,6 +664,11 @@
       "title": "{path} changed on disk: not saved"
     },
     {
+      "id": "articula.msg.file-removed",
+      "kind": "message",
+      "title": "{path} isn't there any more: not saved"
+    },
+    {
       "id": "articula.msg.changed-outside",
       "kind": "message",
       "title": "{path} changed outside Articula: not saved"

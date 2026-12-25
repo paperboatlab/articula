@@ -89,7 +89,7 @@ export function CodeNotice({
             <code>{code.file}</code> {code.gone ? "was deleted" : "changed"} outside Articula:
           </b>{" "}
           {code.gone
-            ? "Save writes it back with your changes."
+            ? "Save asks before it writes it back with your changes."
             : "Save keeps your changes, Open again takes the file's."}
         </>
       ) : !theirs ? (

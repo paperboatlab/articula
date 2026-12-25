@@ -27,6 +27,10 @@ export type LibraryChange = {
   from: string;
 };
 
+/** The server's `files` push: another page's step in Files, or its new model or copy (#639). `by`: who, "" on the
+ *  desktop. `gone`: each file or folder that isn't where it was, and `to` where it is now; without it, in the trash. */
+export type FilesNews = { by: string; gone: { file: string; to?: string }[] };
+
 type Reply = {
   id?: number;
   ok?: boolean;
@@ -131,6 +135,7 @@ export class OmcClient {
   private readonly settingsListeners = new Set<(raw: unknown) => void>();
   private readonly codeListeners = new Set<(refused: boolean) => void>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
+  private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
   /** The run that goes, for a listener that comes after it was said. */
@@ -248,6 +253,12 @@ export class OmcClient {
   onPackages(fn: (change: LibraryChange) => void): () => void {
     this.packageListeners.add(fn);
     return () => void this.packageListeners.delete(fn);
+  }
+
+  /** `fn` with each change of which files the folder or hub has that another page made; returns stop. */
+  onFiles(fn: (news: FilesNews) => void): () => void {
+    this.filesListeners.add(fn);
+    return () => void this.filesListeners.delete(fn);
   }
 
   /** `fn` with each event of the engine the server passes on (paperboatd's: Podman starting or failed, its machine
@@ -482,6 +493,10 @@ export class OmcClient {
     if (msg.op === "packages" && msg.id === undefined) {
       // a library installed or removed anywhere (paperboat#258)
       for (const l of this.packageListeners) l(msg as unknown as LibraryChange);
+      return;
+    }
+    if (msg.op === "files" && msg.id === undefined) {
+      for (const l of this.filesListeners) l(msg as unknown as FilesNews);
       return;
     }
     if (msg.op === "run" && msg.id === undefined) {

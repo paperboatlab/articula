@@ -3,7 +3,14 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     // Generated or compared byte for byte: docs/export (npm run docs:export), test and server fixtures, golden output.
-    "includes": ["**", "!docs/export", "!test/fixtures", "!server/tests/data", "!examples/dc-drive-cpp/expected.json"]
+    "includes": [
+      "**",
+      "!docs/export",
+      "!test/fixtures",
+      "!server/tests/data",
+      "!examples/dc-drive-cpp/expected.json",
+      "!examples/*/golden.json"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

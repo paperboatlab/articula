@@ -183,6 +183,27 @@ jobs:
             [ -f "$f" ] && { echo "::group::$f"; tail -n 60 "$f"; echo "::endgroup::"; }
           done || true
 
+  # Articula's Modelica examples (examples/<name>/example.toml), as a released paperboat checks them, omc from
+  # OpenModelica's image
+  examples:
+    name: Examples (omc)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      # omc's HOME, where installPackage puts the Modelica Standard Library an example pins (simulate.mos)
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/omc-home
+          key: omc-1.27.1-msl-4.1.0
+      - run: scripts/sandbox.sh "$RUNNER_TEMP/sandbox" scripts/omc-docker.sh "$RUNNER_TEMP/bin" "$RUNNER_TEMP/omc-home"
+      - name: paperboat example check
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download v0.12.1 -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -D "$RUNNER_TEMP/pb"
+          dpkg-deb -x "$RUNNER_TEMP"/pb/paperboat-cli_*_amd64.deb "$RUNNER_TEMP/pb/root"
+          scripts/sandbox.sh "$RUNNER_TEMP/sandbox" "$RUNNER_TEMP/pb/root/usr/bin/paperboat" example check --strict examples/0*
+
   # the server on a Mac, Apple clang and libc++ (#260). A Mac runs omc in Podman since paperboat#663, but this runner has no
   # paperboatd, Podman or machine, so the [omc] tests skip
   server-macos:

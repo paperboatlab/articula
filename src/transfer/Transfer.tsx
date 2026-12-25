@@ -140,7 +140,7 @@ export function importKinds(model?: StudioModel): TransferKind[] {
       name: "FMU",
       types: ["fmu"],
       line: "A block that runs it",
-      why: none ?? "not yet: omc's importFMU (articula#40)",
+      why: none ?? "not yet: Articula can't import one",
     },
   ];
 }
@@ -567,7 +567,9 @@ export function ArticulaTransfer({
       <SettingRow
         label="Parameters"
         hint={
-          bad ? `name = number: ${bad}` : "Changed for the linearisation only (alpha0 = 0: upright); the inputs at 0"
+          bad
+            ? `name = number: ${bad}`
+            : "Changed for the linearisation only (alpha0 = 0: upright); an input keeps its start value"
         }
       >
         <input
@@ -716,7 +718,7 @@ export function ArticulaTransfer({
           </SettingsSection>
         );
       }
-      return <p className="settings-note">Importing an FMU comes with omc's importFMU (articula#40).</p>;
+      return <p className="settings-note">Articula can't import an FMU yet.</p>;
     }
     const section = (title: string, ...rows: React.ReactNode[]) => (
       <SettingsSection title={title}>
@@ -735,7 +737,7 @@ export function ArticulaTransfer({
               <SettingRow
                 key="p"
                 label="Path"
-                hint="Auto: the equations path, events too. A station runs as WebAssembly, so there is no FMU path (articula#186)"
+                hint="Auto: the equations path, events too. A station runs as WebAssembly, so there is no FMU path"
               >
                 <Segmented
                   label="Path"
@@ -842,7 +844,7 @@ export function ArticulaTransfer({
               <SettingRow
                 key="s"
                 label="Stage"
-                hint="Back end: after index reduction and tearing, with how each equation is solved"
+                hint="Flat: the model's equations. Optimised: after index reduction, the same file when it needs none. Back end: as they're solved"
               >
                 <Segmented
                   label="Stage"

@@ -26,6 +26,9 @@ test("the operating point: name = number, comma-separated; anything else is name
 
 test("exports land where they belong: stations/, the model's out/, runs/", () => {
   assert.equal(defaultOut("station", "Furuta.Rig", "model"), "stations/rig.pst");
+  // the generator's station_name (server/src/generate.cpp): DCMotor -> dc-motor
+  assert.equal(defaultOut("station", "DCMotor", ""), "stations/dc-motor.pst");
+  assert.equal(defaultOut("station", "Lib.Pkg.my_model2", ""), "stations/my-model2.pst");
   assert.equal(defaultOut("linear-station", "Furuta.Pendulum", "model"), "stations/pendulum-linear.pst");
   assert.equal(defaultOut("linear", "Furuta.Pendulum", "model", "python"), "model/out/Pendulum-lin.py");
   assert.equal(defaultOut("fmu", "Furuta.Rig", ""), "out/Furuta.Rig.fmu");
@@ -83,7 +86,7 @@ test("a kind that can't be chosen says why", () => {
   assert.equal(kinds.find((k) => k.id === "station")?.why, "add an input first");
   assert.equal(kinds.find((k) => k.id === "results")?.why, "simulate first");
   assert.equal(kinds.find((k) => k.id === "fmu")?.why, undefined);
-  assert.match(importKinds(model).find((k) => k.id === "fmu")?.why ?? "", /importFMU/);
+  assert.match(importKinds(model).find((k) => k.id === "fmu")?.why ?? "", /can't import/);
 });
 
 test("a path from a folder: up to the common part, then down", () => {

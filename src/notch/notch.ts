@@ -418,16 +418,6 @@ export async function fixDanglingPort(api: StudioApi, item: DanglingPort): Promi
   }
 }
 
-export function defaultExportFolder(modelName: string): string {
-  // the generator's station_name (server/src/generate.cpp): DCMotor -> dc-motor
-  const short = (modelName.split(".").pop() ?? modelName)
-    .replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, (_, a, b, c, d) => (a ? `${a}-${b}` : `${c}-${d}`))
-    .replace(/[^A-Za-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .toLowerCase();
-  return `${short || "model"}-cpp`;
-}
-
 export type ExportOutcome =
   | { ok: true; result: ExportResult; line: string }
   | { ok: false; result?: ExportResult; line: string };

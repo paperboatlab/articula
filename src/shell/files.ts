@@ -268,7 +268,7 @@ export function useFiles(o: FilesOf) {
 
   const rename = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") {
-      say("Studio renames classes; rename a package folder outside it for now", "error");
+      say("Articula renames classes; rename a package folder outside it for now", "error");
       return;
     }
     setQuestion({

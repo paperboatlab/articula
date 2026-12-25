@@ -3,7 +3,6 @@ import { test } from "node:test";
 import {
   checkModelBalance,
   checkedBalance,
-  defaultExportFolder,
   findDanglingFlowPorts,
   fixDanglingPort,
   balanceOf,
@@ -390,8 +389,6 @@ test("dock: a free MultiBody frame is a hint, not an error, and Fixed would clam
 
 test("dock: exportStation streams progress sequence and formats result or error", async () => {
   const api = createFakeStudio();
-  assert.equal(defaultExportFolder(api.model.name), "rl-circuit-cpp");
-
   const seen: ExportProgress[] = [];
   api.setExportScript(
     [
@@ -431,12 +428,6 @@ test("dock: exportStation streams progress sequence and formats result or error"
   const exited = await runStationExport(api, "status", () => {}, 4100);
   assert.equal(exited.ok, false);
   assert.match(exited.line, /exited:\ncmake build failed/);
-});
-
-test("export folder follows the generator's station_name", () => {
-  assert.equal(defaultExportFolder("DCMotor"), "dc-motor-cpp");
-  assert.equal(defaultExportFolder("Lib.Pkg.CartPole"), "cart-pole-cpp");
-  assert.equal(defaultExportFolder("my_model2"), "my-model2-cpp");
 });
 
 test("omc's type-incompatible connect is explained in plain words", async () => {

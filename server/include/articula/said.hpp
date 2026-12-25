@@ -118,7 +118,6 @@ inline constexpr Message all[] = {
     {"articula.msg.linearize-failed", "linearize wrote nothing: {omc}\n{said}"},
     {"articula.msg.linear-load", "the linear model didn't load: {omc}"},
     {"articula.msg.linear-sizes", "a linear station needs a state, an input and an output ({states}, {inputs}, {outputs})"},
-    {"articula.msg.set-syntax", "set takes name = number: {name} = {value}"},
     {"articula.msg.library-failed", "cannot {what}{said}"},
     {"articula.msg.library-of-package", "{library} came with the package {package}: it changes with that package (paperboat package update {package}, or Packages in the Launcher)"},
     {"articula.msg.index-unreadable", "the package index could not be read"},

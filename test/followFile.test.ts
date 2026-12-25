@@ -148,9 +148,21 @@ test("the diagram and the icon follow the file, and the zoom, the picked part an
     assert.equal(await node(page, "c").count(), 0);
     assert.equal(await dialog.count(), 0, "the dialog of a part that is gone closes");
     const parts = await page.locator(".react-flow__node[data-id]").count();
-    await page.keyboard.press("Delete"); // of nothing: the picked part went
-    await page.waitForTimeout(500);
-    await until("nothing of it is unsaved", async () => !(await marked()));
+    // Delete, of nothing: the picked part went. Not even for a moment is something unsaved (#666)
+    await page.evaluate(() => {
+      const titles: string[] = ((window as unknown as { titles: string[] }).titles = []),
+        was = document.title;
+      new MutationObserver(() => document.title !== was && titles.push(document.title)).observe(document.head, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    });
+    await page.keyboard.press("Delete");
+    await page.waitForTimeout(1500);
+    const titles = await page.evaluate(() => (window as unknown as { titles: string[] }).titles);
+    assert.deepEqual(titles, [], "the window's title doesn't change");
+    assert.ok(!(await marked()), "nothing of it is unsaved");
     assert.equal(await page.locator(".react-flow__node[data-id]").count(), parts, "and nothing else goes");
   } finally {
     await close();

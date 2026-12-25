@@ -535,15 +535,14 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   }, [selection, actions, api]);
 
   const deleteSelected = useCallback(() => {
-    if (wire || selection.length) {
-      void actions.remove(
-        selection.filter((s) => model.components.some((c) => c.name === s)),
-        wire ? [wire] : [],
-        selection.map(drawingAt).filter((at) => at !== null),
-      );
-      setWire(null);
-    }
-  }, [wire, selection, model.components, actions]);
+    // what is picked may have gone with a change from outside: with none of it left there is nothing to delete (#666)
+    const parts = selection.filter((s) => model.components.some((c) => c.name === s)),
+      wires = model.connections.filter((c) => wire?.a === c.a && wire.b === c.b),
+      drawings = selection.map(drawingAt).filter((at): at is number => at !== null && model.drawn?.[at] !== undefined);
+    if (parts.length || wires.length || drawings.length) void actions.remove(parts, wires, drawings);
+    else api.select([]);
+    setWire(null);
+  }, [wire, selection, model, actions, api]);
 
   useCanvasHotkeys(
     {

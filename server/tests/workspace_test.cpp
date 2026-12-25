@@ -17,10 +17,10 @@ TEST_CASE("an export stays in a hub, sets only name = number", "[transfer]") {
   REQUIRE_THROWS_WITH(
       mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.jl"}, {"set", {{"a", "1\" -s=x"}}}},
                           root),
-      ContainsSubstring("name = number"));
+      ContainsSubstring("a needs a number"));
   REQUIRE_THROWS_WITH(
       mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.jl"}, {"set", {{"a,b", "1"}}}}, root),
-      ContainsSubstring("name = number"));
+      ContainsSubstring("not a parameter name: a,b"));
   REQUIRE_THROWS_WITH(
       mo::transfer_export(omc, {{"kind", "flat"}, {"model", "Modelica.Blocks.Math.Gain"}, {"out", "g.mo"}}, root),
       ContainsSubstring("not a model"));

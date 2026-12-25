@@ -489,27 +489,6 @@ json op_cancel(Omc& omc, std::optional<std::stop_source> work) {
 
 namespace {
 
-/** "-override=a=1,b=2" from {"a": 1, "b": 2}: names as Modelica writes them, finite numbers only. */
-std::string override_flag(const json& overrides, const std::string& prefix) {
-  std::string out;
-  const auto num = [](double v) {
-    std::ostringstream o;
-    o.precision(17);
-    o << v;
-    return o.str();
-  };
-  for (const auto& [name, value] : overrides.items()) {
-    if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_') ||
-        name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.[]") !=
-            std::string::npos)
-      throw say("articula.msg.not-parameter", {{"name", name}});
-    if (!value.is_number() || !std::isfinite(value.get<double>()))
-      throw say("articula.msg.needs-number", {{"name", name}});
-    out += (out.empty() ? "" : ",") + prefix + name + "=" + num(value.get<double>());
-  }
-  return out.empty() ? "" : "-override=" + out;
-}
-
 /** An attribute of an XML tag as omc writes one, name = "x"; "" for none. */
 std::string attribute(std::string_view tag, std::string_view key) {
   constexpr std::string_view space = " \t\r\n";
@@ -523,7 +502,73 @@ std::string attribute(std::string_view tag, std::string_view key) {
   return "";
 }
 
+/** A shell word for omc's system(): single-quoted. */
+std::string sh_word(const std::string& s) {
+  std::string out = "'";
+  for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+  return out + "'";
+}
+
 }  // namespace
+
+std::string override_list(const json& given, const std::string& prefix) {
+  static const std::regex name(R"([A-Za-z_][A-Za-z0-9_.\[\]]*)"), number(R"([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)");
+  std::string out;
+  for (const auto& [k, v] : given.items()) {
+    const std::string value = v.is_string() ? v.get<std::string>() : v.is_number() ? v.dump() : "";
+    if (!std::regex_match(k, name)) throw say("articula.msg.not-parameter", {{"name", k}});
+    if (!std::regex_match(value, number)) throw say("articula.msg.needs-number", {{"name", k}});
+    out += (out.empty() ? "" : ",") + prefix + k + "=" + value;
+  }
+  return out;
+}
+
+std::string RunFlags::text() const {
+  std::vector<std::string> all{"-s=" + method};
+  if (!set.empty()) all.push_back("-override=" + set);
+  all.insert(all.end(), more.begin(), more.end());
+  std::string out;
+  for (const auto& flag : all) {
+    const bool plain =
+        flag.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.,:+-=[]") ==
+        std::string::npos;
+    out += (out.empty() ? "" : " ") + (plain ? flag : sh_word(flag));
+  }
+  return out;
+}
+
+RunFlags own_flags(Omc& omc, const std::string& model, json& given) {
+  // the fixed-step methods as GBODE names them (solver.ts): since 1.27 omc has the last three only there
+  static const std::map<std::string, std::string> gbm{
+      {"rungekutta", "rungekutta"}, {"heun", "heun"}, {"impeuler", "impl_euler"}, {"trapezoid", "trapezoid"}};
+  const std::string of = "(" + model + ", \"__OpenModelica_simulationFlags\"";
+  RunFlags out{.set = override_list(given)};
+  std::map<std::string, std::string> own;
+  if (const std::string named = omc.call("getAnnotationNamedModifiers" + of + ")"); !trim(named).empty())
+    for (const auto& flag : parse_value(named).items)
+      own[flag.atom] = text_of(omc.call("getAnnotationModifierValue" + of + ", " + quote(flag.atom) + ")"));
+  if (const auto s = own.extract("s"); s && gbm.contains(s.mapped())) {
+    out.method = "gbode";
+    own["gbm"] = gbm.at(s.mapped());
+    own["gbctrl"] = "const";
+  } else if (s) {
+    out.method = s.mapped();
+  }
+  if (const auto kept = own.extract("override"); kept) {
+    std::map<std::string, std::string> values;
+    std::istringstream parts(kept.mapped());
+    for (std::string part; std::getline(parts, part, ',');)
+      if (const auto eq = part.find('='); eq != std::string::npos)
+        values[trim(part.substr(0, eq))] = trim(part.substr(eq + 1));
+    for (const auto& [name, value] : values) {
+      if (given.contains(name)) continue;
+      out.set += (out.set.empty() ? "" : ",") + name + "=" + value;
+      given[name] = value;
+    }
+  }
+  for (const auto& [name, value] : own) out.more.push_back("-" + name + (value == "()" ? "" : "=" + value));
+  return out;
+}
 
 // Judged by the build's own list (<model>_init.xml, which its executable reads to start), not by what the run prints:
 // omc runs on without a value it doesn't take, with a line in a log nobody reads (articula#633).
@@ -816,13 +861,6 @@ json op_inputs(Omc& omc, const json& in) {
 
 namespace {
 
-/** A shell word for omc's system(): single-quoted. */
-std::string sh_word(const std::string& s) {
-  std::string out = "'";
-  for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-  return out + "'";
-}
-
 // `gone`: whoever asked for it is, so what a stopped one has calculated isn't read. Below.
 json simulate_run(Omc& omc, const json& in, RunLog& log, const std::atomic<bool>& gone, Stops::Going& going,
                   std::optional<bool>& stopped);
@@ -1009,14 +1047,14 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
   // Simulation setup ▸ Output and Simulation flags (articula#111): the result's format and filter, and the run's flags
   const std::string format = in.value("format", "mat"), wanted = in.value("filter", "");
   if (format != "mat" && format != "csv") throw say("articula.msg.bad-request", {{"why", "the result is mat or csv"}});
-  std::vector<std::string> run_flags;
-  if (in.value("protected", false)) run_flags.push_back("-emit_protected");
-  if (!in.value("equidistant", true)) run_flags.push_back("-noEquidistantTimeGrid");
-  if (!in.value("events", true)) run_flags.push_back("-noEventEmit");
+  RunFlags flags{.method = method};
+  if (in.value("protected", false)) flags.more.push_back("-emit_protected");
+  if (!in.value("equidistant", true)) flags.more.push_back("-noEquidistantTimeGrid");
+  if (!in.value("events", true)) flags.more.push_back("-noEventEmit");
   if (const std::string iim = in.value("iim", ""); !iim.empty()) {
     if (iim != "symbolic" && iim != "none")
       throw say("articula.msg.bad-request", {{"why", "the initialization is symbolic or none"}});
-    run_flags.push_back("-iim=" + iim);
+    flags.more.push_back("-iim=" + iim);
   }
   if (const json lv = in.value("lv", json::array()); !lv.empty()) {
     std::string list;
@@ -1027,7 +1065,7 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
         throw say("articula.msg.not-log-stream", {{"name", name}});
       list += (list.empty() ? "" : ",") + name;
     }
-    run_flags.push_back("-lv=" + list);
+    flags.more.push_back("-lv=" + list);
   }
   // any other flag, as -name or -name=value: a word omc's shell can't take for anything else
   for (std::istringstream more(in.value("flags", "")); !more.eof();) {
@@ -1045,9 +1083,9 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
              std::string::npos))
       throw say("articula.msg.not-flag", {{"flag", flag}});
     // omc takes each flag once: one that is there already (a fixed-step solver's -gbm) stops the run with its whole usage
-    if (std::ranges::any_of(run_flags, [&](const auto& f) { return f.substr(1, f.find('=') - 1) == name; }))
+    if (std::ranges::any_of(flags.more, [&](const auto& f) { return f.substr(1, f.find('=') - 1) == name; }))
       throw say("articula.msg.flag-own", {{"flag", flag}});
-    run_flags.push_back(flag);
+    flags.more.push_back(flag);
   }
 
   // Top-level inputs have nothing driving them on their own: simulate a harness that holds the model as `m` and feeds
@@ -1128,14 +1166,12 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
       // the built executable again, in its folder, with the run's own settings and the overrides
       init = exe.string() + "_init.xml";
       unused = untaken(omc, model, init, last.prefix, overrides);
-      const std::string flags = override_flag(taken(overrides, unused), last.prefix);
+      flags.set = override_list(taken(overrides, unused), last.prefix);
       const std::string log = exe.string() + ".rerun.log";
       run_log.starts(log);
-      std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) +
-                        " " + sh_word("-s=" + method);
-      if (!flags.empty()) cmd += " " + sh_word(flags);
-      for (const auto& f : run_flags) cmd += " " + sh_word(f);
-      cmd += " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
+      const std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " +
+                              sh_word("./" + exe.filename().string()) + " " + flags.text() +
+                              " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
       omc.call("closeSimulationResultFile()");  // omc keeps a result it read open
       starts_clean(last.result);
       const Writing writing(last.result);
@@ -1166,11 +1202,8 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
         written = wanted.find_first_of("^$") != std::string::npos ? "" : "m\\.(" + wanted + ")|der\\(m\\..*\\)";
       expr += ", outputFormat=" + quote(format) + (written.empty() ? "" : ", variableFilter=" + quote(written));
     }
-    // -s too: without a simflags omc takes the flags of the model's own annotation, its -s before `method`
-    std::string flags = "-s=" + method;
-    if (const std::string set = override_flag(overrides, prefix); !set.empty()) flags += " " + set;
-    for (const auto& f : run_flags) flags += " " + f;
-    expr += ", simflags=" + quote(flags);
+    flags.set = override_list(overrides, prefix);
+    expr += ", simflags=" + quote(flags.text());
     const bool csv = !filter.empty() || format == "csv";
     const fs::path partial = built_as(csv ? "_res.csv" : "_res.mat");
     run_log.starts(built_as(".log"));

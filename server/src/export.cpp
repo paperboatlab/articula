@@ -246,20 +246,6 @@ void leave_stations() {
 
 // ── Export as ▸ (the kit's TransferDialog; plans/2026-11-27_10-55_articula_export_import.md): writes into the workspace.
 
-// `alpha0=0,u=1` → omc's -override list; names and numbers only, so nothing else reaches the simulator's flags.
-std::string overrides(const json& set) {
-  static const std::regex name(R"([A-Za-z_][A-Za-z0-9_.\[\]]*)"), number(R"([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)");
-  std::string out;
-  if (!set.is_object()) return out;
-  for (const auto& [k, v] : set.items()) {
-    const std::string value = v.is_number() ? v.dump() : v.get<std::string>();
-    if (!std::regex_match(k, name) || !std::regex_match(value, number))
-      throw say("articula.msg.set-syntax", {{"name", k}, {"value", value}});
-    out += (out.empty() ? "" : ",") + k + "=" + value;
-  }
-  return out;
-}
-
 namespace {
 
 std::string slurp(const fs::path& p) {
@@ -269,26 +255,25 @@ std::string slurp(const fs::path& p) {
 }
 
 // omc's linearize at the operating point, its model written in `lang` (julia, python, matlab, modelica): the file, and
-// the values of the point that omc didn't take (untaken).
+// the values of the point and of the model's own setup that omc didn't take (untaken).
 std::pair<fs::path, json> linearize(Omc& omc, const std::string& model, const json& in, const std::string& lang) {
   static const std::map<std::string, std::string> ext{
       {"julia", "jl"}, {"python", "py"}, {"matlab", "m"}, {"modelica", "mo"}};
   if (!ext.contains(lang))
     throw say("articula.msg.bad-request", {{"why", "the language is julia, python, matlab or modelica, not " + lang}});
   const double at = in.value("at", 0.0);
-  const json set = in.value("set", json::object());
-  const std::string flags = overrides(set);
+  json set = in.value("set", json::object());
+  const std::string flags = own_flags(omc, model, set).text();
   const auto alone = omc.alone();  // the option is omc's, for every call
   const Omc::Undo option(omc, "setCommandLineOptions(\"--linearizationDumpLanguage=modelica\")");
   omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=" + lang + "\")");
   const fs::path file = fs::path(omc.workdir()) / ("linearized_model." + ext.at(lang));
   std::error_code ec;
   fs::remove(file, ec);
-  const std::string said = omc.call("linearize(" + model + ", startTime=0, stopTime=" + std::to_string(at) +
-                                        (flags.empty() ? "" : ", simflags=\"-override=" + flags + "\"") + ")",
-                                    Omc::kToItsEnd);
+  const std::string said = omc.call(
+      "linearize(" + model + ", startTime=0, stopTime=" + std::to_string(at) + ", simflags=" + quote(flags) + ")",
+      Omc::kToItsEnd);
   if (!fs::is_regular_file(file)) throw say("articula.msg.linearize-failed", {{"omc", omc.errors()}, {"said", said}});
-  if (flags.empty()) return {file, json::array()};
   return {file, untaken(omc, model, fs::path(omc.workdir()) / (model + "_init.xml"), "", set)};
 }
 
@@ -436,7 +421,8 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   json notes = json::array();
   const auto went_without = [&](const json& left) {
     for (const auto& one : left)
-      notes.push_back(overrides({{one["name"].get<std::string>(), one["value"]}}) +
+      notes.push_back(one["name"].get<std::string>() + "=" +
+                      (one["value"].is_string() ? one["value"].get<std::string>() : one["value"].dump()) +
                       " was not used: " + one["why"].get<std::string>());
   };
   if (kind == "station") {
@@ -457,7 +443,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const Linear l = read_linear(slurp(linearized));
     went_without(left);
     std::string stem = model.substr(model.rfind('.') == std::string::npos ? 0 : model.rfind('.') + 1) + "Linear";
-    const std::string at = overrides(taken(in.value("set", json::object()), left));
+    const std::string at = override_list(taken(in.value("set", json::object()), left));
     const std::string comment = model + " linearised at " + (at.empty() ? "its start" : at) + " (Articula)";
     const fs::path file = fs::path(omc.workdir()) / (stem + ".mo");
     std::ofstream(file) << linear_class(l, stem, comment);

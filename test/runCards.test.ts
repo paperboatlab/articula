@@ -693,6 +693,36 @@ test("what took a variable's place is remembered for the next run, also a model'
   }
 });
 
+test("another model's run leaves the variables with its figure", { skip: skipPage, timeout: 60_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runother-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const group = (name: string) => page.getByRole("group", { name: "Runs" }).getByRole("group", { name });
+    const face = group("Rig").locator(".pb-picture-card-face");
+    const parameter = page.locator(".var-row", { hasText: "J" });
+    await parameter.waitFor();
+    await group("Rig").getByRole("button", { name: "Rig", exact: true }).click();
+    // by the card again, and by the figure's own key
+    for (const close of [
+      () => face.click(),
+      () => page.locator(".figure").getByRole("button", { name: /^Hide/ }).click(),
+    ]) {
+      await face.click();
+      await page.locator(".figure .panel-head").getByText("Rig", { exact: true }).waitFor();
+      await parameter.waitFor({ state: "detached" });
+      await close();
+      await page.locator(".figure").waitFor({ state: "hidden" });
+      await parameter.waitFor();
+    }
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a pinned run stands on top, stays in the figure when the model runs again, and is not cleared", {
   skip: skipPage,
   timeout: 120_000,

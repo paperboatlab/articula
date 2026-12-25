@@ -844,10 +844,11 @@ export function Simulate({
   const warnings = own ? outputWarnings(model, unbalanced) : [];
   // the model whose run shows: another than the one to simulate, once a card of it is opened
   const [other, setOther] = useState<string | null>(null);
-  const view = other ?? target;
+  const [figureOpen, setFigureOpen] = useState(false);
+  // with its figure closed there is no other one in view
+  const view = (figureOpen && other) || target;
   const seen = sessions[view] ?? NO_SESSION;
   const runs = useMemo(() => forFigure(seen), [seen.run, seen.list, seen.read]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [figureOpen, setFigureOpen] = useState(false);
   const rows = seen.list.filter((r) => seen.figure.picked.includes(r.run));
   const figureShown = figureOpen && !icon && rows.length > 0;
   const onFigure = figure?.onShown;
@@ -1644,7 +1645,7 @@ export function Simulate({
           if (!figureShown && !picks.includes(n)) pickRuns(view, rows.length ? seen.figure.picked : [seen.open]);
         }}
       >
-        {run && own && !other && (
+        {run && own && view === target && (
           <Parameters
             params={overridable(model)}
             now={over}

@@ -7,6 +7,7 @@ import {
   neighbour,
   openClassKind,
   openDoc,
+  openingFile,
   treeRows,
   workspaceName,
   type Doc,
@@ -115,4 +116,37 @@ test("an empty Files tree points to the models in a hub's plain folders", () => 
     "No package or class at the top of this folder. In its folders: pedal/ToneFilter.mo, pedal/Tone2.mo. Open one with File › Open file… (Ctrl O).",
   );
   assert.match(emptyFiles(Array.from({ length: 9 }, (_, i) => `f/M${i}.mo`)), /f\/M4\.mo and 4 more\./);
+});
+
+test("a folder opened with nothing named shows the class its example writes results for, else the first .mo", () => {
+  const root = "/x/03-tank-loop";
+  const row = (path: string, kind: WorkspaceEntry["kind"], depth: number): WorkspaceEntry => ({
+    name: path.slice(path.lastIndexOf("/") + 1).replace(/\.mo$/, ""),
+    path: `${root}/${path}`,
+    kind,
+    depth,
+  });
+  const tree = {
+    root,
+    entries: [row("Basics", "package", 0), row("Basics/Tank.mo", "class", 1), row("Basics/Loop.mo", "class", 1)],
+  };
+  const manifest = '[[check]]\nfile = "build/Basics.Loop_res.csv"\n';
+  assert.equal(openingFile(tree, manifest), `${root}/Basics/Loop.mo`);
+  assert.equal(openingFile(tree), `${root}/Basics/Tank.mo`);
+  assert.equal(openingFile(tree, 'file = "build/Gone_res.csv"'), `${root}/Basics/Tank.mo`, "names no file here");
+  // a class in a one-file package: its file
+  const one = { root, entries: [row("Alone.mo", "class", 0), row("Rig.mo", "class", 0)] };
+  assert.equal(openingFile(one, 'file = "build/Rig.Bench_res.mat"'), `${root}/Rig.mo`);
+  // a plain folder's models count, and a folder with a package.mo alone opens that
+  const loose = {
+    root,
+    entries: [],
+    others: [
+      { name: "pedal", path: `${root}/pedal`, kind: "folder" as const, depth: 0 },
+      { name: "Tone.mo", path: `${root}/pedal/Tone.mo`, kind: "file" as const, depth: 1 },
+    ],
+  };
+  assert.equal(openingFile(loose), `${root}/pedal/Tone.mo`);
+  assert.equal(openingFile({ root, entries: [row("Pumps", "package", 0)] }), `${root}/Pumps/package.mo`);
+  assert.equal(openingFile({ root, entries: [] }), undefined);
 });

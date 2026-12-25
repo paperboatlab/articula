@@ -25,7 +25,7 @@ import type { OmcClient } from "../omc/omc.ts";
 import { useWorkflow } from "../state/page.tsx";
 import { toast } from "./docs.ts";
 import type { RailTab } from "./Rail.tsx";
-import { inWorkspace } from "./workspace.ts";
+import { inWorkspace, openingFile, type Workspace } from "./workspace.ts";
 
 /** A file of the workspace as the server serves it to the preview (GET /api/file), by its path in the workspace. */
 const fileUrl = (path: string) => `api/file?path=${encodeURIComponent(path)}`;
@@ -35,10 +35,15 @@ const fullPath = (path: string) => /^(\/|~|[A-Za-z]:[\\/])/.test(path);
 
 export type SwitcherOf = {
   fail: (e: Error, id?: MessageId, params?: Values) => void;
+  /** The folder's tree, as the Files rail has it; null until it is read. */
+  listing: Workspace | null;
   malachite: boolean;
   omc: OmcClient;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
   place: Place | null | undefined;
+  /** The store's start is over, and whether it left a model open. */
+  ready: boolean;
+  shown: boolean;
   recent: RecentEntry[];
   setRail: Dispatch<SetStateAction<RailTab>>;
   setRecent: Dispatch<SetStateAction<RecentEntry[]>>;
@@ -54,10 +59,13 @@ export type SwitcherOf = {
 export function useSwitcher(o: SwitcherOf) {
   const {
     fail,
+    listing,
     malachite,
     omc,
     openDocument,
     place,
+    ready,
+    shown,
     recent,
     setRail,
     setRecent,
@@ -134,6 +142,26 @@ export function useSwitcher(o: SwitcherOf) {
     if (!root || /\.mo$/i.test(path)) void openDocument(fullPath(path) || !root ? path : `${root}/${path}`);
     else switchFile(path);
   }, [openDocument, place, root, switchFile]);
+  // A folder opened with nothing named (an example's window, Paperboat's, a link's) shows a model at once, not "No
+  // model open". Looked for once, as the page starts: a model that is closed later stays closed.
+  const starting = useRef(true);
+  const named = useRef(deepOpen.current !== null);
+  useEffect(() => {
+    if (!starting.current || !ready || place === undefined || (place && listing?.root !== place.root)) return;
+    starting.current = false;
+    const tree = listing;
+    if (!place || !tree || shown || named.current) return;
+    const example = tree.others?.some((one) => one.depth === 0 && one.name === "example.toml");
+    const manifest = example
+      ? serverFetch(fileUrl("example.toml"), { headers: omc.headers }).then((r) => (r.ok ? r.text() : ""))
+      : Promise.resolve("");
+    void manifest
+      .catch(() => "")
+      .then((text) => {
+        const file = openingFile(tree, text);
+        if (file) return openDocument(file);
+      });
+  }, [ready, place, listing, shown, omc, openDocument]);
   /** A recent entry: a folder opens, a hub connects, a file opens (in its folder or hub). A folder that is
    *  gone leaves the list. */
   const openRecent = (e: RecentEntry) => {

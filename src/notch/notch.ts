@@ -312,14 +312,17 @@ export function detectDomainAndFix(
   return { domain: "other", fix: null };
 }
 
+/** A parameter with no value, as `part.parameter`, and what omc takes for it ("" if that isn't one value). */
+export type Need = { name: string; counts: string };
+
 /** The parameters of the model's parts that have no value anywhere (the dialog's "required": no binding in the class, none
- *  set on the part), as `part.parameter`. checkModel balances such a model, omc taking 0 with a warning, so the
+ *  set on the part). checkModel balances such a model, omc taking the parameter's `start` with a warning, so the
  *  balance alone calls it ready (#253). A part off by its `if`, or a row its `enable` turns off, is left out. */
 export async function requiredParams(
   omc: OmcCalls,
   components: Pick<ComponentInst, "name" | "class" | "params" | "condition">[],
-): Promise<string[]> {
-  const out: string[] = [];
+): Promise<Need[]> {
+  const out: Need[] = [];
   for (const c of components) {
     if (c.condition?.on === false) continue;
     const dialog = await classRows(omc, c.class).catch(() => null);
@@ -327,9 +330,16 @@ export async function requiredParams(
     const set = (name: string) => (c.params[name] ?? "").trim();
     for (const r of dialog.rows)
       if (r.kind !== "start" && !r.dflt && !set(r.name) && enabled(r, dialog.rows, set))
-        out.push(`${c.name}.${r.name}`);
+        out.push({ name: `${c.name}.${r.name}`, counts: set(`${r.name}.start`) || (r.start ?? "") });
   }
   return out;
+}
+
+/** "No value set: R1.R counts as 1, C1.v0 as 0", for the balance's tip; "" with none. */
+export function countedWords(needs: Need[]): string {
+  if (!needs.length) return "";
+  const each = needs.map((n, i) => (n.counts ? `${n.name}${i ? "" : " counts"} as ${n.counts}` : n.name));
+  return `No value set: ${each.join(", ")}`;
 }
 
 /** "R1.R needs a value", or how many do; "" with none. */

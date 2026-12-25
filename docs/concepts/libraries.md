@@ -23,7 +23,7 @@ The first word is the library, here `Modelica`, the short name of the standard l
 | `Modelica.Fluid`, `Modelica.Media` | Pipes, tanks and valves, and the fluids in them |
 | `Modelica.Units.SI` | Types with a unit, such as `Voltage` |
 
-The **Library** tab beside Files shows the same tree, with the icon of each part.
+The **Library** tab beside Files shows the same tree, with the icon of each part. It lists the libraries that OpenModelica has loaded: always the Modelica Standard Library, and the others once a model that uses them is open.
 
 ## How a model remembers its libraries
 
@@ -33,7 +33,7 @@ The parts of a library change from version to version. So a model notes which on
   annotation(uses(Modelica(version = "4.1.0")));
 ```
 
-When you open the model on another computer, Articula compares the note with the libraries that are there. If one is missing or older, a line above the model says so and offers to install it. The model opens all the same.
+When you open the model on another computer, Articula compares the note with the libraries that are there. If one is missing or too old, a line above the model says so. The model opens all the same.
 
 ## Where libraries are
 

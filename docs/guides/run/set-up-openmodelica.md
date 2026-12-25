@@ -13,7 +13,7 @@ OpenModelica is the program that reads, checks and solves your models; Articula 
 
 1. Install a program that runs containers: [Podman](https://podman.io/) or Docker. On Linux it is in the software of your system.
 2. Install Articula in the Launcher. OpenModelica is downloaded with it, and takes about 1.7 GB of disk.
-3. Open Articula and look at the key with the engine at the top right. It lists **OpenModelica** with its version, and says how it runs.
+3. Open Articula and press the key **Runtimes** at the top right. It lists **OpenModelica** with its version, and says how it runs, for example `session · podman`.
 
 The first start takes longer than the later ones.
 

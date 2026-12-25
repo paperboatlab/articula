@@ -88,7 +88,7 @@ Task: [[guides/organise/manage-files|Manage files]]. The keys of the tree are [t
 
 ## Library
 
-The parts that you can place on a diagram: the Modelica Standard Library, the other libraries you installed, and your own classes. The tree shows the packages. Choose one, and its classes stand beside it as cards. Your own packages have their names there, and single classes are under **Project**, both once you have opened them.
+The parts that you can place on a diagram: the Modelica Standard Library, the other libraries in use, and your own classes. The tree shows the packages. Choose one, and its classes stand beside it as cards. Another library is listed from the moment you install it. After a restart it is there again once a model that uses it is open, or after [Load a library…](#load-a-library). Your own packages have their names there, and single classes are under **Project**, both once you have opened them.
 
 | Control | What it does |
 | --- | --- |
@@ -111,9 +111,9 @@ The lines above a model that uses libraries you don't have, one line for each.
 
 | Control | What it does |
 | --- | --- |
-| **Install**, **Update** | Gets the library in the version that the model asks for |
+| **Install …**, **Update …** | Gets the library, when a Paperboat package brings it in the version that the model asks for |
 | **Install all** | Gets all of them, when there are several |
-| **Find in Packages…** | Stands beside a library that the index doesn't have. It looks for a Paperboat package that brings it |
+| **Find in Packages…** | Stands beside a library that no Paperboat package brings. It opens the Launcher to look for one. A library of the OpenModelica index comes from {menu}`Model > Libraries…` |
 | **Details** | After a failure: all that the installer said |
 | **×** | Hides the lines until the file is opened again |
 
@@ -335,7 +335,7 @@ Task: [[guides/write/set-parameters|Set the parameters of a part]].
 
 ## Load a library
 
-{menu}`Model > Load a library…` makes a library known to OpenModelica: one of the list, or another by its name, or by a `package.mo` in the folder.
+{menu}`Model > Load a library…` makes a library known to OpenModelica, and lists it in the **Library** tab: one of the list, or another by its name, or by the full path of a `package.mo` in the open folder.
 
 Task: [[guides/organise/manage-libraries|Install Modelica libraries]].
 
@@ -431,10 +431,10 @@ Makes a package that others can install from the classes you chose in Files.
 | Field | What it takes |
 | --- | --- |
 | **Name** | The name of the package. Its version starts at 0.1.0 |
-| **Files** | The classes that go in. **Add files…** adds other kinds of files |
+| **Files** | The classes that go in. **Add files…** lists the other models of the folder, so that you can tick them. The classes of a Modelica package need its `package.mo` |
 | **It becomes** | Shows what each file is in the package, and what the package needs |
 | **Licence** | What others may do with it |
-| **Where** | In the hub, where everyone who opens it is offered the package, or in a folder of your choice |
+| **Where** | In the hub, where everyone who opens it is offered the package, or in a folder that you pick with **Choose…** |
 | **Install it for me now** | Installs the package on your computer as soon as it is made |
 
 Task: [[guides/organise/make-a-package|Make a package]].

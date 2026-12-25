@@ -184,7 +184,10 @@ function VarRow({
           }}
         />
       ) : (
-        <span className="var-name" title={v.comment ?? v.name}>
+        <span
+          className="var-name"
+          title={v.inherited ? `${v.comment ?? v.name} (from ${v.inherited})` : (v.comment ?? v.name)}
+        >
           {v.name}
         </span>
       )}
@@ -303,13 +306,15 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
   const shownVars = useMemo(
     () =>
       vars.filter((v) => {
+        // only the model's own parameters are passed to Paperboat
+        if (mode === "passthrough" && v.inherited) return false;
         if (!needle) return true;
         const p = params.get(v.name);
-        return `${v.name} ${v.type} ${kindOf(v)} ${v.comment ?? ""} ${p ? String(p.default) : ""}`
+        return `${v.name} ${v.type} ${kindOf(v)} ${v.comment ?? ""} ${p ? String(p.default) : (v.value ?? "")}`
           .toLowerCase()
           .includes(needle);
       }),
-    [vars, params, needle],
+    [vars, params, needle, mode],
   );
   const shownComponents = useMemo(
     () =>
@@ -348,7 +353,7 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
             disabled={!!api.readOnly}
             title={api.readOnly}
             onClick={() => {
-              const taken = new Set([...model.params.map((p) => p.id), ...model.components.map((c) => c.name)]);
+              const taken = new Set([...vars, ...model.components].map((x) => x.name));
               let n = 1;
               while (taken.has(`var${n}`)) n++;
               void api.addVariable(`var${n}`, "0", false).catch((e: Error) => setError(e.message));

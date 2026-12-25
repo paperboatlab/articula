@@ -894,6 +894,34 @@ test("an outer part is read once, though omc's instance has an inner one it made
   );
 });
 
+test("inherited variables and constants are listed with their values, as the extends says them", async () => {
+  const omc = fake();
+  const v = (name: string, variability: string, value?: string) => ({
+    $kind: "component",
+    name,
+    type: "Real",
+    prefixes: { variability },
+    ...(value ? { modifiers: value } : {}),
+  });
+  const base = { name: "P.Base", elements: [v("k", "parameter", "1"), v("c2", "constant", "4"), v("x", "")] };
+  const inst = {
+    name: "M",
+    elements: [v("c", "constant", "3"), { $kind: "extends", modifiers: { k: "2" }, baseClass: base }],
+  };
+  const call = async (expr: string) =>
+    expr.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(inst)) : omc.call(expr);
+  const m = await readModel({ ...omc, call }, "M", "/tmp/M.mo", new Map());
+  assert.deepEqual(
+    m.vars?.map(({ name, value, inherited }) => [name, value, inherited]),
+    [
+      ["c", "3", undefined],
+      ["k", "2", "Base"],
+      ["c2", "4", "Base"],
+      ["x", undefined, "Base"],
+    ],
+  );
+});
+
 test("parts from the classes a model extends aren't drawn, and are counted", async () => {
   const omc = fake();
   const R = "Modelica.Electrical.Analog.Basic.Resistor";

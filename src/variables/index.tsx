@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Panel, RemoveKey, Segmented, SLIM_WIDTH } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
-import { defaultExportFolder } from "../notch/notch.ts";
+import { defaultOut } from "../transfer/Transfer.tsx";
 import { PaperboatBlock } from "./PaperboatBlock.tsx";
 import { VariablesTree } from "./VariablesTree.tsx";
 import "./sheet.css";
@@ -64,8 +64,7 @@ export function InterfaceSheet({
   const [tab, setTab] = useState<SheetTab>(initialTabFromUrl);
   const inputs = api.model.entries.filter((e) => e.kind === "input");
   const outputs = api.model.entries.filter((e) => e.kind === "output");
-  const shortModel = api.model.name.split(".").pop() ?? api.model.name;
-  const folderHint = `${defaultExportFolder(shortModel)}/`;
+  const station = defaultOut("station", api.model.name, "");
 
   useEffect(() => {
     if (!canExport && tab === "paperboat") setTab("interface");
@@ -186,8 +185,8 @@ export function InterfaceSheet({
                 <div className="studio-sheet-subhead">Paperboat block</div>
                 <PaperboatBlock />
                 <p className="studio-handoff-note">
-                  Paperboat opens <code>{folderHint}</code> via File › Station… The Modelica icon is drawn in{" "}
-                  <b>View ▸ Icon</b>.
+                  <b>Export station…</b>, under ⋯ beside Simulate, writes <code>{station}</code>. The Modelica icon is
+                  drawn in <b>View ▸ Icon</b>.
                 </p>
               </section>
             </>

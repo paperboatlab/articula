@@ -600,6 +600,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     model,
     modelCache,
     openDocument,
+    place,
     readOnly,
     refreshWorkspace,
     say,

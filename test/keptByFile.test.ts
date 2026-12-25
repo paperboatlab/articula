@@ -50,6 +50,26 @@ test("a model's setup and signals are kept by its file, and what was kept by its
       null,
       { timeout: 60_000 },
     );
+
+    // renamed in Files, its setup and signals are the renamed file's
+    const rows = page.getByRole("tree", { name: "Workspace" });
+    await rows.getByText("A", { exact: true }).click();
+    await page.waitForFunction(
+      () => document.querySelector<HTMLInputElement>('input[aria-label="u value"]')?.value === "5",
+      null,
+      { timeout: 60_000 },
+    );
+    await rows.getByText("A", { exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Rename/ }).click();
+    await page.getByLabel("New class name").fill("C");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(
+      (f) =>
+        localStorage.getItem(`articula-solver:${f}`)?.includes("cvode") &&
+        document.querySelector<HTMLInputElement>('input[aria-label="u value"]')?.value === "5",
+      path.join(work, "C.mo"),
+      { timeout: 60_000 },
+    );
   } finally {
     await close();
   }

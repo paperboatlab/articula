@@ -3,10 +3,11 @@
 import type { Log, useToasts } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
 import { editUndoLabels, type FileOps, type FileStep, undoFocus, useFileHistory } from "@paperboatlab/ui/files";
-import { baseName } from "@paperboatlab/ui/workspace";
+import { baseName, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
+import { keptAs, moved } from "../simulate/kept.ts";
 import { type PageAction, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
@@ -25,6 +26,7 @@ export type FilesOf = {
   model: StudioModel | undefined;
   modelCache: RefObject<Map<string, StudioModel>>;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
+  place: Place | null | undefined;
   readOnly: string | undefined;
   refreshWorkspace: () => void;
   say: (text: string, level?: Log["level"]) => void;
@@ -44,6 +46,7 @@ export function useFiles(o: FilesOf) {
     model,
     modelCache,
     openDocument,
+    place,
     readOnly,
     refreshWorkspace,
     say,
@@ -212,6 +215,7 @@ export function useFiles(o: FilesOf) {
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file); // its text keeps its undo under the new name
+    moved(keptAs(place ?? null, file), keptAs(place ?? null, made.file)); // and its plots, setup and signals
     setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
     if (file === shownFile.current) await openNow.current(made.file);
     refreshWorkspace();
@@ -224,6 +228,7 @@ export function useFiles(o: FilesOf) {
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file);
+    moved(keptAs(place ?? null, file), keptAs(place ?? null, made.file));
     setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
     await openNow.current(made.file);
     refreshWorkspace();

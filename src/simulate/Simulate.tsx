@@ -63,7 +63,7 @@ import {
   summary,
   type SolverChoice,
 } from "./solver.ts";
-import { takeOver } from "./kept.ts";
+import { MOVED, takeOver } from "./kept.ts";
 import type { Param, StudioModel } from "../model/types.ts";
 import type { Actions, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../notch/notch.ts";
@@ -687,6 +687,15 @@ export function Simulate({
   const [signals, setSignals] = useState<Record<string, Record<string, Stimulus>>>({});
   const stimuli = signals[kept] ?? NO_SIGNALS;
   const setStimuli = (v: Record<string, Stimulus>) => setSignals((all) => ({ ...all, [kept]: v }));
+  // a file renamed or moved in Files keeps its signals
+  useEffect(() => {
+    const follow = (e: Event) => {
+      const [from, to] = (e as CustomEvent<[string, string]>).detail;
+      setSignals(({ [from]: was, [to]: _, ...rest }) => (was ? { ...rest, [to]: was } : rest));
+    };
+    window.addEventListener(MOVED, follow);
+    return () => window.removeEventListener(MOVED, follow);
+  }, []);
   const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(kept));
   // kept in the model (articula#111): its experiment(…) and simulation flags, read back when it opens; on unless the
   // model is an example's (else this browser's)

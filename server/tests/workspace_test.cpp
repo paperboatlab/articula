@@ -567,6 +567,11 @@ TEST_CASE("a new model whose omc can't start leaves no file behind (#382)", "[ar
     // a file that was there: kept, as it was
     CHECK(op(omc, {{"op", "open"}, {"file", "Kept.mo"}})["ok"] == false);
     CHECK(read_text(dir / "Kept.mo") == "model Kept\nend Kept;\n");
+    // New model with a name that is there: refused with the file's name, not opened as if it had been made
+    const json taken = op(omc, {{"op", "open"}, {"file", "Kept.mo"}, {"new", true}});
+    CHECK(taken["ok"] == false);
+    CHECK_THAT(taken.value("error", ""), Catch::Matchers::ContainsSubstring("Kept.mo already exists"));
+    CHECK(read_text(dir / "Kept.mo") == "model Kept\nend Kept;\n");
     op(omc, {{"op", "close_workspace"}});
   }
   done = true;

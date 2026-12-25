@@ -1787,8 +1787,8 @@ export function useStudioStore(
       runResult: (file, run) => omc.read("run_result", { file, run }),
       runCurves: (file, run, vars, about) => omc.read("run_result", { file, run, vars, about }),
       runPicture: (file, run, name) => omc.read("run_result", { file, run, vars: [name], points: 54 }),
-      removeRuns: async (file, runs, back) => void (await omc.read("runs_remove", { file, runs, back: !!back })),
-      pinRun: async (file, run, pinned) => void (await omc.read("run_pin", { file, run, pinned })),
+      removeRuns: async (file, runs, back) => void (await omc.once("runs_remove", { file, runs, back: !!back })),
+      pinRun: async (file, run, pinned) => void (await omc.once("run_pin", { file, run, pinned })),
       buildFresh: (of) => onFile(of, () => omc.op<{ fresh: boolean }>("build_fresh", of)).then((r) => r.fresh),
       async heldInputs(of) {
         const as = current.current;

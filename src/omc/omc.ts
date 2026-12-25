@@ -151,6 +151,16 @@ export type OpArgs = Record<string, unknown> & { id?: never };
 /** The two calls the store makes; tests give it a fake. */
 export type OmcCalls = Pick<OmcClient, "call" | "op">;
 
+/** A reply that refuses, as an error. `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused:
+ *  paperboat-ui#205); `msg`: its message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn
+ *  more opens. */
+const refusal = (msg: Reply) =>
+  Object.assign(
+    new Error(msg.error ?? "omc call failed"),
+    msg.reason ? { reason: msg.reason } : {},
+    msg.msg ? { id: msg.msg, help: docsUrl(msg.msg) } : {},
+  );
+
 /** `calls` for a class that is read over several requests: each that names it names its file as well, as another window
  *  may have its own file's class of that name loaded in between. `other`: the refusal that said so, also one that whoever
  *  asked took for an answer that is missing. */
@@ -495,6 +505,17 @@ export class OmcClient {
     return (reply?.ok ? reply.result : await this.send(asked)) as T;
   }
 
+  /** An op that changes the disk: asked once, and waited for however long it takes, as asking again would say or do
+   *  it a second time. While omc works on a call it is asked aside. */
+  async once<T>(op: string, args: OpArgs = {}): Promise<T> {
+    const asked = { op, ...args };
+    if (!this.waiting.size) return (await this.send(asked)) as T;
+    const reply = await this.aside({ ...asked, workspace: this.on }, 600_000);
+    if (!reply) throw new Error(GONE);
+    if (!reply.ok) throw refusal(reply);
+    return reply.result as T;
+  }
+
   /**
    * Has omc read a library, where it hasn't yet: the Modelica Standard Library, with the server listing its parts, or
    * another of yours, at `version` or else its newest. Aside, as that takes seconds in which this window asks for other
@@ -656,16 +677,7 @@ export class OmcClient {
     if (refused || (msg.ok && (ALLOWS.has(waiter.op) || this.held.has(waiter.what))))
       for (const fn of this.codeListeners) fn(refused);
     if (msg.ok) waiter.resolve(msg.result ?? "");
-    // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205); `msg`: its
-    // message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn more opens
-    else
-      waiter.reject(
-        Object.assign(
-          new Error(msg.error ?? "omc call failed"),
-          msg.reason ? { reason: msg.reason } : {},
-          msg.msg ? { id: msg.msg, help: docsUrl(msg.msg) } : {},
-        ),
-      );
+    else waiter.reject(refusal(msg));
   }
 
   // Every omc call flips the server's state to checking and back: say "checking" only for a call that

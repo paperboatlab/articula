@@ -2,9 +2,9 @@ within Basics;
 model Loop
   "A source, a pump and a tank, wired through the connector."
 
-  Source source;
-  Pump pump(medium = Medium());
-  Tank tank;
+  Source source annotation(Placement(transformation(origin = {-50, 0}, extent = {{-10, -10}, {10, 10}})));
+  Pump pump(medium = Medium()) annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));
+  Tank tank annotation(Placement(transformation(origin = {50, 0}, extent = {{-10, -10}, {10, 10}})));
 
 equation
   connect(source.port, pump.port_a);

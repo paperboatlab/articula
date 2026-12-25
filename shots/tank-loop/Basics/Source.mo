@@ -3,7 +3,7 @@ model Source
   "A fixed-pressure source."
 
   parameter Real p0(unit = "Pa") = 100000 "Pressure";
-  Interfaces.FluidPort port;
+  Interfaces.FluidPort port annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
 
 equation
   port.p = p0;

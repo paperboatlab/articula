@@ -1,0 +1,59 @@
+version = 1
+app = "articula"
+name = "articula-run-result"
+size = [1248, 780]
+
+[open]
+launch = "articula"
+folder = "spring"
+wait = { label = "Folder: spring \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "MassSpringDamper", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+click = { text = "Text", in = { css = "[aria-label=\"View\"].seg" } }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { label = "Hide spring" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+press = "Control+r"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots]
+max_kb = 90
+
+[shots.crop]
+on = [{ css = ".editor-tabs-strip" }, { css = ".notch-peek" }, { css = "section.panel.simside" }]
+pad = 4
+ratio = "16:10"

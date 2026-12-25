@@ -77,6 +77,9 @@
 //                                                  mesh with its `file` for GET /api/shape-file, or `why` it has
 //                                                  none, another file with why it is a `box`; `unused`
 //                                                  [{name, value, why}] the `overrides` that omc didn't take
+//                                                  pushes {op: "progress", id, stage, fraction, said?} meanwhile, stage
+//                                                  compiling|simulating; `said` [{level, text}] what the run's
+//                                                  program says since the last one, in the result all of it
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 
@@ -100,14 +103,15 @@ struct Person {
 };
 
 // What a handler may do besides answer: push a message to its client (progress), which .mo
-// the server was started on (empty: none), in a shared hub who asks, a message to every other client (`tell`), and
-// when a person stops it.
+// the server was started on (empty: none), in a shared hub who asks, a message to every other client (`tell`), when
+// a person stops it, and whether the page that asked is still there.
 struct Session {
   std::function<void(const std::string&)> push = {};
   std::filesystem::path file = {};
   Person person = {};
   std::function<void(const std::string&)> tell = {};
   std::stop_token stop = {};
+  std::function<bool()> there = {};
 };
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).

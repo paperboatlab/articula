@@ -571,9 +571,13 @@ json op_open(Omc& omc, const json& in, const Session& session) {
     std::ifstream now_there = open_file(file);
     const bool untouched = now_there && std::string((std::istreambuf_iterator<char>(now_there)), {}) == written;
     now_there.close();
-    if (new_model && untouched) fs::remove(file, ec);
-    // the folders made for it, deepest first, each only while empty
-    if (!made_folder.empty())
+    try {
+      if (const auto left = files::Beneath::to_write(file);
+          new_model && untouched && left.what() == files::Beneath::What::file)
+        left.remove();
+    } catch (const std::runtime_error&) {}  // its folder is another one now: it stays there
+    // the folders made for it, deepest first, each only while empty; in a shared hub others see them, and they stay
+    if (!made_folder.empty() && !server_state().shared)
       for (fs::path d = file.parent_path(); fs::remove(d, ec) && d != made_folder; d = d.parent_path()) {}
     throw;
   }

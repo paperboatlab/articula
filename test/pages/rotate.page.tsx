@@ -149,7 +149,9 @@ function Page() {
   const actions = {
     notice: { text: "", failed: false },
     say: () => {},
-    move: async (name: string, to: Placement) => move(name, to),
+    move: async (moves: [string, Placement][]) => {
+      for (const [name, to] of moves) move(name, to);
+    },
     bend: async () => {},
   } as unknown as Actions;
   return (

@@ -939,8 +939,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           // the server may be started on a new model's file; once it was there, one that is gone is made no second time
           std::error_code ec;
           if (!file.empty() && fs::exists(file, ec)) started = true;
-          const Session session{answer, started && !fs::exists(file, ec) ? fs::path() : file, person,
-                                [&](const std::string& text) { push(text, &ws); }};
+          const Session session{.push = answer,
+                                .file = started && !fs::exists(file, ec) ? fs::path() : file,
+                                .person = person,
+                                .tell = [&](const std::string& text) { push(text, &ws); },
+                                // while it is answered, this connection's thread hears nothing: only sending finds
+                                // that the page went
+                                .there = [&] { return ws.ping("").success; }};
           const fs::path was = current_place().root;
           if (std::string reply = handle(omc, msg->str, session); !reply.empty()) answer(reply);
           // the open folder or hub switched: the other pages hear it
@@ -1029,6 +1034,8 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     making.thread.request_stop();
   }
   making.thread = {};
+  // omc goes once its call is through, which a run's or an export's may never be: those are stopped first (#672)
+  for (const std::stop_source& work : server_state().stops.end()) op_cancel(omc, work);
   omc.shutdown();
   first.join();
   server.stop();

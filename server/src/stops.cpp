@@ -12,6 +12,7 @@ Stops::Going::Going(Stops& all, const Person& who, std::optional<std::string> jo
       all_.early_.erase(at);
       stop_.request_stop();
     }
+  if (all_.ended_) stop_.request_stop();
   all_.going_.push_back({who.id, std::move(job), stop_});
 }
 
@@ -38,6 +39,14 @@ std::optional<std::stop_source> Stops::job(const Person& who, const std::string&
   early_.emplace_back(who.id, job);
   if (early_.size() > 32) early_.pop_front();
   return std::nullopt;
+}
+
+std::vector<std::stop_source> Stops::end() {
+  std::lock_guard lock(mutex_);
+  ended_ = true;
+  std::vector<std::stop_source> all;
+  for (const One& one : going_) all.push_back(one.stop);
+  return all;
 }
 
 }  // namespace articula

@@ -35,16 +35,19 @@ test("each file's diagram keeps its undo while another shows (#214)", { skip, ti
     const omc = omcFrom(page, port);
     const row = (name: string) => page.locator(`.file-row[data-path$="/work/${name}"]`);
     const gain = page.locator('.react-flow__node[data-id="g"]');
-    /** The model that shows, with the gain that omc has. */
+    const tab = page.locator('.editor-tabs [role="tab"][aria-selected="true"]');
+    /** The model that shows, by its tab, the gain drawn on its part and the window's title. omc has it before that: a key
+     *  pressed then is for the model before (two of them are a Tank in a Tank.mo). */
     const shows = async (cls: string, k: string, title: string) => {
-      let is = "";
-      for (let i = 0; i < 120; i++) {
-        const said = await omc(`getComponentModifierValue(${cls}, g.k)`);
-        is = `${said.replace(/"/g, "")} ${await page.title()}`;
-        if (is === `${k} ${title} · Articula`) return page.waitForTimeout(700); // the canvas settles into one step
-        await page.waitForTimeout(250);
-      }
-      assert.fail(`${cls} with ${k} as "${title}", not ${is}`);
+      const right = `${cls} ${k} ${title} · Articula`;
+      const is = async () => {
+        const drawn = /k=([\d.]+)/.exec((await gain.allTextContents()).join());
+        return `${(await tab.allInnerTexts()).join().split("\n").at(-1)} ${drawn?.[1]} ${await page.title()}`;
+      };
+      for (let i = 0; i < 120 && (await is()) !== right; i++) await page.waitForTimeout(250);
+      assert.equal(await is(), right);
+      assert.equal((await omc(`getComponentModifierValue(${cls}, g.k)`)).replace(/"/g, ""), k);
+      await page.waitForTimeout(700); // the canvas settles into one step
     };
     const open = async (name: string, cls: string, k: string) => {
       await row(name).click();
@@ -102,11 +105,13 @@ test("each file's diagram keeps its undo while another shows (#214)", { skip, ti
     // moved into a package it is another class, with none; the move taken back brings it back
     await open("Pump.mo", "Pump", "2");
     await row("Pump.mo").dragTo(row("Dest"));
+    const back = page.locator(".toast", { hasText: "Done: move of Pump" }).getByRole("button", { name: "Undo" });
+    await back.waitFor(); // its tab has the new name before it is moved
     await shows("Dest.Pump", "2", "Pump.mo");
     await press("Shift+z");
     await page.waitForTimeout(1000);
     await shows("Dest.Pump", "2", "Pump.mo");
-    await page.locator(".toast", { hasText: "move of Pump" }).getByRole("button", { name: "Undo" }).click();
+    await back.click();
     await page.locator(".toast", { hasText: "Undone: move of Pump" }).waitFor({ timeout: 60_000 });
     await open("Pump.mo", "Pump", "2");
     await press("Shift+z");

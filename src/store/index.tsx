@@ -376,6 +376,22 @@ export function useStudioStore(
   const [stage, setStage] = useState<OpenStep>({ step: "omc" });
   const [ready, setReady] = useState(false);
   const looks = useRef<IconCache>(new Map());
+  /** The looks and defaults of one's own classes are asked again. The Standard Library's are kept. */
+  const forgetLooks = useCallback(() => {
+    const own = (cls: string) => !/^Modelica(Services)?\./.test(cls);
+    for (const cls of looks.current.keys()) if (own(cls)) looks.current.delete(cls);
+    forgetClasses(own);
+  }, []);
+  /** How often one's own classes were written since the window opened, and how often by when each model was read. A
+   *  model read before the last write may show a part as it was. */
+  const writes = useRef(0);
+  const readAt = useRef(new WeakMap<StudioModel, number>());
+  /** A class was written: it, and another that extends it or has it in its icon, may look different. */
+  const forgetOwn = useCallback(() => {
+    writes.current++;
+    forgetLooks();
+  }, [forgetLooks]);
+  const lastRead = useRef("");
   const current = useRef<StudioModel | null>(null);
   const ledger = useRef<Ledger>(emptyLedger(0, NOTHING, NO_ICON));
   const histories = useRef(0);
@@ -516,11 +532,17 @@ export function useStudioStore(
         (t) => String(parseValue(t)),
         () => null,
       );
+      // another model than the last one read: what was saved meanwhile, here or in another window, is asked for
+      const of = `${name} ${file}`;
+      if (lastRead.current !== of) forgetLooks();
+      lastRead.current = of;
+      const at = writes.current;
       const m = await readModel(calls, name, file, looks.current, onPart);
       texts.current.set(m, text);
+      readAt.current.set(m, at);
       return m;
     },
-    [],
+    [forgetLooks],
   );
 
   /** The model read again (`own`: as `setModel` has it), and its text. `before`: waited for before it shows. */
@@ -656,19 +678,16 @@ export function useStudioStore(
           const said = lost.current;
           if (state === "gone") isGone(m.file, goneWords(m.file, taken.current));
           else setNotice((now) => (said && now.text === said ? QUIET : now));
-          if (state === "read") {
-            // the other classes of the file, and their looks, too
-            const own = (cls: string) => !/^Modelica(Services)?\./.test(cls);
-            for (const cls of looks.current.keys()) if (own(cls)) looks.current.delete(cls);
-            forgetClasses(own);
-          }
+          // a part of it may be of a class written since it was read (a model kept under its tab)
+          const stale = (readAt.current.get(m) ?? writes.current) !== writes.current;
+          if (state === "read") forgetOwn(); // the other classes of the file changed too
           // omc has it already when another window wrote it
-          if (state === "read" || (state === "same" && (await textOfModel(of)) !== texts.current.get(m)))
+          if (state === "read" || (state === "same" && (stale || (await textOfModel(of)) !== texts.current.get(m))))
             await refresh(undefined, () => pointer.current?.up() ?? Promise.resolve());
           return { took: performance.now() - began, said: messages };
         });
       }),
-    [ask, isGone, omc, own, refresh, textOfModel],
+    [ask, forgetOwn, isGone, omc, own, refresh, textOfModel],
   );
 
   const heard = useCallback(
@@ -913,12 +932,13 @@ export function useStudioStore(
           setDrawn({ model: now.name, icon: now.icon, of: now, theirs: ledger.current.pen.theirs.length });
         throw e;
       });
+      forgetOwn();
       const { saves } = ledger.current;
       ledger.current.saves = was && now ? withSave(journal.current, saves, was, now) : [];
       setDirty(false);
       if (others) await refresh(); // the file has what another program wrote, too (a guest of a shared hub's typing)
     },
-    [omc, live, putIcon, own, refresh, setDirty],
+    [omc, live, putIcon, own, refresh, setDirty, forgetOwn],
   );
 
   // Open the server's model once the connection is up; none: the Start page or the folder alone. The reading is of
@@ -1521,6 +1541,7 @@ export function useStudioStore(
             await omc.op("save", { model: m.name, ...into, content: text }).catch((e: Error) => {
               throw Object.assign(e, { notWritten: true });
             });
+            forgetOwn();
             let opened: { file: string; model: string };
             let next: StudioModel;
             try {
@@ -1624,6 +1645,7 @@ export function useStudioStore(
       setModel,
       textOfModel,
       keepEdited,
+      forgetOwn,
     ],
   );
 

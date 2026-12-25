@@ -287,6 +287,21 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     const box = root.current!.getBoundingClientRect();
     return { x: (r?.right ?? box.left) + 6, y: (r?.top ?? box.top) - 10 };
   };
+  /** The box round the selected wire and its two parts, on the screen. */
+  const aroundWire = () => {
+    const edge = edges.find((e) => e.selected);
+    const drawn = [...root.current!.querySelectorAll<HTMLElement>(".react-flow__node, .react-flow__edge")]
+      .filter((el) => edge && [edge.id, edge.source, edge.target].includes(el.dataset.id!))
+      .map((el) => el.getBoundingClientRect());
+    if (!drawn.length) return undefined;
+    const most = (side: "left" | "top" | "right" | "bottom", of: typeof Math.min) => of(...drawn.map((r) => r[side]));
+    return {
+      left: most("left", Math.min),
+      top: most("top", Math.min),
+      right: most("right", Math.max),
+      bottom: most("bottom", Math.max),
+    };
+  };
   /** Asks the name of the wire a-b where one end is a bus: that of the signal's port, till another is typed. */
   const nameInBus = (a: string, b: string, grow?: Grow[]): boolean => {
     const into = intoBus(model, a, b);
@@ -780,6 +795,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
           onPlace={place}
           onRefused={refused}
           at={root.current?.getBoundingClientRect()}
+          around={aroundWire()}
           onClose={() => (setQuick(false), root.current?.focus())}
         />
       )}

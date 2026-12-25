@@ -841,6 +841,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 fileSteps,
                 fileWords,
                 fit,
+                folder: elsewhere ? "" : place.root,
                 git,
                 keep,
                 laid,

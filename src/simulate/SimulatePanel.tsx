@@ -25,6 +25,8 @@ export type SimulatePanelProps = {
   /** The notch's badge says balanced, settled (a Check or its own count): no output is called unwired. */
   balanced: boolean;
   fit: ReturnType<typeof usePanelFit>;
+  /** Whose runs these are: models of one name in two folders have nothing in common, and the runs count from 1 in each. */
+  folder: string;
   /** The Icon tab shows: the panel holds the icon editor's tools. */
   icon: boolean;
   lastCheck: { reply: string; messages: Message[] } | null;
@@ -54,6 +56,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     figureSlot,
     figureW,
     fit,
+    folder,
     icon,
     lastCheck,
     model,
@@ -91,6 +94,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
           icon: "play",
           children: (
             <Simulate
+              key={folder}
               slot={simSlot}
               figure={{ slot: figureSlot, panel: fit.panel("f"), width: figureW, onShown: setFigure }}
               icon={icon}

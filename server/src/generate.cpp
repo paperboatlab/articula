@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <utility>
@@ -4015,6 +4016,48 @@ std::string to_cpp(std::string_view expr, const std::function<std::string(std::s
   return Translator(expr, name).run();
 }
 
+namespace {
+
+// Whether `model` has a public connector, its own or inherited, that holds a type declaring equalityConstraint
+// (MultiBody's Orientation in a Frame): omc counts fewer equations than variables in such a part and passes it, as the
+// rest comes from what it is connected to. The window has the same rule (overdetermined, src/notch/notch.ts).
+bool overdetermined(Omc& omc, const std::string& model) {
+  using nlohmann::json;
+  std::set<std::string> inside;  // the record and type classes in those connectors
+  const auto each = [](const json& cls, const std::function<void(const json&, const json&, bool)>& see) {
+    for (const json& e : cls.value("elements", json::array())) {
+      const bool base = e.value("$kind", "") == "extends";
+      if (const auto of = e.find(base ? "baseClass" : "type"); of != e.end() && of->is_object()) see(e, *of, base);
+    }
+  };
+  const std::function<void(const json&, int)> types = [&](const json& cls, int depth) {
+    each(cls, [&](const json&, const json& of, bool base) {
+      const std::string kind = of.value("restriction", "");
+      if (!base && (kind.find("record") != std::string::npos || kind == "type")) inside.insert(of.value("name", ""));
+      if (depth < 4) types(of, depth + 1);
+    });
+  };
+  const std::function<void(const json&)> connectors = [&](const json& cls) {
+    each(cls, [&](const json& e, const json& of, bool base) {
+      if (base) connectors(of);
+      else if (of.value("restriction", "").find("connector") != std::string::npos &&
+               e.value("prefixes", json::object()).value("public", true))
+        types(of, 0);
+    });
+  };
+  try {
+    connectors(json::parse(parse_value(omc.call("getModelInstance(" + model + ")")).atom));
+    return std::ranges::any_of(inside, [&](const std::string& name) {
+      const OmValue names = parse_value(omc.call("getClassNames(" + name + ")"));
+      return std::ranges::any_of(names.items, [](const OmValue& one) { return one.atom == "equalityConstraint"; });
+    });
+  } catch (const std::exception&) {  // an instance that omc can't give excuses nothing
+    return false;
+  }
+}
+
+}  // namespace
+
 CheckResult check(Omc& omc, const fs::path& source, const std::string& model) {
   CheckResult r;
   try {
@@ -4022,6 +4065,15 @@ CheckResult check(Omc& omc, const fs::path& source, const std::string& model) {
     r.message = trim(parse_value(omc.call("checkModel(" + r.model + ")")).atom);
     r.ok = r.message.find("completed successfully") != std::string::npos;
     if (const std::string e = omc.errors(); !e.empty()) r.message += "\n" + e;
+    // omc passes a class with too few equations too, and says how many
+    static const std::regex counts(R"((\d+) equation\(s\) and (\d+) variable\(s\))");
+    std::smatch m;
+    if (r.ok && std::regex_search(r.message, m, counts) && std::stol(m[1]) < std::stol(m[2]) &&
+        !overdetermined(omc, r.model)) {
+      r.ok = false;
+      r.message = r.model + " can't be simulated: it has " + m[1].str() + " equation(s) for " + m[2].str() +
+                  " variable(s)\n" + r.message;
+    }
   } catch (const std::exception& e) {
     r.message = e.what();
   }

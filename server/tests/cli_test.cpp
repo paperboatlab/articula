@@ -2,19 +2,25 @@
 #include "support.hpp"
 
 #if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
+namespace {
+
+// `articula <args>`, run in `cwd`: its exit code and what it said
+std::pair<int, std::string> run(const std::string& args, const fs::path& cwd = fs::current_path()) {
+  const std::string cmd = "cd '" + cwd.string() + "' && '" + ARTICULA_SERVER_BIN + "' " + args + " 2>&1";
+  std::string out;
+  FILE* p = popen(cmd.c_str(), "r");
+  REQUIRE(p != nullptr);
+  char buf[512];
+  while (fgets(buf, sizeof buf, p)) out += buf;
+  const int status = pclose(p);
+  return {WIFEXITED(status) ? WEXITSTATUS(status) : -1, out};
+}
+
+}  // namespace
+
 // QA 0.4.0 B1: `export --from-pst A --out B` read B as the package to convert (C++17 evaluates `++i` on the right of `=`
 // first), so --out never worked and could convert another file in place. What it refuses comes before omc starts.
 TEST_CASE("export --from-pst reads --from-pst and --out as named, in either order", "[cli]") {
-  const auto run = [](const std::string& args) {
-    const std::string cmd = std::string("'") + ARTICULA_SERVER_BIN + "' " + args + " 2>&1";
-    std::string out;
-    FILE* p = popen(cmd.c_str(), "r");
-    REQUIRE(p != nullptr);
-    char buf[512];
-    while (fgets(buf, sizeof buf, p)) out += buf;
-    const int status = pclose(p);
-    return std::pair{WIFEXITED(status) ? WEXITSTATUS(status) : -1, out};
-  };
   const fs::path dir = fs::temp_directory_path() / "articula-from-pst-cli-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
@@ -43,16 +49,6 @@ TEST_CASE("export --from-pst reads --from-pst and --out as named, in either orde
 
 // bin/articula runs `articula-server --app <dist> "$@"`: a command after --app is still the command.
 TEST_CASE("a command after a leading --app runs the command, not the server (#46)", "[cli]") {
-  const auto run = [](const std::string& args) {
-    const std::string cmd = std::string("'") + ARTICULA_SERVER_BIN + "' " + args + " 2>&1";
-    std::string out;
-    FILE* p = popen(cmd.c_str(), "r");
-    REQUIRE(p != nullptr);
-    char buf[512];
-    while (fgets(buf, sizeof buf, p)) out += buf;
-    const int status = pclose(p);
-    return std::pair{WIFEXITED(status) ? WEXITSTATUS(status) : -1, out};
-  };
   const auto [v_code, v_out] = run("--app /nonexistent/dist --version");
   CHECK(v_code == 0);
   CHECK(v_out.starts_with("articula "));
@@ -63,5 +59,74 @@ TEST_CASE("a command after a leading --app runs the command, not the server (#46
     CHECK(out.find("requires") != std::string::npos);
     CHECK(out.find("ws://") == std::string::npos);
   }
+}
+
+// #662: the source was put into a folder of omc's before omc had one, so into the folder the command ran in, where
+// omc doesn't look. The stations are packed by a paperboat of the test's own, which keeps the equations as they come.
+TEST_CASE("export --from-pst exports a station again from the Modelica inside it", "[cli][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-from-pst-real-test", cwd = dir / "cwd";
+  fs::remove_all(dir);
+  fs::create_directories(cwd);
+  std::ofstream(dir / "paperboat")
+      << "#!/bin/sh\ncase \"$1 $2\" in\n"
+         "\"module build\") mkdir -p \"$3/build-wasm\"\n"
+         "  : > \"$3/build-wasm/station.wasm\"; : > \"$3/build-wasm/station.wasm.json\" ;;\n"
+         "pack*) cat \"$2\"/station.toml \"$2\"/domain/*.cpp > \"$4\" ;;\nesac\n";
+  fs::permissions(dir / "paperboat", fs::perms::owner_all);
+  const SetEnv packs("PAPERBOAT_BIN", (dir / "paperboat").string());
+  const std::string station = "[station]\nname = \"my-tank\"\n";
+  write_pst(dir / "tank.pst",
+            {{"PACKAGE.json", "{}"},
+             {"station.toml", station},
+             {"modelica/Tank.mo",
+              "package Lab\n  model Tank\n    Real h(start = 1, fixed = true);\n    output Real y = h;\n"
+              "  equation\n    der(h) = -h;\n  end Tank;\nend Lab;\n"}});
+  const std::string old = read_text(dir / "tank.pst");
+  const auto [code, said] = run("export --from-pst ../tank.pst --out ../new.pst", cwd);
+  INFO(said);
+  CHECK(code == 0);
+  CHECK_THAT(said, Catch::Matchers::ContainsSubstring("new.pst"));
+  CHECK_THAT(said, Catch::Matchers::ContainsSubstring("Lab.Tank on the equations path"));
+  REQUIRE(fs::exists(dir / "new.pst"));
+  CHECK_THAT(read_text(dir / "new.pst"), Catch::Matchers::StartsWith(station));  // its name stays
+  CHECK_THAT(read_text(dir / "new.pst"), Catch::Matchers::ContainsSubstring("der_h"));
+  CHECK(read_text(dir / "tank.pst") == old);
+  CHECK(fs::is_empty(cwd));  // and nothing is left where it ran
+  fs::remove_all(dir);
+}
+
+TEST_CASE("export and check take the file of a class in a package, and check fails for too few equations",
+          "[cli][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-cli-package-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "Tanks");
+  std::ofstream(dir / "Tanks" / "package.mo") << "package Tanks end Tanks;\n";
+  std::ofstream(dir / "Tanks" / "Part.mo")
+      << "within Tanks;\nmodel Part\n  Real h(start = 1, fixed = true);\nequation\n  der(h) = -h;\nend Part;\n";
+  std::ofstream(dir / "Tanks" / "Two.mo") << "within Tanks;\nmodel Two\n  Part a, b;\nend Two;\n";
+  std::ofstream(dir / "Tanks" / "Short.mo") << "within Tanks;\nmodel Short\n  Part a;\n  Real x, y;\nequation\n"
+                                               "  x = a.h;\nend Short;\n";
+  const auto [flat, wrote] = run("export Tanks/Two.mo --model Tanks.Two --as flat --out two.mo", dir);
+  INFO(wrote);
+  CHECK(flat == 0);
+  REQUIRE(fs::exists(dir / "two.mo"));
+  CHECK_THAT(read_text(dir / "two.mo"), Catch::Matchers::ContainsSubstring("der(b.h) = -b.h"));
+  const auto [right, fine] = run("check Tanks/Two.mo", dir);
+  INFO(fine);
+  CHECK(right == 0);
+  const auto [few, why] = run("check Tanks/Short.mo", dir);
+  INFO(why);
+  CHECK(few == 1);
+  CHECK_THAT(why,
+             Catch::Matchers::StartsWith("Tanks.Short can't be simulated: it has 2 equation(s) for 3 variable(s)"));
+  // a mechanical part has fewer as well: the rest comes from what it is connected to
+  std::ofstream(dir / "Hinge.mo")
+      << "model Hinge\n  extends Modelica.Mechanics.MultiBody.Joints.Revolute;\nend Hinge;\n";
+  const auto [part, hinge] = run("check Hinge.mo", dir);
+  INFO(hinge);
+  CHECK(part == 0);
+  fs::remove_all(dir);
 }
 #endif

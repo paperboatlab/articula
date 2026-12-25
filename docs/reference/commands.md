@@ -105,10 +105,11 @@ In this table, `< >` marks what you fill in, and `[ ]` what you can leave out.
 | `articula [<folder>]` | [Serves Articula to a browser](#articula-and-a-folder) |
 | `articula help`, `articula --version` | Lists the commands; prints the version |
 
-For a class in a package, name the package's file `package.mo` and the full name of the class:
+For a class in a package, name the file of the class, and the class with the name of its package:
 
-```sh
-articula export Tanks/package.mo --model Tanks.TwoTanks --as flat
+```text
+$ articula export Tanks/TwoTanks.mo --model Tanks.TwoTanks --as flat
+wrote TwoTanks.flat.mo (1241 bytes)
 ```
 
 A command ends with the exit code 0 when it is done, 1 when it failed, and 2 when it wasn't written correctly.
@@ -132,7 +133,17 @@ Expected token of type SEMICOLON, got 'Coffee' of type END_IDENT
 
 Line 7 is the first one that OpenModelica couldn't make sense of; the semicolon is missing at the end of line 6.
 
-A model with too few equations is no mistake for this command. It prints two different numbers, and the exit code is 0, so a script has to compare them.
+A model with too few equations ends with the exit code 1 as well, and the first line says what is missing:
+
+```text
+$ articula check Coffee.mo
+Coffee can't be simulated: it has 1 equation(s) for 2 variable(s)
+Check of Coffee completed successfully.
+Class Coffee has 1 equation(s) and 2 variable(s).
+1 of these are trivial equation(s).
+```
+
+A part with connectors of `MultiBody` passes with fewer equations. The rest comes from what it is wired to.
 
 ### articula export
 

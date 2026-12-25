@@ -244,3 +244,24 @@ test(
       assert.match(await omc("list(Pendulum)"), /phi\(fixed = true, start = alpha0, nominal = 0\.1\)/);
     }),
 );
+
+test(
+  "the component dialog: a value may call a function, but no command of OpenModelica",
+  { skip, timeout: 600_000 },
+  () =>
+    withPendulum(async (page, omc) => {
+      const dlg = page.getByRole("dialog", { name: "hub" });
+      const set = async (value: string) => {
+        await page.locator('.react-flow__node[data-id="hub"]').dblclick();
+        await dlg.getByLabel("J", { exact: true }).fill(value);
+        await dlg.getByRole("button", { name: "OK" }).click();
+      };
+      await set("sqrt(2)*Modelica.Math.atan3(1, 2, 0)");
+      await dlg.waitFor({ state: "detached" });
+      const text = await omc("list(Pendulum)");
+      assert.match(text, /hub\(J = sqrt\(2\) ?\* ?Modelica\.Math\.atan3\(1, 2, 0\)\)/);
+      await set('system("echo 1")');
+      await page.getByText("Nothing changed: a value can't call system").first().waitFor({ timeout: 60_000 });
+      assert.equal(await omc("list(Pendulum)"), text);
+    }),
+);

@@ -6,6 +6,7 @@
 #include <cctype>
 #include <map>
 #include <optional>
+#include <regex>
 
 #include "articula/allow.hpp"
 #include "articula/omc.hpp"
@@ -176,6 +177,100 @@ bool runs_a_class(const std::vector<std::string>& calls, const std::set<std::str
   });
 }
 
+namespace {
+
+// The parts of a dotted name, `.a.'b.c'` being a and 'b.c'; none when it isn't one.
+std::vector<std::string> parts_of(std::string_view name) {
+  static const std::regex part(R"(\.?([A-Za-z_]\w*|'(?:[^'\\]|\\.)+'))");
+  std::vector<std::string> out;
+  std::string_view rest = name;
+  for (std::cmatch m; !rest.empty(); rest.remove_prefix(static_cast<std::size_t>(m.length()))) {
+    if (!std::regex_search(rest.data(), rest.data() + rest.size(), m, part, std::regex_constants::match_continuous) ||
+        (!out.empty() && rest.front() != '.'))
+      return {};
+    out.push_back(m[1]);
+  }
+  return out;
+}
+
+// The classes omc holds, looked up by their names.
+class Classes {
+ public:
+  explicit Classes(Omc& omc) : omc_(omc) {
+    for (const OmValue& cls : parse_value(omc.call("getClassNames()")).items) tops_.insert(cls.atom);
+  }
+
+  bool holds(const std::string& cls) const { return tops_.contains(cls.substr(0, cls.find('.'))); }
+
+  // "function", "record", …; "" when omc holds no such class: its own commands, `OpenModelica.Scripting.…`, are none
+  std::string kind(const std::string& cls) {
+    return holds(cls) ? text_of(omc_.call("getClassRestriction(" + cls + ")")) : "";
+  }
+
+  // What `cls` extends or stands for.
+  std::vector<std::string> bases(const std::string& cls) {
+    std::vector<std::string> out;
+    for (const OmValue& base : parse_value(omc_.call("getInheritedClasses(" + cls + ")")).items)
+      out.push_back(base.atom);
+    return out;
+  }
+
+  // The class `name` in `cls`, its own or an inherited one; "" when there is none.
+  std::string member(const std::string& cls, const std::string& name) {
+    std::set<std::string> seen;
+    for (std::vector<std::string> todo = {cls}; !todo.empty();) {
+      const std::string at = todo.back();
+      todo.pop_back();
+      if (!holds(at) || !seen.insert(at).second) continue;
+      if (!kind(at + "." + name).empty()) return at + "." + name;
+      for (const std::string& base : bases(at)) todo.push_back(base);
+    }
+    return "";
+  }
+
+  // The class that `name`, written in the class `in`, is.
+  std::string meant(const std::string& in, const std::vector<std::string>& name, bool from_top) {
+    std::string at;
+    for (std::vector<std::string> around = parts_of(in); at.empty() && !around.empty() && !from_top;
+         around.pop_back()) {
+      std::string scope;
+      for (const std::string& part : around) scope += (scope.empty() ? "" : ".") + part;
+      at = member(scope, name.front());
+    }
+    // an import's, else a class at the top
+    if (at.empty()) at = from_top ? name.front() : text_of(omc_.call("qualifyPath(" + in + ", " + name.front() + ")"));
+    if (kind(at).empty()) return "";
+    for (std::size_t i = 1; i < name.size() && !at.empty(); ++i) at = member(at, name[i]);
+    return at;
+  }
+
+ private:
+  Omc& omc_;
+  std::set<std::string> tops_;
+};
+
+}  // namespace
+
+std::optional<bool> may_call(Omc& omc, const std::string& model, std::string_view name) {
+  const std::vector<std::string> parts = parts_of(name);
+  if (parts.empty()) return std::nullopt;
+  Classes held(omc);
+  const std::string cls = held.meant(model, parts, name.starts_with('.'));
+  if (cls.empty()) return std::nullopt;
+  const std::string kind = held.kind(cls);
+  if (!kind.ends_with("function") && !kind.ends_with("record")) return std::nullopt;
+  // what it stands for is a function omc holds too: `function run = OpenModelica.Scripting.system` is none
+  std::set<std::string> seen;
+  for (std::vector<std::string> todo = {cls}; !todo.empty();) {
+    const std::string at = todo.back();
+    todo.pop_back();
+    if (!seen.insert(at).second || screen::builtin(at)) continue;
+    if (!held.holds(at) || omc.library_acts(at)) return false;
+    for (const std::string& base : held.bases(at)) todo.push_back(base);
+  }
+  return true;
+}
+
 // The omc functions that evaluate nothing: each is run against a folder's code by a test (guard_test.cpp). A function
 // that isn't here is taken to evaluate.
 const std::set<std::string_view>& reading_functions() {
@@ -232,6 +327,7 @@ const std::set<std::string_view>& reading_functions() {
                                                    "loadString",
                                                    "parseFile",
                                                    "parseString",
+                                                   "qualifyPath",
                                                    "readFile",
                                                    "regularFileExists",
                                                    "renameComponentInClass",

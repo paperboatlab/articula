@@ -40,6 +40,8 @@ export type SwitcherOf = {
   malachite: boolean;
   omc: OmcClient;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
+  /** A document was asked for, by the person or for them: nothing is opened on the window's own after that. */
+  asked: { readonly current: boolean };
   place: Place | null | undefined;
   /** The store's start is over, and whether it left a model open. */
   ready: boolean;
@@ -58,6 +60,7 @@ export type SwitcherOf = {
 
 export function useSwitcher(o: SwitcherOf) {
   const {
+    asked,
     fail,
     listing,
     malachite,
@@ -150,7 +153,7 @@ export function useSwitcher(o: SwitcherOf) {
     if (!starting.current || !ready || place === undefined || (place && listing?.root !== place.root)) return;
     starting.current = false;
     const tree = listing;
-    if (!place || !tree || shown || named.current) return;
+    if (!place || !tree || shown || named.current || asked.current) return;
     const example = tree.others?.some((one) => one.depth === 0 && one.name === "example.toml");
     const manifest = example
       ? serverFetch(fileUrl("example.toml"), { headers: omc.headers }).then((r) => (r.ok ? r.text() : ""))
@@ -159,9 +162,10 @@ export function useSwitcher(o: SwitcherOf) {
       .catch(() => "")
       .then((text) => {
         const file = openingFile(tree, text);
-        if (file) return openDocument(file);
+        // asked again: a person may have picked a file while the manifest was on its way
+        if (file && !asked.current) return openDocument(file);
       });
-  }, [ready, place, listing, shown, omc, openDocument]);
+  }, [ready, place, listing, shown, omc, openDocument, asked]);
   /** A recent entry: a folder opens, a hub connects, a file opens (in its folder or hub). A folder that is
    *  gone leaves the list. */
   const openRecent = (e: RecentEntry) => {

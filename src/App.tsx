@@ -396,6 +396,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     leave,
     offerAdapter,
     offer,
+    asked,
     offerExample,
     openDocument,
     openExample,
@@ -470,6 +471,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     showFiles,
     switchFile,
   } = useSwitcher({
+    asked,
     fail,
     listing,
     malachite,

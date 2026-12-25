@@ -2,7 +2,7 @@
 // provides and the views use), the model as read back from omc, its parts and wires.
 import { createContext, useContext } from "react";
 import { type Connectors, type IconDef, type IconPort, type ParamDef } from "@paperboatlab/ui/canvas";
-import type { OmcClient, OmcStatus } from "../omc/omc.ts";
+import type { Of, OmcClient, OmcStatus } from "../omc/omc.ts";
 
 // A class's own Icon or Diagram graphics, as the server's icon importer sends them (`art`); icon/art.tsx draws them.
 export type Rgb = [number, number, number] | null;
@@ -138,6 +138,10 @@ export interface StudioApi {
    *  their edits off; the store refuses them anyway. */
   readOnly?: string;
   omc: OmcClient; // raw omc calls over articula/0 (checkModel for the balance count)
+  /** `job` for the shown model, naming its file (`of`): omc has one class of each name, and where another file's was
+   *  loaded since, this one's is loaded again first. A `question` is dropped once another model shows; else `job` goes on
+   *  with its own, as an export does. */
+  onFile<T>(job: (of: Of) => Promise<T>, question?: boolean): Promise<T>;
   select(names: string[]): void;
   /** "R1.R" sets a component modifier; "J" (no dot) sets a top-level parameter's default. */
   setParam(path: string, value: string): Promise<void>;

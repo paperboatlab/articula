@@ -32,7 +32,7 @@ createRoot(document.getElementById("root")!).render(
   <Simulate
     actions={actions}
     model={{ name: "Heater", entries: [], params: [], components: [], connections: [] } as unknown as StudioModel}
-    models={["Heater"]}
+    models={[{ name: "Heater" }]}
     onSaid={(messages) => void (w.list = messages.map((m) => `${m.level}: ${m.text}`))}
   />,
 );

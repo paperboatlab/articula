@@ -116,12 +116,9 @@ export function SimulatePanel(o: SimulatePanelProps) {
                 inView={!icon && focus !== "code" && (!side.hidden || !!side.overlay)}
                 actions={actions}
                 model={model}
-                models={shownDocs.map((d) => d.name)}
-                keyOf={(name) => {
-                  // its file, once it is known whether that is in a hub
-                  const file = name === model.name ? model.file : shownDocs.find((d) => d.name === name)?.file;
-                  return file && place !== undefined ? keptAs(place, file) : name;
-                }}
+                models={shownDocs}
+                // its file, once it is known whether that is in a hub
+                keyOf={({ file, name }) => (file && place !== undefined ? keptAs(place, file) : name)}
                 onToast={show}
                 onRunningChange={onRunning}
                 onWatch={onWatch}

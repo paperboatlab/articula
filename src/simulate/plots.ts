@@ -1,6 +1,6 @@
 // Simulate's plots (articula#119): tabs of plots, each a time plot of the variables checked or an x–y plot of two of them
-// (OMEdit's parametric plot), of the open run; or of several runs compared (articula#653), each in its colour. Pure: the curves a figure draws, the table of what the runs differ in and the CSV,
-// for FigurePanel.tsx and the tests.
+// (OMEdit's parametric plot), of the open run; or of several runs compared (articula#653), each in its colour. Pure: the
+// curves a figure draws, the table of what the runs differ in and the CSV, for FigurePanel.tsx and the tests.
 
 import type { PlotSeries } from "@paperboatlab/ui/plot";
 

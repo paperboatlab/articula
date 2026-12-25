@@ -44,7 +44,9 @@ std::ifstream open_file(const fs::path& file) {
   try {
     return files::Beneath::to_read(file).read();
   } catch (const std::runtime_error&) {
-    return {};
+    std::ifstream none;
+    none.setstate(std::ios::failbit);  // as one that could not open its file: one never opened counts as good
+    return none;
   }
 }
 

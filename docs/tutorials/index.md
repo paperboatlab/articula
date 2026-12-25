@@ -50,18 +50,18 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 
 > [!note] Picture: articula-tutorials-dc-drive-station
 > **Shows:** the diagram of a DC drive with an input and two outputs.
-> **State:** Articula's own example `dc-drive-cpp`, `modelica/DCDrive.mo` in the **Diagram** view, fitted.
+> **State:** a copy of Articula's own examples, as the text under the table says; `dc-drive-cpp/modelica/DCDrive.mo` in the **Diagram** view, fitted.
 > **Crop:** 16:10, for the gallery.
 > **Place:** table *Examples*, row 3, column 1.
 > **Alt:** The diagram of a DC drive with an input and two outputs.
 > **Caption:** none, the table has the text.
 
 > [!note] Picture: articula-tutorials-messages
-> **Shows:** the Console with an error, two warnings and an info card.
-> **State:** Articula's own example `messages`, `MessagesDemo` checked with {kbd}`Ctrl Shift C`; the Console on **Messages**.
+> **Shows:** the Console with an error and the note that belongs to it.
+> **State:** the same copy; `messages/MessagesDemo.mo` checked with {kbd}`Ctrl Shift C`; the Console on **Messages**.
 > **Crop:** 16:10, for the gallery.
 > **Place:** table *Examples*, row 3, column 2.
-> **Alt:** Cards with an error, two warnings and a note in the Console.
+> **Alt:** An error and a note in the Console, each with the line of the file.
 > **Caption:** none, the table has the text.
 
 | **01 First-order decay** | **02 Mass-spring-damper** | **03 Tank loop** |
@@ -70,4 +70,12 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 | **04 DC motor** | **05 Double pendulum** | **06 Speed control** |
 | A step of the voltage starts a rotor and its load: electrical and mechanical parts in one model. | Two bodies on two joints, in 3D. | A controller with a limited torque holds a speed. |
 | **DC drive as a station** | **Messages** | |
-| The motor as a C++ station for Simplicial. | A model with mistakes in it, to see the error, warning and info cards. | |
+| A motor with its load, and the finished C++ station that Articula made of it for Simplicial. | A model with a mistake in it, to see how an error looks and how a click leads to its line. | |
+
+The last two come with Articula itself and aren't in the list of examples. Copy them into your documents folder, and open the copy with {menu}`File > Open folder…`:
+
+```sh
+cp -r ~/.paperboat/apps/articula/examples ~/Documents/articula-examples
+```
+
+In **Files** they are `dc-drive-cpp/modelica/DCDrive.mo` and `messages/MessagesDemo.mo`.

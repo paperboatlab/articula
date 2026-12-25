@@ -4,6 +4,8 @@ Rename, copy, move and delete models in **Files**, and take any of it back.
 
 Files lists the classes of your folder or hub: packages with their classes inside, in the order the package gives them, and other files below. The letter in front of a class tells its kind, for example **M** for a model and **C** for a connector. {kbd}`Ctrl B` shows and hides the panel. To see the classes alone, without notes, tables and pictures, open the menu **⋮** at the head of Files and choose **Modelica files only**. A small label under the head reminds you of it, and its key brings the other files back.
 
+A model in a subfolder that is no package stands among the other files, with its ending, such as `Tank.mo`. It opens with a click too. To rename or delete it, open its own folder first.
+
 ## Rename, duplicate and move
 
 Right-click a class to open its menu.

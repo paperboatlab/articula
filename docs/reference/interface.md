@@ -62,7 +62,7 @@ Task: [[guides/organise/open-and-save|Open and save models]].
 
 ## Files
 
-The classes of the folder or hub as a tree, packages with their classes inside, and the other files below them. A letter tells the kind of a class: **M** model, **B** block, **C** connector or class, **R** record, **F** function, **T** type. A package has a box.
+The classes of the folder or hub as a tree, packages with their classes inside, and the other files below them. A letter tells the kind of a class: **M** model, **B** block, **C** connector or class, **R** record, **F** function, **T** type. A package has a box. A model in a subfolder that is no package stands among the other files, as `Tank.mo`; a click opens it too, and its menu has **Open** and **Copy path** only.
 
 | At the top of the panel | What it does |
 | --- | --- |

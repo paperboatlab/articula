@@ -100,6 +100,23 @@ test("the same line changed on both sides asks, and Keep mine keeps their other 
   await page.close();
 });
 
+test("after Not now nothing asks again while they go on typing, until a save", options, async () => {
+  const page = await typed();
+  await writes(page, "Real x;", "Real x = 1;");
+  await asks(page).waitFor({ timeout: 8000 });
+  await page.keyboard.press("Escape");
+  await asks(page).waitFor({ state: "detached" });
+  for (const value of ["12", "123"]) {
+    await page.evaluate((v) => void (window.state.disk = window.state.disk.replace(/x = \d+;/, `x = ${v};`)), value);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForTimeout(500);
+    assert.equal(await asks(page).count(), 0, `asked again at ${value}`);
+  }
+  await page.keyboard.press("ControlOrMeta+s");
+  await asks(page).waitFor({ timeout: 8000 });
+  await page.close();
+});
+
 test("a look at the file that a save overtook takes nothing back", options, async () => {
   const page = await typed();
   // the file is read, and before that arrives it is saved and typed in again, in another line

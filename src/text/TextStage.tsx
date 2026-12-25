@@ -406,7 +406,7 @@ function FileStage({
   viewNow.current = view;
   // what the file holds now, when it changed in lines that were typed in here too: the person says which stay
   const [theirs, setTheirs] = useState<string | null>(null);
-  const declined = useRef<string | null>(null); // "Not now": not asked again until a save, or another change
+  const declined = useRef(false); // "Not now": not asked again until a save, whatever they go on to write
   // the file is gone: the text is read and copied, not changed, and a save is Save as
   const away = actions.gone;
   const readOnly = example ?? (away ? goneRefused(away) : undefined);
@@ -433,7 +433,7 @@ function FileStage({
   const take = useCallback((disk: string) => {
     nowText.current = disk;
     nowSaved.current = disk;
-    declined.current = null;
+    declined.current = false;
     setTheirs(null);
     setText(disk);
     setSaved(disk);
@@ -452,7 +452,7 @@ function FileStage({
     if (view) mergeView(view, text, false);
     nowText.current = view ? fileText(view.state) : text;
     nowSaved.current = disk;
-    declined.current = null;
+    declined.current = false;
     setTheirs(null);
     setText(nowText.current);
     setSaved(disk);
@@ -481,10 +481,8 @@ function FileStage({
         if (typed === lines(nowSaved.current) || typed === lines(disk)) {
           take(disk);
           told.current = { text: lines(disk), said: follow.current() };
-        } else if (disk !== declined.current) {
-          if (join(disk)) void follow.current();
-          else setTheirs(disk);
-        }
+        } else if (join(disk)) void follow.current();
+        else if (!declined.current) setTheirs(disk);
       } catch {
         // gone or unreadable, and not for the moment this window or another program moves it
         if (nowFile.current === file && ++missed.current === 2) void follow.current();
@@ -509,7 +507,7 @@ function FileStage({
     nowText.current = null;
     since.current = null;
     setTheirs(null);
-    declined.current = null;
+    declined.current = false;
     setError("");
     read
       .current()
@@ -580,7 +578,7 @@ function FileStage({
         setError("");
         try {
           await write.current(text, nowSaved.current, as);
-          declined.current = null;
+          declined.current = false;
           nowSaved.current = text;
           setSaved(text);
           savedCb.current?.();
@@ -601,7 +599,7 @@ function FileStage({
           }
           // the file has it: what is typed next was made from it, and the other views hear of the file at once
           if (written(e as Error)) {
-            declined.current = null;
+            declined.current = false;
             nowSaved.current = text;
             setSaved(text);
             told.current = { text: lines(text), said: follow.current() };
@@ -757,7 +755,7 @@ function FileStage({
               saveHere();
             }}
             onNotNow={() => {
-              declined.current = theirs;
+              declined.current = true;
               setTheirs(null);
             }}
           />,

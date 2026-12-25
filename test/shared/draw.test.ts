@@ -193,6 +193,15 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   ],
   ["a turn", (p) => press(p, "b", "r"), /Amp b annotation \(Placement\(transformation\(.*rotation = 270\.0/],
   ["a wire", async (p) => drag(p, await port(p, "b", "y"), await port(p, "c", "u")), /^ {2}connect\(b\.y, c\.u\);$/m],
+  [
+    "a wire's end moved",
+    async (p) => {
+      const end = await p.locator('.react-flow__edge[data-id="a.y|b.u"] .react-flow__edgeupdater-target').boundingBox();
+      await drag(p, { x: end!.x + end!.width / 2, y: end!.y + end!.height / 2 }, await port(p, "c", "u"));
+    },
+    // its statement, where it stood, with the words beside it
+    /a\.u = arm\*time;\n {2}connect\(a\.y, c\.u\); \/\/ one after the other\n/,
+  ],
   ["a part", (p) => add(p, "Lab.Amp"), /^ {2}Lab\.Amp A1 annotation\(/m],
   ["a part that others look for by its name (#643)", (p) => add(p, "Lab.Sky"), /^ {2}inner Lab\.Sky sky annotation\(/m],
   [

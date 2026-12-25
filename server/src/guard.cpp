@@ -96,7 +96,7 @@ std::string edited_class(std::string_view expr) {
       {"deleteComponent", 1},           {"deleteConnection", 2},       {"renameComponentInClass", 0},
       {"setComponentModifierValue", 0}, {"setComponentProperties", 0}, {"setElementModifierValue", 0},
       {"setElementAnnotation", 0},      {"setParameterValue", 0},      {"updateComponent", 2},
-      {"updateConnection", 0}};
+      {"updateConnection", 0},          {"updateConnectionNames", 0}};
   const auto edit = edits.find(called(expr));
   if (edit == edits.end()) return "";
   const std::vector<std::string_view> given = between(expr, expr.find('('));
@@ -350,6 +350,7 @@ const std::set<std::string_view>& reading_functions() {
                                                    "setSourceFile",
                                                    "updateComponent",
                                                    "updateConnection",
+                                                   "updateConnectionNames",
                                                    "uriToFilename",
                                                    "val"};
   return names;

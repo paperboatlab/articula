@@ -171,11 +171,11 @@ export type Actions = {
     items?: { head: string; code: string }[],
   ): Promise<void>;
   /** A wire to an array port's element (sum.u[2]); `grow` sets the sizes of its ends in the same edit (+ u[3]: nu = 3). */
-  wire(a: string, b: string, grow?: Grow[]): Promise<void>;
+  wire(a: string, b: string, grow?: Grow[], instead?: Connection): Promise<void>;
   /** The wire from `a` to `b`, one of them a bus, which takes the other as its signal `name`. `joins`: whoever named it
    *  was told that the bus has that signal. False, with nothing changed, where the name is something else by now: somebody
    *  took it meanwhile, and it is to be asked again. */
-  wireAs(name: string, joins: boolean, a: string, b: string, grow?: Grow[]): Promise<boolean>;
+  wireAs(name: string, joins: boolean, a: string, b: string, grow?: Grow[], instead?: Connection): Promise<boolean>;
   /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. Its place in the
    *  Diagram's list; null when it can't. */
   draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<number | null>;
@@ -1516,14 +1516,14 @@ export function useStudioStore(
         const exprs = modifierExprs(m.name, partName, part.params, edits, each, items, !!part.dims, arraysOf(m));
         if (exprs.length) await edit(exprs);
       },
-      async wire(a, b, grow) {
+      async wire(a, b, grow, instead) {
         const m = current.current;
         if (!m) return;
-        const plan = connectExprs(m, a, b, grow);
+        const plan = connectExprs(m, a, b, grow, instead);
         if ("error" in plan) return say(plan.error, true);
         await edit(plan.exprs).catch(() => undefined);
       },
-      async wireAs(name, joins, a, b, grow) {
+      async wireAs(name, joins, a, b, grow, instead) {
         let again = false;
         /** Whether the name is what the person was told, in the model as it is by now. */
         const asTold = (m: StudioModel, into: { signal: string; bus: string }) => {
@@ -1548,7 +1548,7 @@ export function useStudioStore(
             again = true;
             return [];
           }
-          const plan = connectExprs(m, ...(into ? namedEnds(m, into, name) : ([a, b] as const)), grow);
+          const plan = connectExprs(m, ...(into ? namedEnds(m, into, name) : ([a, b] as const)), grow, instead);
           if ("error" in plan) throw new Error(plan.error);
           return into && !joins
             ? [{ free: busesAt(m, into.bus).map((bus) => `${bus}.${name}`) }, ...plan.exprs]

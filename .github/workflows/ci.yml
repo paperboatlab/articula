@@ -55,7 +55,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.9.1
+      PAPERBOAT_VERSION: v0.16.1 # a pin needs its `paperboat pbr convert` (0.15.0 on)
       GH_TOKEN: ${{ github.token }}
       ARTICULA_SHARED_STRICT: 1 # a missing tool fails a scenario here, never skips it
     steps:
@@ -164,7 +164,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.9.1
+      PAPERBOAT_VERSION: v0.16.1 # a pin needs its `paperboat pbr convert` (0.15.0 on)
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4

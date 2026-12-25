@@ -321,6 +321,7 @@ export async function readByCalls(
         causality: atom(c[10]),
         visibility: atom(c[3]) === "protected" ? "protected" : "public",
         ...(atom(c[2]) ? { comment: atom(c[2]) } : {}),
+        ...(list(c[11]).map(atom).some(Boolean) ? { array: true } : {}),
       });
     // top-level parameters and plain variables are not parts: Real, or a `type` such as
     // Modelica.Units.SI.Inductance, or anything declared parameter/constant
@@ -610,6 +611,7 @@ function inheritedVars(cls: Inst, over: (Mods | undefined)[] = []): ModelVar[] {
           inherited: shortName(base.name),
           ...(v.comment ? { comment: v.comment } : {}),
           ...(bound && value ? { value } : {}),
+          ...(v.dims?.absyn?.length ? { array: true } : {}),
         };
       });
     return [...own, ...inheritedVars(base, said)];
@@ -661,6 +663,7 @@ async function fromInstance(
         causality: e.prefixes?.direction ?? "unspecified",
         visibility: e.prefixes?.public === false ? "protected" : "public",
         ...(e.comment ? { comment: e.comment } : {}),
+        ...(e.dims?.absyn?.length ? { array: true } : {}),
       });
       continue;
     }

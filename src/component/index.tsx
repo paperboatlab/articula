@@ -3,6 +3,7 @@ import { useReactFlow, useViewport } from "@xyflow/react";
 import { NumberField, Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
+import { arraysOf, arrayValued } from "../store/plans.ts";
 import {
   bindParamToTopLevel,
   commitParamValue,
@@ -246,7 +247,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                       className={`studio-param-id${paramId in comp.params ? "" : " unset"}`}
                       title={paramId in comp.params ? undefined : "Not set: the class default"}
                     >
-                      {size ? `each ${paramId}` : paramId}
+                      {size && !arrayValued(rawVal, arraysOf(api.model)) ? `each ${paramId}` : paramId}
                     </span>
                     <div className="studio-param-controls">
                       {parsed.bound ? (

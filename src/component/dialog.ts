@@ -2,6 +2,7 @@
 // Dialog(tab, group, enable), read from omc's getModelInstance. Pure, so a test feeds it an instance.
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
+import { arrayValued } from "../store/plans.ts";
 
 /** One row: a field for its kind, the class's value greyed when the part doesn't set it. */
 export type Row = {
@@ -421,14 +422,15 @@ export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
 
 /** The part's modifier as the text will read after OK: `phi.start`, `phi.fixed` as `phi(start = …, fixed = …)`;
  *  `changed` marks what the edits change. Unset ("") rows drop out. `each`: arrays, whose fixed is `each fixed`.
- *  `array`: the part is one, whose values are `each` but a {…} one (#149). */
+ *  `array`: the part is one, whose values are `each` but an array's (#149); `arrays`: the model's own. */
 export function modifierParts(
   now: Record<string, string>,
   edits: Record<string, string>,
   each: string[] = [],
   array = false,
+  arrays: ReadonlySet<string> = new Set(),
 ): { text: string; changed: boolean }[] {
-  const all = (v: string) => (array && !v.startsWith("{") ? "each " : "");
+  const all = (v: string) => (array && !arrayValued(v, arrays) ? "each " : "");
   const after: Record<string, string> = { ...now, ...edits };
   const heads = new Map<string, { own?: string; subs: string[]; changed: boolean }>();
   for (const [k, raw] of Object.entries(after)) {

@@ -120,6 +120,16 @@ json op_apps();
 json op_sessions();
 json op_list();
 
+// ── boards.cpp: The folder's or hub's Boards, as texts (boards.hpp).
+
+json op_boards();
+json op_board_put(const json& in, const Session& session);
+json op_board_rename(const json& in, const Session& session);
+json op_board_remove(const json& in, const Session& session);
+json op_board_pin(const json& in);
+json op_board_keep_pin(const json& in);
+json op_board_forget_pin(const json& in);
+
 // ── git.cpp: The folder's Git state, read without the folder's own settings.
 
 json op_git(const json& in);

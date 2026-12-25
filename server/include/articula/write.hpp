@@ -15,10 +15,12 @@
 
 namespace articula {
 
-/** `articula.msg.cannot-write`, with the system's error when it was one (none: a file Articula won't write). */
+/** `articula.msg.cannot-write`: its reason, and the system's error when it was one (none: a file Articula won't write). */
 struct Unwritten : Said {
+  std::string why;
   std::error_code code;
-  Unwritten(Said said, std::error_code code_) : Said(std::move(said)), code(code_) {}
+  Unwritten(Said said, std::string why_, std::error_code code_)
+      : Said(std::move(said)), why(std::move(why_)), code(code_) {}
 };
 
 // The one way the server writes a user's file (#412). The new bytes go into a temporary file beside it, every step
@@ -74,6 +76,14 @@ bool is_hold(const std::filesystem::path& file);
 
 // For a test: called when a write's bytes are on the disk, right before they take the file's place.
 extern std::function<void(const std::filesystem::path& file)> about_to_replace;
+
+// write_file of a file that is named beneath the folder or hub, so through no link on any computer; the folders it is in are
+// made. False when `how` stopped it (paperboat::files), and nothing has changed.
+bool write_file(const paperboat::files::Beneath& file, std::string_view bytes,
+                const paperboat::files::Beneath::Put& how);
+
+// What paperboat::files threw, as the refusal to write `file`: called where it is caught.
+[[noreturn]] void refuse_write(const std::filesystem::path& file);
 
 // A file to read, the one way the server opens a user's: beneath its folder, in a shared hub beneath the hub and through no
 // link (paperboat::files). A stream that isn't open when it can't be.

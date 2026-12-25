@@ -253,15 +253,26 @@ int run_process_streaming(const std::string& bin, const std::vector<std::string>
   std::ofstream out(log, std::ios::binary | std::ios::trunc);
   std::string pending;
   std::array<char, 8192> buf{};
-  bool ended = false;
+  // Asked to stop (the server is ending, a person stops an export), the program and what it started are told to end, and
+  // their last words are still read. They are told again every few seconds: macOS misses a program that is being started
+  // at that moment. What still goes after half a minute is killed. The group is theirs until the program is waited for.
+  using Clock = std::chrono::steady_clock;
+  std::optional<Clock::time_point> asked, told;
+  bool killed = false;
   for (ssize_t n;;) {
-    // asked to stop (the server is ending, a person stops an export): the program and what it started end, and its last words are still read
-    if (!ended && stop.stop_requested()) {
-      ended = true;
-      kill(-pid, SIGTERM);
+    if (stop.stop_requested() && !killed) {
+      const auto now = Clock::now();
+      if (!asked) asked = now;
+      killed = now - *asked > std::chrono::seconds(30);
+      if (killed || !told || now - *told > std::chrono::seconds(3)) {
+        kill(-pid, killed ? SIGKILL : SIGTERM);
+        told = now;
+      }
     }
     pollfd waiting{fds[0], POLLIN, 0};
-    if (const int ready = poll(&waiting, 1, 200); ready == 0 || (ready < 0 && errno == EINTR)) continue;
+    const int ready = poll(&waiting, 1, 200);
+    if (ready == 0 && killed) break;  // held open by something outside the group: not waited for
+    if (ready == 0 || (ready < 0 && errno == EINTR)) continue;
     if ((n = read(fds[0], buf.data(), buf.size())) <= 0) break;
     out.write(buf.data(), n);
     out.flush();

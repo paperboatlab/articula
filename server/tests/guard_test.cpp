@@ -909,8 +909,17 @@ end Lab;
                                 ")))"}})["msg"] == "articula.msg.value-call");
   }
   CHECK(sets("1; 2")["msg"] == "articula.msg.value-not-read");
+  // a name of any length is read to its end, and the next call is answered
+  const std::string letters(200'000, 'a');
+  for (const std::string& name : {letters, "'" + letters + "'", "Lab.'" + letters + "'", "'" + letters}) {
+    CHECK(sets(name + "(2)")["ok"] == false);
+    for (const std::string& call : {"getElementAnnotation(Lab.Rig." + name + ")",
+                                    "updateComponent(" + name + ", Lab.Part, Lab.Rig, annotate=Placement())"})
+      op(omc, {{"id", 1}, {"op", "omc"}, {"expr", call}});
+  }
   CHECK(omc.call("list(Lab)") == text);
   CHECK_FALSE(fs::exists(made));
+  CHECK(sets("sqrt(2)")["result"] == "true");
 }
 
 // A folder's scripts, its compiler settings and its package file: opening and checking it runs none of them and installs

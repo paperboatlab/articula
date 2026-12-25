@@ -31,6 +31,13 @@ bool asked_to_run();
 const std::set<std::string_view>& reading_functions();
 bool evaluates_nothing(std::string_view expr);
 
+// The function `expr` calls ("" when it is no call).
+std::string_view called(std::string_view expr);
+
+// What stands between the commas of the bracket that opens at `open`, up to where it closes (`end`: past it; none when
+// it doesn't close).
+std::vector<std::string_view> between(std::string_view expr, std::size_t open, std::size_t* end = nullptr);
+
 // The first string in `expr`, unescaped: the file of a loadFile.
 std::string first_string(std::string_view expr);
 

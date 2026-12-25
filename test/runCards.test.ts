@@ -942,3 +942,30 @@ test("while a run goes, Enter in the stop time and the setup window's Simulate s
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a value set by hand that is the model's own goes to the card's next run, over the setup's", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runbyhand-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    await page.evaluate(() =>
+      localStorage.setItem(
+        "articula-solver:Drive",
+        JSON.stringify({ method: "dassl", override: "J=4", browser: true }),
+      ),
+    );
+    await page.goto(`${url}?byhand`);
+    await page.locator(".run-list .pb-picture-card", { hasText: "Run 5" }).locator(".pb-picture-card-face").click();
+    await page.getByRole("region", { name: "Run 5" }).waitFor();
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    assert.equal(await page.evaluate(() => (window as unknown as Win).asked.over.J), 2);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

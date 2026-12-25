@@ -3,6 +3,7 @@
 // that Ada ran; with window.slow, what a stopped run had calculated comes with window.come(); window.rename() gives a
 // part of Drive another name, for the runs from then on, and ?renamed has one that ran since; ?look is a guest who may
 // only look; ?example has no place for a pinned run; ?setup has a run that had J from the setup and d set by hand;
+// ?byhand one whose J was set by hand to what the model has;
 // ?older one that ran the model while its J was 5; with ?units, Run 1 has load.w and J in other units than the rest; with window.building, a run asked for is still being built, and Stop
 // leaves nothing of it; Rig has one of another day.
 import "@paperboatlab/ui/tokens.css";
@@ -181,6 +182,7 @@ w.theirs = () => {
 
 if (location.search.includes("setup"))
   all.Drive = { runs: [...all.Drive.runs, row(5, { J: 3, d: 0.5 }, { hand: ["d"] })], next: 6 };
+if (location.search.includes("byhand")) all.Drive = { runs: [...all.Drive.runs, row(5, {}, { hand: ["J"] })], next: 6 };
 if (location.search.includes("older"))
   all.Drive = { runs: [...all.Drive.runs, row(5, {}, { values: { R: 1, J: 5, d: 0.1 } })], next: 6 };
 if (location.search.includes("renamed"))

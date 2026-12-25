@@ -141,10 +141,15 @@ TEST_CASE("of a run's values, those that a person set for it alone are said apar
   mo::Kept kept;
   json run = a_run(1);
   run["over"] = {{"J", 3.0}, {"d", 0.2}};
-  // `d` by hand, and `R` by hand too: it is the model's own value, so none of the run's
-  const json row = kept.add(kept.began(), {.model = "Drive", .hand = {"d", "R"}}, run);
-  CHECK(row["hand"] == json::array({"d"}));
-  CHECK(kept.list("Drive", {})["runs"][0]["hand"] == json::array({"d"}));
+  run["parameters"] = {
+      {"J", {{"value", 3}}}, {"d", {{"value", 0.2}}}, {"R", {{"value", 1}}}, {"gear.n", {{"value", 5}}}};
+  run["unused"] = {{{"name", "x"}, {"value", 1}, {"why", "the model has no parameter of this name"}}};
+  // by hand: `d`; `R` and a part's, which are what the model has anyway and so in no `over`; `x`, which it went without
+  const json row = kept.add(kept.began(), {.model = "Drive", .hand = {"d", "R", "gear.n", "x"}}, run);
+  CHECK(row["hand"] == json::array({"d", "R", "gear.n"}));
+  CHECK(kept.list("Drive", {})["runs"][0]["hand"] == json::array({"d", "R", "gear.n"}));
+  // the next run is given them, so the row says what they were
+  CHECK(row["values"] == json{{"J", 3}, {"d", 0.2}, {"R", 1}, {"gear.n", 5}});
   CHECK_FALSE(kept.add(kept.began(), {.model = "Drive"}, run).contains("hand"));
 }
 

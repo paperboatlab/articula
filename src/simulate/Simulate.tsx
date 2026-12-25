@@ -619,9 +619,12 @@ const NO_SESSION: Session = {
 type Heard = SharedRun & { run: number; since: number };
 /** What a kept run gives the next one: the values that a person set for it, of those the parameters here can have. The
  *  others were the setup's, which the next run takes as it is by then. */
-const byHand = ({ over, hand = [] }: KeptRun): Overrides =>
+const byHand = ({ over, values, hand = [] }: KeptRun): Overrides =>
   Object.fromEntries(
-    Object.entries(over).flatMap(([k, v]) => (hand.includes(k) && typeof v === "number" ? [[k, v]] : [])),
+    hand.flatMap((k) => {
+      const v = over[k] ?? values?.[k]; // one that was what the model has is in no `over`
+      return typeof v === "number" ? [[k, v]] : [];
+    }),
   );
 /** The failure that a run is told by; none for one that a person stopped. */
 const failureOf = (run: Run | null) => (run?.failure && run.failure.kind !== "stopped" ? run.failure : undefined);

@@ -145,11 +145,13 @@ json failure_row(const json& failure) {
   return out;
 }
 
-// What the model's own parameters had in a run, by name: a part's and an array's elements are not the model's own.
-json own_values(const json& parameters) {
+// What the model's own parameters had in a run, by name: a part's and an array's elements are not the model's own. Those
+// that a person set for it (`hand`) too, whatever they are of: the next run is given them.
+json values_of(const json& parameters, const std::vector<std::string>& hand) {
   json out = json::object();
   for (const auto& [name, one] : parameters.items())
-    if (name.find_first_of(".[") == std::string::npos && one.is_object() && one.contains("value"))
+    if ((name.find_first_of(".[") == std::string::npos || std::ranges::find(hand, name) != hand.end()) &&
+        one.is_object() && one.contains("value"))
       out[name] = one["value"];
   return out;
 }
@@ -339,10 +341,14 @@ std::set<std::string> Kept::make_room(std::uint64_t order) {
 }
 
 json Kept::add(const Began& began, About about, const json& result) {
+  // what it went without was never its own, whoever set it
+  const json unused = result.value("unused", json::array());
+  std::erase_if(about.hand, [&](const std::string& name) {
+    return std::ranges::any_of(unused, [&](const json& one) { return one.value("name", "") == name; });
+  });
   Run run{.over = result.value("over", json::object()),
-          .values = own_values(result.value("parameters", json::object())),
+          .values = values_of(result.value("parameters", json::object()), about.hand),
           .version = result.value("version", "")};
-  std::erase_if(about.hand, [&](const std::string& name) { return !run.over.contains(name); });
   {
     std::lock_guard lock(mutex_);
     if (began.folder != folder_) return nullptr;
@@ -600,7 +606,7 @@ void Kept::open(const Pins& pins, const fs::path& root) {
       run.rows = about["rows"].get<std::size_t>();
       run.over = about.value("over", json::object());
       run.about.hand = about.value("hand", std::vector<std::string>{});
-      run.values = own_values(about.value("parameters", json::object()));
+      run.values = values_of(about.value("parameters", json::object()), run.about.hand);
       run.version = about.value("version", "");
       if (about.contains("failure")) run.failure = failure_row(about["failure"]);
     } catch (const json::exception&) {

@@ -3,6 +3,7 @@ import { isHeld, type OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
 import { classRows, enabled } from "../component/dialog.ts";
+import { freeSpot } from "../store/plans.ts";
 import type {
   ComponentInst,
   ExportMode,
@@ -389,26 +390,25 @@ export function nextFixComponentName(model: StudioModel, prefix: string): string
   return `${prefix}${idx}`;
 }
 
-export function placementNearPort(comp: ComponentInst | undefined, side: IconPort["side"]): Placement {
+/** Where the part a fix adds goes: clear of its neighbour, out from the port's side, with room for the wire. `below`:
+ *  its own port is on top (Ground), so beside a part it goes a little lower. */
+export function placementNearPort(comp: ComponentInst | undefined, side: IconPort["side"], below = false): Placement {
   const baseX = comp?.placement.x ?? 100;
   const baseY = comp?.placement.y ?? 100;
-  switch (side) {
-    case "left":
-      return { x: snap20(baseX - 60), y: snap20(baseY), rotation: 0 };
-    case "right":
-      return { x: snap20(baseX + 60), y: snap20(baseY), rotation: 0 };
-    case "top":
-      return { x: snap20(baseX), y: snap20(baseY - 60), rotation: 0 };
-    case "bottom":
-      return { x: snap20(baseX), y: snap20(baseY + 60), rotation: 0 };
-  }
+  const [dx, dy] = {
+    left: [-120, below ? 80 : 0],
+    right: [120, below ? 80 : 0],
+    top: [0, -120],
+    bottom: [0, 120],
+  }[side];
+  return { x: snap20(baseX + dx), y: snap20(baseY + dy), rotation: 0 };
 }
 
 export async function fixDanglingPort(api: StudioApi, item: DanglingPort): Promise<string | null> {
   if (!item.fix) return "no automatic fix for this domain";
   const comp = api.model.components.find((c) => c.name === item.component);
   const newName = nextFixComponentName(api.model, item.fix.prefix);
-  const at = placementNearPort(comp, item.side);
+  const at = freeSpot(api.model, placementNearPort(comp, item.side, item.fix.port === "p"));
   // one edit: the api's connect checks ports against the model before the part was added, and finds none (articula#100)
   try {
     await api.addComponent(item.fix.className, newName, at, [[item.portPath, `${newName}.${item.fix.port}`]]);

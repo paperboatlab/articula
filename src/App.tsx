@@ -16,6 +16,7 @@ import {
   type NotchHandle,
   type NotchOwner,
   settingItems,
+  type TransferMode,
   useBarFit,
   useTheme,
   writeStored,
@@ -80,7 +81,7 @@ import type { Dialog } from "./state/dialogs.ts";
 import { listed, parseWaits } from "./state/messages.ts";
 import { PageProvider, usePage, useWorkflow } from "./state/page.tsx";
 import { goneTitle } from "./store/gone.ts";
-import { exampleWords, useStudioStore } from "./store/index.tsx";
+import { exampleWords, UNREAD, useStudioStore } from "./store/index.tsx";
 import type { TextEditorHandle } from "./text/TextStage.tsx";
 import { useTransfer } from "./transfer/useTransfer.ts";
 import type { ShapeRun } from "./viewport3d/Viewport3D.tsx";
@@ -300,7 +301,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // take every window back to it
   const workspace = listing && listing.root === place?.root ? listing : null;
   const classes = useClassIndex(omc, !!place && status.state !== "failed", model?.name, libraries);
-  const { lastRun, setLastRun, lastKind, openTransfer, pickExport } = useTransfer(place);
+  const { lastRun, setLastRun, lastKind, openTransfer: openDialogFor, pickExport } = useTransfer(place);
   const makeCalls = useMemo(() => omcMake(omc, place?.root), [omc, place?.root]); // Add files…: the folder's .mo files
   const [booted, setBooted] = useState(false); // the splash finished its unfold and handed over
   const placeRoot = useRef<string | null>(null);
@@ -649,6 +650,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
 
   const openConsole = (tab: ConsoleTab) => dispatch({ type: "console/open", tab });
   const toggleConsole = () => dispatch({ type: "console/toggle" });
+  // nothing is made of a file that omc can't read: Export says so, as Check does, and doesn't start
+  const openTransfer = (mode: TransferMode, kind?: string) => {
+    if (mode !== "export" || !model?.unread) return openDialogFor(mode, kind);
+    say(UNREAD, "error");
+    openConsole("log");
+  };
 
   const { checkAll, checkMarks, checkable, nested, openMessage, openStop, qualified, runCheck } = useCheck({
     actions,

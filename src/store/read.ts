@@ -21,7 +21,7 @@ import { COMMENT, GRID, placeIn, placementAnnotation, placementText, recordIn, s
 import { classLook, type IconCache } from "./looks.ts";
 import type { ArtLayer } from "../model/types.ts";
 
-const CAUSAL = /^(Real|Integer|Boolean)(Input|Output)$/;
+export const CAUSAL = /^(Real|Integer|Boolean)(Input|Output)$/;
 const PRIMITIVE = new Set(["Real", "Integer", "Boolean", "String"]);
 
 export const shortName = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
@@ -391,9 +391,7 @@ export async function readByCalls(
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
   // getSimulationOptions: {startTime, stopTime, tolerance, numberOfIntervals, interval}
   const stopTime = Number(atom(list(parseValue(await omc.call(`getSimulationOptions(${name})`).catch(() => "{}")))[1]));
-  const own = await omc
-    .op<OwnIcon & { connectors?: StudioModel["connectors"] }>("icon", { class: name })
-    .catch((): OwnIcon => ({}));
+  const own = await omc.op<OwnIcon>("icon", { class: name }).catch((): OwnIcon => ({}));
   // its own Diagram(graphics), read without evaluating the class
   const diagram = await diagramOf(omc, name);
   return {
@@ -406,13 +404,19 @@ export async function readByCalls(
     entries,
     ...iconOf(own),
     ...diagram,
-    connectors,
+    connectors: { ...own.connectors, ...connectors },
     ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
   };
 }
 
-type OwnIcon = { icon?: StudioModel["icon"]; art?: ArtLayer[]; bases?: object[] };
+type OwnIcon = {
+  icon?: StudioModel["icon"];
+  art?: ArtLayer[];
+  bases?: object[];
+  /** The connector classes of its icon's ports, its own and those it has from the classes it extends. */
+  connectors?: StudioModel["connectors"];
+};
 
 /** The coordinates an icon's drawing is saved in (the server's set_icon): [x1, y1, x2, y2]. */
 export const plateExtent = ({ w = 1, h = 1 }: { w?: number; h?: number } = {}) =>
@@ -836,7 +840,7 @@ async function fromInstance(
     ...(vars.length ? { vars } : {}),
     entries,
     ...iconOf(own, inst.annotation?.Icon?.coordinateSystem?.extent),
-    connectors,
+    connectors: { ...own.connectors, ...connectors },
     ...(Object.keys(buses).length ? { buses } : {}),
     ...diagram,
     ...(undrawn.hidden || undrawn.inherited ? { undrawn } : {}),

@@ -33,7 +33,7 @@ test("a wire with a loop's index is drawn, and Delete on it says to change the t
   try {
     await page.locator('.react-flow__node[data-id="sum"]').waitFor({ timeout: 180_000 });
     const wire = page.locator(".react-flow__edge");
-    await wire.waitFor({ timeout: 30_000 });
+    await wire.waitFor({ state: "attached", timeout: 30_000 }); // a level wire has no height
     assert.equal(await wire.count(), 1);
     await shot(page, "loop-wire");
     const [x, y] = await wire.locator("path.react-flow__edge-path").evaluate((path: SVGPathElement) => {

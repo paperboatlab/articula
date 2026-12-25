@@ -30,8 +30,12 @@ jobs:
       - run: npm ci
       - run: npm run check   # Biome (format, lint), clang-format, tsc: what `npm run check` gives on your machine
       - run: npm run docs:export -- --check   # docs/export/ and the server's said.hpp are what the code makes now (paperboat-ui docs/export.md)
-      - run: npm run build   # before the tests: keys.test.ts drives the built page (it skips without omc here)
+      - run: npm run build   # before the tests: some drive the built page without its server
       - run: npm test
+      - name: What this job left out
+        run: |
+          left=$(grep -l 'skipServer(' test/*.test.ts | wc -l)
+          echo "::notice title=$left test files were left out here::They drive the built app and need the server and OpenModelica. The job \"Browser (the built app with omc)\" runs them: on main, by hand and on a branch together/…"
 
   # three people of one shared hub, end to end (test/shared/), so that live editing can't break unseen. With
   # share/gateway.ts here the app itself is shared: its server is built and omc runs in a container. Without it only the
@@ -181,6 +185,61 @@ jobs:
         if: failure()
         run: |
           for f in "$HOME"/.cache/pbs/*/paperboat/*.log "$HOME"/.cache/pbs/*/run/*.log "$HOME"/.cache/pbs/*/tmp/*/paperboatd.log; do
+            [ -f "$f" ] && { echo "::group::$f"; tail -n 60 "$f"; echo "::endgroup::"; }
+          done || true
+
+  # the browser tests of the built page on its own server, with omc in a container: the test files that call skipServer
+  # (test/browser.ts), which the `ui` job leaves out. In a few parts, each with a server built from the server job's cache
+  browser-omc:
+    name: Browser (the built app with omc)
+    # when `server-omc` runs
+    if: ${{ startsWith(github.head_ref, 'together/') || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false # each part says what fails in it
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      CXX: g++-14
+      CC: gcc-14
+      CCACHE_MAXSIZE: 300M
+      PAPERBOAT_VERSION: v0.9.1
+      GH_TOKEN: ${{ github.token }}
+      ARTICULA_SERVER_STRICT: 1 # a missing tool fails a file here, never skips it
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Install paperboat-cli (paperboatd and the paperboat command)
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build ccache podman
+          cd "$RUNNER_TEMP"
+          gh release download "$PAPERBOAT_VERSION" -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -p 'paperboat-devel_*_amd64.deb'
+          sudo apt-get install -y --no-install-recommends ./paperboat-devel_*_amd64.deb ./paperboat-cli_*_amd64.deb
+      - uses: actions/cache/restore@v4 # the same build as the server job, which saves it
+        with:
+          path: ~/.cache/ccache
+          key: ccache-server-${{ github.sha }}
+          restore-keys: ccache-server-
+      - uses: ./.github/actions/cmake-downloads
+      - name: Build the server
+        run: |
+          cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          cmake --build server/build --target articula-server
+      - name: Fetch omc and the Modelica library # here, not inside a test, which has its own time
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          scripts/sandbox.sh -- paperboat runtime pull omc
+          scripts/sandbox.sh -- paperboat package install modelica-standard-library
+      - name: Tests on the built app
+        run: npm test -- --test-shard=${{ matrix.part }}/${{ strategy.job-total }} $(grep -l 'skipServer(' test/*.test.ts)
+      - name: What the server left
+        if: failure()
+        run: |
+          for f in "$HOME"/.cache/pbs/*/paperboat/*.log "$HOME"/.cache/pbs/*/run/*.log; do
             [ -f "$f" ] && { echo "::group::$f"; tail -n 60 "$f"; echo "::endgroup::"; }
           done || true
 

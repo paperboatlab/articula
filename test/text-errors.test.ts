@@ -113,8 +113,9 @@ test("the Text view marks a parse error where it is and in Messages; the diagram
   }
 });
 
-const LOOSE = `model Loose "A resistor with nothing wired to it"
+const LOOSE = `model Loose "A resistor with nothing wired to it, and an unknown that nothing sets"
   Modelica.Electrical.Analog.Basic.Resistor R1(R = 1) ${at(-40)};
+  Real x;
 end Loose;
 `;
 
@@ -126,7 +127,9 @@ test("while the text doesn't parse, the notch shows no errors of the last check"
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
   fs.writeFileSync(path.join(work, "Loose.mo"), LOOSE);
-  const { page, close } = await startApp(path.join(work, "Loose.mo"), tmp);
+  // wide: the open notch has room for the reason
+  const wide = { viewport: { width: 1920, height: 900 } };
+  const { page, close } = await startApp(path.join(work, "Loose.mo"), tmp, { context: wide });
   try {
     const unconnected = page.getByRole("button", { name: /unconnected: Fix them/ });
     const balance = page.getByRole("status", { name: "Equation and unknown balance" });

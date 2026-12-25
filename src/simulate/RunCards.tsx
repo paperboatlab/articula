@@ -7,7 +7,7 @@ import { PictureCard, PictureCardGroup, shortWhen, useCardPicks } from "@paperbo
 import { Fragment, useEffect, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import type { Curves, InFigure } from "./plots.ts";
-import { runColour, runState, runWords, trace } from "./runWords.ts";
+import { type Now, runColour, runState, runWords, trace } from "./runWords.ts";
 
 export type RunGroup = {
   /** Its file, where it has one, else its name: two files may each have a model of one name. */
@@ -21,7 +21,7 @@ export type RunGroup = {
   /** What its plot shows: a card's picture is the first of these that its run has. */
   picks: string[];
   /** The model's own parameters as they are now, which a card says its run by; none for a model that isn't in front. */
-  now?: Record<string, number>;
+  now?: Now;
 };
 
 /** A curve of a run at the size of its picture. */

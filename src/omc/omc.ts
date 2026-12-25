@@ -76,7 +76,7 @@ export type SharedRun = {
   /** The model's file: another one may have a model of its name. */
   file?: string;
   stop: number;
-  stage: "starting" | "compiling" | "simulating" | "done" | "failed" | "cancelled";
+  stage: "starting" | "compiling" | "simulating" | "reading" | "done" | "failed" | "cancelled";
   who: { name: string; color: number };
   mine: boolean;
   seconds?: number;

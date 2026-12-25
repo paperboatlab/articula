@@ -918,7 +918,10 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
       const bool simulator = std::ranges::any_of(procs, &RunProc::simulator);
       // the time twice a second; rows in the file are a simulation also where no process shows (a podman machine)
       const auto time = turn % 3 == 0 || simulator != (said == "simulating") ? reached_now() : at;
-      const std::string stage = simulator || time ? "simulating" : procs.empty() ? said : "compiling";
+      const std::string stage = going.is_over()     ? "reading"
+                                : simulator || time ? "simulating"
+                                : procs.empty()     ? said
+                                                    : "compiling";
       if (!stage.empty() && (stage != said || time != at)) {
         json push{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}};
         if (time) push["time"] = *time;

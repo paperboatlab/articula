@@ -1278,7 +1278,14 @@ TEST_CASE("a Stop after a run's end changes nothing: the run is kept and answere
   std::ofstream(file) << "model Quick\n  Real x(start = 1, fixed = true);\n  Real y(start = 0, fixed = true);\n"
                          "equation\n  der(x) = y;\n  der(y) = -x;\nend Quick;\n";
   mo::Omc omc(in_tmp());
-  const mo::Session session{{}, file};
+  std::mutex said;
+  std::vector<std::string> stages;
+  const mo::Session session{.push =
+                                [&](const std::string& told) {
+                                  const std::lock_guard lock(said);
+                                  stages.push_back(json::parse(told).value("stage", ""));
+                                },
+                            .file = file};
   REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
   // many rows: they are read, and the model flattened, for a good while after its program ended
   auto run = std::async(std::launch::async, [&] {
@@ -1300,6 +1307,7 @@ TEST_CASE("a Stop after a run's end changes nothing: the run is kept and answere
   CHECK_FALSE(ended["result"].contains("failure"));
   CHECK(ended["result"]["kept"]["run"] == 1);
   CHECK(ended["result"]["version"].is_string());
+  CHECK(std::ranges::find(stages, "reading") != stages.end());  // the page is told that there is nothing to stop
   fs::remove_all(dir);
 }
 

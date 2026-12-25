@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <deque>
 #include <list>
 #include <mutex>
@@ -33,10 +34,12 @@ class Stops {
     // It is over, and what it wrote is read whole: no person's Stop changes it from here on (Stops::stop), the end of
     // the server or of its page still does. Whether a Stop came before.
     bool over();
+    bool is_over() const { return over_; }  // asked by the thread that says how the run goes
 
    private:
     Stops& all_;
     std::stop_source stop_;
+    std::atomic<bool> over_ = false;
     Omc::Work work_;
   };
 

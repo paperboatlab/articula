@@ -90,6 +90,18 @@ type Overrides = Record<string, number>;
 export const overridable = (model: StudioModel) =>
   model.params.filter((p): p is Extract<Param, { type: "number" }> => p.type === "number");
 
+/** A parameter's value as the model has it written, to compare a run's with (runWords.ts): a string is in quotes, and
+ *  anything else in words, an expression say, has no value here. */
+const writtenNow = (p: Param) => {
+  if (p.type !== "text") return p.default;
+  try {
+    const said: unknown = JSON.parse(p.default);
+    return typeof said === "string" ? said : null;
+  } catch {
+    return null;
+  }
+};
+
 /** The overrides that differ from those the shown run had: what Re-simulate would change. */
 export function changedOf(now: Overrides, ran: Overrides): string[] {
   return [...new Set([...Object.keys(now), ...Object.keys(ran)])].filter((k) => now[k] !== ran[k]).sort();
@@ -1265,8 +1277,11 @@ export function Simulate({
         of,
         { overrides, hand: Object.keys(using), rerun },
       );
-      if (mine !== ticket.current) return void (stopping = result);
-      const isNew = latest.current.landed(idOf(at), result, using);
+      // a Stop that came as the run was over changed nothing: what is said of it is what happened
+      const late = mine !== ticket.current;
+      if (late) stopping = result;
+      if (late && result.failure?.kind === "stopped") return;
+      const isNew = late || latest.current.landed(idOf(at), result, using);
       if (result.failure?.kind === "stopped") onToast?.({ id, ...stopped() });
       else if (result.failure) {
         const words = stopWords(result.failure);
@@ -1314,6 +1329,8 @@ export function Simulate({
       asking.current.splice(asking.current.indexOf(at), 1);
       going.current.delete(at);
       patch(idOf(at), (s) => (s.going?.since === since ? { going: null } : {}));
+      // all runs were deleted while this one went, and it left none: none shows what was set, so it goes too
+      if (!stopping?.kept) patch(idOf(at), (s) => (s.list.length || s.going ? {} : { over: {}, ran: {} }));
       // what one that was stopped here had calculated, under its own values: one stopped while it was built has none, and
       // no other run takes them
       if (stopping?.kept && !asking.current.some((x) => idOf(x) === idOf(at)))
@@ -1376,6 +1393,9 @@ export function Simulate({
   };
   /** Stop omc's compile or the model's executable: what the run had calculated is in the list as its reply comes. */
   const cancel = () => {
+    // one that is over is being read, and will be here: a Stop is nothing to it, and nothing is said
+    const own = Object.values(sessions).find((s) => s.going && !s.going.stopping)?.going;
+    if ((watched ?? own)?.stage === "reading") return;
     if (watched) return cancelHeard(watched);
     ticket.current++;
     setSessions((all) =>
@@ -1432,7 +1452,7 @@ export function Simulate({
   // what a run of `m` is told against: the parameters of the model in front, as they are now
   const valuesNow = (m: string) =>
     m === idOf(model) && sessions[m]?.list.length
-      ? Object.fromEntries(overridable(model).map((p) => [p.id, p.default]))
+      ? Object.fromEntries(model.params.map((p) => [p.id, writtenNow(p)]))
       : undefined;
   const byNewest = Object.keys(sessions).sort((a, b) => newestAt(b) - newestAt(a));
   const heardOf = heard && modelOf(heard);

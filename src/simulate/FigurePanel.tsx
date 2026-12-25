@@ -36,7 +36,7 @@ import {
   setKind,
   timeOf,
 } from "./plots.ts";
-import { fmt, runColour, runState, runWords } from "./runWords.ts";
+import { fmt, type Now, runColour, runState, runWords } from "./runWords.ts";
 import { StopCard } from "./StopCard.tsx";
 
 const TIME = { text: "time (s)" };
@@ -220,7 +220,7 @@ export function FigurePanel({
   runs: Kept[];
   figure: InFigure;
   /** The model's own parameters as they are now, when these are runs of the model in front. */
-  now?: Record<string, number>;
+  now?: Now;
   /** The open run's variables; none while it is being read. Of several runs it is the newest one that is open. */
   names: string[] | undefined;
   failure: RunFailure | undefined;

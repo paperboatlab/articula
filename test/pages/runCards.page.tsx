@@ -33,14 +33,18 @@ const w = window as unknown as {
   toast: Omit<Toast, "id">;
   /** The number of the run that Export would write. */
   exported?: number;
-  /** How often a run was asked for. */
+  /** How often a run was asked for, and how often Stop reached the server. */
   calls: number;
+  cancels: number;
+  /** A Stop that the server gets after the run's end: it changes nothing. */
+  late?: boolean;
   /** What keys did to the diagram. */
   canvas: string[];
 };
 w.asked = { over: {}, hand: [], results: [], pictures: [] };
 w.canvas = [];
 w.calls = 0;
+w.cancels = 0;
 /** The diagram behind the pane, with a part picked: the keys it listens for on the whole window (canvas/Canvas.tsx). */
 function Diagram() {
   const does = (what: string) => () => void w.canvas.push(what);
@@ -136,6 +140,8 @@ const actions = {
     });
   },
   cancelSimulate: async () => {
+    w.cancels++;
+    if (w.late) return;
     if (w.building) return w.unbuild();
     const { end } = w;
     if (w.slow) w.come = () => end(0.8);
@@ -197,6 +203,12 @@ const model = {
   connections: [],
   stopTime: 2,
 } as unknown as StudioModel;
+// ?flags: the model has a switch, off now, that Run 1 had on; with &written also a number written as an expression
+if (location.search.includes("flags")) {
+  all.Drive.runs = all.Drive.runs.map((r) => ({ ...r, values: { ...r.values!, on: r.run === 1, k: 2 } }));
+  model.params.push({ id: "on", type: "boolean", default: false });
+  if (location.search.includes("written")) model.params.push({ id: "k", type: "text", default: "2*R" });
+}
 const look = location.search.includes("look");
 createRoot(document.getElementById("root")!).render(
   <GuestContext.Provider value={look ? { run: false } : undefined}>

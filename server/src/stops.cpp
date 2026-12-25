@@ -18,6 +18,7 @@ Stops::Going::Going(Stops& all, const Person& who, std::optional<std::string> jo
 
 bool Stops::Going::over() {
   std::lock_guard lock(all_.mutex_);
+  over_ = true;
   for (One& one : all_.going_)
     if (one.stop == stop_) one.over = true;
   return stop_.stop_requested();

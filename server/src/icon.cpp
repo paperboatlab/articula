@@ -1072,7 +1072,7 @@ std::string class_graphics(Omc& omc, const std::string& cls, const std::string& 
   return out + "}";
 }
 
-nlohmann::json icon_art(const std::vector<OmValue>& icon_annotations) {
+nlohmann::json icon_art(const std::vector<OmValue>& icon_annotations, bool placed) {
   nlohmann::json layers = nlohmann::json::array();
   IconExtent ext{};
   for (const auto& anno : icon_annotations) {
@@ -1080,9 +1080,15 @@ nlohmann::json icon_art(const std::vector<OmValue>& icon_annotations) {
     const OmValue* glist = extract_graphics_list(anno);
     if (!glist) continue;
     nlohmann::json g = nlohmann::json::array();
-    for (const auto& item : glist->items)
-      if (auto one = art_graphic(item)) g.push_back(std::move(*one));
-    if (!g.empty()) layers.push_back({{"extent", {ext.x1, ext.y1, ext.x2, ext.y2}}, {"g", std::move(g)}});
+    for (std::size_t at = 0; at < glist->items.size(); ++at) {
+      auto one = art_graphic(glist->items[at]);
+      if (!one) continue;
+      if (placed) (*one)["at"] = at;
+      g.push_back(std::move(*one));
+    }
+    if (g.empty()) continue;
+    layers.push_back({{"extent", {ext.x1, ext.y1, ext.x2, ext.y2}}, {"g", std::move(g)}});
+    if (placed) layers.back()["of"] = glist->items.size();
   }
   return layers;
 }

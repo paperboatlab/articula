@@ -65,7 +65,7 @@ function fillBase(rgb: [number, number, number], dark: boolean): [number, number
 }
 
 /** The icon's own hue: its most used chromatic line colour, which white fills lean to. */
-function mainHue(layers: ArtLayer[]): number | null {
+export function mainHue(layers: ArtLayer[]): number | null {
   const seen = new Map<number, number>();
   for (const { g } of layers)
     for (const p of g) {
@@ -245,6 +245,18 @@ function arrowHead(from: Xy, to: Xy, kind: string, size: number, color: string, 
   );
 }
 
+/** How high a text of `fontSize` is drawn, in the units of its icon's coordinate system. */
+export const textHeight = (fontSize: number) => fontSize * 1.4;
+
+/** The typeface of a Text: the UI sans, or its mono for a Courier. */
+export const fontOf = (g: ArtGraphic) => FONT[g.font ?? "sans"];
+
+/** How high the words `s` of the Text `g` are drawn, in its units: as it says, or as they fit into its box. */
+export function textSize({ fontSize, extent = [0, 0, 0, 0] }: ArtGraphic, s: string): number {
+  const [w, h] = [Math.abs(extent[2] - extent[0]), Math.abs(extent[3] - extent[1])];
+  return fontSize ? textHeight(fontSize) : Math.min(h * 0.78, w / Math.max(1, s.length * 0.58));
+}
+
 /** How a part is placed: its turn (degrees anticlockwise) and its mirror, which its text undoes to stay readable. */
 type Turn = { rotation: number; mirror: boolean };
 const UPRIGHT: Turn = { rotation: 0, mirror: false };
@@ -283,8 +295,7 @@ function graphic(
     const s = fillText(g.text, params).trim();
     if (!s) return null;
     const [x1, y1, x2, y2] = g.extent;
-    const [w, h] = [Math.abs(x2 - x1), Math.abs(y2 - y1)];
-    const size = g.fontSize ? textHeight(g.fontSize) : Math.min(h * 0.78, w / Math.max(1, s.length * 0.58));
+    const size = textSize(g, s);
     const [, C] = oklch(g.textColor ?? g.lineColor ?? [0, 0, 0]);
     const fill =
       C < 0.03
@@ -310,7 +321,7 @@ function graphic(
         fill={fill}
         textAnchor={anchor}
         dominantBaseline="central"
-        style={{ fontFamily: g.font === "mono" ? FONT.mono : FONT.sans }}
+        style={{ fontFamily: fontOf(g) }}
         transform={upright}
       >
         {s}
@@ -363,9 +374,6 @@ function graphic(
 }
 
 const PAD = 8; // the kit's plate inset for icon art (icon.ts)
-
-/** How high a text of `fontSize` is drawn, in the units of its icon's coordinate system. */
-export const textHeight = (fontSize: number) => fontSize * 1.4;
 
 /** The pixels a unit of the coordinate system `extent` has on a plate `w` by `h`: one scale for both axes. */
 export function unitOn([x1, y1, x2, y2]: ArtLayer["extent"], w: number, h: number): number {
@@ -423,18 +431,16 @@ export function IconArt({
   );
 }
 
-/** A model's own Diagram(graphics), restyled by the same rules, in the canvas's flow coordinates: `k` px a unit, the
- *  diagram's origin at the flow's (as parts are placed). Under the parts, and never in the way of a press. */
-export function DiagramArt({ art, k }: { art: ArtLayer[] | undefined; k: number }) {
+/** One graphic of a model's own Diagram, restyled by the same rules, in the diagram's units; `hue`: that of all of them
+ *  (mainHue). */
+export function GraphicArt({ g, hue }: { g: ArtGraphic; hue: number | null }) {
   const dark = useDark();
-  const id = "dia" + useId().replace(/[^\w-]/g, "");
-  if (!art?.length) return null;
-  const pen = new Pen(id, dark, mainHue(art));
-  const drawn = art.flatMap((layer, i) => layer.g.map((g, j) => graphic(pen, g, undefined, UPRIGHT, `${i}.${j}`)));
+  const pen = new Pen("dia" + useId().replace(/[^\w-]/g, ""), dark, hue);
+  const drawn = graphic(pen, g, undefined, UPRIGHT, "g");
   return (
-    <svg className="diagram-art" width="1" height="1" aria-hidden="true">
+    <>
       <defs>{pen.defs}</defs>
-      <g transform={`scale(${k})`}>{drawn}</g>
-    </svg>
+      {drawn}
+    </>
   );
 }

@@ -776,6 +776,10 @@ TEST_CASE("A class's icon and diagram are read without running what they call", 
   INFO(diagram.dump());
   REQUIRE(diagram["ok"] == true);
   CHECK(diagram["result"]["art"][0]["g"][0]["text"] == "d");
+  // its place, and its words, by which it is changed
+  CHECK(diagram["result"]["art"][0]["g"][0]["at"] == 0);
+  REQUIRE(diagram["result"]["words"].size() == 1);
+  CHECK(diagram["result"]["words"][0].get<std::string>().starts_with("Text(extent"));
   CHECK_FALSE(ran());
 
   // the name that others look for a part by, and the classes a search of parts reads

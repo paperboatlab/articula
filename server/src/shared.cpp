@@ -407,7 +407,7 @@ const std::map<std::string, Rule>& rules() {
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
     for (const char* op : {"export", "simulate"}) rows.emplace(op, runs);
-    for (const char* op : {"add_graphic", "put_back", "save", "set_icon"}) rows.emplace(op, use_draw);
+    for (const char* op : {"put_back", "save", "set_graphic", "set_icon"}) rows.emplace(op, use_draw);
     rows.emplace("allow_code", allows);
     for (const char* op : {"app_open",
                            "apps",

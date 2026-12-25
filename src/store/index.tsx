@@ -216,15 +216,16 @@ export type Actions = {
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
   /** `onStage`: compiling, then simulating and up to which time, as the server sees them, and `said`, what the run's program
    *  says as it goes: each message once, and all of them again as the result's `said`. `of`: an open model (#73), else the current one. */
-  /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
-   *  still fits (articula#109). `rebuilt`: whether omc compiled. */
+  /** `more.overrides`: parameters for this run only (-override), and `more.hand`: those of them that a person set for it,
+   *  beside the setup's; `more.rerun`: the last build again, no compile, when it still fits (articula#109). `rebuilt`:
+   *  whether omc compiled. */
   simulate(
     stop: number,
     inputs?: Record<string, Stimulus>,
     solver?: SolverChoice,
     onStage?: (stage: string, said?: Message[], time?: number) => void,
     of?: Of,
-    more?: { overrides?: Record<string, number>; rerun?: boolean },
+    more?: { overrides?: Record<string, number>; hand?: string[]; rerun?: boolean },
   ): Promise<{
     t: number[];
     series: Record<string, (number | null)[]>;
@@ -1722,7 +1723,7 @@ export function useStudioStore(
         if (goneRef.current && goneRef.current.file === current.current?.file)
           return Promise.reject(new Error(locked.current));
         if (current.current?.unread && current.current.file === of.from) return Promise.reject(new Error(UNREAD));
-        const { overrides = {}, rerun = false } = more;
+        const { overrides = {}, hand = [], rerun = false } = more;
         const before = stops.current;
         const run = onFile(of, async () => {
           if (stops.current !== before) throw new Error("cancelled"); // while its file was loaded
@@ -1734,6 +1735,7 @@ export function useStudioStore(
               inputs,
               ...(solver && forOmc(solver)),
               ...(Object.keys(overrides).length ? { overrides } : {}),
+              ...(hand.length ? { hand } : {}),
               ...(rerun ? { rerun } : {}),
             },
             onStage && ((stage, _, said, time) => onStage(stage, said, time)),

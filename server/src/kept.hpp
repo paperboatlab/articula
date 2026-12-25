@@ -47,6 +47,8 @@ class Kept {
     std::int64_t at = 0, ms = 0;  // when it began, since 1970, and how long it took
     std::string setup = {};       // all it was asked with but the parameters, only compared
     bool unchanged = false;       // the built model again, with a value that omc didn't take (articula#633)
+    // of its parameters, those that a person set for this run alone; the others are the setup's
+    std::vector<std::string> hand = {};
   };
 
   // What a run says as it begins: which folder is open, as a number, and how many files were renamed or moved in it.
@@ -62,7 +64,8 @@ class Kept {
   // is that one over again: its row, and none is added.
   nlohmann::json add(const Began& began, About about, const nlohmann::json& result);
   // The runs of a model, the oldest first, as the page of `person` hears them, and the number that its next one gets:
-  // {file, model?, runs: [{run, at, ms, start, stop, rows, over, pinned?, version?, failure?: {kind, time?}, who?, mine?}], next},
+  // {file, model?, runs: [{run, at, ms, start, stop, rows, over, hand?, pinned?, version?, failure?: {kind, time?}, who?,
+  // mine?}], next},
   // with `of` as the `file`; no `model` without a run. Two of one `version` ran the same model.
   nlohmann::json list(const std::string& of, const Person& person) const;
   // The same of every model that ran, one after the other.

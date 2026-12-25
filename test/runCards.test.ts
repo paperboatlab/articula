@@ -235,6 +235,35 @@ test("a key on a run card or in the figure is the card's or the figure's, not th
   }
 });
 
+test("a card gives the next run what was set by hand for its run, and the setup's values are the setup's now", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runsetup-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    // run 5 had J = 3 from the setup, which says 4 by now
+    await page.evaluate(() =>
+      localStorage.setItem(
+        "articula-solver:Drive",
+        JSON.stringify({ method: "dassl", override: "J=4", browser: true }),
+      ),
+    );
+    await page.goto(`${url}?setup`);
+    await page.locator(".run-list .pb-picture-card", { hasText: "Run 5" }).locator(".pb-picture-card-face").click();
+    await page.getByRole("region", { name: "Run 5" }).waitFor();
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    const asked = () => page.evaluate(() => (window as unknown as { asked: { over: object; hand: string[] } }).asked);
+    assert.deepEqual(await asked().then((a) => [a.over, a.hand]), [{ J: 4, d: 0.5 }, ["d"]]);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("runs are compared: each has its colour, the table says what differs, every variable has a plot", {
   skip: skipPage,
   timeout: 120_000,

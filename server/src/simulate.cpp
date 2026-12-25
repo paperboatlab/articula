@@ -957,7 +957,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     if (!messages.empty() && (cancelled || !result.contains("failure"))) result["said"] = messages;
     const auto ms = [](auto t) { return std::chrono::duration_cast<std::chrono::milliseconds>(t).count(); };
     json setup = in;
-    for (const char* key : {"id", "op", "workspace", "overrides", "rerun"}) setup.erase(key);
+    for (const char* key : {"id", "op", "workspace", "overrides", "hand", "rerun"}) setup.erase(key);
     const Kept::About about{.model = model,
                             .file = from,
                             .who = session.person,
@@ -966,7 +966,8 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
                             .at = ms(at.time_since_epoch()),
                             .ms = ms(std::chrono::steady_clock::now() - since),
                             .setup = setup.dump(),
-                            .unchanged = !result.value("rebuilt", true) && result.contains("unused")};
+                            .unchanged = !result.value("rebuilt", true) && result.contains("unused"),
+                            .hand = in.value("hand", std::vector<std::string>{})};
     if (json row = kept.add(began, about, result); !row.is_null()) result["kept"] = std::move(row);
     runs.end(shared, cancelled ? "cancelled" : "done");
     return result;

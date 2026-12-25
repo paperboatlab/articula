@@ -609,9 +609,12 @@ const NO_SESSION: Session = {
 };
 /** Another person's run on its way in a shared hub, or one's own from another window, with its number. */
 type Heard = SharedRun & { run: number; since: number };
-/** What of a kept run's values the parameters here can have. */
-const numbers = (over: KeptRun["over"]): Overrides =>
-  Object.fromEntries(Object.entries(over).flatMap(([k, v]) => (typeof v === "number" ? [[k, v]] : [])));
+/** What a kept run gives the next one: the values that a person set for it, of those the parameters here can have. The
+ *  others were the setup's, which the next run takes as it is by then. */
+const byHand = ({ over, hand = [] }: KeptRun): Overrides =>
+  Object.fromEntries(
+    Object.entries(over).flatMap(([k, v]) => (hand.includes(k) && typeof v === "number" ? [[k, v]] : [])),
+  );
 /** The failure that a run is told by; none for one that a person stopped. */
 const failureOf = (run: Run | null) => (run?.failure && run.failure.kind !== "stopped" ? run.failure : undefined);
 
@@ -1075,7 +1078,7 @@ export function Simulate({
     const n = last.run;
     setOther(m === target ? null : m);
     setFigureOpen(true);
-    const took = numbers(last.over);
+    const took = byHand(last);
     const same = sessions[m]?.run?.kept?.run === n;
     patch(m, (s) => ({
       figure: choose(
@@ -1200,7 +1203,7 @@ export function Simulate({
         solver,
         onStage,
         of,
-        { overrides, rerun },
+        { overrides, hand: Object.keys(using), rerun },
       );
       if (mine !== ticket.current) return;
       const isNew = latest.current.landed(idOf(at), result, using);

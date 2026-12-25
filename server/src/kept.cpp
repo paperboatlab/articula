@@ -331,11 +331,13 @@ std::set<std::string> Kept::make_room(std::uint64_t order) {
 
 json Kept::add(const Began& began, About about, const json& result) {
   Run run{.over = result.value("over", json::object()), .version = result.value("version", "")};
+  std::erase_if(about.hand, [&](const std::string& name) { return !run.over.contains(name); });
   {
     std::lock_guard lock(mutex_);
     if (began.folder != folder_) return nullptr;
     if (const auto own = runs_.find(of(about)); about.unchanged && own != runs_.end() && !own->second.empty())
-      if (const Run& last = own->second.back(); !last.gone && last.about.setup == about.setup && last.over == run.over)
+      if (const Run& last = own->second.back();
+          !last.gone && last.about.setup == about.setup && last.over == run.over && last.about.hand == about.hand)
         return row(last, about.who);
     run.order = ++made_;
     run.file = place() / (std::to_string(run.order) + ".run");
@@ -380,6 +382,7 @@ json Kept::row(const Run& run, const Person& person) {
   const About& a = run.about;
   json out{{"run", run.n},   {"at", a.at},       {"ms", a.ms},      {"start", a.start},
            {"stop", a.stop}, {"rows", run.rows}, {"over", run.over}};
+  if (!a.hand.empty()) out["hand"] = a.hand;
   if (!run.pin.empty()) out["pinned"] = true;
   if (!run.version.empty()) out["version"] = run.version;
   if (!run.failure.is_null()) out["failure"] = run.failure;
@@ -584,6 +587,7 @@ void Kept::open(const Pins& pins, const fs::path& root) {
       run.n = about["run"].get<int>();
       run.rows = about["rows"].get<std::size_t>();
       run.over = about.value("over", json::object());
+      run.about.hand = about.value("hand", std::vector<std::string>{});
       run.version = about.value("version", "");
       if (about.contains("failure")) run.failure = failure_row(about["failure"]);
     } catch (const json::exception&) {

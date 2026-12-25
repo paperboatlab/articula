@@ -2,7 +2,8 @@
 // place for a figure beside it. window.end(time) ends the run asked for, stopped at a time or not; window.theirs() is one
 // that Ada ran; with window.slow, what a stopped run had calculated comes with window.come(); window.rename() gives a
 // part of Drive another name, for the runs from then on, and ?renamed has one that ran since; ?look is a guest who may
-// only look; ?example has no place for a pinned run; Rig has one of another day.
+// only look; ?example has no place for a pinned run; ?setup has a run that had J from the setup and d set by hand; Rig
+// has one of another day.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -24,12 +25,12 @@ const w = window as unknown as {
   full?: boolean;
   slow?: boolean;
   come: () => void;
-  asked: { over: Record<string, number>; results: string[]; pictures: string[] };
+  asked: { over: Record<string, number>; hand: string[]; results: string[]; pictures: string[] };
   toast: Omit<Toast, "id">;
   /** What keys did to the diagram. */
   canvas: string[];
 };
-w.asked = { over: {}, results: [], pictures: [] };
+w.asked = { over: {}, hand: [], results: [], pictures: [] };
 w.canvas = [];
 /** The diagram behind the pane, with a part picked: the keys it listens for on the whole window (canvas/Canvas.tsx). */
 function Diagram() {
@@ -46,6 +47,8 @@ const row = (run: number, over = {}, more: Partial<KeptRun> = {}): KeptRun => ({
   stop: 2,
   rows: 101,
   over,
+  // set by hand, but for what a run says otherwise
+  hand: Object.keys(over),
   version: "a",
   ...more,
 });
@@ -104,15 +107,16 @@ const actions = {
     _s: unknown,
     onStage: (stage: string, said?: Message[], time?: number) => void,
     { model }: Of,
-    more: { overrides: object },
+    more: { overrides: object; hand?: string[] },
   ) => {
     w.asked.over = more.overrides as Record<string, number>;
+    w.asked.hand = more.hand ?? [];
     w.how = (stage, time) => onStage(stage, undefined, time);
     return new Promise((done) => {
       w.end = (time) => {
         const n = all[model].next;
         const stopped = time === undefined ? {} : { failure: { kind: "stopped", time } };
-        change(model, [...all[model].runs, row(n, more.overrides, { ...stopped, version })], n + 1);
+        change(model, [...all[model].runs, row(n, more.overrides, { ...stopped, version, hand: more.hand })], n + 1);
         done(result(model, n));
       };
     });
@@ -161,6 +165,8 @@ w.theirs = () => {
   change("Drive", [...all.Drive.runs, row(n, { L: 0.1 }, { who: { name: "Ada", color: 2 }, mine: false })], n + 1);
 };
 
+if (location.search.includes("setup"))
+  all.Drive = { runs: [...all.Drive.runs, row(5, { J: 3, d: 0.5 }, { hand: ["d"] })], next: 6 };
 if (location.search.includes("renamed"))
   all.Drive = { runs: [...all.Drive.runs, row(5, {}, { version: "b" })], next: 6 };
 

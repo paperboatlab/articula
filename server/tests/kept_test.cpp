@@ -135,6 +135,18 @@ TEST_CASE("the built model again, with nothing changed but a value omc didn't ta
   CHECK(home.files().first == 4);
 }
 
+TEST_CASE("of a run's values, those that a person set for it alone are said apart from the setup's", "[kept]") {
+  const Home home("articula_kept_hand");
+  mo::Kept kept;
+  json run = a_run(1);
+  run["over"] = {{"J", 3.0}, {"d", 0.2}};
+  // `d` by hand, and `R` by hand too: it is the model's own value, so none of the run's
+  const json row = kept.add(kept.began(), {.model = "Drive", .hand = {"d", "R"}}, run);
+  CHECK(row["hand"] == json::array({"d"}));
+  CHECK(kept.list("Drive", {})["runs"][0]["hand"] == json::array({"d"}));
+  CHECK_FALSE(kept.add(kept.began(), {.model = "Drive"}, run).contains("hand"));
+}
+
 TEST_CASE("the newest 20 runs of each model are kept, and a number is given once", "[kept]") {
   const Home home("articula_kept_newest");
   mo::Kept kept;

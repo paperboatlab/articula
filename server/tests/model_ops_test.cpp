@@ -614,7 +614,7 @@ TEST_CASE("a run that stops before it writes anything gives no curves, the ones 
   std::vector<std::string> console;
   omc.on_log([&](const mo::OmcMessage& m) { console.push_back(m.text); });
   REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
-  const json good{{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}};
+  const json good{{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}, {"method", "gbode"}};  // which reads -gbm
   for (const bool rerun : {false, true})
     for (const char* flags : {"-gbm=nothing", "-nosuch=1"}) {
       INFO(flags << (rerun ? ", what is built" : ""));

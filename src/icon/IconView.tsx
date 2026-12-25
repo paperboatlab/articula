@@ -45,21 +45,8 @@ const HANDLES: ("nw" | "ne" | "sw" | "se")[] = ["nw", "ne", "sw", "se"];
 /** `closed`: the right panel is closed, so the canvas holds the drawing tools and Save. */
 export function IconView({ closed = false }: { closed?: boolean }) {
   const api = useStudio();
-  const {
-    draft,
-    ports,
-    picked,
-    setPicked,
-    port,
-    setPort,
-    tool,
-    grid,
-    snap,
-    preview,
-    previewRef,
-    setPreview,
-    ...editor
-  } = useIconEditor();
+  const { draft, ports, picked, setPicked, port, setPort, tool, grid, preview, previewRef, setPreview, ...editor } =
+    useIconEditor();
   const { change, drags, settle } = editor;
   const drag = useRef<Drag | null>(null);
   const dragPort = useRef<string | null>(null);
@@ -75,7 +62,7 @@ export function IconView({ closed = false }: { closed?: boolean }) {
     const on = (at: number, from: number, size: number) => Math.max(0, Math.min(100, ((at - from) / size) * 100));
     const x = on(((e.clientX - rect.left) / Math.max(1, rect.width)) * VW, left, w);
     const y = on(((e.clientY - rect.top) / Math.max(1, rect.height)) * VH, top, h);
-    return snap ? [snapTo5(x), snapTo5(y)] : [x, y];
+    return [snapTo5(x), snapTo5(y)];
   };
 
   const styleOf = (prim: Prim | undefined): PrimStyle => ({

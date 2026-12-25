@@ -533,7 +533,7 @@ export function Preview() {
 
 export function IconPanel() {
   const api = useStudio();
-  const { draft, grid, setGrid, snap, setSnap, change, readOnly: ro } = useIconEditor();
+  const { draft, grid, setGrid, change, readOnly: ro } = useIconEditor();
   return (
     <div className="icon-panel">
       <div className="icon-tools-row">
@@ -543,9 +543,6 @@ export function IconPanel() {
         <span className="spacer" />
         <Key size="sm" aria-pressed={grid} onClick={() => setGrid((g) => !g)}>
           Grid
-        </Key>
-        <Key size="sm" aria-pressed={snap} onClick={() => setSnap((s) => !s)}>
-          Snap
         </Key>
       </div>
       <div className="icon-sections">

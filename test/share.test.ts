@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { ChangeSet } from "@codemirror/state";
 import WebSocket from "ws";
 import { mountShared, type Person } from "../share/gateway.ts";
+import { meanwhile } from "./meanwhile.ts";
 
 const skip = process.platform === "win32" && "the stand-in server is a script";
 const ada: Person = { session: "s1", actor: "ada", name: "Ada Ågren", color: 2 };
@@ -250,6 +251,23 @@ test("only the hub's own models are live", { skip }, async (t) => {
     assert.equal((await hub.post("join", { path: file })).status, 403, file);
   for (const file of ["alias.mo", "missing.mo"])
     assert.equal((await hub.post("join", { path: file })).status, 404, file);
+});
+
+test("a live model is its own file's text", { skip }, async (t) => {
+  const hub = await typing(t, { "Models/A.mo": model, "Other/A.mo": "model Other\nend Other;\n" }),
+    beside = `${hub.root}-beside`;
+  t.after(() => fs.rmSync(beside, { recursive: true, force: true }));
+  fs.cpSync(path.join(hub.root, "Other"), beside, { recursive: true });
+  const at = path.join(hub.root, "Models"),
+    join = () => hub.post("join", { path: "Models/A.mo" });
+  // outside the hub, and another file of the hub: before the model is live, and while it is
+  for (const to of [beside, path.join(hub.root, "Other")]) assert.equal((await meanwhile(at, to, join)).status, 404);
+  assert.equal((await join()).body.text, model);
+  for (const to of [beside, path.join(hub.root, "Other")]) {
+    const { status, body } = await meanwhile(at, to, join);
+    assert.deepEqual([status, body.text], [409, undefined]);
+  }
+  assert.equal((await join()).body.text, model);
 });
 
 test("while the server writes files nothing is taken, and then it goes on from what is there", { skip }, async (t) => {

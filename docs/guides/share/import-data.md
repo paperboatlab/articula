@@ -54,7 +54,7 @@ A model of the tank is fed with it like this:
 2. Choose {menu}`Model > Import > Data table…` and the file.
 3. Leave the column `q_in` and **Hold** as they are. The pump keeps its flow until the next row.
 4. Type `inflow` under **Name** and press **Import data table**.
-5. In the **Diagram** view, press **Fit to view** at the foot to see both parts. Drag a wire from the output of `inflow` to the input of `tank`, and choose `y[1]` in the list that opens.
+5. In the **Diagram** view, drag a wire from the output of `inflow` to the input of `tank`, and choose `y[1]` in the list that opens.
 
 The output `y` of the table has one element for each column that you chose, and `y[1]` is the first. In the text, the wire is `connect(inflow.y[1], tank.q_in);`.
 

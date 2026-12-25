@@ -33,7 +33,8 @@ You can place, move, turn, copy and delete parts, and set their values. [[guides
 | `connect(t[i].port, p[i].a);` in a loop | One wire between the two stacks. Write and delete it in the text |
 | A wire from one element of an array to the next | Not drawn. It is inside the stack |
 | Wires in an `if` | Drawn, those of every branch |
-| Wires of an expandable connector, a *bus* | Drawn. You can draw one from a bus to a bus. A wire that brings a signal in, such as `connect(speed.y, bus.speed);`, gives it a name there, so write it in the text |
+| `connect(sensor.w, bus.speed);`, a signal on a *bus*, which is an `expandable connector` | A wire. When you draw one, a card asks for the [[guides/write/draw-a-diagram#bring-signals-together-in-a-bus\|name in the bus]]. An array goes in element by element; to give a whole array one name, write the line in the text |
+| `connect(left, right);` between two buses | A wire that joins all their signals |
 | Texts, rectangles, ellipses, lines and polygons | Drawn under the parts. You can move, resize and delete them, and change the words of a text. The tools at the foot add texts, rectangles and lines |
 | A `Bitmap`, which is a picture from a file | Not drawn |
 

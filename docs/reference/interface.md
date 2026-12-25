@@ -151,6 +151,8 @@ The middle of the window. Every open model has a tab with the letter of its kind
 | **3D** | The bodies of the last run, in motion | models with parts from `MultiBody` |
 | **Text** | The text of the file | every class |
 
+A file with a mistake in its text has only **Diagram** and **Text**. It opens in **Text** at the mistake, and the diagram names the line until it is corrected.
+
 A name in italics marks a preview, whose place the next model takes, and a dot marks unsaved changes. The menu of a tab closes, pins and [keeps](pb:paperboat/reference/interface#preview-tabs) it. **+** opens a `.mo` file. One model always stays open.
 
 | On the diagram | What it does |
@@ -161,7 +163,7 @@ A name in italics marks a preview, whose place the next model takes, and a dot m
 | Zoom out, zoom in, fit | Change how much of the diagram you see |
 | **T**, **▭**, **╱** (4) | Put a text, a rectangle or a line on the diagram: choose one, then click the place. Drag it to move it and its squares to change its size, and double-click a text to change its words |
 | The map (5) | Shows the whole diagram. Click in it to go there |
-| {kbd}`/`, or a double click on an empty place | Finds a part and places it |
+| {kbd}`/` | Finds a part and places it. With a wire selected, the part goes into the wire |
 
 | In 3D | What it does |
 | --- | --- |
@@ -262,7 +264,7 @@ The list of what the model declares and what it inherits, and its look as a Pape
 
 | On **paperboat** | What it does |
 | --- | --- |
-| **passthrough**, **off** | Whether a parameter becomes a property of the exported station, or stays inside the model |
+| **passthrough**, **off** | Whether a parameter becomes a property of the exported station, or stays inside the model. The key of an inherited one is grey, and pointing at it names the class in which you change it |
 | **Paperboat block** | The block that Simplicial draws, with a side and a position from 0 to 100 for each pin |
 | **Save pins** | Writes the places of the pins into the model |
 

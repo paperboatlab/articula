@@ -14,7 +14,7 @@ The example is the tank of [[guides/write/choose-the-interface|Choose inputs and
 2. Choose **Station** under **For Paperboat**.
 3. Press **Export station**.
 
-Articula translates the equations to C++ and has them built in a container, which takes a minute or two the first time. Then a message names the file, `stations/tank.pst` in your folder. **Stop** in the dialog ends an export that you don't want to wait for.
+Articula translates the equations to C++ and has them built in a container, which takes a minute or two the first time. Then a message names the file, `stations/tank.pst` in your folder, and says which parameters of the model [[reference/export-station#what-arrives-in-simplicial|became no property]], if there are any. **Stop** in the dialog ends an export that you don't want to wait for.
 
 To open it, click the file in **Files** and press **Open in Simplicial**. The window turns into Simplicial, in the same folder. There, press **New blank flow**. The flow starts with a test that is ready to run: a Step on the input `q_in`, the tank, and a Graph of its level `h`.
 
@@ -43,7 +43,7 @@ articula export --from-pst tank.pst
 | Problem | Cause and fix |
 | --- | --- |
 | *… can't be a station yet: …* | The model uses something that has no place in a station, for example a `delay`, or a table that is read from a file. The message names it, and [[reference/export-station#what-a-station-cannot-take\|What a station cannot take]] has the whole list. |
-| **Station** is grey: *add a public parameter or an input/output first* | The model has nothing that a flow could use. [[guides/write/choose-the-interface\|Choose inputs and outputs]] shows how to add them. |
+| The block in Simplicial has no pins | The model has no input and no output. [[guides/write/choose-the-interface\|Choose inputs and outputs]] shows how to add them. |
 | **Station** is grey: *only a model or a block can be exported to Paperboat* | You have a package, a connector or a function open. Open the model. |
 | *the station isn't packed: …* | The build failed, and the message says why. It runs in a container, so Podman or Docker must be installed. |
 | *Simplicial isn't installed* | Install it from the **Apps** page of the Launcher. |

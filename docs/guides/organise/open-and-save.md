@@ -64,6 +64,7 @@ When the file comes back by itself, the line goes, and you work on where you wer
 | Problem | Cause and fix |
 | --- | --- |
 | A save is refused | The message says why. Most often the file is read-only, or it belongs to an example: [[guides/organise/open-examples\|copy the example]] first. |
+| A model opens as text, and its diagram is empty | There is a mistake in the text, and the diagram names the line. [[guides/write/edit-as-text#open-a-file-with-a-mistake\|Correct it in the **Text** view]], and the parts are there. |
 | A model opens, but its parts are missing | It uses a library that you don't have. The line above the model installs it: [[guides/organise/manage-libraries#get-what-a-model-needs\|Get what a model needs]]. |
 
 ## See also

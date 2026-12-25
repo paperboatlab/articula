@@ -53,8 +53,8 @@ bool guest_op(const Shared& shared, const json& request);
 // The ops the table has a row for.
 std::vector<std::string> guest_rows();
 
-// A guest's request over HTTP: the app's own files, the preview of a hub file (`name`: /api/file's path, unescaped)
-// and the screenshots. Throws the refusal for anything else.
+// A guest's request over HTTP: the app's own files, the preview of a hub file (`name`: /api/file's path, unescaped),
+// the meshes of a run and the screenshots. Throws the refusal for anything else.
 void guest_http(const Shared& shared, std::string_view method, std::string_view path, const std::string& name = {});
 
 // What of an op's result a guest gets: `recent` keeps the hub's own entries, without the host's home; `examples` those

@@ -72,6 +72,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `git.cpp` | The folder's Git state (the rail's M/U, the Text view's gutter), read without the folder's own settings: Git runs on an empty git directory of the server's own that borrows the folder's objects. |
 | `model.cpp` | Ops on the open model: load and check it, its messages, icon and diagram, a graphic added, what a Delete took put back, generate a station. |
 | `simulate.cpp` | Simulate: build once, run with inputs and overrides, read results and why a run failed, Cancel. |
+| `shape_files.cpp`, `shape_files.hpp` | A MultiBody shape that is a mesh: where its address leads on this computer, the files the mesh names itself, and the bytes of both for the page (`GET /api/shape-file`). In a shared hub only what is in the hub or an installed library. |
 | `export.cpp` | Export: a station served and stopped, Export as ▸ (station, linear, FMU, flat, equations, results), `--from-pst`. |
 | `omc.cpp`, `omc.hpp` | `Omc`: the session lease, `eval` with a timeout, restart and replay after a lost session, the path map, `allowed()` (the allow-list for expressions from the page), omc's value parser, and `PackageWatch` (library installs seen through paperboatd). |
 | `icon.cpp`, `connectors.cpp`, `import.hpp` | The importer: a class's `Icon(graphics)` into the kit's `IconDef` and its whole `art`, connectors and their domains. Icons of the Modelica Standard Library are cached under `$PAPERBOAT_HOME/cache/articula/`. |
@@ -109,7 +110,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `simulate/` | Simulate: the run, plots (`plots.ts`), the variables browser, the solver and its settings (`solver.ts`); the right card that holds it, with the source above (`SimulatePanel.tsx`). |
 | `source/` | Read-only views beside the canvas: the flat model and the generated C++. |
 | `transfer/` | Export as ▸ and Import ▸; `useTransfer` (`useTransfer.ts`): the dialog opened on a kind, the last run, the export's picker over a hub. |
-| `viewport3d/` | The 3D view of a MultiBody run. |
+| `viewport3d/` | The 3D view of a MultiBody run: `shapes.ts` (each shape placed at one instant, pure), `shapeFiles.ts` (the meshes it is drawn from, read by the kit's `meshFiles` in `mesh-worker.js` beside the page). |
 | `version.ts` | The version shown in About: `package.json`'s, which `scripts/build.ts` gives the page (the server's CMake reads it there too). |
 
 ## Messages, help ids and the docs export

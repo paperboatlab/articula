@@ -197,7 +197,11 @@ export function StageView(o: StageViewProps) {
         </div>
         {stageView === "3d" &&
           (shapeRun?.shapes?.length ? (
-            <Viewport3D run={shapeRun} theme={shown} />
+            <Viewport3D
+              run={shapeRun}
+              theme={shown}
+              say={(text, level) => dispatch({ type: "console/log", line: { level, text } })}
+            />
           ) : (
             <p className="stage-empty">
               <span>

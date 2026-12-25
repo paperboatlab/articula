@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   bounds,
   entityMatrix,
+  meshMatrix,
   runBounds,
   sampleAt,
   shapeMatrix,
@@ -64,7 +65,47 @@ test("bounds holds every corner of the shapes", () => {
   );
 });
 
+const mesh: Shape = { ...box, type: "modelica://Lab/arm.stl", file: "0/arm.stl" };
+
+test("a mesh is placed by its file's own origin, in metres, or with `extra` 1 times the length, width and height", () => {
+  const at = (v: Value) => (typeof v === "number" ? v : 3);
+  const tidy = (m: number[]) => m.map((n) => Math.round(n * 1e9) / 1e9 + 0);
+  // the axes of the box above, each 1 long, and its origin where the length starts
+  assert.deepEqual(tidy(meshMatrix(mesh, at)), [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 3, 0.1, 0, 1]);
+  assert.deepEqual(tidy(meshMatrix({ ...mesh, extra: 1 }, at)), tidy(shapeMatrix(box, at)));
+});
+
+test("bounds takes a mesh's own box, and leaves out one that isn't drawn", () => {
+  const at = (v: Value) => (typeof v === "number" ? v : 3);
+  const file = { min: [0, 0, 0] as const, max: [2, 1, 1] as const };
+  const tidy = (b: number[][]) => b.map((v) => v.map((n) => Math.round(n * 1e9) / 1e9 + 0));
+  const boxOf = () => ({
+    min: [...file.min] as [number, number, number],
+    max: [...file.max] as [number, number, number],
+  });
+  assert.deepEqual(tidy(bounds([mesh], at, boxOf)), [
+    [2, 0.1, 0],
+    [3, 2.1, 1],
+  ]);
+  const lost = { ...mesh, file: undefined, why: "no file is there" };
+  assert.deepEqual(tidy(bounds([box, lost, mesh], at)), tidy(bounds([box], at)));
+  assert.deepEqual(bounds([lost], at), [
+    [0, 0, 0],
+    [0, 0, 0],
+  ]);
+});
+
 test("the view is fitted to the whole run: a box that moves off stays in it", () => {
   const [lo, hi] = runBounds([box], [0, 1, 2], { x: [3, 8, 4] });
   assert.ok(lo[0] < 3 && hi[0] > 8, `x from ${lo[0]} to ${hi[0]}`);
+  // and a mesh by its own box
+  const file = { min: [0, 0, 0] as [number, number, number], max: [2, 1, 1] as [number, number, number] };
+  const [from, to] = runBounds([mesh], [0, 1, 2], { x: [3, 8, 4] }, () => file);
+  assert.deepEqual(
+    [from, to].map((v) => v.map((n) => Math.round(n * 1e9) / 1e9 + 0)),
+    [
+      [2, 0.1, 0],
+      [8, 2.1, 1],
+    ],
+  );
 });

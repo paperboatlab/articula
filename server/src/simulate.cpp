@@ -4,6 +4,7 @@
 #include "ops.hpp"
 #include "partial.hpp"
 #include "run_log.hpp"
+#include "shape_files.hpp"
 #include "state.hpp"
 
 #include <algorithm>
@@ -1284,6 +1285,7 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
     });
     // the harness's m.world is the model's world
     for (auto& sh : out["shapes"]) sh["ident"] = unprefix(sh["ident"].get<std::string>());
+    give_shape_files(omc, out["shapes"]);
   }
   return said(std::move(out));
 }

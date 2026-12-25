@@ -1,6 +1,6 @@
 // Simulate's plots (articula#119): tabs of plots, each a time plot of the variables checked or an x–y plot of two of them
-// (OMEdit's parametric plot), over the runs that the server keeps of the model, each run a chip that shows or hides it in
-// every plot. Pure: the series a plot draws and its CSV, for Simulate.tsx and the tests.
+// (OMEdit's parametric plot), of the open run and, while it is new, of the one before it. Pure: the series a plot draws
+// and its CSV, for FigurePanel.tsx and the tests.
 
 import type { PlotSeries } from "@paperboatlab/ui/plot";
 
@@ -51,7 +51,7 @@ export const isPlots = (v: unknown): v is Plot[] =>
       p.picks.every((x: unknown) => typeof x === "string"),
   );
 
-/** A run's words on its chip and in a legend: "run 2 · alpha0=0.3", or "run 3 · Ada" for somebody else's. */
+/** A run's words in a legend and a CSV: "run 2 · alpha0=0.3", or "run 3 · Ada" for somebody else's. */
 export const runLabel = (r: Kept) =>
   [`run ${r.id}`, ...(r.by ? [r.by] : []), ...Object.entries(r.over).map(([k, v]) => `${k}=${v}`)].join(" · ");
 
@@ -80,27 +80,29 @@ export function pick(plot: Plot, name: string): Plot {
   return { ...plot, picks: x ? [x, name] : [name, ...plot.picks.slice(1)].filter(Boolean) };
 }
 
-/** The runs shown when a new one comes: it, and the one before when it ran with other overrides (dashed); older ones hidden. */
-export function shownAfter(runs: Kept[]): Set<number> {
-  const [last, before] = [runs.at(-1), runs.at(-2)];
-  const shown = new Set<number>(last ? [last.id] : []);
-  if (last && before && JSON.stringify(before.over) !== JSON.stringify(last.over)) shown.add(before.id);
-  return shown;
+/** The runs plotted when the new one `open` comes: it, and the one before when it ran with other overrides (dashed). */
+export function shownAfter(runs: Kept[], open: number): Set<number> {
+  const at = runs.findIndex((r) => r.id === open);
+  const before = runs[at - 1];
+  const other = before && JSON.stringify(before.over) !== JSON.stringify(runs[at].over);
+  return new Set(other ? [open, before.id] : [open]);
 }
 
 const values = (v: (number | null)[]) => v.map((x) => x ?? Number.NaN);
 
-/** What a plot draws over the shown runs. A time plot: a colour per variable, the latest run solid, older ones dashed
- *  (the one just before is "the run before"). x–y: a colour per run, older ones dashed too (as their chips are).
- *  `color(k)`: the k-th series colour. */
+/** What a plot draws over the shown runs. A time plot: a colour per variable, the open run solid, others dashed (the
+ *  one just before is "the run before"). x–y: a colour per run, others than the open one dashed too. `color(k)`: the
+ *  k-th series colour. */
 export function plotSeries(
   plot: Plot,
   runs: Kept[],
   shown: Set<number>,
+  open: number,
   color: (k: number) => string | undefined,
 ): PlotSeries[] {
   const visible = runs.filter((r) => shown.has(r.id));
-  const latest = runs.at(-1)?.id;
+  const others = visible.filter((r) => r.id !== open);
+  const before = runs[runs.findIndex((r) => r.id === open) - 1]?.id;
   if (plot.kind === "xy") {
     const [x, y] = plot.picks;
     if (!x || !y) return [];
@@ -110,8 +112,8 @@ export function plotSeries(
         x: values(r.series[x]),
         y: values(r.series[y]),
         label: runLabel(r),
-        color: color(runs.indexOf(r)),
-        ...(r.id === latest ? {} : { lineStyle: "dashed" as const, lineWidth: 1 }),
+        color: color(1 + others.indexOf(r)),
+        ...(r.id === open ? {} : { lineStyle: "dashed" as const, lineWidth: 1 }),
       }));
   }
   const names = plot.picks.filter((n) => runs.some((r) => r.series[n]));
@@ -122,8 +124,8 @@ export function plotSeries(
         x: r.t,
         y: values(r.series[n]),
         color: color(names.indexOf(n)),
-        label: r.id === latest ? n : `${n} · ${runs.at(-2)?.id === r.id ? "the run before" : `run ${r.id}`}`,
-        ...(r.id === latest ? {} : { lineStyle: "dashed" as const, lineWidth: 1 }),
+        label: r.id === open ? n : `${n} · ${r.id === before ? "the run before" : `run ${r.id}`}`,
+        ...(r.id === open ? {} : { lineStyle: "dashed" as const, lineWidth: 1 }),
       })),
   );
 }

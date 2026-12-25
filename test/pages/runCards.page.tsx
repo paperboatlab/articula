@@ -1,0 +1,128 @@
+// runCards.test.ts's page: the Simulate pane of Drive with a fake server that keeps runs of Drive and of Rig, and the
+// place for a figure beside it. window.end(time) ends the run asked for, stopped at a time or not; window.theirs() is one
+// that Ada ran; ?look is a guest who may only look.
+import "@paperboatlab/ui/tokens.css";
+import "@paperboatlab/ui/ui.css";
+import "../../src/styles.css";
+import type { Toast } from "@paperboatlab/ui";
+import { createRoot } from "react-dom/client";
+import type { StudioModel } from "../../src/model/types.ts";
+import type { KeptRun, KeptRuns } from "../../src/omc/omc.ts";
+import { GuestContext } from "../../src/shell/guest.ts";
+import type { Actions } from "../../src/store/index.tsx";
+import { WithFigure } from "./withFigure.tsx";
+
+const w = window as unknown as {
+  end: (time?: number) => void;
+  how: (stage: string, time?: number) => void;
+  theirs: () => void;
+  asked: { over: Record<string, number>; results: string[]; pictures: string[] };
+  toast: Omit<Toast, "id">;
+};
+w.asked = { over: {}, results: [], pictures: [] };
+
+const row = (run: number, over = {}, more: Partial<KeptRun> = {}): KeptRun => ({
+  run,
+  at: new Date(2026, 0, 1, 14, 20 + run).getTime(),
+  ms: 40 + run,
+  start: 0,
+  stop: 2,
+  rows: 101,
+  over,
+  ...more,
+});
+const all: Record<string, KeptRuns> = {
+  Drive: {
+    runs: [
+      row(1),
+      row(2, { J: 0.3 }),
+      row(3, { J: 0.3, d: 0.2 }),
+      row(4, { R: 2 }, { failure: { kind: "assert", time: 1.2 } }),
+    ],
+    next: 5,
+  },
+  Rig: { runs: [row(1, {}, { failure: { kind: "stopped", time: 0.5 }, stop: 10 })], next: 2 },
+};
+let tell: (model: string, kept: KeptRuns) => void = () => {};
+const change = (model: string, runs: KeptRun[], next = all[model].next) => {
+  all[model] = { runs, next };
+  tell(model, all[model]);
+};
+const NAMES = ["time", "load.w", "load.phi", "motor.i"];
+const curves = (n: number, names: string[]) => {
+  const t = Array.from({ length: 101 }, (_, i) => i / 50);
+  const of = (name: string) =>
+    t.map((x) => (name === "motor.i" ? 18 * x * Math.exp(-3 * x) : n * (1 - Math.exp(-3 * x))));
+  return { t, series: Object.fromEntries(names.filter((x) => NAMES.includes(x)).map((x) => [x, of(x)])) };
+};
+const result = (model: string, n: number) => {
+  const kept = all[model].runs.find((r) => r.run === n)!;
+  const failure = kept.failure && { ...kept.failure, text: "the shaft turns too fast", log: "assert\nlog" };
+  return { ...curves(n, NAMES), names: NAMES, kept, ...(failure ? { failure } : {}) };
+};
+
+const actions = {
+  simulate: (
+    _t: number,
+    _i: unknown,
+    _s: unknown,
+    onStage: typeof w.how,
+    model: string,
+    more: { overrides: object },
+  ) => {
+    w.asked.over = more.overrides as Record<string, number>;
+    w.how = onStage;
+    return new Promise((done) => {
+      w.end = (time) => {
+        const n = all[model].next;
+        const stopped = time === undefined ? {} : { failure: { kind: "stopped", time } };
+        change(model, [...all[model].runs, row(n, more.overrides, stopped)], n + 1);
+        done(result(model, n));
+      };
+    });
+  },
+  cancelSimulate: async () => w.end(0.8),
+  keptRuns: async () => all,
+  onKeptRuns: (fn: typeof tell) => ((tell = fn), () => undefined),
+  runResult: async (model: string, n: number) => (w.asked.results.push(`${model} ${n}`), result(model, n)),
+  runCurves: async (_: string, n: number, names: string[]) => curves(n, names),
+  runPicture: async (model: string, n: number, name: string) => (
+    w.asked.pictures.push(`${model} ${n} ${name}`), curves(n, [name])
+  ),
+  removeRuns: async (model: string, numbers: number[], back?: boolean) => {
+    if (back)
+      return change(
+        model,
+        gone
+          .splice(0)
+          .concat(all[model].runs)
+          .sort((a, b) => a.run - b.run),
+      );
+    gone.push(...all[model].runs.filter((r) => numbers.includes(r.run)));
+    change(
+      model,
+      all[model].runs.filter((r) => !numbers.includes(r.run)),
+    );
+  },
+} as unknown as Actions;
+const gone: KeptRun[] = [];
+w.theirs = () => {
+  const n = all.Drive.next;
+  change("Drive", [...all.Drive.runs, row(n, { L: 0.1 }, { who: { name: "Ada", color: 2 }, mine: false })], n + 1);
+};
+
+const number = (id: string, value: number, unit: string) => ({ id, name: id, type: "number", default: value, unit });
+const model = {
+  name: "Drive",
+  entries: [],
+  params: [number("R", 1, "Ω"), number("J", 2, "kg.m2"), number("d", 0.1, "N.m.s/rad")],
+  components: [],
+  connections: [],
+  stopTime: 2,
+} as unknown as StudioModel;
+const look = location.search.includes("look");
+createRoot(document.getElementById("root")!).render(
+  <GuestContext.Provider value={look ? { run: false } : undefined}>
+    <WithFigure actions={actions} model={model} models={["Drive"]} onToast={(t) => ((w.toast = t), 1)} />
+  </GuestContext.Provider>,
+);

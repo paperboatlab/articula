@@ -1,4 +1,4 @@
-// The right card, beside the stage. On the Diagram, Text and 3D tabs it is Simulate: the runs and their plots. On the
+// The right card, beside the stage. On the Diagram, Text and 3D tabs it is Simulate: the runs and their variables. On the
 // Icon tab it holds the icon editor's tools (icon/IconPanel). The kit's Panel keeps both mounted, so each comes back as
 // it was: its scroll, what is typed, a run's plots.
 import { type Message, type NotchOwner, Panel, type usePanelFit, type useToasts } from "@paperboatlab/ui";
@@ -18,6 +18,10 @@ import { usePage } from "../state/page.tsx";
 export type SimulatePanelProps = {
   actions: Actions;
   api: StudioApi;
+  /** Where the figure of the open run goes, how wide it is, and what hears whether it is there. */
+  figureSlot: HTMLElement | null;
+  figureW: number;
+  setFigure: Dispatch<SetStateAction<boolean>>;
   /** The notch's badge says balanced, settled (a Check or its own count): no output is called unwired. */
   balanced: boolean;
   fit: ReturnType<typeof usePanelFit>;
@@ -47,6 +51,8 @@ export function SimulatePanel(o: SimulatePanelProps) {
     actions,
     api,
     balanced,
+    figureSlot,
+    figureW,
     fit,
     icon,
     lastCheck,
@@ -56,6 +62,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     openStop,
     readOnly,
     setChanged,
+    setFigure,
     setLastRun,
     setShapeRun,
     show,
@@ -85,6 +92,8 @@ export function SimulatePanel(o: SimulatePanelProps) {
           children: (
             <Simulate
               slot={simSlot}
+              figure={{ slot: figureSlot, panel: fit.panel("f"), width: figureW, onShown: setFigure }}
+              icon={icon}
               inView={!icon && (!side.hidden || !!side.overlay)}
               actions={actions}
               model={model}

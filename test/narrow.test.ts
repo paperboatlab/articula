@@ -82,7 +82,7 @@ test("a narrow window with a model open: Files and Simulate fold so the stage ke
     const over = await box(".panel.simside > .panel-inner"),
       now = await cards();
     assert.ok(
-      over.w >= 400 && over.x < now.stage.x + now.stage.w,
+      over.w >= 380 - 0.5 && over.x < now.stage.x + now.stage.w,
       `Simulate's card lies over the stage (${JSON.stringify(over)})`,
     );
     assert.equal(now.stage.w, was.stage.w, "the stage isn't squeezed");

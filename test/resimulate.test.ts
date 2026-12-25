@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
+import { cards, ended } from "./run-cards.ts";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("resimulate.test.ts", { omc: true });
@@ -40,9 +41,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
 
     await openNotch(page);
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
-    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
-      timeout: 300_000,
-    });
+    await ended(page, 1);
     assert.equal(await full.getByRole("button", { name: "Re-simulate" }).count(), 0, "nothing changed yet");
 
     // the Parameters group heads the list; k opens to its field
@@ -65,13 +64,13 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     // Re-simulate: no rebuild, the model's k stays 2, the run before dashed in the plot
     await openNotch(page);
     await full.getByRole("button", { name: "Re-simulate" }).click();
+    await ended(page, 2, 120_000);
     await page.waitForFunction(
-      () =>
-        /completed/.test(document.querySelector(".sim-status")?.textContent ?? "") &&
-        !document.querySelector(".notch-peek")?.textContent?.startsWith("Re-simulate"),
+      () => !document.querySelector(".notch-peek")?.textContent?.startsWith("Re-simulate"),
       null,
-      { timeout: 120_000 },
+      { timeout: 10_000 },
     );
+    assert.deepEqual(await cards(page), ["Run 2 · k = 1", "Run 1 · as the model"]);
     await page
       .getByText(/Re-simulated Decay/)
       .first()
@@ -114,7 +113,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
     await full.getByRole("button", { name: "Stop", exact: true }).waitFor();
     await full.getByRole("button", { name: "Simulate", exact: true }).waitFor({ timeout: 300_000 });
-    assert.match(await page.locator(".sim-status").innerText(), /completed/);
+    assert.equal((await cards(page))[0], "Run 3 · k = 5");
     // built again: Re-simulate is back for the next change, and Revert drops it
     if (!(await field.isVisible())) await params.locator(".var-row-head", { hasText: "k" }).click();
     await field.fill("6");

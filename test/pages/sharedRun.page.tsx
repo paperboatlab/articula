@@ -7,9 +7,9 @@ import "../../src/styles.css";
 import "../../src/notch/notch.css";
 import { createRoot } from "react-dom/client";
 import type { StudioModel } from "../../src/model/types.ts";
-import type { KeptRun, SharedRun } from "../../src/omc/omc.ts";
-import { Simulate } from "../../src/simulate/Simulate.tsx";
+import type { KeptRun, KeptRuns, SharedRun } from "../../src/omc/omc.ts";
 import type { Actions } from "../../src/store/index.tsx";
+import { WithFigure } from "./withFigure.tsx";
 
 const w = window as unknown as {
   hear: (run: SharedRun) => void;
@@ -54,12 +54,12 @@ const actions = {
     w.line = fn;
     return () => undefined;
   },
-  keptRuns: async () => list,
-  onKeptRuns: (fn: (model: string, runs: KeptRun[]) => void) => {
+  keptRuns: async () => ({ Motor: { runs: list, next: list.length + 1 } }),
+  onKeptRuns: (fn: (model: string, kept: KeptRuns) => void) => {
     w.keep = (n, who, over, time) => {
       const failure = typeof time === "number" ? { failure: { kind: "stopped", time } } : {};
       list = [...list, { ...row(n, who, over), ...failure }];
-      fn("Motor", list);
+      fn("Motor", { runs: list, next: n + 1 });
     };
     return () => undefined;
   },
@@ -68,6 +68,7 @@ const actions = {
     const kept = list.find((r) => r.run === n);
     return { t: [0, 1], series: curves(n), names: ["emf.w", "emf.tau"], kept, failure: kept?.failure };
   },
+  runPicture: async (_: string, n: number) => ({ t: [0, 40], series: curves(n) }),
   runCurves: async (_: string, n: number, vars: string[]) => {
     w.curves.push([n, vars]);
     return { t: [0, 1], series: Object.fromEntries(Object.entries(curves(n)).filter(([v]) => vars.includes(v))) };
@@ -75,7 +76,7 @@ const actions = {
 } as unknown as Actions;
 
 createRoot(document.getElementById("root")!).render(
-  <Simulate
+  <WithFigure
     actions={actions}
     model={{ name: "Motor", entries: [], params: [], components: [], connections: [] } as unknown as StudioModel}
     models={["Motor"]}

@@ -66,7 +66,7 @@ import { TopBar } from "./shell/TopBar.tsx";
 import { WindowDialogs } from "./shell/WindowDialogs.tsx";
 import { Workbench } from "./shell/Workbench.tsx";
 import { type Doc, openDoc, type Workspace } from "./shell/workspace.ts";
-import { stopCard } from "./simulate/Simulate.tsx";
+import { stopCard } from "./simulate/StopCard.tsx";
 import type { ConsoleTab } from "./state/console.ts";
 import type { Dialog } from "./state/dialogs.ts";
 import { listed, parseWaits } from "./state/messages.ts";
@@ -140,10 +140,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const libClass = shownLib ? (libs.find((l) => l.cls === shownLib) ?? null) : null;
   const [extending, setExtending] = useState<{ cls: string; as: "copy" | "extend" } | null>(null);
   const {
+    figure,
+    figureW,
+    figureWidth,
     fit,
     filesW,
     focusMode,
     laid,
+    setFigure,
+    setFigureW,
     setFilesW,
     setHidden,
     setSheetW,
@@ -817,6 +822,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 exportWhy,
                 fail,
                 extending,
+                figure,
+                figureW,
+                figureWidth,
                 fileSteps,
                 fileWords,
                 fit,
@@ -867,6 +875,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 setChosenFiles,
                 setEditing,
                 setExtending,
+                setFigure,
+                setFigureW,
                 setFilesW,
                 setLastRun,
                 setPopover,

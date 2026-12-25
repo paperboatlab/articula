@@ -19,7 +19,7 @@ import type {
   StudioApi,
   StudioModel,
 } from "../model/types.ts";
-import type { KeptRun, Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
+import type { KeptRun, KeptRuns, Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import type { Curves } from "../simulate/plots.ts";
 import { parseValue } from "../omc/parse.ts";
 import {
@@ -206,15 +206,18 @@ export type Actions = {
   onSharedRun(fn: (run: SharedRun) => void): () => void;
   /** A shared hub's connection, lost and back (OmcClient.onLine); returns stop. */
   onSharedLine(fn: (up: boolean) => void): () => void;
-  /** The runs of `model` that the server keeps, the oldest first: those of every window, and of everybody in a shared
-   *  hub. */
-  keptRuns(model: string): Promise<KeptRun[]>;
-  /** The same, each time they change; returns stop. */
-  onKeptRuns(fn: (model: string, runs: KeptRun[]) => void): () => void;
+  /** The runs that the server keeps of each model: those of every window, and of everybody in a shared hub. */
+  keptRuns(): Promise<Record<string, KeptRuns>>;
+  /** A model's, each time they change; returns stop. */
+  onKeptRuns(fn: (model: string, kept: KeptRuns) => void): () => void;
+  /** Deletes some of a model's runs, by their numbers, or brings those back that were. */
+  removeRuns(model: string, runs: number[], back?: boolean): Promise<void>;
   /** What `simulate` answered of one of them. */
   runResult(model: string, run: number): ReturnType<Actions["simulate"]>;
   /** The curves `vars` of one of them; a variable it lacks is left out. */
   runCurves(model: string, run: number, vars: string[]): Promise<Curves>;
+  /** One curve of one of them, no finer than a card's picture shows. */
+  runPicture(model: string, run: number, name: string): Promise<Curves>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(model: string): Promise<boolean>;
   /** What a run holds each input at while it has no stimulus: its start value, else 0 (1 for true), one for each element
@@ -1335,10 +1338,12 @@ export function useStudioStore(
       cancelSimulate: (run) => omc.cancel(run),
       onSharedRun: (fn) => omc.onRun(fn),
       onSharedLine: (fn) => omc.onLine(fn),
-      keptRuns: (model) => omc.read<{ runs: KeptRun[] }>("runs", { model }).then((r) => r.runs),
+      keptRuns: () => omc.read("runs"),
       onKeptRuns: (fn) => omc.onKept(fn),
       runResult: (model, run) => omc.read("run_result", { model, run }),
       runCurves: (model, run, vars) => omc.read("run_result", { model, run, vars }),
+      runPicture: (model, run, name) => omc.read("run_result", { model, run, vars: [name], points: 54 }),
+      removeRuns: async (model, runs, back) => void (await omc.read("runs_remove", { model, runs, back: !!back })),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
       async heldInputs(model) {
         const as = current.current;

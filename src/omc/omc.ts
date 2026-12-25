@@ -88,6 +88,9 @@ export type KeptRun = {
   mine?: boolean;
 };
 
+/** The runs that the server keeps of a model, the oldest first, and the number its next one gets. */
+export type KeptRuns = { runs: KeptRun[]; next: number };
+
 /** Whether a shared run is over. */
 export const runEnded = (run: SharedRun) => ["done", "failed", "cancelled"].includes(run.stage);
 
@@ -156,7 +159,7 @@ export class OmcClient {
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
-  private readonly keptListeners = new Set<(model: string, runs: KeptRun[]) => void>();
+  private readonly keptListeners = new Set<(model: string, kept: KeptRuns) => void>();
   /** The run that goes, for a listener that comes after it was said. */
   private going: SharedRun | undefined;
   /** The engine's last events, for a listener that comes after them: the server says what holds of the engine as the
@@ -291,7 +294,7 @@ export class OmcClient {
   }
 
   /** `fn` with the runs that the server keeps of a model, each time they change; returns stop. */
-  onKept(fn: (model: string, runs: KeptRun[]) => void): () => void {
+  onKept(fn: (model: string, kept: KeptRuns) => void): () => void {
     this.keptListeners.add(fn);
     return () => void this.keptListeners.delete(fn);
   }
@@ -411,7 +414,7 @@ export class OmcClient {
   }
 
   /** An op that only reads the disk. While omc works on a call it is asked aside: the disk answers at once. */
-  async read<T>(op: string, args: OpArgs): Promise<T> {
+  async read<T>(op: string, args: OpArgs = {}): Promise<T> {
     const asked = { op, ...args };
     const reply = this.waiting.size ? await this.aside({ ...asked, workspace: this.on }) : undefined;
     // no answer, or a refusal: asked again here, which says why
@@ -519,8 +522,8 @@ export class OmcClient {
       return;
     }
     if (msg.op === "runs" && msg.id === undefined) {
-      const { model, runs } = msg as unknown as { model: string; runs: KeptRun[] };
-      for (const l of this.keptListeners) l(model, runs);
+      const { model, runs, next } = msg as unknown as KeptRuns & { model: string };
+      for (const l of this.keptListeners) l(model, { runs, next });
       return;
     }
     if (msg.op === "runtime" && msg.id === undefined) {

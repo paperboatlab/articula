@@ -34,15 +34,23 @@ test("a check: a time plot toggles it; x–y keeps two, x then y, a third replac
 });
 
 test("a new run shows with the one before when the overrides differ; older ones hide", () => {
-  assert.deepEqual([...shownAfter([run(1)])], [1]);
-  assert.deepEqual([...shownAfter([run(1), run(2)])], [2], "the same overrides: the same curve");
-  assert.deepEqual([...shownAfter([run(1), run(2, { k: 1 }), run(3, { k: 2 })])].sort(), [2, 3]);
+  assert.deepEqual([...shownAfter([run(1)], 1)], [1]);
+  assert.deepEqual([...shownAfter([run(1), run(2)], 2)], [2], "the same overrides: the same curve");
+  const three = [run(1), run(2, { k: 1 }), run(3, { k: 2 })];
+  assert.deepEqual([...shownAfter(three, 3)].sort(), [2, 3]);
+  assert.deepEqual([...shownAfter(three, 2)].sort(), [1, 2], "somebody else's came after it");
   assert.equal(runLabel(run(2, { k: 1, mp: 0.3 })), "run 2 · k=1 · mp=0.3");
 });
 
-test("what a plot draws: a colour per variable and the latest run solid in time; a colour per run in x–y", () => {
+test("what a plot draws: a colour per variable and the open run solid in time; a colour per run in x–y", () => {
   const runs = [run(1), run(2, { k: 1 }, 2), run(3, { k: 3 }, 3)];
-  const time = plotSeries({ name: "Plot 1", kind: "time", picks: ["x", "v", "nope"] }, runs, new Set([1, 2, 3]), color);
+  const time = plotSeries(
+    { name: "Plot 1", kind: "time", picks: ["x", "v", "nope"] },
+    runs,
+    new Set([1, 2, 3]),
+    3,
+    color,
+  );
   assert.deepEqual(
     time.map((s) => [s.label, s.color, s.lineStyle ?? "solid"]),
     [
@@ -54,16 +62,25 @@ test("what a plot draws: a colour per variable and the latest run solid in time;
       ["v", "c1", "solid"],
     ],
   );
-  const xy = plotSeries({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, runs, new Set([1, 3]), color);
+  const xy = plotSeries({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, runs, new Set([1, 3]), 3, color);
   assert.deepEqual(
     xy.map((s) => [s.label, s.color, s.lineStyle ?? "solid", s.x, s.y]),
     [
-      ["run 1", "c0", "dashed", [1, 1], [0, -1]],
-      ["run 3 · k=3", "c2", "solid", [1, 3], [0, -3]],
+      ["run 1", "c1", "dashed", [1, 1], [0, -1]],
+      ["run 3 · k=3", "c0", "solid", [1, 3], [0, -3]],
     ],
-    "an older run dashed, as its chip",
   );
-  assert.deepEqual(plotSeries({ name: "P", kind: "xy", picks: ["x"] }, runs, new Set([3]), color), [], "x–y needs two");
+  const older = plotSeries({ name: "Plot 1", kind: "time", picks: ["x"] }, runs, new Set([1]), 1, color);
+  assert.deepEqual(
+    older.map((s) => [s.label, s.lineStyle ?? "solid"]),
+    [["x", "solid"]],
+    "an older run opened is solid",
+  );
+  assert.deepEqual(
+    plotSeries({ name: "P", kind: "xy", picks: ["x"] }, runs, new Set([3]), 3, color),
+    [],
+    "x–y needs two",
+  );
 });
 
 test("the curves a plot needs of the runs it shows: what isn't read yet, and nothing of the run that is all here", () => {

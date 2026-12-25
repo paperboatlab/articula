@@ -1,0 +1,23 @@
+// The cards of the runs in the Simulate panel (src/simulate/RunCards.tsx), as an end to end test reads them.
+import type { Page } from "playwright-core";
+
+const CARD = ".run-list .pb-picture-card";
+
+/** The cards in view, the newest first: "Run 2 · k = 1", and how one ended that didn't reach its end. */
+export const cards = (page: Page) =>
+  page
+    .locator(CARD)
+    .evaluateAll((all) =>
+      all.map((e) => ["b", ".pb-picture-card-sub"].map((s) => e.querySelector(s)?.textContent).join(" · ")),
+    );
+
+/** Waits for a run to be over, however it ended. */
+export const ended = (page: Page, run: number, timeout = 300_000) =>
+  page.locator(`${CARD}:not(:has([aria-busy])) b`, { hasText: new RegExp(`^Run ${run}$`) }).waitFor({ timeout });
+
+/** Presses a run's card: its figure opens, or closes. */
+export const press = (page: Page, run: number) =>
+  page
+    .locator(".run-list")
+    .getByRole("button", { name: new RegExp(`^Run ${run}(?!\\d)`) })
+    .click();

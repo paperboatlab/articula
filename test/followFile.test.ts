@@ -8,6 +8,7 @@ import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { skipServer, startApp, tempDir } from "./browser.ts";
 import { openNotch } from "./notch-open.ts";
+import { cards } from "./run-cards.ts";
 
 const skip = skipServer("followFile.test.ts", { omc: true });
 
@@ -268,12 +269,11 @@ test("code that comes from outside asks to be allowed, and again when it changes
     await page.locator(".notch-peek").getByText("balanced").waitFor({ timeout: 120_000 });
     await openNotch(page);
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
-    const ended = async () => /completed/.test((await page.locator(".sim-status").allInnerTexts()).join());
     await page.waitForTimeout(500);
     write(whole({ d: at(70, -60) }));
     await until("the file shows after the run", async () => {
       if ((await place("d")) === still) return false;
-      assert.ok(await ended(), "the run had ended");
+      assert.deepEqual(await cards(page), ["Run 1 · as the model"], "the run had ended");
       return true;
     });
 

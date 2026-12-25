@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
+import { ended } from "./run-cards.ts";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("setup.test.ts", { omc: true });
@@ -75,9 +76,7 @@ test("Simulation setup (#111): Output and Simulation flags beside the solver, ke
     // the run takes the setup's override: x(1) = e^-1, not e^-2 (the notch is open still: the focus went back to its key)
     await openNotch(page);
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
-    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
-      timeout: 300_000,
-    });
+    await ended(page, 1);
     const x = Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());
     assert.ok(Math.abs(x - Math.exp(-1)) < 0.01, `x(1) = ${x}`);
 
@@ -132,9 +131,7 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
     assert.equal(await heun.getAttribute("aria-checked"), "true");
     assert.equal(await intervals.inputValue(), "40");
     await dlg.getByRole("button", { name: "Simulate", exact: true }).click();
-    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
-      timeout: 300_000,
-    });
+    await ended(page, 1);
     assert.equal(fs.readFileSync(file, "utf8"), text);
   } finally {
     await close();

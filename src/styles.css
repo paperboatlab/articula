@@ -1089,7 +1089,7 @@ body.dragging-card .library {
   min-width: 60px;
 }
 
-/* ---- the right card: Simulate ---- */
+/* ---- the right card: Simulate, and the figure of its open run ---- */
 .simside .panel-body {
   display: flex;
   flex-direction: column;
@@ -1120,17 +1120,6 @@ body.dragging-card .library {
   color: var(--text);
   text-align: right;
 }
-.sim-status {
-  margin: 0;
-  padding: 8px 10px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font: var(--size-meta) var(--font-mono);
-  color: var(--text-muted);
-}
-.sim-status.bad,
 .sim-note.bad {
   color: var(--danger-text);
 }
@@ -1192,7 +1181,88 @@ body.dragging-card .library {
   white-space: pre-wrap;
   word-break: break-word;
 }
-/* the plots (articula#119): their tabs, time or x–y, CSV; the runs kept under them, each a chip */
+/* the figure of the open run, beside the stage (articula#653): what the run had, what stopped it, its plots. While none
+   is open the pane isn't there: it slides on the kit's own panel slide, and its gutter closes with it */
+.figure-slot {
+  display: flex;
+  min-width: 0;
+}
+.figure-slot > .panel {
+  flex: 1;
+}
+.split.stage-figure.fixed > .split-handle {
+  pointer-events: none;
+}
+.split.stage-figure > .split-handle {
+  transition:
+    width var(--slide),
+    visibility 0s;
+}
+.split.stage-figure.away > .split-handle {
+  width: 0;
+  visibility: hidden;
+  transition:
+    width var(--slide),
+    visibility 0s var(--slide-time);
+}
+.split.stage-figure.dragging .panel.side {
+  transition: none;
+}
+.panel.side.figure.away {
+  border-width: 0;
+  visibility: hidden;
+  transition:
+    width var(--slide),
+    border-width 0s var(--slide-time),
+    visibility 0s var(--slide-time);
+}
+.figure .panel-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.run-says {
+  margin: 0;
+  padding: 4px 12px 2px;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex: none;
+  font: var(--size-2xs) var(--font-mono);
+}
+.run-says > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-says .failed {
+  color: var(--danger-text);
+}
+.run-says > small {
+  flex: none;
+  font: inherit;
+  color: var(--text-muted);
+}
+/* the runs, a card each: never more than half of the panel, the variables under them */
+.run-list {
+  flex: 0 1 auto;
+  max-height: 50%;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 8px;
+}
+.run-list .pb-picture-card + .pb-picture-card {
+  margin-top: 2px;
+}
+.run-trace {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+/* the plots (articula#119): their tabs, time or x–y */
 .plot-bar {
   display: flex;
   align-items: center;
@@ -1231,56 +1301,18 @@ body.dragging-card .library {
   flex: 1;
   min-width: 0;
 }
-.plot-runs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  padding: 4px 10px 6px;
-  flex: none;
-  max-height: 80px; /* three rows of up to 20 */
-  overflow-y: auto;
-}
-.run-chip {
-  all: unset;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 1px 8px;
-  border-radius: var(--radius-round);
-  border: 1px solid var(--line);
-  font: var(--size-2xs) var(--font-mono);
-  color: var(--text-muted);
-}
-.run-chip[aria-pressed="true"] {
-  color: var(--text);
-  border-color: var(--line-strong);
-  background: var(--surface-raised);
-}
-.run-chip:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-.run-chip i {
-  width: 14px;
-  height: 0;
-  border-top: 2px solid var(--trace, var(--text-muted));
-}
-.run-chip i.dash {
-  border-top-style: dashed;
-}
 .sim-plot {
-  flex: 1 1 55%;
+  flex: 1;
   min-height: 160px;
   display: flex;
-  padding: 0 10px;
+  padding: 0 10px 10px;
 }
 .sim-plot > * {
   flex: 1;
   min-width: 0;
 }
 .vars {
-  flex: 1 1 45%;
+  flex: 1;
   min-height: 120px;
   display: flex;
   flex-direction: column;

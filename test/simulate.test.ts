@@ -9,14 +9,13 @@ import type { OmcClient, OmcStatus } from "../src/omc/omc.ts";
 import {
   Simulate,
   changedOf,
-  conditionVars,
+  movedTo,
   outputWarnings,
   overridable,
   runSaid,
-  stopWhere,
-  stopWords,
   tookOf,
 } from "../src/simulate/Simulate.tsx";
+import { conditionVars, stopWhere, stopWords } from "../src/simulate/StopCard.tsx";
 import { useStudioStore, type Actions } from "../src/store/index.tsx";
 
 const STATUS: OmcStatus = { state: "ready", version: "OpenModelica 1.27.0" };
@@ -64,6 +63,13 @@ test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and th
     { model: "Pendulum", stop: 1, inputs: {}, overrides: { alpha0: 0.3 }, rerun: true },
     { model: "Pendulum", stop: 1, inputs: {} },
   ]);
+});
+
+test("another run opened: the parameters are its own, and what was changed and not run yet stays", () => {
+  assert.deepEqual(movedTo({ J: 0.3 }, {}, {}), { J: 0.3 });
+  assert.deepEqual(movedTo({ J: 0.3 }, { d: 0.2 }, { d: 0.2 }), { J: 0.3 }, "the values of the run before don't come");
+  assert.deepEqual(movedTo({ J: 0.3 }, { d: 0.2, J: 0.5 }, { d: 0.2 }), { J: 0.5 });
+  assert.deepEqual(movedTo({ d: 0.1 }, {}, { d: 0.2 }), {}, "back to the model's value is a change too");
 });
 
 test("what Re-simulate would change: the overrides that differ from the shown run's", () => {

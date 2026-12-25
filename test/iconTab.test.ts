@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { CTRL, skipServer, startApp, tempDir } from "./browser.ts";
+import { ended } from "./run-cards.ts";
 
 const skip = skipServer("iconTab.test.ts", { omc: true });
 const KEY = CTRL === "Ctrl" ? "Control" : "Meta";
@@ -45,20 +46,20 @@ test("the Icon tab's tools are in the right panel, and Simulate comes back as it
     const layers = page.locator('[aria-label="Layers"] > .item-row');
     const names = () => layers.locator("b").allInnerTexts();
     const onCanvas = page.getByRole("toolbar", { name: "Drawing tools" }).and(page.locator(".pb-toolbar"));
-    const completed = panel.getByText(/completed in/);
+    const run = panel.getByText("Run 1", { exact: true });
 
     // a run and a typed value on the Diagram tab
     await view("Diagram").waitFor({ timeout: 120_000 });
     await page.keyboard.press(`${KEY}+r`);
-    await completed.waitFor({ timeout: 180_000 });
+    await ended(page, 1);
 
     await view("Icon").click();
     await layers.first().waitFor({ timeout: 60_000 });
     assert.deepEqual(await names(), ["LP", "Ellipse", "Line", "Line", "Rectangle"], "front to back");
-    assert.equal(await completed.isVisible(), false, "Simulate is out of the panel");
+    assert.equal(await run.isVisible(), false, "Simulate is out of the panel");
     assert.equal(await onCanvas.count(), 0, "with the panel open the canvas has no tool bar");
     await view("Diagram").click();
-    await completed.waitFor();
+    await run.waitFor();
     await view("Icon").click();
 
     // several chosen: one change goes to all of them, and both views of the choice agree
@@ -135,7 +136,7 @@ test("the Icon tab's tools are in the right panel, and Simulate comes back as it
     assert.equal(await layers.count(), 6);
     await page.keyboard.press(`${KEY}+r`);
     await page.getByRole("radio", { name: "Diagram", checked: true }).waitFor({ timeout: 60_000 });
-    await completed.waitFor({ timeout: 180_000 });
+    await ended(page, 2);
     await view("Icon").click();
     assert.equal(await layers.count(), 6, "the drawing came back with the tab");
   } finally {

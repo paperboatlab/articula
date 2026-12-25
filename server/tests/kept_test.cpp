@@ -145,7 +145,7 @@ TEST_CASE("a small picture of a curve has its turns and its ends", "[kept]") {
   const Home home("articula_kept_picture");
   mo::Kept kept;
   json t = json::array(), w = json::array();
-  for (int i = 0; i < 10000; ++i) t.push_back(i), w.push_back(i == 7777 ? 9 : i == 12 ? json() : json(i % 2));
+  for (int i = 0; i < 10000; ++i) t.push_back(i), w.push_back(i == 7777 ? json(9) : i == 12 ? json() : json(i % 2));
   kept.add(kept.folder(), {.model = "Drive"},
            {{"t", t}, {"series", {{"w", w}, {"k", json(std::vector<int>(10000, 5))}}}, {"names", {"w", "k"}}});
   const json some = kept.result("Drive", 1, {}, {"w", "k"}, 50);

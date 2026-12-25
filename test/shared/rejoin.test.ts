@@ -6,17 +6,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 import type { Page } from "playwright-core";
+import { cards, ended } from "../run-cards.ts";
 import { needs } from "./needs.ts";
 import { threeInAHub } from "./room.ts";
-import { openText, until } from "./text.ts";
+import { openText } from "./text.ts";
 
 const skip = needs("share", "guestRules", "liveRoutes", "liveText");
 
 const simulate = (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event("articula:simulate")));
 const stopKey = (page: Page) => page.getByRole("button", { name: "Stop", exact: true }).first();
-const said = async (page: Page) => (await page.locator(".sim-status").allTextContents()).join("");
-const completes = async (page: Page, what: string) =>
-  assert.ok(await until(async () => /^completed/.test(await said(page)), 90_000), `${what}: ${await said(page)}`);
+/** The run `n` of the pendulum came to its end, and is the newest here. */
+const completes = async (page: Page, n: number, what: string) => {
+  await ended(page, n, 90_000).catch(() => undefined);
+  const [newest] = await cards(page);
+  assert.match(newest ?? "no run", new RegExp(`^Run ${n} · (Ada · |Ben · )?as the model$`), what);
+};
 const offline = (page: Page, off: boolean) => page.context().setOffline(off);
 const banner = (page: Page) => page.getByRole("status").filter({ hasText: "No connection · You can keep typing" });
 
@@ -65,7 +69,7 @@ test("off and on again, or a closed socket: the files are read again and Simulat
   await row("Base.mo").waitFor({ timeout: 30_000 });
 
   await simulate(ada.page);
-  await completes(ada.page, "Simulate after two drops");
+  await completes(ada.page, 1, "Simulate after two drops");
   assert.deepEqual(ada.errors, []);
 });
 
@@ -77,9 +81,9 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
   await stopKey(ada.page).waitFor({ timeout: 30_000 });
   await offline(ada.page, true);
   await stopKey(ada.page).waitFor({ state: "detached" });
-  await completes(ben.page, "Ben's own");
+  await completes(ben.page, 1, "Ben's own");
   await offline(ada.page, false);
-  await completes(ada.page, "what Ada watched");
+  await completes(ada.page, 1, "what Ada watched");
 
   // her own: the request fails and isn't sent again; the run ends while she is away and gives its result by its number
   await simulate(ada.page);
@@ -88,7 +92,7 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
   await ada.page.getByText("Articula's server went away").first().waitFor();
   await stopKey(ben.page).waitFor({ state: "detached" });
   await offline(ada.page, false);
-  await completes(ada.page, "her own run");
+  await completes(ada.page, 2, "her own run");
   assert.equal(
     await ada.page.evaluate(() => (window as unknown as { asked: number }).asked),
     1,
@@ -105,6 +109,6 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
   fs.writeFileSync(path.join(hub.root, "Arm.mo"), "model Arm\nend Arm;\n");
   await ada.page.locator(`.file-row[data-path$="/Arm.mo"]`).waitFor({ timeout: 30_000 });
   assert.equal(await stopKey(ada.page).count(), 0);
-  assert.doesNotMatch(await said(ada.page), /…/);
+  assert.equal(await ada.page.locator(".run-list [aria-busy]").count(), 0);
   assert.deepEqual(ada.errors, []);
 });

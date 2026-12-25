@@ -444,6 +444,16 @@
       "title": "{who} stopped the simulation of {model}"
     },
     {
+      "id": "articula.msg.run-deleted",
+      "kind": "message",
+      "title": "Run {run} of {model} deleted"
+    },
+    {
+      "id": "articula.msg.runs-deleted",
+      "kind": "message",
+      "title": "{count} runs of {model} deleted"
+    },
+    {
       "id": "articula.msg.simulation-cancelled",
       "kind": "message",
       "title": "Simulation stopped"

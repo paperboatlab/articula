@@ -62,7 +62,7 @@ namespace {
 // The kind a .mo declares, for the rail's glyph: skip comments, `within` and a leading
 // partial/expandable/operator/pure, then take the class keyword.
 std::string class_kind(const fs::path& file) {
-  std::ifstream in(file);
+  std::ifstream in = open_file(file);
   std::string line;
   while (std::getline(in, line)) {
     const std::size_t first = line.find_first_not_of(" \t\r");
@@ -86,7 +86,7 @@ std::string class_kind(const fs::path& file) {
 // A package's package.order: the class names in the order it lists them (none when there is no file).
 std::vector<std::string> package_order(const fs::path& dir) {
   std::vector<std::string> names;
-  std::ifstream in(dir / "package.order");
+  std::ifstream in = open_file(dir / "package.order");
   for (std::string line; std::getline(in, line);) {
     const std::size_t first = line.find_first_not_of(" \t\r");
     if (first != std::string::npos) names.push_back(line.substr(first, line.find_last_not_of(" \t\r") - first + 1));
@@ -244,6 +244,10 @@ fs::path refuse_outside_workspace(const fs::path& path, bool root_ok = false) {
   return real;
 }
 
+// A file or a folder of the workspace, by the path refuse_outside_workspace gave, to make, move or remove: beneath its
+// folder, in a shared hub beneath the hub and through no link.
+files::Beneath at(const fs::path& path) { return files::Beneath::to_write(path); }
+
 // ── The trash (paperboat-ui#205): Delete… moves a class or a package there, and it comes back (Restore, Ctrl Z in
 // Files). In a hub the hub's `.paperboat/trash/`, shared with Malachite and Julix; in a folder `.articula/trash/`.
 /** How long the trash keeps things, in ms (null: until emptied): 30 days in a folder, a hub's `keep` in a hub. */
@@ -341,7 +345,7 @@ json op_create_class(const json& in) {
   }
   Undo undo;
   write_file(file, text);
-  undo.add([file] { fs::remove(file); });
+  undo.add([file] { at(file).remove(); });
 
   // package.order, when the file landed in a package: keep what is there and add the name.
   const fs::path dir = file.parent_path();
@@ -349,7 +353,7 @@ json op_create_class(const json& in) {
     const fs::path order_file = order_of(dir);
     std::vector<std::string> order;
     if (fs::exists(order_file)) {
-      std::ifstream order_in(order_file);
+      std::ifstream order_in = open_file(order_file);
       std::string line;
       while (std::getline(order_in, line)) {
         const std::size_t first = line.find_first_not_of(" \t\r");
@@ -379,7 +383,7 @@ void order_add(const fs::path& dir, const std::string& name) {
   const FileHold held(order_file);
   std::vector<std::string> lines;
   if (fs::exists(order_file)) {
-    std::ifstream in(order_file);
+    std::ifstream in = open_file(order_file);
     for (std::string line; std::getline(in, line);) {
       const std::size_t first = line.find_first_not_of(" \t\r");
       if (first != std::string::npos) lines.push_back(line.substr(first, line.find_last_not_of(" \t\r") - first + 1));
@@ -394,7 +398,7 @@ void order_remove(const fs::path& dir, const std::string& name) {
   const fs::path order_file = order_of(dir);
   const FileHold held(order_file);
   if (!fs::exists(order_file)) return;
-  std::ifstream in(order_file);
+  std::ifstream in = open_file(order_file);
   std::vector<std::string> lines;
   bool found = false;
   for (std::string line; std::getline(in, line);) {
@@ -415,7 +419,7 @@ void order_rename(const fs::path& dir, const std::string& from, const std::strin
   std::vector<std::string> lines;
   bool found = false;
   if (fs::exists(order_file)) {
-    std::ifstream in(order_file);
+    std::ifstream in = open_file(order_file);
     for (std::string line; std::getline(in, line);) {
       const std::size_t first = line.find_first_not_of(" \t\r");
       if (first == std::string::npos) continue;
@@ -443,9 +447,9 @@ json op_new_package(const json& in) {
   const fs::path dir = refuse_outside_workspace(refuse_outside_workspace(fs::absolute(parent), true) / name);
   refuse_in_example(dir);
   if (fs::exists(dir)) throw say("articula.msg.already-exists", {{"path", dir.string()}});
-  fs::create_directories(dir);
+  if (!at(dir).make_folder()) throw say("articula.msg.already-exists", {{"path", dir.string()}});
   Undo undo;
-  undo.add([dir] { fs::remove_all(dir); });  // made here: it wasn't there
+  undo.add([dir] { at(dir).remove(); });  // made here: it wasn't there
   write_file(dir / "package.mo", (within.empty() ? "" : "within " + within + ";\n\n") + "package " + name +
                                      "\n  \"A new package.\"\nend " + name + ";\n");
   write_file(dir / "package.order", "");
@@ -472,7 +476,7 @@ json op_duplicate_class(const json& in) {
   Undo undo;
   // the chosen class only: another one in the file would be defined twice (#421)
   write_file(target, std::regex_replace(only_class(read_whole(file), name), word, new_name));
-  undo.add([target] { fs::remove(target); });
+  undo.add([target] { at(target).remove(); });
   if (fs::exists(file.parent_path() / "package.mo")) order_add(file.parent_path(), new_name);
   undo.keep();
   return {{"file", target.string()}, {"model", within.empty() ? new_name : within + "." + new_name}};
@@ -502,8 +506,8 @@ json op_rename_class(const json& in) {
   write_file(file, std::regex_replace(text, std::regex("\\b" + name + "\\b"), new_name));
   undo.add([file, text] { write_file(file, text); });
   held.check();
-  fs::rename(file, target);
-  undo.add([file, target] { fs::rename(target, file); });
+  if (!at(file).rename_new(at(target))) throw trash::Refused(in_root(target) + " is there now", "taken");
+  undo.add([file, target] { at(target).rename(at(file)); });
   if (fs::exists(file.parent_path() / "package.mo")) order_rename(file.parent_path(), name, new_name);
   undo.keep();
   return {{"file", target.string()}, {"model", within.empty() ? new_name : within + "." + new_name}};
@@ -668,7 +672,7 @@ json op_read_file(Omc& omc, const json& in) {
   if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "read_file needs a file"}});
   if (fs::path(file_name).extension() != ".mo") throw say("articula.msg.read-mo-only");
   const fs::path file = readable(omc, fs::absolute(file_name));
-  std::ifstream source(file);
+  std::ifstream source = open_file(file);
   if (!source) throw say("articula.msg.no-file", {{"path", file.string()}});
   return {{"text", as_utf8(std::string((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>()))}};
 }
@@ -725,8 +729,8 @@ json op_move_class(const json& in) {
   write_file(file, text);
   undo.add([file, was] { write_file(file, was); });
   held.check();
-  fs::rename(file, target);
-  undo.add([file, target] { fs::rename(target, file); });
+  if (!at(file).rename_new(at(target))) throw trash::Refused(in_root(target) + " is there now", "taken");
+  undo.add([file, target] { at(target).rename(at(file)); });
   const std::string name = file.stem().string();
   if (fs::exists(file.parent_path() / "package.mo")) {
     const fs::path order_file = order_of(file.parent_path());
@@ -1020,14 +1024,11 @@ json op_results_app(const json& in) {
 // A file of the workspace as it is on disk, its first `most` bytes (GET /api/file, the preview of another app's file).
 std::string workspace_file(const std::string& path, std::size_t most) {
   const fs::path file = file_in_workspace(path);
-  std::error_code ec;
-  const auto size = fs::file_size(file, ec);
-  std::ifstream in(file, std::ios::binary);
-  if (ec || !in) throw say("articula.msg.no-file", {{"path", file.string()}});
-  std::string bytes(static_cast<std::size_t>(std::min<std::uintmax_t>(size, most)), '\0');
-  in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-  bytes.resize(static_cast<std::size_t>(in.gcount()));
-  return bytes;
+  try {
+    return files::Beneath::to_read(file).whole(most);
+  } catch (const std::runtime_error&) {
+    throw say("articula.msg.no-file", {{"path", file.string()}});
+  }
 }
 
 // What screenshots/ holds, for the name the next Save offers and its question before it replaces one (the page's own
@@ -1066,7 +1067,7 @@ json op_save_screenshot(const std::string& name, const std::string& bytes) {
     return !at_or_inside(real_path(dir), real_path(p.root)) || fs::is_symlink(fs::symlink_status(file, ec));
   };
   if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
-  fs::create_directories(dir);
+  at(file).make_parents();
   if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
   write_file(file, bytes);
   return {{"path", "screenshots/" + name}};

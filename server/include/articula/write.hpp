@@ -2,11 +2,14 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
+
+#include <paperboat/files/files.hpp>
 
 #include "articula/said.hpp"
 
@@ -22,7 +25,7 @@ struct Unwritten : Said {
 // checked (open, write, sync, close), and that file is renamed over it: a failure leaves the old file whole, removes
 // the temporary one and throws `articula.msg.cannot-write` with the reason. A link is followed, so what it points to
 // is replaced and the link stays. A file the user may not write is refused (the rename alone would replace it), and a
-// file that was there keeps its mode.
+// file that was there keeps its mode. In a shared hub no link is followed, on the way to the file or in its place.
 void write_file(const std::filesystem::path& file, std::string_view bytes);
 
 // As write_file, but only over the bytes `was` (none: where there is no file). False, and nothing is written, when
@@ -58,7 +61,8 @@ class FileHold {
   static constexpr std::chrono::milliseconds kLeft{5000};
 
  private:
-  std::filesystem::path file_, mark_;  // no mark: the file's folder isn't there, so nothing is
+  std::filesystem::path file_;
+  std::optional<paperboat::files::Beneath> mark_;  // none: the file's folder isn't there, so nothing is
   std::string said_;
 };
 
@@ -67,6 +71,10 @@ bool is_hold(const std::filesystem::path& file);
 
 // For a test: called when a write's bytes are on the disk, right before they take the file's place.
 extern std::function<void(const std::filesystem::path& file)> about_to_replace;
+
+// A file to read, the one way the server opens a user's: beneath its folder, in a shared hub beneath the hub and through no
+// link (paperboat::files). A stream that isn't open when it can't be.
+std::ifstream open_file(const std::filesystem::path& file);
 
 // A file's bytes, all of them or none (throws `articula.msg.no-file`): what is written from it is never cut short.
 std::string read_whole(const std::filesystem::path& file);

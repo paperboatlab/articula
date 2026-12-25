@@ -87,6 +87,18 @@ std::string long_class(const std::string& name, const std::string& within = "") 
 
 }  // namespace
 
+TEST_CASE("a file that isn't there is not read as an empty one", "[articula]") {
+  const Store store;
+  put(store.base / "Empty.mo", "");
+  CHECK(mo::open_file(store.base / "Empty.mo").good());
+  CHECK(mo::read_whole(store.base / "Empty.mo").empty());
+  for (const fs::path& none : {store.base / "None.mo", store.base / "none" / "Tank.mo"}) {
+    CHECK(mo::open_file(none).fail());
+    CHECK_THROWS_WITH(mo::read_whole(none),
+                      Catch::Matchers::ContainsSubstring("None.mo") || Catch::Matchers::ContainsSubstring("Tank.mo"));
+  }
+}
+
 TEST_CASE("a write over a read-only file is refused, and the file stays as it was (#412)", "[articula]") {
   const Store store;
   const fs::path ws = store.base / "ws";

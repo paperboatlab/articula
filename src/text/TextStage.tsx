@@ -634,7 +634,7 @@ function FileStage({
       {gone &&
         createPortal(
           <ChangedOnDisk
-            name={name ?? model.name}
+            name={fileOf(model)}
             gone
             since="Text read it, and what you typed isn't saved"
             onKeep={() => {

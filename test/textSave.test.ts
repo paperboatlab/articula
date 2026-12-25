@@ -128,3 +128,32 @@ test("a file with Windows line endings keeps them when another program changes i
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a file that is gone is asked about by its name, and written again only once the person says so", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tsave-"));
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.goto(await buildPage("textSave", dir));
+    await page.locator(".cm-line", { hasText: "Real x" }).click();
+    await page.keyboard.type("// m");
+    await page.evaluate(() => {
+      window.state.gone = true;
+    });
+    const asks = page.getByRole("dialog", { name: "A.mo isn't there any more" });
+    await page.keyboard.press("ControlOrMeta+s");
+    await asks.waitFor({ timeout: 5000 });
+    await page.keyboard.press("Escape");
+    await asks.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => window.state.writes.length), 0);
+    await page.keyboard.press("ControlOrMeta+s");
+    await asks.getByRole("button", { name: "Save it again" }).click();
+    await page.waitForFunction(() => window.state.writes.length === 1);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

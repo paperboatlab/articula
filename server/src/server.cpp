@@ -498,6 +498,7 @@ const std::map<std::string, Op>& ops() {
       {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
       {"runs", {.run = route(op_runs), .disk_only = true}},
       {"run_result", {.run = route(op_run_result), .disk_only = true}},
+      {"runs_remove", {.run = route(op_runs_remove), .disk_only = true}},
   };
   return table;
 }
@@ -624,7 +625,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
             "move_class, read_file, save, catch_up, check_model, instantiate_model, get_messages, parse_text, icon, "
             "diagram, "
-            "put_back, add_graphic, set_icon, generate, export, simulate, runs, run_result, cancel"}});
+            "put_back, add_graphic, set_icon, generate, export, simulate, runs, run_result, runs_remove, cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
@@ -845,9 +846,12 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   // a run was kept, or made room for one: every page has the model's list as it is now
   server_state().kept.changed = [&](const std::string& model) {
     std::lock_guard lock(mutex);
-    for (const auto& [_, page] : clients)
-      page.out->say(
-          wire(json{{"op", "runs"}, {"model", model}, {"runs", server_state().kept.list(model, page.person)}}));
+    for (const auto& [_, page] : clients) {
+      json said = server_state().kept.list(model, page.person);
+      said["op"] = "runs";
+      said["model"] = model;
+      page.out->say(wire(said));
+    }
   };
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {

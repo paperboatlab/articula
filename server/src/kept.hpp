@@ -48,13 +48,17 @@ class Kept {
   // of the list; null when another folder was opened meanwhile. One that is `unchanged` and like the last of its model
   // is that one over again: its row, and none is added.
   nlohmann::json add(int folder, const About& about, const nlohmann::json& result);
-  // The runs of `model`, the oldest first, as the page of `person` hears them:
-  // [{run, at, ms, start, stop, rows, over, failure?: {kind, time?}, who?, mine?}].
+  // The runs of `model`, the oldest first, as the page of `person` hears them, and the number that its next one gets:
+  // {runs: [{run, at, ms, start, stop, rows, over, failure?: {kind, time?}, who?, mine?}], next}.
   nlohmann::json list(const std::string& model, const Person& person) const;
-  // What `simulate` answered of a run, with its row as `kept`; only `t` and the `series` of `vars` when those are named.
-  // A name the run lacks is left out. Throws run-gone.
-  nlohmann::json result(const std::string& model, int run, const Person& person,
-                        const nlohmann::json& vars = nullptr) const;
+  // The same of every model that ran: {model: {runs, next}}.
+  nlohmann::json lists(const Person& person) const;
+  // What `simulate` answered of a run, with its row as `kept`; only `t` and the `series` of `vars` when those are named,
+  // and of their rows only what a small picture shows, `points` across. A name the run lacks is left out. Throws run-gone.
+  nlohmann::json result(const std::string& model, int run, const Person& person, const nlohmann::json& vars = nullptr,
+                        int points = 0) const;
+  // Deletes some of a model's runs, or brings those back that were: a deleted one is the first to make room.
+  void remove(const std::string& model, const std::vector<int>& runs, bool back = false);
   // Another folder is opened, or the server ends: none is kept.
   void clear();
 
@@ -68,8 +72,12 @@ class Kept {
     std::filesystem::path file = {};
     std::uintmax_t bytes = 0;
     std::uint64_t order = 0;  // among all models' runs
+    bool gone = false;        // deleted, and still here to bring back
+    // whether it makes room before `other`
+    bool goes_before(const Run& other) const { return gone != other.gone ? gone : order < other.order; }
   };
   static nlohmann::json row(const Run& run, const Person& person);
+  nlohmann::json listed(const std::string& model, const Person& person) const;
   void drop(std::vector<Run>& runs, std::size_t at);
   std::filesystem::path place();
 

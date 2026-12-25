@@ -39,7 +39,7 @@ json a_run(double k, std::size_t rows = 3) {
 
 std::vector<int> numbers(const mo::Kept& kept, const std::string& model) {
   std::vector<int> out;
-  for (const json& row : kept.list(model, {})) out.push_back(row["run"]);
+  for (const json& row : kept.list(model, {})["runs"]) out.push_back(row["run"]);
   return out;
 }
 
@@ -86,11 +86,13 @@ TEST_CASE("a run is read back as it ended, whole or some of its curves", "[kept]
                     {"who", {{"name", "Ada"}, {"color", 2}}},
                     {"mine", true}});
   CHECK(told == std::vector<std::string>{"Drive"});
-  CHECK(kept.list("Drive", bo)[0]["mine"] == false);
-  CHECK(kept.list("Other", bo).empty());
+  CHECK(kept.list("Drive", bo)["runs"][0]["mine"] == false);
+  CHECK(kept.list("Drive", bo)["next"] == 2);
+  CHECK(kept.list("Other", bo) == json{{"runs", json::array()}, {"next", 1}});
+  CHECK(kept.lists(bo) == json{{"Drive", kept.list("Drive", bo)}});
 
   json whole = kept.result("Drive", 1, bo);
-  CHECK(whole["kept"] == kept.list("Drive", bo)[0]);
+  CHECK(whole["kept"] == kept.list("Drive", bo)["runs"][0]);
   whole.erase("kept");
   CHECK(whole.dump() == run.dump());  // to the last digit and the sign of 0
   const json some = kept.result("Drive", 1, ada, {"load.w", "J", "gone"});
@@ -139,6 +141,55 @@ TEST_CASE("the newest 20 runs of each model are kept, and a number is given once
   CHECK(home.files().first == 21);
 }
 
+TEST_CASE("a small picture of a curve has its turns and its ends", "[kept]") {
+  const Home home("articula_kept_picture");
+  mo::Kept kept;
+  json t = json::array(), w = json::array();
+  for (int i = 0; i < 10000; ++i) t.push_back(i), w.push_back(i == 7777 ? 9 : i == 12 ? json() : json(i % 2));
+  kept.add(kept.folder(), {.model = "Drive"},
+           {{"t", t}, {"series", {{"w", w}, {"k", json(std::vector<int>(10000, 5))}}}, {"names", {"w", "k"}}});
+  const json some = kept.result("Drive", 1, {}, {"w", "k"}, 50);
+  CHECK(some["t"].size() >= 100);
+  CHECK(some["t"].size() <= 102);
+  CHECK(some["t"].front() == 0.0);
+  CHECK(some["t"].back() == 9999.0);
+  CHECK(some["series"]["w"].size() == some["t"].size());
+  CHECK(some["series"]["k"] == json(std::vector<int>(some["t"].size(), 5)));
+  const auto top = std::ranges::find(some["series"]["w"], json(9.0));
+  REQUIRE(top != some["series"]["w"].end());
+  CHECK(some["t"][static_cast<std::size_t>(top - some["series"]["w"].begin())] == 7777.0);
+  CHECK(kept.result("Drive", 1, {}, {"w"}, 5000)["t"].size() == 10000);  // no more than there are: every row
+  CHECK(kept.result("Drive", 1, {}, {"w"}, -1)["t"].size() == 10000);
+}
+
+TEST_CASE("a deleted run can be brought back until it makes room for a new one", "[kept]") {
+  const Home home("articula_kept_deleted");
+  mo::Kept kept;
+  int told = 0;
+  for (int i = 1; i <= 20; ++i) kept.add(kept.folder(), {.model = "Drive", .setup = "s"}, a_run(i));
+  kept.changed = [&](const std::string&) { ++told; };
+  kept.remove("Drive", {2, 20, 99});
+  CHECK(told == 1);
+  CHECK(numbers(kept, "Drive").size() == 18);
+  CHECK(kept.list("Drive", {})["next"] == 21);
+  CHECK(refused([&] { kept.result("Drive", 20, {}); }) == "articula.msg.run-gone");
+  kept.remove("Drive", {20, 1}, true);
+  CHECK(told == 2);
+  CHECK(kept.result("Drive", 20, {})["series"]["w"][0] == 20.0);
+  // a new one takes the place of the deleted one, not of the oldest
+  kept.add(kept.folder(), {.model = "Drive"}, a_run(21));
+  CHECK(numbers(kept, "Drive").front() == 1);
+  CHECK(numbers(kept, "Drive").size() == 20);
+  told = 0;
+  kept.remove("Drive", {2}, true);
+  kept.remove("Tank", {1});
+  CHECK(told == 0);
+  // the same again is a run of its own when the one before was deleted
+  kept.remove("Drive", {21});
+  json again = a_run(21);
+  CHECK(kept.add(kept.folder(), {.model = "Drive", .unchanged = true}, again)["run"] == 22);
+}
+
 TEST_CASE("large runs make room for a new one, the oldest first, and the new one always stays", "[kept]") {
   const Home home("articula_kept_large");
   constexpr std::size_t rows = 1000;  // 16 kB a run: the time and a curve
@@ -168,7 +219,7 @@ TEST_CASE("the runs go as the folder closes, and one of the folder before is not
   kept.clear();
   CHECK(home.files().first == 0);
   CHECK(fs::is_empty(home.runs()));
-  CHECK(kept.list("Drive", {}).empty());
+  CHECK(kept.lists({}).empty());
   CHECK(refused([&] { kept.result("Drive", 1, {}); }) == "articula.msg.run-gone");
   CHECK(kept.add(before, {.model = "Drive"}, a_run(2)).is_null());
   CHECK(kept.add(kept.folder(), {.model = "Drive"}, a_run(3))["run"] == 1);

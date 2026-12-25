@@ -135,21 +135,32 @@ Written write_run(const fs::path& file, const json& result) {
   return {columns_at(line.size()) + columns.size() * t.size() * sizeof(double), t.size()};
 }
 
-// `vars`: null for all of the run.
-json read_run(std::ifstream& in, const json& vars) {
+// The rows that a picture `points` across shows of `v`: in each stretch the least and the greatest.
+void add_turns(std::set<std::size_t>& rows, const Column& v, std::size_t points) {
+  const auto less = [](double a, double b) { return std::isnan(b) ? !std::isnan(a) : a < b; };  // no number: last
+  const auto more = [](double a, double b) { return std::isnan(b) ? !std::isnan(a) : a > b; };
+  for (std::size_t p = 0; p < points; ++p) {
+    const auto from = v.begin() + static_cast<std::ptrdiff_t>(p * v.size() / points),
+               to = v.begin() + static_cast<std::ptrdiff_t>((p + 1) * v.size() / points);
+    if (from == to) continue;
+    rows.insert(static_cast<std::size_t>(std::min_element(from, to, less) - v.begin()));
+    rows.insert(static_cast<std::size_t>(std::min_element(from, to, more) - v.begin()));
+  }
+}
+
+// `vars`: null for all of the run. `points`: 0 for every row.
+json read_run(std::ifstream& in, const json& vars, std::size_t points) {
   std::string line;
   std::getline(in, line);
   json head = json::parse(line, nullptr, false);
   if (!in || !head.is_object()) throw say("articula.msg.run-gone");
   const std::size_t rows = head["rows"].get<std::size_t>();
-  const auto column = [&](std::size_t i) {
+  const auto read = [&](std::size_t i) {
     Column v(rows);
     in.seekg(static_cast<std::streamoff>(columns_at(line.size()) + i * rows * sizeof(double)));
     in.read(reinterpret_cast<char*>(v.data()), static_cast<std::streamsize>(rows * sizeof(double)));
     if (!in) throw say("articula.msg.run-gone");
-    json out = json::array();
-    for (const double x : v) out.push_back(number(x));
-    return out;
+    return v;
   };
   std::optional<std::set<std::string>> wanted;
   if (vars.is_array()) {
@@ -157,12 +168,29 @@ json read_run(std::ifstream& in, const json& vars) {
     for (const json& name : vars)
       if (name.is_string()) wanted->insert(name.get<std::string>());
   }
+  const auto asked = [&](std::size_t i) { return !wanted || wanted->contains(head["names"][i].get<std::string>()); };
+  std::set<std::size_t> some;  // the rows to answer, when not all
+  if (points && rows > 2 * points) {
+    some = {0, rows - 1};
+    for (std::size_t i = 0; i < head["names"].size(); ++i)
+      if (const json& at = head["at"][i]; asked(i) && !at.is_array())
+        add_turns(some, read(at.get<std::size_t>()), points);
+  }
+  const auto column = [&](std::size_t i) {
+    const Column v = read(i);
+    json out = json::array();
+    if (some.empty())
+      for (const double x : v) out.push_back(number(x));
+    for (const std::size_t row : some) out.push_back(number(v[row]));
+    return out;
+  };
   json series = json::object();
   for (std::size_t i = 0; i < head["names"].size(); ++i) {
-    const std::string name = head["names"][i];
-    if (wanted && !wanted->contains(name)) continue;
+    if (!asked(i)) continue;
     const json& at = head["at"][i];
-    series[name] = at.is_array() ? json(std::vector<json>(rows, at[0])) : column(at.get<std::size_t>());
+    series[head["names"][i].get<std::string>()] =
+        at.is_array() ? json(std::vector<json>(some.empty() ? rows : some.size(), at[0]))
+                      : column(at.get<std::size_t>());
   }
   json out = wanted ? json::object() : std::move(head);
   out.erase("at");
@@ -209,7 +237,7 @@ json Kept::add(int folder, const About& about, const json& result) {
     std::lock_guard lock(mutex_);
     if (folder != folder_) return nullptr;
     if (const auto own = runs_.find(about.model); about.unchanged && own != runs_.end() && !own->second.empty())
-      if (const Run& last = own->second.back(); last.about.setup == about.setup && last.over == run.over)
+      if (const Run& last = own->second.back(); !last.gone && last.about.setup == about.setup && last.over == run.over)
         return row(last, about.who);
     run.order = ++made_;
     run.file = place() / (std::to_string(run.order) + ".run");
@@ -234,20 +262,22 @@ json Kept::add(int folder, const About& about, const json& result) {
     bytes_ += run.bytes;
     auto& own = runs_[about.model];
     own.push_back(run);
-    if (own.size() > kRuns) drop(own, 0);
+    if (own.size() > kRuns)
+      drop(own, static_cast<std::size_t>(std::ranges::min_element(own, &Run::goes_before) - own.begin()));
     // on a disk that is nearly full they take no more than half of what is left
     std::error_code ec;
     const auto space = fs::space(run.file.parent_path(), ec);
     const std::uintmax_t most = ec ? most_ : std::min(most_, (space.available + bytes_) / 2);
     while (bytes_ > most) {
-      auto oldest = runs_.end();
-      for (auto it = runs_.begin(); it != runs_.end(); ++it)
-        if (!it->second.empty() && it->second[0].order != run.order &&
-            (oldest == runs_.end() || it->second[0].order < oldest->second[0].order))
-          oldest = it;
-      if (oldest == runs_.end()) break;  // the new one alone
-      told.insert(oldest->first);
-      drop(oldest->second, 0);
+      const Run* first = nullptr;
+      for (const auto& [_, of] : runs_)
+        for (const Run& other : of)
+          if (other.order != run.order && (!first || other.goes_before(*first))) first = &other;
+      if (!first) break;  // the new one alone
+      const std::string model = first->about.model;
+      told.insert(model);
+      auto& of = runs_[model];
+      drop(of, static_cast<std::size_t>(first - of.data()));
     }
   }
   if (changed)
@@ -267,25 +297,49 @@ json Kept::row(const Run& run, const Person& person) {
   return out;
 }
 
+json Kept::listed(const std::string& model, const Person& person) const {
+  json rows = json::array();
+  if (const auto it = runs_.find(model); it != runs_.end())
+    for (const Run& run : it->second)
+      if (!run.gone) rows.push_back(row(run, person));
+  const auto last = last_.find(model);
+  return {{"runs", std::move(rows)}, {"next", last == last_.end() ? 1 : last->second + 1}};
+}
+
 json Kept::list(const std::string& model, const Person& person) const {
   std::lock_guard lock(mutex_);
-  json out = json::array();
-  if (const auto it = runs_.find(model); it != runs_.end())
-    for (const Run& run : it->second) out.push_back(row(run, person));
+  return listed(model, person);
+}
+
+json Kept::lists(const Person& person) const {
+  std::lock_guard lock(mutex_);
+  json out = json::object();
+  for (const auto& [model, _] : last_) out[model] = listed(model, person);
   return out;
 }
 
-json Kept::result(const std::string& model, int n, const Person& person, const json& vars) const {
+void Kept::remove(const std::string& model, const std::vector<int>& runs, bool back) {
+  bool any = false;
+  {
+    std::lock_guard lock(mutex_);
+    if (const auto it = runs_.find(model); it != runs_.end())
+      for (Run& run : it->second)
+        if (run.gone == back && std::ranges::find(runs, run.n) != runs.end()) run.gone = !back, any = true;
+  }
+  if (any && changed) changed(model);
+}
+
+json Kept::result(const std::string& model, int n, const Person& person, const json& vars, int points) const {
   std::ifstream in;
   json kept;
   {
     std::lock_guard lock(mutex_);
     if (const auto it = runs_.find(model); it != runs_.end())
-      if (const auto run = std::ranges::find(it->second, n, &Run::n); run != it->second.end())
+      if (const auto run = std::ranges::find(it->second, n, &Run::n); run != it->second.end() && !run->gone)
         in.open(run->file, std::ios::binary), kept = row(*run, person);
   }
   if (!in.is_open()) throw say("articula.msg.run-gone");
-  json out = read_run(in, vars);
+  json out = read_run(in, vars, static_cast<std::size_t>(std::clamp(points, 0, 10000)));
   if (!vars.is_array()) out["kept"] = std::move(kept);
   return out;
 }

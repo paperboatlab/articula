@@ -810,13 +810,16 @@ struct Writing {
 
 }  // namespace
 
-json op_runs(const json& in, const Session& session) {
-  return json{{"runs", server_state().kept.list(in.value("model", ""), session.person)}};
-}
+json op_runs(const json&, const Session& session) { return server_state().kept.lists(session.person); }
 
 json op_run_result(const json& in, const Session& session) {
-  return server_state().kept.result(in.value("model", ""), in.value("run", 0), session.person,
-                                    in.value("vars", json()));
+  return server_state().kept.result(in.value("model", ""), in.value("run", 0), session.person, in.value("vars", json()),
+                                    in.value("points", 0));
+}
+
+json op_runs_remove(const json& in) {
+  server_state().kept.remove(in.value("model", ""), in.value("runs", std::vector<int>{}), in.value("back", false));
+  return json::object();
 }
 
 json op_simulate(Omc& omc, const json& in, const Session& session) {

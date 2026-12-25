@@ -123,7 +123,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
           "trash_restore", "tree",         "uses",
           "workspace",     "inputs",       "components",
           "catch_up"}},
-    {"needs-run", {"export", "generate", "simulate", "transfer"}},
+    {"needs-run", {"export", "generate", "runs_remove", "simulate", "transfer"}},
     {"use-draw", {"add_graphic", "put_back", "save", "set_icon"}},
     {"host-only",
      {"allow_code",
@@ -1070,7 +1070,7 @@ TEST_CASE("every page of a shared hub hears a run, as its own or another's", "[s
   CHECK(ada.run("failed")["mine"] == true);
   CHECK(bo.run("starting")["n"] == theirs["n"]);
   // none was kept of it, and a guest asks for the runs of this hub's models alone
-  CHECK(bo.ask({{"op", "runs"}, {"model", "Tank"}})["result"] == json{{"runs", json::array()}});
+  CHECK(bo.ask({{"op", "runs"}})["result"] == json::object());
   CHECK(bo.ask({{"op", "run_result"}, {"model", "Tank"}, {"run", 1}})["msg"] == "articula.msg.run-gone");
   CHECK(bo.ask({{"op", "cancel"}})["result"] == json{{"stopped", 0}});
   CHECK(server.ends_with_its_front());

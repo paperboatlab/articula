@@ -18,8 +18,8 @@ What goes wrong most often in Articula, and what to do. When Articula shows a me
 | --- | --- |
 | *under-determined by 1* | The model has one equation too few. [[guides/run/check-a-model#a-missing-equation\|Check a model]] shows how to find out which. |
 | *R1.R needs a value* | The class of the part has no default for this parameter. Click the part and type the value. |
-| *Class Tank not found in scope Filling.* | OpenModelica reads a file when you open it. Open `Tank`, then `Filling`. Classes of one package always find each other: [[concepts/workspaces#what-a-folder-means-for-a-model\|Folders and hubs]]. |
-| A part is an empty tile, has an old icon, or misses a connector | A window keeps the icon and the connectors that it read first. Close the window, open the folder again, and open the class of the part before the model that uses it. |
+| *Class Tank not found in scope Filling.* | The name is misspelt, its library isn't installed, or the file with `Tank` is outside the [[concepts/workspaces#what-a-folder-means-for-a-model\|open folder]]. A mistake in the text of `Tank` gives the same message: open `Tank` to see it. |
+| A part is an empty tile, has an old icon, or misses a connector | A window keeps the icon and the connectors that it read first. Close the window and open the folder again. |
 | Two connectors can't be joined | They are of different kinds, and the message says which. A voltage or a speed becomes a signal through a sensor: [[guides/write/draw-a-diagram#join-two-parts\|Join two parts]]. |
 | A part isn't on the diagram | It is `protected`, or it comes from the class that this one extends. It is in the model all the same: [[reference/modelica-support#the-diagram\|Modelica support]]. |
 | A line above the model says that you don't have a library | The model uses that library. Press **Install**: [[guides/organise/manage-libraries\|Install Modelica libraries]]. |

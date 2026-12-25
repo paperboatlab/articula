@@ -45,7 +45,7 @@ time,q_in
 
 A model of the tank is fed with it like this:
 
-1. Open the `Tank` of [[guides/write/choose-the-interface|Choose inputs and outputs]]. Then make a model `Filling` in the same folder, with this text:
+1. In the folder of the `Tank` from [[guides/write/choose-the-interface|Choose inputs and outputs]], make a model `Filling` with this text:
 
    ```modelica
    model Filling "A tank fed with a measured flow"

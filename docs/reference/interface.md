@@ -88,7 +88,7 @@ Task: [[guides/organise/manage-files|Manage files]]. The keys of the tree are [t
 
 ## Library
 
-The parts that you can place on a diagram: the Modelica Standard Library, the other libraries in use, and your own classes. The tree shows the packages. Choose one, and its classes stand beside it as cards. Another library is listed from the moment you install it. After a restart it is there again once a model that uses it is open, or after [Load a library…](#load-a-library). Your own packages have their names there, and single classes are under **Project**, both once you have opened them.
+The parts that you can place on a diagram: the Modelica Standard Library, the other libraries in use, and your own classes. The tree shows the packages. Choose one, and its classes stand beside it as cards. Another library is listed from the moment you install it. After a restart it is there again once a model that uses it is open, or after [Load a library…](#load-a-library). Your own packages have their names there, and single classes are under **Project**, both once you have opened them or a model that uses them.
 
 | Control | What it does |
 | --- | --- |

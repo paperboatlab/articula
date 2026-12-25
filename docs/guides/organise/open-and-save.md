@@ -1,6 +1,6 @@
 # Open and save models
 
-Articula works in one folder at a time. Open the folder that holds your models, and they are listed in **Files**, ready to look at, change and run.
+Articula works in one folder at a time. Open the folder that holds your models, and they are listed in **Files**, ready to look at, change and run. A model can use the others in its folder.
 
 A model is a text file with the ending `.mo`. Its equations, its diagram and its icon are all in that one file, so saving, copying or sending a model means one file.
 

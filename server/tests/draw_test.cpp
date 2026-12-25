@@ -941,6 +941,12 @@ TEST_CASE("an icon's shape comes, goes and changes places in its text (#433)", "
       "model M\n  annotation(Icon(graphics = {\n    " + axis + ", // its axis\n    " + squared + "}));\nend M;\n";
   CHECK(with(begun(was), noted, "M", both_were) == but(noted, ", // its axis\n    " + squared, " // its axis\n    "));
 
+  // the first of two on one line: it has none before it
+  const std::string pair = "model M\n  annotation(Icon(graphics = {\n    " + axis + ", " + squared + "}));\nend M;\n";
+  json second = {{"g", {square}}};
+  second["g"][0]["from"] = 1;
+  CHECK(with(second, pair, "M", both_were) == but(pair, axis + ", ", ""));
+
   // all of them: what draws nothing stays, and `graphics` goes with the last
   now = {{"g", json::array()}};
   CHECK(with(now) == but(but(but(low_pass, rect, "// the frame"), line, "        // the axes\n"),

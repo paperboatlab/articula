@@ -172,7 +172,7 @@ export type WorkbenchProps = {
 };
 
 export function Workbench(o: WorkbenchProps) {
-  const [balanced, setBalanced] = useState(false); // the notch's badge, for Simulate's warnings (#275)
+  const [unbalanced, setUnbalanced] = useState(false); // the notch's badge, for Simulate's warnings (#275)
   const {
     actions,
     added,
@@ -450,7 +450,7 @@ export function Workbench(o: WorkbenchProps) {
                   waits={textWaits}
                   checked={lastCheck}
                   unchecked={textDirty}
-                  onBalanced={setBalanced}
+                  onUnbalanced={setUnbalanced}
                 />
               </div>
               <SimulatePanel
@@ -461,8 +461,6 @@ export function Workbench(o: WorkbenchProps) {
                   fit,
                   focus,
                   icon: iconShown,
-                  balanced,
-                  lastCheck,
                   model,
                   onRunning,
                   onWatch: setWatched,
@@ -478,8 +476,8 @@ export function Workbench(o: WorkbenchProps) {
                   shownDocs,
                   simSlot,
                   simWidth,
-                  textDirty,
                   textWaits,
+                  unbalanced,
                   view,
                 }}
               />

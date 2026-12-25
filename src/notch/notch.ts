@@ -18,19 +18,26 @@ export type BalanceResult =
   | { kind: "balanced"; equations: number; unknowns: number; ratio: string; words: string }
   | { kind: "under"; equations: number; unknowns: number; diff: number; ratio: string; words: string }
   | { kind: "over"; equations: number; unknowns: number; diff: number; ratio: string; words: string }
-  // `held`: omc wasn't asked, the folder's code not being allowed (shell/codeNotice.tsx): unknown, not wrong
+  // `held`: no count to be wrong. omc wasn't asked, the folder's code not being allowed (shell/codeNotice.tsx), or the
+  // class is none that is simulated (a connector)
   | { kind: "error"; equations: null; unknowns: null; ratio: string; words: string; held?: boolean };
 
 const CHECK_RE = /(\d+)\s+equations?(?:\(s\))?\s+and\s+(\d+)\s+(?:variables?|unknowns?)(?:\(s\))?/i;
-/** A fixed state adds an initial equation the counts above do not include. checkModel is the judge. */
 const PASSED_RE = /completed successfully/i;
 
-/** `component`: the class has a connector of an overdetermined type (Revolute's frames): omc leaves out what comes through
- *  it from outside (the orientation), so fewer equations than unknowns is how it is, when checkModel passes. */
+const UNCHECKED: BalanceResult = {
+  kind: "error",
+  equations: null,
+  unknowns: null,
+  ratio: "– / –",
+  words: "not checked",
+  held: true,
+};
+
+/** `component`: the counts differ as the class is a part of a model (isPart), which is how it is when checkModel passes. */
 export function parseBalance(reply: string | Error, component = false): BalanceResult {
   if (reply instanceof Error) {
-    if (isHeld(reply))
-      return { kind: "error", equations: null, unknowns: null, ratio: "– / –", words: "not checked", held: true };
+    if (isHeld(reply)) return UNCHECKED;
     return {
       kind: "error",
       equations: null,
@@ -65,10 +72,9 @@ export function parseBalance(reply: string | Error, component = false): BalanceR
       words: `balanced · ${equations} / ${unknowns} equations / unknowns`,
     };
   }
-  // A model with a fixed state can report one more equation than unknowns (the initial equation)
-  // and still pass; the counts alone would call that over-determined. omc also passes an under-determined
-  // class (#144), so the excuse holds only for more equations, or for a component (above).
-  if ((equations > unknowns || component) && PASSED_RE.test(text)) {
+  // omc passes a class with too few equations (#144) and one with too many, whose simulation it then refuses: the counts
+  // decide. A fixed state's equation isn't in them.
+  if (component && PASSED_RE.test(text)) {
     return {
       kind: "balanced",
       equations,
@@ -144,7 +150,12 @@ export function checkedBalance(check: { reply: string; messages: { level: string
 type Elems = {
   name?: string;
   restriction?: string;
-  elements?: { $kind?: string; type?: unknown; baseClass?: unknown; prefixes?: { public?: boolean } }[];
+  elements?: {
+    $kind?: string;
+    type?: unknown;
+    baseClass?: unknown;
+    prefixes?: { public?: boolean; outer?: boolean };
+  }[];
 };
 
 /** Whether `cls` has a public connector of an overdetermined type, inherited ones too: one holding a record or type
@@ -184,17 +195,44 @@ export async function overdetermined(omc: Pick<StudioApi["omc"], "call">, cls: s
   return false;
 }
 
-/** checkModel's reply as the balance: fewer equations and checkModel passed is how a class with an overdetermined
- *  connector is (its frames bring the rest), asked only then. */
+/** Whether `cls` takes something of its own from the model around it, inherited too: an `outer` element, as a composite
+ *  step of StateGraph has. omc counts equations for it and none of its variables. */
+async function takesOuter(omc: Pick<StudioApi["omc"], "call">, cls: string): Promise<boolean> {
+  const outer = (i: Elems): boolean =>
+    !!i.elements?.some((e) =>
+      e.$kind === "extends" ? typeof e.baseClass === "object" && outer(e.baseClass as Elems) : e.prefixes?.outer,
+    );
+  try {
+    return outer(JSON.parse(atom(parseValue(await omc.call(`getModelInstance(${cls})`)))) as Elems);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether these counts differ because `cls` is a part of a model: with fewer equations, its frames bring the rest
+ *  (Revolute); with more, some are of what it takes from around it. */
+export const isPart = (
+  omc: Pick<StudioApi["omc"], "call">,
+  cls: string,
+  { equations, unknowns }: { equations: number; unknowns: number },
+): Promise<boolean> | boolean =>
+  equations < unknowns ? overdetermined(omc, cls) : equations > unknowns && takesOuter(omc, cls);
+
+/** The kinds of class that are simulated, so equations and unknowns balance in them. */
+export const SIMULATED = new Set(["model", "block", "class"]);
+
+/** checkModel's reply as the balance. What the class is, a part or a connector or record, is asked only where the counts
+ *  differ. */
 export async function balanceOf(
   reply: string,
   omc: Pick<StudioApi["omc"], "call">,
   cls: string,
 ): Promise<BalanceResult> {
   const res = parseBalance(reply);
-  return res.kind === "under" && PASSED_RE.test(reply) && (await overdetermined(omc, cls))
-    ? parseBalance(reply, true)
-    : res;
+  if ((res.kind !== "under" && res.kind !== "over") || !PASSED_RE.test(reply)) return res;
+  const kind = (await omc.call(`getClassRestriction(${cls})`).catch(() => "")).replace(/"/g, "");
+  if (kind && !SIMULATED.has(kind)) return UNCHECKED;
+  return (await isPart(omc, cls, res)) ? parseBalance(reply, true) : res;
 }
 
 export async function checkModelBalance(api: {

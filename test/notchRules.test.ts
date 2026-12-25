@@ -47,16 +47,13 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
   assert.equal(over.diff, 2);
   assert.match(over.words, /16 \/ 14.*more/);
 
-  // A fixed state adds an initial equation the counts leave out: checkModel is the judge.
-  const initialised = parseBalance(
-    "Check of Basics.Loop completed successfully.\nClass Basics.Loop has 10 equation(s) and 9 variable(s).\n7 of these are trivial equation(s).",
+  // omc 1.27 says "completed successfully" of a tank with an equation too many, and its simulation then fails; and of an
+  // under-determined class (#144): the counts decide
+  const tank = parseBalance(
+    "Check of Tank completed successfully.\nClass Tank has 4 equation(s) and 3 variable(s).\n1 of these are trivial equation(s).",
   );
-  assert.equal(initialised.kind, "balanced");
-  assert.equal(initialised.equations, 10);
-  assert.equal(initialised.unknowns, 9);
-  assert.match(initialised.words, /10 \/ 9.*checkModel passed/);
-
-  // omc 1.27 says "completed successfully" for an under-determined class too: the counts decide (#144)
+  assert.equal(tank.kind, "over");
+  assert.match(tank.words, /4 \/ 3 \(1 more equation than unknowns\)/);
   const short = parseBalance(
     "Check of Lib.C completed successfully.\nClass Lib.C has 1 equation(s) and 2 variable(s).",
   );
@@ -183,6 +180,22 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
     );
     assert.equal(b.kind, "under", cls);
     assert.match(b.words, /under-determined by 1/, cls);
+  }
+  // a composite step of StateGraph counts equations of the graph around it: a part too, while a tank isn't
+  const inner = { $kind: "component", name: "root", type: "Root", prefixes: { inner: true, outer: true } };
+  const step = { name: "Step", elements: [{ $kind: "extends", baseClass: { name: "Composite", elements: [inner] } }] };
+  const many = "Check of Step completed successfully.\nClass Step has 143 equation(s) and 138 variable(s).";
+  const says = (instance: object, kind = "model") => ({
+    call: async (e: string) =>
+      e.startsWith("getClassRestriction") ? `"${kind}"` : JSON.stringify(JSON.stringify(instance)),
+  });
+  assert.equal((await balanceOf(many, says(step), "Step")).kind, "balanced");
+  assert.equal((await balanceOf(many, says({ name: "Tank", elements: [] }), "Tank")).kind, "over");
+  // a connector and a record are no model: nothing in them balances, and nothing is wrong
+  const pinCounts = "Check of Pin completed successfully.\nClass Pin has 1 equation(s) and 2 variable(s).";
+  for (const kind of ["connector", "expandable connector", "record"]) {
+    const b = await balanceOf(pinCounts, says({}, kind), "Pin");
+    assert.deepEqual([b.kind, b.words, b.kind === "error" && b.held], ["error", "not checked", true], kind);
   }
   // a balanced model asks nothing more of omc than its check
   asked.length = 0;

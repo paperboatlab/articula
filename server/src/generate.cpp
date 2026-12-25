@@ -4244,11 +4244,15 @@ std::string to_cpp(std::string_view expr, const std::function<std::string(std::s
 
 namespace {
 
-// Whether `model` has a public connector, its own or inherited, that holds a type declaring equalityConstraint
-// (MultiBody's Orientation in a Frame): omc counts fewer equations than variables in such a part and passes it, as the
-// rest comes from what it is connected to. The window has the same rule (overdetermined, src/notch/notch.ts).
-bool overdetermined(Omc& omc, const std::string& model) {
+// Whether the counts of `model` may differ, which omc passes. A connector or a record is none that is simulated. A part
+// of a model with fewer equations than variables (`fewer`) has a public connector, its own or inherited, that holds a type
+// declaring equalityConstraint (MultiBody's Orientation in a Frame): the rest comes from what it is connected to. One with
+// more has an `outer` element, as a composite step of StateGraph has. The window has the same rule (balanceOf,
+// src/notch/notch.ts).
+bool is_part(Omc& omc, const std::string& model, bool fewer) {
   using nlohmann::json;
+  const std::string kind = parse_value(omc.call("getClassRestriction(" + model + ")")).atom;
+  if (!kind.empty() && kind != "model" && kind != "block" && kind != "class") return true;
   std::set<std::string> inside;  // the record and type classes in those connectors
   const auto each = [](const json& cls, const std::function<void(const json&, const json&, bool)>& see) {
     for (const json& e : cls.value("elements", json::array())) {
@@ -4271,8 +4275,17 @@ bool overdetermined(Omc& omc, const std::string& model) {
         types(of, 0);
     });
   };
+  const std::function<bool(const json&)> outer = [&](const json& cls) {
+    bool found = false;
+    each(cls, [&](const json& e, const json& of, bool base) {
+      found = found || (base ? outer(of) : e.value("prefixes", json::object()).value("outer", false));
+    });
+    return found;
+  };
   try {
-    connectors(json::parse(parse_value(omc.call("getModelInstance(" + model + ")")).atom));
+    const json instance = json::parse(parse_value(omc.call("getModelInstance(" + model + ")")).atom);
+    if (!fewer) return outer(instance);
+    connectors(instance);
     return std::ranges::any_of(inside, [&](const std::string& name) {
       const OmValue names = parse_value(omc.call("getClassNames(" + name + ")"));
       return std::ranges::any_of(names.items, [](const OmValue& one) { return one.atom == "equalityConstraint"; });
@@ -4303,11 +4316,11 @@ CheckResult check(Omc& omc, const fs::path& source, const std::string& model) {
     r.message = trim(parse_value(omc.call("checkModel(" + r.model + ")")).atom);
     r.ok = r.message.find("completed successfully") != std::string::npos;
     if (const std::string e = omc.errors(); !e.empty()) r.message += "\n" + e;
-    // omc passes a class with too few equations too, and says how many
+    // omc passes a class with too few equations, or too many, and says how many
     static const std::regex counts(R"((\d+) equation\(s\) and (\d+) variable\(s\))");
     std::smatch m;
-    if (r.ok && std::regex_search(r.message, m, counts) && std::stol(m[1]) < std::stol(m[2]) &&
-        !overdetermined(omc, r.model)) {
+    if (r.ok && std::regex_search(r.message, m, counts) && m[1] != m[2] &&
+        !is_part(omc, r.model, std::stol(m[1]) < std::stol(m[2]))) {
       r.ok = false;
       r.message = r.model + " can't be simulated: it has " + m[1].str() + " equation(s) for " + m[2].str() +
                   " variable(s)\n" + r.message;

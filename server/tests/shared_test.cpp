@@ -400,6 +400,58 @@ TEST_CASE("while one person's run goes, another's run is refused at once, and wh
   CHECK(fs::exists(marker));
 }
 
+// OpenModelica holds one class of a name, whatever file the last page to open one had it from.
+TEST_CASE("in a shared hub a run is of the file it names", "[shared][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Hub hub(true);
+  const auto tank = [&](const char* folder, int area) {
+    const fs::path file = hub.root / folder / "Tank.mo";
+    fs::create_directories(file.parent_path());
+    std::ofstream(file) << "model Tank\n  parameter Real A = " << area
+                        << ";\n  Real h(start = 1, fixed = true);\nequation\n  A * der(h) = -sqrt(h);\nend Tank;\n";
+    return file.string();
+  };
+  const std::string one = tank("one", 2), two = tank("two", 5);
+  mo::Omc omc(mo::Omc::Options{.project = hub.root});
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", hub.root.string()}})["ok"] == true);
+  struct Served {
+    ~Served() { mo::server_state().shared.reset(); }
+  } served;
+  mo::server_state().shared = hub.shared;
+  const mo::Session ada{{}, {}, {"a1", "Ada", 2}};
+  const auto level = [&](const std::string& file) {
+    const json run =
+        op(omc, {{"id", 1}, {"op", "simulate"}, {"model", "Tank"}, {"stop", 1}, {"from", file}, {"vars", {"h"}}}, ada);
+    INFO(run.dump().substr(0, 400));
+    REQUIRE(run["ok"] == true);
+    return run["result"]["series"]["h"].back().get<double>();
+  };
+  for (const std::string& file : {one, two})
+    REQUIRE(op(omc, {{"id", 2}, {"op", "open"}, {"file", file}}, ada)["ok"] == true);
+  CHECK(level(one) == Catch::Approx(0.5625).epsilon(0.001));
+  CHECK(level(two) == Catch::Approx(0.81).epsilon(0.001));
+  // so is all else that a page asks of a class: no page has its file loaded again, and takes the class from the other's
+  for (const auto& [file, area] : {std::pair{one, "A = 2"}, std::pair{two, "A = 5"}, std::pair{one, "A = 2"}}) {
+    const auto ask = [&](json in) {
+      in["id"] = 3, in["model"] = "Tank", in["from"] = file;
+      const json said = op(omc, in, ada);
+      INFO(said.dump());
+      REQUIRE(said["ok"] == true);
+      return said["result"];
+    };
+    INFO(file);
+    CHECK(ask({{"op", "omc"}, {"expr", "list(Tank)"}}).get<std::string>().find(area) != std::string::npos);
+    CHECK(ask({{"op", "catch_up"}})["state"] == "same");
+    CHECK(ask({{"op", "check_model"}})["equations"] == 1);
+  }
+  // but for a file that is gone, or without the class
+  fs::remove(two);
+  std::ofstream(hub.root / "one" / "Rod.mo") << "model Rod\nend Rod;\n";
+  for (const std::string& file : {two, (hub.root / "one" / "Rod.mo").string()})
+    CHECK(op(omc, {{"id", 4}, {"op", "check_model"}, {"model", "Tank"}, {"from", file}}, ada)["msg"] ==
+          "articula.msg.other-file");
+}
+
 // OpenModelica does one thing at a time, so one person's export or run waits for the other's (#651).
 TEST_CASE("each person stops their own export or run, never the one it waits for", "[shared][omc]") {
   if (!have_omc()) SKIP("omc not installed");
@@ -482,6 +534,8 @@ TEST_CASE("a guest names files of the hub only, none hidden and none through a l
     if (file.empty()) continue;  // open with no file: the server's own, or none
     CHECK(refusal(hub.shared, {{"op", "open"}, {"file", file}}) == "outside-workspace");
     CHECK(refusal(hub.shared, {{"op", "transfer"}, {"out", file}}) == "outside-workspace");
+    for (const char* op : {"simulate", "check_model", "catch_up", "transfer"})
+      CHECK(refusal(hub.shared, {{"op", op}, {"model", "Secret"}, {"from", file}}) == "outside-workspace");
   }
   // where an op reads a relative path from the server's own directory, only an absolute one is taken
   CHECK(refusal(hub.shared, {{"op", "create_class"}, {"file", "New.mo"}}) == "outside-workspace");
@@ -885,11 +939,12 @@ TEST_CASE("a shared hub simulates one model at a time, and each page hears whose
   CHECK(refusal([&] { runs.result(n); }) == "run-gone");
 
   // one's own run stops unnamed, and its results are there for whoever watched
-  const int m = runs.begin(bo, "Furuta.Arm", 1);
+  const int m = runs.begin(bo, "Furuta.Arm", 1, "/hub/Arm.mo");
   CHECK(m != n);
   CHECK(runs.stop(bo, std::nullopt));
   runs.end(m, "done", {{"t", {0, 1}}});
   CHECK((*runs.message(ada))["run"]["stage"] == "done");
+  CHECK((*runs.message(ada))["run"]["file"] == "/hub/Arm.mo");  // another file may have a model of its name
   CHECK_FALSE((*runs.message(ada))["run"].contains("stoppedBy"));
   CHECK(runs.result(m) == json{{"t", {0, 1}}});
   CHECK(refusal([&] { runs.result(n); }) == "run-gone");
@@ -1333,10 +1388,12 @@ TEST_CASE("every page of a shared hub hears a run, as its own or another's", "[s
   REQUIRE(bo.open);
 
   // no omc here: the run fails, and both hear it begin and end
-  CHECK(ada.ask({{"op", "simulate"}, {"model", "Tank"}})["ok"] == false);
+  const std::string named = "/" + hub.root.filename().string() + "/Tank.mo";
+  CHECK(ada.ask({{"op", "simulate"}, {"model", "Tank"}, {"from", named}})["ok"] == false);
   const json theirs = bo.run("failed");
   REQUIRE_FALSE(theirs.is_null());
   CHECK(theirs["model"] == "Tank");
+  CHECK(theirs["file"] == named);
   CHECK(theirs["who"] == json{{"name", "ada B"}, {"color", 2}});
   CHECK(theirs["mine"] == false);
   CHECK(theirs["error"].get<std::string>().find(hub.root.string()) == std::string::npos);

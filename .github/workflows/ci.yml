@@ -144,7 +144,8 @@ jobs:
   # leased from the paperboatd of paperboat-cli, in the sandbox's own podman store (#377). The image is pulled each run.
   server-omc:
     name: Server (omc in a container)
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    # a bundle of reviewed changes (branch together/…) runs it before the merge; other pull requests leave it to main
+    if: ${{ startsWith(github.head_ref, 'together/') || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:

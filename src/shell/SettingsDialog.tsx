@@ -139,7 +139,8 @@ export function SettingsDialog({
             id: "editor",
             label: "Editor",
             icon: "file-code",
-            body: <EditorSettingsPane settings={editor} onSettings={setEditor} />,
+            // Articula's editor completes nothing and lints nothing: those two switches would do nothing
+            body: <EditorSettingsPane settings={editor} onSettings={setEditor} without={["autocomplete", "lint"]} />,
           },
           ...(place?.kind === "hub"
             ? [

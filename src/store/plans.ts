@@ -104,11 +104,11 @@ export function removeVariableExprs(model: StudioModel, name: string): string[] 
   return [x.deleteComponent(model.name, name)];
 }
 
-/** One wire a-b: refused in words (the §4 rules, a wire that is already there), or the one expression. */
 /** A size to give as a wire is made: `part.param = n`. */
 export type Grow = { part: string; param: string; n: number };
 
-/** `grow`: the wire goes to a new element of an array port (+ u[3]), so its size (nu = 3) is set in the same edit. */
+/** One wire a-b: refused in words (the §4 rules, a wire that is already there), or the one expression.
+ *  `grow`: the wire goes to a new element of an array port (+ u[3]), so its size (nu = 3) is set in the same edit. */
 export function connectExprs(
   model: StudioModel,
   a: string,

@@ -583,9 +583,16 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
     // it is its turn (op_simulate): one that is refused waits for nothing.
     if (shared && !errors_read && !(entry && (entry->disk_only || entry->runs))) omc.read_again();
-    // an edit or a save of a class names the file the page read it from
-    // (catch_up looks for that file itself, first)
-    if (in.contains("from") && in["from"].is_string() && op != "catch_up") refuse_other_file(omc, in);
+    // an edit, a save or a check of a class names the file the page read it from
+    // (catch_up looks for that file itself, first; a run once it is its turn)
+    std::unique_lock<std::recursive_timed_mutex> its_turn;
+    if (in.contains("from") && in["from"].is_string() && !(entry && entry->runs)) {
+      // nothing of a shared hub is in a window alone: omc reads the file again where it has another one's class, and
+      // keeps it until this is answered. So two people at two files with a class of one name don't take it from each other.
+      if (shared) its_turn = omc.alone(), load_own_file(omc, in);
+      if (op != "catch_up") refuse_other_file(omc, in);
+      if (its_turn && entry && entry->asked) its_turn.unlock();  // an export takes long: the others go on
+    }
     if (errors_read) {
       out["result"] = omc.take_errors();
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {

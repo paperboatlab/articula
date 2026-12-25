@@ -89,6 +89,29 @@ test("a kind that can't be chosen says why", () => {
   assert.match(importKinds(model).find((k) => k.id === "fmu")?.why ?? "", /can't import/);
 });
 
+test("a connector can only be written as its flat text; every other kind says why it is off", () => {
+  const model = { name: "Pin", components: [], connections: [], params: [], entries: [], connectors: {} };
+  const run = { t: [0], series: {} };
+  const why = (canExport: boolean) =>
+    Object.fromEntries(
+      exportKinds({ model, canExport, stationWhy: canExport ? undefined : "no station", run }).map((k) => [
+        k.id,
+        k.why,
+      ]),
+    );
+  const only = "only a model or a block can be exported this way";
+  assert.deepEqual(why(false), {
+    station: "no station",
+    "linear-station": only,
+    linear: only,
+    fmu: only,
+    flat: undefined,
+    equations: only,
+    results: undefined,
+  });
+  assert.ok(Object.values(why(true)).every((w) => w === undefined));
+});
+
 test("a path from a folder: up to the common part, then down", () => {
   assert.equal(relPath("/h/lab/model", "/h/lab/runs/e2/id.csv"), "../runs/e2/id.csv");
   assert.equal(relPath("/h/lab/model", "/h/lab/model/data/id.csv"), "data/id.csv");

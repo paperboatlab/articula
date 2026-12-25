@@ -164,6 +164,10 @@ json op_read_data(const json& in);
 std::string text_of(const std::string& omc_answer);
 std::string user_model(const json& in);
 void refuse_other_file(Omc& omc, const json& in);
+// Has omc read the file that such a request names, where it holds another file's class of that name.
+void load_own_file(Omc& omc, const json& in);
+// Whether what omc holds as `model` was read from `file`.
+bool class_is_from(Omc& omc, const std::string& model, const fs::path& file);
 // `stage` hears the steps an open waits on (the page's splash): "library" before the MSL loads.
 using Stage = std::function<void(const char*)>;
 std::string load_file(Omc& omc, const fs::path& file, const Stage& stage = {});

@@ -6,12 +6,12 @@ import { Key, Select } from "@paperboatlab/ui";
 import { AXIS_COLORS, SceneView, type Entity, type View } from "@paperboatlab/ui/stage";
 import { coloured, type Say, useShapeFiles } from "./shapeFiles.ts";
 import {
-  bounds,
   entityMatrix,
   inFile,
   KIT_SIZE,
   kitShape,
   meshMatrix,
+  runBounds,
   sampleAt,
   type Shape,
   type Value,
@@ -55,10 +55,9 @@ export function Viewport3D({ run, theme, say }: { run: ShapeRun; theme: string; 
   useEffect(() => {
     if (settled && files.size && !turned.current) setFits((n) => n + 1);
   }, [settled, files]);
-  // the view: fitted to the shapes at t = 0, the floor under them
+  // the view: fitted to the shapes over the whole run, the floor under them
   const { view, reach } = useMemo(() => {
-    const at = (v: Value) => (typeof v === "number" ? v : (run.series[v]?.[0] ?? 0));
-    const [lo, hi] = bounds(shapes, at, (s) => files.get(s.file ?? "")?.bounds);
+    const [lo, hi] = runBounds(shapes, run.t, run.series, (s) => files.get(s.file ?? "")?.bounds);
     const centre = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2) as [number, number, number];
     const size = Math.max(0.5, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
     const eye = [centre[0] + 0.6 * size, centre[1] + 0.5 * size, centre[2] + size] as [number, number, number];
@@ -128,6 +127,18 @@ export function Viewport3D({ run, theme, say }: { run: ShapeRun; theme: string; 
     });
     return () => cancelAnimationFrame(frame);
   }, [playing, speed, loop, end]);
+
+  // Space pauses from the View switch that brought this view up too: there the key would only choose 3D again
+  useEffect(() => {
+    const space = (e: KeyboardEvent) => {
+      const at = e.target as Element;
+      if (e.key !== " " || !(at === document.body || at.matches('[aria-label="View"] [aria-checked="true"]'))) return;
+      e.preventDefault();
+      setPlaying((p) => !p);
+    };
+    addEventListener("keydown", space);
+    return () => removeEventListener("keydown", space);
+  }, []);
 
   if (!run.shapes?.length) return null;
   const step = end / Math.max(1, run.t.length - 1);

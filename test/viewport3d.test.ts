@@ -4,6 +4,7 @@ import {
   bounds,
   entityMatrix,
   meshMatrix,
+  runBounds,
   sampleAt,
   shapeMatrix,
   type Shape,
@@ -92,4 +93,19 @@ test("bounds takes a mesh's own box, and leaves out one that isn't drawn", () =>
     [0, 0, 0],
     [0, 0, 0],
   ]);
+});
+
+test("the view is fitted to the whole run: a box that moves off stays in it", () => {
+  const [lo, hi] = runBounds([box], [0, 1, 2], { x: [3, 8, 4] });
+  assert.ok(lo[0] < 3 && hi[0] > 8, `x from ${lo[0]} to ${hi[0]}`);
+  // and a mesh by its own box
+  const file = { min: [0, 0, 0] as [number, number, number], max: [2, 1, 1] as [number, number, number] };
+  const [from, to] = runBounds([mesh], [0, 1, 2], { x: [3, 8, 4] }, () => file);
+  assert.deepEqual(
+    [from, to].map((v) => v.map((n) => Math.round(n * 1e9) / 1e9 + 0)),
+    [
+      [2, 0.1, 0],
+      [8, 2.1, 1],
+    ],
+  );
 });

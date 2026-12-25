@@ -781,6 +781,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   try {
     if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
       omc.read_again();
+      load_named(omc);
       omc.allow_code();
     }
     json result = simulate_run(omc, in);

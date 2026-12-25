@@ -34,7 +34,14 @@ struct Holder {
 };
 std::optional<Holder> holder(std::string_view code, const std::set<std::string>& acting, bool reading = false);
 
-// The same of the Modelica file at `path`, or of every one in the folder there. Throws where they can't be read.
+// What a Modelica file says of classes at the top: those it declares there (none where it is `within` a package), and the
+// first parts of the names its classes use, which name one of the top unless something nearer has that name.
+struct Tops {
+  std::set<std::string> declared, named;
+};
+Tops tops(std::string_view code);
+
+// `acts` of the Modelica file at `path`, or of every one in the folder there. Throws where they can't be read.
 bool files_act(const std::filesystem::path& path, const std::set<std::string>& acting, bool reading = false);
 
 }  // namespace articula::screen

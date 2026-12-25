@@ -793,8 +793,8 @@ struct Omc::Impl {
 
   // Reads again what omc holds of a file that holds something else by now, so that what is evaluated is what the files
   // say, and lets go of the classes of one that is gone: the desktop's and a shared hub's alike. What omc holds unsaved
-  // is never read over, and a file it can't read keeps the classes read last.
-  void read_again(const Libraries& libraries, std::chrono::milliseconds timeout) {
+  // is never read over, and a file it can't read keeps the classes read last. True when it read one.
+  bool read_again(const Libraries& libraries, std::chrono::milliseconds timeout) {
     std::set<fs::path> packages, files;
     bool gone = false;
     for (const auto& [file, read] : read_as) {
@@ -818,6 +818,7 @@ struct Omc::Impl {
     // what omc said of a half-typed file is nobody's to read: not the Console's, not the next check's
     if (loaded) call("getErrorString()", timeout);
     if (gone) forget_gone(libraries, timeout);
+    return loaded;
   }
 
   // where libraries are installed for this session: yours, the workspace's package volume and omc's home
@@ -1148,8 +1149,9 @@ void Omc::read_again() {
   const std::lock_guard lock(impl_->mutex);
   if (impl_->runtime < 0) return;  // a new session reads the files as they are
   try {
-    impl_->read_again([&] { return installed_libraries(*this, impl_->options.project, impl_->library_places()); },
-                      impl_->options.timeout);
+    if (impl_->read_again([&] { return installed_libraries(*this, impl_->options.project, impl_->library_places()); },
+                          impl_->options.timeout))
+      load_named(*this);  // what they say now may name another file's class
   } catch (const std::exception& e) {
     std::cerr << "articula: the changed files were not all loaded again: " << e.what() << '\n';
   }
@@ -1232,6 +1234,11 @@ void Omc::set_project(const fs::path& project, bool writable) {
   impl_->options.writable_project = writable;
   impl_->stop();
   std::erase_if(impl_->replay, [](const std::string& r) { return r.starts_with("loadFile("); });
+}
+
+fs::path Omc::project() const {
+  const std::lock_guard lock(impl_->mutex);
+  return impl_->options.project;
 }
 
 void Omc::cancel() {

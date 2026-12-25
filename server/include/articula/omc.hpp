@@ -106,6 +106,7 @@ class Omc {
       `writable` false leases it `readonly` (an example, paperboat#91): paperboatd keeps omc, and what it runs,
       from writing into it on every backend (`:ro` in a container, Landlock natively); omc writes its work folder. */
   void set_project(const std::filesystem::path& project, bool writable = true);
+  std::filesystem::path project() const;  // that folder
   /** End the call in flight (a long simulate): it fails with "cancelled", and the next call
       starts a new session. Safe from any thread. */
   void cancel();
@@ -284,6 +285,11 @@ std::filesystem::path package_of(const std::filesystem::path& file);
 void load_packages(Omc& omc, const std::filesystem::path& file, bool force = false);
 // load_packages, then `file` itself (reloading the package once if omc restarted). Throws OmcError.
 void load_class_file(Omc& omc, const std::filesystem::path& file);
+// Loads the classes that the open folder's loaded files name and omc doesn't hold, each from the file of the folder that
+// declares it, and those that these name in turn. Of two files that declare one, the one beside the file that names it is
+// meant, or neither. No other file is loaded, one that omc can't read is left out, and nothing outside the folder is
+// looked at, a link's target neither. The files it loaded.
+std::vector<std::filesystem::path> load_named(Omc& omc);
 // The class `file` defines among the loaded user classes (`Pkg.Sub.B` too), or "" when none does.
 std::string class_in_file(Omc& omc, const std::filesystem::path& file);
 

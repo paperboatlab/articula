@@ -415,6 +415,72 @@ TEST_CASE("opening a class inside a package loads the package chain", "[articula
   fs::remove_all(dir);
 }
 
+TEST_CASE("a class in another file of the folder is found, and only what is named is read", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path top = fs::temp_directory_path() / "articula-named", dir = top / "Plant";
+  fs::remove_all(top);
+  fs::create_directories(dir / "parts");
+  const auto put = [](const fs::path& file, const std::string& text) { std::ofstream(file) << text; };
+  put(dir / "Filling.mo",
+      "model Filling // Other fills nothing\n  Tank tank(area = 2);\n  Real Broken = 1, Away = 2, Twice = "
+      "3;\nequation\n"
+      "  tank.inflow = Broken + Away + Twice;\nend Filling;\n");
+  put(dir / "Tank.mo",
+      "model Tank\n  parameter Real area = 1;\n  Flow inflow;\n  Level level(start = 0, fixed = true);\nequation\n"
+      "  area*der(level) = inflow;\nend Tank;\n");
+  put(dir / "Units.mo", "type Level = Real(unit = \"m\");\ntype Flow = Real(unit = \"m3/s\");\n");  // of another name
+  put(dir / "Other.mo", "model Other\nend Other;\n");
+  put(dir / "Broken.mo", "model Broken\n  Real x\nend Broken;\n");
+  put(top / "Away.mo", "model Away\nend Away;\n");
+  fs::create_symlink(top / "Away.mo", dir / "Away.mo");
+  put(dir / "parts" / "Twice.mo", "model Twice\nend Twice;\n");
+  put(dir / "parts" / "Again.mo", "model Twice\nend Twice;\n");
+
+  mo::Omc omc(in_tmp());
+  const auto open = [&](const char* file) {
+    const json r = op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / file).string()}});
+    INFO(r.dump());
+    REQUIRE(r["ok"] == true);
+  };
+  const auto check = [&](const char* model) {
+    return op(omc, {{"id", 2}, {"op", "check_model"}, {"model", model}})["result"];
+  };
+  const auto classes = [&] {
+    std::set<std::string> out;
+    for (const auto& c : mo::parse_value(omc.call("getClassNames()")).items) out.insert(c.atom);
+    return out;
+  };
+  open("Filling.mo");
+  const std::set<std::string> held = classes();
+  CHECK(held.contains("Tank"));
+  CHECK(held.contains("Level"));  // which Tank names
+  for (const char* none : {"Other", "Broken", "Away", "Twice"}) CHECK_FALSE(held.contains(none));
+  json said = check("Filling");
+  INFO(said.dump());
+  CHECK(said["messages"].empty());
+  CHECK(said["equations"] == said["unknowns"]);
+  CHECK(said["equations"] > 0);
+
+  // what a window changed of it and didn't save goes before the file
+  REQUIRE(op(omc, {{"id", 3}, {"op", "omc"}, {"expr", "setParameterValue(Tank, area, 5)"}})["ok"] == true);
+  open("Filling.mo");
+  check("Filling");
+  CHECK(omc.call("getParameterValue(Tank, \"area\")") == "\"5\"");
+
+  // a file that comes into the folder later, as another program writes it
+  put(dir / "Rig.mo", "model Rig\n  Pump pump;\nend Rig;\n");
+  open("Rig.mo");
+  said = check("Rig");
+  INFO(said.dump());
+  REQUIRE_FALSE(said["messages"].empty());
+  put(dir / "Pump.mo", "model Pump\n  Real speed = 1;\nend Pump;\n");
+  said = check("Rig");
+  INFO(said.dump());
+  CHECK(said["messages"].empty());
+  CHECK(said["equations"] == 1);
+  fs::remove_all(top);
+}
+
 TEST_CASE("check_model, messages and the flat model answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-messages";

@@ -1093,7 +1093,8 @@ constexpr int kNewtonIterations = 50;
 // and the run ends. Relative to each row, so an equation written in small units isn't taken for a singular one.
 // A NaN in a always ends at a non-finite pivot (0·NaN spreads); a NaN in b gives NaN unknowns, as any equation would.
 [[maybe_unused]] void solve_torn(double* a, double* b, int n, const char* what, double t) {
-  std::vector<double> row(static_cast<std::size_t>(n), 0.0);  // each row's largest |entry|, following its swaps
+  std::vector<double> rows(static_cast<std::size_t>(n), 0.0);
+  double* const row = rows.data();  // each row's largest |entry|, following its swaps
   for (int i = 0; i < n; ++i)
     for (int j = 0; j < n; ++j)
       if (std::fabs(a[i * n + j]) > row[i]) row[i] = std::fabs(a[i * n + j]);
@@ -1128,11 +1129,13 @@ constexpr int kNewtonIterations = 50;
 // The Jacobian of `residual` at z by forward differences, column by column in order: h = √ε·max(1, |z_j|).
 template <class Residual>
 [[maybe_unused]] void fd_jacobian(const Residual& residual, const double* z, const double* r, double* jac, int n) {
-  std::vector<double> at(z, z + n), rh(static_cast<std::size_t>(n));
+  std::vector<double> moved(z, z + n), there(static_cast<std::size_t>(n));
+  double* const at = moved.data();  // z, one unknown of it moved at a time
+  double* const rh = there.data();  // the residual there
   for (int j = 0; j < n; ++j) {
     const double zj = at[j], h = (zj + 1.4901161193847656e-08 * std::fmax(1.0, std::fabs(zj))) - zj;
     at[j] = zj + h;
-    residual(at.data(), rh.data());
+    residual(at, rh);
     at[j] = zj;
     for (int i = 0; i < n; ++i) jac[i * n + j] = (rh[i] - r[i]) / h;
   }

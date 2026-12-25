@@ -208,7 +208,8 @@ TEST_CASE("a torn set that only says where the parts are is a closed chain", "[a
 }
 
 // A closed chain's equations have several solutions, and it is in the one that goes on from its last place (#799):
-// kept, whatever the step, and said when there is none. The solver compiled here as the station compiles it.
+// kept, whatever the step, also through a place where it lies flat, and said when there is none. The solver compiled here
+// as the station compiles it.
 TEST_CASE("a closed chain goes on from its last place, at every step, and says where it can't", "[articula]") {
 #ifdef _WIN32
   SKIP("compiles with the host's c++");
@@ -217,10 +218,11 @@ TEST_CASE("a closed chain goes on from its last place, at every step, and says w
   const fs::path dir = fs::temp_directory_path() / "articula-chain-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
-  std::ofstream(dir / "chain.cpp") << "#include <algorithm>\n#include <array>\n#include <cmath>\n#include <cstdio>\n"
-                                      "#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
-                                   << mo::torn_solver_cpp() << "constexpr std::size_t kChains = 1, kPlaces = 2;\n"
-                                   << mo::chain_solver_cpp() << R"(
+  std::ofstream(dir / "chain.cpp")
+      << "#include <algorithm>\n#include <array>\n#include <cmath>\n#include <cstdio>\n"
+         "#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
+      << mo::torn_solver_cpp() << "constexpr std::size_t kChains = 1, kPlaces = 2;\nconstexpr bool kMoved = false;\n"
+      << mo::chain_solver_cpp() << R"(
 struct Linkage {
   double a, b, c, g;  // the crank, the rod, the other arm (0: a slider), the ground between the two
   std::array<double, kPlaces + 2 * kChains> place{};
@@ -257,7 +259,7 @@ struct Linkage {
       const double next = i == n ? to : from + i * (to - from) / n;
       way = go(next);
       const double depth = std::fabs(way.fit.det[0]) / place[3];
-      if (!way.there || depth < kFlat) break;
+      if (!way.there) break;
       phi = next;
       if (way.steps > kSteps && depth >= kClear) keep(phi, way);
     }
@@ -272,8 +274,12 @@ int main() {
     Linkage{0.3, 0.6, 0.4, 0.5001}.turn("near", 1.2, turns, n, 0.1, 1.0);
     Linkage{0.3, 0.6, 0.0, 0.0}.turn("slider", 1.2, turns, n, -0.5, 0.6);
   }
-  // it folds flat at 0, where it could go on in two ways; and a dead point, where the rod and the arm are in line
-  Linkage{0.3, 0.6, 0.4, 0.5}.turn("fold", 1.2, -1.2, 2400, 0.1, 1.0);
+  // two that lie flat, once and twice a turn, and go on in the way they were moving: a four-bar, and a parallelogram
+  for (const int n : {3000, 19}) {
+    Linkage{0.3, 0.6, 0.4, 0.5}.turn("fold", 1.2, turns, n, 0.1, 1.0);
+    Linkage{0.3, 0.6, 0.3, 0.6}.turn("parallelogram", 1.2, turns, n, 0.0, 1.2);
+  }
+  // a dead point, where the rod and the arm are in line
   Linkage{0.35, 0.6, 0.4, 0.5}.turn("dead", 1.2, -1.2, 24000, 0.1, 1.0);
 }
 )";
@@ -291,7 +297,7 @@ int main() {
   std::string what;
   for (Line one; out >> what >> one.phi >> one.rod >> one.arm >> one.places;) lines[what].push_back(one);
   const double three_turns = 1.2 - 6 * std::acos(-1.0);
-  for (const std::string name : {"four-bar", "near", "slider"}) {
+  for (const std::string name : {"four-bar", "near", "slider", "fold", "parallelogram"}) {
     INFO(name);
     REQUIRE(lines[name].size() == 2);
     const Line fine = lines[name][0], coarse = lines[name][1];
@@ -305,10 +311,9 @@ int main() {
   CHECK(lines["four-bar"][0].arm == Catch::Approx(1.121672243845).margin(1e-9));
   CHECK(lines["slider"][0].arm ==
         Catch::Approx(0.3 * std::cos(1.2) + std::sqrt(0.36 - std::pow(0.3 * std::sin(1.2), 2))).margin(1e-9));
-  // flat at 0, where it could go on in two ways: it stops there
-  REQUIRE(lines["fold"].size() == 1);
-  CHECK(lines["fold"][0].phi > 0.0);
-  CHECK(lines["fold"][0].phi < 0.01);
+  // the rod stays parallel to the ground, and the arm to the crank
+  CHECK(lines["parallelogram"][0].rod == Catch::Approx(0.0).margin(1e-9));
+  CHECK(lines["parallelogram"][0].arm == Catch::Approx(three_turns).margin(1e-9));
   // the rod and the arm in line: cos phi = (a^2 + g^2 - (b - c)^2) / (2 a g)
   REQUIRE(lines["dead"].size() == 1);
   CHECK(lines["dead"][0].phi == Catch::Approx(std::acos((0.35 * 0.35 + 0.25 - 0.04) / 0.35)).margin(2e-4));
@@ -1694,9 +1699,10 @@ end FourBar;
 )";
 
 // omc's own run of `model` to 1.5 s, asked for `name` at t.
-static std::function<double(const std::string&, double)> omc_run(mo::Omc& omc, const std::string& model) {
-  const std::string ran =
-      omc.call("simulate(" + model + ", stopTime=1.5, numberOfIntervals=1500, tolerance=1e-10)", mo::Omc::kToItsEnd);
+static std::function<double(const std::string&, double)> omc_run(mo::Omc& omc, const std::string& model,
+                                                                 const std::string& tolerance) {
+  const std::string ran = omc.call(
+      "simulate(" + model + ", stopTime=1.5, numberOfIntervals=1500, tolerance=" + tolerance + ")", mo::Omc::kToItsEnd);
   const auto at = ran.find("resultFile = \"");
   REQUIRE(at != std::string::npos);
   const std::string mat = ran.substr(at + 14, ran.find('"', at + 14) - at - 14);
@@ -1786,10 +1792,8 @@ TEST_CASE("a slider-crank and a four-bar turn as in OpenModelica, and one that c
     std::ofstream(dir / (model + ".mo")) << text;
     REQUIRE(mo::generate(omc, {.source = dir / (model + ".mo"), .model = model, .out = dir / name}).path == "ode");
   };
-  const auto turns_like = [&](const std::string& model, const std::string& name, const std::string& output) {
-    INFO(model);
-    const auto theirs = omc_run(omc, model);
-    CHECK(std::abs(theirs("phi", 1.5) - 1.2) > 2 * std::acos(-1.0));  // more than a whole turn
+  const auto runs_like = [&](const std::string& name, const std::string& output,
+                             const std::function<double(const std::string&, double)>& theirs) {
     const auto ours = run_station(dir / name, name, chain_flow(dir, name, output), "graph");
     REQUIRE(ours.size() > 1490);
     double worst = 0, when = 0;
@@ -1798,6 +1802,12 @@ TEST_CASE("a slider-crank and a four-bar turn as in OpenModelica, and one that c
         worst = std::abs(v - theirs(output, t)), when = t;
     INFO("the largest difference, " << worst << ", is at t = " << when << " s");
     CHECK(worst < 1e-5);
+  };
+  const auto turns_like = [&](const std::string& model, const std::string& name, const std::string& output) {
+    INFO(model);
+    const auto theirs = omc_run(omc, model, "1e-10");
+    CHECK(std::abs(theirs("phi", 1.5) - 1.2) > 2 * std::acos(-1.0));  // more than a whole turn
+    runs_like(name, output, theirs);
   };
   station("SliderCrank", "slider-crank", kSliderCrank);
   turns_like("SliderCrank", "slider-crank", "s");
@@ -1811,26 +1821,44 @@ TEST_CASE("a slider-crank and a four-bar turn as in OpenModelica, and one that c
   REQUIRE(std::system(again.c_str()) == 0);
   CHECK(read_text(dir / "again.txt") == "moves 1\nrestored 1\nback 1\nwhole 1\n");
 
-  // other lengths: one lies flat at 0, one comes to a dead point; each stops there and says which chain it is
-  const auto stops = [&](const std::string& model, const std::string& name, const std::string& crank) {
-    INFO(model);
-    std::string text = put_in(put_in(kFourBar, "b3(r = {-0.45,", "b3(r = {-0.4,"), "w(start = 12", "w(start = -3");
-    for (int i = 0; i < 2; ++i)
-      text = put_in(text, i ? "end FourBar" : "model FourBar", (i ? "end " : "model ") + model);
-    station(model, name, put_in(text, "b1(r = {0.3,", "b1(r = {" + crank + ","));
-    const std::string q = "'" + (dir / name).string() + "'";
-    REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q +
-                         "/cmake.log 2>&1 && cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1")
-                            .c_str()) == 0);
-    std::system((q + "/build/paperboat-" + name + " --run --psf '" + chain_flow(dir, name, "q").string() + "' 2>&1 | " +
-                 "grep '\"error\"' >" + q + "/run.txt")
-                    .c_str());
-    CHECK_THAT(read_text(dir / name / "run.txt"),
-               Catch::Matchers::ContainsSubstring("the closed chain with the joint pin can't go on: it lies flat or is "
-                                                  "at a dead point, or it is pulled apart (at "));
+  // other lengths
+  // the four-bar with other lengths of the crank, the other arm and the ground, and `changes` to its text
+  const auto four_bar = [&](const std::string& model, const std::string& name, const std::string& crank,
+                            const std::string& arm, const std::string& base,
+                            const std::vector<std::pair<std::string, std::string>>& changes = {}) {
+    std::string text = put_in(put_in(kFourBar, "model FourBar", "model " + model), "end FourBar", "end " + model);
+    text = put_in(put_in(text, "b1(r = {0.3,", "b1(r = {" + crank + ","), "b3(r = {-0.45,", "b3(r = {-" + arm + ",");
+    text = put_in(text, "base(r = {0.5,", "base(r = {" + base + ",");
+    for (const auto& [was, is] : changes) text = put_in(text, was, is);
+    station(model, name, text);
   };
-  stops("Flat", "flat", "0.3");
-  stops("Dead", "dead", "0.35");
+  // two that lie flat, once and twice in each turn, and go on in the way they were moving: the second stays a
+  // parallelogram
+  four_bar("Folds", "folds", "0.3", "0.4", "0.5");
+  turns_like("Folds", "folds", "q");
+  four_bar("Parallelogram", "parallelogram", "0.3", "0.3", "0.6",
+           {{"Revolute pin;", "Revolute pin(phi(start = -1.2));"}});
+  turns_like("Parallelogram", "parallelogram", "q");
+  // a jump of a state just behind the flat place: the crank bounces there and goes back through it. omc at 1e-8, as its
+  // solver gives up here at 1e-10
+  four_bar("Bounces", "bounces", "0.3", "0.4", "0.5",
+           {{"w(start = 12", "w(start = 0"},
+            {"equation\n", "equation\n  when crank.phi < -0.05 then\n    reinit(crank.w, -crank.w);\n  end when;\n"}});
+  runs_like("bounces", "q", omc_run(omc, "Bounces", "1e-8"));
+
+  // one that comes to a dead point: it stops there and says which chain it is
+  four_bar("Dead", "dead", "0.35", "0.4", "0.5", {{"w(start = 12", "w(start = -3"}});
+  const std::string q = "'" + (dir / "dead").string() + "'";
+  REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q +
+                       "/cmake.log 2>&1 && cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1")
+                          .c_str()) == 0);
+  std::system((q + "/build/paperboat-dead --run --psf '" + chain_flow(dir, "dead", "q").string() + "' 2>&1 | " +
+               "grep '\"error\"' >" + q + "/run.txt")
+                  .c_str());
+  CHECK_THAT(
+      read_text(dir / "dead" / "run.txt"),
+      Catch::Matchers::ContainsSubstring("the closed chain with the joint pin can't go on: it is at a dead point, "
+                                         "or it stands still where it lies flat, or it is pulled apart (at "));
   fs::remove_all(dir);
 }
 

@@ -10,6 +10,7 @@ import {
   emptyFiles,
   gitMark,
   isOther,
+  plainModels,
   treeRows,
   workspaceName,
   type GitState,
@@ -32,7 +33,7 @@ const KIND: Record<string, string> = {
   type: "T",
   class: "C",
 };
-function Glyph({ entry }: { entry: WorkspaceEntry }) {
+export function Glyph({ entry }: { entry: Pick<WorkspaceEntry, "kind" | "classKind"> }) {
   if (entry.kind === "package")
     return (
       <span className="ck pkg">
@@ -84,6 +85,7 @@ export function Rail({
   onToggle,
   nested = {},
   marks = {},
+  classOf,
   checkCount,
   onCheckAll,
   onUndo,
@@ -121,6 +123,8 @@ export function Rail({
   /** One-file packages' classes, by the file's path; Check all's marks, by qualified class (true: it passes). */
   nested?: Record<string, Nested>;
   marks?: Record<string, boolean>;
+  /** The class a class row of the workspace declares, by its qualified name: its mark is that class's. */
+  classOf?: (entry: WorkspaceEntry) => string;
   /** How many classes Check all on a package would check, if known; and running it. */
   checkCount?: (entry: WorkspaceEntry) => number | undefined;
   onCheckAll?: (entry: WorkspaceEntry) => void;
@@ -167,7 +171,10 @@ export function Rail({
       depth: entry.depth,
       kind: entry.kind === "package" || inner?.length ? "folder" : "file",
       glyph: entry.path === opening ? <Spinner size={14} label={`Opening ${entry.name}`} /> : <Glyph entry={entry} />,
-      badge: entry.kind === "package" ? undefined : gitMark(git, entry.path) || undefined,
+      badge:
+        entry.kind === "package"
+          ? undefined
+          : [gitMark(git, entry.path), classOf && mark(classOf(entry))].filter(Boolean).join(" ") || undefined,
       // the server stopped in it (64 levels, 20000 rows): its open row says not all is listed
       warn: entry.cut ? "not all listed" : undefined,
     };
@@ -196,9 +203,15 @@ export function Rail({
     ];
   });
   const others = workspace?.others ?? [];
-  const other = (entry?: FileEntry) => (entry ? others.find((o) => o.path === entry.path) : undefined);
+  // models in folders that are no package: listed with the other files, with a model's menu all the same
+  const plain = workspace ? plainModels(workspace) : [];
+  const plainAt = (entry?: FileEntry) => plain.find((one) => one.path === entry?.path);
+  const other = (entry?: FileEntry) =>
+    entry && !plainAt(entry) ? others.find((o) => o.path === entry.path) : undefined;
   const find = (entry?: FileEntry) =>
-    entry && !other(entry) ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined;
+    entry && !other(entry)
+      ? (plainAt(entry) ?? workspace?.entries.find((one) => one.path === fileOf(entry.path)))
+      : undefined;
   const isPackage = (one?: WorkspaceEntry) => !!one && (one.kind === "package" || one.classKind === "package");
   // where New goes from a row: a package itself, else the package folder that holds the row (as the kit's menu does)
   const holder = (one?: WorkspaceEntry) =>
@@ -208,7 +221,8 @@ export function Rail({
           (e) => e.kind === "package" && e.depth === one.depth - 1 && one.path.startsWith(`${e.path}/`),
         );
   // the kit's file menu, as the tree gives it, with Check all first on a package (gap 10)
-  const isClass = (path: string) => workspace?.entries.some((e) => e.path === path && e.kind === "class") ?? false;
+  const isClass = (path: string) =>
+    [...(workspace?.entries ?? []), ...plain].some((e) => e.path === path && e.kind === "class");
   const menu = (entry?: FileEntry, chosen: FileEntry[] = []): MenuEntry[] => {
     const not = other(entry);
     if (not)
@@ -241,7 +255,7 @@ export function Rail({
             "-" as const,
           ]
         : []),
-      ...(readOnly
+      ...(readOnly || plainAt(entry)
         ? []
         : [
             item("new", "New class…", () => onNewClass(holder(one))),
@@ -266,7 +280,7 @@ export function Rail({
         : []),
     ];
   };
-  const classes = workspace?.entries.filter((entry) => entry.kind === "class").length ?? 0;
+  const classes = (workspace?.entries.filter((entry) => entry.kind === "class").length ?? 0) + plain.length;
 
   return (
     <FilesPanel

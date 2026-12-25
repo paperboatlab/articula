@@ -106,6 +106,7 @@ export function LibraryClass({
         move: async () => undefined,
         bend: async () => undefined,
         remove: async () => undefined,
+        centre: { current: null },
         place: async () => "",
         planSplice: async () => ({ why }),
         draw: async () => undefined,

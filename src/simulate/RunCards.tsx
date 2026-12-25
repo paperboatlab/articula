@@ -10,7 +10,10 @@ import type { Curves, InFigure } from "./plots.ts";
 import { runColour, runState, runWords, trace } from "./runWords.ts";
 
 export type RunGroup = {
+  /** Its file, where it has one, else its name: two files may each have a model of one name. */
   model: string;
+  /** What it is called here. */
+  name: string;
   /** The oldest first, as the server lists them. */
   runs: KeptRun[];
   /** The one on its way, before it has a row: its number, what it has otherwise, and how far it is. */
@@ -90,7 +93,7 @@ export function RunCards({
   );
   return (
     <div className="run-list" role="group" aria-label="Runs">
-      {groups.map(({ model, runs, going, picks }) => {
+      {groups.map(({ model, name, runs, going, picks }) => {
         const unfolded = folds[model] ?? model === shown;
         const cards = [...runs].reverse();
         const ids = cards.map((r) => idOf(model, r.run));
@@ -99,7 +102,7 @@ export function RunCards({
         return (
           <PictureCardGroup
             key={model}
-            name={model}
+            name={name}
             count={count(runs.length)}
             open={unfolded}
             onFold={() => setFolds((f) => ({ ...f, [model]: !unfolded }))}
@@ -112,7 +115,7 @@ export function RunCards({
                     )
                 : undefined
             }
-            removeLabel={`Delete the runs of ${model}`}
+            removeLabel={`Delete the runs of ${name}`}
           >
             {going && (
               <PictureCard

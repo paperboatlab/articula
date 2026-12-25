@@ -37,6 +37,7 @@ export type OpenDialogsProps = {
   describeFile: (e: FileEntry) => JSX.Element;
   dialogs: DialogsView;
   example: PlaceExample | null;
+  canExport: boolean;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   home: string | undefined;
@@ -76,6 +77,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
     describeFile,
     dialogs,
     example,
+    canExport,
     exportWhy,
     fail,
     home,
@@ -132,7 +134,6 @@ export function OpenDialogs(o: OpenDialogsProps) {
       {changed && (
         <ChangedOnDisk
           name={changed.name}
-          gone={changed.gone}
           since="Articula read it, and your changes aren't saved"
           onLoad={() => changed.done("load")}
           onKeep={() => changed.done("keep")}
@@ -285,11 +286,13 @@ export function OpenDialogs(o: OpenDialogsProps) {
           omc={omc}
           api={api}
           model={model}
+          centre={actions.centre}
           root={place.root}
           run={lastRun}
           exportsTo={example?.exports}
           hub={place.kind === "hub"}
           pickOut={place.kind === "hub" ? (hub ? pickExport : undefined) : shell() ? pickExport : undefined}
+          canExport={canExport}
           stationWhy={exportWhy || undefined}
           exporting={exporting}
           setExporting={setExporting}

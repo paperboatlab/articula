@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { undo, undoDepth } from "@codemirror/commands";
 import type { EditorState } from "@codemirror/state";
 import { inHub, inSharedHub } from "../src/live/hub.ts";
-import { leaveLive, showLive, unwritten } from "../src/live/open.ts";
+import { leaveLive, refused, resumeLive, showLive, unwritten } from "../src/live/open.ts";
 import { closeLive, connectWith, type LiveText, openLive } from "../src/live/types.ts";
 import { liveText } from "../src/live/liveText.ts";
 import { memoryHub } from "./pages/liveMemory.ts";
@@ -225,6 +225,41 @@ test("openLive keeps one live text per file, which takes no edits before it has 
   closeLive(FILE);
   assert.notEqual(openLive(FILE), live);
   closeLive(FILE);
+});
+
+test("signed in again, the window's texts go on with what was typed; one that was let in all along stays as it is", async () => {
+  const files = [FILE, "Sensor.mo"];
+  const hub = memoryHub(Object.fromEntries(files.map((name) => [name, MODEL])));
+  const resumed: string[] = [];
+  let signOut = () => {};
+  connectWith((path) => {
+    const link = hub.window(path);
+    return {
+      ...link,
+      onRevoked: (fn) => {
+        if (path === FILE) signOut = fn;
+      },
+      resume: (actor) => {
+        resumed.push(`${path} as ${actor}`);
+        link.session.again();
+      },
+    };
+  });
+  const [arm, sensor] = files.map((name) => showLive(name));
+  await hub.settle();
+  assert.equal(refused(), false);
+  signOut();
+  arm.dispatch({ changes: { from: 0, insert: "// typed as the access ended\n" } });
+  assert.deepEqual([arm.revoked(), sensor.revoked(), refused()], [true, false, true]);
+  let heard = 0;
+  arm.subscribe(() => heard++);
+  resumeLive("ada-2");
+  await hub.settle();
+  assert.deepEqual([arm.revoked(), refused(), heard > 0], [false, false, true]);
+  assert.deepEqual(resumed, [`${FILE} as ada-2`]);
+  assert.equal(hub.text(FILE), `// typed as the access ended\n${MODEL}`);
+  assert.equal(arm.status().head, "saved");
+  for (const name of files) closeLive(name);
 });
 
 test("a shared hub's page is told by its address, and its hidden and outside files have no live text", () => {

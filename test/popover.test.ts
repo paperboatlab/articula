@@ -9,7 +9,6 @@ import {
   portActionFor,
   resolveParamNumber,
   siNumber,
-  unbindParam,
 } from "../src/component/popover.ts";
 import { createFakeStudio } from "./fake.ts";
 
@@ -49,10 +48,19 @@ test("popover: '=' binds a param to a top-level parameter and produces the right
   // Rejects invalid identifier names
   const bad = await bindParamToTopLevel(api, "R1", "R", "123 bad", "10");
   assert.equal(bad, false);
+});
 
-  // Unbinding restores the resolved numeric value
-  await unbindParam(api, "R1", "R", "R_load");
-  assert.equal(r1.params.R, "10");
+test("popover: a formula is the number OpenModelica says, and no number where nobody knows it", async () => {
+  const api = createFakeStudio();
+  const is = (raw: string, worth?: number) => resolveParamNumber("R", raw, api.model, worth);
+  assert.equal(is("4.7"), 4.7);
+  assert.equal(is("100*sqrt(2)", 141.421), 141.421);
+  // the model's own parameter has every digit; OpenModelica says six
+  assert.equal(is("R_nom", 10.0001), 10);
+  for (const raw of ["100*sqrt(2)", "elsewhere.R", "{1, 2}", ""]) assert.equal(is(raw), null, raw);
+  // a variable made from one takes the formula as it is written, not a 0
+  await bindParamToTopLevel(api, "R1", "R", "R_new", "100*sqrt(2)");
+  assert.deepEqual(api.calls.at(-2), { method: "addVariable", args: ["R_new", "100*sqrt(2)", false] });
 });
 
 test("popover: port actions map causal inputs to + Input; a physical pin gets no button (a probe there is a type error)", async () => {

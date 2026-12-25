@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import { PX_PER_UNIT } from "../../src/store/exprs.ts";
-import { launch, tempDir } from "../browser.ts";
+import { acrossIcon, launch, tempDir } from "../browser.ts";
 import { startFront } from "./front.ts";
 import { needs } from "./needs.ts";
 import { signIn } from "./people.ts";
@@ -21,6 +21,8 @@ const HUB: Record<string, string> = {
   "Lab/package.mo": `package Lab "The arm's drive"
   connector In = input Real;
   connector Out = output Real;
+  expandable connector Bus "Signals under names"
+  end Bus;
 end Lab;
 `,
   "Lab/Amp.mo": `within Lab;
@@ -75,11 +77,11 @@ end Part;
   "data/ramp.csv": "time,u,y\n0,0,1\n1,.5,2\n",
 };
 
-/** The hub, with Ada and Ben on the diagram of Rig. */
-async function twoOnRig() {
+/** The hub, with Ada and Ben on the diagram of Rig, whose text is `rig`. */
+async function twoOnRig(rig = HUB["Lab/Rig.mo"]!) {
   const tmp = tempDir("articula-shared-draw-");
   const root = path.join(tmp, "Furuta Lab");
-  for (const [name, text] of Object.entries(HUB)) {
+  for (const [name, text] of Object.entries({ ...HUB, "Lab/Rig.mo": rig })) {
     fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
     fs.writeFileSync(path.join(root, name), text);
   }
@@ -94,7 +96,7 @@ async function twoOnRig() {
   try {
     const people = [await signIn(browser, front, "Ada"), await signIn(browser, front, "Ben")];
     for (const { page } of people) {
-      await page.locator('.file-row[data-path$="/Lab"]').click();
+      // Lab is open already: the page shows a model of it at once
       await page.locator('.file-row[data-path$="/Rig.mo"]').click();
       await page.getByRole("radio", { name: "Diagram" }).click();
       await page.locator('.react-flow__node[data-id="c"]').waitFor();
@@ -137,7 +139,8 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
 }
 
 async function port(page: Page, part: string, id: string) {
-  const box = (await node(page, part).locator(`.react-flow__handle[data-handleid="${id}"]`).boundingBox())!;
+  // a port that a wire goes in and out of has a handle for each, one on the other
+  const box = (await node(page, part).locator(`.react-flow__handle[data-handleid="${id}"]`).first().boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
@@ -299,6 +302,47 @@ test("each edit of the diagram is in the file and on the other's diagram, and on
   }
 });
 
+test("a text that one puts on the diagram is reworded, moved and deleted by the other", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { ada, ben, close, errors, disk } = await twoOnRig();
+  const text = (p: Page) => p.locator(".react-flow__node-drawing");
+  const press = async (p: Page, how: "click" | "dblclick") => {
+    const box = (await text(p).boundingBox())!;
+    await p.mouse[how](box.x + box.width / 2, box.y + box.height / 2);
+  };
+  try {
+    const before = disk();
+    await graphic(ada, "Text on the diagram");
+    await text(ben).waitFor();
+    const at = disk().match(/Text\(extent = \{\{(-?\d+), /)![1]!;
+
+    await press(ben, "dblclick");
+    const field = ben.getByRole("textbox", { name: "Text on the diagram" });
+    await field.fill("The valve");
+    await field.press("Enter");
+    assert.ok(await until(() => /textString = "The valve"/.test(disk())), disk());
+    await ada.locator(".diagram-art text", { hasText: "The valve" }).waitFor();
+
+    const box = (await text(ben).boundingBox())!;
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await drag(ben, from, { x: from.x + 40, y: from.y });
+    assert.ok(await until(() => !disk().includes(`Text(extent = {{${at}, `)), disk());
+    assert.ok(await until(async () => (await seen(ada)).join() === (await seen(ben)).join()), "both have it there");
+
+    await ben.keyboard.press("Delete");
+    assert.ok(await until(() => disk() === before), disk());
+    assert.ok(await until(async () => (await text(ada).count()) === 0), "gone from Ada's diagram");
+    await ben.locator(".canvas").focus();
+    await ben.keyboard.press("ControlOrMeta+z");
+    assert.ok(await until(() => /textString = "The valve"/.test(disk())), disk());
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
 test("parts one adds right after another each have a name and a place of their own (#626)", {
   skip,
   timeout: 90_000,
@@ -326,6 +370,103 @@ test("parts one adds right after another each have a name and a place of their o
       assert.ok(await until(() => added().length === left), disk());
     }
     assert.equal(disk(), before);
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("two who add the same kind of part at the same moment get two names and two places (#629)", {
+  skip,
+  timeout: 180_000,
+}, async () => {
+  const { ada, ben, close, errors, disk } = await twoOnRig();
+  try {
+    const cards: Locator[] = [];
+    for (const page of [ada, ben]) {
+      await page.getByRole("tab", { name: "Library" }).click();
+      await page.getByPlaceholder("Search components, ports, domains…").fill("Lab.Amp");
+      cards.push(page.locator(".library-card", { has: page.getByTitle("Lab.Amp", { exact: true }) }));
+      await cards.at(-1)!.waitFor();
+    }
+    const added = () =>
+      [...disk().matchAll(/^ {2}Lab\.Amp (\w+) annotation\(.*(?:\n.*)?(origin ?= ?\{[^}]*\})/gm)].map((m) => [
+        m[1],
+        m[2],
+      ]);
+    // the two don't always pick before either hears of the other: a few times over, they do
+    for (let round = 1; round <= 5; round++) {
+      await Promise.all(cards.map((card) => card.dblclick()));
+      const both = () => added().length === 2 * round && new Set(added().map(([name]) => name)).size === 2 * round;
+      assert.ok(await until(both), `round ${round}: ${disk()}`);
+      assert.equal(new Set(added().map(([, place]) => place)).size, 2 * round, disk());
+      for (const page of [ada, ben])
+        assert.ok(await until(async () => (await page.locator(".react-flow__node").count()) === 3 + 2 * round));
+    }
+    assert.deepEqual(await seen(ben), await seen(ada));
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("a wire let go on a bus asks its name, and two who name at the same moment get no signal of both", {
+  skip,
+  timeout: 180_000,
+}, async () => {
+  const bus = "  Bus bus annotation (Placement(transformation(extent={{-10,-50},{10,-30}})));\n";
+  const { ada, ben, close, errors, disk } = await twoOnRig(
+    HUB["Lab/Rig.mo"]!.replace("  final parameter", (line) => bus + line),
+  );
+  try {
+    const before = disk();
+    const card = (page: Page) => page.getByRole("dialog", { name: "Name in the bus" });
+    const field = (page: Page) => card(page).getByRole("textbox", { name: "Name in the bus" });
+    /** The wire from this part's output to the bus, and its name typed. */
+    const name = async (page: Page, part: string, as: string) => {
+      await drag(page, await port(page, part, "y"), await port(page, "bus", "bus"));
+      await field(page).fill(as);
+    };
+    const wire = (page: Page, id: string) => page.locator(`.react-flow__edge[data-id="${id}"]`);
+    const named = () =>
+      [...disk().matchAll(/^ {2}connect\((\w)\.y, bus\.(\w+)\);$/gm)].map(([, by, as]) => `${by} ${as}`);
+
+    await name(ada, "b", "speed");
+    await ada.keyboard.press("Enter");
+    const one = before.replace("// one after the other\n", (line) => `${line}  connect(b.y, bus.speed);\n`);
+    assert.ok(await until(() => disk() === one), disk());
+    await wire(ben, "b.y|bus.speed").waitFor({ state: "attached" });
+    await wire(ada, "b.y|bus.speed").waitFor({ state: "attached" });
+    await ada.keyboard.press("ControlOrMeta+z");
+    assert.ok(await until(() => disk() === before), `Ctrl Z leaves\n${disk()}`);
+    await wire(ben, "b.y|bus.speed").waitFor({ state: "detached" });
+    await wire(ada, "b.y|bus.speed").waitFor({ state: "detached" });
+
+    // the two don't always press before either hears of the other: a few times over, they do
+    for (let round = 1; round <= 5; round++) {
+      const as = `s${round}`;
+      await Promise.all([name(ada, "b", as), name(ben, "c", as)]);
+      await Promise.all([ada, ben].map((page) => page.keyboard.press("Enter")));
+      // one has the name, and the card is back for the other
+      const asked = () => Promise.all([ada, ben].map((page) => card(page).isVisible()));
+      const one = async () =>
+        named().length === round && named().at(-1)!.endsWith(` ${as}`) && new Set(await asked()).size === 2;
+      assert.ok(await until(one), `round ${round}, asked again: ${await asked()}\n${disk()}`);
+      const [asks, by] = named().at(-1)!.startsWith("b") ? [ben, "b.y"] : [ada, "c.y"];
+      await card(asks).getByText(`${as} comes from ${by} already`).waitFor();
+      assert.equal(await field(asks).inputValue(), as);
+      assert.equal(await card(asks).getByRole("button", { name: "Connect" }).isDisabled(), true);
+      await asks.keyboard.press("Escape");
+      await card(asks).waitFor({ state: "detached" });
+      // and each one's diagram, which is read again a moment after the text, has the one wire of that name
+      const ids = (page: Page) =>
+        page
+          .locator(`.react-flow__edge[data-id$="|bus.${as}"]`)
+          .evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.id).join());
+      const alone = async () => (await ids(ada)) === `${by}|bus.${as}` && (await ids(ben)) === `${by}|bus.${as}`;
+      assert.ok(await until(alone), `round ${round}: Ada sees ${await ids(ada)}, Ben ${await ids(ben)}`);
+    }
+    assert.deepEqual(await seen(ben), await seen(ada));
     assert.deepEqual(errors(), []);
   } finally {
     await close();
@@ -382,7 +523,7 @@ test("the icon one draws is in the file and on the other's screen, with everythi
   const shapes = (p: Page) => stage(p).locator("rect:not(.icon-port):not(.studio-look-sel-box):not(.icon-handle)");
   const at = async (p: Page, x: number, y: number) => {
     const box = (await stage(p).boundingBox())!;
-    return { x: box.x + (box.width * x) / 100, y: box.y + (box.height * y) / 100 };
+    return { x: box.x + box.width * acrossIcon(x), y: box.y + (box.height * y) / 100 };
   };
   const box = async (p: Page, from: [number, number], to: [number, number]) => {
     await p.getByRole("button", { name: "rect", exact: true }).first().click();

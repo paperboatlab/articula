@@ -283,6 +283,24 @@ TEST_CASE("icon_art keeps the graphics whole: gradients, angles, text, a visible
   CHECK(g[3]["align"] == "Left");
 }
 
+TEST_CASE("a text is drawn in the font it is written in", "[modelica]") {
+  const auto text = [](const std::string& font) {
+    return mo::parse_value(
+        "{-100.0,-100.0,100.0,100.0,true,-,-,,{Text(true,{0,0},0,{0,0,0},{0,0,0},LinePattern.Solid,FillPattern.None,"
+        "0.25,{{-80,20},{80,-20}},\"k = %k\",12.0,{-1,-1,-1},\"" +
+        font + "\",{},TextAlignment.Center)}}");
+  };
+  const auto token = [&](const std::string& font) {
+    mo::ImportNotice notice;
+    return mo::quantise_icon({text(font)}, {}, notice)["g"][0].value("font", "sans");
+  };
+  CHECK(mo::icon_art({text("Courier New")})[0]["g"][0]["font"] == "mono");
+  CHECK_FALSE(mo::icon_art({text("Arial")})[0]["g"][0].contains("font"));
+  CHECK(token("Courier New") == "mono");
+  CHECK(token("Arial") == "sans");
+  CHECK(token("") == "mono");  // a parameter's text that names no font
+}
+
 TEST_CASE("live omc importer matches MSL goldens and resolves array, if, and fallback connectors", "[modelica][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   mo::Omc omc(in_tmp());
@@ -758,6 +776,10 @@ TEST_CASE("A class's icon and diagram are read without running what they call", 
   INFO(diagram.dump());
   REQUIRE(diagram["ok"] == true);
   CHECK(diagram["result"]["art"][0]["g"][0]["text"] == "d");
+  // its place, and its words, by which it is changed
+  CHECK(diagram["result"]["art"][0]["g"][0]["at"] == 0);
+  REQUIRE(diagram["result"]["words"].size() == 1);
+  CHECK(diagram["result"]["words"][0].get<std::string>().starts_with("Text(extent"));
   CHECK_FALSE(ran());
 
   // the name that others look for a part by, and the classes a search of parts reads

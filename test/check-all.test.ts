@@ -92,14 +92,26 @@ test("Check all: an under-determined class is no pass, and only models, blocks a
   };
   assert.equal(passes(rev), false);
   assert.equal(passes(rev, true), true);
-  // a fixed state's initial equation: one more equation than unknowns, and checkModel passes it
-  assert.equal(
-    passes({
-      reply: "Check of Lib.B completed successfully.\nClass Lib.B has 10 equation(s) and 9 variable(s).",
-      equations: 10,
-      unknowns: 9,
-      messages: [],
-    }),
-    true,
-  );
+  // an equation too many: checkModel passes it, and no simulation runs. The message says so, and not omc's "completed
+  // successfully"
+  const over = {
+    name: "Lib.B",
+    reply: "Check of Lib.B completed successfully.\nClass Lib.B has 10 equation(s) and 9 variable(s).",
+    equations: 10,
+    unknowns: 9,
+    messages: [],
+  };
+  assert.equal(passes(over), false);
+  const says = { level: "error", text: "Lib.B: over-determined by 1 · 10 equations, 9 variables" };
+  assert.deepEqual(resultMessages({ ...over, ok: false }), [says]);
+  // … beside a warning too; an error of omc's own says what is wrong by itself
+  const unused = { level: "warning" as const, text: "x is not used" };
+  assert.deepEqual(resultMessages({ ...over, ok: false, messages: [unused] }), [
+    says,
+    { level: "warning", text: "Lib.B: x is not used" },
+  ]);
+  const error = { level: "error" as const, text: "y isn't there" };
+  assert.deepEqual(resultMessages({ ...over, ok: false, messages: [error] }), [
+    { level: "error", text: "Lib.B: y isn't there" },
+  ]);
 });

@@ -274,6 +274,9 @@ export function differing(runs: Kept[]): Difference[] {
     }));
 }
 
+/** A name as a CSV cell: quoted when it holds a comma (`x[1,2]`) or a quote. */
+export const csvField = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
+
 /** The figure's curves as CSV: per run its time (or x) column and its variables', side by side. */
 export function plotCsv(plot: Plot, runs: Kept[], figure: InFigure): string {
   const cols: { head: string; v: (number | null)[] }[] = [];
@@ -287,11 +290,10 @@ export function plotCsv(plot: Plot, runs: Kept[], figure: InFigure): string {
     if (plot.kind === "xy" ? names.length === 2 : names.length)
       cols.push(...(plot.kind === "xy" ? [] : [{ head: `time (${tag})`, v: r.t }]), ...all);
   }
-  const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const rows = Math.max(0, ...cols.map((c) => c.v.length));
   return (
     [
-      cols.map((c) => q(c.head)).join(","),
+      cols.map((c) => csvField(c.head)).join(","),
       ...Array.from({ length: rows }, (_, i) => cols.map((c) => c.v[i] ?? "").join(",")),
     ].join("\n") + "\n"
   );

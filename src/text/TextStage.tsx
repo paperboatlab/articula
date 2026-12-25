@@ -27,6 +27,7 @@ import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
 import { type Actions, notWritten } from "../store/index.tsx";
+import { ENDED } from "../live/hub.ts";
 import type { LiveFile } from "../live/types.ts";
 import { ChangedOnDisk } from "../shell/ChangedOnDisk.tsx";
 import type { TextView } from "../shell/commands.ts";
@@ -199,7 +200,7 @@ export function TextStage(props: Props) {
 /** Where the live text stands, in Julix's words. */
 function standing(live: LiveFile) {
   const s = live.status();
-  if (live.revoked()) return "Access ended. Copy what you need, then sign in again.";
+  if (live.revoked()) return ENDED;
   if (s.off) return "Copy what you need, then reload Articula.";
   if (s.gone) return "This file is gone. Copy what you need.";
   if (s.away) return "Disconnected";

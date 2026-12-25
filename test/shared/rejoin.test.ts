@@ -73,6 +73,28 @@ test("off and on again, or a closed socket: the files are read again and Simulat
   assert.deepEqual(ada.errors, []);
 });
 
+// signed out in another tab, or the hub shared again since: the front knows the page's cookie no more
+test("a page that the hub lets in no more says so on the diagram, in place of a lost connection", {
+  skip,
+  timeout: 120_000,
+}, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }] = hub.people;
+  await page.locator('.file-row[data-path$="/Pendulum.mo"]').click();
+  await page.locator(".stage-text, .react-flow__pane").first().waitFor();
+  await page.getByRole("radio", { name: "Diagram" }).click();
+  await page.evaluate(() => fetch("../auth/sign-out", { method: "POST" }));
+  const says = page.getByRole("status").filter({ hasText: "Access ended. Copy what you need, then sign in again." });
+  await says.waitFor({ timeout: 20_000 });
+  assert.equal(await banner(page).count(), 0, "and not that typing goes on");
+  assert.equal(await page.getByRole("button", { name: "Try now" }).count(), 0);
+  // the text says the same, and takes no more
+  await page.getByRole("radio", { name: "Text" }).click();
+  assert.equal(await says.count(), 2);
+  assert.deepEqual(errors, []);
+});
+
 test("a run that ends while a window is away", { skip, timeout: 240_000 }, async (t) => {
   const hub = await threeOnThePendulum(t);
   const [ada, ben] = hub.people;

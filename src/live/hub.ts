@@ -2,7 +2,7 @@
 // does none of this and asks nothing.
 import { connect } from "@paperboatlab/collab/client";
 import type { HubData } from "@paperboatlab/ui/hub";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { OmcCalls } from "../omc/omc.ts";
 import { connectWith, leaveLive, showLive, unwritten } from "./open.ts";
 import type { LiveFile } from "./types.ts";
@@ -63,6 +63,36 @@ async function reach(omc: OmcCalls) {
     if (unwritten()) e.preventDefault();
   });
   return root ?? "";
+}
+
+/** What a page says once the hub lets it in no more. */
+export const ENDED = "Access ended. Copy what you need, then sign in again.";
+
+/** Whether the hub lets this page in no more: signed out, or shared again since. The live text of the shown file hears of
+ *  it; while the line to the server is lost (`cut`) the page asks for itself, as it may show no such file. */
+export function useAccessEnded(live: LiveFile | "wait" | "outside" | undefined, cut: boolean) {
+  const file = typeof live === "object" ? live : undefined;
+  const heard = useCallback((fn: () => void) => file?.subscribe(fn) ?? (() => {}), [file]);
+  const revoked = useSyncExternalStore(heard, () => !!file?.revoked());
+  const [out, setOut] = useState(false);
+  useEffect(() => {
+    if (!cut) return;
+    let done = false,
+      again: number | undefined;
+    const ask = async () => {
+      const response = await fetch("live/access").catch(() => undefined); // no answer: the hub is out of reach
+      if (done) return;
+      if (response?.status === 401 || response?.status === 403) setOut(true);
+      else again = window.setTimeout(ask, 2000);
+    };
+    void ask();
+    return () => {
+      done = true;
+      window.clearTimeout(again);
+      setOut(false);
+    };
+  }, [cut]);
+  return revoked || out;
 }
 
 /** The live text of the shown model's `file`: undefined on the desktop, "wait" until the hub answers, "outside" for

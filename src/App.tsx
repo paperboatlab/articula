@@ -38,7 +38,7 @@ import { useClassIndex } from "./library/classIndex.ts";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
-import { inSharedHub } from "./live/hub.ts";
+import { ENDED, inSharedHub, useAccessEnded } from "./live/hub.ts";
 import { socketOf } from "./omc/address.ts";
 import { type FilesNews, OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
@@ -231,6 +231,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     omc,
     status,
   });
+  const ended = useAccessEnded(actions.live, cut);
   // the "added" toasts of double-clicks (gap 08): each one's Remove is for its own part, in the model it was made in
   const added = useRef<AddedPart[]>([]);
   const { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, spinning } = useHubs({
@@ -713,17 +714,19 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           {/* its server stopped and another took the port (another session's, another Paperboat home's): it says so */}
           <HelpScope id={HELP["server-gone"]}>
             <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
-            {/* a shared hub's server is out of reach: Malachite's banner */}
-            {cut && (
+            {/* a shared hub's server is out of reach: Malachite's banner; or it lets this page in no more */}
+            {(cut || ended) && (
               <Banner
                 float
                 keys={
-                  <Key size="sm" onClick={() => omc.tryNow()}>
-                    Try now
-                  </Key>
+                  !ended && (
+                    <Key size="sm" onClick={() => omc.tryNow()}>
+                      Try now
+                    </Key>
+                  )
                 }
               >
-                No connection · You can keep typing
+                {ended ? ENDED : "No connection · You can keep typing"}
               </Banner>
             )}
             {elsewhere && fileDirty && (

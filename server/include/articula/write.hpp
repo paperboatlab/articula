@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -19,8 +20,12 @@ struct Unwritten : Said {
 // checked (open, write, sync, close), and that file is renamed over it: a failure leaves the old file whole, removes
 // the temporary one and throws `articula.msg.cannot-write` with the reason. A link is followed, so what it points to
 // is replaced and the link stays. A file the user may not write is refused (the rename alone would replace it), and a
-// file that was there keeps its mode.
+// file that was there keeps its mode. In a shared hub no link is followed, on the way to the file or in its place.
 void write_file(const std::filesystem::path& file, std::string_view bytes);
+
+// A file to read, the one way the server opens a user's: beneath its folder, in a shared hub beneath the hub and through no
+// link (paperboat::files). A stream that isn't open when it can't be.
+std::ifstream open_file(const std::filesystem::path& file);
 
 // A file's bytes, all of them or none (throws `articula.msg.no-file`): what is written from it is never cut short.
 std::string read_whole(const std::filesystem::path& file);

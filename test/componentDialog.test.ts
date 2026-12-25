@@ -11,7 +11,9 @@ import {
   modifierParts,
   parseModifiers,
   scalarNames,
+  shownUnit,
   type Inst,
+  unitsOf,
 } from "../src/component/dialog.ts";
 import { modifierExprs } from "../src/store/plans.ts";
 
@@ -100,6 +102,24 @@ const REVOLUTE = {
     { $kind: "component", name: "world", type: "Modelica.Mechanics.MultiBody.World", prefixes: { outer: true } },
   ],
 } as Inst;
+
+test("a parameter's unit is what its class declares, inherited too: the dialog's and the popover's (#677)", () => {
+  const base = {
+    name: "Base",
+    elements: [{ $kind: "component", name: "c", type: SI("RotationalSpringConstant", "N.m/rad") }],
+  };
+  const units = unitsOf({
+    name: "Spring",
+    elements: [
+      { $kind: "extends", baseClass: base },
+      { $kind: "component", name: "area", type: "Real", modifiers: { unit: '"m2"' } },
+      { $kind: "component", name: "k", type: "Real", modifiers: { unit: '"1"' } },
+      { $kind: "component", name: "x", type: "Real" },
+    ],
+  });
+  assert.deepEqual(units, { c: "N.m/rad", area: "m2", k: "1", x: "" });
+  assert.equal(shownUnit(units.k), "", "Modelica's 1 is no unit");
+});
 
 test("the component dialog: a class's rows as its Dialog annotations lay them out (gap 01)", () => {
   const rows = dialogRows(REVOLUTE);

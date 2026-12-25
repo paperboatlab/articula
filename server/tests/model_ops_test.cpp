@@ -1252,6 +1252,31 @@ TEST_CASE("an export is stopped by its name, and leaves nothing behind (#651)", 
   fs::remove_all(dir);
 }
 
+TEST_CASE("a run ends when the page that asked for it is gone (#415)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-page-gone-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Slow.mo";
+  std::ofstream(file) << kNeverThere;
+  mo::Omc omc(in_tmp());
+  std::atomic<bool> there = true;
+  const mo::Session session{.push = [](const std::string&) {}, .file = file, .there = [&] { return there.load(); }};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"id", 2}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  auto run = std::async(std::launch::async, [&] {
+    return op(omc, {{"id", 3}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1e9}}, session);
+  });
+  for (int i = 0; i < 1200 && !runs_a_model(omc); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(runs_a_model(omc));
+  CHECK(run.wait_for(std::chrono::seconds(3)) == std::future_status::timeout);  // while it is there, the run goes
+  there = false;
+  REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+  CHECK(run.get().value("msg", "") == "articula.msg.cancelled");
+  CHECK_FALSE(runs_a_model(omc));
+  fs::remove_all(dir);
+}
+
 TEST_CASE("draw answers a live text with the diagram's edits in it, and writes nothing (#517)", "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "articula-draw-op-test";
   fs::remove_all(dir);

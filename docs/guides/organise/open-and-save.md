@@ -57,7 +57,7 @@ When you have unsaved changes, nothing moves under your hands:
 | --- | --- |
 | A save is refused | The message says why. Most often the file is read-only, or it belongs to an example: [[guides/organise/open-examples\|copy the example]] first. |
 | *Tank isn't in Tank.mo any more*, above the diagram | Another window or another program renamed, moved or deleted the file. You see the model as it was last. When the file is back, the diagram follows it again. When you save before that, Articula asks: **Save it again** writes the file where it was, **Not now** writes nothing. |
-| A model opens, but its parts are missing | It uses a library that you don't have. [[guides/organise/manage-libraries\|Install Modelica libraries]] shows how to get it. |
+| A model opens, but its parts are missing | It uses a library that you don't have. The line above the model installs it: [[guides/organise/manage-libraries#get-what-a-model-needs\|Get what a model needs]]. |
 
 ## See also
 

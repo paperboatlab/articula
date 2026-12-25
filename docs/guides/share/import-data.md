@@ -57,13 +57,9 @@ A model of the tank is fed with it like this:
 2. Choose {menu}`Model > Import > Data table…` and the file.
 3. Leave the column `q_in` and **Hold** as they are. The pump keeps its flow until the next row.
 4. Type `inflow` under **Name** and press **Import data table**.
-5. In the **Text** view, connect the table to the tank, in the line after `equation`:
+5. In the **Diagram** view, press **Fit to view** at the foot to see both parts. Drag a wire from the output of `inflow` to the input of `tank`, and choose `y[1]` in the list that opens.
 
-   ```modelica
-     connect(inflow.y[1], tank.q_in);
-   ```
-
-The output `y` of the table has one element for each column that you chose, and `y[1]` is the first.
+The output `y` of the table has one element for each column that you chose, and `y[1]` is the first. In the text, the wire is `connect(inflow.y[1], tank.q_in);`.
 
 > [!note] Picture: articula-import-data-table
 > **Shows:** the import dialog with the columns of a data file.
@@ -96,8 +92,6 @@ K = [12.15, 1.7]
 | A line of the data file is refused | The message names the line. The first line needs the names of the columns, and every other line a number in each of them. |
 | The file isn't in the list | It lies outside the folder or hub that is open. Copy it there. |
 | A long recording is refused | The table becomes part of the model, and that takes at most 100,000 rows. Keep every tenth row, for example, or only the time that you need. |
-| *Trying to override final element nout …* | A wire drawn on the diagram has written `nout = 1` or `nin = 1` into the imported block, which counts its connectors itself. Take that out in the text; the wire stays. |
-| A second imported block isn't there | It lies on the first one. Drag it away. |
 | **FMU** is grey | Articula can't read an FMU into a model. |
 
 ## See also

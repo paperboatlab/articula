@@ -1,6 +1,6 @@
 # Fix a stopped run
 
-A run can end before its stop time, or not start at all. A card above the plot then says when and why, and the curves show what happened until then. Most stopped runs have one of three causes: a limit that the model sets itself, a value that an equation can't take, or a start that doesn't fit. This page shows an example of each, and one of a run that never ends.
+A run can end before its stop time, or not start at all. A card above the plot then says when and why. If the run had begun, the curves show what happened until then. Most stopped runs have one of three causes: a limit that the model sets itself, a value that an equation can't take, or a start that doesn't fit. This page shows an example of each, and one of a run that never ends.
 
 > [!note] Picture: articula-fix-a-stopped-run-card
 > **Shows:** the card of a run that stopped early.
@@ -61,7 +61,7 @@ equation
 end Drain;
 ```
 
-Run it to 100 seconds too. It stops at 50, when the last water leaves. The log has the reason: *Argument of sqrt(h) was -0.00592709 should be >= 0*. The solver tried a step past the end, met a level a little below zero, and there is no square root of that. It tried shorter and shorter steps, and gave up.
+Run it to 100 seconds too. It stops at 50, when the last water leaves, and the card has the reason: *Argument of sqrt(h) was … should be >= 0*. The solver tried a step past the end, met a level a little below zero, and there is no square root of that. It tried shorter and shorter steps, and gave up.
 
 The equation holds only while there is water. Say what happens without it:
 
@@ -73,7 +73,7 @@ Now the level reaches zero at 50 seconds and stays there until the stop time. Lo
 
 ## A start that doesn't fit
 
-*Initialization failed* means that OpenModelica found no state in which all equations hold at the start time. Give the first tank `start = -0.5`, and its drain can't compute a flow: the run ends before it begins.
+*Initialization failed* means that OpenModelica found no state in which all equations hold at the start time. Give the first tank `start = -0.5`, and its drain can't compute a flow. The card says *Initialization failed: Model error: Argument of sqrt(h) was -0.5 should be >= 0*, and there are no curves.
 
 Check the start values of the variables that have a `der()`. Each of them needs one value to start from, with `fixed = true`. Two parts that are joined share one: two warm bodies in contact have the same temperature, so only one of them can fix it. When both do, OpenModelica refuses the model with *alias variables with conflicting fixed start values*.
 
@@ -90,7 +90,7 @@ equation
 end Thermostat;
 ```
 
-Run it to 60 seconds, and the line above the plot says *simulating…* for as long as you wait. The room reaches 20 degrees after ten seconds. There the heater goes off, the room is colder at once, the heater goes on again. The solver stops at each switch, and gets no further. Press **Stop**. To find the moment, try shorter stop times: to 9 seconds the run ends as it should, to 11 it doesn't.
+Run it to 60 seconds, and the line above the plot says *simulating…* for as long as you wait. Below it stands what the model says: *Chattering detected around time 10.000000008..10.000001592 …*, and at the end of the line the condition that switches, *The zero-crossing was: T < 20.0*. The room reaches 20 degrees after ten seconds. There the heater goes off, the room is colder at once, the heater goes on again. The solver stops at each switch, and gets no further. Press **Stop**; the line stays, and {menu}`Model > Messages` has it too.
 
 Leave a gap between the two switches:
 

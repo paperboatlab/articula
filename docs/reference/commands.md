@@ -109,6 +109,8 @@ For a class in a package, name the file of the class, and the class with the nam
 
 ```text
 $ articula export Tanks/TwoTanks.mo --model Tanks.TwoTanks --as flat
+loading TwoTanks.mo…
+flattening…
 wrote TwoTanks.flat.mo (1241 bytes)
 ```
 
@@ -133,7 +135,7 @@ Expected token of type SEMICOLON, got 'Coffee' of type END_IDENT
 
 Line 7 is the first one that OpenModelica couldn't make sense of; the semicolon is missing at the end of line 6.
 
-A model with too few equations ends with the exit code 1 as well, and the first line says what is missing:
+A model with too few or too many equations ends with the exit code 1 as well, and the first line has the count:
 
 ```text
 $ articula check Coffee.mo
@@ -143,7 +145,7 @@ Class Coffee has 1 equation(s) and 2 variable(s).
 1 of these are trivial equation(s).
 ```
 
-A part with connectors of `MultiBody` passes with fewer equations. The rest comes from what it is wired to.
+A part with connectors of `MultiBody` passes with fewer equations, because the rest comes from what it is wired to. So does a connector, which has none of its own.
 
 ### articula export
 
@@ -179,8 +181,12 @@ These go with some kinds only:
 
 ```text
 $ articula export Pendulum.mo --model Pendulum --as linear --set phi=0.1 --at 0.5 --lang python
+loading Pendulum.mo…
+linearizing…
 wrote Pendulum.py (567 bytes)
 ```
+
+An export says what it is doing, because a station can take a minute or two. These lines go to the error output, and the answer goes to the normal one, so a script reads the answer alone.
 
 The dialog **Export** shows the line for what you have chosen in it, ready to copy.
 
@@ -205,6 +211,8 @@ next: paperboat build tank-cpp && paperboat run tank-cpp
 ```
 
 The folder has the program of the station, in C++. It is for those who want to read it or to change it. `--out <folder>` puts it elsewhere.
+
+A line that begins with `note:` names something the station does differently, for example a parameter that became no property. When you run the command again, it keeps your changes in `station.toml`, `descriptor.toml` and `README.md`.
 
 ### articula and a folder
 

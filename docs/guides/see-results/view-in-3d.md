@@ -16,11 +16,11 @@ When a model is built from the **MultiBody** parts of the Modelica Standard Libr
 2. Press {kbd}`Ctrl R` to simulate it.
 3. Choose **3D** at the top right of the model.
 
-The motion starts by itself: the two arms fall from the horizontal and swing, again and again. Click in the view, and {kbd}`Space` stops and starts them (1). Drag the slider (2) to go to a moment, or press the key beside **Play** to go on step by step. **Speed** (3) plays the motion at half, double or five times its real speed.
+The motion starts by itself: the two arms fall from the horizontal and swing, again and again. {kbd}`Space` stops and starts them (1). Drag the slider (2) to go to a moment, or press the key beside **Play** to go on step by step. **Speed** (3) plays the motion at half, double or five times its real speed.
 
 ## Look around
 
-Drag to turn the view, drag with the right button to move it, and turn the wheel to zoom. The view opens fitted to the model as it stands at the start. When a part swings out of it, turn the wheel to step back. {kbd}`F` takes you to the opening view again, and so does the key with the house below the cube. A click on a side of the cube (5) turns the view to that side.
+Drag to turn the view, drag with the right button to move it, and turn the wheel to zoom. The view opens so that the whole motion fits into it. {kbd}`F` takes you back there, and so does the key with the house below the cube. A click on a side of the cube (5) turns the view to that side.
 
 **Persp** makes near things larger, as the eye sees them; press it for **Iso**, where parallel lines stay parallel (4). **Grid** shows the floor. **Axes** shows the directions of the world: x in red, y in green, z in blue. In the Modelica Standard Library y points up, and gravity pulls the other way.
 

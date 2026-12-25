@@ -23,10 +23,10 @@ The tank in the picture has two rectangles: one for its wall, and one with a blu
 | --- | --- |
 | **line**, **rect**, **ellipse**, **arc** | Drag from one corner to the other |
 | **polygon** | Drag. It starts as a triangle; change its points in the text |
-| **text** | Click. A text appears in the middle of the plate: type its words in the panel, and drag it to its place |
+| **text** | Click the place, then type the words in the panel |
 | **pin** | Click an edge to put the selected connector there |
 
-A text can show the value of a parameter: `A = {A}` reads *A = 2* on a tank whose parameter `A` is 2. On a diagram the words are drawn smaller than in the Icon view, so choose the size **30** for them.
+A text can show the value of a parameter: `A = {A}` reads *A = 2* on a tank whose parameter `A` is 2. A part is small on a diagram, so choose the size **30** for words that should be read there.
 
 ## Change a shape
 
@@ -56,12 +56,6 @@ annotation(Icon(graphics = {
 ```
 
 This is the tank, without the entries that only repeat a default. The plate runs from -100 to 100 in both directions. A parameter that you typed as `{A}` stands in the file as `%A`. A save changes the shapes you worked on, and leaves the rest of the file as it was written.
-
-## Troubleshooting
-
-| Problem | Cause and fix |
-| --- | --- |
-| A diagram still shows the old icon, or misses a new connector | A window keeps the icon that it read first. Save, close the window, and open the folder again. |
 
 ## See also
 

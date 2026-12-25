@@ -7,8 +7,8 @@ OpenModelica reads, checks and runs your models, so everything that its compiler
 | Class | Views |
 | --- | --- |
 | `model`, `block` | **Diagram**, **Icon** and **Text**, and **3D** when it has parts from `MultiBody` |
-| `connector` | **Icon** and **Text** |
-| `record`, `function`, `package` | **Text** |
+| `connector`, `expandable connector` | **Icon** and **Text** |
+| `type`, `record`, `function`, `package` | **Text** |
 
 A package is a folder with a file for each class, or one file with all its classes in it. Files lists the classes of both. A package in one file opens as text, whichever of its classes you click. A class that you want to draw needs a file of its own.
 
@@ -30,11 +30,11 @@ You can place, move, turn, copy and delete parts, and set their values. [[guides
 | --- | --- |
 | `connect(left.port, pipe.a);` | A wire, with the bends that its `Line` has. Its colour comes from [the kind of its connectors](#colours), not from the `Line` |
 | `connect(source.y, sum.u[2]);` | A wire to one element of a connector that is an array |
-| `connect(t[i].port, p[i].a);` in a loop | Not drawn, because its index is a name. Write and delete it in the text |
+| `connect(t[i].port, p[i].a);` in a loop | One wire between the two stacks. Write and delete it in the text |
 | A wire from one element of an array to the next | Not drawn. It is inside the stack |
 | Wires in an `if` | Drawn, those of every branch |
 | Wires of an expandable connector, a *bus* | Write them in the text |
-| Texts, rectangles, ellipses, lines and polygons | Drawn under the parts. The tools at the foot add texts, rectangles and lines |
+| Texts, rectangles, ellipses, lines and polygons | Drawn under the parts. You can move, resize and delete them, and change the words of a text. The tools at the foot add texts, rectangles and lines |
 | A `Bitmap`, which is a picture from a file | Not drawn |
 
 What isn't drawn is still part of the model. It counts in the check, and it runs.
@@ -58,9 +58,9 @@ Two things have no row of their own:
 - **A class that can be exchanged**, such as the medium of a part from `Modelica.Fluid`. Type it under **Modifiers**: `redeclare package Medium = Modelica.Media.Water.StandardWater`.
 - **An attribute of a variable**, such as its nominal value. Type `phi(nominal = 0.1)` under **Modifiers**.
 
-For an array of parts, a value goes to all elements, and Articula writes it with `each`. Values in braces go to them one by one: `{1, 2, 3}`.
+For an array of parts, a value goes to all elements, and Articula writes it with `each`. Values in braces go to them one by one: `{1, 2, 3}`. The same braces fill a parameter that is an array.
 
-The sheet **Variables** lists the parameters, constants and variables that the model declares itself. You can add, rename and delete parameters there, and make them public or protected.
+The sheet **Variables** lists the parameters, constants and variables of the model, first its own and then those that it inherits. You can add, rename and delete its own parameters there, and make them public or protected.
 
 ## The icon
 

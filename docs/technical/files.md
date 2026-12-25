@@ -19,7 +19,7 @@ OpenModelica sees less, because it runs in a container. It gets the open folder,
 | **Save as** | Into the open folder, or to another place that you choose in the system's own dialog. There it must be a `.mo` file, and no link, and it can't lie in a library or in Paperboat's own folders. Articula then opens that folder. A browser has no such dialog and downloads the model |
 | An export | In a hub, into the hub. In a folder, also to any other place that you type or choose. A file that is there already is replaced only when you say so |
 | What Articula remembers | Into Paperboat's folder: the recent models, the settings, and which code you have allowed |
-| Programs and logs of a build | Into the folder for temporary files, with names that begin with `articula` |
+| What a run or an export needs on the way | Into the folder for temporary files, with names that begin with `articula`. The folder of an export is open to you alone, and goes when the export ends |
 
 Nothing is written into an example, wherever it lies.
 
@@ -28,6 +28,7 @@ Nothing is written into an example, wherever it lies.
 - **As a whole.** The new text goes into a second file beside the old one. When it is safely on the disk, it takes the place of the old one. If something goes wrong on the way, such as a full disk, the old file is still there as it was, and a message says *cannot write …* with the reason.
 - **Only where it changed.** A change on the diagram is made in the text of the class. All other bytes of the file stay, with your comments, the order and the ends of the lines.
 - **Not over the work of others.** If another program has changed the file since Articula read it, a change on the diagram or the icon is made in the file as it is by then, so both are kept. When both changed the same thing, and always when you typed in the text, Articula asks you which one stays.
+- **One at a time.** In a shared hub, Articula and the front of the hub may write the same model. So each of them holds it from reading to writing, with a file `.<name>.writing` beside the model. It is there for a few thousandths of a second. One that a crash has left is taken away after 5 seconds.
 - **Not against its rights.** A file or folder that is read-only stays untouched.
 
 ## In a shared hub

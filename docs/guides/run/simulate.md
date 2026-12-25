@@ -17,7 +17,7 @@ A simulation computes every variable of a model from a start time to a stop time
 2. Type the stop time in seconds (2).
 3. Press **Simulate** (1), or {kbd}`Ctrl R` from anywhere.
 
-A line above the plot says *compiling…*, then *simulating…* with the time that has passed, and at the end how long the run took. The first run plots up to three variables; tick others in the list to add them. [[guides/see-results/plot-results|Plot results]] shows how.
+A line above the plot says *compiling…*, then *simulating…* with the time that has passed, and at the end how long the run took. When the model has something to say meanwhile, its last line stands below, and all of it in **Messages**. The first run plots up to three variables; tick others in the list to add them. [[guides/see-results/plot-results|Plot results]] shows how.
 
 The mass in the picture hangs on a spring and is let go 10 cm from rest. After five seconds it still swings 3 cm to each side, after ten seconds less than 1 cm.
 
@@ -27,7 +27,7 @@ When a model says how long it wants to run, the notch starts with that time. Oth
 
 Nearly all of a first run goes into building a program from the model: a second or two for a small one, much longer for one with thousands of equations. The run itself takes a fraction of a second for most models. When you only change a number, the build can be left out: [[guides/run/change-parameters|Run again with other values]].
 
-A run may take as long as it needs. **Stop** in the notch ends it at any time, and so does {kbd}`Ctrl C` when nothing is selected. When a small model runs for minutes, it may [[guides/run/fix-a-stopped-run#a-run-that-never-ends|never end]].
+A run may take as long as it needs. **Stop** in the notch ends it at any time, and so does {kbd}`Ctrl C` when nothing is selected. It also ends when you close the window or load it again; in a shared hub it goes on. When a small model runs for minutes, it may [[guides/run/fix-a-stopped-run#a-run-that-never-ends|never end]].
 
 ## Choose what runs
 

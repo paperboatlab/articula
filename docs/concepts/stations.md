@@ -23,7 +23,7 @@ Whoever opens the file needs Simplicial and nothing more.
 | The bodies of a `MultiBody` model | The scene, drawn in 3D |
 | Everything else | Not visible |
 
-[[guides/write/choose-the-interface|Choose inputs and outputs]] shows how you decide this.
+[[guides/write/choose-the-interface|Choose inputs and outputs]] shows how you decide this. An `assert` of the model keeps its meaning: when its condition no longer holds, the run ends in Simplicial too, with the message of the model.
 
 During a run, Simplicial's solver takes the steps, for your model and for the blocks around it together. So a fast controller and a slow tank fit each other without a fixed step between them.
 

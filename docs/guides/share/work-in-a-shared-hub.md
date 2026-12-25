@@ -57,11 +57,10 @@ What you can't do is grey and says why. Your settings, such as the theme and the
 | Problem | Cause and fix |
 | --- | --- |
 | *Running code needs host permission.* | Ask the host to share the hub with `--run-code`. |
-| *Access ended. Copy what you need, then sign in again.* | A sign-in lasts a week, and no longer than the host shares the hub. Copy what you typed last, load the page again and sign in. |
+| *Access ended. Copy what you need, then sign in again.* | A sign-in lasts a week, and no longer than the host shares the hub. Sign in again in another tab. When you come back to this one, the text goes on with what you typed. |
 | A file can't be changed | It belongs to a package of the hub, and only the host changes those. |
 | A library is missing | The host installs it, on their computer. |
 | *Nothing changed: the text has an error* | Somebody is in the middle of a line in the **Text** view. Draw again when the line is finished. |
-| *An element with name step1 is already declared in this scope.* | Two people added the same kind of part at the same moment. Give the second one another name in the **Text** view. On the diagram it then lies on the first, so drag it away. |
 
 ## See also
 

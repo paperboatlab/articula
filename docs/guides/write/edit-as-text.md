@@ -22,7 +22,7 @@ equation
 end Coffee;
 ```
 
-The unit and the words then stand beside the value in the dialog of the part, and an exported station shows them to the person who uses it.
+The unit then stands beside the value wherever the class is a part, and the dialog of the part shows the words too. An exported station gives both to the person who uses it.
 
 ## Find and repair a mistake
 

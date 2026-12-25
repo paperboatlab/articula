@@ -4,7 +4,7 @@ A bar hangs on a joint and swings. You put it together from three parts of the l
 
 > [!note] Picture: articula-pendulum-view
 > **Shows:** a pendulum in 3D, on its way down.
-> **State:** the model `Pendulum` at the end of the page, run once; the **3D** view, paused with the arm to the left and below the joint, the view moved back with the wheel until the whole arm is in it; the transport bar visible.
+> **State:** the model `Pendulum` at the end of the page, run once; the **3D** view, paused with the arm to the left and below the joint, the view as it opens; the transport bar visible.
 > **Crop:** 16:10, the 3D view.
 > **Place:** Also in `tutorials/index.md`, table *Tutorials*, second row, column 1, and in `index.md`, table *Featured examples*, column 2.
 > **Alt:** A pendulum in the 3D view, a bar on a joint.
@@ -57,7 +57,7 @@ A wire between such parts is a rigid joint. The left side of the joint can't mov
 2. Press {kbd}`Ctrl R`.
 3. When the run is done, choose **3D** at the top right.
 
-The arm falls from the horizontal, swings through and comes up on the other side, just as high. It leaves the picture there, because the view is fitted to the first moment: turn the wheel to step back. Drag to look from another side. After that, {kbd}`Space` stops the arm and starts it again.
+The arm falls from the horizontal, swings through and comes up on the other side, just as high. {kbd}`Space` stops it and starts it again. Drag to look from another side.
 
 For the numbers, look at the list below the plot. Articula has ticked three accelerations of the arm there. They belong to the end at the joint, which doesn't move, so untick them under `arm`, and tick `phi` under `joint`. The angle goes from 0 to −3.14 rad, half a turn, and back in 1.37 seconds, again and again, because nothing takes energy away. It is negative because a turn from x towards y counts as positive, and the arm falls the other way.
 

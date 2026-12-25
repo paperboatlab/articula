@@ -47,7 +47,7 @@ What the program can't hold ends the export with a reason: [[reference/export-st
 | `domain/externals/` | The C of the external functions | Emptied and written again |
 | `main.cpp`, `CMakeLists.txt` | The program around the model | Written again |
 | `modelica/<Model>.mo` | The model as text | Written again |
-| `station.toml`, `descriptor.toml`, `README.md` | The name of the station, the flow it opens with, some words on it | Kept, with your changes. Only the view of the station follows when the model gets shapes or loses them |
+| `station.toml`, `descriptor.toml`, `README.md` | The name of the station, the flow it opens with, some words on it | Kept, with your changes. The view of the station follows when the model gets shapes or loses them, and a note names each wire in `descriptor.toml` whose port the model no longer has |
 | `build-wasm/` | The compiled module | Removed, so that an old module never goes with new sources |
 
 ## The model class
@@ -165,12 +165,25 @@ The discrete variables and the relations are the *discrete state* of the station
 | A condition that is true from the start | Its `when` runs when the condition becomes true again, as in OpenModelica. Only `when initial()` runs at the start |
 | `when {a, b}` | Runs when one of them becomes true |
 | Several equations in one branch | Each reads the new values of the others, so they run in that order. A loop among them is refused |
-| `assert` in a `when` | Left out |
+| `assert` in a `when` | Is checked where the branch runs. When it doesn't hold, the run ends |
 | `noEvent`, `smooth` | No event. The relation inside is computed as it is |
-| A relation inside a nonlinear set | No event either, since the search tries values on both sides. OpenModelica makes one, so the export names the relation in a note. `pre(v)` keeps the held value |
+| A relation inside a nonlinear set | No event either, since the search tries values on both sides. OpenModelica makes one, so `articula generate` names the relation in a note. `pre(v)` keeps the held value |
 | A relation whose two sides are equal | It keeps its value until they differ |
 
 Simplicial sees an event when a function reaches or passes 0, and none when it leaves a 0 that no event has put there. So the program reports a function that is 0 with the sign that fits the value of its relation. `v > 0` with a `v` that starts at 0 then turns when `v` leaves 0. And `time >= 1`, with steps of 0.25 s, turns at the start of the step after 1 s, at most 1e-12 s late.
+
+### Asserts
+
+Any other `assert` is an event of its own. Its function is 1 while the condition holds, so the run ends at the moment when it no longer does. The log then has the message of the model and the time: *the tank overflows (at 0.693147 s)*. A condition about parameters alone is checked once, when the station is made from its properties.
+
+These are left out, and the export names each with its line in the model:
+
+- a warning, `AssertionLevel.warning`,
+- an `assert` inside an `if`,
+- one about the start alone, in an `initial equation` section,
+- one that reads something the station doesn't have, such as a parameter that is a `String`.
+
+One inside a `for` is checked for every turn of the loop, because OpenModelica writes the loop out.
 
 ## External functions
 
@@ -243,7 +256,7 @@ The bodies and joints of `MultiBody` move in Simplicial as they do in Articula's
 
 - Boxes, spheres and cylinders are drawn as they are. Cones, pipes, gears and springs become cylinders of the same length and width, and a shape from a CAD file its box.
 - They are drawn at the time and with the inputs that the run has reached.
-- A value that the equations don't have counts as 0, and the export names it in a note.
+- A value that the equations don't have counts as 0, and `articula generate` names it in a note.
 - The arrows and letters of the `World` are left out.
 - The camera starts where it sees all shapes at their first position.
 
@@ -257,7 +270,7 @@ A `parameter Real` of the model becomes a property of the station's object, in t
 
 So the generator works on a copy of the model, `<Model>__articula_station`, in which these parameters have the mark `annotation(Evaluate = false)`. The copy is in OpenModelica's memory only and goes at the end of the export, also when you cancel it. Your model and its file stay as they are.
 
-Some parameters can't be kept. That is so for one that decides whether a part exists, and for every `Integer` or `Boolean` one that shapes the model. They are fixed, and the export says so:
+Some parameters can't be kept. That is so for one that decides whether a part exists, and for every `Integer` or `Boolean` one that shapes the model. They are fixed, and `articula generate` says so:
 
 ```text
 note: parameter n = 3 is fixed in the station, not a prop: omc evaluates it, as it
@@ -268,7 +281,7 @@ decides the model's structure (change it in the model and export again)
 
 For a `.pst` file, the export calls `paperboat module build` on the folder. It compiles `main.cpp` and `domain` to WebAssembly in Paperboat's build image, which is downloaded the first time, and puts `station.wasm` into `build-wasm`. That needs Podman or Docker, and no compiler. Simplicial runs this module, and Julix does too, through JulixBase.jl.
 
-What the build says is shown during the export and stays in the folder for temporary files, as `articula_<model>.module.log`. If the build fails, the export ends with Paperboat's reason and writes no `.pst`.
+What the build says is shown during the export. If it fails, the export ends with Paperboat's reason and writes no `.pst`. Each export works in a temporary folder of its own, which goes when it ends.
 
 `PACKAGE.json` in the `.pst` describes the module:
 

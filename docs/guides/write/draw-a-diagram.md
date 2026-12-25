@@ -8,8 +8,8 @@ On a diagram you build a model from finished parts. You place the parts and join
 > **Labels:** 1 the views, 2 a part, 3 the selected wire, 4 text, rectangle and line, 5 the map of the diagram.
 > **Crop:** the diagram.
 > **Place:** Also in `reference/interface.md`, section *The model*, after its first paragraph.
-> **Alt:** A diagram with one wire selected and handles on its bends.
-> **Caption:** Drag the handles of a selected wire to move its bends.
+> **Alt:** A diagram with one wire selected and small squares on it.
+> **Caption:** Drag a square on the selected wire to move that stretch.
 
 ## Place a part
 
@@ -35,7 +35,7 @@ You can run several wires to one connector. They meet in one point, as in a circ
 
 Only connectors of the same kind fit together. When two don't, Articula draws no wire and says why, for example *an output joins only an input*. To read a voltage, a speed or a temperature as a signal, place a sensor between the part and the signal, such as `VoltageSensor` or `SpeedSensor`.
 
-Click a wire to select it (3). Its bends get handles that you can drag.
+Click a wire to select it (3). It gets a small square on each of its stretches: drag one to move that stretch.
 
 ## Put a part into a wire
 
@@ -50,42 +50,48 @@ Select a wire, press {kbd}`/` and type the name of the part. The line under the 
 
 ## Arrange the diagram
 
-Drag a part to move it. These keys work on the selected parts; hold {kbd}`Ctrl` and click to select more than one:
+Drag a part to move it. To work on several parts at once, hold {kbd}`Shift` and drag a box around them, or hold {kbd}`Ctrl` and click one after the other. They then move together, and these keys work on all of them:
 
 | Key | What it does |
 | --- | --- |
 | {kbd}`R`, {kbd}`Shift R` | Turns the part to the right, to the left |
 | {kbd}`F`, {kbd}`Alt F` | Flips it left to right, top to bottom |
 | {kbd}`Ctrl D` | Makes a copy with the same values |
-| {kbd}`Delete` | Removes the part and its wires, or the selected wire |
+| {kbd}`Delete` | Removes the part and its wires, the selected wire, or the selected drawing |
 | {kbd}`Ctrl Z`, {kbd}`Ctrl Shift Z` | Takes back the last change, and makes it again |
 
-The wheel zooms, and dragging the empty diagram moves it. The keys at the foot of the diagram zoom too, and fit the whole model into the view.
+The wheel zooms, and dragging the empty diagram moves it. The keys at the foot of the diagram zoom too, and fit the whole model into the view. {kbd}`?` lists what the mouse and the keys do on a diagram.
 
 Every diagram has its own history. When you come back to a model, {kbd}`Ctrl Z` still takes back what you did there before.
 
 ## Add a note or a frame
 
-The three tools at the foot (4) put a text, a rectangle or a line on the diagram. Choose one, then click the place. A new text says *A note*.
+The three tools at the foot (4) put a text, a rectangle or a line on the diagram. Choose one, then click the place. The new drawing is selected:
 
-These drawings have no handles. You change their words, place and size in the **Text** view, at the end of the model. This draws a frame with a title around the resistor and the capacitor of a circuit:
+- Drag it to move it. You take a rectangle by its line, so the parts inside it stay free.
+- Drag a square at a corner to change the size of a text or a rectangle. A line has a square at each end.
+- Double-click a text to type other words. {kbd}`Enter` keeps them, {kbd}`Esc` goes back to the old ones.
+- Press {kbd}`Delete` to remove it.
+
+Select a frame together with the parts in it, and they move as one.
+
+Colours, dashes and fills are written in the **Text** view, at the end of the model. This is a dashed frame with a title, around the resistor and the capacitor of a circuit:
 
 ```modelica
 annotation(Diagram(graphics = {
-  Rectangle(extent = {{120, -45}, {290, -205}}),
+  Rectangle(extent = {{120, -45}, {290, -205}}, pattern = LinePattern.Dash),
   Text(extent = {{120, -25}, {180, -40}}, textString = "Filter")}));
 ```
 
-Each `extent` gives two opposite corners, x and y, in the same units as the places of the parts. To remove a drawing, delete its entry.
+Each `extent` gives two opposite corners, x and y, in the same units as the places of the parts.
 
 ## Arrays and optional parts
 
 Some parts stand for more than one, or are there only sometimes. The diagram shows both:
 
-- An **array** of parts, such as three equal cells of a battery, is drawn as a stack with its size, `[3]`. Drop a wire on a connector that is an array and choose the element. The last choice adds a new one, so a sum block grows with each wire you bring to it. A block that counts its own connectors, such as a table or a state space, can't grow. Write its wires in the text: `connect(inflow.y[1], tank.q_in);`.
+- An **array** of parts, such as three equal cells of a battery, is drawn as a stack with its size, `[3]`. When you drop a wire on a connector that is an array, such as the output of a table, a list asks for the element. Where the block can grow, the last choice adds a new element: a sum gets one more input with each wire you bring to it. Two arrays of the same size that have no wire yet are joined whole, by one wire.
 - A **conditional** part has a dashed outline and its condition, such as `if useHeatPort`. When the condition is false, the part isn't in the model, and its label starts with *off*.
-- A part in a `protected` section isn't drawn. The menu **⋮** of the notch says how many are hidden; the text shows them.
-- A part that the class **inherits** from another one isn't drawn either. Open the other class to see it.
+- A part in a `protected` section isn't drawn; the text shows it. A part that the class **inherits** from another one isn't drawn either; open the other class to see it. The menu **⋮** of the notch says how many there are.
 
 A part that you declared as text, without a place, stands in a row with the others until you drag it where you want it.
 
@@ -96,6 +102,7 @@ A part that you declared as text, without a place, stands in a row with the othe
 | The Library has no parts | The Modelica Standard Library isn't installed: [[guides/organise/manage-libraries\|Install Modelica libraries]]. |
 | Parts can't be moved | The model is an example, which is read-only. Copy it to a folder of your own: [[guides/organise/open-examples\|Open an example]]. |
 | A part that the text declares isn't on the diagram | It stands in a `protected` section, or it comes from the class that this one extends. Both are in the model all the same: [[reference/modelica-support#the-diagram\|Modelica support]] lists what the diagram draws. |
+| *Nothing changed: its text is an expression …* | The words, the place or the size of this drawing are written as a formula. Change them in the **Text** view. |
 
 ## See also
 

@@ -215,18 +215,40 @@ TEST_CASE("a deleted run can be brought back until it makes room for a new one",
   kept.remove("Drive", {20, 1}, true);
   CHECK(told == 2);
   CHECK(kept.result("Drive", 20, {})["series"]["w"][0] == 20.0);
-  // a new one takes the place of the deleted one, not of the oldest
+  // a deleted one doesn't count among the twenty: a new one takes no other's place, and it can still come back
   kept.add(kept.began(), {.model = "Drive"}, a_run(21));
   CHECK(numbers(kept, "Drive").front() == 1);
   CHECK(numbers(kept, "Drive").size() == 20);
-  told = 0;
   kept.remove("Drive", {2}, true);
+  CHECK(numbers(kept, "Drive").size() == 21);
+  told = 0;
   kept.remove("Tank", {1});
   CHECK(told == 0);
   // the same again is a run of its own when the one before was deleted
   kept.remove("Drive", {21});
   json again = a_run(21);
   CHECK(kept.add(kept.began(), {.model = "Drive", .unchanged = true}, again)["run"] == 22);
+}
+
+TEST_CASE("a deleted run waits a minute for its Undo, then goes first; Undo of one that went says so", "[kept]") {
+  const Home home("articula_kept_undo");
+  const auto two = [](mo::Kept& kept) {
+    for (int i = 1; i <= 2; ++i) kept.add(kept.began(), {.model = "Drive"}, a_run(i, 1000));  // 16 kB each
+  };
+  {
+    mo::Kept kept(40000);
+    two(kept);
+    kept.remove("Drive", {2});
+    kept.add(kept.began(), {.model = "Drive"}, a_run(3, 1000));  // the older one goes, not the one just deleted
+    kept.remove("Drive", {2}, true);
+    CHECK(numbers(kept, "Drive") == std::vector<int>{2, 3});
+  }
+  mo::Kept kept(40000, std::chrono::milliseconds(0));
+  two(kept);
+  kept.remove("Drive", {2});
+  kept.add(kept.began(), {.model = "Drive"}, a_run(3, 1000));
+  CHECK(refused([&] { kept.remove("Drive", {2}, true); }) == "articula.msg.run-gone");
+  CHECK(numbers(kept, "Drive") == std::vector<int>{1, 3});
 }
 
 TEST_CASE("a run that was stopped or failed stands for no other", "[kept]") {

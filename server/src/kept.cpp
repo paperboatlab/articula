@@ -326,8 +326,11 @@ void Kept::drop(std::vector<Run>& runs, std::size_t at) {
 }
 
 const Kept::Run* Kept::first_to_go(std::uint64_t order, bool copies) const {
-  // a copy of what the folder has, then one that was deleted, then the oldest
-  const auto turn = [](const Run& run) { return std::pair(run.gone ? 1 : run.pin.empty() ? 2 : 0, run.order); };
+  const auto now = std::chrono::steady_clock::now();
+  const auto turn = [&](const Run& run) {
+    const int kind = run.gone ? (now - run.deleted >= undo_ ? 1 : 2) : run.pin.empty() ? 2 : 0;
+    return std::pair(kind, run.order);
+  };
   const Run* first = nullptr;
   for (const auto& [_, all] : runs_)
     for (const Run& other : all)
@@ -412,14 +415,10 @@ json Kept::add(const Began& began, About about, const json& result) {
     bytes_ += run.bytes;
     auto& own = runs_[of(about)];
     own.push_back(run);
-    // the pinned ones don't count
-    const auto counts = [](const Run& r) { return r.pin.empty() && !r.busy; };
-    while (static_cast<std::size_t>(std::ranges::count_if(own, counts)) > kRuns) {
-      const Run* first = nullptr;
-      for (const Run& other : own)
-        if (counts(other) && (!first || other.goes_before(*first))) first = &other;
-      drop(own, static_cast<std::size_t>(first - own.data()));
-    }
+    // the pinned ones don't count, nor the deleted ones
+    const auto counts = [](const Run& r) { return r.pin.empty() && !r.busy && !r.gone; };
+    while (static_cast<std::size_t>(std::ranges::count_if(own, counts)) > kRuns)
+      drop(own, static_cast<std::size_t>(std::ranges::find_if(own, counts) - own.begin()));  // the oldest
     told.merge(make_room(run.order));
   }
   if (changed)
@@ -471,14 +470,15 @@ json Kept::lists(const Person& person) const {
 void Kept::remove(const std::string& of, const std::vector<int>& runs, bool back) {
   const std::lock_guard one(pinning_);
   std::vector<int> pinned;  // to take out of the folder first, or to put into it again
-  bool any = false;
+  bool any = false, missing = false;
   const auto mark = [&](bool now) {
     std::lock_guard lock(mutex_);
     for (const int n : runs) {
       Run* run = find(of, n);
+      missing = missing || (back && !run);
       if (!run || run->gone != back) continue;
       if (!now && !run->pin.empty()) run->was_pinned = true, pinned.push_back(n);
-      if (now) run->gone = !back, any = true;
+      if (now) run->gone = !back, run->deleted = std::chrono::steady_clock::now(), any = true;
       if (now && back && std::exchange(run->was_pinned, false)) pinned.push_back(n);
     }
   };
@@ -488,9 +488,11 @@ void Kept::remove(const std::string& of, const std::vector<int>& runs, bool back
   }
   mark(true);
   if (any && changed) changed(of);
-  if (!back || pinned.empty()) return;
-  for (const int n : pinned) set_pin(of, n, true);
-  if (changed) changed(of);
+  if (back && !pinned.empty()) {
+    for (const int n : pinned) set_pin(of, n, true);
+    if (changed) changed(of);
+  }
+  if (missing) throw say("articula.msg.run-gone");
 }
 
 void Kept::pin(const std::string& of, int n, bool on) {

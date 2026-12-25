@@ -21,7 +21,7 @@ end Rig;
 
 test("the host's window saves a drawing, and its own typing, beside what a guest typed meanwhile", {
   skip: needs("share", "guestRules", "liveRoutes", "liveText"),
-  timeout: 120_000,
+  timeout: 180_000,
 }, async () => {
   const tmp = tempDir("articula-shared-host-");
   const root = path.join(tmp, "Furuta Lab");
@@ -82,6 +82,19 @@ test("the host's window saves a drawing, and its own typing, beside what a guest
     await host.keyboard.press("ControlOrMeta+s");
     assert.ok(await until(() => /Amp b annotation \(.*rotation = 270/.test(disk())), disk());
     assert.ok(disk().includes("Amp c;"));
+
+    // the host turns the part and saves again and again while Ben types: not one letter is lost
+    const more =
+      "// and Ben goes on typing, a whole long line of it, while the host turns the part and saves each turn";
+    let done = false;
+    const goesOn = typeAfter(ben, line, more).finally(() => (done = true));
+    for (let turns = 0; !done || turns < 4; turns++) {
+      await host.keyboard.press("r");
+      await host.keyboard.press("ControlOrMeta+s");
+      assert.ok(await until(async () => !(await host.title()).startsWith("●")), `turn ${turns} saved, nobody asked`);
+    }
+    await goesOn;
+    assert.ok(await until(() => disk().includes(`${line}\n  ${more}\n`)), disk());
 
     // the host types in the text, and Ben in another line before that is saved: both are there, and nobody is asked
     await host.getByRole("radio", { name: "Text" }).click();

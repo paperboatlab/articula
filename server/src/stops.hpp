@@ -10,6 +10,7 @@
 #include <stop_token>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "articula/omc.hpp"
 #include "articula/server.hpp"
@@ -43,6 +44,8 @@ class Stops {
   // The export that `who` named `job`. One that hasn't begun yet (its page still waits for another answer) is stopped
   // as it begins.
   std::optional<std::stop_source> job(const Person& who, const std::string& job);
+  // The server ends: all that goes, to be stopped. What begins after this is stopped as it begins.
+  std::vector<std::stop_source> end();
 
  private:
   struct One {
@@ -51,6 +54,7 @@ class Stops {
     std::stop_source stop;
   };
   mutable std::mutex mutex_;
+  bool ended_ = false;
   std::list<One> going_;
   std::deque<std::pair<std::string, std::string>> early_;  // who and job, stopped before they began: the last few
 };

@@ -52,7 +52,10 @@ const model: StudioModel = {
 function Window({ id, live }: { id: string; live: LiveFile }) {
   const [selection, select] = useState<string[]>([]);
   const api = { model, selection, select } as unknown as StudioApi;
-  const actions = { live, notice: { text: "", failed: false }, say: () => {}, move: async () => {} };
+  const actions = {
+    ...{ live, centre: { current: null } },
+    ...{ notice: { text: "", failed: false }, say: () => {}, move: async () => {} },
+  };
   return (
     <ReactFlowProvider>
       <Canvas

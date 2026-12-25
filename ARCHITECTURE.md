@@ -14,7 +14,8 @@ Articula is two parts:
 - **The page** (`src/`, React on [@paperboatlab/ui](https://github.com/paperboatlab/paperboat-ui), "the kit"),
   built into `dist/` and served by the server.
 
-The page talks only to the server, over `articula/0`: JSON messages on a WebSocket on 127.0.0.1. Each request has an
+The page talks only to the server, over `articula/0`: JSON messages on a WebSocket on 127.0.0.1. The server answers
+only the programs of the user it runs as (Paperboat's `paperboat::local`). Each request has an
 `id` that its reply carries back, and an `op` (`open`, `save`, `simulate`, `icon`, `transfer`, …), or `omc` with one
 omc expression. The server never starts omc itself: it leases an `omc` session from `paperboatd` (Paperboat's
 daemon) over `paperboat-control/0` and sends each expression over `paperboat-runtime/0`. Host paths are mapped to
@@ -125,8 +126,8 @@ and CI fails when either is stale. The format is the kit's: paperboat-ui's `docs
 
 | Path | What | Needs |
 | --- | --- | --- |
-| `test/*.test.ts` | Page tests, run by `npm test` (`scripts/test.ts`, node's test runner over esbuild bundles). Pure modules are tested directly; `test/fake.ts` stands in for the server. | Nothing |
-| `test/*.test.ts` that start the server or a browser | Browser tests with Playwright: start `articula-server`, open Chrome, drive the page. Their setup is `test/browser.ts`: why a test skips (`skipPage`, `skipBuilt`, `skipServer`), `startApp` (the server on a model and a window on it), `startServer`, `buildPage` (a page from `test/pages/`) and `omcFrom`. `test/tank.ts` is a stand-in server for some; `port.ts` and `notch-open.ts` are helpers. | The built server and page, Chrome (`CHROME`), and for most, omc through paperboatd. Skipped without them. |
+| `test/*.test.ts` | Page tests, run by `npm test` (`scripts/test.ts`, node's test runner over esbuild bundles; `npm test -- test/keys.test.ts` runs one). Pure modules are tested directly; `test/fake.ts` stands in for the server. | Nothing |
+| `test/*.test.ts` that start the server or a browser | Browser tests with Playwright: start `articula-server`, open Chrome, drive the page. Their setup is `test/browser.ts`: why a test skips (`skipPage`, `skipBuilt`, `skipServer`), `startApp` (the server on a model and a window on it), `startServer`, `buildPage` (a page from `test/pages/`) and `omcFrom`. `test/tank.ts` is a stand-in server for some; `port.ts` and `notch-open.ts` are helpers. | The built server and page, Chrome (`CHROME`), and for most, omc through paperboatd. Skipped without them; with `ARTICULA_SERVER_STRICT`, as in the CI job `browser-omc`, a file that lacks one fails. |
 | `test/pages/` | Small pages the browser tests mount, one per test that needs one. | |
 | `test/e2e/` | End-to-end scripts run by hand (an example's read-only workspace). | paperboat, paperboatd, a built server |
 | `server/tests/` | The server's tests (Catch2), one file per subject: `omc_test.cpp`, `trash_test.cpp`, `generate_test.cpp` (the generator and export), `station_test.cpp` (generated stations compiled and run), `cli_test.cpp`, `http_test.cpp`, `icon_test.cpp`, `packages_test.cpp`, `files_test.cpp`, `workspace_test.cpp`, `examples_test.cpp`, `model_ops_test.cpp` (a model's ops over `handle`). What they share is in `support.hpp`: `op()` (one request over `handle`), `have_omc()`, `SetEnv`, `Store` (a paperboatd of a test's own). Tagged by area (`[omc]`, `[modelica]`, `[station]`, `[server]`, `[trash]`, …). | `[omc]`: paperboatd. `[station]`: Simplicial's SDK (`Paperboat_DIR`) and CMake with Ninja. Skipped without them. |

@@ -494,6 +494,7 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
       {"loadString", mo::quote("model Loaded Real y[Guarded.Own() + 1] = {1}; end Loaded;")},
       {"parseFile", file},
       {"parseString", mo::quote("model Parsed Real y[Guarded.Own() + 1] = {1}; end Parsed;")},
+      {"qualifyPath", m + ", Own"},
       {"addClassAnnotation", m + ", annotate=experiment(StopTime=2)"},
       {"addComponent", "added, Guarded.Part, " + m},
       {"addConnection", "a.k, added.k, " + m},
@@ -814,6 +815,111 @@ TEST_CASE("A redeclared package's functions are looked into", "[articula][omc]")
     CHECK_THROWS_AS(omc.call("getModelInstance(R.M)"), mo::Said);
     CHECK_FALSE(marker.ran());
   }
+}
+
+// A value typed in a part's dialog may call what the text beside it may, but no command of omc's.
+TEST_CASE("A value calls functions, and no command", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fresh("values");
+  put(dir / "Lab.mo", R"(package Lab
+  package Tools
+    function area input Real d; output Real a; algorithm a := d*d; end area;
+    function same = area;
+    function run = OpenModelica.Scripting.system;
+    function Run = OpenModelica.Scripting.system;
+    function deep extends run; end deep;
+    record point Real x; end point;
+    record Point Real x; end Point;
+    model tank end tank;
+  end Tools;
+  partial package Fluid
+    replaceable function density input Real t; output Real d; algorithm d := t; end density;
+  end Fluid;
+  package Water extends Fluid; end Water;
+  package Commands = OpenModelica.Scripting;
+  partial model Base
+    replaceable package Medium = Water constrainedby Fluid;
+    function half input Real x; output Real y; algorithm y := x/2; end half;
+  end Base;
+  model Part parameter Real k = 1; end Part;
+  model Rig
+    extends Base;
+    import Lab.Tools;
+    import T = Lab.Tools;
+    import Lab.Tools.*;
+    function own input Real x; output Real y; algorithm y := x; end own;
+    parameter Real k = 1;
+    Part p;
+  end Rig;
+end Lab;
+)");
+  // in files that no class names, so none of them is loaded
+  put(dir / "volume.mo", "function volume input Real d; output Real v; algorithm v := d^3; end volume;\n");
+  put(dir / "hidden.mo", "function hidden = OpenModelica.Scripting.system;\n");
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadModel(Modelica)") == "true");
+  REQUIRE(omc.call("loadFile(" + mo::quote((dir / "Lab.mo").string()) + ")") == "true");
+  const auto sets = [&](const std::string& call) {
+    return op(omc,
+              {{"id", 1}, {"op", "omc"}, {"expr", "setComponentModifierValue(Lab.Rig, p.k, $Code(=" + call + "))"}});
+  };
+  for (const std::string call :
+       {"sqrt(2)", "area(2)", "same(2)", "Tools.area(2)", "T.area(2)", "Lab.Tools.area(2)", ".Lab.Tools.area(2)",
+        "point(3)", "Point(3)", "Tools.Point(3)", "own(2)", "half(2)", "volume(2)", "Medium.density(2)",
+        "Water.density(sqrt(own(2)))", "Modelica.Math.atan3(1, 2, 0)", "Modelica.Units.Conversions.from_deg(90)",
+        "Modelica.Utilities.Strings.length(\"four\")", "max(Modelica.Math.Matrices.inv([2]))"}) {
+    INFO(call);
+    CHECK(sets(call)["result"] == "true");
+    CHECK(omc.call("getComponentModifierValue(Lab.Rig, p.k)").find(call.substr(0, call.find('('))) !=
+          std::string::npos);
+  }
+
+  const std::string text = omc.call("list(Lab)");
+  const fs::path made = fs::path(omc.workdir()) / "made_by_a_value";
+  const std::string touch = "(\"touch '" + made.string() + "'\")";
+  for (const std::string name : {"system",
+                                 "OpenModelica.Scripting.system",
+                                 ".OpenModelica.Scripting.system",
+                                 "Commands.system",
+                                 "Lab.Commands.system",
+                                 "run",
+                                 "Tools.run",
+                                 "Run",
+                                 "T.Run",
+                                 "deep",
+                                 "Modelica.Utilities.System.command",
+                                 "Modelica.Utilities.Files.remove",
+                                 "Modelica.Utilities.Streams.print",
+                                 "hidden",
+                                 "loadString",
+                                 "readFile",
+                                 "print",
+                                 "tank",
+                                 "none",
+                                 "Tools.none",
+                                 "Lab.none.area"}) {
+    INFO(name);
+    const json answer = sets("2*" + name + touch);
+    CHECK(answer["ok"] == false);
+    CHECK(answer["msg"] == "articula.msg.value-call");
+    CHECK(answer["error"] == "Nothing changed: a value can't call " + name);
+    CHECK(op(omc, {{"id", 1},
+                   {"op", "omc"},
+                   {"expr", "addComponent(q, Lab.Part, Lab.Rig, modification=$Code((k = " + name + touch +
+                                ")))"}})["msg"] == "articula.msg.value-call");
+  }
+  CHECK(sets("1; 2")["msg"] == "articula.msg.value-not-read");
+  // a name of any length is read to its end, and the next call is answered
+  const std::string letters(200'000, 'a');
+  for (const std::string& name : {letters, "'" + letters + "'", "Lab.'" + letters + "'", "'" + letters}) {
+    CHECK(sets(name + "(2)")["ok"] == false);
+    for (const std::string& call : {"getElementAnnotation(Lab.Rig." + name + ")",
+                                    "updateComponent(" + name + ", Lab.Part, Lab.Rig, annotate=Placement())"})
+      op(omc, {{"id", 1}, {"op", "omc"}, {"expr", call}});
+  }
+  CHECK(omc.call("list(Lab)") == text);
+  CHECK_FALSE(fs::exists(made));
+  CHECK(sets("sqrt(2)")["result"] == "true");
 }
 
 // A folder's scripts, its compiler settings and its package file: opening and checking it runs none of them and installs

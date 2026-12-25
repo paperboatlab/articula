@@ -247,9 +247,17 @@ body {
   font: 400 var(--size-2xs) var(--font-mono);
   color: var(--text-on-screen);
 }
+/* without an editor behind it, it stands on the panel */
+.stage-text > .code-reading {
+  color: var(--text-muted);
+}
 .code-error {
   margin: 0;
   border-radius: 0;
+}
+/* above the run notch, which rises over the stage's foot */
+p.code-error {
+  margin-bottom: calc(var(--notch-rise, 40px) + 8px);
 }
 
 /* ---- Icon tab (#43, #424): the canvas in the stage, the tools in the right panel ---------- */
@@ -972,14 +980,22 @@ body.dragging-card .library {
   top: 18px;
   color: var(--accent-text);
 }
-/* the model's own Diagram(graphics) under the parts, the others' pointers over them; T ▭ ╱ beside the zoom keys (gap 05) */
-.canvas .diagram-art {
+/* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
+.canvas .react-flow__node-drawing {
+  z-index: -1 !important; /* a selected one too, which React Flow would lift over the parts */
+}
+.canvas :is(.diagram-art, .diagram-press) {
   position: absolute;
-  z-index: -1;
   left: 0;
   top: 0;
   overflow: visible;
   pointer-events: none;
+}
+.canvas .diagram-frame {
+  position: absolute;
+  border-radius: var(--radius-sm);
+  outline: var(--select-outline);
+  outline-offset: var(--select-offset);
 }
 .canvas .react-flow__panel.diagram-tools {
   display: flex;
@@ -997,6 +1013,9 @@ body.dragging-card .library {
 }
 .canvas:has(.diagram-tools .key[aria-pressed="true"]) .react-flow__pane {
   cursor: crosshair;
+}
+.canvas:has(.diagram-tools .key[aria-pressed="true"]) .diagram-press * {
+  pointer-events: none; /* the press places a new one, on these too */
 }
 .react-flow__node {
   cursor: default;
@@ -1031,6 +1050,44 @@ body.dragging-card .library {
   font: 400 var(--size-xs) var(--font-sans);
   max-width: 70%;
   white-space: pre-wrap;
+}
+
+/* the card a wire asks as it is let go on a bus: the signal's name there (canvas/BusName.tsx) */
+.bus-name {
+  width: 260px;
+}
+.bus-name > .well {
+  margin: 4px 5px;
+}
+.bus-name small {
+  display: block;
+  margin: 0 10px 4px;
+  overflow-wrap: anywhere;
+}
+.bus-name small:not(.field-error) {
+  font-size: var(--size-2xs);
+  color: var(--text-muted);
+}
+.bus-name .menu-note {
+  max-height: 5lh; /* a bus of many signals scrolls */
+  overflow: hidden auto;
+  overflow-wrap: anywhere;
+}
+.bus-name .menu-note button {
+  all: unset;
+  cursor: pointer;
+  text-decoration: underline var(--line-strong);
+  text-underline-offset: 2px;
+}
+.bus-name .menu-note button:is(:hover, :focus-visible) {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+.bus-name-keys {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px 5px 3px;
 }
 
 /* ---- Code View (#6) ------------------------------------------- */
@@ -1904,4 +1961,9 @@ body.dragging-card .library {
   padding: var(--space-3) var(--space-3) 0;
   color: var(--text-muted);
   font-size: var(--size-2xs);
+}
+
+/* a menu is as wide as its items; a note under them wraps, however long (the notch's ⋯, what isn't drawn) */
+.menu .menu-note {
+  max-width: 280px;
 }

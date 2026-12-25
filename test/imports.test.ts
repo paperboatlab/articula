@@ -68,9 +68,18 @@ test("a matrix keeps its rows, typed or imported, and a data file comes in whole
     await dialog.waitFor({ state: "hidden" });
     assert.equal(await value("own.A"), rows);
 
-    // brought by a file
+    // brought by a file, in the middle of the view: here one that somebody moved away from the parts
+    const canvas = (await page.locator(".react-flow").boundingBox())!;
+    const [right, bottom] = [canvas.x + canvas.width, canvas.y + canvas.height];
+    await page.mouse.move(canvas.x + 40, canvas.y + 90);
+    await page.mouse.down();
+    await page.mouse.move(right - 40, bottom - 90, { steps: 8 });
+    await page.mouse.up();
     await bring(page, "Data table", "run.csv", "Time is the first (time)");
     await brought("table");
+    const at = (await node("table").boundingBox())!;
+    const off = [at.x + at.width / 2 - (canvas.x + right) / 2, at.y + at.height / 2 - (canvas.y + bottom) / 2];
+    assert.ok(Math.hypot(...off) < 40, `the imported part is ${off} from the middle of the view`);
     assert.equal(await value("table.table"), "[0, 0; 0.5, 1; 1, -2.5]");
     await bring(page, "Linear model", "design.toml", `A = ${rows}`);
     await brought("design");
@@ -79,6 +88,14 @@ test("a matrix keeps its rows, typed or imported, and a data file comes in whole
     await bring(page, "Data table", "long.csv", "Time is the first (time)");
     await brought("table2");
     assert.equal(await value("table2.table"), `[${long.map((r) => r.join(", ")).join("; ")}]`);
+    // each import on free room: none lies on another
+    const boxes = await Promise.all(["table", "design", "table2"].map(async (n) => (await node(n).boundingBox())!));
+    for (const [i, a] of boxes.entries())
+      for (const b of boxes.slice(i + 1))
+        assert.ok(
+          a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y,
+          `two imports lie on each other: ${JSON.stringify(boxes)}`,
+        );
 
     // what can't come in whole leaves nothing behind
     const parts = ["design", "own", "table", "table2"];

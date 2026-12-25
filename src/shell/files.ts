@@ -3,17 +3,18 @@
 import type { Log, useToasts } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
 import { editUndoLabels, type FileOps, type FileStep, undoFocus, useFileHistory } from "@paperboatlab/ui/files";
-import { baseName } from "@paperboatlab/ui/workspace";
+import { baseName, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
+import { moved } from "../simulate/kept.ts";
 import { type PageAction, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { HELP } from "./docs.ts";
 import { packageName } from "./newClass.ts";
 import { useTrash } from "./trash.ts";
-import { type Doc, neighbour, type Workspace, type WorkspaceEntry } from "./workspace.ts";
+import { classIn, type Doc, neighbour, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 export type FilesOf = {
   actions: Actions;
@@ -25,6 +26,7 @@ export type FilesOf = {
   model: StudioModel | undefined;
   modelCache: RefObject<Map<string, StudioModel>>;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
+  place: Place | null | undefined;
   readOnly: string | undefined;
   refreshWorkspace: () => void;
   say: (text: string, level?: Log["level"]) => void;
@@ -44,6 +46,7 @@ export function useFiles(o: FilesOf) {
     model,
     modelCache,
     openDocument,
+    place,
     readOnly,
     refreshWorkspace,
     say,
@@ -56,7 +59,9 @@ export function useFiles(o: FilesOf) {
   const withinOf = (entry?: WorkspaceEntry): string => {
     if (!workspace || !entry) return "";
     const dir = entry.kind === "package" ? entry.path : entry.path.slice(0, entry.path.lastIndexOf("/"));
-    return packageName(workspace.root, dir);
+    // a model of a folder that is no package is in none
+    const packaged = workspace.entries.some((e) => e.kind === "package" && e.path === dir);
+    return packaged ? packageName(workspace.root, dir) : "";
   };
   const parentOf = (entry?: WorkspaceEntry): string | undefined => {
     if (!workspace) return undefined;
@@ -73,7 +78,7 @@ export function useFiles(o: FilesOf) {
     if (!parent) return;
     setQuestion({
       help: HELP["new-package"],
-      title: "New Package",
+      title: "New package",
       label: "Package name",
       value: "NewPackage",
       ok: "Create",
@@ -133,13 +138,13 @@ export function useFiles(o: FilesOf) {
       help: HELP.duplicate,
       title: `Duplicate ${entry.name}`,
       label: "New class name",
-      value: `${entry.name}Copy`,
+      value: `${classIn(entry.name)}Copy`,
       ok: "Duplicate",
       run: async (name) => {
         try {
           const made = await actions.duplicateClass({
             file: entry.path,
-            name: entry.name,
+            name: classIn(entry.name),
             newName: name,
             within: withinOf(entry),
           });
@@ -210,6 +215,7 @@ export function useFiles(o: FilesOf) {
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file); // its text keeps its undo under the new name
+    moved(place ?? null, file, made.file); // and its runs, plots, setup and signals
     setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
     if (file === shownFile.current) await openNow.current(made.file);
     refreshWorkspace();
@@ -222,6 +228,7 @@ export function useFiles(o: FilesOf) {
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file);
+    moved(place ?? null, file, made.file);
     setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
     await openNow.current(made.file);
     refreshWorkspace();
@@ -251,6 +258,13 @@ export function useFiles(o: FilesOf) {
     fileSteps.record(st);
     show(fileSteps.toast(st));
   };
+  /** Move to trash, done: its undo is there at once. The model that shows next may take long to open, and a Ctrl Z meanwhile
+   *  would take back the step before this one. */
+  const trashStep = async (items: { path: string; id: string }[]) => {
+    const next = trashedHere(...items.map((i) => i.path));
+    step({ kind: "trash", items });
+    await next;
+  };
   useEffect(() => {
     fileSteps.clear();
     wasOpen.current.clear();
@@ -266,21 +280,23 @@ export function useFiles(o: FilesOf) {
 
   const rename = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") {
-      say("Studio renames classes; rename a package folder outside it for now", "error");
+      say("Articula renames classes; rename a package folder outside it for now", "error");
       return;
     }
     setQuestion({
       help: HELP.rename,
       title: `Rename ${entry.name}`,
       label: "New class name",
-      value: entry.name,
+      value: classIn(entry.name),
       ok: "Rename",
       run: async (name) => {
         if (name === entry.name) return;
         const within = withinOf(entry);
         try {
-          const made = await renameTo(entry.path, entry.name, name, within);
+          const made = await renameTo(entry.path, classIn(entry.name), name, within);
           say(`Renamed ${entry.name} to ${made.model}; classes that use it are not changed`);
+          // "Tank (restored)" is no name to rename back to
+          if (classIn(entry.name) !== entry.name) return;
           // a step of Files': undone by renaming it back (a class rename, not a file move)
           let at = made.file;
           step({
@@ -314,8 +330,7 @@ export function useFiles(o: FilesOf) {
       try {
         await saveFirst();
         const r = await actions.deleteClass({ file: entry.path, name: entry.name });
-        await trashedHere(r.path);
-        step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
+        await trashStep([{ path: r.path, id: r.id }]);
       } catch (err) {
         fail(err as Error);
       }
@@ -336,8 +351,7 @@ export function useFiles(o: FilesOf) {
       try {
         await saveFirst();
         const r = await actions.deletePackage({ dir: entry.path, root: workspace.root });
-        await trashedHere(r.path);
-        step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
+        await trashStep([{ path: r.path, id: r.id }]);
       } catch (err) {
         fail(err as Error);
       }
@@ -370,8 +384,7 @@ export function useFiles(o: FilesOf) {
       }
       // what did go is one step, when another of them wouldn't
       if (!gone.length) return;
-      await trashedHere(...gone.map((g) => g.path));
-      step({ kind: "trash", items: gone });
+      await trashStep(gone);
     })();
   };
   return {

@@ -26,11 +26,13 @@ import type { Message } from "@paperboatlab/ui";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
-import { type Actions, notWritten } from "../store/index.tsx";
+import { goneRefused } from "../store/gone.ts";
+import { type Actions, notWritten, written } from "../store/index.tsx";
 import { ENDED } from "../live/hub.ts";
 import type { LiveFile } from "../live/types.ts";
 import { ChangedOnDisk } from "../shell/ChangedOnDisk.tsx";
 import type { TextView } from "../shell/commands.ts";
+import type { Coming } from "../shell/hubs.ts";
 import { CopyKey, type Generated, useGenerated } from "../source/generated.tsx";
 
 /** `save` rejects when the text didn't reach the file (what leaves the page waits for it: a morph). `as`: Save as,
@@ -116,6 +118,9 @@ type Props = {
   actions: Actions;
   /** Text is the view shown. It follows the file on disk (#418), and so do the other views through it (#615). */
   active: boolean;
+  /** Another file on its way to the stage: this one's text takes no more typing, and past a moment the view says what
+   *  comes in its place. */
+  coming?: Coming;
   /** The model's own text, or what is made of it. */
   view: TextView;
   onView: (v: TextView) => void;
@@ -128,6 +133,8 @@ type Props = {
   base?: string | null;
   /** An example opened in place: why the text takes no edit (it reads, selects and copies). */
   readOnly?: string;
+  /** Save as…: what Save and Ctrl S do once the file is gone. */
+  onSaveAs?: () => void;
   /** The App's keys, ahead of Vim's or Helix's mode; read at mount. */
   keys?: readonly KeyBinding[];
   /** Save in an example (Ctrl S, `:w`): told why it doesn't save. */
@@ -152,11 +159,16 @@ const TEXTS: { value: TextView; label: string; hint: string }[] = [
   { value: "cpp", label: "C++", hint: "The code of the model's station" },
 ];
 
-const fileOf = (model: StudioModel) => model.file?.split(/[\\/]/).pop() || `${model.name}.mo`;
+const lastOf = (path?: string) => path?.split(/[\\/]/).pop();
+const fileOf = (model: StudioModel) => lastOf(model.file) || `${model.name}.mo`;
+
+const READING = <p className="code-reading">reading…</p>;
 
 /** The view's head: which text it is, how it stands, the choice of the three, and the keys of the one that shows. */
 function Head(o: {
   model: StudioModel;
+  /** The file on its way, when the view says so. */
+  coming?: string;
   /** The flat model or the C++, when it shows. */
   made: Generated | null;
   view: TextView;
@@ -166,32 +178,41 @@ function Head(o: {
   /** Its keys. */
   children?: ReactNode;
 }) {
-  const { model, made } = o;
+  const { model, made, coming } = o;
   return (
     <header className="code-head">
-      <b>{made?.name ?? fileOf(model)}</b>
-      <span className="lbl">· {made ? "read-only" : model.name}</span>
+      <b>{coming ?? made?.name ?? fileOf(model)}</b>
+      {!coming && <span className="lbl">· {made ? "read-only" : model.name}</span>}
       <span className="spacer" />
-      {o.status}
+      {!coming && o.status}
       <Segmented<TextView> label="Text of the model" size="sm" value={o.view} onChange={o.onView} options={TEXTS} />
-      {made ? <CopyKey text={made.copy} /> : o.children}
+      {!coming && (made ? <CopyKey text={made.copy} /> : o.children)}
     </header>
   );
 }
 
-type Shown = Props & { made: Generated | null };
+type Shown = Omit<Props, "coming"> & {
+  /** What the view shows in place of the model's own text, which stays mounted behind it. */
+  made: Generated | null;
+  /** Another file is on its way: the text takes no typing. */
+  leaving: boolean;
+  /** Its name, once the view says so. */
+  coming?: string;
+};
 
 /** A shared hub's text is the file's live one; the desktop's, and a file that has none, is read and saved. */
-export function TextStage(props: Props) {
+export function TextStage({ coming: next, ...props }: Props) {
   const { live } = props.actions;
-  const shown: Shown = { ...props, made: useGenerated(props) };
+  const made = useGenerated(props);
+  const coming = next?.late ? lastOf(next.file) : undefined;
+  const shown: Shown = { ...props, made: coming ? { body: READING } : made, leaving: !!next, coming };
   if (!live) return <FileStage {...shown} />;
   if (live === "outside") return <FileStage {...shown} readOnly="Only the host can change this file" />;
   if (live === "wait")
     return (
       <section className="stage-text" aria-label={`${props.model.name} text`}>
         <Head {...shown} />
-        {shown.made?.body ?? <p className="code-reading">reading…</p>}
+        {shown.made?.body ?? READING}
       </section>
     );
   return <LiveStage key={live.path} {...shown} live={live} />;
@@ -219,17 +240,33 @@ function LiveStage({
   onMessages,
   checked,
   made,
+  leaving,
+  coming,
   view: shown,
   onView,
 }: Shown & { live: LiveFile }) {
   const [, turn] = useReducer((n: number) => n + 1, 0);
-  // the editor made anew: it couldn't follow what came in
-  const [nth, again] = useReducer((n: number) => n + 1, 0);
+  // the editor made anew: it couldn't follow what came in. One that was typed into hands on the focus and its caret
+  const [nth, next] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     turn(); // what came between the render and here
     return live.subscribe(turn);
   }, [live]);
   const [view, setView] = useState<EditorView | null>(null);
+  const viewNow = useRef<EditorView | null>(null);
+  const typedAt = useRef<number>(undefined);
+  const again = useCallback(() => {
+    if (viewNow.current?.hasFocus) typedAt.current = viewNow.current.state.selection.main.head;
+    next();
+  }, []);
+  const onEditorView = useCallback((view: EditorView | null) => {
+    viewNow.current = view;
+    setView(view);
+    if (!view || typedAt.current === undefined) return;
+    view.dispatch({ selection: { anchor: Math.min(typedAt.current, view.state.doc.length) }, scrollIntoView: true });
+    view.focus();
+    typedAt.current = undefined;
+  }, []);
   // the text a check's result came for
   const checkedText = useMemo(() => live.state().doc, [checked, live]);
   const lint = useTextMarks(view, {
@@ -240,6 +277,7 @@ function LiveStage({
     isChecked: (doc) => doc.eq(checkedText),
   });
   const s = live.status();
+  const waits = !s.joined && !view;
   const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked();
   const said = s.joined || live.revoked() || s.off || s.away ? standing(live) : "";
   const extra = useMemo(() => [FOCUSABLE, live.editing(again), lint], [live, nth]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -253,6 +291,7 @@ function LiveStage({
     <section className="stage-text" aria-label={`${model.name} text`}>
       <Head
         model={model}
+        coming={coming}
         made={made}
         view={shown}
         onView={onView}
@@ -285,11 +324,9 @@ function LiveStage({
           Copy
         </Key>
       </Head>
-      {made?.body}
-      <div className="code-editor" hidden={!!made}>
-        {!s.joined && !view ? (
-          <p className="code-reading">reading…</p>
-        ) : (
+      {made?.body ?? (waits && READING)}
+      {!waits && (
+        <div className="code-editor" inert={leaving} hidden={!!made}>
           <CodeEditor
             key={nth}
             value={live.state().doc.toString()}
@@ -301,10 +338,10 @@ function LiveStage({
             ariaLabel="Modelica source editor"
             language={modelica}
             base={base}
-            onView={setView}
+            onView={onEditorView}
           />
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -317,7 +354,8 @@ function FileStage({
   theme,
   settings,
   base,
-  readOnly,
+  readOnly: example,
+  onSaveAs,
   keys,
   onRefused,
   onNotSaved,
@@ -327,6 +365,8 @@ function FileStage({
   onSaved,
   states,
   made,
+  leaving,
+  coming,
   view: shown,
   onView,
 }: Shown) {
@@ -367,9 +407,15 @@ function FileStage({
   // what the file holds now, when it changed in lines that were typed in here too: the person says which stay
   const [theirs, setTheirs] = useState<string | null>(null);
   const declined = useRef<string | null>(null); // "Not now": not asked again until a save, or another change
-  // the file is gone: a save asks, and writes it again only once the person says so (#639)
-  const [gone, setGone] = useState(false);
-  const again = useRef(false);
+  // the file is gone: the text is read and copied, not changed, and a save is Save as
+  const away = actions.gone;
+  const readOnly = example ?? (away ? goneRefused(away) : undefined);
+  const saveAs = useRef(onSaveAs);
+  saveAs.current = away ? onSaveAs : undefined;
+  const lose = useRef(actions.lose);
+  lose.current = actions.lose;
+  const last = useRef<() => string>(undefined);
+  last.current = away ? actions.lastText : undefined;
   const looks = useRef<Promise<unknown>>(Promise.resolve()); // one read at a time, in the order asked
   const follow = useRef(actions.follow);
   follow.current = actions.follow;
@@ -458,18 +504,20 @@ function FileStage({
     setText(null);
     nowText.current = null;
     setTheirs(null);
-    setGone(false);
     declined.current = null;
     setError("");
-    read.current().then(
-      (value) => {
-        if (!live) return;
-        setText(value);
-        setTextOf(model.file);
-        setSaved(value);
-      },
-      (e: Error) => live && setError(e.message),
-    );
+    read
+      .current()
+      .catch((e: Error) => (last.current ? last.current() : Promise.reject(e)))
+      .then(
+        (value) => {
+          if (!live) return;
+          setText(value);
+          setTextOf(model.file);
+          setSaved(value);
+        },
+        (e: Error) => live && setError(e.message),
+      );
     return () => {
       live = false;
     };
@@ -515,14 +563,14 @@ function FileStage({
         return Promise.resolve(kept());
       }
       const file = nowFile.current;
-      const written = async (joins = 0): Promise<Error | null> => {
+      const attempt = async (joins = 0): Promise<Error | null> => {
         const text = nowText.current;
         if (nowFile.current !== file) return kept(); // another file shows now: this text is not its
         if (text === null || (!as && lines(text) === lines(nowSaved.current))) return null;
         setBusy(true);
         setError("");
         try {
-          await write.current(text, again.current ? null : nowSaved.current, as);
+          await write.current(text, nowSaved.current, as);
           declined.current = null;
           nowSaved.current = text;
           setSaved(text);
@@ -533,13 +581,21 @@ function FileStage({
           // nothing was written
           if ((e as { id?: string }).id === "articula.msg.changed-on-disk") {
             const disk = await read.current().catch(() => null);
-            if (disk !== null && nowFile.current === file && joins < 5 && join(disk)) return await written(joins + 1);
+            if (disk !== null && nowFile.current === file && joins < 5 && join(disk)) return await attempt(joins + 1);
             if (disk !== null) setTheirs(disk);
             return new Error((e as Error).message);
           }
           if ((e as { id?: string }).id === "articula.msg.file-removed") {
-            setGone(true);
+            lose.current();
+            saveAs.current?.();
             return new Error((e as Error).message);
+          }
+          // the file has it: what is typed next was made from it, and the other views hear of the file at once
+          if (written(e as Error)) {
+            declined.current = null;
+            nowSaved.current = text;
+            setSaved(text);
+            told.current = { text: lines(text), said: follow.current() };
           }
           // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed
           const messages = await parse.current(text).catch(() => [] as Message[]);
@@ -553,11 +609,10 @@ function FileStage({
           setError(messages.length ? notLoaded(messages) : why.message);
           return "copyWritten" in why ? why : kept();
         } finally {
-          again.current = false;
           setBusy(false);
         }
       };
-      const turn = turns.current.then(() => written());
+      const turn = turns.current.then(() => attempt());
       turns.current = turn;
       return turn;
     },
@@ -566,13 +621,12 @@ function FileStage({
   const saveRef = useRef(save);
   saveRef.current = save;
   /** A save asked for here: nobody awaits it, so a text that didn't reach the file is said here. */
-  const saveHere = useCallback(
-    () =>
-      void saveRef.current().then((why) => {
-        if (why && notWritten(why)) notSaved.current?.(why);
-      }),
-    [],
-  );
+  const saveHere = useCallback(() => {
+    if (saveAs.current) return saveAs.current();
+    void saveRef.current().then((why) => {
+      if (why && notWritten(why)) notSaved.current?.(why);
+    });
+  }, []);
 
   useEffect(() => {
     editorCb.current?.({
@@ -619,6 +673,7 @@ function FileStage({
     <section className="stage-text" aria-label={`${model.name} text`}>
       <Head
         model={model}
+        coming={coming}
         made={made}
         view={shown}
         onView={onView}
@@ -642,7 +697,7 @@ function FileStage({
         )}
       </Head>
       {made?.body}
-      <div className="code-editor" inert={behind} hidden={!!made}>
+      <div className="code-editor" inert={behind || leaving} hidden={!!made}>
         {text === null || textOf !== model.file ? (
           <p className="code-reading">{error || "reading…"}</p>
         ) : (
@@ -669,27 +724,13 @@ function FileStage({
           {error}
         </p>
       )}
-      {gone &&
-        createPortal(
-          <ChangedOnDisk
-            name={fileOf(model)}
-            gone
-            since="Text read it, and what you typed isn't saved"
-            onKeep={() => {
-              setGone(false);
-              again.current = true;
-              saveHere();
-            }}
-            onNotNow={() => setGone(false)}
-          />,
-          document.body,
-        )}
       {theirs !== null &&
         createPortal(
           // on the body: a Save from another view asks too, while this one is hidden
           <ChangedOnDisk
             name={fileOf(model)}
             since="Text read it, and what you typed isn't saved"
+            joins
             onLoad={() => {
               take(theirs);
               // the other views show the file too

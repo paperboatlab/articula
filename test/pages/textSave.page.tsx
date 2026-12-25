@@ -1,7 +1,6 @@
 // textSave.test.ts's page: the Text view over one file in memory whose writes wait for window.release(): a save is
 // "slow" until the test lets it finish. window.state.writes lists what each write was given, state.disk is the file;
-// window.checked() is a check of the text as it is, that finds a fault in line 2. state.gone: somebody removed the file,
-// and a write goes through only when it is told to make it again (base null). A test that sets state.disk is another
+// window.checked() is a check of the text as it is, that finds a fault in line 2. A test that sets state.disk is another
 // program or a guest of the hub: a write made from an older text is refused. state.hold: the file is read, and what it
 // said arrives with window.arrive().
 import "@paperboatlab/ui/tokens.css";
@@ -20,9 +19,10 @@ const state = {
   disk: "model A\n  Real x;\nend A;\n".replaceAll("\n", location.hash === "#windows" ? "\r\n" : "\n"),
   writes: [] as string[],
   waiting: [] as (() => void)[],
-  gone: false,
   hold: false,
   reading: [] as (() => void)[],
+  /** Set it, and a text is written and then can't be read, as one with a parse error. */
+  unread: false,
 };
 declare global {
   interface Window {
@@ -48,12 +48,12 @@ const actions = {
   },
   follow: async () => null,
   saveText: async (text: string, base: string | null) => {
-    if (state.gone && base !== null) throw Object.assign(new Error("gone"), { id: "articula.msg.file-removed" });
     if (base !== null && base !== state.disk)
       throw Object.assign(new Error("changed"), { id: "articula.msg.changed-on-disk" });
     state.writes.push(text);
     await new Promise<void>((done) => state.waiting.push(done));
     state.disk = text;
+    if (state.unread) throw Object.assign(new Error("no end of A"), { written: true });
   },
   parseText: async () => [],
 } as unknown as Actions;

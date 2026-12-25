@@ -55,7 +55,7 @@ async function omcAnswers(port: number, headers: Record<string, string>) {
 }
 
 /** The hub `root` shared as "Furuta Lab". Only in a sandbox: the app reads this computer's Paperboat data. */
-export async function startFront(root: string, { execute = false } = {}): Promise<Front> {
+export async function startFront(root: string, { execute = false, port = 0 } = {}): Promise<Front> {
   if (spawnSync(path.join(process.cwd(), "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
     throw new Error("not in a sandbox: run scripts/test-shared.sh");
   const token = randomBytes(32).toString("hex");
@@ -97,7 +97,7 @@ export async function startFront(root: string, { execute = false } = {}): Promis
   }
 
   const server = http.createServer();
-  server.listen(0, host);
+  server.listen(port, host);
   await once(server, "listening");
   const at = `${host}:${(server.address() as AddressInfo).port}`;
   const origin = `http://${at}`;

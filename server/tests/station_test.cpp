@@ -1132,8 +1132,8 @@ equation
   w = z;
 end KnotPre;
 )";
-  const auto pre = mo::generate(
-      omc, {.source = dir / "KnotPre.mo", .model = "KnotPre", .out = dir / "pre-cpp", .path = "ode", .dry = true});
+  const auto pre =
+      mo::generate(omc, {.source = dir / "KnotPre.mo", .model = "KnotPre", .out = dir / "pre-cpp", .dry = true});
   CHECK(pre.path == "ode");
   CHECK(pre.files.at("domain/knot_pre.cpp").find("solve_newton(") != std::string::npos);
   fs::remove_all(dir);
@@ -1162,8 +1162,7 @@ end Relay;
   CHECK(r.path == "ode");
   CHECK(r.reason == "ODE: its events on the Model's discrete state");
   CHECK(r.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
-  const auto ode =
-      mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "ode", .path = "ode", .dry = true});
+  const auto ode = mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "ode", .dry = true});
   CHECK(ode.path == "ode");
   CHECK(ode.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
   fs::remove_all(dir);
@@ -1210,9 +1209,7 @@ TEST_CASE("a linear torn set runs as the hand-derived ODE, and a singular one st
   "edges": [{"from": ["u", "y"], "to": ["motor-msd-1", "u"]}, {"from": ["motor-msd-1", "x"], "to": ["graph-x", "in"]}]},
   "run": {"duration": 5.0, "dt": 0.001, "solver": "rk4"}})";
   mo::Omc omc(in_tmp());
-  REQUIRE(
-      mo::generate(omc, {.source = dir / "MotorMSD.mo", .model = "MotorMSD", .out = dir / "ode", .path = "ode"}).path ==
-      "ode");
+  REQUIRE(mo::generate(omc, {.source = dir / "MotorMSD.mo", .model = "MotorMSD", .out = dir / "ode"}).path == "ode");
   const auto x = run_station(dir / "ode", "motor-msd", dir / "open.psf", "graph-x");
   REQUIRE(x.size() > 4900);
   // reference.py: L di/dt = u − R i − kt v/r; (m + J/r²) dv/dt = kt i/r − ks x − b v
@@ -1262,8 +1259,7 @@ end Pinch;
     {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}}],
   "edges": [{"from": ["pinch-1", "y"], "to": ["graph-y", "in"]}]},
   "run": {"duration": 5.0, "dt": 0.25, "solver": "rk4"}})";
-  REQUIRE(mo::generate(omc, {.source = dir / "Pinch.mo", .model = "Pinch", .out = dir / "pinch", .path = "ode"}).path ==
-          "ode");
+  REQUIRE(mo::generate(omc, {.source = dir / "Pinch.mo", .model = "Pinch", .out = dir / "pinch"}).path == "ode");
   const std::string q = "'" + (dir / "pinch").string() + "'";
   REQUIRE(std::system(
               ("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q + "/cmake.log 2>&1")
@@ -1307,8 +1303,7 @@ end Knot;
   "edges": [{"from": ["knot-1", "xo"], "to": ["graph-x", "in"]}]},
   "run": {"duration": 3.0, "dt": 0.01, "solver": "rk4"}})";
   mo::Omc omc(in_tmp());
-  REQUIRE(mo::generate(omc, {.source = dir / "Knot.mo", .model = "Knot", .out = dir / "knot", .path = "ode"}).path ==
-          "ode");
+  REQUIRE(mo::generate(omc, {.source = dir / "Knot.mo", .model = "Knot", .out = dir / "knot"}).path == "ode");
   const auto x = run_station(dir / "knot", "knot", dir / "knot.psf", "graph-x");
   REQUIRE(x.size() > 290);
   // y from x: z = sin(x) − 2y and y + z^3 = x, so g(y) = y + (sin(x) − 2y)^3 − x = 0
@@ -1375,7 +1370,6 @@ end PlantLinear;
   REQUIRE(mo::generate(omc, {.source = dir / "PlantLinear.mo",
                              .model = "PlantLinear",
                              .out = dir / "plant",
-                             .path = "ode",
                              .linear = mo::LinearSpec{.states = {"plant.x"},
                                                       .inputs = {"u"},
                                                       .outputs = {"y"},
@@ -1685,7 +1679,7 @@ TEST_CASE("a model's external C functions are compiled into the station, which r
   const auto dry = mo::generate(omc, {.source = source, .model = "Ext.UsesC", .out = dir / "auto", .dry = true});
   CHECK(dry.path == "ode");  // Auto takes it on the ODE path
   CHECK(dry.reason == "ODE: no events; its external functions compiled from their C sources");
-  const auto r = mo::generate(omc, {.source = source, .model = "Ext.UsesC", .out = dir / "ode", .path = "ode"});
+  const auto r = mo::generate(omc, {.source = source, .model = "Ext.UsesC", .out = dir / "ode"});
   REQUIRE(r.path == "ode");
   const fs::path ext = dir / "ode" / "domain" / "externals";
   CHECK(fs::is_regular_file(ext / "uses_c_externals.c"));
@@ -1724,7 +1718,7 @@ TEST_CASE("a model's external C functions are compiled into the station, which r
   std::ofstream(dir / "Plain.mo")
       << "model Plain\n  Real x(start = 1, fixed = true);\n  Modelica.Blocks.Interfaces.RealOutput y;\nequation\n  "
          "der(x) = -x;\n  y = x;\nend Plain;\n";
-  mo::generate(omc, {.source = dir / "Plain.mo", .model = "Plain", .out = dir / "ode", .path = "ode"});
+  mo::generate(omc, {.source = dir / "Plain.mo", .model = "Plain", .out = dir / "ode"});
   CHECK(!fs::exists(ext));
   fs::remove_all(dir);
 }
@@ -1745,14 +1739,13 @@ TEST_CASE("a binary-only external function is refused on the ODE path, naming it
       "it calls the external function Ext.closed: its library closedlib comes as a binary only (no closedlib.c in "
       "modelica://Ext/Resources/Source, modelica://Ext/Resources/C-Sources), and the ODE path compiles an external "
       "function from its C sources";
-  CHECK_THROWS_WITH(
-      mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "ode", .path = "ode", .dry = true}),
-      ContainsSubstring("can't be a station yet: " + why));
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "ode", .dry = true}),
+                    ContainsSubstring("can't be a station yet: " + why));
   CHECK_THROWS_WITH(mo::generate(omc, {.source = source, .model = "Ext.UsesClosed", .out = dir / "auto", .dry = true}),
                     ContainsSubstring("can't be a station yet: " + why));
   // C that includes a file outside the library's include and source folders: refused, naming the function and the file
   CHECK_THROWS_WITH(
-      mo::generate(omc, {.source = source, .model = "Ext.UsesStray", .out = dir / "ode", .path = "ode", .dry = true}),
+      mo::generate(omc, {.source = source, .model = "Ext.UsesStray", .out = dir / "ode", .dry = true}),
       ContainsSubstring("can't be a station yet: it calls the external function Ext.stray: its C includes "
                         "\"../../../outside.h\" (") &&
           ContainsSubstring("outside.h), outside Ext's include and source folders"));
@@ -1925,8 +1918,7 @@ equation
 end Profile;
 )";
   mo::Omc omc(in_tmp());
-  const auto r =
-      mo::generate(omc, {.source = dir / "Profile.mo", .model = "Profile", .out = dir / "ode", .path = "ode"});
+  const auto r = mo::generate(omc, {.source = dir / "Profile.mo", .model = "Profile", .out = dir / "ode"});
   REQUIRE(r.path == "ode");
   const fs::path domain = dir / "ode" / "domain";
   const std::string code = read_text(domain / "profile.cpp");
@@ -2101,8 +2093,7 @@ end OnFile;
       "the table tab is read from a file (tableOnFile = true), and a station's module has no file access: give the "
       "table in the model (table = [...], tableOnFile = false)";
   CHECK_THROWS_WITH(
-      mo::generate(omc,
-                   {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "ode", .path = "ode", .dry = true}),
+      mo::generate(omc, {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "ode", .dry = true}),
       Catch::Matchers::ContainsSubstring("can't be a station yet: " + why));
   CHECK_THROWS_WITH(
       mo::generate(omc, {.source = dir / "OnFile.mo", .model = "OnFile", .out = dir / "auto", .dry = true}),
@@ -2145,7 +2136,7 @@ end Init;
   "edges": [{"from": ["init-1", "o"], "to": ["graph-o", "in"]}]},
   "run": {"duration": 0.1, "dt": 0.01, "solver": "rk4"}})";
   mo::Omc omc(in_tmp());
-  const auto r = mo::generate(omc, {.source = file, .model = "Init", .out = dir / "init", .path = "ode"});
+  const auto r = mo::generate(omc, {.source = file, .model = "Init", .out = dir / "init"});
   REQUIRE(r.path == "ode");
   const auto o = run_station(dir / "init", "init", dir / "init.psf", "graph-o");
   REQUIRE(o.contains(0.0));
@@ -2223,8 +2214,7 @@ end TwoLinear;
   fs::create_directories(dir / "leak-cpp" / "build-wasm");
   std::ofstream(dir / "leak-cpp" / "build-wasm" / "station.wasm") << "a module built from older sources";
   mo::Omc omc(in_tmp());
-  const auto r =
-      mo::generate(omc, {.source = dir / "Leak.mo", .model = "Leak", .out = dir / "leak-cpp", .path = "ode"});
+  const auto r = mo::generate(omc, {.source = dir / "Leak.mo", .model = "Leak", .out = dir / "leak-cpp"});
   REQUIRE(r.path == "ode");
   CHECK_FALSE(fs::exists(dir / "leak-cpp" / "build-wasm"));  // pack would take it as this station's module
   const std::string leak = read_text(dir / "leak-cpp" / "domain" / "leak.cpp");
@@ -2237,14 +2227,13 @@ end TwoLinear;
   CHECK(leak.find("linear()") == std::string::npos);
   CHECK(leak.find("mutable") == std::string::npos);  // no time or inputs cached for read()
 
-  mo::generate(omc, {.source = dir / "Still.mo", .model = "Still", .out = dir / "still-cpp", .path = "ode"});
+  mo::generate(omc, {.source = dir / "Still.mo", .model = "Still", .out = dir / "still-cpp"});
   CHECK(read_text(dir / "still-cpp" / "domain" / "still.cpp")
             .find("bool feedthrough() const override { return false; }") != std::string::npos);
 
   const auto lin = mo::generate(omc, {.source = dir / "TwoLinear.mo",
                                       .model = "TwoLinear",
                                       .out = dir / "two-cpp",
-                                      .path = "ode",
                                       .linear = mo::LinearSpec{.states = {"tank.h", "tank.q"},
                                                                .inputs = {"f"},
                                                                .outputs = {"s"},
@@ -2280,7 +2269,7 @@ equation
   y = h + 2 * switch;
 end Kw;
 )";
-  mo::generate(omc, {.source = dir / "Kw.mo", .model = "Kw", .out = dir / "kw-cpp", .path = "ode"});
+  mo::generate(omc, {.source = dir / "Kw.mo", .model = "Kw", .out = dir / "kw-cpp"});
   const std::string kw = read_text(dir / "kw-cpp" / "domain" / "kw.cpp");
   INFO(kw);
   CHECK(kw.find("v.switch_") != std::string::npos);
@@ -2300,7 +2289,7 @@ equation
   y = a;
 end TornIn;
 )";
-  mo::generate(omc, {.source = dir / "TornIn.mo", .model = "TornIn", .out = dir / "tornin-cpp", .path = "ode"});
+  mo::generate(omc, {.source = dir / "TornIn.mo", .model = "TornIn", .out = dir / "tornin-cpp"});
   const std::string tin = read_text(dir / "tornin-cpp" / "domain" / "torn_in.cpp");
   INFO(tin);
   CHECK(tin.find("solve_torn(") != std::string::npos);

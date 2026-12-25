@@ -37,6 +37,7 @@ export type OpenDialogsProps = {
   describeFile: (e: FileEntry) => JSX.Element;
   dialogs: DialogsView;
   example: PlaceExample | null;
+  canExport: boolean;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   home: string | undefined;
@@ -76,6 +77,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
     describeFile,
     dialogs,
     example,
+    canExport,
     exportWhy,
     fail,
     home,
@@ -289,6 +291,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
           exportsTo={example?.exports}
           hub={place.kind === "hub"}
           pickOut={place.kind === "hub" ? (hub ? pickExport : undefined) : shell() ? pickExport : undefined}
+          canExport={canExport}
           stationWhy={exportWhy || undefined}
           exporting={exporting}
           setExporting={setExporting}

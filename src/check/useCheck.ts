@@ -140,7 +140,7 @@ export function useCheck(o: CheckOf) {
   const runCheck = async (quiet = false) => {
     if (!api) return;
     // a package is no model: Check checks its classes
-    const kind = await api.onFile((of) => omc.call(`getClassRestriction(${of.model})`, of)).catch(() => '""');
+    const kind = await api.onFile((of) => omc.call(`getClassRestriction(${of.model})`, of), true).catch(() => '""');
     if (atom(parseValue(kind)) === "package") return quiet || checkAll(api.model.name);
     setChecking(true);
     try {

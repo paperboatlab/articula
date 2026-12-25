@@ -21,10 +21,13 @@ import {
 import { useStudioStore, type Actions } from "../src/store/index.tsx";
 
 const STATUS: OmcStatus = { state: "ready", version: "OpenModelica 1.27.0" };
+/** The window stays in its folder. */
+const here = () => ({ left: () => false });
 
 test("simulate sends the picked model to the op", async () => {
   const sent: [string, unknown][] = [];
   const omc = {
+    here,
     op: (op: string, args: unknown) => (sent.push([op, args]), Promise.resolve({ t: [], series: {}, names: [] })),
   } as unknown as OmcClient;
   let actions: Actions | undefined;
@@ -40,7 +43,9 @@ test("another file's class of the name is there: the asked one is loaded, then a
   const sent: string[] = [];
   let holds = "/lab/one/Tank.mo";
   let opening = () => undefined as void;
+  let left = false;
   const omc = {
+    here: () => ({ left: () => left }),
     async op(op: string, args: { file?: string; from?: string }) {
       sent.push(`${op} ${args.file ?? args.from}`);
       if (op === "open") return (opening(), void (holds = args.file!));
@@ -59,7 +64,49 @@ test("another file's class of the name is there: the asked one is loaded, then a
   assert.deepEqual(sent.splice(0), [`build_fresh ${one.from}`, `open ${one.from}`, `build_fresh ${one.from}`]);
   opening = () => void actions!.cancelSimulate();
   await assert.rejects(actions!.simulate(1, {}, undefined, undefined, two), { message: "cancelled" });
-  assert.deepEqual(sent, [`simulate ${two.from}`, `open ${two.from}`]);
+  assert.deepEqual(sent.splice(0), [`simulate ${two.from}`, `open ${two.from}`]);
+  // the window has gone to another folder since: opening the file would take it back
+  const run = actions!.simulate(1, {}, undefined, undefined, one);
+  left = true;
+  await assert.rejects(run, { message: "another model shows" });
+  assert.deepEqual(sent, [`simulate ${one.from}`]);
+});
+
+test("after a Save as nothing asked about the old file is sent, and it isn't opened again", async () => {
+  const [old, copy] = ["/lab/Tank.mo", "/elsewhere/Copy.mo"];
+  const reason = (one: Promise<unknown>) => one.then(String, (e: Error) => e.message);
+  let asked: Promise<string>[] = []; // while the text is written
+  const sent: string[] = [];
+  let holds = "";
+  const inst = JSON.stringify(JSON.stringify({ name: "Tank", restriction: "model", elements: [] }));
+  const answer = (what: string, from: string | undefined, said: unknown, file = from) => {
+    sent.push(`${what} ${file}`);
+    if (from && from !== holds) throw Object.assign(new Error("another file's"), { id: "articula.msg.other-file" });
+    return said;
+  };
+  const omc = {
+    here,
+    call: async (expr: string, of?: { from?: string }) =>
+      answer(expr, of?.from, expr.startsWith("getModelInstance") ? inst : '""'),
+    op: async (op: string, args: { file?: string; from?: string }) => {
+      if (op === "open") holds = args.file!;
+      if (op === "save") asked = [actions!.flatModel(), actions!.checkModel(), actions!.preview()].map(reason);
+      return answer(op, args.from, { file: args.file, model: "Tank", text: "" }, args.from ?? args.file);
+    },
+    readFile: async () => "",
+  } as unknown as OmcClient;
+  let actions: Actions | undefined;
+  const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
+  renderToStaticMarkup(createElement(Probe));
+  assert.equal(await actions!.openFile(old), true);
+  sent.length = 0;
+  await actions!.saveText("model Tank\nend Tank;\n", null, copy);
+  assert.deepEqual(await Promise.all(asked), Array(3).fill("another model shows"));
+  assert.deepEqual(
+    sent.filter((one) => one.endsWith(old)),
+    [],
+  );
+  assert.equal(sent.filter((one) => one.startsWith("open")).length, 1);
 });
 
 test("a file opens, and is read from its own text, while another window has its own file's class of the name loaded", async () => {
@@ -129,6 +176,7 @@ test("the Select lists the open models when there is more than one", () => {
 test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and the op is as before", async () => {
   const sent: unknown[] = [];
   const omc = {
+    here,
     op: (_: string, args: unknown) => (
       sent.push(args), Promise.resolve({ t: [], series: {}, names: [], rebuilt: false })
     ),

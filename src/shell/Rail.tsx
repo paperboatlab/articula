@@ -10,6 +10,7 @@ import {
   emptyFiles,
   gitMark,
   isOther,
+  plainModels,
   treeRows,
   workspaceName,
   type GitState,
@@ -196,9 +197,15 @@ export function Rail({
     ];
   });
   const others = workspace?.others ?? [];
-  const other = (entry?: FileEntry) => (entry ? others.find((o) => o.path === entry.path) : undefined);
+  // models in folders that are no package: listed with the other files, with a model's menu all the same
+  const plain = workspace ? plainModels(workspace) : [];
+  const plainAt = (entry?: FileEntry) => plain.find((one) => one.path === entry?.path);
+  const other = (entry?: FileEntry) =>
+    entry && !plainAt(entry) ? others.find((o) => o.path === entry.path) : undefined;
   const find = (entry?: FileEntry) =>
-    entry && !other(entry) ? workspace?.entries.find((one) => one.path === fileOf(entry.path)) : undefined;
+    entry && !other(entry)
+      ? (plainAt(entry) ?? workspace?.entries.find((one) => one.path === fileOf(entry.path)))
+      : undefined;
   const isPackage = (one?: WorkspaceEntry) => !!one && (one.kind === "package" || one.classKind === "package");
   // where New goes from a row: a package itself, else the package folder that holds the row (as the kit's menu does)
   const holder = (one?: WorkspaceEntry) =>
@@ -208,7 +215,8 @@ export function Rail({
           (e) => e.kind === "package" && e.depth === one.depth - 1 && one.path.startsWith(`${e.path}/`),
         );
   // the kit's file menu, as the tree gives it, with Check all first on a package (gap 10)
-  const isClass = (path: string) => workspace?.entries.some((e) => e.path === path && e.kind === "class") ?? false;
+  const isClass = (path: string) =>
+    [...(workspace?.entries ?? []), ...plain].some((e) => e.path === path && e.kind === "class");
   const menu = (entry?: FileEntry, chosen: FileEntry[] = []): MenuEntry[] => {
     const not = other(entry);
     if (not)
@@ -241,7 +249,7 @@ export function Rail({
             "-" as const,
           ]
         : []),
-      ...(readOnly
+      ...(readOnly || plainAt(entry)
         ? []
         : [
             item("new", "New class…", () => onNewClass(holder(one))),
@@ -266,7 +274,7 @@ export function Rail({
         : []),
     ];
   };
-  const classes = workspace?.entries.filter((entry) => entry.kind === "class").length ?? 0;
+  const classes = (workspace?.entries.filter((entry) => entry.kind === "class").length ?? 0) + plain.length;
 
   return (
     <FilesPanel

@@ -1,5 +1,6 @@
 // What a Modelica class looks like on the canvas: its imported icon and connector table, from
-// the server's `icon` op, cached per class (library classes never change under Studio).
+// the server's `icon` op, cached per class. Library classes never change under Studio; the store asks for one's own
+// again once they may have.
 
 import { type ConnectorDef, type Connectors, type IconDef, type IconPort } from "@paperboatlab/ui/canvas";
 import type { OmcCalls } from "../omc/omc.ts";
@@ -49,10 +50,12 @@ export async function classLook(
   let entry = cache.get(cls);
   if (!entry) {
     entry = (async () => {
-      const got = await omc.op<Partial<Look>>("icon", { class: cls }).catch((): Partial<Look> => ({}));
+      const got = await omc.op<Partial<Look>>("icon", { class: cls }).catch(() => undefined);
       // `known`: the class's restriction when the caller has it already (getModelInstance says it)
       const restriction = known || (await omc.call(`getClassRestriction(${cls})`).catch(() => "")).replace(/"/g, "");
-      const { icon, art, connectors = {}, inner } = got;
+      // no answer, or a class omc doesn't know (yet): asked again the next time
+      if (!got || !restriction) cache.delete(cls);
+      const { icon, art, connectors = {}, inner } = got ?? {};
       if (restriction === "expandable connector") connectors[short(cls)] = EXPANDABLE;
       return { icon, art, connectors, inner, connector: restriction.endsWith("connector") };
     })();

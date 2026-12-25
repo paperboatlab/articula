@@ -8,7 +8,7 @@ import { type TestContext, test } from "node:test";
 import type { Page } from "playwright-core";
 import { needs } from "./needs.ts";
 import { threeInAHub } from "./room.ts";
-import { openText, until } from "./text.ts";
+import { openText, typeAfter, until } from "./text.ts";
 
 const skip = needs("share", "guestRules", "liveRoutes", "liveText");
 
@@ -67,6 +67,33 @@ test("off and on again, or a closed socket: the files are read again and Simulat
   await simulate(ada.page);
   await completes(ada.page, "Simulate after two drops");
   assert.deepEqual(ada.errors, []);
+});
+
+test("signed out and in again in another tab: back in the page, the text goes on", {
+  skip,
+  timeout: 120_000,
+}, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }] = hub.people;
+  const file = path.join(hub.root, "Pendulum.mo");
+  await openText(page, "Pendulum.mo");
+  await page.evaluate(() => fetch("../auth/sign-out", { method: "POST" }));
+  const ended = page.locator(".stage-text [role=status]", { hasText: "Access ended." });
+  await ended.waitFor({ timeout: 20_000 });
+  const other = await page.context().newPage();
+  await other.goto(hub.front.url);
+  await other.locator("input[name=name]").fill("Ada");
+  await other.locator("input[name=code]").fill(hub.front.code);
+  await other.locator("input[name=code]").press("Enter");
+  await other.locator(".file-row").first().waitFor();
+  await other.close();
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // headless, a page always has it
+  await ended.waitFor({ state: "detached" });
+  await typeAfter(page, "// The rod", "// typed after signing in again");
+  assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("// typed after signing in again")));
+  assert.deepEqual(errors, []);
 });
 
 test("a run that ends while a window is away", { skip, timeout: 240_000 }, async (t) => {

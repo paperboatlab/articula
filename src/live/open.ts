@@ -52,6 +52,13 @@ export async function leaveLive(path: string) {
 /** Whether something typed or drawn in this window isn't in its file yet. */
 export const unwritten = () => [...open.values()].some((live) => !live.written());
 
+/** The hub refuses one of the window's live texts: signed out, or shared again since. */
+export const refused = () => [...open.values()].some((live) => live.revoked());
+/** Signed in again, as `actor`: those texts go on. */
+export function resumeLive(actor: string) {
+  for (const live of open.values()) live.resume(actor);
+}
+
 /** The window has the file open no more. */
 export function closeLive(path: string) {
   open.get(path)?.close();

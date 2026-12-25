@@ -729,7 +729,10 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
 static std::string arrays_dae(const std::string& last) {
   const auto unknown = [](int id, const std::string& name, const char* kind = "continuous") {
     return "<variable id=\"" + std::to_string(id) + "\" name=\"" + name + "\" variability=\"" + kind +
-           "\" direction=\"none\" type=\"Real\" fixed=\"" + (id == 6 ? "true" : "false") + "\">\n</variable>\n";
+           "\" direction=\"none\" type=\"Real\" fixed=\"" + (id == 6 ? "true" : "false") + "\">\n" +
+           (id == 6 ? "<attributesValues>\n<initialValue string=\"1.0\">\n</initialValue>\n</attributesValues>\n"
+                    : "") +
+           "</variable>\n";
   };
   std::string xml = "<dae>\n<variables>\n<orderedVariables>\n";
   int id = 0;
@@ -761,11 +764,11 @@ TEST_CASE("a station leaves out equations of whole arrays that only a picture re
   INFO(code);
   CHECK(code.find("world") == std::string::npos);
   // each element of a matrix has its own value, where omc writes the whole matrix at each
-  CHECK(code.find("p_.I_2_1 = 3.5;") != std::string::npos);
+  CHECK(code.find(R"({.id = "I[2,1]", .default_value = 3.5})") != std::string::npos);
   CHECK(code.find("p_.I_2_2 = std::max(4.0, 4.5);") != std::string::npos);
   CHECK(code.find("v.y = (p_.I_2_2 * x[0]);") < code.find("v.der_x = ((-(p_.I_2_1 * x[0])) + v.y);"));
 #ifndef _WIN32
-  if (const auto run = run_events("arrays", code, R"({"x_start", 1.0})", {0.5})) {
+  if (const auto run = run_events("arrays", code, R"({"I[2,1]", 3.5}, {"x_start", 1.0})", {0.5})) {
     INFO(run->out);
     CHECK(run->x.at(0.5)[0] == Catch::Approx(std::exp(0.5)).margin(1e-9));  // der(x) = (4.5 - 3.5) x
   }

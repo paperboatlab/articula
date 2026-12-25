@@ -80,6 +80,20 @@ export function workspaceName(workspace: Workspace | null): string {
 export const isOther = (row: WorkspaceEntry | OtherEntry): row is OtherEntry =>
   row.kind === "folder" || row.kind === "file";
 
+const folderOf = (path: string) => path.replace(/[\\/][^\\/]*$/, "");
+
+/** The .mo files of the folders that are no package, which the server lists among the others: models all the same. Not
+ *  those of a package inside such a folder. */
+export function plainModels({ others = [] }: Pick<Workspace, "others">): WorkspaceEntry[] {
+  const packages = new Set(others.filter((o) => o.name === "package.mo").map((o) => folderOf(o.path)));
+  return others
+    .filter((o) => o.kind === "file" && /\.mo$/.test(o.name) && !packages.has(folderOf(o.path)))
+    .map((o) => ({ name: o.name.slice(0, -3), path: o.path, kind: "class", depth: o.depth }));
+}
+
+/** The class a class file's row holds: its name, but for one that the trash put beside a newcomer, "Tank (restored)". */
+export const classIn = (name: string) => name.replace(/ \(restored(?: \d+)?\)$/, "");
+
 /** The tree's rows from top to bottom: a folder's other folders and files come after its classes. `modelicaOnly`: of
  *  those, the .mo files and the folders that hold one. */
 export function treeRows({ entries, others = [] }: Workspace, modelicaOnly = false): (WorkspaceEntry | OtherEntry)[] {

@@ -244,6 +244,8 @@ bool class_prefix(std::string_view t) {
 // omc's own scripting functions: a folder that names them counts.
 constexpr std::string_view omc_package = "OpenModelica";
 
+}  // namespace
+
 // What Modelica itself defines: a name no lookup answers, not a class of some library.
 bool builtin(std::string_view t) {
   static const std::set<std::string_view> names = {"abs",
@@ -329,6 +331,8 @@ bool builtin(std::string_view t) {
                                                    "zeros"};
   return names.contains(t);
 }
+
+namespace {
 
 // Whether the token at `i` is one that runs or writes something when evaluated, or may be; with `reading`, one that
 // reads this computer's files too.

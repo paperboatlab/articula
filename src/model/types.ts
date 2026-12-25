@@ -76,6 +76,8 @@ export type ModelVar = {
   visibility: "public" | "protected";
   /** The class it extends that declares it; the model's own has none. */
   inherited?: string;
+  /** Declared with dimensions: `Real gains[3]`. */
+  array?: boolean;
   value?: string;
   comment?: string;
 };

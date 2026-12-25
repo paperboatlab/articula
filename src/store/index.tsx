@@ -58,6 +58,7 @@ import { forgetClasses, movedPlace, placedBack, plateExtent, readModel } from ".
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
   addVariableExprs,
+  arraysOf,
   duplicateExprs,
   entryExprs,
   freeSpot,
@@ -1290,7 +1291,7 @@ export function useStudioStore(
         const m = current.current;
         const part = m?.components.find((c) => c.name === partName);
         if (!m || !part) return;
-        const exprs = modifierExprs(m.name, partName, part.params, edits, each, items, !!part.dims);
+        const exprs = modifierExprs(m.name, partName, part.params, edits, each, items, !!part.dims, arraysOf(m));
         if (exprs.length) await edit(exprs);
       },
       async wire(a, b, grow) {

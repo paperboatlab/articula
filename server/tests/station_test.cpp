@@ -115,8 +115,67 @@ TEST_CASE("start() solves the initial equations for the states not fixed, and re
   // more equations than states to solve for, or an initial algorithm: not on the ODE path
   CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  der(x) = 0.0;\n  z = 0.0;\n")),
                     Catch::Matchers::ContainsSubstring("2 initial equations for 1 state not fixed (x)"));
+  // fewer: what the others need is said
+  std::string loose = xml;
+  const std::string is_fixed = "<fixed string=\"true\">";  // y's
+  for (std::size_t at = 0; (at = loose.find(is_fixed, at)) != std::string::npos;)
+    loose.replace(at, is_fixed.size(), "<fixed string=\"false\">");
+  CHECK_THROWS_WITH(mo::ode_from_dae(loose, "Init", init_flat("initial equation\n  der(x) = 0.0;\n")),
+                    Catch::Matchers::ContainsSubstring("1 initial equation for 2 states not fixed (") &&
+                        Catch::Matchers::ContainsSubstring("): each of them needs one, or a start value with fixed"));
   CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial algorithm\n  x := 1.0;\n")),
                     Catch::Matchers::ContainsSubstring("an initial algorithm"));
+}
+
+static std::string put_in(std::string text, const std::string& was, const std::string& is) {
+  const auto at = text.find(was);
+  REQUIRE(at != std::string::npos);
+  return text.replace(at, was.size(), is);
+}
+
+// What omc has for a closed chain of bodies, a Spherical joint or a free body, and for a FixedRotation: refused in words
+// that say which, and not by the name or the count that the generator stumbles over.
+TEST_CASE("a model whose states change, or with a parameter an initial equation solves, is refused in plain words",
+          "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
+  const std::string k = R"(<variable id="1" name="k" variability="parameter")";
+  const std::string sets = put_in(put_in(xml, k, R"(<variable id="1" name="$STATESET1.A[1]" variability="parameter")"),
+                                  "(-k) * x", "(-$STATESET1.A[1]) * x");
+  CHECK_THROWS_WITH(mo::ode_from_dae(sets, "Init", init_flat("")),
+                    Catch::Matchers::ContainsSubstring("its states change while it runs") &&
+                        Catch::Matchers::ContainsSubstring("a Spherical joint") &&
+                        !Catch::Matchers::ContainsSubstring("STATESET"));
+  const std::string turned = put_in(init_flat("initial equation\n  r.R_inv = turned(r.R);\n"), "  Real w(",
+                                    "  protected parameter Real r.R_inv[1](unit = \"1\", fixed = false);\n  Real w(");
+  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", turned),
+                    Catch::Matchers::ContainsSubstring("an initial equation gives the parameter r.R_inv its value"));
+  // the free body's parameter z_0_fixed is none
+  CHECK_NOTHROW(mo::ode_from_dae(
+      xml, "Init", put_in(init_flat(""), "  Real w(", "  parameter Boolean b.z_0_fixed = false;\n  Real w(")));
+}
+
+// A torn set whose Jacobian is singular at the start values, as a closed chain's: the station would stop at its start.
+TEST_CASE("a model whose station would be singular at its start is refused, one with other start values isn't",
+          "[articula]") {
+  std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init: o + w^3 = x
+  xml = put_in(put_in(xml, "w - o = $cse1", "w * o = $cse1"), R"(<initialValue string="1.0">)",
+               R"(<initialValue string="0.0">)");
+  CHECK(mo::ode_from_dae(xml, "Init", init_flat("")).find("solve_newton(torn_") != std::string::npos);  // w from 0.3
+  const std::string flat = put_in(xml, R"(<initialValue string="0.3">)", R"(<initialValue string="0.0">)");
+  CHECK_THROWS_WITH(mo::ode_from_dae(flat, "Init", init_flat("")),
+                    Catch::Matchers::ContainsSubstring("its equations for o, w are solved together") &&
+                        Catch::Matchers::ContainsSubstring("stop at its start"));
+}
+
+TEST_CASE("a private parameter is no prop, one of a class the model extends neither", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
+  const auto has_k = [&](const std::string& flat) {
+    return mo::ode_from_dae(xml, "Init", flat).find("get_or(in, \"k\")") != std::string::npos;
+  };
+  CHECK(has_k(init_flat("")));
+  for (const char* as : {"  protected parameter Real k = ", "  protected parameter Real k(unit = \"1\") = ",
+                         "  protected final parameter Real k = "})
+    CHECK_FALSE(has_k(put_in(init_flat(""), "  parameter Real k = ", as)));
 }
 
 // F5 (#185): a MultiBody shape's values come from the ODE's own variables, spelled as the equations spell them: a state

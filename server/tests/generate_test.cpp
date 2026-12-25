@@ -132,7 +132,7 @@ TEST_CASE("a station keeps its model's asserts, and the export names the line of
   fs::remove_all(dir);
   fs::create_directories(dir);
   std::ofstream(dir / "Tank.mo") << R"(model Tank "Water in a tank"
-  parameter Real area = 1;
+  parameter Real area = 1; parameter Real wide = 2 * area, deep = 3 * area;
   Real h(start = 1, fixed = true);
   input Real u;
   output Real y = h;
@@ -143,7 +143,7 @@ equation
   connect(v.p, r.p);
   connect(v.n, r.n);
   connect(g.p, v.n);
-  area*der(h) = u - h;
+  wide*der(h) = u - h;
   assert(h < 2, "the tank overflows");
   assert(area > 0, "the area must be positive");
   assert(h > 0.1,
@@ -158,10 +158,12 @@ end Tank;
   CHECK(code.find("throw std::runtime_error(std::string(\"the area must be positive\"))") != std::string::npos);
   CHECK(code.find("Temperature outside scope of model!") != std::string::npos);
   CHECK(code.find("nearly empty") == std::string::npos);
-  REQUIRE(r.left_out.size() == 1);
-  CHECK(r.left_out[0].starts_with("the station doesn't check assert(h > 0.1, "));
-  CHECK(r.left_out[0].ends_with(", line 16 of Tank.mo: a station shows no warnings"));
-  CHECK(std::ranges::find(r.notices, r.left_out[0]) != r.notices.end());
+  // what an export says beside it: the parameters that are no props, and the check
+  REQUIRE(r.left_out.size() == 2);
+  CHECK(r.left_out[0] == "parameters deep, wide are computed, not props");
+  CHECK(r.left_out[1].starts_with("the station doesn't check assert(h > 0.1, "));
+  CHECK(r.left_out[1].ends_with(", line 16 of Tank.mo: a station shows no warnings"));
+  for (const auto& one : r.left_out) CHECK(std::ranges::count(r.notices, one) == 1);
   fs::remove_all(dir);
 }
 
@@ -171,16 +173,23 @@ TEST_CASE("generate picks the ODE path when it can and says why when it can't", 
   fs::remove_all(dir);
   fs::create_directories(dir);
   {
+    std::ofstream(dir / "Damped.mo") << R"(partial model Damped
+  parameter Real b = 1;
+protected
+  parameter Real c = 1;
+end Damped;
+)";
     std::ofstream(dir / "Decay.mo") << R"(model Decay "First-order decay with a probe"
   parameter Real k(unit = "1/s") = 2 "Rate";
   Modelica.Blocks.Interfaces.RealInput u;
   Modelica.Blocks.Interfaces.RealOutput y(unit = "m");
   Real x(start = 1, fixed = true, unit = "m");
   Real rate = k * x annotation(__paperboat(probe = true)), twice = 2 * rate;  // the first of the two (#575)
+  extends Damped;
 protected
   parameter Real g = 1 "a private variable: computed inside, not a prop";
 equation
-  der(x) = u - k * g * x;
+  der(x) = u - k * g * b * c * x;
   y = x;
 end Decay;
 )";
@@ -204,6 +213,9 @@ end Bounce;
   CHECK(domain.find(R"({.id = "k", .default_value = 2.0, .unit = "1/s"})") != std::string::npos);
   CHECK(domain.find(R"({.id = "x_start", .default_value = 1.0, .unit = "m"})") != std::string::npos);
   CHECK(domain.find(R"({.id = "g")") == std::string::npos);
+  // of the class it extends: the public one is a prop, the private one isn't
+  CHECK(domain.find(R"({.id = "b")") != std::string::npos);
+  CHECK(domain.find(R"({.id = "c")") == std::string::npos);
   CHECK(domain.find("p_.g = 1.0;") != std::string::npos);
   CHECK(domain.find(R"(.outputs = {{"y", "signal", "m"}, {"rate", "signal", ""}})") != std::string::npos);
   CHECK(domain.find(".view = {.icon = nlohmann::json::parse(") != std::string::npos);

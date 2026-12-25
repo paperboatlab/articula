@@ -303,7 +303,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     [omc],
   );
   const hub = place?.kind === "hub" ? hubs?.find((h) => h.id === place.hub) : undefined;
-  const { canExport, exportReady, exportWhy, markOf, stageOptions } = useClassViews({
+  const { canExport, exportWhy, markOf, stageOptions } = useClassViews({
     model,
     omc,
     setStageView,
@@ -859,7 +859,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 editing,
                 editor,
                 editorHandle,
-                exportReady,
                 exportWhy,
                 fail,
                 extending,
@@ -1011,7 +1010,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               editor,
               example,
               exampleFooter,
-              exportReady,
               exportWhy,
               helpProvider,
               hub,

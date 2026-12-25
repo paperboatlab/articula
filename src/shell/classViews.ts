@@ -47,16 +47,8 @@ export function useClassViews(o: ClassViewsOf) {
     classKind: kindOf(doc.file, doc.name) ?? "model",
   });
   const canExport = classKind === "model" || classKind === "block";
-  // A station needs an interface: an input/output pin or a public parameter becomes the block's
-  // port / Station property. Without one the export makes nothing Paperboat can connect.
-  const publicParams = model?.params.filter((p) => !p.private).length ?? 0;
-  const hasInterface = (model?.entries.length ?? 0) > 0 || publicParams > 0;
-  const exportReady = canExport && hasInterface;
-  const exportWhy = !canExport
-    ? "only a model or a block can be exported to Paperboat"
-    : !hasInterface
-      ? "add a public parameter or an input/output first"
-      : "";
+  // the command's rule too (`articula export`): what a station has beside, a port or a property, is the model's own matter
+  const exportWhy = canExport ? "" : "only a model or a block can be exported to Paperboat";
   // A class only offers the views it can use: no diagram for a connector/record/function/type, no icon for a
   // record/function/type, no 3D unless the model has MultiBody parts or a run.
   const hasMultiBody =
@@ -77,5 +69,5 @@ export function useClassViews(o: ClassViewsOf) {
   useEffect(() => {
     if (!stageOptions.some((o) => o.value === stageView)) setStageView(stageOptions[0]?.value ?? "text");
   }, [stageOptions, stageView]);
-  return { canExport, exportReady, exportWhy, markOf, stageOptions };
+  return { canExport, exportWhy, markOf, stageOptions };
 }

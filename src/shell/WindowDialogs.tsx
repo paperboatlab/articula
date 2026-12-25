@@ -60,7 +60,6 @@ export type WindowDialogsProps = {
   editor: EditorSettings;
   example: PlaceExample | null;
   exampleFooter: (sel: SearchItem | undefined) => string | undefined;
-  exportReady: boolean;
   exportWhy: string;
   helpProvider: HelpProvider;
   hub: AppHub | undefined;
@@ -108,7 +107,6 @@ export function WindowDialogs(o: WindowDialogsProps) {
     editor,
     example,
     exampleFooter,
-    exportReady,
     exportWhy,
     helpProvider,
     hub,
@@ -188,7 +186,6 @@ export function WindowDialogs(o: WindowDialogsProps) {
         place={place}
         hub={hub}
         modelOpen={!!model}
-        exportReady={exportReady}
         exportWhy={exportWhy}
         onSolver={() => commands.find((c) => c.id === "solver")?.run()}
         onExport={() => openTransfer("export", "station")}

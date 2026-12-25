@@ -160,9 +160,12 @@ json op_export(Omc& omc, const json& in, const Session& session) {
     if (session.push)
       session.push(
           wire(json{{"op", "log"}, {"level", "info"}, {"text", "building the station module (station.wasm)…"}}));
-    const ModuleBuild module = build_station_module(dir, dir.string() + ".module.log", [&](const std::string& line) {
-      if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
-    });
+    const ModuleBuild module = build_station_module(
+        dir, dir.string() + ".module.log",
+        [&](const std::string& line) {
+          if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
+        },
+        session.stop);
     // a station runs from its module everywhere (paperboat#301): without one there is no .pst, and the export says why
     if (!module.built) throw say("articula.msg.station-not-packed", {{"why", module.note}});
     out["module"] = true;
@@ -171,7 +174,8 @@ json op_export(Omc& omc, const json& in, const Session& session) {
       if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
     };
     const int code = run_paperboat_streaming(
-        {"pack", dir.string(), "--out", pst.string(), "--json-stream"}, log, [&](const std::string& line) {
+        {"pack", dir.string(), "--out", pst.string(), "--json-stream"}, log,
+        [&](const std::string& line) {
           // its JSON-stream lines are progress, not prose: show the readable milestones only
           try {
             const json e = json::parse(line);
@@ -189,7 +193,8 @@ json op_export(Omc& omc, const json& in, const Session& session) {
           } catch (const std::exception&) {
             tell(line);
           }
-        });
+        },
+        session.stop);
     if (code != 0) throw paperboat_failed("pack", code, log);
     out["pst_path"] = pst.string();  // transfer's Station and Linear station copy it into the workspace
   } else {
@@ -244,6 +249,8 @@ std::pair<fs::path, json> linearize(Omc& omc, const std::string& model, const js
   const double at = in.value("at", 0.0);
   const json set = in.value("set", json::object());
   const std::string flags = overrides(set);
+  const auto alone = omc.alone();  // the option is omc's, for every call
+  const Omc::Undo option(omc, "setCommandLineOptions(\"--linearizationDumpLanguage=modelica\")");
   omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=" + lang + "\")");
   const fs::path file = fs::path(omc.workdir()) / ("linearized_model." + ext.at(lang));
   std::error_code ec;
@@ -251,7 +258,6 @@ std::pair<fs::path, json> linearize(Omc& omc, const std::string& model, const js
   const std::string said = omc.call("linearize(" + model + ", startTime=0, stopTime=" + std::to_string(at) +
                                         (flags.empty() ? "" : ", simflags=\"-override=" + flags + "\"") + ")",
                                     Omc::kToItsEnd);
-  omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=modelica\")");
   if (!fs::is_regular_file(file)) throw say("articula.msg.linearize-failed", {{"omc", omc.errors()}, {"said", said}});
   if (flags.empty()) return {file, json::array()};
   return {file, untaken(omc, model, fs::path(omc.workdir()) / (model + "_init.xml"), "", set)};
@@ -345,6 +351,26 @@ std::string linear_class(const Linear& l, const std::string& name, const std::st
   return o.str();
 }
 
+// The folders on the way to a file, made before it is worked out: those that were made for it go again while empty.
+class MadeFolders {
+ public:
+  explicit MadeFolders(const fs::path& folder) : folder_(folder) {
+    for (fs::path at = folder; !at.empty() && !fs::exists(at); at = at.parent_path()) ++made_;
+    fs::create_directories(folder);
+  }
+  ~MadeFolders() {
+    std::error_code ec;
+    for (; made_ && fs::is_empty(folder_, ec) && !ec && fs::remove(folder_, ec); --made_)
+      folder_ = folder_.parent_path();
+  }
+  MadeFolders(const MadeFolders&) = delete;
+  MadeFolders& operator=(const MadeFolders&) = delete;
+
+ private:
+  fs::path folder_;
+  int made_ = 0;
+};
+
 }  // namespace
 
 // Export as ▸ one kind, into `root` (the workspace; the CLI: the current folder). See server.hpp.
@@ -367,12 +393,17 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   // a file there already: say so and write nothing, unless the caller asked (and so the user agreed) to replace it
   const auto shown = [&] { return inside(out, root) ? out.lexically_relative(root).generic_string() : out.string(); };
   if (fs::exists(out) && !in.value("replace", false)) return {{"exists", shown()}};
-  fs::create_directories(out.parent_path());
+  const MadeFolders folders(out.parent_path());
   const auto stage = [&](const char* s) {
     if (session.push)
       session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", s}, {"fraction", 0}}));
   };
-  const auto copy = [&](const fs::path& from) { write_file(out, read_whole(from)); };
+  // written whole, at the end (write_file), and not once it was stopped: a file there before is as it was
+  const auto write = [&](const std::string& bytes) {
+    if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");
+    write_file(out, bytes);
+  };
+  const auto copy = [&](const fs::path& from) { write(read_whole(from)); };
   json notes = json::array();
   const auto went_without = [&](const json& left) {
     for (const auto& one : left)
@@ -401,6 +432,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const std::string comment = model + " linearised at " + (at.empty() ? "its start" : at) + " (Articula)";
     const fs::path file = fs::path(omc.workdir()) / (stem + ".mo");
     std::ofstream(file) << linear_class(l, stem, comment);
+    const Omc::Undo drop(omc, "deleteClass(" + stem + ")");
     if (omc.call("loadFile(" + quote(omc.omc_path(file.string())) + ")") != "true")
       throw say("articula.msg.linear-load", {{"omc", omc.errors()}});
     json g = in;
@@ -416,15 +448,9 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
       states.push_back(k < l.states.size() ? l.states[k] : "x[" + std::to_string(k + 1) + "]");
     g["linear"] = {{"states", states}, {"inputs", ins}, {"outputs", outs}, {"A", l.A},
                    {"B", l.B},         {"C", l.C},      {"D", l.D}};
-    try {
-      const json r = op_export(omc, g, session);
-      copy(r.at("pst_path").get<std::string>());
-      notes.push_back("with its station module (station.wasm)");
-    } catch (...) {
-      omc.call("deleteClass(" + stem + ")");
-      throw;
-    }
-    omc.call("deleteClass(" + stem + ")");
+    const json r = op_export(omc, g, session);
+    copy(r.at("pst_path").get<std::string>());
+    notes.push_back("with its station module (station.wasm)");
     notes.push_back(std::to_string(l.A.size()) + " states, inputs and outputs from the operating point");
   } else if (kind == "fmu") {
     stage("building the FMU");
@@ -436,6 +462,8 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     if (type != "cs" && type != "me") throw say("articula.msg.bad-request", {{"why", "the FMU is cs or me"}});
     if (solver != "cvode" && solver != "euler")
       throw say("articula.msg.bad-request", {{"why", "the FMU solver is cvode or euler"}});
+    const auto alone = omc.alone();  // the option is omc's, for every call
+    const Omc::Undo option(omc, "setCommandLineOptions(\"--fmiFlags=\")");
     if (type == "cs") omc.call("setCommandLineOptions(\"--fmiFlags=s:" + solver + "\")");
     // Built under the model's name: omc's C sources include one another by the name as an identifier, and make takes a
     // name with a space for two, so the file's own name, which a person chooses, isn't one to build under (#655).
@@ -443,7 +471,6 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
         parse_value(omc.call("buildModelFMU(" + model + ", version=" + quote(version) + ", fmuType=" + quote(type) +
                                  ", fileNamePrefix=" + quote(ident(model)) + ", platforms={\"static\"})",
                              Omc::kToItsEnd));
-    omc.call("setCommandLineOptions(\"--fmiFlags=\")");
     if (!fs::is_regular_file(built.atom))
       throw say("articula.msg.omc-failed", {{"call", "buildModelFMU"}, {"omc", omc.errors()}});
     copy(built.atom);
@@ -451,7 +478,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     stage("flattening");
     const std::string text = text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2)));
     if (text.empty()) throw say("articula.msg.omc-failed", {{"call", "instantiateModel"}, {"omc", omc.errors()}});
-    write_file(out, text);
+    write(text);
   } else if (kind == "equations") {
     stage("flattening");
     const std::string level = in.value("stage", "backEnd");
@@ -468,7 +495,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   } else if (kind == "results") {
     const std::string text = in.value("text", "");
     if (text.empty()) throw say("articula.msg.no-results");
-    write_file(out, text);
+    write(text);
   } else {
     throw say("articula.msg.bad-request", {{"why", "export as " + kind + ": unknown kind"}});
   }
@@ -588,10 +615,19 @@ json op_transfer(Omc& omc, const json& in, const Session& session) {
   if (p.kind.empty()) throw say("articula.msg.export-needs-place");
   if (in.value("mode", "export") != "export")
     throw say("articula.msg.bad-request", {{"why", "transfer exports; an import runs in the app"}});
-  // an example's exports go to Articula's own folder (exports/<its name>), relative paths too: nothing lands in it
-  if (p.example) return transfer_export(omc, in, example_exports(p), false, session);
-  return transfer_export(omc, in, p.root, p.kind == "hub",
-                         session);  // a hub keeps its exports; a folder lets them go anywhere
+  // under the name its page gave it, for its Stop (`cancel`)
+  const Stops::Going going(server_state().stops, session.person, in.value("job", ""));
+  Session mine = session;
+  mine.stop = going.token();
+  try {
+    // an example's exports go to Articula's own folder (exports/<its name>), relative paths too: nothing lands in it
+    if (p.example) return transfer_export(omc, in, example_exports(p), false, mine);
+    return transfer_export(omc, in, p.root, p.kind == "hub",
+                           mine);  // a hub keeps its exports; a folder lets them go anywhere
+  } catch (const std::exception&) {
+    if (going.stopped()) throw say("articula.msg.export-stopped");
+    throw;
+  }
 }
 
 }  // namespace articula

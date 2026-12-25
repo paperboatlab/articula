@@ -128,6 +128,7 @@ test("a card dragged wider stops at the widest that fits, and folds none (#415)"
       await shot(page, `widest-files-${theme}`);
     }
     await page.emulateMedia({ colorScheme: "light" });
+    await settle(); // the theme fades over, and the page takes no drag meanwhile
     await drag(`${FILES} > .panel-handle`, -300); // back to its narrowest
     await drag(".split-handle[aria-label='Simulate width']", -600);
     await fits("Simulate dragged wider", FILES, SIMULATE);

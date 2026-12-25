@@ -394,6 +394,11 @@
       "title": "Added {name}"
     },
     {
+      "id": "articula.msg.export-stopped",
+      "kind": "message",
+      "title": "Export stopped"
+    },
+    {
       "id": "articula.msg.export-failed",
       "kind": "message",
       "title": "Export failed"
@@ -1177,6 +1182,11 @@
       "id": "kit.msg.step-failed",
       "kind": "message",
       "title": "Couldn't {undo} the {step}"
+    },
+    {
+      "id": "kit.msg.offer-installed",
+      "kind": "message",
+      "title": "{package} installed"
     },
     {
       "id": "kit.msg.make-files-unreadable",

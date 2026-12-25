@@ -481,6 +481,14 @@
       "fix": "Connect it."
     },
     {
+      "id": "articula.msg.export-stopped",
+      "level": "info",
+      "from": "server",
+      "title": "Export stopped",
+      "meaning": "The export was stopped before it was done. A file that was there before is as it was.",
+      "fix": "Export again when you want it."
+    },
+    {
       "id": "articula.msg.export-failed",
       "level": "error",
       "from": "page",
@@ -2158,6 +2166,18 @@
       },
       "meaning": "The files changed since the step (one is gone, a name is taken), so it can't be undone or redone as it was.",
       "fix": "Read the reason. If part of it was done, look at the files in Files; the step leaves the history."
+    },
+    {
+      "id": "kit.msg.offer-installed",
+      "level": "done",
+      "from": "kit",
+      "title": "{package} installed",
+      "detail": "for you, in every app",
+      "params": {
+        "package": "the package and its version"
+      },
+      "meaning": "The package of something chosen in the search is installed: what it brings is in every app that takes it.",
+      "fix": "Nothing to do. The Launcher's Packages page lists it, and removes it."
     },
     {
       "id": "kit.msg.make-files-unreadable",

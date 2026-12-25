@@ -52,15 +52,20 @@ async function open(prefix: string, text = rig()) {
   const marked = async () => (await page.title()).startsWith("●");
   const view = (name: string) => page.getByRole("radio", { name, exact: true }).click();
   const notice = page.locator(".stage .notice");
-  /** The part one row down. */
+  /** The part one row down, unsaved. */
   const drag = async (part: string) => {
+    const height = async () => Number(/, (.+)px/.exec(await place(part))![1]);
+    const was = await height();
     const box = (await node(page, part).boundingBox())!;
     await page.mouse.move(box.x + 14, box.y + 8);
     await page.mouse.down();
     await page.mouse.move(box.x + 14, box.y + 108, { steps: 8 });
     await page.mouse.up();
-    // it settles on the grid once omc has it
-    for (let was = ""; was !== (await place(part)); await page.waitForTimeout(700)) was = await place(part);
+    // it is let go between two lines of the grid, and stands on one once the model is read again
+    await until("moved", async () => {
+      const by = (await height()) - was;
+      return by > 0 && by % 20 === 0 && (await marked());
+    });
   };
   return {
     page,
@@ -85,7 +90,6 @@ test("the diagram and the icon follow the file, and the zoom, the picked part an
     // an edit of one's own, saved, for the undo below
     const [first, still] = [await place("one"), await place("d")];
     await drag("one");
-    await until("moved", marked);
     await page.keyboard.press("ControlOrMeta+s");
     await until("saved", async () => !(await marked()));
     const moved = await place("one");
@@ -143,9 +147,11 @@ test("the diagram and the icon follow the file, and the zoom, the picked part an
     await node(page, "e").waitFor({ timeout: 20_000 });
     assert.equal(await node(page, "c").count(), 0);
     assert.equal(await dialog.count(), 0, "the dialog of a part that is gone closes");
+    const parts = await page.locator(".react-flow__node[data-id]").count();
     await page.keyboard.press("Delete"); // of nothing: the picked part went
     await page.waitForTimeout(500);
-    assert.ok(!(await marked()));
+    await until("nothing of it is unsaved", async () => !(await marked()));
+    assert.equal(await page.locator(".react-flow__node[data-id]").count(), parts, "and nothing else goes");
   } finally {
     await close();
   }
@@ -159,7 +165,6 @@ test("with something unsaved nothing changes, a save joins both, and once it is 
   try {
     const [first, still] = [await place("one"), await place("d")];
     await drag("one");
-    await until("moved", marked);
     const mine = await place("one");
     write(rig({ d: at(70, -60) }));
     await page.waitForTimeout(5000);
@@ -174,7 +179,6 @@ test("with something unsaved nothing changes, a save joins both, and once it is 
 
     // moved, changed outside, taken back: nothing is unsaved, and the file shows
     await drag("one");
-    await until("moved again", marked);
     write(both.replace("k = 3", "k = 33").replace(at(70, -60), at(70, 60)));
     const before = await place("d");
     await page.waitForTimeout(2500);

@@ -75,6 +75,7 @@ add_library(articula_lib
   src/omc.cpp
   src/guard.cpp
   src/allow.cpp
+  src/named.cpp
   src/screen.cpp
   src/connectors.cpp
   src/icon.cpp
@@ -101,6 +102,7 @@ add_library(articula_lib
   src/kept.cpp
   src/pins.cpp
   src/partial.cpp
+  src/stops.cpp
 )
 target_include_directories(articula_lib PUBLIC include)
 if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) behind this flag, as paperboat's

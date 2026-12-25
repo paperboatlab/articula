@@ -19,6 +19,7 @@ struct Message {
 };
 
 inline constexpr Message all[] = {
+    {"articula.msg.export-stopped", "Export stopped"},
     {"articula.msg.into-workspace", "open a folder first: that goes into the workspace"},
     {"articula.msg.no-folder-open", "open a folder first"},
     {"articula.msg.nothing-open", "no folder open"},

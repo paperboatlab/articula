@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { launch, skipServer, startServer, tempDir } from "./browser.ts";
+import { launch, skipServer, startServer, stop, tempDir } from "./browser.ts";
 
 const skip = skipServer("keys.test.ts", { omc: true });
 
@@ -196,7 +196,7 @@ PAPERBOAT_HOME=${JSON.stringify(process.env.PAPERBOAT_HOME)} exec ${JSON.stringi
     await four.locator(".stage-text .cm-vim-panel").waitFor({ state: "detached", timeout: 5000 });
   } finally {
     await browser?.close();
-    for (const s of servers) s.kill();
+    await Promise.all(servers.map(stop));
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

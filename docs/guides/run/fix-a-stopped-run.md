@@ -1,6 +1,6 @@
 # Fix a stopped run
 
-A run can end before its stop time, or not start at all. A card above the plot then says when and why, and the curves show what happened until then. Most stopped runs have one of three causes: a limit that the model sets itself, a value that an equation can't take, or a start that doesn't fit. This page shows an example of each.
+A run can end before its stop time, or not start at all. A card above the plot then says when and why, and the curves show what happened until then. Most stopped runs have one of three causes: a limit that the model sets itself, a value that an equation can't take, or a start that doesn't fit. This page shows an example of each, and one of a run that never ends.
 
 > [!note] Picture: articula-fix-a-stopped-run-card
 > **Shows:** the card of a run that stopped early.
@@ -77,6 +77,31 @@ Now the level reaches zero at 50 seconds and stays there until the stop time. Lo
 
 Check the start values of the variables that have a `der()`. Each of them needs one value to start from, with `fixed = true`. Two parts that are joined share one: two warm bodies in contact have the same temperature, so only one of them can fix it. When both do, OpenModelica refuses the model with *alias variables with conflicting fixed start values*.
 
+## A run that never ends
+
+This heater is on below 20 degrees and off above:
+
+```modelica
+model Thermostat "A heater that keeps a room at 20 degrees"
+  Real T(start = 15, fixed = true) "Temperature in degrees Celsius";
+  Boolean on = T < 20 "The heater is on";
+equation
+  der(T) = if on then 0.5 else -0.5;
+end Thermostat;
+```
+
+Run it to 60 seconds, and the line under the plot says *simulating…* for as long as you wait. The room reaches 20 degrees after ten seconds. There the heater goes off, the room is colder at once, the heater goes on again. The solver stops at each switch, and gets no further. Press **Stop**. To find the moment, try shorter stop times: to 9 seconds the run ends as it should, to 11 it doesn't.
+
+Leave a gap between the two switches:
+
+```modelica
+  Boolean on(start = true, fixed = true) "The heater is on";
+equation
+  on = T < 19.5 or pre(on) and T < 20.5;
+```
+
+`pre(on)` is the value just before. Now the heater goes off at 20.5 degrees and on again at 19.5, and the run is done in a moment.
+
 ## When the card doesn't say enough
 
 Open {menu}`Model > Simulation setup…`, choose **Initialization**, **Solver steps** or **Nonlinear systems** under **Log** on the last tab, and run again. The log then says which variable the solver worked on when it gave up.
@@ -87,7 +112,7 @@ Open {menu}`Model > Simulation setup…`, choose **Initialization**, **Solver st
 | --- | --- |
 | *Circular Equalities Detected* or *index Reduction … failed* | The model is balanced but has no single solution. The usual case is a circuit without a `Ground`: nothing says what its voltages are measured from. Add one. |
 | *Too few equations* or *Too many equations* | The model can't be built: [[guides/run/check-a-model\|Check a model]]. |
-| *omc did not answer … within 300 s* | The run needed longer than five minutes, its build included. Shorten the stop time, or look for a variable that switches back and forth very fast. |
+| *OpenModelica stopped before it was done* | It crashed or ran out of memory. Run the model again. When it ends the same way, close other programs, or simulate a shorter time or fewer output intervals. |
 
 ## See also
 

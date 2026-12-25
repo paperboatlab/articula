@@ -159,6 +159,7 @@ These go with some kinds only:
 | `--set <values>` | Both linear kinds | Values for parameters, as in `a=1,b=2` |
 | `--at <seconds>` | Both linear kinds | A moment of the run. Without it, the start |
 | `--lang <name>` | `linear` | `julia`, `python`, `matlab` or `modelica`. Without it, `julia` |
+| `--fmi <version>` | `fmu` | The version of the standard. `2.0` is the only one, and what you get without it |
 | `--type <type>` | `fmu` | `cs` for co-simulation, or `me` for model exchange. Without it, `cs` |
 | `--solver <name>` | `fmu` | `cvode` or `euler`. Without it, `cvode` |
 | `--stage <name>` | `equations` | `flat`, `optimiser` or `backEnd`. Without it, `backEnd` |

@@ -11,7 +11,7 @@
 | **At** | Seconds | 0 | How long the model runs before it is made linear |
 | **Save to** | A file | In `out` | Where the file goes: `out/<model>-lin.jl` beside the model, or with `.py`, `.m` or `.mo` |
 
-The inputs keep their start values, which are 0 unless the model says otherwise. The export may take ten minutes.
+The inputs keep their start values, which are 0 unless the model says otherwise. For a moment later than the start, the model has to run up to it, and the export takes as long as that.
 
 ## What the file has
 

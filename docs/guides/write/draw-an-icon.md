@@ -55,6 +55,12 @@ annotation(Icon(graphics = {
 
 This is the tank, without the entries that only repeat a default. The plate runs from -100 to 100 in both directions. A save changes the shapes you worked on, and leaves the rest of the file as it was written.
 
+## Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| A diagram still shows the old icon, or misses a new connector | A window keeps the icon that it read first. Save, close the window, and open the folder again. |
+
 ## See also
 
 - **Topics:** [[guides/write/choose-the-interface|Choose inputs and outputs]], [[guides/write/draw-a-diagram|Draw a diagram]]

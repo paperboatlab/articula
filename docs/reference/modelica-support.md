@@ -21,7 +21,7 @@ A package is a folder with a file for each class, or one file with all its class
 | A part with a condition: `Tank spare if large;` | A dashed tile with the condition. It is pale while the condition is false |
 | A part below `protected` | Not drawn. The menu **⋮** of the notch counts these parts |
 | A part of a base class | Not drawn: see [What a class inherits](#what-a-class-inherits) |
-| `inner` and `outer` | Drawn like any part. A `World` or a `System` that you place from the Library needs the word `inner` in front of it: write it in the text |
+| `inner` and `outer` | Drawn like any part. A `World` or a `System` from the Library comes with the word `inner` and with the name that the other parts look for: `world`, `system` |
 | `Placement` | The place, the turn in quarters, and the mirror. All tiles have the usual size, and a size that the text gives stays in the text |
 
 You can place, move, turn, copy and delete parts, and set their values. [[guides/write/draw-a-diagram|Draw a diagram]] shows how.

@@ -15,9 +15,11 @@ The Paperboat guide shows how to [share a hub](pb:paperboat/guides/hubs/share) a
 
 Open a model as you would in a folder of your own. In the **Text** view you see where the others type, what they have selected, and their names. In the **Diagram** view you see their pointers and the parts as they move them. Nobody locks a file and nothing has to be merged, because a model has one text that everyone changes.
 
+**Files** is the same for everyone too: a class that somebody adds, renames or removes comes and goes at once. When it is the one you have open, a line above the diagram says so, for example *Ada moved Sense.mo to the trash.*
+
 A guest edits a model with the same tools as on their own computer: they place and wire parts, set values, put text on the diagram, draw the icon, and import parameters and data. Each change is saved as it is made. Only a drawing in the **Icon** view waits until you press **Save**.
 
-{kbd}`Ctrl Z` takes back your own steps. If Ada sets the area of the tank while you move a wire, undo moves the wire back, and her value stays.
+{kbd}`Ctrl Z` takes back your own steps. If Ada sets the area of the tank while you move a wire, undo moves the wire back, and Ada's value stays.
 
 When the connection breaks, a line says *No connection · You can keep typing*. What you type meanwhile goes to the others when it is back.
 

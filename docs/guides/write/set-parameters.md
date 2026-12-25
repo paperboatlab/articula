@@ -61,6 +61,7 @@ For an array of parts, the popover asks how to read a value: **each** gives ever
 | Problem | Cause and fix |
 | --- | --- |
 | *Not a number: write 1000, 1k or 4.7m.* | The field takes numbers. For a formula such as `2 * R`, open the dialog with a double click. |
+| *not allowed: setComponentModifierValue …* | The value calls a function, such as `sqrt(2)`. The dialog takes numbers, names and formulas without a call. Write this one in the **Text** view. |
 | A field shows an expression that you can't change | It was written in the text. Change it there. |
 | The notch says that a parameter *needs a value* | The class has no default for it. Click the part and type one. |
 

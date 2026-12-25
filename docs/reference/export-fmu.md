@@ -6,12 +6,11 @@
 
 | Option | Values | At first | What it does |
 | --- | --- | --- | --- |
-| **FMI** | **2.0** | **2.0** | The version of the standard. OpenModelica builds 2.0 and refuses 3.0 |
 | **Kind** | **Co-simulation**, **Model exchange** | **Co-simulation** | Who solves the equations: the FMU, or the program that runs it |
 | **Solver** | **CVODE**, **Euler** | **CVODE** | The solver inside a co-simulation FMU |
-| **Save to** | A file | In `out` | Where the FMU goes: `out/<model>.fmu` beside the model, unless you name another place |
+| **Save to** | A file | In `out` | Where the FMU goes: `out/<model>.fmu` beside the model, unless you name another place. The name starts with a letter and has only letters, digits and `_` |
 
-Only a model or a block can be exported. Building takes some seconds for a small model, and may take ten minutes.
+The file follows version 2.0 of FMI, the only one that OpenModelica writes. Only a model or a block can be exported. Building takes some seconds for a small model, and minutes for one with thousands of equations.
 
 ## The two solvers
 

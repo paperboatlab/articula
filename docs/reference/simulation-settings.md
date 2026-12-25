@@ -107,7 +107,7 @@ A Boolean input is true with any constant but 0. With **step** or **ramp** it tu
 
 | What | Limit |
 | --- | --- |
-| The time a run may take, building included | Five minutes. A run that needs longer doesn't finish. It says *omc did not answer … within 300 s* |
+| The time a run may take | None. It ends at the stop time of the model, or when you press **Stop** |
 | Output intervals that a model brings along in its `experiment` alone | 10,000. In the dialog you can set more |
 | Runs that are kept | The last six of each model, for as long as the window is open |
 | Runs at the same time | One. In a shared hub one for everybody |

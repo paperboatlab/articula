@@ -27,7 +27,7 @@ When a model says how long it wants to run, the notch starts with that time. Oth
 
 Nearly all of a first run goes into building a program from the model: a second or two for a small one, much longer for one with thousands of equations. The run itself takes a fraction of a second for most models. When you only change a number, the build can be left out: [[guides/run/change-parameters|Run again with other values]].
 
-**Stop** in the notch ends a run at any time, and so does {kbd}`Ctrl C` when nothing is selected. A run has five minutes, its build included. One that needs longer doesn't finish: stop it, and give it a shorter stop time.
+A run may take as long as it needs. **Stop** in the notch ends it at any time, and so does {kbd}`Ctrl C` when nothing is selected. When a small model runs for minutes, it may [[guides/run/fix-a-stopped-run#a-run-that-never-ends|never end]].
 
 ## Choose what runs
 

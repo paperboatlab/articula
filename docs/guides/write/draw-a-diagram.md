@@ -17,11 +17,11 @@ On a diagram you build a model from finished parts. You place the parts and join
 2. Press {kbd}`Ctrl B` and choose the **Library** tab.
 3. Type a word in the search field, for example `resistor`, and drag the card onto the diagram.
 
-A double click on the card, or **Add** on it, places the part for you, and the message that follows has **Remove**. Your own packages stand in the Library below **Modelica**. Click one to see the cards of its classes.
+A double click on the card, or **Add** on it, places the part for you, and the message that follows has **Remove**. Your own classes stand in the Library below **Modelica** once you have opened them: a package under its name, single classes under **Project**. Click the name to see their cards.
 
 Without the mouse, press {kbd}`/` on the diagram, type a word and press {kbd}`Enter`. The box finds the parts of the Modelica Standard Library, and it knows other words for the common ones: `voltmeter` finds the `VoltageSensor`, `earth` the `Ground`. Search ({kbd}`Ctrl K`) finds them as well, beside the commands and your files.
 
-A new part gets a letter and a number for a name: a resistor becomes `R1`, a capacitor `C1`, the next resistor `R2`. To give it a longer name, change it in the text, everywhere it is used.
+A new part gets a letter and a number for a name: a resistor becomes `R1`, a capacitor `C1`, the next resistor `R2`. To give it a longer name, change it in the text, everywhere it is used. A part that others look for by its name, such as the `World` of a mechanism, gets that name, here `world`.
 
 ## Join two parts
 
@@ -70,7 +70,7 @@ Every diagram has its own history. When you come back to a model, {kbd}`Ctrl Z` 
 
 Some parts stand for more than one, or are there only sometimes. The diagram shows both:
 
-- An **array** of parts, such as three equal cells of a battery, is drawn as a stack with its size, `[3]`. Drop a wire on a connector that is an array and choose the element. The last choice adds a new one, so a sum block grows with each wire you bring to it.
+- An **array** of parts, such as three equal cells of a battery, is drawn as a stack with its size, `[3]`. Drop a wire on a connector that is an array and choose the element. The last choice adds a new one, so a sum block grows with each wire you bring to it. A block that counts its own connectors, such as a table or a state space, can't grow. Write its wires in the text: `connect(inflow.y[1], tank.q_in);`.
 - A **conditional** part has a dashed outline and its condition, such as `if useHeatPort`. When the condition is false, the part isn't in the model, and its label starts with *off*.
 - A part in a `protected` section isn't drawn. The menu **⋮** of the notch says how many are hidden; the text shows them.
 - A part that the class **inherits** from another one isn't drawn either. Open the other class to see it.

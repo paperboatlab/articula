@@ -1,6 +1,6 @@
 # Open and save models
 
-Articula works in one folder at a time. Open the folder that holds your models, and they are listed in **Files**, ready to look at, change and use in each other.
+Articula works in one folder at a time. Open the folder that holds your models, and they are listed in **Files**, ready to look at, change and run.
 
 A model is a text file with the ending `.mo`. Its equations, its diagram and its icon are all in that one file, so saving, copying or sending a model means one file.
 
@@ -51,7 +51,7 @@ When you have unsaved changes, nothing moves under your hands. The next save put
 | Problem | Cause and fix |
 | --- | --- |
 | A save is refused | The message says why. Most often the file is read-only, or it belongs to an example: [[guides/organise/open-examples\|copy the example]] first. |
-| A line above the diagram says that the model *isn't in* its file *any more* | Something outside the window renamed, moved or deleted it. You see how it was last. When it is back, the diagram follows it again; otherwise open another model in Files. |
+| *Tank isn't in Tank.mo any more*, above the diagram | Another window or another program renamed, moved or deleted the file. You see the model as it was last. When the file is back, the diagram follows it again. When you save before that, Articula asks: **Save it again** writes the file where it was, **Not now** writes nothing. |
 | A model opens, but its parts are missing | It uses a library that you don't have. [[guides/organise/manage-libraries\|Install Modelica libraries]] shows how to get it. |
 
 ## See also

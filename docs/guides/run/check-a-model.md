@@ -71,6 +71,7 @@ In a terminal, `articula check` checks one file, for example in a script that te
 
 | Problem | Cause and fix |
 | --- | --- |
+| *Class Tank not found in scope Filling.* | The name is misspelt, its library isn't installed, or `Tank` is in another file that OpenModelica hasn't read yet. Open `Tank`, then `Filling` again. In one package the two always find each other: [[concepts/workspaces#what-a-folder-means-for-a-model\|Folders and hubs]]. |
 | *not checked* | The folder holds code that could run a program, and you haven't allowed it. The notice above the model shows the code and has **Allow**: [[concepts/openmodelica\|OpenModelica and Articula]]. |
 | The check passes, and the simulation doesn't start | A check counts equations; it doesn't solve them. A circuit without a ground passes, for example. See [[guides/run/fix-a-stopped-run\|Fix a stopped run]]. |
 

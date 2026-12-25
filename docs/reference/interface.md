@@ -88,7 +88,7 @@ Task: [[guides/organise/manage-files|Manage files]]. The keys of the tree are [t
 
 ## Library
 
-The parts that you can place on a diagram: the Modelica Standard Library, the other libraries you installed, and your own classes. The tree shows the packages. Choose one, and its classes stand beside it as cards.
+The parts that you can place on a diagram: the Modelica Standard Library, the other libraries you installed, and your own classes. The tree shows the packages. Choose one, and its classes stand beside it as cards. Your own packages have their names there, and single classes are under **Project**, both once you have opened them.
 
 | Control | What it does |
 | --- | --- |
@@ -441,11 +441,13 @@ Task: [[guides/organise/make-a-package|Make a package]].
 
 ## Save changes
 
-Three questions keep unsaved work from getting lost.
+Four questions keep unsaved work from getting lost.
 
 *Save changes to …?* comes before a model, a folder or a hub closes: **Save**, **Don't save**, or **Cancel** to stay.
 
 *… changed on disk* comes when another program wrote the file in the meantime: **Load from disk** takes the file and drops your changes, **Keep mine** writes yours over it, and **Not now** leaves both as they are until the next save.
+
+*… isn't there any more* comes when another window or program renamed, moved or deleted the file: **Save it again** writes it where it was, with your changes, and **Not now** writes nothing.
 
 *Your changes to … aren't saved* comes when another window of Articula has opened another folder, since all windows work on the same one. The first key goes back to yours, **Discard changes** goes along to the other.
 

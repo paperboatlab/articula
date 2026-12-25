@@ -18,9 +18,20 @@ import {
 } from "@paperboatlab/ui/canvas";
 import { ToolBar } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
-import { extentOf, textHeight, unitOn } from "./art.tsx";
+import { extentOf, placed, textHeight } from "./art.tsx";
 import { type Tool, useIconEditor } from "./editor.tsx";
-import { movePrims, primBounds, primFromDrag, resizePrim, setPortPlacement, snapTo5, type PrimStyle } from "./look.ts";
+import {
+  type Area,
+  areaOn,
+  movePrims,
+  primBounds,
+  primFromDrag,
+  resizePrim,
+  setPortPlacement,
+  snapTo5,
+  unitOn,
+  type PrimStyle,
+} from "./look.ts";
 import { DrawingTools, SaveKey } from "./tools.tsx";
 
 type Drag =
@@ -56,12 +67,14 @@ export function IconView({ closed = false }: { closed?: boolean }) {
   const selected = picked.at(-1) ?? -1;
   const selectedPrim = draft.g[selected];
   const shortModel = api.model.name.split(".").pop() ?? api.model.name;
-  const point = (e: ReactPointerEvent<SVGElement>): Pt => {
+  /** Where the pointer is on the grid of the drawing or, for a pin, of the plate. */
+  const point = (e: ReactPointerEvent<SVGElement>, [left, top, w, h] = area): Pt => {
     const svg = svgRef.current;
     if (!svg) return [50, 50];
     const rect = svg.getBoundingClientRect();
-    const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100));
-    const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100));
+    const on = (at: number, from: number, size: number) => Math.max(0, Math.min(100, ((at - from) / size) * 100));
+    const x = on(((e.clientX - rect.left) / Math.max(1, rect.width)) * VW, left, w);
+    const y = on(((e.clientY - rect.top) / Math.max(1, rect.height)) * VH, top, h);
     return snap ? [snapTo5(x), snapTo5(y)] : [x, y];
   };
 
@@ -90,15 +103,15 @@ export function IconView({ closed = false }: { closed?: boolean }) {
   };
 
   const onCanvasDown = (e: ReactPointerEvent<SVGSVGElement>) => {
-    const at = point(e);
     if (tool === "select") {
       setPicked([]);
       return;
     }
     if (tool === "pin") {
-      placePort(at);
+      placePort(point(e, plate));
       return;
     }
+    const at = point(e);
     e.currentTarget.setPointerCapture?.(e.pointerId);
     drag.current = { kind: "create", tool, start: at, style: styleOf(selectedPrim) };
     setPreview(primFromDrag(tool, at, at, styleOf(selectedPrim)));
@@ -131,7 +144,7 @@ export function IconView({ closed = false }: { closed?: boolean }) {
     // a connector's pin is dragged on its own: no shape's drag goes with it
     const id = dragPort.current;
     if (id) {
-      const { side, along } = edgeOf(at);
+      const { side, along } = edgeOf(point(e, plate));
       drags((icon) => setPortPlacement(icon, api.model.entries, id, side, along));
       return;
     }
@@ -164,14 +177,19 @@ export function IconView({ closed = false }: { closed?: boolean }) {
     }
   };
 
-  // The stage has the plate's shape (the 0..100 grid stretches to it, as on the canvas): the long
-  // side is 100 units, X and Y take grid coordinates there.
+  // The stage has the plate's shape, its long side 100 units; the 0..100 grid lies in its middle as on the diagram, one
+  // scale for both axes. X and Y take its coordinates there, W and H its lengths.
   const [iw, ih] = [CELL.w * (draft.w ?? 1) - 16, CELL.h * (draft.h ?? 1) - 16];
   const [VW, VH] = [(100 * iw) / Math.max(iw, ih), (100 * ih) / Math.max(iw, ih)];
-  const X = (x: number) => +((x * VW) / 100).toFixed(2);
-  const Y = (y: number) => +((y * VH) / 100).toFixed(2);
+  const extent = extentOf(api.model, draft);
+  const scale = 100 / Math.max(iw, ih);
+  const [left, top, w, h] = areaOn(extent, iw + 16, ih + 16);
+  const area: Area = [(left - 8) * scale, (top - 8) * scale, w * scale, h * scale];
+  const plate: Area = [0, 0, VW, VH]; // where the connectors are
+  const [W, H] = [(n: number) => +((n * area[2]) / 100).toFixed(2), (n: number) => +((n * area[3]) / 100).toFixed(2)];
+  const [X, Y] = [(x: number) => +(area[0] + W(x)).toFixed(2), (y: number) => +(area[1] + H(y)).toFixed(2)];
   // a text is as high here as the diagram draws it on the plate (IconArt), in the coordinates the icon is saved in
-  const unit = (unitOn(extentOf(api.model, draft), iw + 16, ih + 16) * 100) / Math.max(iw, ih);
+  const unit = unitOn(extent, iw + 16, ih + 16) * scale;
 
   const drawPrim = (p: Prim, idx: number, ghost = false) => {
     const stroke = STROKE[p.stroke ?? "ink"];
@@ -187,56 +205,23 @@ export function IconView({ closed = false }: { closed?: boolean }) {
       opacity: ghost ? 0.55 : 1,
     };
     const fill = FILL[p.fill ?? "none"];
+    const at = placed(p, area);
     switch (p.t) {
       case "line":
-        return <polyline key={idx} {...common} fill="none" points={p.p.map(([x, y]) => `${X(x)},${Y(y)}`).join(" ")} />;
+        return <polyline key={idx} {...common} fill="none" {...at} />;
       case "poly":
-        return <polygon key={idx} {...common} fill={fill} points={p.p.map(([x, y]) => `${X(x)},${Y(y)}`).join(" ")} />;
+        return <polygon key={idx} {...common} fill={fill} {...at} />;
       case "rect":
-        return (
-          <rect
-            key={idx}
-            {...common}
-            fill={fill}
-            x={X(p.x)}
-            y={Y(p.y)}
-            width={X(p.w)}
-            height={Y(p.h)}
-            rx={CORNER[p.corner ?? "0"]}
-          />
-        );
+        return <rect key={idx} {...common} fill={fill} {...at} rx={CORNER[p.corner ?? "0"]} />;
       case "ellipse":
-        return (
-          <ellipse
-            key={idx}
-            {...common}
-            fill={fill}
-            cx={X(p.x + p.w / 2)}
-            cy={Y(p.y + p.h / 2)}
-            rx={X(p.w / 2)}
-            ry={Y(p.h / 2)}
-          />
-        );
-      case "arc": {
-        const [cx, cy, rx, ry] = [p.x + p.w / 2, p.y + p.h / 2, p.w / 2, p.h / 2];
-        const at = (a: number) =>
-          `${X(cx + rx * Math.cos((a * Math.PI) / 180))},${Y(cy - ry * Math.sin((a * Math.PI) / 180))}`;
-        const sweep = (((p.a1 - p.a0) % 360) + 360) % 360;
-        return (
-          <path
-            key={idx}
-            {...common}
-            fill={fill}
-            d={`M${at(p.a0)}A${X(rx)},${Y(ry)} 0 ${sweep > 180 ? 1 : 0} 0 ${at(p.a1)}`}
-          />
-        );
-      }
+        return <ellipse key={idx} {...common} fill={fill} {...at} />;
+      case "arc":
+        return <path key={idx} {...common} fill={fill} {...at} />;
       case "text":
         return (
           <text
             key={idx}
-            x={X(p.x)}
-            y={Y(p.y)}
+            {...at}
             fill={stroke}
             textAnchor="middle"
             dominantBaseline="central"
@@ -300,8 +285,8 @@ export function IconView({ closed = false }: { closed?: boolean }) {
               <rect
                 key={p.id}
                 className={`icon-port${port === p.id ? " on" : ""}`}
-                x={X(x) - 2.4}
-                y={Y(y) - 2.4}
+                x={(x * VW) / 100 - 2.4}
+                y={(y * VH) / 100 - 2.4}
                 width={4.8}
                 height={4.8}
                 onPointerDown={(e) => {
@@ -320,7 +305,7 @@ export function IconView({ closed = false }: { closed?: boolean }) {
           {picked.map((i) => {
             const b = primBounds(draft.g[i]!);
             return (
-              <rect key={i} className="studio-look-sel-box" x={X(b.x)} y={Y(b.y)} width={X(b.w)} height={Y(b.h)} />
+              <rect key={i} className="studio-look-sel-box" x={X(b.x)} y={Y(b.y)} width={W(b.w)} height={H(b.h)} />
             );
           })}
           {box &&

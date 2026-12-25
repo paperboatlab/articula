@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Locator, Page } from "playwright-core";
 import { PX_PER_UNIT } from "../../src/store/exprs.ts";
-import { launch, tempDir } from "../browser.ts";
+import { acrossIcon, launch, tempDir } from "../browser.ts";
 import { startFront } from "./front.ts";
 import { needs } from "./needs.ts";
 import { signIn } from "./people.ts";
@@ -457,7 +457,7 @@ test("the icon one draws is in the file and on the other's screen, with everythi
   const shapes = (p: Page) => stage(p).locator("rect:not(.icon-port):not(.studio-look-sel-box):not(.icon-handle)");
   const at = async (p: Page, x: number, y: number) => {
     const box = (await stage(p).boundingBox())!;
-    return { x: box.x + (box.width * x) / 100, y: box.y + (box.height * y) / 100 };
+    return { x: box.x + box.width * acrossIcon(x), y: box.y + (box.height * y) / 100 };
   };
   const box = async (p: Page, from: [number, number], to: [number, number]) => {
     await p.getByRole("button", { name: "rect", exact: true }).first().click();

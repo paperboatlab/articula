@@ -71,6 +71,54 @@ test("a text is as high and in the same font in the Icon view as on the diagram"
   }
 });
 
+test("a shape is where the diagram draws it in the Icon view and the preview, and a circle is round in all three", () => {
+  for (const [plate, own] of [[{}], [{ w: 2 }], [{ h: 2 }], [{ w: 2 }, [-100, -100, 100, 100]]] as const) {
+    const extent = own ? ([...own] as [number, number, number, number]) : plateExtent(plate);
+    const [x1, y1, x2, y2] = extent;
+    // 60 units high and wide, up and left of the middle, on the grid of 0 to 100
+    const [w, h] = [6000 / (x2 - x1), 6000 / (y2 - y1)];
+    const icon: IconDef = { ...plate, g: [{ t: "ellipse", x: 10, y: 20, w, h }] };
+    const model = { name: "Lab.Tank", components: [], connections: [], params: [], entries: [], connectors: {}, icon };
+    const shown = (view: typeof IconView | typeof Preview) => {
+      const svg = renderToStaticMarkup(
+        createElement(
+          StudioContext.Provider,
+          { value: { model: { ...model, iconExtent: own && extent }, selection: [] } as unknown as StudioApi },
+          createElement(IconEditorProvider, { failed: () => undefined }, createElement(view)),
+        ),
+      );
+      return ellipseOf(svg);
+    };
+    const [left, top] = [x1 + (x2 - x1) / 10, y2 - (y2 - y1) / 5];
+    const g: ArtGraphic = { t: "Ellipse", extent: [left, top - 60, left + 60, top] };
+    const svg = renderToStaticMarkup(createElement(IconArt, { art: [{ extent, g: [g] }], icon, params: {} }));
+    const scale = Number(/scale\(([\d.]+)\) translate/.exec(svg)![1]);
+    const { size, at } = ellipseOf(svg);
+    // on the diagram from the plate's middle, in pixels
+    const there = [...at.map((n) => n * scale), size[0]! * scale, size[1]! * scale];
+    assert.ok(Math.abs(there[2]! - there[3]!) < 0.01, "a circle on the diagram");
+    const preview = shown(Preview);
+    const view = shown(IconView);
+    const pixels = (Math.max(preview.box[0]!, preview.box[1]!) - 16) / 100; // of the view's long side of 100
+    for (const [name, one, px] of [
+      ["the preview", preview, 1],
+      ["the view", view, pixels],
+    ] as const) {
+      const here = [one.at[0]! - one.box[0]! / 2, one.at[1]! - one.box[1]! / 2, ...one.size].map((n) => n * px);
+      for (const [i, n] of here.entries())
+        assert.ok(Math.abs(n - there[i]!) < 0.03, `${name} of ${JSON.stringify([plate, own])}: ${here}, not ${there}`);
+    }
+  }
+});
+
+/** The first ellipse of `svg`: its middle and its two radii, and the size of the picture. */
+function ellipseOf(svg: string) {
+  const tag = /<ellipse [^>]*>/.exec(svg)![0];
+  const of = (key: string) => Number(new RegExp(` ${key}="(-?[\\d.]+)"`).exec(tag)![1]);
+  const box = /viewBox="0 0 ([\d.]+) ([\d.]+)"[^>]*>(?:(?!<svg).)*<ellipse /s.exec(svg)!.slice(1, 3).map(Number);
+  return { at: [of("cx"), of("cy")], size: [of("rx"), of("ry")], box };
+}
+
 test("a corner handle resizes the box, never below five units", () => {
   const rect = { t: "rect" as const, x: 20, y: 20, w: 40, h: 40, corner: "0" as const };
   assert.deepEqual(resizePrim(rect, "se", [80, 80]), { t: "rect", x: 20, y: 20, w: 60, h: 60, corner: "0" });

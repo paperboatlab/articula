@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { skipServer, startApp, tempDir } from "./browser.ts";
+import { acrossIcon, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("iconUndo.test.ts", { omc: true });
 
@@ -53,7 +53,7 @@ test("Ctrl Z on the Icon tab takes back the last change of the icon, and Redo br
       );
     const at = async (x: number, y: number, of = page) => {
       const box = (await of.locator(".icon-stage").boundingBox())!;
-      return [box.x + (box.width * x) / 100, box.y + (box.height * y) / 100] as const;
+      return [box.x + box.width * acrossIcon(x), box.y + (box.height * y) / 100] as const;
     };
     const drag = async (from: [number, number], to: [number, number], of = page) => {
       await of.mouse.move(...(await at(...from, of)));

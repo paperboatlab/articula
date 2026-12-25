@@ -12,7 +12,15 @@ import { createPortal } from "react-dom";
 import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import { commandKey, DraftKeys, Key, Segmented } from "@paperboatlab/ui";
-import { Editor as CodeEditor, type DocStates, type EditorSettings, reloadText } from "@paperboatlab/ui/editor";
+import { merge3 } from "@paperboatlab/collab/merge";
+import { mergeView } from "@paperboatlab/collab/merge/view";
+import {
+  Editor as CodeEditor,
+  type DocStates,
+  type EditorSettings,
+  fileText,
+  reloadText,
+} from "@paperboatlab/ui/editor";
 import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
@@ -35,6 +43,8 @@ const FOCUSABLE = EditorView.editable.of(true);
 
 /** The editor's lines end in "\n", whatever the file's do. */
 const lines = (s: string) => s.replace(/\r\n?/g, "\n");
+/** How the file ends its lines, as its first one does. */
+const ending = (s: string) => /\r\n?|\n/.exec(s)?.[0];
 /** How often Text reads the file: another program's change has no other way to say itself. A large one, whose reading
  *  took `took` ms, is read less often. */
 const lookAfter = (took: number) => Math.min(Math.max(1500, 20 * took), 10_000);
@@ -353,7 +363,7 @@ function FileStage({
   const turns = useRef<Promise<unknown>>(Promise.resolve());
   const viewNow = useRef<EditorView | null>(null);
   viewNow.current = view;
-  // what the file holds now, when it isn't what the typed text was made from: the person says which stays
+  // what the file holds now, when it changed in lines that were typed in here too: the person says which stay
   const [theirs, setTheirs] = useState<string | null>(null);
   const declined = useRef<string | null>(null); // "Not now": not asked again until a save, or another change
   // the file is gone: a save asks, and writes it again only once the person says so (#639)
@@ -380,17 +390,38 @@ function FileStage({
     setSaved(disk);
     if (viewNow.current) reloadText(viewNow.current, disk);
   }, []);
+  /** What the file says by now goes in with what is typed here: a guest of a shared hub, or another program, wrote it
+   *  in other lines. Where both changed the same ones nothing is done (false), unless the person chose what is typed
+   *  here (`mine`). Ctrl Z takes back what was typed here, and only that. */
+  const join = useCallback((disk: string, mine = false) => {
+    const view = viewNow.current;
+    const typed = view ? fileText(view.state) : (nowText.current ?? "");
+    const { text, clashes } = merge3(nowSaved.current, typed, disk);
+    if (!mine && (clashes || ending(disk) !== ending(nowSaved.current))) return false;
+    if (view) mergeView(view, text, false);
+    nowText.current = view ? fileText(view.state) : text;
+    nowSaved.current = disk;
+    declined.current = null;
+    setTheirs(null);
+    setText(nowText.current);
+    setSaved(disk);
+    return true;
+  }, []);
   /** Reads the file again: with nothing typed it is shown, here and by the diagram and the icon; with unsaved text, a
-   *  change asks. */
+   *  change goes in with it, or asks. */
   const look = useCallback(() => {
     const file = nowFile.current;
     const next = looks.current.then(async () => {
       if (nowText.current === null) return;
       try {
-        await turns.current; // a save on its way: what it writes is no change from elsewhere
-        const began = performance.now();
-        const disk = await read.current();
-        took.current = performance.now() - began;
+        let turn: typeof turns.current, disk: string;
+        do {
+          turn = turns.current;
+          await turn; // a save on its way: what it writes is no change from elsewhere
+          const began = performance.now();
+          disk = await read.current();
+          took.current = performance.now() - began;
+        } while (turns.current !== turn); // read before a save wrote it: older than what is typed here
         if (nowFile.current !== file || nowText.current === null) return;
         const back = missed.current > 1;
         missed.current = 0;
@@ -399,7 +430,10 @@ function FileStage({
         if (typed === lines(nowSaved.current) || typed === lines(disk)) {
           take(disk);
           told.current = { text: lines(disk), said: follow.current() };
-        } else if (disk !== declined.current) setTheirs(disk);
+        } else if (disk !== declined.current) {
+          if (join(disk)) void follow.current();
+          else setTheirs(disk);
+        }
       } catch {
         // gone or unreadable, and not for the moment this window or another program moves it
         if (nowFile.current === file && ++missed.current === 2) void follow.current();
@@ -407,7 +441,7 @@ function FileStage({
     });
     looks.current = next;
     return next;
-  }, [take]);
+  }, [take, join]);
   // checked on a pause, not only on Save: marks where omc says, the same as cards in Messages
   const lint = useTextMarks(view, {
     parse: async (value) =>
@@ -480,7 +514,7 @@ function FileStage({
         return Promise.resolve(kept());
       }
       const file = nowFile.current;
-      const turn = turns.current.then(async () => {
+      const written = async (joins = 0): Promise<Error | null> => {
         const text = nowText.current;
         if (nowFile.current !== file) return kept(); // another file shows now: this text is not its
         if (text === null || (!as && lines(text) === lines(nowSaved.current))) return null;
@@ -494,9 +528,11 @@ function FileStage({
           savedCb.current?.();
           return null;
         } catch (e) {
-          // the file changed under the text: ask which stays; the caller hears why nothing was written
+          // the file changed under the text: in other lines both are saved, else ask which stays; the caller hears why
+          // nothing was written
           if ((e as { id?: string }).id === "articula.msg.changed-on-disk") {
             const disk = await read.current().catch(() => null);
+            if (disk !== null && nowFile.current === file && joins < 5 && join(disk)) return await written(joins + 1);
             if (disk !== null) setTheirs(disk);
             return new Error((e as Error).message);
           }
@@ -519,11 +555,12 @@ function FileStage({
           again.current = false;
           setBusy(false);
         }
-      });
+      };
+      const turn = turns.current.then(() => written());
       turns.current = turn;
       return turn;
     },
-    [readOnly],
+    [readOnly, join],
   );
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -658,10 +695,8 @@ function FileStage({
               if (model.file) void actions.openFile(model.file).catch((e: Error) => setError(e.message));
             }}
             onKeep={() => {
-              // theirs is what the text now replaces; changed again meanwhile, it asks again
-              nowSaved.current = theirs;
-              setSaved(theirs);
-              setTheirs(null);
+              // in the lines both changed; what they did in others stays. Changed again meanwhile, it asks again
+              join(theirs, true);
               saveHere();
             }}
             onNotNow={() => {

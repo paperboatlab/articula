@@ -99,3 +99,64 @@ test("Text takes typing while OpenModelica works, and after an edit only with th
     await close();
   }
 });
+
+test("on the way to a model opened before, the text takes no letters that would be lost", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("articula-text-leaving-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, "Tank.mo"), "model Tank\nend Tank;\n");
+  const pipe = path.join(work, "Pipe.mo");
+  fs.writeFileSync(pipe, "model Pipe\n  Real x;\nend Pipe;\n");
+  const { page, url, close } = await startApp(path.join(work, "Tank.mo"), tmp, { go: false });
+  try {
+    // the save that leaving waits for is answered when the test says
+    let hold = false;
+    let answered = (_: () => void) => {};
+    const saving = new Promise<() => void>((done) => (answered = done));
+    await page.routeWebSocket(url.replace("http:", "ws:"), (socket) => {
+      const server = socket.connectToServer();
+      const held = new Set<unknown>();
+      socket.onMessage((raw) => {
+        const request = JSON.parse(String(raw));
+        if (request.op === "packages" && request.action === "msl-offer")
+          return socket.send(JSON.stringify({ id: request.id, ok: true, result: { offer: "" } }));
+        if (hold && request.op === "save") held.add(request.id);
+        server.send(raw);
+      });
+      server.onMessage((raw) => {
+        if (held.has(JSON.parse(String(raw)).id)) answered(() => socket.send(raw));
+        else socket.send(raw);
+      });
+    });
+    await page.goto(url);
+    const tab = (name: string) => page.getByRole("tablist", { name: "Open models" }).getByRole("tab", { name });
+    await page.getByRole("radio", { name: "Icon" }).waitFor({ timeout: 60_000 });
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.locator(".side-files").getByText("Pipe", { exact: true }).click();
+    await page.getByRole("main", { name: "Pipe" }).waitFor({ timeout: 60_000 });
+    await page.getByRole("radio", { name: "Text" }).click();
+    const editor = page.locator(".stage-text .cm-content");
+    await editor.locator(".cm-line", { hasText: "Real x;" }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" // one");
+
+    const line = (await editor.locator(".cm-line", { hasText: "Real x;" }).boundingBox())!;
+    hold = true;
+    await tab("Tank").click();
+    const release = await saving;
+    // back into the line that was typed in, as before the tab was asked for
+    await page.mouse.click(line.x + line.width - 2, line.y + line.height / 2);
+    await page.keyboard.press("End");
+    await page.keyboard.type(" two");
+    assert.doesNotMatch(await editor.innerText(), /two/, "no letters are taken into the text that is leaving");
+    release();
+    await page.getByRole("main", { name: "Tank" }).waitFor({ timeout: 60_000 });
+    await tab("Pipe").click();
+    await editor.locator(".cm-line", { hasText: "Real x; // one" }).waitFor();
+  } finally {
+    await close();
+  }
+});

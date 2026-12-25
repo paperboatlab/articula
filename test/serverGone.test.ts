@@ -8,7 +8,7 @@ import { type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { launch, skipServer, startServer, tempDir } from "./browser.ts";
+import { launch, skipServer, startServer, stop, tempDir } from "./browser.ts";
 
 const skip = skipServer("serverGone.test.ts");
 
@@ -62,8 +62,7 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     assert.ok(said, "the server says who it is");
 
     // u's session stops: its server ends, the window stays; another home's Articula takes the port
-    first.process.kill();
-    await new Promise((r) => first.process.once("exit", r));
+    await stop(first.process);
     kids.push((await start(f)).process);
     await page.getByRole("heading", { name: "Articula stopped" }).waitFor({ timeout: 20_000 });
     assert.ok(await page.getByRole("button", { name: "Reload" }).isVisible());
@@ -94,7 +93,7 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     assert.ok(now && now !== said, "the reloaded window is on f's server");
   } finally {
     await browser.close();
-    for (const k of kids) k.kill();
+    await Promise.all(kids.map(stop));
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

@@ -1,6 +1,7 @@
 // A model's ops over handle: icon, generate, simulate, check, the flat model, shapes, graphics.
 #include "support.hpp"
 
+#include "../src/stops.hpp"
 #include "../src/state.hpp"
 #include "articula/posix.hpp"
 
@@ -1299,6 +1300,49 @@ TEST_CASE("a Stop after a run's end changes nothing: the run is kept and answere
   CHECK_FALSE(ended["result"].contains("failure"));
   CHECK(ended["result"]["kept"]["run"] == 1);
   CHECK(ended["result"]["version"].is_string());
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a run that is over is no person's to stop, and the server's end still has it (#672)", "[articula]") {
+  mo::Stops stops;
+  const mo::Person ada{"a1", "Ada", 2};
+  const mo::Stops::Going before(stops, ada, "zero", false);
+  CHECK(stops.stop(before.stop()));
+  mo::Stops::Going going(stops, ada, "one", false);
+  CHECK_FALSE(going.over());
+  CHECK_FALSE(stops.stop(going.stop()));
+  CHECK_FALSE(going.stopped());
+  CHECK(std::ranges::any_of(stops.end(), [&](const std::stop_source& one) { return one == going.stop(); }));
+}
+
+TEST_CASE("a finished run that is being read ends with its page, as any run does (#415)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-gone-read-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Long.mo";
+  std::ofstream(file) << "model Long\n  Real x(start = 1, fixed = true);\n  Real y(start = 0, fixed = true);\n"
+                         "equation\n  der(x) = y;\n  der(y) = -x;\nend Long;\n";
+  mo::Omc omc(in_tmp());
+  std::atomic<bool> there = true;
+  const mo::Session session{.push = [](const std::string&) {}, .file = file, .there = [&] { return there.load(); }};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  auto run = std::async(std::launch::async, [&] {
+    return op(omc, {{"id", 2}, {"op", "simulate"}, {"model", "Long"}, {"stop", 1.0}, {"intervals", 1000000}}, session);
+  });
+  // its result as the page reads it is written once the program has ended: what comes after is reading it
+  const fs::path read = fs::path(omc.workdir()) / "Long_res.csv";
+  for (int i = 0;
+       i < 60000 && !fs::exists(read) && run.wait_for(std::chrono::milliseconds(2)) != std::future_status::ready; ++i) {
+  }
+  REQUIRE(fs::exists(read));
+  const auto began = std::chrono::steady_clock::now();
+  there = false;
+  const json ended = run.get();
+  INFO(ended.value("msg", "") << " after "
+                              << std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count()
+                              << " s");
+  CHECK(ended.value("msg", "") == "articula.msg.cancelled");
   fs::remove_all(dir);
 }
 

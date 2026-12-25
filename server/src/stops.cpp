@@ -16,6 +16,13 @@ Stops::Going::Going(Stops& all, const Person& who, std::optional<std::string> jo
   all_.going_.push_back({who.id, std::move(job), stop_, exports});
 }
 
+bool Stops::Going::over() {
+  std::lock_guard lock(all_.mutex_);
+  for (One& one : all_.going_)
+    if (one.stop == stop_) one.over = true;
+  return stop_.stop_requested();
+}
+
 Stops::Going::~Going() {
   std::lock_guard lock(all_.mutex_);
   std::erase_if(all_.going_, [&](const One& one) { return one.stop == stop_; });
@@ -39,6 +46,13 @@ std::optional<std::stop_source> Stops::job(const Person& who, const std::string&
   early_.emplace_back(who.id, job);
   if (early_.size() > 32) early_.pop_front();
   return std::nullopt;
+}
+
+bool Stops::stop(std::stop_source work) {
+  std::lock_guard lock(mutex_);
+  if (std::ranges::any_of(going_, [&](const One& one) { return one.over && one.stop == work; })) return false;
+  work.request_stop();
+  return true;
 }
 
 std::vector<std::stop_source> Stops::end() {

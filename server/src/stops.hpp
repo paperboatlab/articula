@@ -30,6 +30,9 @@ class Stops {
     std::stop_token token() const { return stop_.get_token(); }
     std::stop_source stop() const { return stop_; }
     bool stopped() const { return stop_.stop_requested(); }
+    // It is over, and what it wrote is read whole: no person's Stop changes it from here on (Stops::stop), the end of
+    // the server or of its page still does. Whether a Stop came before.
+    bool over();
 
    private:
     Stops& all_;
@@ -44,6 +47,8 @@ class Stops {
   // The export or simulation that `who` named `job`. One that hasn't begun yet (its page still waits for another
   // answer) is stopped as it begins.
   std::optional<std::stop_source> job(const Person& who, const std::string& job);
+  // A person's Stop of the one that goes: false, and nothing is stopped, where it is over.
+  bool stop(std::stop_source work);
   // The server ends: all that goes, to be stopped. What begins after this is stopped as it begins.
   std::vector<std::stop_source> end();
 
@@ -53,6 +58,7 @@ class Stops {
     std::optional<std::string> job;
     std::stop_source stop;
     bool exports = false;
+    bool over = false;
   };
   mutable std::mutex mutex_;
   bool ended_ = false;

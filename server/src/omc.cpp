@@ -1268,7 +1268,7 @@ Omc::Undo::~Undo() {
   regardless = before;
 }
 
-Omc::Rest::Rest(bool always) : before_(std::exchange(regardless, always || regardless || its_work.stop_requested())) {}
+Omc::Rest::Rest() : before_(std::exchange(regardless, regardless || its_work.stop_requested())) {}
 Omc::Rest::~Rest() { regardless = before_; }
 
 bool Omc::ending(const std::stop_token& work, const std::function<void()>& end) {

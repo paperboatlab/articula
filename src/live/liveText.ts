@@ -175,6 +175,12 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     status: () => session.status(),
     save: () => session.save(),
     revoked: () => revoked,
+    resume(actor) {
+      if (!revoked || !link.resume) return;
+      revoked = false;
+      link.resume(actor);
+      changed();
+    },
     show: () => session.show(),
     part: () => session.part(),
     recovery,

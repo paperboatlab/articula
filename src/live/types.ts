@@ -45,6 +45,8 @@ export interface LiveFile extends LiveText {
   save(): Promise<{ saved: boolean; why?: string }>;
   /** Signed out, or the share was started again: nothing typed now would reach the file. */
   revoked(): boolean;
+  /** Signed in again, as `actor`: the text is joined anew, with what was typed. */
+  resume(actor: string): void;
   /** The window shows the file again, or shows another one. */
   show(): void;
   part(): Promise<void>;
@@ -60,6 +62,7 @@ export type Link = {
   socket: PresenceChannel;
   close(): void;
   onRevoked?(fn: () => void): void;
+  resume?(actor: string): void;
   /** As the session's, and hears a text appear in `recovery` or leave it. */
   subscribe?(fn: () => void): () => void;
   recovery?: ReadonlySet<string>;

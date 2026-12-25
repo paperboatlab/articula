@@ -66,7 +66,7 @@ import { snap, toUnits } from "../store/exprs.ts";
 import { arrayEnd, type Grow, wholeVectors } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import type { Actions } from "../store/index.tsx";
-import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts";
+import { endOf, isConnector, pathOf, portOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { GESTURES } from "./gestures.ts";
@@ -89,6 +89,13 @@ type WireData = {
   color?: string;
 };
 type WireEdge = Edge<WireData, "wire">;
+
+/** The connectors as the plates draw them: a bus takes a wire at either end, as an acausal port does (the kit draws no
+ *  "expandable" one). */
+const plated = (connectors: Connectors): Connectors =>
+  Object.fromEntries(
+    Object.entries(connectors).map(([cls, c]) => [cls, c.kind === "expandable" ? { ...c, kind: "acausal" } : c]),
+  );
 
 /** The model's own connector seen from inside: its input feeds the parts (a wire's source), its output takes one in. */
 function inside(connectors: Connectors, part: ComponentInst): Connectors {
@@ -301,6 +308,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.name]);
 
+  const plates = useMemo(() => plated(model.connectors), [model.connectors]);
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
   const [laid, relay] = useReducer((n: number) => n + 1, 0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `laid` asks for the nodes where the model has them
@@ -330,13 +338,13 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
           data: {
             part,
             icon: placedIcon(part),
-            connectors: isConnector(part) ? inside(model.connectors, part) : model.connectors,
+            connectors: isConnector(part) ? inside(plates, part) : plates,
             wires: counts[part.name] ?? {},
           },
         };
       }),
     ]);
-  }, [model, counts, selection, laid]);
+  }, [model, plates, counts, selection, laid]);
 
   const edges = useMemo<WireEdge[]>(() => {
     const out: WireEdge[] = [];
@@ -344,12 +352,21 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       let [a, b] = [c.a, c.b];
       const ea = endOf(model, a);
       const eb = endOf(model, b);
-      const flipped = ea?.kind === "input" && eb?.kind === "output";
+      // a signal of a bus goes the way its other end does
+      const flipped =
+        (ea?.kind === "input" && (eb?.kind === "output" || eb?.kind === "expandable")) ||
+        (ea?.kind === "expandable" && eb?.kind === "output");
       if (flipped) [a, b] = [b, a]; // a causal wire is drawn from its output
       const pa = split(a);
       const pb = split(b);
       if (pa.part === pb.part && c.a.includes("[")) continue; // R[1].n to R[2].p: inside the array's stack
-      const kind = ea?.kind === "acausal" ? netWireType(model.connectors[ea.cls]) : "signal";
+      const physical = [ea, eb].find((e) => e?.kind === "acausal");
+      const buses = ea?.kind === "expandable" && eb?.kind === "expandable";
+      const kind = physical
+        ? netWireType(model.connectors[physical.cls])
+        : buses
+          ? netWireType(plates[ea.cls])
+          : "signal";
       const owner = (path: string) => model.components.find((p) => p.name === split(path).part)?.class ?? "";
       const off = (part: string) => model.components.find((p) => p.name === part)?.condition?.on === false;
       const color = kind === "signal" ? domainColor("signal") : domainColor(domainOf(owner(a)) ?? domainOf(owner(b)));
@@ -358,9 +375,10 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
         type: "wire",
         ...(off(pa.part) || off(pb.part) ? { className: "part-off" } : {}), // a conditional part's wires go with it
         source: pa.part,
-        sourceHandle: pa.port.replace(/\[[^\]]*\]$/, ""), // u[2] of an array port (a loop's u[i]) is drawn to the port u
+        // u[2] of an array port (a loop's u[i]) is drawn to the port u, and a bus's signal to the bus
+        sourceHandle: portOf(model, a)?.port.id ?? pa.port.replace(/\[[^\]]*\]$/, ""),
         target: pb.part,
-        targetHandle: pb.port.replace(/\[[^\]]*\]$/, ""),
+        targetHandle: portOf(model, b)?.port.id ?? pb.port.replace(/\[[^\]]*\]$/, ""),
         selected: wire?.a === c.a && wire.b === c.b,
         markerEnd: kind === "signal" ? { type: MarkerType.ArrowClosed, width: 14, height: 14 } : undefined,
         data: {
@@ -375,7 +393,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       });
     }
     return out;
-  }, [model, wire]);
+  }, [model, plates, wire]);
 
   // every wire routed round the parts, again whenever a part or a port moves (dragged, turned, flipped)
   const store = useStoreApi<CanvasNode, WireEdge>();

@@ -142,6 +142,11 @@ inline constexpr Message all[] = {
     {"articula.msg.hold-failed", "the shared hub didn't pause its text: nothing was changed"},
     {"articula.msg.hub-packages", "{path}: only the host changes the hub's packages and the hubs inside it"},
     {"articula.msg.hub-unread", "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told"},
+    {"articula.msg.board-name", "{file} can't be the name of a Board's file"},
+    {"articula.msg.board-unknown", "No Board called {file}"},
+    {"articula.msg.board-unread", "Can't read {path}: {why}"},
+    {"articula.msg.board-pin-unknown", "No pinned copy for {card}"},
+    {"articula.msg.board-pin-invalid", "That isn't a pinned card's copy: {why}"},
     {"articula.msg.bad-request", "{why}"},
     {"articula.msg.server-failed", "{error}"},
 };

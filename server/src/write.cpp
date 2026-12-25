@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 namespace {
 
 [[noreturn]] void refuse(const fs::path& file, const std::string& why, std::error_code code = {}) {
-  throw Unwritten(say("articula.msg.cannot-write", {{"path", file.string()}, {"why", why}}), code);
+  throw Unwritten(say("articula.msg.cannot-write", {{"path", file.string()}, {"why", why}}), why, code);
 }
 
 [[noreturn]] void refuse(const fs::path& file, std::error_code code) { refuse(file, code.message(), code); }
@@ -38,7 +38,23 @@ fs::path link_end(const fs::path& file) {
   refuse(file, ELOOP);
 }
 
+// `folder`: the one it is in, as paperboat::files says it.
+[[noreturn]] void refuse_thrown(const fs::path& file, const fs::path& folder) {
+  try {
+    throw;
+  } catch (const files::Refused&) {
+    refuse(file, "a link is in its place or on the way to it");
+  } catch (const fs::filesystem_error& e) {
+    // the file may be writable, but a save makes a file beside it (#439)
+    const bool denied = e.code() == std::errc::permission_denied || e.code() == std::errc::operation_not_permitted;
+    if (denied && e.path1() == folder) refuse(file, "its folder is read-only");
+    refuse(file, e.code());
+  }
+}
+
 }  // namespace
+
+void refuse_write(const fs::path& file) { refuse_thrown(file, file.parent_path()); }
 
 std::ifstream open_file(const fs::path& file) {
   try {
@@ -74,12 +90,20 @@ void write_file(const fs::path& file, std::string_view bytes) {
     folder = at.at().parent_path();
     at.put(bytes);
   } catch (const files::Refused&) {
-    refuse(file, "a link is in its place or on the way to it");
-  } catch (const fs::filesystem_error& e) {
-    // the file may be writable, but a save makes a file beside it (#439)
-    const bool denied = e.code() == std::errc::permission_denied || e.code() == std::errc::operation_not_permitted;
-    if (denied && e.path1() == folder) refuse(file, "its folder is read-only");
-    refuse(file, e.code());
+    refuse_thrown(file, folder);
+  } catch (const fs::filesystem_error&) {
+    refuse_thrown(file, folder);
+  }
+}
+
+bool write_file(const files::Beneath& file, std::string_view bytes, const files::Beneath::Put& how) {
+  try {
+    file.make_parents();
+    return file.put(bytes, how);
+  } catch (const files::Refused&) {
+    refuse_write(file.at());
+  } catch (const fs::filesystem_error&) {
+    refuse_write(file.at());
   }
 }
 

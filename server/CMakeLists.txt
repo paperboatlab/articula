@@ -100,6 +100,7 @@ add_library(articula_lib
   src/guest_list.cpp
   src/runs.cpp
   src/stops.cpp
+  src/boards.cpp
 )
 target_include_directories(articula_lib PUBLIC include)
 if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) behind this flag, as paperboat's
@@ -142,6 +143,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/git_test.cpp
     tests/guard_test.cpp
     tests/allow_test.cpp
+    tests/boards_test.cpp
     tests/generate_test.cpp
     tests/http_test.cpp
     tests/icon_test.cpp

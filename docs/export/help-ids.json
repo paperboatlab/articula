@@ -1064,6 +1064,31 @@
       "title": "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told"
     },
     {
+      "id": "articula.msg.board-name",
+      "kind": "message",
+      "title": "{file} can't be the name of a Board's file"
+    },
+    {
+      "id": "articula.msg.board-unknown",
+      "kind": "message",
+      "title": "No Board called {file}"
+    },
+    {
+      "id": "articula.msg.board-unread",
+      "kind": "message",
+      "title": "Can't read {path}: {why}"
+    },
+    {
+      "id": "articula.msg.board-pin-unknown",
+      "kind": "message",
+      "title": "No pinned copy for {card}"
+    },
+    {
+      "id": "articula.msg.board-pin-invalid",
+      "kind": "message",
+      "title": "That isn't a pinned card's copy: {why}"
+    },
+    {
       "id": "articula.msg.bad-request",
       "kind": "message",
       "title": "{why}"

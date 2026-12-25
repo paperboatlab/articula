@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 
+#include "boards.hpp"
 #include "ops.hpp"
 #include "runs.hpp"
 #include "shared.hpp"
@@ -38,6 +39,7 @@ struct ServerState {
   std::optional<Shared> shared;
   Runs runs;  // a shared hub's simulation
   Stops stops;
+  Boards boards;
   // The workspace (plans/2026-11-26_11-05_one_file_workflow.md): a folder, a hub, or none (the Start page), switched
   // at runtime; omc's lease follows it (its project).
   struct {

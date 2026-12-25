@@ -1622,6 +1622,56 @@ export const MESSAGES = msg([
     fix: "Try again in a moment. If it stays, ask the host to look at .paperboat/hub.toml.",
   },
 
+  // ── Boards ──
+  {
+    id: "articula.msg.board-name",
+    level: "error",
+    from: "server",
+    title: "{file} can't be the name of a Board's file",
+    params: { file: "the name asked for" },
+    meaning:
+      "A Board is kept in one file in the folder's .articula/boards/ (in a hub, .paperboat/articula/boards/): its name is one name, with no folders in it, no dot first, and none of / \\ : * ? \" < > |.",
+    fix: "Name the Board with letters and numbers.",
+  },
+  {
+    id: "articula.msg.board-unknown",
+    level: "error",
+    from: "server",
+    title: "No Board called {file}",
+    params: { file: "the Board's file name" },
+    meaning: "The Board's file is gone: removed or renamed, here or from outside Articula.",
+    fix: "Look at the list of Boards again.",
+  },
+  {
+    id: "articula.msg.board-unread",
+    level: "error",
+    from: "server",
+    title: "Can't read {path}: {why}",
+    params: { path: "the Board's file, or the folder of the Boards", why: "what is in the way" },
+    meaning:
+      "Something else is where the Board's file or the Boards' folder would be (a folder, a link, or a very large file), or the system doesn't let it be read. Articula doesn't write over it.",
+    fix: "Move it away, or give the Board another name.",
+  },
+  {
+    id: "articula.msg.board-pin-unknown",
+    level: "error",
+    from: "server",
+    title: "No pinned copy for {card}",
+    params: { card: "the card's id on the Board" },
+    meaning:
+      "A pinned card keeps a copy of its run beside the Board's file, in .articula/boards/<Board>/<card>.json (in a hub, .paperboat/articula/boards/<Board>/<card>.json). That copy is gone: removed by hand, or the Board's file was copied without its folder.",
+    fix: "Unpin the card to follow the model again, then pin it after the next run.",
+  },
+  {
+    id: "articula.msg.board-pin-invalid",
+    level: "error",
+    from: "server",
+    title: "That isn't a pinned card's copy: {why}",
+    params: { why: "what is wrong with it" },
+    meaning: "The file beside the Board that a pinned card keeps its copy in was changed, and doesn't read as one.",
+    fix: "Unpin the card and pin it again.",
+  },
+
   // ── requests no person makes ──
   {
     id: "articula.msg.bad-request",

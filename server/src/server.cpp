@@ -417,6 +417,10 @@ Op::Run route(json (*f)(const json&)) {
   return [f](Omc&, const json& in, const Session&) { return f(in); };
 }
 
+Op::Run route(json (*f)(const json&, const Session&)) {
+  return [f](Omc&, const json& in, const Session& session) { return f(in, session); };
+}
+
 Op::Run route(json (*f)()) {
   return [f](Omc&, const json&, const Session&) { return f(); };
 }
@@ -494,6 +498,13 @@ const std::map<std::string, Op>& ops() {
       {"inputs", {.run = route(op_inputs), .disk_only = false}},
       {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
       {"run_result", {.run = route(op_run_result), .disk_only = true, .anywhere = true}},
+      {"boards", {.run = route(op_boards), .disk_only = true}},
+      {"board_put", {.run = route(op_board_put), .disk_only = true}},
+      {"board_rename", {.run = route(op_board_rename), .disk_only = true}},
+      {"board_remove", {.run = route(op_board_remove), .disk_only = true}},
+      {"board_pin", {.run = route(op_board_pin), .disk_only = true}},
+      {"board_keep_pin", {.run = route(op_board_keep_pin), .disk_only = true}},
+      {"board_forget_pin", {.run = route(op_board_forget_pin), .disk_only = true}},
   };
   return table;
 }
@@ -645,7 +656,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
             "move_class, read_file, save, catch_up, check_model, instantiate_model, get_messages, parse_text, icon, "
             "diagram, "
-            "put_back, add_graphic, set_icon, generate, export, simulate, run_result, cancel"}});
+            "put_back, add_graphic, set_icon, generate, export, simulate, run_result, boards, board_put, board_rename, "
+            "board_remove, board_pin, board_keep_pin, board_forget_pin, cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
@@ -866,6 +878,10 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       std::lock_guard lock(mutex);
       for (const auto& [_, page] : clients) say_run(page);
     };
+  server_state().boards.changed = [&] { push(wire({{"op", "boards"}})); };
+  server_state().boards.wrote = [&](const std::string& board, const std::string& name, const std::string& why) {
+    push(wire({{"op", "board_write"}, {"file", board}, {"name", name}, {"error", why.empty() ? json() : json(why)}}));
+  };
   std::atomic<bool> started = false;  // the file the server was started on has been there
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
@@ -975,6 +991,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   std::thread watch([&] {
     fs::file_time_type seen{};
     std::uintmax_t size = 0;
+    int turn = 0;
     for (bool first = true; !stop_watch.load();
          first = false, std::this_thread::sleep_for(std::chrono::milliseconds(250))) {
       std::vector<std::shared_ptr<Outbox>> done;  // joined without `mutex`: a last send of theirs may be waiting for it
@@ -982,6 +999,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
         std::lock_guard lock(mutex);
         done.swap(gone);
       }
+      if (turn++ % 4 == 0) server_state().boards.look();
       std::error_code ec;
       const fs::path f = paperboat_home() / "settings.json";
       const auto t = fs::last_write_time(f, ec);
@@ -1020,7 +1038,10 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   omc.shutdown();
   first.join();
   server.stop();
-  server_state().runs.changed = nullptr;  // what it tells is this scope's
+  server_state().boards.open(std::nullopt);
+  server_state().runs.changed = nullptr;  // what they tell is this scope's
+  server_state().boards.changed = nullptr;
+  server_state().boards.wrote = nullptr;
   return 0;
 }
 

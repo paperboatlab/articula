@@ -1,6 +1,7 @@
 // The workspace (a folder, a hub, or none: the Start page), switched at runtime, and what goes with it: hubs,
 // recent.json, settings.json, the hub's other apps.
 
+#include "articula/allow.hpp"
 #include "articula/posix.hpp"
 #include "articula/write.hpp"
 #include "ops.hpp"
@@ -450,6 +451,18 @@ json op_settings_write(const json& in) {
 
 // ── Switching: Open folder, Connect to a hub, Close; and a file from outside (op_open).
 
+// Where the Boards of a folder or a hub are (boards.hpp); none on the Start page.
+std::optional<Boards::Place> boards_of(const Place& place) {
+  if (place.kind.empty()) return std::nullopt;
+  const fs::path root = real_path(place.root);
+  if (!place.example)
+    return Boards::Place{root, place.kind == "hub" ? ".paperboat/articula/boards" : ".articula/boards"};
+  const fs::path cache = paperboat_home() / "cache" / "articula";
+  std::error_code ec;
+  fs::create_directories(cache, ec);
+  return Boards::Place{cache, "boards/" + allow::sha256(root.string()).substr(0, 16), true};
+}
+
 // An example opened in place (paperboat#75) is read-only: omc gets it read-only (the lease's default; a
 // container enforces it), and it stays out of the recent list (its Copy is the user's).
 json work_in(Omc& omc, const Place& given) {
@@ -460,6 +473,7 @@ json work_in(Omc& omc, const Place& given) {
     std::lock_guard lock(server_state().workspace.mutex);
     server_state().workspace.place = next;
   }
+  server_state().boards.open(boards_of(next));
   omc.set_project(next.root, !next.example);
   // what the trash has kept longer than it keeps things leaves as the folder opens
   if (!next.kind.empty() && !next.example) {

@@ -75,6 +75,19 @@
 //                                                  `names` every variable in the result; `shapes` (no
 //                                                  `vars`) the MultiBody shapes, see visual_shapes(); `unused`
 //                                                  [{name, value, why}] the `overrides` that omc didn't take
+//   boards    {}                                → {files: [{file, text, rev}], bad, failing: [{file, error}], dir, scratch}
+//                                                  the open folder's or hub's Boards (boards.hpp): each a text, which the
+//                                                  page reads and writes; `failing` those that couldn't be written yet
+//   board_put {board, text, rev, fresh?}        → {rev}              `rev` the revision the change was made on, null: none;
+//                                                  → {conflict: {text, rev}} when another is there, and nothing written.
+//                                                  A Board removed is made again only with `fresh`
+//   board_rename {board, to, text, rev}         → {file, rev}        `to`-2, -3… when that is taken; or the conflict
+//   board_remove {board}                        → {}                 its file, and what its pinned cards keep
+//   board_pin, board_forget_pin {board, card}   → {pin}, {}          what a pinned card keeps, and let go
+//   board_keep_pin {board, card, pin}           → {}
+//                                                  pushed to the pages: {op: "boards"} when Boards changed, by another page
+//                                                  or on disk, {op: "board_write", file, name, error} when one couldn't
+//                                                  be written, `error` null once it is
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 

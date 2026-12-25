@@ -247,6 +247,9 @@ bool allows(const Shared& shared, const json&) {
   return false;
 }
 
+// The hub's Boards are everybody's, as its models are, and no .mo file.
+bool boards(const Shared&, const json&) { return false; }
+
 // The file a `loadFile` argument names: a string with no escape but `\\` and `\"`, so that what is checked is what omc
 // reads. None else.
 std::optional<std::string> file_of(std::string_view arg) {
@@ -407,6 +410,9 @@ const std::map<std::string, Rule>& rules() {
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
     for (const char* op : {"export", "simulate"}) rows.emplace(op, runs);
+    for (const char* op :
+         {"board_forget_pin", "board_keep_pin", "board_pin", "board_put", "board_remove", "board_rename", "boards"})
+      rows.emplace(op, boards);
     for (const char* op : {"add_graphic", "put_back", "save", "set_icon"}) rows.emplace(op, use_draw);
     rows.emplace("allow_code", allows);
     for (const char* op : {"app_open",
@@ -569,10 +575,14 @@ json guest_paths(const Shared& shared, json message, std::string_view op) {
   const bool has_text =
       object && result->contains("text") && (op == "read_file" || op == "config" || op == "read_data" || op == "draw");
   const bool has_head = object && result->contains("head") && op == "git";  // {file: its text at the last commit}
+  const char* const board = op == "boards" ? "files" : op.starts_with("board_") ? "conflict" : nullptr;
+  const bool has_board = object && board && result->contains(board);
   json kept;
+  if (has_board) kept = std::exchange((*result)[board], nullptr);
   if (has_text) kept = std::exchange((*result)["text"], nullptr);
   if (has_head) kept = std::exchange((*result)["head"], nullptr);
   show(shared, message);
+  if (has_board) message["result"][board] = std::move(kept);
   if (has_text) message["result"]["text"] = std::move(kept);
   if (has_head) {
     json head = json::object();

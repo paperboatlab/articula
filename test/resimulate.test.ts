@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
-import { cards, ended } from "./run-cards.ts";
+import { cards, ended, pin } from "./run-cards.ts";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("resimulate.test.ts", { omc: true });
@@ -21,7 +21,7 @@ equation
 end Decay;
 `;
 
-test("Re-simulate (#109): a parameter changed after a run, the notch's key, the built model again with -override, the run before dashed", {
+test("Re-simulate (#109): a parameter changed after a run, the notch's key, the built model again with -override, a pinned run beside it", {
   skip,
   timeout: 600_000,
 }, async () => {
@@ -61,7 +61,17 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     );
     await shot(page, "resimulate-changed");
 
-    // Re-simulate: no rebuild, the model's k stays 2, the run before dashed in the plot
+    // the first run is pinned: it is kept with the folder
+    await pin(page, 1);
+    const kept = path.join(work, ".articula", "runs", "Decay");
+    const files = () => (fs.existsSync(kept) ? fs.readdirSync(kept).sort() : []);
+    for (let i = 0; i < 300 && !files().some((f) => f.endsWith(".toml")); i++) await page.waitForTimeout(100);
+    assert.deepEqual(
+      files().map((f) => f.replace(/-\d{4}-\d\d-\d\d-\d{6}/, "-DATE")),
+      ["run-1-DATE.pbr", "run-1-DATE.toml"],
+    );
+
+    // Re-simulate: no rebuild, the model's k stays 2, the pinned run beside it in the plot
     await openNotch(page);
     await full.getByRole("button", { name: "Re-simulate" }).click();
     await ended(page, 2, 120_000);
@@ -70,7 +80,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
       null,
       { timeout: 10_000 },
     );
-    assert.deepEqual(await cards(page), ["Run 2 · k = 1", "Run 1 · as the model"]);
+    assert.deepEqual(await cards(page), ["Run 1 · as the model", "Run 2 · k = 1"]);
     await page
       .getByText(/Re-simulated Decay/)
       .first()
@@ -80,7 +90,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
       .first()
       .waitFor();
     assert.match(fs.readFileSync(path.join(work, "Decay.mo"), "utf8"), /k = 2/);
-    await page.locator(".sim-plot").getByText("x · the run before").waitFor();
+    await page.getByRole("region", { name: "2 runs", exact: true }).waitFor();
     assert.equal(await full.getByRole("button", { name: "Re-simulate" }).count(), 0, "the shown run has the change");
     await shot(page, "resimulate-done");
 
@@ -113,7 +123,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
     await full.getByRole("button", { name: "Stop", exact: true }).waitFor();
     await full.getByRole("button", { name: "Simulate", exact: true }).waitFor({ timeout: 300_000 });
-    assert.equal((await cards(page))[0], "Run 3 · k = 5");
+    assert.equal((await cards(page))[1], "Run 3 · k = 5");
     // built again: Re-simulate is back for the next change, and Revert drops it
     if (!(await field.isVisible())) await params.locator(".var-row-head", { hasText: "k" }).click();
     await field.fill("6");

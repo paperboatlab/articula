@@ -1,6 +1,5 @@
 // Simulate's plots (articula#119): tabs of plots, each a time plot of the variables checked or an x–y plot of two of them
-// (OMEdit's parametric plot), of the open run and, while it is new, of the one before it; or of several runs compared
-// (articula#653), each in its colour. Pure: the curves a figure draws, the table of what the runs differ in and the CSV,
+// (OMEdit's parametric plot), of the open run; or of several runs compared (articula#653), each in its colour. Pure: the curves a figure draws, the table of what the runs differ in and the CSV,
 // for FigurePanel.tsx and the tests.
 
 import type { PlotSeries } from "@paperboatlab/ui/plot";
@@ -38,6 +37,7 @@ export type Kept = Read & {
   by?: string;
   /** Which version of the model it ran. */
   version?: string;
+  pinned?: boolean;
 };
 
 /** A variable of a plot in a run: under its own name, or under one that takes its place there; none that it has. */
@@ -84,12 +84,12 @@ export const putFor = (plot: Plot, name: string, by: string): Plot => ({
 export const allNames = (plot: Plot): string[] => plot.picks.flatMap((n) => [n, ...(plot.also?.[n] ?? [])]);
 
 /** The runs of a figure: those chosen, the oldest first, and the place of each one's colour, which it keeps for as long
- *  as it is chosen; and the one before a new one, dashed. */
-export type InFigure = { picked: number[]; places: Record<number, number>; before?: number };
+ *  as it is chosen. */
+export type InFigure = { picked: number[]; places: Record<number, number> };
 export const NO_FIGURE: InFigure = { picked: [], places: {} };
 
 /** `now` with the runs `picked`: each new one gets the first colour that is free. */
-export function choose(now: InFigure, picked: number[], before?: number): InFigure {
+export function choose(now: InFigure, picked: number[]): InFigure {
   const sorted = [...new Set(picked)].sort((a, b) => a - b);
   const places = Object.fromEntries(now.picked.filter((n) => sorted.includes(n)).map((n) => [n, now.places[n]]));
   const taken = new Set(Object.values(places));
@@ -99,13 +99,13 @@ export function choose(now: InFigure, picked: number[], before?: number): InFigu
     places[n] = free;
     taken.add(free);
   }
-  return { picked: sorted, places, ...(before === undefined ? {} : { before }) };
+  return { picked: sorted, places };
 }
 
 /** The colours there are: from the seventh run on they come again, dashed. */
 export const COLOURS = 6;
 
-const isIn = ({ picked, before }: InFigure, run: Kept) => picked.includes(run.id) || run.id === before;
+const isIn = ({ picked }: InFigure, run: Kept) => picked.includes(run.id);
 
 /** What of the runs in a figure `plot` needs and hasn't yet: the variables of each run, and what it is `about`. `whole`:
  *  the run that is all here. */
@@ -188,26 +188,19 @@ function withOne(plot: Plot, name: string): string[] {
   return x ? [x, name] : [name, ...plot.picks.slice(1)].filter(Boolean);
 }
 
-/** The run that is dashed under the new one `open`: the one before it, when it ran with other overrides. */
-export function beforeOf(runs: Kept[], open: number): number | undefined {
-  const at = runs.findIndex((r) => r.id === open);
-  const before = runs[at - 1];
-  return before && JSON.stringify(before.over) !== JSON.stringify(runs[at].over) ? before.id : undefined;
-}
-
 const values = (v: (number | null)[]) => v.map((x) => x ?? Number.NaN);
 const DASHED = { lineStyle: "dashed", lineWidth: 1 } as const;
 
 /** One plot of a figure; when each variable has its own, which it is, and the runs that have it under another name. */
 export type Drawn = { name?: string; series: PlotSeries[]; also?: { name: string; runs: number[] }[] };
 
-/** What a figure draws. One run: a colour for each variable, and the run before it dashed; x–y a colour for each run.
- *  Several: a colour for each run, and over time a plot for each variable. `color(k)`: the k-th colour. */
+/** What a figure draws. One run: a colour for each variable. Several: a colour for each run, and over time a plot for
+ *  each variable. `color(k)`: the k-th colour. */
 export function drawn(plot: Plot, runs: Kept[], figure: InFigure, color: (k: number) => string | undefined): Drawn[] {
   const visible = runs.filter((r) => isIn(figure, r));
   const curve = (r: Kept, name: string | undefined) => (name ? r.series[nameIn(r, plot, name) ?? ""] : undefined);
   const several = figure.picked.length > 1;
-  const dashed = (r: Kept) => (r.id === figure.before || figure.places[r.id] >= COLOURS ? DASHED : {});
+  const dashed = (r: Kept) => (several && figure.places[r.id] >= COLOURS ? DASHED : {});
   if (plot.kind === "xy") {
     const [x, y] = plot.picks;
     return [
@@ -215,9 +208,10 @@ export function drawn(plot: Plot, runs: Kept[], figure: InFigure, color: (k: num
         series: visible.flatMap((r) => {
           const [xs, ys] = [curve(r, x), curve(r, y)];
           if (!xs || !ys) return [];
-          const place = several ? figure.places[r.id] : r.id === figure.before ? 1 : 0;
           const label = several ? `Run ${r.id}` : runLabel(r);
-          return [{ x: values(xs), y: values(ys), label, color: color(place), ...dashed(r) }];
+          return [
+            { x: values(xs), y: values(ys), label, color: color(several ? figure.places[r.id] : 0), ...dashed(r) },
+          ];
         }),
       },
     ];
@@ -239,9 +233,7 @@ export function drawn(plot: Plot, runs: Kept[], figure: InFigure, color: (k: num
       series: visible.flatMap((r) =>
         plot.picks.flatMap((name, i) => {
           const v = curve(r, name);
-          if (!v) return [];
-          const label = `${nameIn(r, plot, name)}${r.id === figure.before ? " · the run before" : ""}`;
-          return [{ x: r.t, y: values(v), color: color(i), label, ...dashed(r) }];
+          return v ? [{ x: r.t, y: values(v), color: color(i), label: nameIn(r, plot, name) }] : [];
         }),
       ),
     },

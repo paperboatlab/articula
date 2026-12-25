@@ -45,15 +45,15 @@ test("Plotting (#119): the runs as cards, the figure of the open one, plot tabs,
       await page.getByRole("region", { name: `Run ${run}`, exact: true }).waitFor();
     };
     await simulate(1);
-    // a second run with k = 1: its figure takes the place of the first one's, whose curve is dashed
+    // a second run with k = 1: its figure takes the place of the first one's
     await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "k" }).click();
     await page.getByRole("textbox", { name: "k", exact: true }).fill("1");
     await page.keyboard.press("Enter");
     await simulate(2);
     assert.deepEqual(await cards(page), ["Run 2 · k = 1", "Run 1 · as the model"]);
-    await plot.getByText("x · the run before").waitFor();
+    await plot.getByText("x", { exact: true }).waitFor();
 
-    // Plot 2: x–y of x against der(x), a curve per run
+    // Plot 2: x–y of x against der(x)
     await bar.getByRole("button", { name: "New plot" }).click();
     await bar.getByRole("radio", { name: "x–y" }).click();
     await page.getByText("Check two variables at the right").waitFor();
@@ -64,7 +64,6 @@ test("Plotting (#119): the runs as cards, the figure of the open one, plot tabs,
     await page.getByRole("menuitemcheckbox", { name: /^der\(x\)/ }).click();
     assert.equal(await axes.getByRole("button", { name: "x", exact: true }).innerText(), "x");
     await plot.getByText("run 2 · k=1").waitFor();
-    await plot.getByText("run 1", { exact: true }).waitFor();
     assert.deepEqual(
       (await bar.getByRole("tab").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()),
       ["Plot 1", "Plot 2 x–y"],

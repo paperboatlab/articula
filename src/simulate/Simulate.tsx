@@ -36,7 +36,6 @@ import {
 import { FigurePanel } from "./FigurePanel.tsx";
 import {
   allNames,
-  beforeOf,
   choose,
   isPlots,
   lacking,
@@ -539,6 +538,7 @@ const forFigure = ({ run, list, read }: Pick<Session, "run" | "list" | "read">):
     id: r.run,
     over: r.over,
     version: r.version,
+    pinned: r.pinned,
     ...(r.mine === false ? { by: r.who?.name } : {}),
     ...((run?.kept?.run === r.run ? run : read[r.run]) ?? { t: [], series: {} }),
   }));
@@ -612,6 +612,7 @@ export function Simulate({
   onChanged,
   onKeep,
   readOnly,
+  mayPin,
   onStop,
   onOpenLine,
   slot,
@@ -639,6 +640,8 @@ export function Simulate({
   waits?: string;
   /** An example opened in place: the words why its setup isn't kept in it. */
   readOnly?: string;
+  /** A folder or hub is open that can keep a pinned run. */
+  mayPin?: boolean;
   /** A run stopped (articula#124), or null when the next one starts: for the Messages list and the notch's key. */
   onStop?: (failure: RunFailure | null) => void;
   /** Its card's line: the Text view at it. */
@@ -863,7 +866,7 @@ export function Simulate({
       list: now,
       next,
       read: Object.fromEntries(Object.entries(s.read).filter(([n]) => has(Number(n)))),
-      figure: choose(s.figure, s.figure.picked.filter(has), has(s.figure.before) ? s.figure.before : undefined),
+      figure: choose(s.figure, s.figure.picked.filter(has)),
       ...(lost ? { run: null, open: 0 } : {}),
     }));
     if (lost && figureOpen && m === view) {
@@ -911,13 +914,15 @@ export function Simulate({
       lists.current[m] = [...(lists.current[m] ?? []), kept];
     patch(m, (s) => {
       const list = kept && !s.list.some((r) => r.run === kept.run) ? [...s.list, kept] : s.list;
-      const drawable = forFigure({ run: result, list: list.filter((r) => r.rows), read: {} });
+      // those pinned stay in the figure
+      const stay =
+        figureOpen && m === view ? s.figure.picked.filter((n) => list.some((r) => r.run === n && r.pinned)) : [];
       return {
         ...inPlace(s, withBuildSaid(s.run, result), picked(m)),
         list,
         open: kept?.run ?? 0,
         ...(kept && (isNew || !s.figure.picked.includes(kept.run))
-          ? { figure: choose(NO_FIGURE, [kept.run], beforeOf(drawable, kept.run)) }
+          ? { figure: choose(stay.length ? s.figure : NO_FIGURE, [...stay, kept.run]) }
           : {}),
         ...(result.rebuilt !== false && using && own ? { built: shape } : {}),
         ran: tookOf(using ?? {}, result.unused),
@@ -988,10 +993,22 @@ export function Simulate({
       numbers.length === 1
         ? toast("articula.msg.run-deleted", { run: numbers[0], model: m })
         : toast("articula.msg.runs-deleted", { count: numbers.length, model: m });
+    const pinsStay = lists.current[m]?.some((r) => r.pinned && !numbers.includes(r.run));
+    const detail = numbers.length > 1 && pinsStay ? "Those pinned are kept" : undefined;
     const undo = () => void acts.current.removeRuns(m, numbers, true).catch(failed);
     void acts.current
       .removeRuns(m, numbers)
-      .then(() => void onToast?.({ ...said, actions: [{ label: "Undo", run: undo }] }), failed);
+      .then(() => void onToast?.({ ...said, detail, actions: [{ label: "Undo", run: undo }] }), failed);
+  };
+  // a large run takes a while to be written: its pin shows at once
+  const [pinning, setPinning] = useState<Record<string, boolean>>({});
+  const pin = (m: string, n: number, pinned: boolean) => {
+    const id = `${m} ${n}`;
+    setPinning((all) => ({ ...all, [id]: pinned }));
+    void acts.current
+      .pinRun(m, n, pinned)
+      .catch((e: Error) => patch(m, { error: e.message }))
+      .finally(() => setPinning(({ [id]: _, ...rest }) => rest));
   };
   useEffect(() => ask(), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => newest(target), [target]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1217,7 +1234,7 @@ export function Simulate({
     .map(
       (m): RunGroup => ({
         model: m,
-        runs: sessions[m]?.list ?? [],
+        runs: (sessions[m]?.list ?? []).map((r) => ({ ...r, pinned: pinning[`${m} ${r.run}`] ?? r.pinned })),
         going: goingOf(m),
         picks: allNames((m === view ? plots : plotsOf(m))[0]),
       }),
@@ -1426,6 +1443,7 @@ export function Simulate({
           open={figureShown ? { model: view, figure: seen.figure } : null}
           read={(m, n, name) => acts.current.runPicture(m, n, name)}
           onPick={pickRuns}
+          onPin={mayRun && mayPin ? pin : undefined}
           onRemove={mayRun ? remove : undefined}
         />
       )}

@@ -852,6 +852,12 @@ json op_runs_remove(const json& in) {
   return json::object();
 }
 
+json op_run_pin(const json& in) {
+  if (const fs::path root = workspace_root(); !root.empty()) refuse_in_example(root);
+  server_state().kept.pin(in.value("model", ""), in.value("run", 0), in.value("pinned", true));
+  return json::object();
+}
+
 json op_simulate(Omc& omc, const json& in, const Session& session) {
   auto& runs = server_state().runs;
   // a shared hub's: one at a time, and seen by everyone (runs.hpp); none, 0, on the desktop

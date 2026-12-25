@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   allNames,
-  beforeOf,
   choose,
   COLOURS,
   differing,
@@ -47,36 +46,24 @@ test("a check: a time plot toggles it; x–y keeps two, x then y, a third replac
   assert.deepEqual(pick({ ...xy, picks: ["x", "v"] }, "x").picks, ["v"]);
 });
 
-const alone = (run: number, before?: number) => choose(NO_FIGURE, [run], before);
+const alone = (run: number) => choose(NO_FIGURE, [run]);
 const looks = (all: Drawn[]) =>
   all.map((d) => [d.name, ...d.series.map((s) => `${s.label} ${s.color} ${s.lineStyle ?? "solid"}`)]);
 
-test("under a new run is the one before it, when it had other overrides", () => {
-  assert.equal(beforeOf([run(1)], 1), undefined);
-  assert.equal(beforeOf([run(1), run(2)], 2), undefined, "the same overrides: the same curve");
-  const three = [run(1), run(2, { k: 1 }), run(3, { k: 2 })];
-  assert.equal(beforeOf(three, 3), 2);
-  assert.equal(beforeOf(three, 2), 1, "somebody else's came after it");
+test("a run in a legend and a CSV: its number, and what it had otherwise", () => {
   assert.equal(runLabel(run(2, { k: 1, mp: 0.3 })), "run 2 · k=1 · mp=0.3");
 });
 
-test("what the figure of one run draws: a colour per variable, the run before it dashed; a colour per run in x–y", () => {
+test("what the figure of one run draws: a colour per variable; x–y needs two of them", () => {
   const runs = [run(1), run(2, { k: 1 }, 2), run(3, { k: 3 }, 3)];
   const time: Plot = { name: "Plot 1", kind: "time", picks: ["x", "v", "nope"] };
-  assert.deepEqual(looks(drawn(time, runs, alone(3, 2), color)), [
-    [undefined, "x · the run before c0 dashed", "v · the run before c1 dashed", "x c0 solid", "v c1 solid"],
-  ]);
   assert.deepEqual(looks(drawn(time, runs, alone(1), color)), [[undefined, "x c0 solid", "v c1 solid"]]);
   const xy: Plot = { name: "Plot 2", kind: "xy", picks: ["x", "v"] };
-  const [{ series }] = drawn(xy, runs, alone(3, 1), color);
-  assert.deepEqual(looks([{ series }]), [[undefined, "run 1 c1 dashed", "run 3 · k=3 c0 solid"]]);
+  const [{ series }] = drawn(xy, runs, alone(3), color);
+  assert.deepEqual(looks([{ series }]), [[undefined, "run 3 · k=3 c0 solid"]]);
   assert.deepEqual(
     series.map((s) => [s.x, s.y]),
     [
-      [
-        [1, 1],
-        [0, -1],
-      ],
       [
         [1, 3],
         [0, -3],
@@ -158,7 +145,7 @@ test("what a figure still has to read of its runs: curves, what a run is about, 
     { run: 2, names: ["x"], about: false },
   ]);
   assert.deepEqual(lacking(plot, runs, alone(3), 3), [], "one that isn't in the figure is not read");
-  assert.deepEqual(lacking({ ...plot, kind: "xy", picks: ["", "v"] }, runs, alone(3, 2), 3), [
+  assert.deepEqual(lacking({ ...plot, kind: "xy", picks: ["", "v"] }, runs, choose(NO_FIGURE, [2, 3]), 3), [
     { run: 2, names: ["v"], about: false },
   ]);
   const { t, series } = only(run(1), ["v", "w"]);

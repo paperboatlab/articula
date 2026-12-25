@@ -1281,9 +1281,13 @@ body.dragging-card .library {
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
-.run-diff thead svg {
+.run-diff thead svg:not(.pb-icon) {
   width: 14px;
   height: 4px;
+}
+.run-diff thead .pb-icon {
+  width: 12px;
+  height: 12px;
 }
 .run-diff thead .run-trace {
   stroke-width: 2.5;

@@ -40,7 +40,7 @@ function table() {
 
 test("every op a guest is refused has its control greyed on the page, or is offered by none", () => {
   const { host, run } = table();
-  assert.deepEqual([...run].sort(), ["export", "generate", "runs_remove", "simulate", "transfer"]);
+  assert.deepEqual([...run].sort(), ["export", "generate", "run_pin", "runs_remove", "simulate", "transfer"]);
   assert.ok(host.size > 20, "the table's host rows were read");
   const listed = new Set([...Object.values(CONTROLS).flatMap(([, ...ops]) => ops), ...UNOFFERED]);
   assert.deepEqual(

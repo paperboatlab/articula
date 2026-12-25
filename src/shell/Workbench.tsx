@@ -486,6 +486,7 @@ export function Workbench(o: WorkbenchProps) {
                   onWatch: setWatched,
                   openStop,
                   readOnly,
+                  mayPin: !!place && !readOnly,
                   setChanged,
                   setFigure,
                   setLastRun,

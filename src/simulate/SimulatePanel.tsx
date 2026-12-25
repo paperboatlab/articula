@@ -33,6 +33,7 @@ export type SimulatePanelProps = {
   onWatch: (owner: NotchOwner | null) => void;
   openStop: (f: RunFailure) => void;
   readOnly: string | undefined;
+  mayPin: boolean;
   setChanged: Dispatch<SetStateAction<number>>;
   setLastRun: Dispatch<SetStateAction<TransferRun | null>>;
   setShapeRun: Dispatch<SetStateAction<ShapeRun | null>>;
@@ -61,6 +62,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     onWatch,
     openStop,
     readOnly,
+    mayPin,
     setChanged,
     setFigure,
     setLastRun,
@@ -103,6 +105,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
               onWatch={onWatch}
               onChanged={setChanged}
               readOnly={readOnly}
+              mayPin={mayPin}
               waits={runOff ?? textWaits}
               onStop={(stopped) => dispatch({ type: "messages/stopped", stopped })}
               balanced={!textDirty && (balanced || (!!lastCheck && checkedBalance(lastCheck).kind === "balanced"))}

@@ -1,7 +1,7 @@
 // runCards.test.ts's page: the Simulate pane of Drive with a fake server that keeps runs of Drive and of Rig, and the
 // place for a figure beside it. window.end(time) ends the run asked for, stopped at a time or not; window.theirs() is one
 // that Ada ran; window.rename() gives a part of Drive another name, for the runs from then on, and ?renamed has one that
-// ran since; ?look is a guest who may only look.
+// ran since; ?look is a guest who may only look; ?example has no place for a pinned run; Rig has one of another day.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -18,6 +18,8 @@ const w = window as unknown as {
   how: (stage: string, time?: number) => void;
   theirs: () => void;
   rename: () => void;
+  /** Nothing can be pinned. */
+  full?: boolean;
   asked: { over: Record<string, number>; results: string[]; pictures: string[] };
   toast: Omit<Toast, "id">;
 };
@@ -25,7 +27,7 @@ w.asked = { over: {}, results: [], pictures: [] };
 
 const row = (run: number, over = {}, more: Partial<KeptRun> = {}): KeptRun => ({
   run,
-  at: new Date(2026, 0, 1, 14, 20 + run).getTime(),
+  at: new Date().setHours(14, 20 + run, 0, 0),
   ms: 40 + run,
   start: 0,
   stop: 2,
@@ -34,6 +36,7 @@ const row = (run: number, over = {}, more: Partial<KeptRun> = {}): KeptRun => ({
   version: "a",
   ...more,
 });
+const DAY = new Date(2026, 0, 2, 9, 30).getTime();
 const all: Record<string, KeptRuns> = {
   Drive: {
     runs: [
@@ -44,7 +47,7 @@ const all: Record<string, KeptRuns> = {
     ],
     next: 5,
   },
-  Rig: { runs: [row(1, {}, { failure: { kind: "stopped", time: 0.5 }, stop: 10 })], next: 2 },
+  Rig: { runs: [row(1, {}, { failure: { kind: "stopped", time: 0.5 }, stop: 10, at: DAY, pinned: true })], next: 2 },
 };
 let tell: (model: string, kept: KeptRuns) => void = () => {};
 const change = (model: string, runs: KeptRun[], next = all[model].next) => {
@@ -112,6 +115,13 @@ const actions = {
   runPicture: async (model: string, n: number, name: string) => (
     w.asked.pictures.push(`${model} ${n} ${name}`), curves(model, n, [name])
   ),
+  pinRun: async (model: string, n: number, pinned: boolean) => {
+    if (w.full) throw new Error("the run can't be pinned: the disk is full");
+    change(
+      model,
+      all[model].runs.map((r) => (r.run === n ? { ...r, pinned: pinned || undefined } : r)),
+    );
+  },
   removeRuns: async (model: string, numbers: number[], back?: boolean) => {
     if (back)
       return change(
@@ -149,6 +159,12 @@ const model = {
 const look = location.search.includes("look");
 createRoot(document.getElementById("root")!).render(
   <GuestContext.Provider value={look ? { run: false } : undefined}>
-    <WithFigure actions={actions} model={model} models={["Drive"]} onToast={(t) => ((w.toast = t), 1)} />
+    <WithFigure
+      actions={actions}
+      model={model}
+      models={["Drive"]}
+      mayPin={!location.search.includes("example")}
+      onToast={(t) => ((w.toast = t), 1)}
+    />
   </GuestContext.Provider>,
 );

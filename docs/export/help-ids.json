@@ -1054,6 +1054,16 @@
       "title": "the run's results can't be written to {folder}"
     },
     {
+      "id": "articula.msg.not-pinned",
+      "kind": "message",
+      "title": "the run can't be pinned: {why}"
+    },
+    {
+      "id": "articula.msg.pin-unread",
+      "kind": "message",
+      "title": "the pinned run can't be read from {path}: {why}"
+    },
+    {
       "id": "articula.msg.use-draw",
       "kind": "message",
       "title": "a shared hub saves as you edit: a file isn't changed this way"

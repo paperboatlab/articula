@@ -81,16 +81,19 @@
 //                                                  {op: "progress", id, stage, time?}, stage compiling|simulating, `time`
 //                                                  how far it is; one stopped by `cancel` answers what it had by then,
 //                                                  with `failure` {kind: "stopped", time}
-//   runs      {}                                → {model: {runs: [{run, at, ms, start, stop, rows, over, version?,
-//                                                  failure?, who?, mine?}], next}}  each model's newest 20
+//   runs      {}                                → {model: {runs: [{run, at, ms, start, stop, rows, over, pinned?,
+//                                                  version?, failure?, who?, mine?}], next}}  each model's newest 20
 //                                                  (src/kept.hpp; two of one `version` ran the same model), until another
-//                                                  folder is opened, and the number its next run gets; pushed to every
-//                                                  page as {op: "runs", model, runs, next} when a model's change
+//                                                  folder is opened, those pinned in the folder, and the number its next
+//                                                  run gets; pushed to every page as {op: "runs", model, runs, next} when
+//                                                  a model's change
 //   run_result {model, run, vars?, points?,     → what simulate answered of one of them; {t, series} alone for `vars`,
 //               about?}                            of their rows what a picture `points` across shows; with `about` the
 //                                                  run's {names, parameters, units} too
 //   runs_remove {model, runs, back?}            → {}  deletes those of these numbers, or brings them back while there is
 //                                                  room for them
+//   run_pin   {model, run, pinned}              → {}  writes one into the folder or hub, where it stays (src/pins.hpp),
+//                                                  or takes it out again
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 

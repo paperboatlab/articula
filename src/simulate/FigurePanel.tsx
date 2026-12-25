@@ -2,13 +2,13 @@
 // variable against another, and what stopped it when it didn't reach its end. It is there while a run is open. Of several
 // runs: the table of what they differ in, which has their colours, and a plot for each variable.
 import {
-  clockTime,
   download,
   Icon,
   Key,
   Panel,
   Segmented,
   Select,
+  shortWhen,
   Spinner,
   Tabs,
   type usePanelFit,
@@ -42,7 +42,7 @@ const PLOT_AXES: PlotAxes = { xlabel: TIME, grid: true, legend: { show: true } }
 const ONE_AXES: PlotAxes = { grid: true, legend: { show: false } };
 const LAST_AXES: PlotAxes = { ...ONE_AXES, xlabel: TIME };
 
-/** A plot series' colour from the page's --series-N (the kit's palette), so a run and the one before match. */
+/** A plot series' colour from the page's --series-N (the kit's palette). */
 const seriesColor = (k: number) =>
   typeof document === "undefined"
     ? undefined
@@ -65,6 +65,7 @@ function Differences({ runs, figure, onOut }: { runs: Kept[]; figure: InFigure; 
                     <path d="M0 2h14" className="run-trace" style={runColour(figure.places[r.id])} />
                   </svg>
                   Run {r.id}
+                  {r.pinned && <Icon name="pin" label="Pinned" />}
                 </button>
               </th>
             ))}
@@ -300,7 +301,7 @@ export function FigurePanel({
                 {state && <span className={state.is}> · {state.says}</span>}
               </span>
               <small title={`Simulated in ${row.ms} ms`}>
-                {clockTime(row.at)} · {fmt(row.stop)} s
+                {shortWhen(row.at)} · {fmt(row.stop)} s
               </small>
             </p>
           )}

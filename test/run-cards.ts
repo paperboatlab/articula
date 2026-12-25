@@ -21,3 +21,13 @@ export const press = (page: Page, run: number, too = false) =>
     .locator(".run-list")
     .getByRole("button", { name: new RegExp(`^Run ${run}(?!\\d)`) })
     .click(too ? { modifiers: ["ControlOrMeta"] } : {});
+
+/** Pins a run. Its card shows it at once; it is written when another window has it, or its folder. */
+export const pin = async (page: Page, run: number) => {
+  const card = page.locator(CARD).filter({ has: page.getByText(`Run ${run}`, { exact: true }) });
+  await card.hover();
+  await card.getByRole("button", { name: new RegExp(`^Pin Run ${run}:`) }).click();
+};
+
+/** The runs whose cards are pinned, as a person sees them. */
+export const pinned = (page: Page) => page.locator(`${CARD}.pinned .pb-picture-card-name > b`).allInnerTexts();

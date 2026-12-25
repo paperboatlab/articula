@@ -73,7 +73,8 @@ export type SharedRun = {
   stoppedBy?: { name: string; color: number };
 };
 
-/** A run that the server keeps (server/src/kept.hpp): the newest 20 of each model, until the folder is closed. */
+/** A run that the server keeps (server/src/kept.hpp): the newest 20 of each model, until the folder is closed, and those that
+ *  are pinned, which stay with the folder. */
 export type KeptRun = {
   /** Its number, the next of its model. */
   run: number;
@@ -86,6 +87,7 @@ export type KeptRun = {
   rows: number;
   /** The parameters it had otherwise than the model. */
   over: Record<string, number | boolean>;
+  pinned?: boolean;
   /** Which version of the model it ran: another one after an edit, but not after a block was only moved. */
   version?: string;
   failure?: { kind: string; time?: number };

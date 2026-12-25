@@ -214,6 +214,8 @@ export type Actions = {
   onKeptRuns(fn: (model: string, kept: KeptRuns) => void): () => void;
   /** Deletes some of a model's runs, by their numbers, or brings those back that were. */
   removeRuns(model: string, runs: number[], back?: boolean): Promise<void>;
+  /** Writes a run into the folder, where it stays, or takes it out again. */
+  pinRun(model: string, run: number, pinned: boolean): Promise<void>;
   /** What `simulate` answered of one of them. */
   runResult(model: string, run: number): ReturnType<Actions["simulate"]>;
   /** The curves `vars` of one of them; a variable it lacks is left out. */
@@ -1389,6 +1391,7 @@ export function useStudioStore(
       runCurves: (model, run, vars, about) => omc.read("run_result", { model, run, vars, about }),
       runPicture: (model, run, name) => omc.read("run_result", { model, run, vars: [name], points: 54 }),
       removeRuns: async (model, runs, back) => void (await omc.read("runs_remove", { model, runs, back: !!back })),
+      pinRun: async (model, run, pinned) => void (await omc.read("run_pin", { model, run, pinned })),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
       async heldInputs(model) {
         const as = current.current;

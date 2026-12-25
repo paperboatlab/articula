@@ -36,7 +36,7 @@ export const CONTROLS: Record<string, [keyof typeof WHY, ...string[]]> = {
   "export.folder": ["host", "hub_files"], // the Export dialog's Change…
   "station.serve": ["host", "export", "open_simplicial"], // it answers on the host's own localhost
   "make-machine": ["host", "make_machine"],
-  simulate: ["run", "simulate", "runs_remove"], // and the cards of the runs, which have no × then
+  simulate: ["run", "simulate", "runs_remove", "run_pin"], // and the cards of the runs, which have no × and no pin then
   "file.export": ["run", "transfer"], // Export…, and every Export station…
   "export-as": ["run", "transfer"],
   cpp: ["run", "generate"],

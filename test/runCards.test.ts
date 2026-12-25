@@ -34,6 +34,7 @@ type Win = {
   how: (stage: string, time?: number) => void;
   theirs: () => void;
   rename: () => void;
+  full?: boolean;
   asked: { over: Record<string, number>; results: string[]; pictures: string[] };
   toast: { title: string; actions: { label: string; run: () => void }[] };
 };
@@ -56,7 +57,6 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     const cards = (of = "Drive") => group(of).locator(".pb-picture-card b").allInnerTexts();
     const figure = page.locator(".figure");
     const title = (name: string) => page.getByRole("region", { name, exact: true });
-    const legend = async () => (await figure.locator(".sim-plot").innerText()).split("\n").map((x) => x.trim());
     const now = <K extends keyof Win>(key: K) =>
       page.evaluate((k) => (window as unknown as Record<string, unknown>)[k], key) as Promise<Win[K]>;
     const variable = (name: string) => page.getByRole("checkbox", { name });
@@ -107,8 +107,7 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     assert.equal(await figure.getByRole("alert").count(), 0, "a person stopped it: nothing failed");
     assert.equal(await parameter("J").count(), 0, "the parameters here are Drive's");
 
-    // the next run goes on from the open one; it says how far it is, and its figure opens as it ends, with the run
-    // before dashed
+    // the next run goes on from the open one; it says how far it is, and its figure opens as it ends
     await face("Run 3").click();
     await parameter("J").waitFor();
     await parameter("J").getByRole("button").first().click();
@@ -127,13 +126,8 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     await page.evaluate(() => (window as unknown as Win).end());
     await title("Run 5").waitFor();
     assert.deepEqual((await cards()).slice(0, 2), ["Run 5", "Run 4"]);
-    await figure
-      .getByText("load.w · the run before")
-      .waitFor()
-      .catch(async (e) => {
-        console.log(await legend());
-        throw e;
-      });
+    await figure.locator(".sim-plot").getByText("load.w", { exact: true }).waitFor();
+    assert.equal(await figure.getByRole("table").count(), 0, "it stands alone");
 
     // Stop on the card: what it had by then is there, and nothing failed
     await page.getByRole("button", { name: "Simulate", exact: true }).click();
@@ -362,7 +356,95 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
   }
 });
 
-test("a guest who may only look opens runs and deletes none", { skip: skipPage, timeout: 60_000 }, async () => {
+test("a pinned run stands on top, stays in the figure when the model runs again, and is not cleared", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runpins-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    const wrong: string[] = [];
+    page.on("pageerror", (e) => wrong.push(String(e)));
+    await page.goto(url);
+    const group = (name: string) => page.getByRole("group", { name: "Runs" }).getByRole("group", { name });
+    const card = (name: string, of = "Drive") => group(of).locator(".pb-picture-card", { hasText: name });
+    const face = (name: string) => card(name).locator(".pb-picture-card-face");
+    const cards = () => group("Drive").locator(".pb-picture-card-name > b").allInnerTexts();
+    const title = (name: string) => page.getByRole("region", { name, exact: true });
+    const pin = async (name: string, label: RegExp) => {
+      await card(name).hover();
+      await card(name).getByRole("button", { name: label }).click();
+    };
+    const simulate = async (run: number) => {
+      await page.getByRole("button", { name: "Simulate", exact: true }).click();
+      await card(`Run ${run}`).getByText("starting…").waitFor();
+      const shown = await cards();
+      await page.evaluate(() => (window as unknown as Win).end());
+      await card(`Run ${run}`).locator("time").waitFor();
+      return shown;
+    };
+
+    await face("Run 1").click();
+    await title("Run 1").waitFor();
+    await pin("Run 1", /^Pin Run 1: it is kept, and stays in the figure when you run again$/);
+    await card("Run 1").getByRole("button", { name: "Unpin Run 1" }).waitFor();
+    assert.deepEqual(await cards(), ["Run 1", "Run 4", "Run 3", "Run 2"]);
+    // the new one comes beside it, in the next colour; the one before the new one is not in the figure any more
+    assert.deepEqual(await simulate(5), ["Run 1", "Run 5", "Run 4", "Run 3", "Run 2"]);
+    await title("2 runs").waitFor();
+    await simulate(6);
+    const heads = page.getByRole("table", { name: "What differs" }).locator("thead th");
+    await heads.getByText("Run 6").waitFor();
+    assert.deepEqual(await heads.allInnerTexts(), ["Run 1", "Run 6"]);
+    assert.equal(await heads.nth(0).getByRole("img", { name: "Pinned" }).count(), 1);
+    assert.equal(await heads.nth(1).getByRole("img", { name: "Pinned" }).count(), 0);
+    await shot(page, "run-cards-pinned");
+    // out of the figure, it stays out, and pinned
+    await heads.getByRole("button", { name: "Run 1" }).click();
+    await title("Run 6").waitFor();
+    await simulate(7);
+    await title("Run 7").waitFor();
+    assert.deepEqual((await cards()).slice(0, 2), ["Run 1", "Run 7"]);
+
+    // the group's × leaves it, and says so
+    await group("Drive").hover();
+    await page.getByRole("button", { name: "Delete the runs of Drive that aren't pinned" }).click();
+    await card("Run 7").waitFor({ state: "detached" });
+    assert.deepEqual(await cards(), ["Run 1"]);
+    const toast = await page.evaluate(() => (window as unknown as { toast: { title: string; detail?: string } }).toast);
+    assert.deepEqual([toast.title, toast.detail], ["6 runs of Drive deleted", "Those pinned are kept"]);
+    assert.equal(await page.getByRole("button", { name: /^Delete the runs of Drive/ }).count(), 0);
+
+    // one that can't be written says why, and is not pinned; unpinned, it is one of the others
+    await page.evaluate(() => ((window as unknown as Win).full = true));
+    await pin("Run 1", /^Unpin Run 1$/);
+    await page.getByText("the disk is full").waitFor();
+    await card("Run 1").getByRole("button", { name: "Unpin Run 1" }).waitFor();
+    await page.evaluate(() => ((window as unknown as Win).full = false));
+    await pin("Run 1", /^Unpin Run 1$/);
+    await page.getByRole("button", { name: "Delete the runs of Drive", exact: true }).waitFor({ state: "attached" });
+    // one of another day says its date
+    await group("Rig").getByRole("button", { name: "Rig", exact: true }).click();
+    assert.match(await card("Run 1", "Rig").locator("time").innerText(), /2/);
+    assert.doesNotMatch(await card("Run 1", "Rig").locator("time").innerText(), /:/);
+
+    // in an example there is no place for one
+    await page.goto(`${url}?example`);
+    await card("Run 4").waitFor();
+    assert.equal(await page.getByRole("button", { name: /^(Pin|Unpin) / }).count(), 0);
+    assert.deepEqual(wrong, []);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a guest who may only look opens runs, and pins and deletes none", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runcards-look-"));
   const browser = await launch();
   try {
@@ -371,9 +453,11 @@ test("a guest who may only look opens runs and deletes none", { skip: skipPage, 
     await page.goto(`${url}?look`);
     await page.getByRole("button", { name: /^Run 3/ }).click();
     await page.getByRole("region", { name: "Run 3" }).waitFor();
-    assert.equal(await page.getByRole("button", { name: /^Delete/ }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: /^(Delete|Pin|Unpin)/ }).count(), 0);
+    await page.getByRole("button", { name: "Rig", exact: true }).click();
+    await page.getByRole("group", { name: "Rig" }).getByRole("img", { name: "Pinned" }).waitFor();
     await page.keyboard.press("Delete");
-    assert.equal(await page.getByRole("button", { name: /^Run/ }).count(), 4);
+    assert.equal(await page.getByRole("button", { name: /^Run/ }).count(), 5);
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

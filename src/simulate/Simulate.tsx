@@ -64,6 +64,7 @@ import {
   summary,
   type SolverChoice,
 } from "./solver.ts";
+import { MOVED, takeOver } from "./kept.ts";
 import type { Param, StudioModel } from "../model/types.ts";
 import type { Actions, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../notch/notch.ts";
@@ -618,10 +619,13 @@ const NO_SESSION: Session = {
   said: [],
 };
 
+const NO_SIGNALS: Record<string, Stimulus> = {};
+
 export function Simulate({
   actions,
   model,
   models = [],
+  keyOf = (name) => name,
   onRunningChange,
   onWatch,
   onRun,
@@ -661,6 +665,8 @@ export function Simulate({
   /** The open tabs' models (#73): more than one, and a Select picks which runs. Only open
    *  ones, as omc has a class only once its file is opened. */
   models?: string[];
+  /** What the browser keeps a model's plots, solver and signals under (kept.ts): its file, else its name. */
+  keyOf?: (model: string) => string;
   /** A run is background work: it toasts its start and its end (the kit's useToasts().show). */
   onToast?: (t: Omit<Toast, "id"> & { id?: number }) => number;
   onRunningChange?: (running: boolean) => void;
@@ -678,8 +684,21 @@ export function Simulate({
   // the model's experiment(StopTime), until the field is edited; again when the model or its annotation changes
   const [stop, setStop] = useState(String(model.stopTime ?? 1));
   useEffect(() => setStop(String(model.stopTime ?? 1)), [model.name, model.stopTime]);
-  const [stimuli, setStimuli] = useState<Record<string, Stimulus>>({});
-  const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(target));
+  const kept = keyOf(target);
+  takeOver(target, kept);
+  const [signals, setSignals] = useState<Record<string, Record<string, Stimulus>>>({});
+  const stimuli = signals[kept] ?? NO_SIGNALS;
+  const setStimuli = (v: Record<string, Stimulus>) => setSignals((all) => ({ ...all, [kept]: v }));
+  // a file renamed or moved in Files keeps its signals
+  useEffect(() => {
+    const follow = (e: Event) => {
+      const [from, to] = (e as CustomEvent<[string, string]>).detail;
+      setSignals(({ [from]: was, [to]: _, ...rest }) => (was ? { ...rest, [to]: was } : rest));
+    };
+    window.addEventListener(MOVED, follow);
+    return () => window.removeEventListener(MOVED, follow);
+  }, []);
+  const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(kept));
   // kept in the model (articula#111): its experiment(…) and simulation flags, read back when it opens; on unless the
   // model is an example's (else this browser's)
   const [keep, setKeep] = useState(!readOnly);
@@ -687,7 +706,7 @@ export function Simulate({
   acts.current = actions;
   useEffect(() => {
     let live = true;
-    const saved = loadSolver(target);
+    const saved = loadSolver(kept);
     setSolverState(saved), setKeep(!readOnly && !saved.browser);
     void acts.current.readSetup?.(target).then(
       (read) => {
@@ -699,10 +718,10 @@ export function Simulate({
       () => undefined,
     );
     return () => void (live = false);
-  }, [target]);
-  const setSolver = (v: SolverChoice, kept = keep && own && !readOnly) => {
-    const next = { ...v, browser: kept ? undefined : true };
-    setSolverState(next), saveSolver(target, next);
+  }, [kept]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setSolver = (v: SolverChoice, inModel = keep && own && !readOnly) => {
+    const next = { ...v, browser: inModel ? undefined : true };
+    setSolverState(next), saveSolver(kept, next);
   };
   const [solverOpen, setSolverOpen] = useState(false);
   // what the model had when the setup opened: Done writes it back only when it changed
@@ -817,10 +836,10 @@ export function Simulate({
   const ticket = useRef(0);
   const toastId = useRef<number | undefined>(undefined);
   // the plots, kept per model (articula#119): a tab each; the first one's picks were the one plot's (articula.plot:)
-  const key = `articula.plots:${target}`;
+  const key = `articula.plots:${kept}`;
   const loadPlots = (): Plot[] =>
     readStored(key, isPlots) ?? [
-      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${target}`, isList) ?? [] },
+      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${kept}`, isList) ?? [] },
     ];
   const [plots, setPlotsState] = useState<Plot[]>(loadPlots);
   const [cur, setCur] = useState(0);

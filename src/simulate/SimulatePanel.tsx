@@ -8,12 +8,14 @@ import { IconHead, IconPanel } from "../icon/IconPanel.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { Focus } from "../shell/commands.ts";
 import { HELP } from "../shell/docs.ts";
+import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import { useGuestWhy } from "../shell/guest.ts";
 import type { Doc } from "../shell/workspace.ts";
 import { Split, type View } from "../source/Split.tsx";
 import type { Actions, RunFailure } from "../store/index.tsx";
 import type { Run as TransferRun } from "../transfer/Transfer.tsx";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
+import { keptAs } from "./kept.ts";
 import { Simulate } from "./Simulate.tsx";
 
 import { usePage } from "../state/page.tsx";
@@ -29,6 +31,7 @@ export type SimulatePanelProps = {
   onRunning: (r: boolean) => void;
   onWatch: (owner: NotchOwner | null) => void;
   openStop: (f: RunFailure) => void;
+  place: Place | null | undefined;
   readOnly: string | undefined;
   setChanged: Dispatch<SetStateAction<number>>;
   setFocus: Dispatch<SetStateAction<Focus>>;
@@ -60,6 +63,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     onRunning,
     onWatch,
     openStop,
+    place,
     readOnly,
     setChanged,
     setFocus,
@@ -113,6 +117,11 @@ export function SimulatePanel(o: SimulatePanelProps) {
                 actions={actions}
                 model={model}
                 models={shownDocs.map((d) => d.name)}
+                keyOf={(name) => {
+                  // its file, once it is known whether that is in a hub
+                  const file = name === model.name ? model.file : shownDocs.find((d) => d.name === name)?.file;
+                  return file && place !== undefined ? keptAs(place, file) : name;
+                }}
                 onToast={show}
                 onRunningChange={onRunning}
                 onWatch={onWatch}

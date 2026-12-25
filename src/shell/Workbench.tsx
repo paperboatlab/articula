@@ -465,6 +465,7 @@ export function Workbench(o: WorkbenchProps) {
                   onRunning,
                   onWatch: setWatched,
                   openStop,
+                  place,
                   readOnly,
                   setChanged,
                   setFocus,

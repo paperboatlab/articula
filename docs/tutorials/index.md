@@ -10,7 +10,7 @@ Each tutorial builds one model step by step and shows what you see on the way. S
 | --- | --- | --- |
 | **[[tutorials/rc-circuit\|Build an RC circuit from parts]]** | **[[tutorials/bouncing-ball\|Write a bouncing ball]]** | **[[tutorials/two-tanks\|Make two tanks and a pipe]]** |
 | Place four parts, wire them, and plot how the capacitor charges. | Write a model as text, with an event at each bounce, and compare two balls. | Write a connector, a tank and a pipe, draw their icons, and use them in a diagram. |
-| ![A pendulum in the 3D view, a bar on a joint.](../shots/articula-pendulum-view-light.webp) |  | |
+| ![A pendulum in the 3D view, a bar on a joint.](../shots/articula-pendulum-view-light.webp) | ![Simplicial with the card of a tank, a flow with a Sum, a PID and the tank, and a graph of a level that settles.](../shots/articula-station-for-simplicial-flow-light.webp) | |
 | **[[tutorials/pendulum\|Build a pendulum in 3D]]** | **[[tutorials/station-for-simplicial\|Control a model in Simplicial]]** | |
 | Put a bar on a joint, let it swing, and slow it down with friction. | Make a tank a block in a flow, and let a controller hold its level. | |
 

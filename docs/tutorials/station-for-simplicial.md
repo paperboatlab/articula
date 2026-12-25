@@ -2,13 +2,9 @@
 
 A pump fills a tank that leaks through a drain, and the water should stand at one metre whatever the drain does. You write the tank in Articula, hand it to Simplicial as a *station*, and build the controller around it there.
 
-> [!note] Picture: articula-station-for-simplicial-flow
-> **Shows:** the finished flow in Simplicial, with the level on the Board.
-> **State:** the folder `tank` of this page, with the exported station and a copy of `tank-level.psf` (beside this page); the flow open in Simplicial, the view **Commander**; the card of the tank in the middle of the Station panel; run once.
-> **Crop:** 16:10, the three panels.
-> **Place:** Also in `tutorials/index.md`, table *Tutorials*, second row, column 2, and in `index.md`, table *Featured examples*, column 3.
-> **Alt:** Simplicial with the card of a tank, a flow with a Sum, a PID and the tank, and a graph of a level that settles.
-> **Caption:** The tank from Articula in Simplicial: its properties, the flow around it, and the level that settles at one metre.
+![Simplicial with the card of a tank, a flow with a Sum, a PID and the tank, and a graph of a level that settles.](../shots/articula-station-for-simplicial-flow-light.webp)
+
+*The tank from Articula in Simplicial: its properties, the flow around it, and the level that settles at one metre.*
 
 ## Before you start
 

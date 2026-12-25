@@ -250,10 +250,9 @@ export function parseModifiers(
     shown: Record<string, string> = {};
   const fail = (error: string) => ({ items: [], shown: {}, error });
   for (const p of parts) {
-    // `final J = 2`, `each n = {…}`, `redeclare package Medium = …`: merged at the part as written (no call in it, which
-    // the server's allow-list would refuse there)
+    // `final J = 2`, `each n = {…}`, `redeclare package Medium = …`: merged at the part as written
     const pre =
-      /^((?:(?:each|final)\s+)+|redeclare\s+(?:(?:replaceable|final|each)\s+)*(?:package|model|block|record|function|connector|type|class)\s+)([A-Za-z_]\w*)\s*=\s*([^()]+)$/.exec(
+      /^((?:(?:each|final)\s+)+|redeclare\s+(?:(?:replaceable|final|each)\s+)*(?:package|model|block|record|function|connector|type|class)\s+)([A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(
         p,
       );
     if (pre) {

@@ -582,11 +582,12 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = omc.take_errors();
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
       const std::string expr = in["expr"];
-      if (!allowed(expr)) {
-        out["ok"] = false;
-        out["error"] = words("articula.msg.not-allowed", {{"call", expr.substr(0, expr.find('('))}});
-        out["msg"] = "articula.msg.not-allowed";
-        return wire(out);
+      const std::string cls = edited_class(expr);
+      if (const auto call = refused_call(expr, [&](const std::string& name) { return may_call(omc, cls, name); })) {
+        const std::string named = call->empty() ? trim(expr.substr(0, expr.find('('))) : *call;
+        if (cls.empty()) throw say("articula.msg.not-allowed", {{"call", named}});
+        if (call->empty()) throw say("articula.msg.value-not-read");
+        throw say("articula.msg.value-call", {{"call", named}});
       }
       // an example's models take no edits (paperboat#75): omc would only change them in memory, but the page
       // offers Copy instead, and a save would be refused anyway
@@ -598,7 +599,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
-      const std::string answer = page_call(omc, expr), cls = edited_class(expr);
+      const std::string answer = page_call(omc, expr);
       if (!cls.empty() && answer.starts_with("Error occurred building AST")) throw say("articula.msg.value-not-read");
       if (!cls.empty() && answer != "false" && !answer.empty())
         omc.made(text_of(omc.call("getSourceFile(" + cls + ")")), {cls, expr});

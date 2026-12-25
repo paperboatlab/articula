@@ -233,6 +233,10 @@ class Omc {
   std::string omc_path(const std::string& host) const;
   /** omc's paths in text it wrote itself (a run's log file), as the host's: what its answers get. */
   std::string host_path(const std::string& omc) const;
+  // Whether `cls` is a class of an installed library that runs or writes something when it is called; for a guest who may
+  // not run code, one that reads this computer's files too.
+  bool library_acts(const std::string& cls);
+
   // Where omc runs: the lease's backend, "podman", "docker" or "native".
   std::string mode() const;
 
@@ -245,10 +249,14 @@ class Omc {
   std::unique_ptr<Impl> impl_;
 };
 
-// Whether `expr` may come from a Studio client over articula/0: one call to a function on the
+// What of `expr` may not come from a Studio client over articula/0: nothing when it is one call to a function on the
 // allow-list, whose nested calls are allow-listed too or are annotation
 // records (capitalised: Placement(…), Line(…)) or their `transformation`s. No `:=`, and a `;` only between the rows
-// of a matrix, [0, 1; -2, -3].
+// of a matrix, [0, 1; -2, -3]. Else the name of the call that is kept out, "" when it isn't one call that can be read.
+// In a value of the model, `$Code(…)`, no command of omc's: a call there is of a function of Modelica's own, of a
+// record, or of a class that `function` answers true to.
+using IsFunction = std::function<bool(const std::string& name)>;
+std::optional<std::string> refused_call(std::string_view expr, const IsFunction& function = {});
 bool allowed(std::string_view expr);
 const std::vector<std::string>& allowed_calls();
 

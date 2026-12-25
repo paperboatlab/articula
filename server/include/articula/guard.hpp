@@ -45,6 +45,12 @@ std::vector<std::string> calls_in(std::string_view expr);
 // own included, whatever it does.
 bool runs_a_class(const std::vector<std::string>& calls, const std::set<std::string>& classes);
 
+// Whether a value of the class `model` may call `name`, as it is written there: a function of a class omc holds, or a
+// record's constructor. Looked up as Modelica does, by the classes around `model`, what each extends or stands for, and
+// its imports. Never one of omc's own commands, by whatever name, nor what of an installed library runs something
+// (Omc::library_acts).
+bool may_call(Omc& omc, const std::string& model, std::string_view name);
+
 // Whether omc holds the same code after `expr` as before it: a call that only answers. Any other may have changed it.
 bool keeps_code(std::string_view expr);
 

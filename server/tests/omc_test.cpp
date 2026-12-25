@@ -814,6 +814,38 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   CHECK(mo::allowed("setElementModifierValue(M, body.r_0, $Code((each fixed = true)))"));  // the component dialog
   CHECK_FALSE(
       mo::allowed(R"(setComponentModifierValue(M, t.fileName, $Code(=Modelica.Utilities.Files.loadResourceX("x"))))"));
+  // a value is an expression: Modelica's own functions, records and operators before a bracket, never a command
+  for (const std::string value :
+       {"sqrt(2)", "2*sqrt(2) + max({1, 2})", "if (time > 1) then sin(time) else -(3)", "not (a and (b or c))",
+        "{abs(-x) for x in (1:3)}", "[zeros(2), fill(1, 2)]", "Modelica.ComplexMath.Complex(1, 2)", "sum (/* of */ v)",
+        "String(3) + \"system(1)\"", "Connections.isRoot(a.R)"})
+    for (const std::string& expr :
+         {"setComponentModifierValue(M, k, $Code(=" + value + "))",
+          "setElementModifierValue(M, s, $Code((start = " + value + ", fixed = true)))",
+          "addComponent(p, S, M, modification=$Code((k = " + value + ")), annotate=Placement(visible=true))"}) {
+      INFO(expr);
+      CHECK(mo::allowed(expr));
+    }
+  // the calls it can't tell are asked of omc (guard_test.cpp), by their whole names; what omc runs itself is one of them
+  std::vector<std::string> asked;
+  CHECK_FALSE(mo::refused_call("setElementModifierValue(M, k, $Code(=Lab.area(2) + then .f(sqrt(f(3)))))",
+                               [&](const std::string& name) { return asked.push_back(name), true; }));
+  CHECK(asked == std::vector<std::string>{"Lab.area", ".f", "f"});
+  for (const std::string name :
+       {"system", "readFile", "list", "loadString", "transformation", "experiment", "OpenModelica.Scripting.system",
+        "OpenModelica.Scripting.Any", ".OpenModelica.Scripting.Any", "Modelica.Utilities.System.command"}) {
+    INFO(name);
+    CHECK(mo::refused_call("setComponentModifierValue(M, k, $Code(=2*" + name + "(\"ls\")))") == name);
+    CHECK(mo::refused_call("addComponent(p, S, M, modification=$Code((k = {" + name + "(\"ls\")})))") == name);
+    CHECK_FALSE(mo::allowed("setComponentModifierValue(M, k, $Code(=" + name + "[1](\"ls\")))"));
+  }
+  // as before in what is no such value
+  CHECK(mo::refused_call("setParameterValue(M, k, sqrt(2))") == "sqrt");
+  CHECK(mo::refused_call("setComponentModifierValue(sqrt(2), k, $Code(=1))") == "sqrt");
+  CHECK(mo::refused_call("setComponentModifierValue(M, k, $Code(=1), sqrt(2))") == "sqrt");
+  CHECK(mo::refused_call("setElementModifierValue(M, k, $Code(=1; 2))") == "");
+  CHECK(mo::refused_call("system(\"ls\")") == "system");
+
   CHECK_FALSE(mo::allowed(R"(system("ls"))"));
   CHECK_FALSE(mo::allowed(R"(runScript("x.mos"))"));
   CHECK_FALSE(mo::allowed(R"(getClassNames(); system("ls"))"));
@@ -857,6 +889,10 @@ const std::vector<std::string> smuggled = {
     "setComponentModifierValue(M, s.A, $Code(=[0, 1; 2, 3]; @; [1; 2]))",
     "addComponent(p, S, M, modification=$Code((A = [0; 1]))); @",
     "addComponent(p, S, M, modification=$Code((A = [0; 1]; @)))",
+    // in a value, which is read by its own rule
+    "setComponentModifierValue(M, s.A, $Code(=@))", "setElementModifierValue(M, k, $Code((start = 2*@)))",
+    "setElementModifierValue(M, k, $Code /**/ (= if (true) then .OpenModelica.Scripting.@ else sqrt(@)))",
+    "addComponent(p, S, M, modification=$Code((A = {@})))", "setComponentModifierValue(M, k, $Code(=1), @)",
     // in a matrix: as a row, and straight in one of its rows
     "setParameterValue(M, k, [1; @])", "setParameterValue(M, k, [@; 1])", "setParameterValue(M, k, [1, 2; (3; @), 4])",
     "setParameterValue(M, k, [1; {2; @}])", "setComponentModifierValue(M, s.A, $Code(=[0, 1; @]))",
@@ -915,15 +951,12 @@ TEST_CASE("a matrix's rows pass the allow-list, and no second call with them", "
     CHECK(mo::allowed(expr));
   }
 
-  mo::Omc omc;  // never started: handle() refuses before calling it
   for (const auto& [function, args] : std::vector<std::pair<std::string, std::string>>{
            {"system", "(\"touch x\")"}, {"loadString", "(\"model X end X;\")"}, {"writeFile", "(\"x\", \"y\")"}})
     for (const std::string& way : smuggled)
       for (const std::string& expr : with_call(way, function, args)) {
         INFO(expr);
-        const json answer = op(omc, {{"id", 1}, {"op", "omc"}, {"expr", expr}});
-        CHECK(answer["ok"] == false);
-        CHECK(answer["msg"] == "articula.msg.not-allowed");
+        CHECK_FALSE(mo::allowed(expr));
       }
   CHECK_FALSE(mo::allowed("getVersion(" + std::string(1 << 20, '[') + "1; 2"));  // however long, read once through
 }
@@ -959,7 +992,11 @@ TEST_CASE("omc takes a matrix by its rows, and a second call only past the allow
     for (const std::string& expr : with_call(way, "writeFile", "(\"" + made + "\", \"x\")")) {
       INFO(expr);
       const auto there = [&] { return omc.call("regularFileExists(\"" + made + "\")") == "true"; };
-      CHECK(asks(expr)["msg"] == "articula.msg.not-allowed");
+      const json answer = asks(expr);
+      CHECK(answer["ok"] == false);
+      const std::string msg = answer["msg"];
+      CHECK((msg == "articula.msg.not-allowed" || msg == "articula.msg.value-call" ||
+             msg == "articula.msg.value-not-read"));
       CHECK_FALSE(there());
       try {
         omc.call(expr);

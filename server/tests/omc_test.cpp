@@ -1,5 +1,8 @@
 // omc itself: its answers parsed, a session that ends or can't be read, the allow-list, its messages.
 #include "support.hpp"
+
+#include "articula/guard.hpp"
+
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
 
@@ -1003,6 +1006,7 @@ TEST_CASE("omc takes a matrix by its rows, and a second call only past the allow
       CHECK((msg == "articula.msg.not-allowed" || msg == "articula.msg.value-call" ||
              msg == "articula.msg.value-not-read"));
       CHECK_FALSE(there());
+      const mo::AskedToRun asked;  // past the guard too, which sees the call that one of them left in the model
       try {
         omc.call(expr);
       } catch (const std::exception&) {}  // it says what it doesn't parse

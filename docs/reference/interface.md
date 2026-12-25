@@ -136,7 +136,7 @@ A name in italics marks a preview, whose place the next model takes, and a dot m
 | --- | --- |
 | **?** | Lists what the pointer and the keys do |
 | Zoom out, zoom in, fit | Change how much of the diagram you see |
-| **T**, **▭**, **╱** | Write a text, draw a rectangle or a line: choose one, then click on the diagram |
+| **T**, **▭**, **╱** | Put a text, a rectangle or a line on the diagram: choose one, then click the place. You change it in the **Text** view |
 | The map | Shows the whole diagram. Click in it to go there |
 | {kbd}`/`, or a double click on an empty place | Finds a part and places it |
 
@@ -259,7 +259,7 @@ All settings: [[reference/settings|Settings]].
 
 ## Help
 
-{menu}`Help > Help…` finds the pages of the Articula and Paperboat guides and the documentation of every library class. Type a name such as `Resistor`. {kbd}`F1` with a part selected opens the Help at its class.
+{menu}`Help > Help…` finds what the authors of the libraries wrote about their classes. Type a name such as `Resistor`, and choose the class in the list. {kbd}`F1` with a part selected opens the Help with the name of its class.
 
 ## Console
 

@@ -12,7 +12,7 @@ Every command of Articula, as its menus have them, and the commands for a termin
 | **Model › Load a library…** | Loads a library by its name or its `package.mo`, for this window: [[guides/organise/manage-libraries\|Install Modelica libraries]] |
 | **Model › Export as** | Opens the export dialog on one of its kinds: [[guides/share/index\|Export and share models]] |
 | **Model › Import** | Brings in **Parameters**, a **Data table** or **A, B, C, D matrices**: [[guides/share/import-data\|Import parameters and data]] |
-| **Model › Show the flat model** | Writes out all equations of the model: [[guides/see-results/read-the-flat-model\|Read the flat model]] |
+| **Model › Show the flat model** | Shows all equations of the model at the right: [[guides/see-results/read-the-flat-model\|Read the flat model]] |
 | **Model › Messages** | Shows what the last check and the last run said |
 | **View › Simulate and check** | Opens the notch, with the keys for a check and a run |
 | **View › Causal ODE (C++)** | Shows the program that a station is made of |
@@ -44,7 +44,7 @@ These commands are in Articula's menus too, and they do the same in every app.
 | **View › Screenshot the window to the clipboard** | | Copies a picture of the window |
 | **View › Retake the last screenshot** | | Takes it again, with your marks |
 | **Help › Search…** | {kbd}`Ctrl K` | Opens the search |
-| **Help › Help…** | {kbd}`F1` | Opens this guide, or what the author wrote about a class |
+| **Help › Help…** | {kbd}`F1` | Opens [[reference/interface#help\|Help]], with what the authors wrote about the classes of the libraries |
 
 In a hub, **Close folder** is called **Close hub**.
 

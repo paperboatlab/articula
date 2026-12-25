@@ -91,6 +91,7 @@ The export names what it finds, and writes no file.
 | In the model | The message says | What to do |
 | --- | --- | --- |
 | `sample()`, a clock, or a part that has one | *it uses sample(), a sampled or clocked part* | Leave the sampled part out of the model and build it in the flow |
+| Bodies in space with the usual `World`, or a `BodyBox` | *it has \<arrayOfEquations\> equations* | Set `animateWorld = false` and take `BodyShape`, as [above](#library-parts-in-a-station) |
 | `delay()`, `spatialDistribution()` | *it uses delay()* | Put a [Transport Delay](pb:simplicial/reference/blocks/continuous/transport_delay) into the flow |
 | An `algorithm` section in a model, or an `initial algorithm` | *it has \<algorithm\> equations* | Write equations |
 | A function written in Modelica | *calls f()* | If it is one formula, add `annotation(Inline = true)` to the function |

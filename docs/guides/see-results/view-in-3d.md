@@ -16,7 +16,7 @@ When a model is built from the **MultiBody** parts of the Modelica Standard Libr
 2. Press {kbd}`Ctrl R` to simulate it.
 3. Choose **3D** at the top right of the model.
 
-The motion starts by itself: the two arms fall from the horizontal and swing, again and again. {kbd}`Space` stops and starts them (1). Drag the slider (2) to go to a moment, or press the key beside **Play** to go on step by step. **Speed** (3) plays the motion at half, double or five times its real speed.
+The motion starts by itself: the two arms fall from the horizontal and swing, again and again. Click in the view, and {kbd}`Space` stops and starts them (1). Drag the slider (2) to go to a moment, or press the key beside **Play** to go on step by step. **Speed** (3) plays the motion at half, double or five times its real speed.
 
 ## Look around
 

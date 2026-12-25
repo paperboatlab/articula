@@ -47,7 +47,8 @@ articula export --from-pst tank.pst
 | Problem | Cause and fix |
 | --- | --- |
 | *… can't be a station yet: …* | The model uses something that has no place in a station, for example a `delay`, or a table that is read from a file. The message names it, and [[reference/export-station#what-a-station-cannot-take\|What a station cannot take]] has the whole list. |
-| *only a model or a block can be exported to a Paperboat station* | You have a package, a connector or a function open. Open the model. |
+| **Station** is grey: *add a public parameter or an input/output first* | The model has nothing that a flow could use. [[guides/write/choose-the-interface\|Choose inputs and outputs]] shows how to add them. |
+| **Station** is grey: *only a model or a block can be exported to Paperboat* | You have a package, a connector or a function open. Open the model. |
 | *the station isn't packed: …* | The build failed, and the message says why. It runs in a container, so Podman or Docker must be installed. |
 | *Simplicial isn't installed* | Install it from the **Apps** page of the Launcher. |
 

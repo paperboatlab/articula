@@ -62,9 +62,21 @@ Drag a part to move it. These keys work on the selected parts; hold {kbd}`Ctrl` 
 
 The wheel zooms, and dragging the empty diagram moves it. The keys at the foot of the diagram zoom too, and fit the whole model into the view.
 
-With the three tools at the foot (4) you write a text, or draw a rectangle or a line, for example a frame around the electrical side of a motor. Choose the tool, then click on the diagram.
-
 Every diagram has its own history. When you come back to a model, {kbd}`Ctrl Z` still takes back what you did there before.
+
+## Add a note or a frame
+
+The three tools at the foot (4) put a text, a rectangle or a line on the diagram. Choose one, then click the place. A new text says *A note*.
+
+These drawings have no handles. You change their words, place and size in the **Text** view, at the end of the model. This draws a frame with a title around the resistor and the capacitor of a circuit:
+
+```modelica
+annotation(Diagram(graphics = {
+  Rectangle(extent = {{120, -45}, {290, -205}}),
+  Text(extent = {{120, -25}, {180, -40}}, textString = "Filter")}));
+```
+
+Each `extent` gives two opposite corners, x and y, in the same units as the places of the parts. To remove a drawing, delete its entry.
 
 ## Arrays and optional parts
 

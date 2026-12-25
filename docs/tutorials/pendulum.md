@@ -57,7 +57,7 @@ A wire between such parts is a rigid joint. The left side of the joint can't mov
 2. Press {kbd}`Ctrl R`.
 3. When the run is done, choose **3D** at the top right.
 
-The arm falls from the horizontal, swings through and comes up on the other side, just as high. It leaves the picture there, because the view is fitted to the first moment: turn the wheel to step back. Drag to look from another side. {kbd}`Space` stops the arm and starts it again.
+The arm falls from the horizontal, swings through and comes up on the other side, just as high. It leaves the picture there, because the view is fitted to the first moment: turn the wheel to step back. Drag to look from another side. After that, {kbd}`Space` stops the arm and starts it again.
 
 For the numbers, look at the list below the plot. Articula has ticked three accelerations of the arm there. They belong to the end at the joint, which doesn't move, so untick them under `arm`, and tick `phi` under `joint`. The angle goes from 0 to −3.14 rad, half a turn, and back in 1.37 seconds, again and again, because nothing takes energy away. It is negative because a turn from x towards y counts as positive, and the arm falls the other way.
 

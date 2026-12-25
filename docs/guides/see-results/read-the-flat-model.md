@@ -4,14 +4,16 @@ The flat model is what OpenModelica solves: one list of all variables and all eq
 
 ## Open the flat model
 
-Choose {menu}`Model > Show the flat model`. It opens at the right, beside the diagram, and follows the model as you change it. You can't edit it; **Copy** puts it on the clipboard.
+The flat model stands at the right of the diagram, above the plots. If you see only plots there, choose {menu}`Model > Show the flat model`. **Source**, at the top, gives it the whole height.
+
+It follows the model as you change it. You can't edit it; **Copy** puts it on the clipboard.
 
 ## See what the wires do
 
 This is part of the flat model of the circuit in [[tutorials/rc-circuit|Build an RC circuit from parts]], a source `V1`, a resistor `R1`, a capacitor `C1` and a ground `G1`. Each wire has become two kinds of equations. The voltages at its ends are equal, and the currents that flow into the joined pins add up to zero:
 
 ```modelica
-  R1.n.v = C1.p.v;
+  C1.p.v = R1.n.v;
   C1.p.i + R1.n.i = 0.0;
 ```
 
@@ -37,7 +39,7 @@ Its temperature coefficient `alpha` is 0 until you set it, so here it is a plain
 
 ## See the equations of a station
 
-**Causal ODE (C++)**, beside **Flat model**, shows the C++ code that Articula writes when you export the model as a [[concepts/stations|station]]. It holds the same equations in the order in which they are computed, each one giving the value of one variable. When a model can't become a station, this is where you read why.
+**Causal ODE (C++)**, beside **Flat model**, shows the C++ code that Articula writes when you export the model as a [[concepts/stations|station]]. It opens on the file with the equations. They are the same ones, in the order in which they are computed, each giving the value of one variable. When a model can't become a station, this is where you read why.
 
 ## See also
 

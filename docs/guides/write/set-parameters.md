@@ -32,7 +32,7 @@ The motor in the picture has its data at the top of the model, where you find an
 
 In `resistor(R = R)` the first `R` belongs to the resistor, the second to the model.
 
-Choose **=** beside a field to join it to a parameter. The list shows the parameters of the model; pick one, or type the name of a new one, choose **public** or **private**, and press **New**. A public parameter can be changed before a run and becomes a property of an exported station. A private one stays inside the model. **×** takes the link away and leaves the number.
+Choose **=** beside a field to join it to a parameter. The list shows the parameters of the model: pick one, or type the name of a new one and press **New**. The new one gets the number of the field for its value. The key **public** beside its name turns into **private** with a click. A public parameter can be changed before a run and becomes a property of an exported station; a private one stays inside the model. **×** takes the link away and leaves the number.
 
 ## Set start values and everything else
 
@@ -44,7 +44,7 @@ Choose **=** beside a field to join it to a parameter. The list shows the parame
 > **Alt:** The dialog of an inertia with its moment of inertia and the start values of its angle and speed.
 > **Caption:** A double click opens every parameter of a part, with its start values.
 
-Double-click the part to open all its parameters, in the tabs and groups that its authors chose, each with a few words of explanation. **×** beside a value goes back to that of the class.
+Double-click the part to open all its parameters, in the tabs and groups that its authors chose, each with its unit and a few words of explanation. **×** beside a value goes back to that of the class.
 
 A part that stores something has **start** values too, under **Initialization**. A run begins there when **fixed** is on: the load in the picture starts at the angle 0, at rest. With **fixed** off, the number is only a first guess, and OpenModelica may choose another start.
 
@@ -63,6 +63,7 @@ For an array of parts, the popover asks how to read a value: **each** gives ever
 | *Not a number: write 1000, 1k or 4.7m.* | The field takes numbers. For a formula such as `2 * R`, open the dialog with a double click. |
 | *not allowed: setComponentModifierValue …* | The value calls a function, such as `sqrt(2)`. The dialog takes numbers, names and formulas without a call. Write this one in the **Text** view. |
 | A field shows an expression that you can't change | It was written in the text. Change it there. |
+| The unit beside a field doesn't fit the part, for example K at the time constant `T` of a `FirstOrder` | The popover goes by the letter of the parameter. Double-click the part: the dialog shows the unit that the class declares, here s. |
 | The notch says that a parameter *needs a value* | The class has no default for it. Click the part and type one. |
 
 ## See also

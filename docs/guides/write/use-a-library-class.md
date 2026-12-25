@@ -27,7 +27,7 @@ equation
   J*a = flange_a.tau + flange_b.tau;
 ```
 
-**Diagram** at the top shows the parts of a class that is built from others. **Documentation** in the card's menu opens what the authors wrote about it; {kbd}`F1` with a part selected on the diagram opens the same text.
+**Diagram** at the top shows the parts of a class that is built from others. **Documentation** in the card's menu opens **Help** with the name of the class: choose the class in the list to read what its authors wrote. {kbd}`F1` with a part selected on the diagram does the same.
 
 ## Extend a class
 
@@ -35,7 +35,7 @@ Extend a class when it does what you need and you only want to add to it. This m
 
 1. On the card of `Inertia` in `Modelica.Mechanics.Rotational.Components`, choose **⋮** and **Extend into a new model…**.
 2. Type `Flywheel` under **Name** and choose **Extend**.
-3. In the new file, add the line with `E` and press {kbd}`Ctrl S`:
+3. In the new model, choose **Text**, add the line with `E` and press {kbd}`Ctrl S`:
 
 ```modelica
 model Flywheel
@@ -62,7 +62,7 @@ An open library class has the same two choices, **Duplicate…** and **Extend…
 | Problem | Cause and fix |
 | --- | --- |
 | The Library doesn't show a class that you know is there | The Library lists ready parts, and leaves out the interfaces, icons, types and examples of a library. Type the full name of such a class as the **base class** of a new one, as in [[guides/write/make-a-class\|Make a model or another class]]. |
-| The whole library is missing | Install it: [[guides/organise/manage-libraries\|Install Modelica libraries]]. |
+| The whole library is missing | Load it with {menu}`Model > Load a library…`. If you don't have it yet, [[guides/organise/manage-libraries\|install it]] first. |
 
 ## See also
 

@@ -17,7 +17,7 @@ A simulation computes every variable of a model from a start time to a stop time
 2. Type the stop time in seconds (2).
 3. Press **Simulate** (1), or {kbd}`Ctrl R` from anywhere.
 
-A line under the plot says *compiling…*, then *simulating…* with the time that has passed, and at the end how long the run took. The first run plots up to three variables; tick others in the list to add them. [[guides/see-results/plot-results|Plot results]] shows how.
+A line above the plot says *compiling…*, then *simulating…* with the time that has passed, and at the end how long the run took. The first run plots up to three variables; tick others in the list to add them. [[guides/see-results/plot-results|Plot results]] shows how.
 
 The mass in the picture hangs on a spring and is let go 10 cm from rest. After five seconds it still swings 3 cm to each side, after ten seconds less than 1 cm.
 

@@ -68,7 +68,7 @@ The sheet **Variables** lists the parameters, constants and variables that the m
 | --- | --- |
 | `Line`, `Rectangle`, `Ellipse`, `Polygon`, `Text` | Drawn. You change them in the **Icon** view, where an ellipse with a start and an end is an **arc** |
 | `Bitmap` | Not drawn |
-| `%J` in a text | The value of the parameter `J` of each part. `%%` is a percent sign |
+| `%J` in a text | The value of the parameter `J` of each part. In the **Icon** view you type it as `{J}`. `%%` is a percent sign |
 | `%name` in a text | Left out, because the name stands under every tile |
 | Another word with `%`, such as `%class` | The text isn't drawn |
 | `visible` | `true`, `false`, a Boolean parameter, or `not` with one. With any other condition the shape isn't drawn |

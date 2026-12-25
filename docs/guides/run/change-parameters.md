@@ -20,7 +20,7 @@ Run the example *02 Mass-spring-damper* once. Then give it four times the dampin
 
 Both runs are in the plot, the new one solid and the earlier one dashed (1). With the stronger damper the mass has come to rest after five seconds; before, it was still 3 cm away.
 
-Change as many parameters as you like before a run. The notch counts them, as in *Re-simulate · 2 changed*, and **Revert** takes the fields back to the values of the run you see.
+Change as many parameters as you like before a run. The notch counts them, as in *Re-simulate · 2 changed*. **Revert**, the arrow that turns back, takes the fields back to the values of the run you see.
 
 ## Keep a value, or leave it
 

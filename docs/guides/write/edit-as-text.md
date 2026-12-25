@@ -22,7 +22,7 @@ equation
 end Coffee;
 ```
 
-The unit then stands beside the value wherever Articula asks for it, and an exported station shows the words to the person who uses it.
+The unit and the words then stand beside the value in the dialog of the part, and an exported station shows them to the person who uses it.
 
 ## Find and repair a mistake
 
@@ -33,7 +33,7 @@ The unit then stands beside the value wherever Articula asks for it, and an expo
 > **Alt:** A line of a model underlined, with a message and a key that adds the semicolon.
 > **Caption:** The line with the mistake is marked. **Add ;** repairs it.
 
-When you stop typing for a moment, OpenModelica reads the text. A mistake gets a dot at the left of its line, and the place is underlined. Point at it to read what is wrong.
+When you stop typing for a moment, OpenModelica reads the text and underlines the place of a mistake. Point at it to read what is wrong.
 
 In the picture, the semicolon after the equation is missing. OpenModelica stumbles over it only at the next word, `end Coffee` on the line below. Articula marks the place where the semicolon belongs, and **Add ;** in the message puts it there.
 

@@ -90,7 +90,7 @@ equation
 end Thermostat;
 ```
 
-Run it to 60 seconds, and the line under the plot says *simulating…* for as long as you wait. The room reaches 20 degrees after ten seconds. There the heater goes off, the room is colder at once, the heater goes on again. The solver stops at each switch, and gets no further. Press **Stop**. To find the moment, try shorter stop times: to 9 seconds the run ends as it should, to 11 it doesn't.
+Run it to 60 seconds, and the line above the plot says *simulating…* for as long as you wait. The room reaches 20 degrees after ten seconds. There the heater goes off, the room is colder at once, the heater goes on again. The solver stops at each switch, and gets no further. Press **Stop**. To find the moment, try shorter stop times: to 9 seconds the run ends as it should, to 11 it doesn't.
 
 Leave a gap between the two switches:
 

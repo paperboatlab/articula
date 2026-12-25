@@ -4,6 +4,7 @@
 // needs the built page (npm run build) and server (npm run build:server), and most need omc (paperboat's omc runtime).
 // Skipped without them.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
@@ -120,6 +121,16 @@ export async function startServer(
   return { port, url: `http://127.0.0.1:${port}/`, process: server };
 }
 
+/** Ends a server and waits until it has ended: until then it writes in the folder that the test deletes. */
+export async function stop(server: ChildProcess) {
+  if (server.exitCode !== null || server.signalCode !== null) return;
+  const ended = once(server, "exit");
+  server.kill();
+  const stuck = setTimeout(() => server.kill("SIGKILL"), 10_000);
+  await ended;
+  clearTimeout(stuck);
+}
+
 /** The environment of a server in a test's folder `tmp`: its own XDG_CONFIG_HOME and ARTICULA_WORKSPACE there. */
 export const serverEnv = (tmp: string, more: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
   ...process.env,
@@ -150,7 +161,7 @@ export async function startApp(
   let server: Server | undefined, browser: Browser | undefined;
   const close = async () => {
     await browser?.close();
-    server?.process.kill();
+    if (server) await stop(server.process);
     fs.rmSync(tmp, { recursive: true, force: true });
   };
   try {

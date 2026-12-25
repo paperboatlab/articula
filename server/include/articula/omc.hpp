@@ -17,6 +17,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -108,7 +109,7 @@ class Omc {
   void set_project(const std::filesystem::path& project, bool writable = true);
   std::filesystem::path project() const;  // that folder
   /** End the call in flight (a long simulate): it fails with "cancelled", and the next call
-      starts a new session. Safe from any thread. */
+      starts a new session. Safe from any thread; from `ending`, where it is to be one work's call. */
   void cancel();
   /** A run's processes in a container (a Mac's are in podman's VM, where Articula can't see them): paperboatd's
       runtime.cancel sends them SIGTERM, and the session, with what it loaded, stays. How many; -1 when it can't (no
@@ -130,7 +131,36 @@ class Omc {
   // and the log says so.
   static constexpr std::chrono::milliseconds kToItsEnd = std::chrono::milliseconds::max();
   // Keeps omc for this thread while what it returns lives: no other request's call comes between two of its own.
-  std::unique_lock<std::recursive_mutex> alone();
+  std::unique_lock<std::recursive_timed_mutex> alone();
+
+  // A piece of work that a person can stop: the calls this thread makes while it lives. Once `stop` is asked, none of
+  // them is made any more, nor waits for its turn: OmcError "cancelled".
+  class Work {
+   public:
+    explicit Work(std::stop_token stop);
+    ~Work();
+    Work(const Work&) = delete;
+    Work& operator=(const Work&) = delete;
+
+   private:
+    std::stop_token before_;
+  };
+  // A call that takes back what a piece of work did (a class it made, an option it set), made as this goes: also when
+  // the work was stopped, or failed. Not in a new session, which has none of it.
+  class Undo {
+   public:
+    Undo(Omc& omc, std::string expr);
+    ~Undo();
+    Undo(const Undo&) = delete;
+    Undo& operator=(const Undo&) = delete;
+
+   private:
+    Omc& omc_;
+    std::string expr_;
+  };
+  // Runs `end`, which ends what omc is at, if that is a call of `work` (an empty one: of no work, or nothing at all).
+  // No other call begins meanwhile. False: it isn't.
+  bool ending(const std::stop_token& work, const std::function<void()>& end);
 
   // The code omc holds, where evaluating it takes the person's word (guard.hpp, allow.hpp).
   struct Held {
@@ -214,6 +244,7 @@ class Omc {
 
   OmcState state() const;
   std::string version() const;  // "OpenModelica 1.27…" once started, else ""
+  bool up() const;              // a session runs: none before the first call, nor after a Stop that ended it
   // Why omc failed (OmcState::Failed), in paperboatd's words: "paperboatd: no backend can run omc@…"; else "".
   std::string error() const;
   // Called (from the calling thread) on every state change.

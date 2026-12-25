@@ -15,9 +15,12 @@ import type { LibTab } from "./strip.ts";
 import type { TrashList } from "./trash.ts";
 import type { GitState, Workspace, WorkspaceEntry } from "./workspace.ts";
 
+/** A part that a double-click in the Library added, and its note `id`, whose Remove takes that part back. */
+export type AddedPart = { id: number; name: string; model: string; file?: string; seen?: boolean };
+
 export type FilesRailProps = {
   actions: Actions;
-  added: RefObject<{ id: number; model: string; file?: string } | null>;
+  added: RefObject<AddedPart[]>;
   api: StudioApi | null;
   checkAll: (pkg: string, load?: string) => Promise<void>;
   checkMarks: Record<string, boolean>;
@@ -176,7 +179,6 @@ export function FilesRail(o: FilesRailProps) {
             // a double-click adds: it says so, and Remove takes that part back (not whatever was done last: Undo would),
             // in the model it was added to: the toast goes when that model does, and after a while
             api.select([name]);
-            const where = { model: model.name, file: model.file };
             const id = show({
               ...toast("articula.msg.part-added", { name, model: model.name, class: cls }),
               actions: [
@@ -184,12 +186,12 @@ export function FilesRail(o: FilesRailProps) {
                   label: "Remove",
                   run: () => {
                     notes.dismiss(id);
-                    if (added.current?.id === id && api.model.name === where.model) void actions.remove([name], []);
+                    if (added.current.some((one) => one.id === id)) void actions.remove([name], []);
                   },
                 },
               ],
             });
-            added.current = { id, ...where };
+            added.current.push({ id, name, model: model.name, file: model.file });
             setTimeout(() => notes.dismiss(id), 10_000);
           })
         }

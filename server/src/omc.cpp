@@ -343,9 +343,13 @@ std::string_view name(OmcState state) {
   return "failed";
 }
 
+// Whose calls this thread makes (Omc::Work), and whether it takes back what they did (Omc::Undo).
+thread_local std::stop_token its_work;
+thread_local bool undoing = false;
+
 struct Omc::Impl {
   Options options;
-  std::recursive_mutex mutex;  // the queue: one request in flight, held from its check (judge) to its answer
+  std::recursive_timed_mutex mutex;  // the queue: one request in flight, held from its check (judge) to its answer
   // the paperboatd connection (the lease lives as long as it stays open) and <ipc>/runtime.sock, paperboat-runtime/0;
   // atomic, as a stop cuts them from its own thread while a start waits on them
   std::atomic<int> control = -1;
@@ -837,9 +841,39 @@ struct Omc::Impl {
     });
   }
 
+  static void refuse_stopped() {
+    if (!undoing && its_work.stop_requested()) throw OmcError("cancelled");
+  }
+  // The queue's lock, once it is this thread's turn: work that was stopped waits for none.
+  std::unique_lock<std::recursive_timed_mutex> turn() {
+    std::unique_lock lock(mutex, std::defer_lock);
+    do refuse_stopped();
+    while (!lock.try_lock_for(100ms));
+    return lock;
+  }
+  // Whose call omc works on. It changes under `ending`, so a Stop that looks at it and ends the call ends no other.
+  std::mutex ending;
+  std::stop_token at_work;
+  struct AtWork {
+    Impl& impl;
+    std::stop_token before;
+    explicit AtWork(Impl& i) : impl(i) {
+      std::lock_guard lock(impl.ending);
+      before = std::exchange(impl.at_work, undoing ? std::stop_token() : its_work);
+    }
+    ~AtWork() {
+      std::lock_guard lock(impl.ending);
+      impl.at_work = before;
+    }
+    AtWork(const AtWork&) = delete;
+    AtWork& operator=(const AtWork&) = delete;
+  };
+
   // `check`: run with the session up, right before `expr` is sent, and again in each new session; it throws to refuse.
   std::string call(std::string_view expr, std::chrono::milliseconds timeout, const std::function<void()>& check = {}) {
-    std::lock_guard lock(mutex);
+    const auto lock = turn();
+    const AtWork at_work_now(*this);
+    if (undoing && runtime < 0) return "";
     // what was judged of the code, and its class names, are forgotten once a call that may change it is through: its own
     // check looks before it does
     struct Forgets {
@@ -876,6 +910,7 @@ struct Omc::Impl {
           if (session != sessions) continue;  // omc started again under the check
         }
         cancelled = false;
+        refuse_stopped();  // while the session started
         if (auto out = load(expr, timeout)) {
           restarts = 0;
           if ((expr.starts_with("loadModel(") || expr.starts_with("loadFile(")) && *out == "true")
@@ -1032,7 +1067,7 @@ bool Omc::allow_code(const std::string& key) {
 }
 
 void Omc::allow_code() {
-  const std::lock_guard lock(impl_->mutex);
+  const auto lock = impl_->turn();
   if (const Held now = look(false); !now.key.empty()) {
     allow::allow(now.key, impl_->options.project, now.files);
     if (guests_may_run()) look(false);
@@ -1146,7 +1181,7 @@ bool Omc::changed_outside(const fs::path& file) {
 }
 
 void Omc::read_again() {
-  const std::lock_guard lock(impl_->mutex);
+  const auto lock = impl_->turn();
   if (impl_->runtime < 0) return;  // a new session reads the files as they are
   try {
     if (impl_->read_again([&] { return installed_libraries(*this, impl_->options.project, impl_->library_places()); },
@@ -1195,7 +1230,7 @@ void Omc::refuse_class_call(std::string_view expr) {
 }
 
 std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) {
-  const std::lock_guard lock(impl_->mutex);
+  const auto lock = impl_->turn();
   // the library's names are read beside omc's own load of it: the first model read waits the less
   if (expr.starts_with("loadModel(Modelica"))
     impl_->read_ahead(installed_libraries(*this, impl_->options.project, impl_->library_places()));
@@ -1209,14 +1244,35 @@ std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) 
 }
 
 bool Omc::library_acts(const std::string& cls) {
-  const std::lock_guard lock(impl_->mutex);
+  const auto lock = impl_->turn();
   const std::string file = parse_value(call("getSourceFile(" + cls + ")")).atom;
   const std::vector<fs::path> libraries = installed_libraries(*this, impl_->options.project, impl_->library_places());
   return std::ranges::any_of(libraries, [&](const fs::path& dir) { return file.starts_with(dir.string()); }) &&
          impl_->acting(libraries).contains(cls.substr(cls.rfind('.') + 1));
 }
 
-std::unique_lock<std::recursive_mutex> Omc::alone() { return std::unique_lock(impl_->mutex); }
+std::unique_lock<std::recursive_timed_mutex> Omc::alone() { return impl_->turn(); }
+
+Omc::Work::Work(std::stop_token stop) : before_(std::exchange(its_work, std::move(stop))) {}
+Omc::Work::~Work() { its_work = std::move(before_); }
+
+Omc::Undo::Undo(Omc& omc, std::string expr) : omc_(omc), expr_(std::move(expr)) {}
+Omc::Undo::~Undo() {
+  if (expr_.empty()) return;
+  const bool before = std::exchange(undoing, true);
+  try {
+    omc_.call(expr_);
+  } catch (const std::exception&) {  // omc went away, and what it held with it
+  }
+  undoing = before;
+}
+
+bool Omc::ending(const std::stop_token& work, const std::function<void()>& end) {
+  std::lock_guard lock(impl_->ending);
+  if (impl_->at_work != work) return false;
+  end();
+  return true;
+}
 
 void Omc::shutdown() {
   impl_->shutting_down = true;
@@ -1301,6 +1357,7 @@ OmcState Omc::state() const {
   std::lock_guard lock(impl_->state_mutex);
   return impl_->state;
 }
+bool Omc::up() const { return impl_->runtime >= 0; }
 std::string Omc::version() const {
   std::lock_guard lock(impl_->state_mutex);
   return impl_->version;

@@ -536,13 +536,19 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   const std::string op = in.value("op", "");
   // Cancel comes on its own connection while a run holds this one; it never asks omc anything.
   if (op == "cancel") {
-    // a shared hub's stops the run that goes: one's own, or the one the page names, having asked
-    const json named = in.value("run", json());
-    const bool stops =
-        !shared || server_state().runs.stop(session.person,
-                                            named.is_number_integer() ? std::optional(named.get<int>()) : std::nullopt);
+    // an export, by the name its page gave it: one's own alone. Else the run that goes; a shared hub's is one's own, or
+    // the one the page names, having asked
+    auto& stops = server_state().stops;
+    const json named = in.value("run", json()), job = in.value("job", json());
+    const bool an_export = job.is_string();
+    const auto work = an_export ? stops.job(session.person, job) : stops.run();
+    const auto the_run = [&] {
+      const auto n = named.is_number_integer() ? std::optional(named.get<int>()) : std::nullopt;
+      return !shared || (work && server_state().runs.stop(session.person, n));
+    };
+    const bool may = an_export ? work.has_value() : the_run();
     out["ok"] = true;
-    out["result"] = stops ? op_cancel(omc) : json{{"stopped", 0}};
+    out["result"] = may ? op_cancel(omc, work) : json{{"stopped", 0}};
     return wire(out);
   }
   const auto known = ops().find(op);
@@ -677,10 +683,10 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   // If an op already read the messages (errors() or its own drain), keep that read. The disk-only ops never start omc
   // for it.
   const bool disk_only = entry && entry->disk_only;
-  // a never-started omc has said nothing, nor has one just ended (the next call starts it). A shared hub's run holds omc
-  // until it ends: no answer waits for that only to hear omc
-  const bool running = shared && server_state().runs.going();
-  if (!errors_read && !restarted && !disk_only && !running && !omc.version().empty()) {
+  // a never-started omc has said nothing, nor has one just ended (the next call starts it). A run or an export holds omc
+  // until it ends: no answer waits for somebody else's only to hear omc, least of all that of a run stopped as it waited
+  const bool running = server_state().stops.any();
+  if (!errors_read && !restarted && !disk_only && !running && omc.up()) {
     try {
       if (omc.last_messages().empty()) omc.messages();
     } catch (const OmcAnswerError&) {

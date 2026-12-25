@@ -403,6 +403,16 @@ TEST_CASE("an export builds the station module with paperboat module build, else
   CHECK_THAT(b.note, Catch::Matchers::ContainsSubstring("didn't build"));
   CHECK_FALSE(fs::exists(station / "build-wasm"));
 
+  // stopped (#651): it and what it started end at once, and nothing half-built is left
+  paperboat("mkdir -p \"$3/build-wasm\"\necho half > \"$3/build-wasm/station.wasm\"\necho building\nsleep 60\n");
+  std::stop_source stop;
+  const auto began = std::chrono::steady_clock::now();
+  b = mo::build_station_module(
+      station, log, [&](const std::string& l) { l == "building" && stop.request_stop(); }, stop.get_token());
+  CHECK_FALSE(b.built);
+  CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(20));
+  CHECK_FALSE(fs::exists(station / "build-wasm"));
+
   // no paperboat at all
   setenv("PAPERBOAT_BIN", (dir / "none").c_str(), 1);
   b = mo::build_station_module(station, log);

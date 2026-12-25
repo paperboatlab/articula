@@ -2,6 +2,7 @@
 #include "support.hpp"
 
 #include "../src/state.hpp"
+#include "articula/posix.hpp"
 
 TEST_CASE("icon, generate (dry, with progress) and simulate answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
@@ -1014,6 +1015,75 @@ TEST_CASE("a run started right after a Cancel works (#415)", "[articula][omc]") 
   CHECK(next["ok"] == true);
   CHECK_FALSE(next["result"].contains("failure"));
   CHECK(cancel.get()["ok"] == true);
+  fs::remove_all(dir);
+}
+
+// The model's own program runs in omc's work folder: a linear model at a late operating point is simulated until there.
+bool runs_a_model(const mo::Omc& omc) {
+  return std::ranges::any_of(mo::posix::processes_in(omc.workdir()),
+                             [](const auto& p) { return p.exe.starts_with(p.cwd + "/"); });
+}
+
+// Linearised at a late time, it is simulated until there, tick by tick: for far longer than a test waits.
+constexpr const char* kNeverThere =
+    "model Slow\n  Real x(start = 1, fixed = true);\n  discrete Integer n(start = 0, fixed = true);\n"
+    "equation\n  der(x) = -x;\n  when sample(0, 0.01) then\n    n = pre(n) + 1;\n  end when;\nend Slow;\n";
+
+TEST_CASE("an export is stopped by its name, and leaves nothing behind (#651)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-stopped-export-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Slow.mo", there = dir / "slow.jl";
+  std::ofstream(file) << kNeverThere;
+  std::ofstream(there) << "from before\n";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{{}, file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"id", 2}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto exports = [&](const std::string& job, const std::string& out, double at) {
+    return op(omc,
+              {{"id", 3},
+               {"op", "transfer"},
+               {"kind", "linear"},
+               {"model", "Slow"},
+               {"out", out},
+               {"at", at},
+               {"replace", true},
+               {"job", job}},
+              session);
+  };
+  const auto stop = [&](const std::string& job) {
+    return op(omc, {{"id", 4}, {"op", "cancel"}, {"job", job}})["result"]["stopped"].get<int>();
+  };
+
+  // over a file there already, and into a folder of its own
+  for (const std::string out : {"slow.jl", "made/for/it/slow.jl"}) {
+    INFO(out);
+    auto running = std::async(std::launch::async, [&] { return exports("a", out, 1e9); });
+    for (int i = 0; i < 1200 && !runs_a_model(omc); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    REQUIRE(runs_a_model(omc));
+    // neither another name nor the Stop of a simulation ends it
+    CHECK(stop("b") == 0);
+    CHECK(op(omc, {{"id", 5}, {"op", "cancel"}})["result"]["stopped"] == 0);
+    CHECK(running.wait_for(std::chrono::seconds(1)) == std::future_status::timeout);
+    CHECK(stop("a") > 0);
+    REQUIRE(running.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+    CHECK(running.get().value("msg", "") == "articula.msg.export-stopped");
+    CHECK_FALSE(runs_a_model(omc));
+  }
+  CHECK(read_text(there) == "from before\n");
+  CHECK_FALSE(fs::exists(dir / "made"));
+
+  // one stopped before it could begin never does
+  CHECK(stop("c") == 0);
+  CHECK(exports("c", "slow.jl", 1e9).value("msg", "") == "articula.msg.export-stopped");
+  // the session is still there, as it was: the next export and the next run work
+  const json next = exports("d", "slow.jl", 0);
+  INFO(next.dump());
+  CHECK(next["ok"] == true);
+  CHECK_THAT(read_text(there), Catch::Matchers::ContainsSubstring("local A = "));
+  CHECK(op(omc, {{"id", 6}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session)["ok"] == true);
   fs::remove_all(dir);
 }
 

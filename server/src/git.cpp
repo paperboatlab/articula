@@ -6,6 +6,7 @@
 #include "temp_dir.hpp"
 
 #include "articula/posix.hpp"
+#include "articula/write.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -292,7 +293,7 @@ bool unchanged(const fs::path& root, const fs::path& path, const std::string& bl
     if (fs::is_symlink(at, ec)) return false;
   if (fs::is_symlink(path, ec)) return link && fs::read_symlink(path, ec).string() == blob;
   if (link || !fs::is_regular_file(path, ec)) return false;
-  std::ifstream in(path, std::ios::binary);
+  std::ifstream in = open_file(path);
   if (!in) return false;
   const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   return text == blob || without_cr(text) == without_cr(blob);

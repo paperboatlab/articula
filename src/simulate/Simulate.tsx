@@ -57,6 +57,7 @@ import {
   LOGS,
   OPTIONS,
   overridesOf,
+  refusedFlag,
   saveSolver,
   setupAnnotations,
   SOLVERS,
@@ -331,6 +332,7 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
   const lv = v.lv ?? [];
   const badOverride =
     !!v.override?.trim() && v.override.split(",").some((part) => part.trim() && !Object.keys(overridesOf(part)).length);
+  const refused = refusedFlag(v);
   return (
     <>
       <SettingsSection title="Runtime flags">
@@ -363,8 +365,8 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
             />
           </label>
         </SettingRow>
-        <SettingRow label="More flags" hint="-name or -name=value, space-separated">
-          <label className="well">
+        <SettingRow label="More flags" hint={refused ?? "-name or -name=value, space-separated"}>
+          <label className={`well${refused ? " error" : ""}`}>
             <input
               aria-label="More flags"
               spellCheck={false}
@@ -696,7 +698,8 @@ export function Simulate({
   }, [solverOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeSetup = () => {
     setSolverOpen(false);
-    if (!keep || !own || readOnly) return;
+    // one that the next run refuses stays in this browser: the model isn't given what it can't run with
+    if (!keep || !own || readOnly || refusedFlag(solver)) return;
     const now = setupAnnotations(solver, Number(stop));
     if (JSON.stringify(now) !== opened.current)
       void actions.keepSetup(now).catch((e: Error) => patch(target, { error: e.message }));
@@ -1245,7 +1248,9 @@ export function Simulate({
                   <b>Keep in the model</b>: read back from it when it opens, so OMEdit and another machine see the same
                 </span>
               </label>
-              {keep ? (
+              {keep && refusedFlag(solver) ? (
+                <p className="setup-note">Not kept in the model: {refusedFlag(solver)}.</p>
+              ) : keep ? (
                 <pre className="setup-ann">
                   {(({ experiment, flags }) => `annotation(${experiment},\n  ${flags});`)(
                     setupAnnotations(solver, Number(stop)),

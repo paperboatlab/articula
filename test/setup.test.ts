@@ -136,6 +136,37 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
       timeout: 300_000,
     });
     assert.equal(fs.readFileSync(file, "utf8"), text);
+
+    // a flag that Heun sets itself, which the run refuses: the setup says so, and the model isn't given it
+    await open();
+    await keep.click();
+    await dlg.getByRole("tab", { name: "Simulation flags" }).click();
+    const more = dlg.getByRole("textbox", { name: "More flags" });
+    await more.fill("-gbm=esdirk3");
+    for (const theme of ["light", "dark"] as const) {
+      if (!process.env.PB_SHOTS) break;
+      await page.emulateMedia({ colorScheme: theme });
+      await page.waitForTimeout(500);
+      await shot(page, `setup-refused-${theme}`);
+    }
+    assert.equal(
+      await dlg.locator(".setup-note").innerText(),
+      "Not kept in the model: -gbm=esdirk3 is the setup's own: set it there.",
+    );
+    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.waitFor({ state: "detached" });
+    // put right it is kept, and it is the first change that the model has had
+    await open();
+    await dlg.getByRole("tab", { name: "Simulation flags" }).click();
+    await more.fill("-noRestart");
+    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.waitFor({ state: "detached" });
+    await page.keyboard.press("ControlOrMeta+s");
+    for (let i = 0; i < 100 && fs.readFileSync(file, "utf8") === text; i++)
+      await new Promise((r) => setTimeout(r, 100));
+    const saved = fs.readFileSync(file, "utf8");
+    assert.match(saved, /gbm = "heun", gbctrl = "const", noRestart = "\(\)"/);
+    assert.doesNotMatch(saved, /esdirk3/);
   } finally {
     await close();
   }

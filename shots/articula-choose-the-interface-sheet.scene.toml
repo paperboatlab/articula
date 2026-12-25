@@ -35,5 +35,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = [{ css = "[aria-label=\"Tab\"].seg" }, { css = ".studio-sheet .var-tree" }, { css = ".studio-sheet-section" }]
-pad = 16
+on = [{ css = "[aria-label=\"Tab\"].seg", pad = [74, 0] }, { css = ".studio-sheet .var-tree" }, { css = ".studio-sheet-section" }]
+pad = 6

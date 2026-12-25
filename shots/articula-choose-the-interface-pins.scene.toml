@@ -47,5 +47,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = [{ css = "[aria-label=\"Tab\"].seg" }, { css = "[aria-label=\"Parameter passthrough\"]" }, { css = "[aria-label=\"Paperboat block\"]" }]
-pad = 12
+on = [{ css = "[aria-label=\"Tab\"].seg", pad = [74, 0] }, { css = "[aria-label=\"Parameter passthrough\"]" }, { css = "[aria-label=\"Paperboat block\"]" }]
+pad = 6

@@ -27,4 +27,4 @@ sleep = 3
 
 [shots.crop]
 on = [{ css = ".react-flow__node[data-id=\"resistor\"]" }, { css = ".studio-popover" }]
-pad = 14
+pad = 18

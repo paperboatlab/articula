@@ -6,7 +6,7 @@ name = "articula-export-a-linear-model-dialog"
 [open]
 launch = "articula"
 folder = "linear/pendulum"
-wait = { label = "Folder: linear/pendulum \u00b7 switch or close" }
+wait = { label = "Folder: pendulum \u00b7 switch or close" }
 
 [[step]]
 dblclick = { text = "Pendulum", in = { help = "articula.panel.files" } }
@@ -28,6 +28,9 @@ click = { css = "button[data-kind=\"linear\"]" }
 
 [[step]]
 sleep = 1
+
+[[step]]
+click = { text = "Python", in = { css = ".dialog" } }
 
 [[step]]
 wait = { css = ".dialog" }

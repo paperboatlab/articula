@@ -68,7 +68,8 @@ test("a shape that is a file is drawn from it, and one whose file isn't there is
       /** How much of the picture is of each colour: the arm in the shape's green, the cap in its own blue, a red box. */
       const drawn = () =>
         page.evaluate(() => {
-          const c = document.querySelector<HTMLCanvasElement>(".viewport3d-scene canvas")!;
+          const c = document.querySelector<HTMLCanvasElement>(".viewport3d-scene canvas");
+          if (!c?.width) return { green: 0, blue: 0, red: 0 }; // the scene isn't there yet
           const flat = document.createElement("canvas");
           [flat.width, flat.height] = [c.width, c.height];
           const g = flat.getContext("2d")!;

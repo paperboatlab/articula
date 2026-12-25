@@ -165,10 +165,9 @@ ShapeIn shape_in(const std::string& type) {
 }
 
 fs::path shape_file(Omc& omc, const std::string& address) {
-  const auto no = [](const char* why) { return std::runtime_error(why); };
   const fs::path at = place_of(omc, address);
   std::error_code ec;
-  if (at.empty() || !at.is_absolute() || !fs::is_regular_file(at, ec)) throw no("no file is there");
+  if (at.empty() || !at.is_absolute() || !fs::is_regular_file(at, ec)) throw NotDrawn("no file is there");
   const auto& shared = server_state().shared;
   if (!shared) return at;
   // A guest writes models of the hub, and so any address: only what the hub and the installed libraries have is theirs.
@@ -176,7 +175,7 @@ fs::path shape_file(Omc& omc, const std::string& address) {
   if (at_or_inside(real, shared->root)) return real;
   for (const std::string& dir : libraries_dirs(omc))
     if (at_or_inside(real, real_path(dir))) return real;
-  throw no("it is neither in the hub nor in an installed library");
+  throw NotDrawn("it is neither in the hub nor in an installed library");
 }
 
 std::set<std::string> files_beside(const fs::path& mesh) {
@@ -221,7 +220,7 @@ std::string shape_bytes(const std::string& name) {
     if (n < kept.shape_files.size()) mesh = kept.shape_files[n];
   }
   try {
-    if (mesh.empty()) throw std::runtime_error("no run's");
+    if (mesh.empty()) throw NotDrawn("no run has it");
     // your own model may name a link; what a mesh names, and all of a hub, is opened through none
     if (file == mesh.filename().string() && !server_state().shared) return files::Beneath::to_read(mesh).whole(kMost);
     if (file == mesh.filename().string() || files_beside(mesh).contains(file))

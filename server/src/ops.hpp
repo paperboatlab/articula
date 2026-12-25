@@ -215,6 +215,10 @@ json taken(json given, const json& left);  // `given` without those
 enum class ShapeIn { none, mesh, other_file };
 ShapeIn shape_in(const std::string& type);
 inline constexpr const char* kOtherFile = "it is no 3D file of a kind shown here (STL, OBJ, PLY, GLB or glTF)";
+// Why a shape isn't drawn from its file: the {why} of articula.msg.shape-not-drawn.
+struct NotDrawn : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
 // The mesh at a shape's address, on this computer. Throws why there is none to draw, in a few words.
 fs::path shape_file(Omc& omc, const std::string& address);
 // The materials, pictures and data the mesh is drawn with, from its folder and all in it.

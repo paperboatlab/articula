@@ -7,9 +7,10 @@ import type { StudioModel } from "../model/types.ts";
 import { isHeld } from "../omc/omc.ts";
 import type { Actions } from "../store/index.tsx";
 import { CodeView } from "./CodeView.tsx";
-import { type EditorSettings } from "@paperboatlab/ui/editor";
+import type { EditorSettings } from "@paperboatlab/ui/editor";
 import { Key, Segmented, Tabs } from "@paperboatlab/ui";
 import { useGuestWhy } from "../shell/guest.ts";
+import { goneTitle } from "../store/gone.ts";
 
 export type View = "flat" | "cpp";
 const OPTIONS: { value: View; label: string }[] = [
@@ -62,9 +63,11 @@ export function Split({
   settings: EditorSettings;
   appTheme: "light" | "dark";
 }) {
-  const flat = useLater<string>(model, actions.flatModel, view === "flat");
+  // with its file gone nothing is asked of omc: the pane keeps what it last had
+  const away = actions.gone;
+  const flat = useLater<string>(model, actions.flatModel, view === "flat" && !away);
   const cppOff = useGuestWhy("cpp"); // generating it runs code
-  const cpp = useLater<Preview>(model, actions.preview, view === "cpp" && !cppOff);
+  const cpp = useLater<Preview>(model, actions.preview, view === "cpp" && !cppOff && !away);
   const [file, setFile] = useState("");
   const names = Object.keys(cpp.value?.files ?? {});
   const shown = names.includes(file)
@@ -93,7 +96,9 @@ export function Split({
             )}
           </p>
           <CodeView
-            code={flat.value ?? (flat.held ? NOT_FLATTENED : flat.error || "flattening…")}
+            code={
+              flat.value ?? (away ? `// ${goneTitle(away)}` : flat.held ? NOT_FLATTENED : flat.error || "flattening…")
+            }
             lang="mo"
             ariaLabel="Flat Modelica"
             settings={settings}
@@ -109,6 +114,8 @@ export function Split({
               <>
                 <b>{cpp.value.path}</b> · {cpp.value.reason}
               </>
+            ) : away ? (
+              goneTitle(away)
             ) : (
               "checking…"
             )}

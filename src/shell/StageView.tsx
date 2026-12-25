@@ -57,6 +57,7 @@ export type StageViewProps = {
   setTextDirty: Dispatch<SetStateAction<boolean>>;
   shapeRun: ShapeRun | null;
   show: ReturnType<typeof useToasts>["show"];
+  saveAs: () => void;
   shown: "light" | "dark";
   shownDocs: Doc[];
   sourceLine: number;
@@ -102,6 +103,7 @@ export function StageView(o: StageViewProps) {
     setStageView,
     setTextDirty,
     shapeRun,
+    saveAs,
     show,
     shown,
     shownDocs,
@@ -189,6 +191,7 @@ export function StageView(o: StageViewProps) {
             model={model}
             states={docStates}
             readOnly={readOnly}
+            onSaveAs={saveAs}
             keys={textKeys}
             onRefused={(why) => show(toast("articula.msg.example-not-saved", { why }))}
             onNotSaved={(e) => fail(e, "articula.msg.not-saved")}

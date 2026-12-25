@@ -74,6 +74,7 @@ import type { ConsoleTab } from "./state/console.ts";
 import type { Dialog } from "./state/dialogs.ts";
 import { listed, parseWaits } from "./state/messages.ts";
 import { PageProvider, usePage, useWorkflow } from "./state/page.tsx";
+import { goneTitle } from "./store/gone.ts";
 import { exampleWords, useStudioStore } from "./store/index.tsx";
 import type { TextEditorHandle } from "./text/TextStage.tsx";
 import { useTransfer } from "./transfer/useTransfer.ts";
@@ -388,6 +389,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   }, [workingFile, fileDirty]);
   const {
     banner,
+    downloadCopy,
     closeDocuments,
     closeOffer,
     closePlace,
@@ -801,13 +803,35 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 actions,
                 added,
                 api,
-                banner: held ? (
+                banner: (
                   <>
+                    {actions.gone && (
+                      <Banner
+                        keys={
+                          <>
+                            {actions.gone.entry && (
+                              <Key
+                                size="sm"
+                                onClick={() => void actions.bringBack().then(refreshWorkspace, (e: Error) => fail(e))}
+                              >
+                                Restore
+                              </Key>
+                            )}
+                            <Key size="sm" onClick={saveAs}>
+                              Save as…
+                            </Key>
+                            <Key size="sm" onClick={downloadCopy}>
+                              Download copy
+                            </Key>
+                          </>
+                        }
+                      >
+                        {goneTitle(actions.gone)}
+                      </Banner>
+                    )}
                     {banner}
                     {held}
                   </>
-                ) : (
-                  banner
                 ),
                 canExport,
                 changed,
@@ -878,6 +902,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 running: simulating,
                 watched,
                 setWatched,
+                saveAs,
                 saveCurrent,
                 say,
                 setChanged,

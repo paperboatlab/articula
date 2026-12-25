@@ -458,6 +458,13 @@ test("a wire let go on a bus asks its name, and two who name at the same moment 
       assert.equal(await card(asks).getByRole("button", { name: "Connect" }).isDisabled(), true);
       await asks.keyboard.press("Escape");
       await card(asks).waitFor({ state: "detached" });
+      // and each one's diagram, which is read again a moment after the text, has the one wire of that name
+      const ids = (page: Page) =>
+        page
+          .locator(`.react-flow__edge[data-id$="|bus.${as}"]`)
+          .evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.id).join());
+      const alone = async () => (await ids(ada)) === `${by}|bus.${as}` && (await ids(ben)) === `${by}|bus.${as}`;
+      assert.ok(await until(alone), `round ${round}: Ada sees ${await ids(ada)}, Ben ${await ids(ben)}`);
     }
     assert.deepEqual(await seen(ben), await seen(ada));
     assert.deepEqual(errors(), []);

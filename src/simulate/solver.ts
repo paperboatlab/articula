@@ -59,7 +59,7 @@ const n = (v: number) =>
       ? (+v.toPrecision(12)).toExponential()
       : String(+v.toPrecision(12)); // 1e-6, not 0.000001
 
-/** "a=1, b=2" to {a: 1, b: 2}; a part that isn't name=number is dropped (the field says so). */
+/** "a=1, b=2" to {a: 1, b: 2}; a part that isn't name=number is dropped (the field says so, see badOverride). */
 export function overridesOf(text = ""): Record<string, number> {
   const out: Record<string, number> = {};
   for (const part of text.split(",")) {
@@ -68,6 +68,13 @@ export function overridesOf(text = ""): Record<string, number> {
   }
   return out;
 }
+
+/** The first part of an Override that is no name=number, as `k=2*3`: an expression a model's own setup may hold. */
+export const badOverride = (text = ""): string | undefined =>
+  text
+    .split(",")
+    .map((part) => part.trim())
+    .find((part) => part && !Object.keys(overridesOf(part)).length);
 
 /** The flags of a setup but for its "More flags", as their names and values: `()` for one without a value. */
 function ownFlags(v: SolverChoice): [string, string][] {
@@ -102,6 +109,13 @@ export function refusedFlag(choice: SolverChoice): string | undefined {
     if (taken.has(name)) return say("articula.msg.flag-own", { flag: f }).title;
     taken.add(name);
   }
+}
+
+/** Why a setup isn't kept in the model: a flag that a run refuses, or an override that is no number, which the model
+ *  would lose. */
+export function notKept(choice: SolverChoice): string | undefined {
+  const bad = badOverride(choice.override);
+  return refusedFlag(choice) ?? (bad && `the override ${bad} isn't a number`);
 }
 
 /** The model's annotations for a setup and a stop time: what Keep in the model writes, in OpenModelica's own names, so

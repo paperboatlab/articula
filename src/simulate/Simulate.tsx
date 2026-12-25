@@ -51,10 +51,12 @@ import {
 } from "./plots.ts";
 import { SolverSettings } from "./SolverSettings.tsx";
 import {
+  badOverride,
   DEFAULTS,
   fromAnnotations,
   loadSolver,
   LOGS,
+  notKept,
   OPTIONS,
   overridesOf,
   refusedFlag,
@@ -339,8 +341,7 @@ function OutputPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice
 /** Simulation setup ▸ Simulation flags (articula#111): the initialization, the log, overrides, any other flag. */
 function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>) => void }) {
   const lv = v.lv ?? [];
-  const badOverride =
-    !!v.override?.trim() && v.override.split(",").some((part) => part.trim() && !Object.keys(overridesOf(part)).length);
+  const bad = badOverride(v.override);
   const refused = refusedFlag(v);
   return (
     <>
@@ -359,12 +360,12 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
         <SettingRow
           label="Override"
           hint={
-            badOverride
-              ? "name = number, comma-separated: a part isn't"
+            bad
+              ? `name = number, comma-separated: ${bad} isn't`
               : "-override, for every run of this setup: alpha0=0.1, k=2"
           }
         >
-          <label className={`well${badOverride ? " error" : ""}`}>
+          <label className={`well${bad ? " error" : ""}`}>
             <input
               aria-label="Override"
               spellCheck={false}
@@ -774,8 +775,9 @@ export function Simulate({
   }, [solverOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeSetup = () => {
     setSolverOpen(false);
-    // one that the next run refuses stays in this browser: the model isn't given what it can't run with
-    if (!keep || !own || readOnly || refusedFlag(solver)) return;
+    // one that the next run refuses, or reads only a part of, stays in this browser: the model isn't given what it can't
+    // run with, and keeps what it says
+    if (!keep || !own || readOnly || notKept(solver)) return;
     const now = setupAnnotations(solver, Number(stop));
     if (JSON.stringify(now) !== opened.current)
       void actions.keepSetup(now).catch((e: Error) => patch(target, { error: e.message }));
@@ -1343,8 +1345,8 @@ export function Simulate({
                   <b>Keep in the model</b>: read back from it when it opens, so OMEdit and another machine see the same
                 </span>
               </label>
-              {keep && refusedFlag(solver) ? (
-                <p className="setup-note">Not kept in the model: {refusedFlag(solver)}.</p>
+              {keep && notKept(solver) ? (
+                <p className="setup-note">Not kept in the model: {notKept(solver)}.</p>
               ) : keep ? (
                 <pre className="setup-ann">
                   {(({ experiment, flags }) => `annotation(${experiment},\n  ${flags});`)(

@@ -42,17 +42,20 @@ type Reply = {
   workspace?: OpenPlace;
   stage?: string;
   fraction?: number;
+  said?: OmcLog[];
   level?: OmcLog["level"];
   text?: string;
   file?: string;
   line?: number;
   column?: number;
 } & Partial<OmcStatus>;
+/** Hears the server's {op: "progress"} pushes for a call. `said`: what a run's program says since the last one. */
+type Progress = (stage: string, fraction: number, said?: OmcLog[]) => void;
 type Waiter = {
   op: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
-  progress?: (stage: string, fraction: number) => void;
+  progress?: Progress;
 };
 
 /** A shared hub's simulation, one at a time, as each of its pages hears it (server/src/runs.hpp); the desktop has
@@ -300,8 +303,7 @@ export class OmcClient {
       left,
       calls: {
         call: (expr, of) => ask(() => this.call(expr, of)),
-        op: <T>(op: string, args?: OpArgs, progress?: (stage: string, fraction: number) => void) =>
-          ask(() => this.op<T>(op, args, progress)),
+        op: <T>(op: string, args?: OpArgs, progress?: Progress) => ask(() => this.op<T>(op, args, progress)),
       },
     };
   }
@@ -331,18 +333,14 @@ export class OmcClient {
   // One of Articula's own articula/0 ops (open, save, icon, set_icon, generate, simulate); `progress`
   // hears the server's {op: "progress"} pushes for this call. `id` is the message's own (the reply is matched by
   // it), so no op takes an argument of that name (articula#236: the trash's entry, an example).
-  async op<T = unknown>(
-    op: string,
-    args: OpArgs = {},
-    progress?: (stage: string, fraction: number) => void,
-  ): Promise<T> {
+  async op<T = unknown>(op: string, args: OpArgs = {}, progress?: Progress): Promise<T> {
     if ("id" in args) throw new TypeError(`${op}: "id" is the message's own, name the argument`);
     const early = Object.keys(args).length === 0 ? this.early.get(op) : undefined;
     if (early) this.early.delete(op);
     return (await (early ?? this.send({ op, ...args }, progress))) as T;
   }
 
-  private async send(message: Record<string, unknown>, progress?: Waiter["progress"]): Promise<unknown> {
+  private async send(message: Record<string, unknown>, progress?: Progress): Promise<unknown> {
     // the folder or hub as it is when asked: what was read from one is never sent as another's
     const workspace = this.on;
     const op = String(message.op);
@@ -530,7 +528,7 @@ export class OmcClient {
     const waiter = msg.id === undefined ? undefined : this.waiting.get(msg.id);
     if (!waiter || msg.id === undefined) return;
     if (msg.op === "progress") {
-      waiter.progress?.(msg.stage ?? "", msg.fraction ?? 0);
+      waiter.progress?.(msg.stage ?? "", msg.fraction ?? 0, msg.said);
       return;
     }
     this.waiting.delete(msg.id);

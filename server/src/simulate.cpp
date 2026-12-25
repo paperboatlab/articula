@@ -2,6 +2,7 @@
 // the MultiBody shapes.
 
 #include "ops.hpp"
+#include "run_log.hpp"
 #include "state.hpp"
 
 #include <algorithm>
@@ -745,7 +746,7 @@ std::string sh_word(const std::string& s) {
   return out + "'";
 }
 
-json simulate_run(Omc& omc, const json& in);  // below
+json simulate_run(Omc& omc, const json& in, RunLog& log);  // below
 
 }  // namespace
 
@@ -760,10 +761,26 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     ++server_state().simulate.run;
     server_state().simulate.cancelled = false;
   }
-  // While omc works, say whether it compiles or simulates (progress pushes for this request).
+  RunLog log;
+  json messages = json::array();  // what the program said, for the window's Messages
+  // While omc works, say whether it compiles or simulates, and what the program says (progress pushes for this request).
   std::jthread watch([&](std::stop_token stop) {
     if (!session.push) return;
     std::string said;
+    const auto news = [&] {
+      json now = log.news();
+      if (now.empty()) return;
+      for (json& one : now) {
+        one["text"] = omc.host_path(one["text"]);
+        messages.push_back(one);
+      }
+      if (messages.size() > 200) messages.erase(messages.begin(), messages.end() - 200);  // as many as the page keeps
+      session.push(wire(json{{"op", "progress"},
+                             {"id", in.value("id", json())},
+                             {"stage", "simulating"},
+                             {"fraction", 0},
+                             {"said", std::move(now)}}));
+    };
     while (!stop.stop_requested()) {
       const auto procs = run_processes(omc);
       const std::string stage = std::any_of(procs.begin(), procs.end(), [](const RunProc& p) { return p.simulator; })
@@ -775,15 +792,21 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
         runs.stage(shared, stage);
         said = stage;
       }
+      news();
       std::this_thread::sleep_for(std::chrono::milliseconds(150));
     }
+    news();  // what it wrote last, before the run is answered
   });
   try {
     if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
       omc.read_again();
       omc.allow_code();
     }
-    json result = simulate_run(omc, in);
+    json result = simulate_run(omc, in, log);
+    watch.request_stop();
+    watch.join();
+    // a run that stopped has its whole log in `failure`
+    if (!messages.empty() && !result.contains("failure")) result["said"] = messages;
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
     // "failed", and that is not a failure the user should read (#394)
     if (server_state().simulate.cancelled && result.contains("failure")) throw say("articula.msg.cancelled");
@@ -801,7 +824,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
 
 namespace {
 
-json simulate_run(Omc& omc, const json& in) {
+json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
   const std::string model = user_model(in);
   const double stop = in.value("stop", 1.0);
   if (!(stop > 0.0) || !std::isfinite(stop)) throw say("articula.msg.stop-time");
@@ -931,6 +954,7 @@ json simulate_run(Omc& omc, const json& in) {
       unused = untaken(omc, model, exe.string() + "_init.xml", last.prefix, overrides);
       const std::string flags = override_flag(taken(overrides, unused), last.prefix);
       const std::string log = exe.string() + ".rerun.log";
+      run_log.starts(log);
       std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) +
                         " " + sh_word("-s=" + method);
       if (!flags.empty()) cmd += " " + sh_word(flags);
@@ -968,6 +992,7 @@ json simulate_run(Omc& omc, const json& in) {
     if (const std::string set = override_flag(overrides, prefix); !set.empty()) flags += " " + set;
     for (const auto& f : run_flags) flags += " " + f;
     expr += ", simflags=" + quote(flags);
+    run_log.starts(built_as(".log"));
     answer = omc.call(expr + ")", Omc::kToItsEnd);
     const auto at = answer.find("resultFile = \"");
     if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);

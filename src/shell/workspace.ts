@@ -35,10 +35,14 @@ export type Workspace = {
 
 const KINDS: readonly string[] = ["model", "block", "connector", "record", "function", "package", "class"];
 
+/** omc's restrictions that are one of the views' kinds under another name: a `type` (an enumeration too) has its
+ *  text and nothing to draw. */
+const AS: Record<string, ClassKind> = { type: "class", "expandable connector": "connector" };
+
 /** The open class's kind: omc's restriction of it (`own`), so a model the tree doesn't list (a hub's
  *  pedal/ToneFilter.mo, opened by ?open= or Ctrl O) is still a model; before omc answers, its row's. */
 export function openClassKind(own: string, entry?: WorkspaceEntry): ClassKind | undefined {
-  return own ? (KINDS.includes(own) ? (own as ClassKind) : undefined) : entry?.classKind;
+  return own ? (AS[own] ?? (KINDS.includes(own) ? (own as ClassKind) : undefined)) : entry?.classKind;
 }
 
 /** The Files tree's words when it has no row: where the folder's models are, when they sit in plain folders. */

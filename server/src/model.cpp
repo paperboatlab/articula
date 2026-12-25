@@ -74,7 +74,7 @@ bool is_msl(const std::string& model) { return model == "Modelica" || model.star
 std::string user_model(const json& in) {
   std::string model = in.value("model", "");
   if (model.empty() || is_msl(model) || model.find_first_of(" ;(){}\"") != std::string::npos)
-    throw say("articula.msg.bad-request", {{"why", "not a model Studio may edit: " + model}});
+    throw say("articula.msg.bad-request", {{"why", "not a model Articula may edit: " + model}});
   return model;
 }
 

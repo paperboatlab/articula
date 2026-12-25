@@ -116,6 +116,9 @@ export function plotSeries(
   );
 }
 
+/** A name as a CSV cell: quoted when it holds a comma (`x[1,2]`) or a quote. */
+export const csvField = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
+
 /** The plot's series as CSV: per shown run its time (or x) column and its variables', side by side. */
 export function plotCsv(plot: Plot, runs: Kept[], shown: Set<number>): string {
   const cols: { head: string; v: (number | null)[] }[] = [];
@@ -131,11 +134,10 @@ export function plotCsv(plot: Plot, runs: Kept[], shown: Set<number>): string {
         cols.push({ head: `time (${tag})`, v: r.t }, ...names.map((n) => ({ head: `${n} (${tag})`, v: r.series[n] })));
     }
   }
-  const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const rows = Math.max(0, ...cols.map((c) => c.v.length));
   return (
     [
-      cols.map((c) => q(c.head)).join(","),
+      cols.map((c) => csvField(c.head)).join(","),
       ...Array.from({ length: rows }, (_, i) => cols.map((c) => c.v[i] ?? "").join(",")),
     ].join("\n") + "\n"
   );

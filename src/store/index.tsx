@@ -25,6 +25,7 @@ import { type FilesNews, isOtherFile, type KeptRuns, type Of, ofFile, type OmcCa
 import type { KeptRun, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import type { Curves, Read } from "../simulate/plots.ts";
 import { parseValue } from "../omc/parse.ts";
+import { markedLine } from "../text/textLint.ts";
 import {
   asWritten,
   goBack,
@@ -114,14 +115,26 @@ type Pen = { mine: Drawing; theirs: IconTheirs[]; base: IconDef; saves: number }
 /** The history a model has: its file's and its class's, as a file can have several classes and two files one of a name. */
 const historyOf = (m?: StudioModel | null) => (m ? `${m.file ?? ""}#${m.name}${m.unread ? " unread" : ""}` : undefined);
 /** Why nothing but Text works on a file that omc can't read. */
-const UNREAD = "The text has a mistake: correct it in Text first";
+export const UNREAD = "The text has a mistake: correct it in Text first";
 /** The server's answer to `open`; `unread`: what omc says of a text that it can't read. */
 type Opened = { file: string; model: string; unread?: Message[] };
-/** What shows of a file that omc can't read: its text, to be corrected. */
-const unreadModel = ({ file, model, unread = [] }: Opened): StudioModel => ({
-  ...{ name: model, file, components: [], connections: [], params: [], entries: [], connectors: {} },
-  unread: { line: unread.find((one) => one.level === "error" && one.line)?.line ?? 0 },
-});
+/** What shows of a file that omc can't read: its text, to be corrected, and the line where Text marks the mistake. */
+async function unreadModel(
+  omc: Pick<OmcClient, "readFile">,
+  { file, model, unread = [] }: Opened,
+): Promise<StudioModel> {
+  const mistake = unread.find((one) => one.level === "error" && one.line);
+  const line = mistake
+    ? await omc.readFile(file).then(
+        (text) => markedLine(text, mistake),
+        () => Number(mistake.line), // gone meanwhile
+      )
+    : 0;
+  return {
+    ...{ name: model, file, components: [], connections: [], params: [], entries: [], connectors: {} },
+    unread: { line },
+  };
+}
 type OwnNode = Node<Own>;
 type PenNode = Node<Drawing>;
 const NO_EDGES: Edge[] = [];
@@ -788,7 +801,7 @@ export function useStudioStore(
       if (!m) return null;
       const again = m.unread && (await omc.op<Opened>("open", { file: m.file, unread: true }));
       const next = again?.unread
-        ? unreadModel(again)
+        ? await unreadModel(omc, again)
         : await read(omc, again?.model ?? m.name, m.file, undefined, reload);
       await before?.();
       // another model shown while this one was read stays
@@ -1241,7 +1254,7 @@ export function useStudioStore(
           const { model, file } = opened;
           setStage({ step: "read", model, file });
           const m = opened.unread
-            ? unreadModel(opened)
+            ? await unreadModel(omc, opened)
             : await read(here.calls, model, file, (done, of) => {
                 if (live) setStage({ step: "read", model, file, part: [done, of] });
               });
@@ -1990,7 +2003,7 @@ export function useStudioStore(
             onStep?.({ step: "read", model: opened.model, file: opened.file, ...(part ? { part } : {}) });
           reading();
           const m = opened.unread
-            ? unreadModel(opened)
+            ? await unreadModel(omc, opened)
             : await read(omc, opened.model, opened.file, (done, of) => reading([done, of]));
           if (!letGo) show(m);
           return m;

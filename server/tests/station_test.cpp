@@ -1606,6 +1606,39 @@ end Pinch;
   fs::remove_all(dir);
 }
 
+// The id is the station's namespace and the class is named as the model is: a name C++ keeps for itself gets something
+// behind it, and the station is still called after the model.
+TEST_CASE("a model named like a word of C++ makes a station that compiles", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-word-name-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  struct Case {
+    std::string model, name, id;
+  };
+  for (const Case& c : {Case{"Double", "double", "double_"}, Case{"Switch", "switch", "switch_"},
+                        Case{"Union", "union", "union_"}, Case{"Main", "main", "main_"}, Case{"xor", "xor", "xor_"}}) {
+    INFO(c.model);
+    std::ofstream(dir / (c.model + ".mo"))
+        << "model " << c.model << "\n  Modelica.Blocks.Interfaces.RealInput u;\n"
+        << "  Modelica.Blocks.Interfaces.RealOutput y;\n  Real x(start = 0, fixed = true);\n"
+        << "equation\n  der(x) = u - x;\n  y = x;\nend " << c.model << ";\n";
+    const auto r = mo::generate(omc, {.source = dir / (c.model + ".mo"), .model = c.model, .out = dir / c.id});
+    CHECK(r.name == c.name);
+    CHECK(read_text(dir / c.id / "domain" / (c.id + ".cpp")).find("\nnamespace " + c.id + " {") != std::string::npos);
+  }
+  // `xor` is a word as it stands, so its class is named something else too: built against the SDK when there is one
+  CHECK(read_text(dir / "xor_" / "domain" / "xor_.cpp").find("class xor_ final") != std::string::npos);
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    const std::string q = "'" + (dir / "xor_").string() + "'";
+    REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja >" + q + "/cmake.log 2>&1").c_str()) == 0);
+    REQUIRE(std::system(("cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1").c_str()) == 0);
+  }
+  fs::remove_all(dir);
+}
+
 // A nonlinear torn set run on the ODE path matches the same ODE integrated here, with its set solved by bisection
 // (F2, #182): y + z^3 = x, z + 2y = sin(x), x' = −y, RK4 at 10 ms.
 TEST_CASE("a nonlinear torn set runs as its ODE (#182)", "[modelica][omc][station]") {

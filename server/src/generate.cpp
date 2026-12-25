@@ -37,6 +37,23 @@ std::string read_file(const fs::path& p) {
   return s.str();
 }
 
+// The words C++ keeps to itself, its alternative tokens among them.
+const std::set<std::string> kCppWords = {
+    "alignas",     "alignof",   "and",        "and_eq",    "asm",      "auto",         "bitand",
+    "bitor",       "bool",      "break",      "case",      "catch",    "char",         "char8_t",
+    "char16_t",    "char32_t",  "class",      "compl",     "concept",  "const",        "consteval",
+    "constexpr",   "constinit", "const_cast", "continue",  "co_await", "co_return",    "co_yield",
+    "decltype",    "default",   "delete",     "do",        "double",   "dynamic_cast", "else",
+    "enum",        "explicit",  "export",     "extern",    "false",    "float",        "for",
+    "friend",      "goto",      "if",         "inline",    "int",      "long",         "mutable",
+    "namespace",   "new",       "noexcept",   "not",       "not_eq",   "nullptr",      "operator",
+    "or",          "or_eq",     "private",    "protected", "public",   "register",     "reinterpret_cast",
+    "requires",    "return",    "short",      "signed",    "sizeof",   "static",       "static_assert",
+    "static_cast", "struct",    "switch",     "template",  "this",     "thread_local", "throw",
+    "true",        "try",       "typedef",    "typeid",    "typename", "union",        "unsigned",
+    "using",       "virtual",   "void",       "volatile",  "wchar_t",  "while",        "xor",
+    "xor_eq"};
+
 std::string snake(std::string_view kebab) {
   std::string s(kebab);
   std::replace(s.begin(), s.end(), '-', '_');
@@ -2384,8 +2401,11 @@ class SpecBuilder {
     s.model = model;
     s.label = short_name(model);
     s.name = station_name(model);
-    s.id = snake(s.name);
-    s.cls = ident(s.label);
+    // The id is the station's namespace, and the class is named as the model is. A name C++ keeps for itself, `main`
+    // and `std` among them, gets something behind it.
+    const auto free = [](std::string n) { return kCppWords.contains(n) || n == "main" || n == "std" ? n + "_" : n; };
+    s.id = free(snake(s.name));
+    s.cls = free(ident(s.label));
 
     // omc's dynamic state selection: a set of candidates, of which a run takes other ones as it goes
     for (const auto* list : {&d.ordered, &d.known, &d.alias})
@@ -3470,14 +3490,7 @@ class SpecBuilder {
   std::map<std::string, std::vector<std::string>> enum_types;  // its type's name → its literals
   std::vector<std::vector<std::string>> enum_lists;
   std::map<std::string, std::string> idents;
-  std::set<std::string> taken = {"and",      "auto",     "bool",     "break",   "case",    "catch",     "char",
-                                 "class",    "const",    "continue", "default", "delete",  "do",        "double",
-                                 "else",     "enum",     "explicit", "extern",  "false",   "float",     "for",
-                                 "friend",   "goto",     "if",       "inline",  "int",     "long",      "namespace",
-                                 "new",      "not",      "operator", "or",      "private", "protected", "public",
-                                 "register", "return",   "short",    "signed",  "sizeof",  "static",    "struct",
-                                 "switch",   "template", "this",     "throw",   "true",    "try",       "typedef",
-                                 "union",    "unsigned", "using",    "virtual", "void",    "volatile",  "while"};
+  std::set<std::string> taken = kCppWords;
   std::set<std::string> prop_vars;
   std::size_t parameter_props = 0;  // the first of s.props, before the states' starts
   std::set<std::string> input_names;

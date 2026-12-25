@@ -64,6 +64,7 @@ function Page() {
     ...(location.hash === "#example" ? { readOnly: "An example" } : {}),
   } as unknown as StudioApi;
   const actions = {
+    centre: { current: null },
     notice: { text: "", failed: false },
     say: () => {},
     move: async (moves: [string, Placement][], drawings: [number, Xy][] = []) => {

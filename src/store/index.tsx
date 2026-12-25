@@ -170,7 +170,10 @@ export type Actions = {
   /** Redraws a wire through `points` (its bends, a end first). */
   bend(wire: Connection, points: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[], drawings?: number[]): Promise<void>;
-  /** Adds a part `cls` in the free spot nearest to `from`, `dropped` there or not; returns its name, null when it can't. */
+  /** The middle of the diagram's view, set by the canvas that shows the model. */
+  centre: { current: (() => { x: number; y: number }) | null };
+  /** Adds a part `cls` in the free spot nearest to `from` (the view's middle), `dropped` there or not; returns its name,
+   *  null when it can't. */
   place(cls: string, from?: { x: number; y: number }, dropped?: boolean): Promise<string | null>;
   /** A copy beside each of these parts; returns the copies' names. */
   duplicate(names: string[]): Promise<string[]>;
@@ -449,6 +452,7 @@ export function useStudioStore(
   const [stage, setStage] = useState<OpenStep>({ step: "omc" });
   const [ready, setReady] = useState(false);
   const looks = useRef<IconCache>(new Map());
+  const centre = useRef<Actions["centre"]["current"]>(null);
   /** The looks and defaults of one's own classes are asked again. The Standard Library's are kept. */
   const forgetLooks = useCallback(() => {
     const own = (cls: string) => !/^Modelica(Services)?\./.test(cls);
@@ -1463,6 +1467,7 @@ export function useStudioStore(
   const actions = useMemo<Actions>(
     () => ({
       notice,
+      centre,
       say,
       async move(moves, drawings = []) {
         const m = current.current;
@@ -1545,7 +1550,7 @@ export function useStudioStore(
             m.components.map((c) => c.name),
             inner,
           );
-          return [x.addComponent(m.name, cls, name, freeSpot(m, from, dropped))];
+          return [x.addComponent(m.name, cls, name, freeSpot(m, from ?? centre.current?.(), dropped))];
         }, second).then(
           () => name,
           () => null,

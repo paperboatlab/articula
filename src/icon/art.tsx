@@ -7,9 +7,11 @@
 //  - text: the UI sans, or its mono for a Courier; `%name` is left to the plate's caption.
 // The plate (kit CompactBlock) still sizes the block and draws its connector ports.
 
-import { useId, useSyncExternalStore, type ReactNode } from "react";
-import { FONT, plateSize, type IconDef } from "@paperboatlab/ui/canvas";
-import type { ArtGraphic, ArtLayer, Placement, Rgb, Xy } from "../model/types.ts";
+import { createElement, useId, useSyncExternalStore, type ReactNode } from "react";
+import { FONT, iconNodes, plateSize, type IconDef } from "@paperboatlab/ui/canvas";
+import type { ArtGraphic, ArtLayer, Placement, Rgb, StudioModel, Xy } from "../model/types.ts";
+import { plateExtent } from "../store/read.ts";
+import { plateSizeKey } from "./look.ts";
 
 // ---------------------------------------------------------------- colour (OKLCH)
 
@@ -378,6 +380,39 @@ const PAD = 8; // the kit's plate inset for icon art (icon.ts)
 /** The pixels a unit of the coordinate system `extent` has on a plate `w` by `h`: one scale for both axes. */
 export function unitOn([x1, y1, x2, y2]: ArtLayer["extent"], w: number, h: number): number {
   return Math.min((w - 2 * PAD) / (Math.abs(x2 - x1) || 200), (h - 2 * PAD) / (Math.abs(y2 - y1) || 200));
+}
+
+/** The coordinate system that `drawn`, the model's icon as it is by now, is saved in. */
+export const extentOf = ({ icon, iconExtent }: Pick<StudioModel, "icon" | "iconExtent">, drawn: IconDef) =>
+  (plateSizeKey(icon) === plateSizeKey(drawn) && iconExtent) || plateExtent(drawn);
+
+/** `icon` as it is drawn in the Icon view, before a save: the kit's drawing of it, its texts as IconArt will have them,
+ *  as high in the coordinate system `extent` and with the values `params`. */
+export function DrawnIcon({
+  icon,
+  extent,
+  params,
+}: {
+  icon: IconDef;
+  extent: ArtLayer["extent"];
+  params: Record<string, unknown>;
+}) {
+  const { w, h } = plateSize(icon);
+  const unit = unitOn(extent, w, h);
+  const camel = (key: string) => key.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+  return (
+    <svg className="icon-art" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      {iconNodes(icon)?.map(({ tag, attrs }, i) => {
+        const p = icon.g[i]!;
+        const text = p.t === "text" && {
+          size: +(textHeight(p.size ?? 12) * unit).toFixed(2),
+          words: fillText(p.s.replaceAll("%", "%%").replace(/\{(\w+)\}/g, "%$1"), params),
+        };
+        const props = Object.fromEntries(Object.entries(attrs).map(([key, v]) => [camel(key), v]));
+        return createElement(tag, { ...props, key: i, ...(text && { fontSize: text.size }) }, text ? text.words : null);
+      })}
+    </svg>
+  );
 }
 
 /**

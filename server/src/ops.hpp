@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
+#include <paperboat/files/files.hpp>
 
 #include "articula/omc.hpp"
 #include "articula/said.hpp"
@@ -24,6 +25,7 @@
 namespace articula {
 
 namespace fs = std::filesystem;
+namespace files = paperboat::files;  // a file opened, made, moved or removed beneath its folder
 using nlohmann::json;
 
 #ifdef _WIN32
@@ -189,12 +191,13 @@ json op_generate(Omc& omc, const json& in, const Session& session);
 
 // ── simulate.cpp: Simulate: build the model once, run it with its inputs and overrides, read its results and why a run failed, Cancel; the MultiBody shapes.
 
-json op_cancel(Omc& omc);
+json op_cancel(Omc& omc, std::optional<std::stop_source> work);  // a simulation or an export, of state.hpp's stops
 std::vector<std::string> libraries_dirs(Omc& omc);
 json op_build_fresh(Omc& omc, const json& in);
 json op_inputs(Omc& omc, const json& in);
 json op_simulate(Omc& omc, const json& in, const Session& session);
-json op_run_result(const json& in);  // what a shared hub's last run answered, for who watched it
+json op_run_result(const json& in);        // what a shared hub's last run answered, for who watched it
+json run_failure(const std::string& log);  // a stopped run, from omc's log: its kind, time, words and place
 // Which of the values `given` to a build the run goes without: [{name, value, why}], `why` in a few words. `init`: the
 // build's <model>_init.xml, where names have `prefix`. A number that omc would read as another value is refused.
 json untaken(Omc& omc, const std::string& model, const std::filesystem::path& init, const std::string& prefix,

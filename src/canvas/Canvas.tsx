@@ -61,14 +61,15 @@ import {
 } from "react";
 import type { ClassIndex } from "../library/classIndex.ts";
 import { DRAG_TYPE } from "../library/Library.tsx";
-import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
+import type { ComponentInst, Connection, Placement, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
-import { arrayEnd } from "../store/plans.ts";
+import { arrayEnd, type Grow, wholeVectors } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
+import { GESTURES } from "./gestures.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
 import { DiagramArt, IconArt } from "../icon/art.tsx";
 
@@ -201,16 +202,44 @@ type Props = {
 export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const { model, selection } = api;
   const locked = !!api.readOnly; // rotate, flip, delete and the rest go through the store, which refuses them
-  // a wire dropped on an array port: the picker for its element, at the port
+  // a wire dropped on an array port: the picker for its element, at the port. `grow`: the size already asked for on the
+  // other end, when both are arrays
   const [pick, setPick] = useState<
-    (NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; at: ActionPoint }) | null
+    | (NonNullable<ReturnType<typeof arrayEnd>> & {
+        a: string;
+        b: string;
+        end: "a" | "b";
+        at: ActionPoint;
+        grow?: Grow[];
+      })
+    | null
   >(null);
   const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null); // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
   const root = useRef<HTMLDivElement>(null);
   const [wire, setWire] = useState<Connection | null>(null);
   const [quick, setQuick] = useState(false);
+  const [gestures, setGestures] = useState(false); // the list behind the "?"
   const [anchor, setAnchor] = useState<string | null>(null);
+
+  /** Element `i` of this end is picked. When the other end is an array too, its element is asked next. */
+  const picked = (i: number, grow = pick?.grow ?? []) => {
+    if (!pick) return;
+    const a = pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
+      b = pick.end === "b" ? `${pick.b}[${i}]` : pick.b;
+    const next = pick.end === "b" ? arrayEnd(model, pick.a) : null;
+    if (next) setPick({ ...next, a, b, end: "a", at: pick.at, grow });
+    else void actions.wire(a, b, grow);
+  };
+  const dropped = (dragged: PartNode[]) =>
+    actions.move(
+      dragged.flatMap((n) => {
+        const part = model.components.find((c) => c.name === n.id);
+        if (!part) return [];
+        const [x, y] = centreFor(part, n.position);
+        return [[part.name, { ...part.placement, x: snap(x), y: snap(y) }]];
+      }),
+    );
 
   // --- what the model draws ---
   const counts = useMemo(() => {
@@ -365,26 +394,20 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     [anchor, model],
   );
 
-  const rotateSelected = useCallback(
-    async (cw: boolean) => {
-      if (!selection.length) return;
-      for (const part of model.components.filter((c) => selection.includes(c.name))) {
-        const next = rotatePlacement(part.placement, cw);
-        await actions.move(part.name, { ...part.placement, ...next });
-      }
-    },
+  /** Every chosen part to where `to` puts it, as one step. */
+  const moveSelected = useCallback(
+    (to: (now: Placement) => Partial<Placement>) =>
+      actions.move(
+        model.components
+          .filter((c) => selection.includes(c.name))
+          .map((part) => [part.name, { ...part.placement, ...to(part.placement) }]),
+      ),
     [selection, model.components, actions],
   );
-
+  const rotateSelected = useCallback((cw: boolean) => moveSelected((now) => rotatePlacement(now, cw)), [moveSelected]);
   const flipSelected = useCallback(
-    async (axis: "x" | "y") => {
-      if (!selection.length) return;
-      for (const part of model.components.filter((c) => selection.includes(c.name))) {
-        const next = flipPlacement(part.placement, axis);
-        await actions.move(part.name, { ...part.placement, ...next });
-      }
-    },
-    [selection, model.components, actions],
+    (axis: "x" | "y") => moveSelected((now) => flipPlacement(now, axis)),
+    [moveSelected],
   );
 
   const duplicateSelected = useCallback(async () => {
@@ -412,6 +435,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     onFlipV: () => void flipSelected("y"),
     onDuplicate: () => void duplicateSelected(),
     onDelete: deleteSelected,
+    onHelp: () => setGestures((open) => !open),
     onEscape: () => {
       setWire(null);
       api.select([]);
@@ -460,7 +484,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   // an array port (MultiSum's u[nu]): which element, or a new one (gap 05)
                   const ea = arrayEnd(model, a),
                     eb = arrayEnd(model, b);
-                  if (ea || eb) {
+                  if ((ea || eb) && !wholeVectors(ea, eb)) {
                     const [node, handle] = eb ? [c.target, c.targetHandle] : [c.source, c.sourceHandle];
                     const r = document
                       .querySelector(
@@ -509,11 +533,18 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   api.select([]);
                   actions.say("");
                 }}
-                onNodeDragStop={(_, n) => {
-                  const part = model.components.find((c) => c.name === n.id);
-                  if (!part) return;
-                  const [x, y] = centreFor(part, n.position);
-                  void actions.move(part.name, { ...part.placement, x: snap(x), y: snap(y) });
+                // a drag of a chosen part takes the other chosen ones along, and so does a drag of the box around them
+                onNodeDragStop={(_, __, dragged) => void dropped(dragged)}
+                onSelectionDragStop={(_, dragged) => void dropped(dragged)}
+                // the box drawn with Shift chooses for real: Delete, R and Ctrl D go by the store's choice
+                onSelectionEnd={() => {
+                  setWire(null);
+                  api.select(
+                    flow
+                      .getNodes()
+                      .filter((n) => n.selected)
+                      .map((n) => n.id),
+                  );
                 }}
               >
                 <Background />
@@ -529,7 +560,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   maskStrokeColor="var(--line-ink)"
                   maskStrokeWidth={1}
                 />
-                <CanvasTools />
+                <CanvasTools gestures={GESTURES} open={gestures} onOpen={setGestures} />
                 <ViewportPortal>
                   <DiagramArt art={model.diagram} k={PX_PER_UNIT} />
                 </ViewportPortal>
@@ -567,43 +598,46 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       )}
       {pick && (
         <ActionMenu
+          key={pick[pick.end]}
           open
           aria-label={`Element of ${pick[pick.end]}`}
           point={pick.at}
           restoreFocusTo={root.current}
-          onClose={() => setPick(null)}
+          onClose={() => setPick((p) => (p === pick ? null : p))} // not the picker a choice has just opened
           subtitle={`Connect ${pick.end === "b" ? pick.a : pick.b} to ${pick[pick.end]}[ ]`}
           entries={[
             ...Array.from({ length: pick.n }, (_, k): MenuEntry => {
               const i = k + 1,
                 other = pick.taken[i];
+              // an input takes one wire; what goes out of an output's element may go to more than one
+              const closed = !!other && !pick.feeds;
               return {
                 id: `e${i}`,
                 label: `${split(pick[pick.end]).port}[${i}]`,
-                disabled: !!other,
-                why: other,
-                meta: other ? undefined : "free",
-                run: () =>
-                  void actions.wire(
-                    pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
-                    pick.end === "b" ? `${pick.b}[${i}]` : pick.b,
-                  ),
+                disabled: closed,
+                why: closed ? other : undefined,
+                meta: closed ? undefined : (other ?? "free"),
+                run: () => picked(i),
               };
             }),
-            // a size that is an expression (nu = nIn) is the model's: no grow over it
-            {
-              id: "grow",
-              label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`,
-              meta: pick.sizedBy ? undefined : `${pick.param} = ${pick.n + 1}`,
-              disabled: !!pick.sizedBy,
-              why: pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
-              run: () =>
-                void actions.wire(
-                  pick.end === "a" ? `${pick.a}[${pick.n + 1}]` : pick.a,
-                  pick.end === "b" ? `${pick.b}[${pick.n + 1}]` : pick.b,
-                  { part: pick.part, param: pick.param, n: pick.n + 1 },
-                ),
-            },
+            // a size that is `final` can't be given: the elements there are, and no more. One that is an expression
+            // (nu = nIn) is the model's, and a wire to the whole array holds it too: no grow over either. A first question
+            // answered "+" leaves the second its own
+            ...(pick.held
+              ? []
+              : [
+                  {
+                    id: "grow",
+                    label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`,
+                    meta: pick.sizedBy || pick.whole ? undefined : `${pick.param} = ${pick.n + 1}`,
+                    disabled: !!pick.sizedBy || !!pick.whole,
+                    why: pick.whole
+                      ? `${split(pick[pick.end]).port} is wired whole`
+                      : pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
+                    run: () =>
+                      picked(pick.n + 1, [...(pick.grow ?? []), { part: pick.part, param: pick.param, n: pick.n + 1 }]),
+                  },
+                ]),
           ]}
         />
       )}

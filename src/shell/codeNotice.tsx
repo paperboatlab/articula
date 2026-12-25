@@ -109,7 +109,7 @@ export function CodeNotice({
       ) : (
         <>
           <b>This {place} has code that can run a program.</b> {at}
-          {at && ". "}Until you allow it, the diagram is drawn without inherited parts or the values it computes.
+          {at && ". "}Until you allow it, the diagram is drawn without the values it computes.
         </>
       )}
     </Banner>

@@ -26,6 +26,7 @@ import {
   renameVariableExprs,
   usesOf,
   connectExprs,
+  wholeVectors,
   entryExprs,
   freeSpot,
   iconPortExprs,
@@ -172,9 +173,74 @@ test("a wire to an array port picks its element, or a new one with its size in t
   sum.params.nu = "nOther";
   assert.equal(arrayEnd(m, "sum.u")!.n, 1, "unknown: the highest wired");
   sum.params.nu = "2";
-  assert.deepEqual(connectExprs(m, "S1.y", "sum.u[3]", { part: "sum", param: "nu", n: 3 }), {
+  assert.deepEqual(connectExprs(m, "S1.y", "sum.u[3]", [{ part: "sum", param: "nu", n: 3 }]), {
     exprs: ["setComponentModifierValue(Circuit, sum.nu, $Code(=3))", "addConnection(S1.y, sum.u[3], Circuit)"],
   });
+});
+
+test("an array port whose size is final offers what is there; a wire to the whole array takes it all (#683)", () => {
+  const m = model();
+  const port = { id: "u", class: "RealInput", side: "left" as const, at: 50, array: "nin" };
+  m.components.push({
+    name: "plant",
+    class: "Modelica.Blocks.Continuous.StateSpace",
+    params: {},
+    held: { nin: 2 },
+    placement: { x: 0, y: 0, rotation: 0 as const },
+    icon: { g: [], ports: [port] },
+    ports: [port],
+  });
+  assert.deepEqual(arrayEnd(m, "plant.u"), { part: "plant", param: "nin", n: 2, taken: {}, held: true });
+  m.connections.push({ a: "table.y", b: "plant.u" });
+  const taken = { 1: "table.y", 2: "table.y" };
+  assert.deepEqual(arrayEnd(m, "plant.u"), { part: "plant", param: "nin", n: 2, taken, held: true, whole: true });
+});
+
+/** A fluid part with `n` of its array ports `ports`, or `y` outputs. */
+const withArray = (name: string, id: string, cls: string, param: string, n: number) => {
+  const port = { id, class: cls, side: "left" as const, at: 50, array: param };
+  return {
+    name,
+    class: `Modelica.Fluid.${name}`,
+    params: { [param]: String(n) },
+    placement: { x: 0, y: 0, rotation: 0 as const },
+    icon: { g: [], ports: [port] },
+    ports: [port],
+  };
+};
+
+test("two arrays with no element are not wired whole, and each may be grown in the one edit (#683)", () => {
+  const m = model();
+  m.connectors.VesselFluidPorts_b = { kind: "acausal", handle: "circle", size: 8, weight: 1.2 };
+  const vessel = (name: string, n: number) => withArray(name, "ports", "VesselFluidPorts_b", "nPorts", n);
+  m.components.push(vessel("source", 0), vessel("tank", 0), vessel("two", 2), vessel("other", 2));
+  const end = (name: string) => arrayEnd(m, `${name}.ports`);
+  assert.equal(wholeVectors(end("source"), end("tank")), false);
+  assert.equal(wholeVectors(end("two"), end("other")), true);
+  const grow = (part: string) => ({ part, param: "nPorts", n: 1 });
+  assert.deepEqual(connectExprs(m, "source.ports[1]", "tank.ports[1]", [grow("source"), grow("tank")]), {
+    exprs: [
+      "setComponentModifierValue(Circuit, source.nPorts, $Code(=1))",
+      "setComponentModifierValue(Circuit, tank.nPorts, $Code(=1))",
+      "addConnection(source.ports[1], tank.ports[1], Circuit)",
+    ],
+  });
+});
+
+test("an output's element says what it feeds and takes another wire; an input's does not (#683)", () => {
+  const m = model();
+  m.components.push(
+    withArray("table", "y", "RealOutput", "nout", 2),
+    withArray("sum", "u", "RealInput", "nu", 2),
+    withArray("tank", "ports", "VesselFluidPorts_b", "nPorts", 1),
+  );
+  m.connections.push({ a: "table.y[1]", b: "G1.u" }, { a: "table.y[1]", b: "sum.u[1]" });
+  const table = arrayEnd(m, "table.y")!;
+  assert.equal(table.feeds, true);
+  assert.equal(table.taken[1], "G1.u, sum.u[1]");
+  assert.equal(arrayEnd(m, "sum.u")!.feeds, undefined);
+  m.connectors.VesselFluidPorts_b = { kind: "acausal", handle: "circle", size: 8, weight: 1.2 };
+  assert.equal(arrayEnd(m, "tank.ports")!.feeds, undefined);
 });
 
 test("connect: the §4 rules answer in words, a good wire is one addConnection", () => {
@@ -827,6 +893,55 @@ test("an outer part is read once, though omc's instance has an inner one it made
   );
 });
 
+test("inherited variables and constants are listed with their values, as the extends says them", async () => {
+  const omc = fake();
+  const v = (name: string, variability: string, value?: string) => ({
+    $kind: "component",
+    name,
+    type: "Real",
+    prefixes: { variability },
+    ...(value ? { modifiers: value } : {}),
+  });
+  const base = { name: "P.Base", elements: [v("k", "parameter", "1"), v("c2", "constant", "4"), v("x", "")] };
+  const inst = {
+    name: "M",
+    elements: [v("c", "constant", "3"), { $kind: "extends", modifiers: { k: "2" }, baseClass: base }],
+  };
+  const call = async (expr: string) =>
+    expr.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(inst)) : omc.call(expr);
+  const m = await readModel({ ...omc, call }, "M", "/tmp/M.mo", new Map());
+  assert.deepEqual(
+    m.vars?.map(({ name, value, inherited }) => [name, value, inherited]),
+    [
+      ["c", "3", undefined],
+      ["k", "2", "Base"],
+      ["c2", "4", "Base"],
+      ["x", undefined, "Base"],
+    ],
+  );
+});
+
+test("parts from the classes a model extends aren't drawn, and are counted", async () => {
+  const omc = fake();
+  const R = "Modelica.Electrical.Analog.Basic.Resistor";
+  const part = (name: string, more = {}) => ({ $kind: "component", name, type: R, ...more });
+  const value = part("gain", { type: "Real", prefixes: { variability: "parameter" } });
+  const extended = (...elements: object[]) => ({ $kind: "extends", baseClass: { name: "Base", elements } });
+  // its own R1; from the base, R2 and a parameter; from the base's base, a protected R3
+  const inst = {
+    name: "M",
+    elements: [part("R1"), extended(part("R2"), value, extended(part("R3", { prefixes: { public: false } })))],
+  };
+  const call = async (expr: string) =>
+    expr.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(inst)) : omc.call(expr);
+  const m = await readModel({ ...omc, call }, "M", "/tmp/M.mo", new Map());
+  assert.deepEqual(
+    m.components.map((c) => c.name),
+    ["R1"],
+  );
+  assert.deepEqual(m.undrawn, { hidden: 0, inherited: 2 });
+});
+
 test("reading a model says how many of its components are read, as it goes (#97)", async () => {
   const said: [number, number][] = [];
   await readModel(fake(), "M", "/tmp/M.mo", new Map(), (done, of) => said.push([done, of]));
@@ -1037,8 +1152,16 @@ for (const [fx, most] of [
     calls = 0;
     const said: [number, number][] = [];
     const read = await readModel(omc, fx.model, file, new Map(), (done, of) => said.push([done, of]));
-    // the calls can't see a modifier's `each`; the instance can (gap 05)
-    assert.deepEqual({ ...read, components: read.components.map(({ each: _, ...c }) => c) }, byCalls);
+    // the calls can't see a modifier's `each` (gap 05), nor count the parts that are inherited; the instance can
+    const { undrawn, components: parts, ...rest } = read;
+    assert.deepEqual(
+      {
+        ...rest,
+        ...(undrawn?.hidden ? { undrawn: { hidden: undrawn.hidden } } : {}),
+        components: parts.map(({ each: _, ...c }) => c),
+      },
+      byCalls,
+    );
     // the open's progress streams from the one read too: each component, in order
     assert.deepEqual(
       said,

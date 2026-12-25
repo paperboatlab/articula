@@ -26,14 +26,19 @@ const changedLines = StateEffect.define<Lines[]>({
 
 const rows = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 const lineEnd = (doc: Text, pos: number) => Math.min(doc.lineAt(pos).to + 1, doc.length);
+const startsLine = (doc: Text, at: number) => doc.lineAt(at).from === at;
 
 /** The whole lines `changes` replaced in `before`, at `at`, and as they are in `after`. */
 function linesOf(changes: ChangeSet, before: Text, after: Text, endOf?: EndOf) {
   const spans: { a: number; b: number; c: number; d: number }[] = [];
   changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    // a change of whole lines is taken as it is: with the line after it, lines the same as that one couldn't be told
+    // from it, and what another put before a step's lines would be read as put among them (#629)
+    const whole =
+      startsLine(before, fromA) && startsLine(before, toA) && startsLine(after, fromB) && startsLine(after, toB);
     const a = before.lineAt(fromA).from,
-      b = lineEnd(before, toA),
-      d = lineEnd(after, toB);
+      b = whole ? toA : lineEnd(before, toA),
+      d = whole ? toB : lineEnd(after, toB);
     const last = spans.at(-1);
     if (last && a < last.b) {
       last.b = Math.max(last.b, b);
@@ -68,8 +73,6 @@ function linesOf(changes: ChangeSet, before: Text, after: Text, endOf?: EndOf) {
     }
   return changed;
 }
-
-const startsLine = (doc: Text, at: number) => doc.lineAt(at).from === at;
 
 /** The lines are still the step's: the same text, still whole lines, and what goes back ends where a line may. */
 function holds(doc: Text, { from, to, now, was }: Lines) {

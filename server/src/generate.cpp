@@ -2494,7 +2494,7 @@ class SpecBuilder {
     if (s.hybrid())
       s.notices.push_back("events: " + std::to_string(s.relations.size()) + " relations held, " +
                           std::to_string(s.discrete_fields.size()) + " discrete variables, " +
-                          std::to_string(s.conditions.size()) + " when-branches (articula#183)");
+                          std::to_string(s.conditions.size()) + " when-branches");
     for (const auto& text : s.unheld)
       s.notices.push_back("events: " + text +
                           " is inside a nonlinear torn set, so the ODE station evaluates it as it is, with no event");
@@ -3454,10 +3454,13 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   Multibody m;
   if (parse_value(omc.call("list(" + model + ")")).atom.find("MultiBody") == std::string::npos) return m;
   const std::string prefix = label + "_visual";
-  omc.call("setCommandLineOptions(\"-d=visxml\")");
-  const std::string answer = omc.call(
-      "simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix + "\")", Omc::kToItsEnd);
-  omc.call("setCommandLineOptions(\"-d=-visxml\")");
+  const std::string answer = [&] {
+    const auto alone = omc.alone();  // the option is omc's, for every call
+    const Omc::Undo option(omc, "setCommandLineOptions(\"-d=-visxml\")");
+    omc.call("setCommandLineOptions(\"-d=visxml\")");
+    return omc.call("simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix + "\")",
+                    Omc::kToItsEnd);
+  }();
   const auto at = answer.find("resultFile = \"");
   const std::string mat = at == std::string::npos ? "" : answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
   const std::string xml = read_file(fs::path(omc.workdir()) / (prefix + "_visual.xml"));
@@ -3904,12 +3907,10 @@ struct Unfolded {
   // throw there would end the server. An omc that can't answer has lost the copy with its session.
   ~Unfolded() {
     if (copy.empty()) return;
+    { const Omc::Undo made(omc, "deleteClass(" + copy + ")"); }
     try {
-      omc.call("deleteClass(" + copy + ")");
       omc.errors();
-    } catch (const std::exception& e) {
-      std::fprintf(stderr, "articula: generate: couldn't delete %s: %s\n", copy.c_str(), e.what());
-    }
+    } catch (const std::exception&) {}
   }
 };
 
@@ -4236,8 +4237,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   if (!spec.calls.empty()) {
     std::string names;
     for (const auto& n : spec.calls) names += (names.empty() ? "" : ", ") + n;
-    r.notices.push_back("external functions " + names +
-                        ": their C, copied into domain/externals/, compiled as C (articula#184)");
+    r.notices.push_back("external functions " + names + ": their C, copied into domain/externals/, compiled as C");
   }
   const bool scene = !spec.shapes.empty();
   const nlohmann::json view = scene ? mb.view : nlohmann::json(nullptr);

@@ -19,6 +19,7 @@ struct Message {
 };
 
 inline constexpr Message all[] = {
+    {"articula.msg.export-stopped", "Export stopped"},
     {"articula.msg.into-workspace", "open a folder first: that goes into the workspace"},
     {"articula.msg.no-folder-open", "open a folder first"},
     {"articula.msg.nothing-open", "no folder open"},
@@ -71,7 +72,8 @@ inline constexpr Message all[] = {
     {"articula.msg.draw-refused", "Nothing changed: {why}"},
     {"articula.msg.code-not-run", "not done: it would run this folder's code, which runs or writes something on this computer"},
     {"articula.msg.code-changed", "not allowed: the code changed meanwhile"},
-    {"articula.msg.not-allowed", "not allowed: {call} (Studio may call only the articula/0 allow-list)"},
+    {"articula.msg.not-allowed", "not allowed: {call}"},
+    {"articula.msg.value-call", "Nothing changed: a value can't call {call}"},
     {"articula.msg.value-not-read", "Nothing changed: OpenModelica can't read the value"},
     {"articula.msg.omc-restarts", "{error}; OpenModelica restarts for the next call"},
     {"articula.msg.omc-gone", "OpenModelica stopped before it was done. It was not started again by itself."},

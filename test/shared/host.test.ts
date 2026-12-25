@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { launch, serverEnv, startServer, tempDir } from "../browser.ts";
+import { launch, serverEnv, startServer, stop, tempDir } from "../browser.ts";
 import { startFront } from "./front.ts";
 import { needs } from "./needs.ts";
 import { signIn } from "./people.ts";
@@ -21,7 +21,7 @@ end Rig;
 
 test("the host's window saves a drawing beside what a guest typed meanwhile", {
   skip: needs("share", "guestRules", "liveRoutes", "liveText"),
-  timeout: 90_000,
+  timeout: 150_000,
 }, async () => {
   const tmp = tempDir("articula-shared-host-");
   const root = path.join(tmp, "Furuta Lab");
@@ -82,10 +82,24 @@ test("the host's window saves a drawing beside what a guest typed meanwhile", {
     await host.keyboard.press("ControlOrMeta+s");
     assert.ok(await until(() => /Amp b annotation \(.*rotation = 270/.test(disk())), disk());
     assert.ok(disk().includes("Amp c;"));
+
+    // the host turns the part and saves again and again while Ben types: not one letter is lost
+    const more =
+      "// and Ben goes on typing, a whole long line of it, while the host turns the part and saves each turn";
+    let done = false;
+    const goesOn = typeAfter(ben, line, more).finally(() => (done = true));
+    for (let turns = 0; !done || turns < 4; turns++) {
+      await host.keyboard.press("r");
+      await host.keyboard.press("ControlOrMeta+s");
+      assert.ok(await until(async () => !(await host.title()).startsWith("●")), `turn ${turns} saved, nobody asked`);
+    }
+    await goesOn;
+    assert.ok(await until(() => disk().includes(`${line}\n  ${more}\n`)), disk());
+    assert.ok(await until(async () => (await textSeen(ben)) === disk()));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
-    own.process.kill();
+    await stop(own.process);
     await front.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   }

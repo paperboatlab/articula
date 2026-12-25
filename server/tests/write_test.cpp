@@ -1,7 +1,9 @@
+#include <future>
 #include <regex>
 
 #include "support.hpp"
 
+#include "articula/allow.hpp"
 #include "articula/write.hpp"
 
 #ifndef _WIN32
@@ -36,7 +38,9 @@ void writable(const fs::path& file) { fs::permissions(file, fs::perms::owner_wri
 // What a save left behind of its own: nothing, whatever became of it.
 bool no_leftovers(const fs::path& dir) {
   for (const auto& entry : fs::recursive_directory_iterator(dir))
-    if (entry.path().filename().string().starts_with(".saving")) return false;
+    if (const std::string name = entry.path().filename().string();
+        name.starts_with(".saving") || name.ends_with(".writing"))
+      return false;
   return true;
 }
 
@@ -45,6 +49,32 @@ bool refused(const json& reply, const std::string& why) {
   if (reply["ok"] != false) return false;
   const std::string error = reply["error"].get<std::string>();
   return error.starts_with("cannot write ") && error.find(why) != std::string::npos;
+}
+
+// `then` once, right before a write of `file` takes its place: what another program does in that moment.
+struct Meanwhile {
+  Meanwhile(const fs::path& file, std::function<void()> then) {
+    mo::about_to_replace = [file, then = std::move(then)](const fs::path& at) {
+      if (at != file) return;
+      const auto now = then;
+      mo::about_to_replace = nullptr;
+      now();
+    };
+  }
+  ~Meanwhile() { mo::about_to_replace = nullptr; }
+  Meanwhile(const Meanwhile&) = delete;
+  Meanwhile& operator=(const Meanwhile&) = delete;
+};
+
+// The share of a hub writes what a guest typed under the line `after`, as share/live.ts does: it holds the file from
+// reading it to writing it. False: there is no file to type in, and the guest's page keeps the words.
+bool types(const fs::path& file, const std::string& after, const std::string& line) {
+  const mo::FileHold held(file);
+  if (!fs::exists(file)) return false;
+  std::string text = read_text(file);
+  text.insert(text.find(after) + after.size(), line);
+  put(file, text);
+  return true;
 }
 
 // A class long enough that a file limit of 4 KiB cuts it.
@@ -56,6 +86,18 @@ std::string long_class(const std::string& name, const std::string& within = "") 
 }
 
 }  // namespace
+
+TEST_CASE("a file that isn't there is not read as an empty one", "[articula]") {
+  const Store store;
+  put(store.base / "Empty.mo", "");
+  CHECK(mo::open_file(store.base / "Empty.mo").good());
+  CHECK(mo::read_whole(store.base / "Empty.mo").empty());
+  for (const fs::path& none : {store.base / "None.mo", store.base / "none" / "Tank.mo"}) {
+    CHECK(mo::open_file(none).fail());
+    CHECK_THROWS_WITH(mo::read_whole(none),
+                      Catch::Matchers::ContainsSubstring("None.mo") || Catch::Matchers::ContainsSubstring("Tank.mo"));
+  }
+}
 
 TEST_CASE("a write over a read-only file is refused, and the file stays as it was (#412)", "[articula]") {
   const Store store;
@@ -1055,6 +1097,299 @@ TEST_CASE("a text save over a file that changed since it was read is refused (#4
   CHECK(read_text(tank) == elsewhere);
   CHECK(save(elsewhere)["ok"] == true);  // made from what is there
   CHECK(read_text(tank) == typed);
+}
+
+TEST_CASE("what a guest types while the window saves stays in the file", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const fs::path tank = fs::canonical(ws) / "Tank.mo";
+  put(tank, "model Tank\n  parameter Real k = 1; // by hand\n  Real h = 1;\nend Tank;\n");
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open"}, {"file", tank.string()}})["ok"] == true);
+  const auto edit = [&](const std::string& value) {
+    const std::string expr = "setElementModifierValue(Tank, k, $Code(=" + value + "))";
+    REQUIRE(op(omc, {{"op", "omc"}, {"model", "Tank"}, {"from", tank.string()}, {"expr", expr}})["ok"] == true);
+  };
+  const auto save = [&](json more = json::object()) {
+    more.update({{"op", "save"}, {"model", "Tank"}, {"file", tank.string()}, {"from", tank.string()}});
+    return op(omc, more);
+  };
+
+  // the window's edit is on its way into the file when the guest's line goes there
+  edit("2");
+  {
+    const Meanwhile guest(tank, [&] { CHECK(types(tank, "model Tank\n", "  Real first;\n")); });
+    const json reply = save();
+    INFO(reply.dump());
+    CHECK(reply["ok"] == true);
+  }
+  std::string now = "model Tank\n  Real first;\n  parameter Real k = 2; // by hand\n  Real h = 1;\nend Tank;\n";
+  CHECK(read_text(tank) == now);
+  CHECK(omc.call("list(Tank)").find("first") != std::string::npos);
+
+  // the same when the save goes into what the guest wrote before, and more comes
+  edit("3");
+  CHECK(types(tank, "model Tank\n", "  Real second;\n"));
+  {
+    const Meanwhile guest(tank, [&] { CHECK(types(tank, "model Tank\n", "  Real third;\n")); });
+    CHECK(save()["ok"] == true);
+  }
+  now.insert(now.find("  Real first"), "  Real third;\n  Real second;\n");
+  now.replace(now.find("k = 2"), 5, "k = 3");
+  CHECK(read_text(tank) == now);
+
+  // text typed in the window is never put over it: the person is asked
+  {
+    const Meanwhile guest(tank, [&] { CHECK(types(tank, "model Tank\n", "  Real fourth;\n")); });
+    const json reply = save({{"content", "model Tank\nend Tank;\n"}, {"base", now}});
+    INFO(reply.dump());
+    CHECK(reply.value("msg", "") == "articula.msg.changed-on-disk");
+  }
+  now.insert(now.find("  Real third"), "  Real fourth;\n");
+  CHECK(read_text(tank) == now);
+  CHECK(no_leftovers(ws));
+}
+
+TEST_CASE("a class that is made, renamed, moved or deleted takes nothing back that a guest typed", "[articula]") {
+  const Store store;
+  fs::create_directories(store.base / "ws" / "Rigs");
+  const fs::path ws = fs::canonical(store.base / "ws");
+  put(ws / "package.mo", "package Lab\nend Lab;\n");
+  put(ws / "package.order", "A\nB\nC\n");
+  put(ws / "Rigs" / "package.mo", "within Lab;\npackage Rigs\nend Rigs;\n");
+  const auto text = [](const std::string& name) { return "within Lab;\nmodel " + name + "\nend " + name + ";\n"; };
+  for (const std::string name : {"A", "B", "C"}) put(ws / (name + ".mo"), text(name));
+  mo::Omc omc;  // never started: these ops only touch the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", ws.string()}})["ok"] == true);
+
+  // `other` does its step while `request` is in the middle of its own: what `other` says of it
+  const auto beside = [&](const json& request, const fs::path& file, const std::function<bool()>& other) {
+    std::future<bool> its;
+    const Meanwhile then(file, [&] {
+      its = std::async(std::launch::async, other);
+      its.wait_for(std::chrono::milliseconds(300));  // done by then, unless it has to wait
+    });
+    const json reply = op(omc, request);
+    INFO(reply.dump());
+    CHECK(reply["ok"] == true);
+    return its.get();
+  };
+  const std::string line = "  Real typed;\n";
+  const auto has = [&](const fs::path& file) { return read_text(file).find(line) != std::string::npos; };
+
+  // renamed, and moved: the guest's line goes with the class, or was never taken
+  const bool a = beside({{"op", "rename_class"}, {"file", (ws / "A.mo").string()}, {"name", "A"}, {"newName", "Arm"}},
+                        ws / "A.mo", [&] { return types(ws / "A.mo", "model A\n", line); });
+  CHECK(has(ws / "Arm.mo") == a);
+  CHECK_FALSE(fs::exists(ws / "A.mo"));
+  const bool b = beside({{"op", "move_class"},
+                         {"file", (ws / "B.mo").string()},
+                         {"targetDir", (ws / "Rigs").string()},
+                         {"within", "Lab.Rigs"}},
+                        ws / "B.mo", [&] { return types(ws / "B.mo", "model B\n", line); });
+  CHECK(has(ws / "Rigs" / "B.mo") == b);
+  CHECK_FALSE(fs::exists(ws / "B.mo"));
+
+  // deleted while the line is being written: it is in the trash, and the class isn't back
+  std::promise<void> reading;
+  std::future<void> its = std::async(std::launch::async, [&] {
+    const mo::FileHold held(ws / "C.mo");
+    std::string now = read_text(ws / "C.mo");
+    reading.set_value();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    put(ws / "C.mo", now.insert(now.find("end C"), line));
+  });
+  reading.get_future().wait();
+  const json gone = op(omc, {{"op", "delete_class"}, {"file", (ws / "C.mo").string()}, {"name", "C"}});
+  its.get();
+  INFO(gone.dump());
+  REQUIRE(gone["ok"] == true);
+  CHECK_FALSE(fs::exists(ws / "C.mo"));
+  REQUIRE(op(omc, {{"op", "trash_restore"}, {"entry", gone["result"]["id"]}})["ok"] == true);
+  CHECK(has(ws / "C.mo"));
+
+  // two make a class of one name, and two list one in package.order: neither is written over
+  const json made = {{"op", "create_class"}, {"file", (ws / "D.mo").string()}, {"name", "D"}, {"within", "Lab"}};
+  const bool d = beside(made, ws / "D.mo", [&] {
+    const mo::FileHold held(ws / "D.mo");
+    if (fs::exists(ws / "D.mo")) return false;
+    put(ws / "D.mo", text("D") + line);
+    return true;
+  });
+  CHECK(has(ws / "D.mo") == d);
+  json next = made;
+  next.update({{"file", (ws / "E.mo").string()}, {"name", "E"}});
+  CHECK(beside(next, ws / "package.order", [&] { return types(ws / "package.order", "", "F\n"); }));
+  const std::string order = "\n" + read_text(ws / "package.order");
+  INFO(order);
+  for (const std::string name : {"Arm", "C", "D", "E", "F"}) CHECK(order.find("\n" + name + "\n") != std::string::npos);
+  CHECK(no_leftovers(ws));
+}
+
+TEST_CASE("a file is held by one at a time, and a hold that stays behind is taken away", "[articula]") {
+  const Store store;
+  const fs::path file = store.base / "Tank.mo", mark = store.base / ".Tank.mo.writing";
+  put(file, "model Tank\nend Tank;\n");
+  {
+    const mo::FileHold held(file);
+    CHECK(fs::exists(mark));
+    mo::write_file(file, "model Tank end Tank;\n");  // by the one who holds it
+    CHECK(fs::exists(mark));
+  }
+  CHECK_FALSE(fs::exists(mark));
+  CHECK_FALSE(mo::write_over(file, "model Tank\nend Tank;\n", "lost"));
+  CHECK_FALSE(mo::write_over(file, std::nullopt, "lost"));
+  CHECK(mo::write_over(file, "model Tank end Tank;\n", "model Tank\nend Tank;\n"));
+  CHECK(mo::write_over(store.base / "New.mo", std::nullopt, "model New\nend New;\n"));
+  CHECK_FALSE(mo::write_over(store.base / "Gone.mo", "was", "lost"));
+  // a name that leaves no room for the hold's own
+  const fs::path longest = store.base / (std::string(125, 'x') + "\u00e4\u00e4\u00e4" + std::string(120, 'x') + ".mo");
+  mo::write_file(longest, "model Long end Long;\n");
+  CHECK(read_text(longest) == "model Long end Long;\n");
+
+  // of a program that crashed. The disk's clock is an hour behind, or the hold was just made: both wait the whole time,
+  // as nobody can tell one from the other. Beside it, one that can't be taken away: that is said, and nothing waits on
+  const fs::path stuck = store.base / "Stuck.mo";
+  fs::create_directories(store.base / ".Stuck.mo.writing" / "in the way");
+  std::future<std::string> said = std::async(std::launch::async, [&] {
+    try {
+      mo::write_file(stuck, "lost");
+    } catch (const mo::Unwritten& e) {
+      return std::string(e.what());
+    }
+    return std::string();
+  });
+  put(mark, "123-4");
+  fs::last_write_time(mark, fs::file_time_type::clock::now() - std::chrono::hours(1));
+  const auto start = std::chrono::steady_clock::now();
+  mo::write_file(file, "model Tank end Tank;\n");
+  CHECK(std::chrono::steady_clock::now() - start >= mo::FileHold::kLeft);
+  CHECK_FALSE(fs::exists(mark));
+  CHECK(said.get().starts_with("cannot write " + stuck.string()));
+  CHECK_FALSE(fs::exists(stuck));
+}
+
+TEST_CASE("a results file goes to the trash and back while its writer's folder stays", "[articula]") {
+  const Store store;
+  fs::create_directories(store.base / "ws" / ".run.pbr.writing");
+  const fs::path ws = fs::canonical(store.base / "ws"), folder = ws / ".run.pbr.writing";
+  put(ws / "run.pbr", "a run");
+  put(folder / "manifest.toml", "the next one");
+  mo::trash::Folder bin(ws, ws / ".trash", "Articula");
+  const auto start = std::chrono::steady_clock::now();
+  const json gone = bin.put("run.pbr");
+  CHECK_FALSE(fs::exists(ws / "run.pbr"));
+  CHECK(bin.restore(gone["id"])["path"] == "run.pbr");
+  CHECK(mo::FileHold(ws / "run.pbr").stands());
+  CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+  CHECK(read_text(folder / "manifest.toml") == "the next one");
+}
+
+TEST_CASE("a save that lost its hold in the middle changes nothing", "[articula]") {
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const fs::path tank = fs::canonical(ws) / "Tank.mo", mark = tank.parent_path() / ".Tank.mo.writing";
+  const std::string was = "model Tank\nend Tank;\n", typed = "model Tank\n  Real typed;\nend Tank;\n";
+  put(tank, was);
+  // it was so slow that a guest's line took its hold for a crashed one's
+  const auto taken = [&] { put(mark, "456-7"), put(tank, typed); };
+  {
+    const mo::FileHold held(tank);
+    CHECK(held.stands());
+    taken();
+    CHECK_FALSE(held.stands());
+    CHECK_FALSE(mo::write_over(tank, typed, "lost"));
+    CHECK_THROWS_WITH(mo::write_file(tank, "lost"), Catch::Matchers::ContainsSubstring("changed on disk"));
+  }
+  CHECK(read_text(tank) == typed);
+  CHECK(read_text(mark) == "456-7");  // the guest's own hold stays
+  fs::remove(mark);
+
+  // the same in the middle of a rename
+  mo::Omc omc;  // never started: these ops only touch the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", ws.string()}})["ok"] == true);
+  put(tank, was);
+  {
+    const Meanwhile guest(tank, taken);
+    const json reply = op(omc, {{"op", "rename_class"}, {"file", tank.string()}, {"name", "Tank"}, {"newName", "Tub"}});
+    INFO(reply.dump());
+    CHECK(reply.value("msg", "") == "articula.msg.changed-on-disk");
+  }
+  CHECK(read_text(tank) == typed);
+  CHECK_FALSE(fs::exists(tank.parent_path() / "Tub.mo"));
+  fs::remove(mark);
+  CHECK(no_leftovers(ws));
+}
+
+TEST_CASE("a save that can't hold its file says why, at once", "[articula]") {
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const fs::path tank = fs::canonical(ws) / "Tank.mo";
+  const std::string was = "model Tank\nend Tank;\n";
+  put(tank, was);
+  const auto why = [&]() -> std::string {
+    const auto start = std::chrono::steady_clock::now();
+    std::string said = "it holds the file";
+    try {
+      const mo::FileHold held(tank);
+    } catch (const mo::Unwritten& e) {
+      said = e.what();
+    }
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(1));
+    return said;
+  };
+  {
+    const FileLimit full(0);  // the file beside it is made, and has no room for its words
+    CHECK(why().starts_with("cannot write " + tank.string() + ": "));
+  }
+  CHECK(no_leftovers(ws));
+  // an administrator writes in any folder
+  if (::geteuid() != 0) {
+    const auto folder = fs::status(ws).permissions();
+    fs::permissions(ws, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
+                    fs::perm_options::remove);
+    const std::string said = why();
+    fs::permissions(ws, folder);
+    CHECK(said == "cannot write " + tank.string() + ": its folder is read-only");
+  }
+  CHECK(why() == "it holds the file");
+  CHECK(read_text(tank) == was);
+}
+
+TEST_CASE("the file of a hold is in no list", "[articula]") {
+  const Store store;
+  fs::create_directories(store.base / "ws" / "Lab");
+  const fs::path ws = fs::canonical(store.base / "ws");
+  const std::vector<fs::path> files = {ws / "Tank.mo", ws / "Lab" / "package.mo", ws / "Lab" / "package.order",
+                                       ws / "Lab" / "Pump.mo", ws / "notes.md"};
+  put(files[0], "model Tank\nend Tank;\n");
+  put(files[1], "package Lab\nend Lab;\n");
+  put(files[2], "Pump\n");
+  put(files[3], "within Lab;\nmodel Pump\nend Pump;\n");
+  put(files[4], "# Furuta Lab\n");
+  mo::Omc omc;  // never started: these ops only read the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", ws.string()}})["ok"] == true);
+  const auto lists = [&] {
+    json files_of_hub = op(omc, {{"op", "hub_files"}, {"root", ws.string()}});
+    return json{op(omc, {{"op", "tree"}})["result"], files_of_hub["result"]};
+  };
+  // what a run asks the person to allow, by name and by content
+  const auto code = [&] { return mo::allow::key(ws, mo::allow::contents(ws, {}), {}); };
+  const json listed = lists();
+  const std::string allowed = code();
+  REQUIRE(listed.dump().find("Pump.mo") != std::string::npos);
+  std::vector<std::unique_ptr<mo::FileHold>> held;
+  for (const fs::path& file : files) held.push_back(std::make_unique<mo::FileHold>(file));
+  CHECK_FALSE(no_leftovers(ws));
+  CHECK(lists() == listed);
+  CHECK(code() == allowed);
+  // one with a program in it is no hold
+  put(ws / ".notes.writing", "int main(void) { return 0; }\n");
+  CHECK(code() != allowed);
 }
 
 TEST_CASE("Save as writes the Text view's text into the new file, out of the workspace too (#436)", "[articula][omc]") {

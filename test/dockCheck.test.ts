@@ -7,7 +7,7 @@ import { type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { launch, serverEnv, skipServer, startApp, startServer, tempDir } from "./browser.ts";
+import { launch, serverEnv, skipServer, startApp, startServer, stop, tempDir } from "./browser.ts";
 
 const skip = skipServer("dockCheck.test.ts", { omc: true });
 
@@ -123,7 +123,7 @@ test("the notch: an extended Revolute is balanced; a model short of an equation,
     }
   } finally {
     await browser.close();
-    for (const s of servers) s.kill();
+    await Promise.all(servers.map(stop));
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

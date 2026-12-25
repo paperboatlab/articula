@@ -99,8 +99,9 @@ export function parseBalance(reply: string | Error, component = false): BalanceR
 }
 
 /** What the canvas can't show as written, in the dock's words; null when nothing is missing. */
-/** What the diagram draws as declared, for the notch's ⋯: a protected part is hidden (Text shows it); an array is
- *  drawn as a stack and a conditional with its condition, so they are named, not counted as missing. */
+/** What the diagram draws as declared, for the notch's ⋯: a protected part is hidden (Text shows it), and so is a part
+ *  of a class this one extends; an array is drawn as a stack and a conditional with its condition, so they are named,
+ *  not counted as missing. */
 export function undrawnNote(
   model: Pick<StudioModel, "undrawn" | "components">,
 ): { label: string; title: string } | null {
@@ -109,11 +110,14 @@ export function undrawnNote(
     ...(c.condition ? [`${c.name} if ${c.condition.text}`] : []),
   ]);
   const hidden = model.undrawn?.hidden ?? 0;
-  if (hidden) {
+  const inherited = model.undrawn?.inherited ?? 0;
+  const parts = (n: number, kind: string) => `${n} ${kind} part${n === 1 ? " is" : "s are"}`;
+  if (hidden || inherited) {
     return {
-      label: `${hidden} not drawn as declared`,
+      label: `${hidden + inherited} not drawn as declared`,
       title: [
-        `${hidden} protected part${hidden === 1 ? " is" : "s are"} hidden. Edit the .mo in Text to see the declaration.`,
+        ...(hidden ? [`${parts(hidden, "protected")} hidden. Edit the .mo in Text to see the declaration.`] : []),
+        ...(inherited ? [`${parts(inherited, "inherited")} not drawn: open the class this one extends.`] : []),
         ...declared,
       ].join(" · "),
     };
@@ -203,7 +207,10 @@ export async function checkModelBalance(api: {
     if (res.kind !== "error") return res;
     // an empty reply means omc refused the model: its first error says why
     const why = /Error: ([^\n"]*)/.exec(await api.omc.call("getErrorString()").catch(() => ""))?.[1];
-    return why ? { ...res, words: explainOmcError(why) } : res;
+    if (why) return { ...res, words: explainOmcError(why) };
+    // or that it has the class no more, its file moved or deleted: then there is nothing to count
+    const kind = await api.omc.call(`getClassRestriction(${api.model.name})`).catch(() => undefined);
+    return kind?.replace(/"/g, "").trim() === "" ? { ...res, words: "not checked", held: true } : res;
   } catch (err) {
     return parseBalance(err instanceof Error ? err : new Error(String(err)));
   }
@@ -409,16 +416,6 @@ export async function fixDanglingPort(api: StudioApi, item: DanglingPort): Promi
   } catch (e) {
     return (e as Error).message;
   }
-}
-
-export function defaultExportFolder(modelName: string): string {
-  // the generator's station_name (server/src/generate.cpp): DCMotor -> dc-motor
-  const short = (modelName.split(".").pop() ?? modelName)
-    .replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, (_, a, b, c, d) => (a ? `${a}-${b}` : `${c}-${d}`))
-    .replace(/[^A-Za-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .toLowerCase();
-  return `${short || "model"}-cpp`;
 }
 
 export type ExportOutcome =

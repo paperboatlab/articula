@@ -35,10 +35,14 @@ export type Workspace = {
 
 const KINDS: readonly string[] = ["model", "block", "connector", "record", "function", "package", "class"];
 
+/** omc's restrictions that are one of the views' kinds under another name: a `type` (an enumeration too) has its
+ *  text and nothing to draw. */
+const AS: Record<string, ClassKind> = { type: "class", "expandable connector": "connector" };
+
 /** The open class's kind: omc's restriction of it (`own`), so a model the tree doesn't list (a hub's
  *  pedal/ToneFilter.mo, opened by ?open= or Ctrl O) is still a model; before omc answers, its row's. */
 export function openClassKind(own: string, entry?: WorkspaceEntry): ClassKind | undefined {
-  return own ? (KINDS.includes(own) ? (own as ClassKind) : undefined) : entry?.classKind;
+  return own ? (AS[own] ?? (KINDS.includes(own) ? (own as ClassKind) : undefined)) : entry?.classKind;
 }
 
 /** The Files tree's words when it has no row: where the folder's models are, when they sit in plain folders. */
@@ -79,6 +83,20 @@ export function workspaceName(workspace: Workspace | null): string {
 
 export const isOther = (row: WorkspaceEntry | OtherEntry): row is OtherEntry =>
   row.kind === "folder" || row.kind === "file";
+
+const folderOf = (path: string) => path.replace(/[\\/][^\\/]*$/, "");
+
+/** The .mo files of the folders that are no package, which the server lists among the others: models all the same. Not
+ *  those of a package inside such a folder. */
+export function plainModels({ others = [] }: Pick<Workspace, "others">): WorkspaceEntry[] {
+  const packages = new Set(others.filter((o) => o.name === "package.mo").map((o) => folderOf(o.path)));
+  return others
+    .filter((o) => o.kind === "file" && /\.mo$/.test(o.name) && !packages.has(folderOf(o.path)))
+    .map((o) => ({ name: o.name.slice(0, -3), path: o.path, kind: "class", depth: o.depth }));
+}
+
+/** The class a class file's row holds: its name, but for one that the trash put beside a newcomer, "Tank (restored)". */
+export const classIn = (name: string) => name.replace(/ \(restored(?: \d+)?\)$/, "");
 
 /** The tree's rows from top to bottom: a folder's other folders and files come after its classes. `modelicaOnly`: of
  *  those, the .mo files and the folders that hold one. */

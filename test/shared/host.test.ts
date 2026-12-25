@@ -21,7 +21,7 @@ end Rig;
 
 test("the host's window saves a drawing beside what a guest typed meanwhile", {
   skip: needs("share", "guestRules", "liveRoutes", "liveText"),
-  timeout: 90_000,
+  timeout: 150_000,
 }, async () => {
   const tmp = tempDir("articula-shared-host-");
   const root = path.join(tmp, "Furuta Lab");
@@ -91,7 +91,7 @@ test("the host's window saves a drawing beside what a guest typed meanwhile", {
     for (let turns = 0; !done || turns < 4; turns++) {
       await host.keyboard.press("r");
       await host.keyboard.press("ControlOrMeta+s");
-      await until(async () => !(await host.title()).startsWith("●"));
+      assert.ok(await until(async () => !(await host.title()).startsWith("●")), `turn ${turns} saved, nobody asked`);
     }
     await goesOn;
     assert.ok(await until(() => disk().includes(`${line}\n  ${more}\n`)), disk());

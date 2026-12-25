@@ -1019,15 +1019,6 @@ fs::path file_in_workspace(const std::string& path) {
 
 }  // namespace
 
-// The app that wrote a results file (.pbr), which opens it: Paperboat reads the file, here and in no page. {} when the
-// file doesn't say.
-json op_results_app(const json& in) {
-  const fs::path file = file_in_workspace(in.value("path", ""));
-  const json said = paperboat_json("pbr inspect " + quoted_folder(file.string()), "pbr inspect");
-  const json app = said.value("/head/origin/app"_json_pointer, json());
-  return app.is_string() ? json{{"app", app}} : json::object();
-}
-
 // A file of the workspace as it is on disk, its first `most` bytes (GET /api/file, the preview of another app's file).
 std::string workspace_file(const std::string& path, std::size_t most) {
   const fs::path file = file_in_workspace(path);

@@ -107,7 +107,7 @@ test("a results file goes to the app that wrote it, which Paperboat says", {
   const browser = await launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    const asked: unknown[] = [];
+    const asked: { path: string | null; folder: string | undefined }[] = [];
     let read = 0;
     await openTank(page, dist, (message) => {
       switch (message.op) {
@@ -121,9 +121,6 @@ test("a results file goes to the app that wrote it, which Paperboat says", {
             ...(reply(message) as object),
             others: [{ name: "swing.pbr", path: `${root}/swing.pbr`, kind: "file", depth: 0 }],
           };
-        case "results_app":
-          asked.push(message);
-          return { app: "simplicial" };
         default:
           return reply(message);
       }
@@ -132,10 +129,18 @@ test("a results file goes to the app that wrote it, which Paperboat says", {
       read++;
       return route.fulfill({ body: "PK" });
     });
+    // the folder's results service, which the server passes a request on to
+    await page.route("**/__paperboat/pbr/head?*", (route) => {
+      const request = route.request();
+      asked.push({
+        path: new URL(request.url()).searchParams.get("path"),
+        folder: request.headers()["x-articula-workspace"],
+      });
+      return route.fulfill({ json: { path: "swing.pbr", kind: "results", origin: { app: "simplicial" } } });
+    });
     await page.getByRole("treeitem", { name: "swing.pbr" }).click();
     await page.locator(".pb-preview").getByRole("button", { name: "Open in Simplicial" }).waitFor({ timeout: 5000 });
-    assert.equal(asked.length, 1);
-    assert.match(JSON.stringify(asked[0]), /"path":"swing.pbr"/);
+    assert.deepEqual(asked, [{ path: "swing.pbr", folder: encodeURIComponent(root) }]);
     assert.ok(read <= 1, "the page reads the file for its preview at most, never for its app");
   } finally {
     await browser.close();

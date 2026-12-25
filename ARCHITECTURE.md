@@ -78,6 +78,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `generate.cpp`, `generate.hpp` | The station generator: a Modelica model as a C++ station for Simplicial, from omc's back-end equations (torn sets, events, external C functions, MultiBody shapes). |
 | `pst.cpp`, `pst.hpp` | Reads a station package (`.pst`, a zip) for `articula export --from-pst`. |
 | `trash.cpp`, `trash.hpp` | The trash shared by every Paperboat app (same format and rules as the kit's). |
+| `results.cpp`, `results.hpp` | `/__paperboat/pbr/…`: Paperboat's results service (paperboat's `docs/pbr/api.md`) for the page, passed on by `paperboat::pbr::Relay`. The service is given the folder or hub that is open, whatever root a request names; an example is read only, and for a shared hub's guest its packages and a hub inside it. An answer goes to the page piece by piece, as the service sends it. |
 | `write.cpp` | A user's file read (`open_file`) and written in one step (`write_file`), with Paperboat's `paperboat::files`: beneath its folder, in a shared hub beneath the hub and through no link. The library is built from paperboat's `src/files` at the commit in `cmake/pins.cmake`. |
 | `win32.cpp`, `win32.hpp` | The Windows branches for processes, libraries and the environment. |
 | `posix.hpp` | The POSIX calls that differ between Linux and macOS (a close-on-exec socket and pipe, `close_from`, `processes_in`: the processes working in a folder, from `/proc` or libproc), and a file time as system time. |

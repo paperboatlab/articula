@@ -17,6 +17,7 @@
 
 #include "articula/trash.hpp"
 #include "guest_list.hpp"
+#include "results.hpp"
 #include "state.hpp"
 
 namespace articula {
@@ -429,7 +430,6 @@ const std::map<std::string, Rule>& rules() {
                            "package_pack",
                            "package_plan",
                            "recent_forget",
-                           "results_app",
                            "sessions",
                            "settings_write"})
       rows.emplace(op, host);
@@ -618,10 +618,23 @@ std::vector<std::string> guest_rows() {
   return out;
 }
 
+std::vector<std::string> hosts_places(const Shared& shared) {
+  std::vector<std::string> out = own_packages(shared.root);
+  for (fs::recursive_directory_iterator at(shared.root), end; at != end; ++at) {
+    if (at->is_symlink() || !at->is_directory()) continue;
+    const bool hidden = at->path().filename().string().starts_with('.');
+    const bool hub = !hidden && fs::exists(at->path() / ".paperboat" / "hub.toml");
+    if (hub) out.push_back(at->path().lexically_relative(shared.root).generic_string());
+    if (hub || hidden) at.disable_recursion_pending();
+  }
+  return out;
+}
+
 void guest_http(const Shared& shared, std::string_view method, std::string_view path, const std::string& name) {
   if (path == "/api/screenshot" && method == "GET") return;
   if (path == "/api/screenshot" && method == "POST") return refuse_hosts_place(shared, shared.root / "screenshots");
   if (path == "/api/file" && method == "GET") return void(hub_path(shared, name, true));
+  if (Results::serves(path)) return;  // the hub's results files, with a guest's rights (results.cpp)
   if ((method != "GET" && method != "HEAD") || path.starts_with("/api/")) throw say("articula.msg.host-only");
 }
 

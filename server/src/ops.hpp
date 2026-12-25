@@ -118,6 +118,11 @@ json op_about();
 json op_apps();
 json op_sessions();
 
+// ── omc.cpp: paperboatd, where it listens and starting it.
+
+fs::path paperboat_runtime_dir();
+void start_paperboatd();  // returns when it answers; throws an OmcError that says why it doesn't
+
 // ── git.cpp: The folder's Git state, read without the folder's own settings.
 
 json op_git(const json& in);
@@ -151,7 +156,6 @@ trash::Folder trash_here();
 json trash_keep();
 json op_screenshots();
 std::string workspace_file(const std::string& path, std::size_t most);
-json op_results_app(const json& in);
 json op_save_screenshot(const std::string& name, const std::string& bytes);
 json op_read_data(const json& in);
 

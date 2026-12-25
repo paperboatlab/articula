@@ -61,6 +61,7 @@
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
+#include "results.hpp"
 #include "text.hpp"
 
 namespace articula {
@@ -293,7 +294,7 @@ ix::HttpResponsePtr refused_guest(const ix::HttpRequestPtr& request, const std::
 
 // The built app's files, only from inside `app`; `/` is index.html.
 
-ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request) {
+ix::HttpResponsePtr http(const fs::path& app, Results& results, const ix::HttpRequestPtr& request) {
   if (app.empty()) return respond(404, "text/plain", "articula/0: connect over WebSocket\n");
   std::string path = request->uri.substr(0, request->uri.find('?'));
   if (const auto no = refused_guest(request, path)) return no;
@@ -312,10 +313,12 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
   // the open folder's or hub's screenshots/; GET /api/screenshot lists what is there
   // the open folder's or hub's files, for the page that is on it
   std::shared_lock<std::shared_mutex> staying(server_state().workspace.moving, std::defer_lock);
-  if (path == "/api/screenshot" || path == "/api/file") {
+  if (path == "/api/screenshot" || path == "/api/file" || Results::serves(path)) {
     staying.lock();
     if (const auto no = refused_elsewhere(request)) return no;
   }
+  if (Results::serves(path))
+    return results.answer(request, server_state().shared ? person_of(request->headers).name : "");
   if (request->method == "GET" && path == "/api/screenshot") {
     try {
       return respond(200, "application/json", wire(op_screenshots()));
@@ -444,7 +447,6 @@ const std::map<std::string, Op>& ops() {
       {"apps", {.run = route(op_apps), .disk_only = false, .anywhere = true}},
       {"sessions", {.run = route(op_sessions), .disk_only = false, .anywhere = true}},
       {"app_open", {.run = route(op_app_open), .disk_only = false, .anywhere = true}},
-      {"results_app", {.run = route(op_results_app), .disk_only = true}},
       {"uses", {.run = route(op_uses), .disk_only = false}},
       {"package_check", {.run = route(op_package_check), .disk_only = true, .anywhere = true}},
       {"package_install", {.run = route(op_package_install), .disk_only = true, .anywhere = true}},
@@ -805,14 +807,15 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     if (message.column > 0) one["column"] = message.column;
     push(wire(one));
   });
+  Results results(port);
   server.setOnConnectionCallback(
-      [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
+      [&app, &results, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
         if (!this_computer(request->headers, port) || !fronted(request->headers))
           return respond(403, "text/plain", "only for this computer's own page\n");
         const auto asked = request->headers.find(kServerHeader);
         auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
                             ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
-                            : http(app, request);
+                            : http(app, results, request);
         response->headers[kServerHeader] = server_id();
         return response;
       });

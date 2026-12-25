@@ -342,6 +342,14 @@ test("a value that is an array itself has no each: the name of one, or what buil
   ]);
 });
 
+test("a value is checked as it was typed: an open bracket is named without the parameter, and no other one is set", () => {
+  const mixer = { name: "Mixer", components: [{ name: "R", dims: ["3"] }, { name: "S" }] } as never;
+  const dialog = (array: boolean) => (v: string) => modifierExprs("Mixer", "R", {}, { R: v }, [], [], array);
+  for (const v of ["[0, 1; -2, -3", "2*(3", "{1}), (S = {2}", "1), (S = 2"])
+    for (const set of [dialog(true), dialog(false), (v: string) => setParamExprs(mixer, "R.R", v)])
+      assert.throws(() => set(v), { message: `Nothing changed: a bracket or a quote isn't closed in ${v}` }, v);
+});
+
 test("the Modifiers field: a Real's attributes are checked; final, each, redeclare and a dotted path are Modelica (#150)", () => {
   const names = elementNames(REVOLUTE),
     scalars = elementTree(REVOLUTE);

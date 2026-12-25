@@ -2,7 +2,7 @@
 // `connectError` in @paperboatlab/ui/canvas; this only finds the two ends in the model.
 
 import { connectError, iconEnd, type Connectors, type IconPort, type WireEnd } from "@paperboatlab/ui/canvas";
-import type { ComponentInst, StudioModel } from "../model/types.ts";
+import type { ComponentInst, Connection, StudioModel } from "../model/types.ts";
 
 /** "R1.p" is part R1, port p; "u" (no dot) is the connector component u, whose one port is its own name. An array's
  *  element is its plate: "R[1].p" is part R, port p. */
@@ -51,6 +51,11 @@ export function wireError(model: StudioModel, a: string, b: string): string | nu
   // the kit refuses these: a bus joins a bus here, and any signal once it has a name there (bus.ts)
   return from.kind === "expandable" || to.kind === "expandable" ? null : connectError(from, to);
 }
+
+/** The model with `wire` off it, which is how a move of one of that wire's ends is judged: what the wire holds is
+ *  free for it. */
+export const without = (model: StudioModel, wire?: Connection): StudioModel =>
+  wire ? { ...model, connections: model.connections.filter((w) => w.a !== wire.a || w.b !== wire.b) } : model;
 
 /** Does the wire a-b already exist (either way round)? */
 export const hasWire = (model: StudioModel, a: string, b: string) =>

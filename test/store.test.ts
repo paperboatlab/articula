@@ -40,7 +40,7 @@ import { classLook } from "../src/store/looks.ts";
 import { bendsOf, forgetClasses, placedBack, placementOf, readByCalls, readModel } from "../src/store/read.ts";
 import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
 import { nameIn, signalsIn } from "../src/store/bus.ts";
-import { wireError } from "../src/store/wires.ts";
+import { wireError, without } from "../src/store/wires.ts";
 
 const part = (name: string, cls: string, icon: ComponentInst["icon"], px: number, py = 0): ComponentInst => ({
   name,
@@ -227,6 +227,23 @@ test("two arrays with no element are not wired whole, and each may be grown in t
       "addConnection(source.ports[1], tank.ports[1], Circuit)",
     ],
   });
+});
+
+test("the wire whose end is moved holds nothing: not an element, not the whole array, not its own ends", () => {
+  const m = model();
+  m.components.push(withArray("vo", "u", "RealOutput", "nout", 2), withArray("vi", "u", "RealInput", "nin", 2));
+  const whole = { a: "vo.u", b: "vi.u" };
+  m.connections.push(whole);
+  assert.equal(wholeVectors(arrayEnd(m, "vo.u"), arrayEnd(m, "vi.u")), false, "the wire is in the way of a second");
+  const moving = without(m, whole);
+  assert.deepEqual(arrayEnd(moving, "vo.u"), { part: "vo", param: "nout", n: 2, taken: {}, feeds: true });
+  assert.deepEqual(arrayEnd(moving, "vi.u"), { part: "vi", param: "nin", n: 2, taken: {} });
+  assert.equal(wholeVectors(arrayEnd(moving, "vo.u"), arrayEnd(moving, "vi.u")), true);
+  // one element's wire: it is free for that wire, the others stay taken
+  const one = { a: "S1.y", b: "vi.u[1]" };
+  m.connections.splice(m.connections.indexOf(whole), 1, one, { a: "S2.y", b: "vi.u[2]" });
+  assert.deepEqual(arrayEnd(without(m, one), "vi.u")!.taken, { 2: "S2.y" });
+  assert.equal(without(m), m, "no wire is moved: the model as it is");
 });
 
 test("an output's element says what it feeds and takes another wire; an input's does not (#683)", () => {

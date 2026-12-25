@@ -90,7 +90,7 @@ import {
   syncPortsWithEntries,
   withTheirsIn,
 } from "../icon/look.ts";
-import { endOf, split } from "./wires.ts";
+import { endOf, split, without } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
 export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number; t0?: number; f?: number };
@@ -1527,7 +1527,7 @@ export function useStudioStore(
         let again = false;
         /** Whether the name is what the person was told, in the model as it is by now. */
         const asTold = (m: StudioModel, into: { signal: string; bus: string }) => {
-          const now = nameIn(m, into.signal, into.bus, name);
+          const now = nameIn(without(m, instead), into.signal, into.bus, name);
           return !now.why && (joins || !now.joins);
         };
         // two people who name a signal at the same moment (as in `place`): the one the shared hub took second is asked again

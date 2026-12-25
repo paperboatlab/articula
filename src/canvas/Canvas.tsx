@@ -1,12 +1,11 @@
 // The acausal diagram: parts on @xyflow/react with the shared Compact plate, icon
-// and port rendering. Acausal wires have no direction, causal ones run output to input with an
-// arrow; a wire the rules refuse says why in words and is never drawn. Every edit goes to the store. The wires
+// and port rendering. Acausal wires have no direction, causal ones run output to input, whose port
+// is the arrow; a wire the rules refuse says why in words and is never drawn. Every edit goes to the store. The wires
 // themselves (their routes, the dots where they part, pulling, branching, moving an end) are the kit's, as in Simplicial.
 
 import {
   Background,
   ConnectionMode,
-  MarkerType,
   ReactFlow,
   applyNodeChanges,
   useReactFlow,
@@ -33,7 +32,9 @@ import {
   type BlockDef,
   type Connectors,
   type IconDef,
+  type NamedConnection,
   type Point as WirePoint,
+  type WireOrigin,
 } from "@paperboatlab/ui/canvas";
 import {
   useCallback,
@@ -53,7 +54,7 @@ import { arrayEnd, type Grow, wholeVectors } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import { intoBus } from "../store/bus.ts";
 import type { Actions } from "../store/index.tsx";
-import { endOf, hasWire, isConnector, pathOf, portOf, split, wireError } from "../store/wires.ts";
+import { endOf, hasWire, isConnector, pathOf, portOf, split, wireError, without } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
 import { BusName } from "./BusName.tsx";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
@@ -252,8 +253,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     if (!pick) return;
     const a = pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
       b = pick.end === "b" ? `${pick.b}[${i}]` : pick.b;
-    const next = pick.end === "b" ? arrayEnd(model, pick.a) : null;
     const { instead } = pick;
+    const next = pick.end === "b" ? arrayEnd(without(model, instead), pick.a) : null;
     if (next) setPick({ ...next, a, b, end: "a", at: pick.at, grow, instead });
     else if (!nameInBus(a, b, grow, instead)) void actions.wire(a, b, grow, instead);
   };
@@ -359,7 +360,6 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
         target: pb.part,
         targetHandle,
         selected: wire?.a === c.a && wire.b === c.b,
-        markerEnd: kind === "signal" ? { type: MarkerType.ArrowClosed, width: 14, height: 14 } : undefined,
         data: {
           ...(c.points ? { points: flipped ? [...c.points].reverse() : c.points } : {}),
           wire: c,
@@ -405,43 +405,44 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
 
   // --- the wires ---
   const pathFor = (nodeId: string, handle: string | null | undefined) => handlePath(model, nodeId, handle);
-  // the wire whose end is being dragged: it is not "already wired" to the port it is taken from
-  const moving = useRef<Connection | null>(null);
-  const check = (c: PortPair) => {
+  /** The two ends `c` joins, as a connect(…) names them: a branch begins at the element or the signal of its wire. */
+  const ends = (c: NamedConnection): [string, string] => [
+    c.sourceName ?? pathFor(c.source, c.sourceHandle),
+    c.targetName ?? pathFor(c.target, c.targetHandle),
+  ];
+  /** The same with an end of `edge` moved to the port of `c` that the wire has not: the end that stayed keeps its words. */
+  const movedEnds = (edge: Wire, c: PortPair): [string, string] => {
+    const { wire, flipped } = edge.data!;
+    const [from, to] = flipped ? [wire.b, wire.a] : [wire.a, wire.b];
+    const at = (nodeId: string, handle: string | null) => {
+      if (nodeId === edge.source && handle === edge.sourceHandle) return from;
+      return nodeId === edge.target && handle === edge.targetHandle ? to : pathFor(nodeId, handle);
+    };
+    return [at(c.source, c.sourceHandle), at(c.target, c.targetHandle)];
+  };
+  const wireOf = (id?: string) => edges.find((e) => e.id === id);
+  const check = (c: NamedConnection, origin?: WireOrigin) => {
     // let go on the port it was pulled from: the pull is given up, with no words
     if (c.source === c.target && c.sourceHandle === c.targetHandle) return "";
-    const a = pathFor(c.source, c.sourceHandle);
-    const b = pathFor(c.target, c.targetHandle);
-    const was = moving.current;
-    const others = was ? model.connections.filter((w) => w.a !== was.a || w.b !== was.b) : model.connections;
-    return (
-      wireError(model, a, b) ??
-      (hasWire({ ...model, connections: others }, a, b) ? "those two are already wired" : null)
-    );
+    const moved = wireOf(origin?.moved);
+    const [a, b] = moved ? movedEnds(moved, c) : ends(c);
+    // the wire whose end is moved is not in the way of where it goes
+    const others = without(model, moved?.data?.wire);
+    return wireError(model, a, b) ?? (hasWire(others, a, b) ? "those two are already wired" : null);
   };
-  /** A wire from `a` to `b`: a new one, or `instead` of the one whose end was moved there. */
-  const join = (a: string, b: string, instead?: Connection) => {
+  /** A wire from `a` to `b`: a new one, `instead` of the one whose end was moved there, or a `branch` of one. */
+  const join = (a: string, b: string, { instead, branch }: { instead?: Connection; branch?: Connection } = {}) => {
     // an array port (MultiSum's u[nu]): which element, or a new one (gap 05)
-    const ea = arrayEnd(model, a),
-      eb = arrayEnd(model, b);
+    const there = without(model, instead);
+    let ea = arrayEnd(there, a);
+    const eb = arrayEnd(there, b);
+    // a branch of a wire of whole arrays is one too: what that wire holds at its own end is not in the way
+    if (branch && ea?.whole) ea = { ...ea, taken: {} };
     if ((ea || eb) && !wholeVectors(ea, eb))
       return setPick({ a, b, instead, end: eb ? "b" : "a", ...(eb ?? ea)!, at: beside(eb ? b : a) });
     if (nameInBus(a, b, undefined, instead)) return;
     if (instead) void actions.wire(a, b, undefined, instead);
     else void api.connect(a, b).then((why) => actions.say(why ?? "", !!why));
-  };
-  /** A wire's end dragged to the port `c` has that the wire has not. */
-  const move = (edge: Wire, c: PortPair) => {
-    const { wire, flipped } = edge.data!;
-    const [from, to] = flipped ? [wire.b, wire.a] : [wire.a, wire.b];
-    // the end that stayed keeps its words: an element of an array, a signal of a bus
-    const at = (nodeId: string, handle: string | null) => {
-      if (nodeId === edge.source && handle === edge.sourceHandle) return from;
-      return nodeId === edge.target && handle === edge.targetHandle ? to : pathFor(nodeId, handle);
-    };
-    const a = at(c.source, c.sourceHandle);
-    const b = at(c.target, c.targetHandle);
-    if (![a, b].every((end) => end === from || end === to)) join(a, b, wire); // else let go where it was
   };
   const wires = useCanvasWires<Wire>({
     edges,
@@ -455,8 +456,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     }),
     check,
     locked,
-    make: (c) => join(pathFor(c.source, c.sourceHandle), pathFor(c.target, c.targetHandle)),
-    move,
+    make: (c, origin) => join(...ends(c), { branch: wireOf(origin?.branchOf)?.data?.wire }),
+    move: (edge, c) => join(...movedEnds(edge, c), { instead: edge.data!.wire }),
     bend: ({ data }, bends) => actions.bend(data!.wire, data!.flipped ? [...bends].reverse() : bends),
     remove: ({ data }) => {
       setWire(null);
@@ -571,20 +572,6 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
             nodesDraggable={!locked}
             proOptions={{ hideAttribution: true }}
             {...wires.flow}
-            onReconnectStart={
-              wires.flow.onReconnectStart &&
-              ((e, edge, end) => {
-                moving.current = edge.data!.wire;
-                wires.flow.onReconnectStart!(e, edge, end);
-              })
-            }
-            onReconnectEnd={
-              wires.flow.onReconnectEnd &&
-              ((e, edge, end, state) => {
-                wires.flow.onReconnectEnd!(e, edge, end, state);
-                moving.current = null;
-              })
-            }
             onNodeClick={(e, n) => {
               // the store is the one source of what is selected; a click says what changes
               setWire(null);
@@ -730,7 +717,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       {naming && (
         <BusName
           key={`${naming.a}|${naming.b}`}
-          model={model}
+          model={without(model, naming.instead)}
           {...naming}
           onName={(name, joins) => {
             const { a, b, grow, instead } = naming;

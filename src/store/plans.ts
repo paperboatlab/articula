@@ -9,7 +9,7 @@ import { put } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { movedOnIcon, plateExtent } from "./read.ts";
 import { freshName } from "./splice.ts";
-import { endOf, hasWire, portOf, split, wireError } from "./wires.ts";
+import { endOf, hasWire, portOf, split, wireError, without } from "./wires.ts";
 
 /** The names of the model's arrays: `gains` of `parameter Real gains[3]`. */
 export const arraysOf = (model: Pick<StudioModel, "vars">): ReadonlySet<string> =>
@@ -118,8 +118,7 @@ export function connectExprs(
   const why = wireError(model, a, b) ?? (intoBus(model, a, b) ? "a signal joins a bus under a name" : null);
   if (why) return { error: why };
   if (instead && !x.isNamed(instead)) return { error: unnamedWords(instead, "change") };
-  const others = instead ? model.connections.filter((w) => w.a !== instead.a || w.b !== instead.b) : model.connections;
-  if (hasWire({ ...model, connections: others }, a, b)) return { error: "those two are already wired" };
+  if (hasWire(without(model, instead), a, b)) return { error: "those two are already wired" };
   return {
     exprs: [
       ...grow.map((g) => x.setModifier(model.name, `${g.part}.${g.param}`, String(g.n))),

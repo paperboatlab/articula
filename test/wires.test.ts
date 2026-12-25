@@ -155,6 +155,35 @@ const grab = (page: Page, id: string, at = 0.5) =>
     return best;
   }, at);
 
+/** Where the end of wire `id` is taken, to be moved. */
+async function endOf(page: Page, id: string, which: "source" | "target"): Promise<Point> {
+  const box = (await edge(page, id).locator(`.react-flow__edgeupdater-${which}`).boundingBox())!;
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+/** The model's file, which began as `first`, as the canvas is saved into it. */
+function inFile(page: Page, file: string, first: string) {
+  const text = () => fs.readFileSync(file, "utf8");
+  const lines = () => text().split("\n");
+  const wired = () => lines().filter((l) => l.trim().startsWith("connect("));
+  // the file has what the canvas shows once it is saved
+  const save = () => page.keyboard.press("ControlOrMeta+s");
+  /** Saves until the file is as `ok` says, then waits for the canvas to show as many wires. */
+  const until = async (ok: () => boolean, what: string) => {
+    for (let i = 0; !ok(); i++) {
+      if (i === 60) assert.fail(`${what}:\n${text()}`);
+      await save();
+      await page.waitForTimeout(500);
+    }
+    await page.waitForFunction((n) => document.querySelectorAll(".react-flow__edge").length === n, wired().length);
+  };
+  const undo = async (what: string) => {
+    await page.keyboard.press("ControlOrMeta+z");
+    await until(() => text() === first, `${what}: one Ctrl Z takes it back`);
+  };
+  return { text, lines, wired, save, until, undo };
+}
+
 /** Press at `from`, drag to `to`, let go. */
 async function drag(
   page: Page,
@@ -181,24 +210,7 @@ test("the wires branch, move and part as in Simplicial", { skip, timeout: 420_00
   try {
     await page.locator('.react-flow__node[data-id="L"]').waitFor({ timeout: 180_000 });
     await edge(page, "R5.n|R6.p").waitFor({ state: "attached", timeout: 30_000 });
-    const text = () => fs.readFileSync(file, "utf8");
-    const lines = () => text().split("\n");
-    const wired = () => lines().filter((l) => l.trim().startsWith("connect("));
-    // the file has what the canvas shows once it is saved
-    const save = () => page.keyboard.press("ControlOrMeta+s");
-    /** Saves until the file is as `ok` says, then waits for the canvas to show as many wires. */
-    const until = async (ok: () => boolean, what: string) => {
-      for (let i = 0; !ok(); i++) {
-        if (i === 60) assert.fail(`${what}:\n${text()}`);
-        await save();
-        await page.waitForTimeout(500);
-      }
-      await page.waitForFunction((n) => document.querySelectorAll(".react-flow__edge").length === n, wired().length);
-    };
-    const undo = async (what: string) => {
-      await page.keyboard.press("ControlOrMeta+z");
-      await until(() => text() === RIG, `${what}: one Ctrl Z takes it back`);
-    };
+    const { text, lines, wired, save, until, undo } = inFile(page, file, RIG);
     /** Nothing changes: the file, saved a second later, is as it was. */
     const nothing = async (what: string) => {
       await page.waitForTimeout(1000);
@@ -264,23 +276,19 @@ test("the wires branch, move and part as in Simplicial", { skip, timeout: 420_00
     }
 
     // a wire's end onto another port: one step, in its place in the text; on none, the wire goes
-    const end = async (id: string, which: "source" | "target"): Promise<Point> => {
-      const box = (await edge(page, id).locator(`.react-flow__edgeupdater-${which}`).boundingBox())!;
-      return [box.x + box.width / 2, box.y + box.height / 2];
-    };
     for (const [id, which, onto, was, becomes] of [
       ["k1.y|g3.u", "target", "g4.u", "connect(k1.y, g3.u)", "connect(k1.y, g4.u)"],
       ["R3.p|R1.n", "source", "L.p", "connect(R3.p, R1.n)", "connect(L.p, R1.n)"],
     ] as const) {
       const place = lines().findIndex((l) => l.includes(was));
-      await drag(page, await end(id, which), await middle(page, which === "target" ? "g3.u" : "R3.p"));
+      await drag(page, await endOf(page, id, which), await middle(page, which === "target" ? "g3.u" : "R3.p"));
       await nothing(`${was}, its end let go where it was`);
-      await drag(page, await end(id, which), await middle(page, onto));
+      await drag(page, await endOf(page, id, which), await middle(page, onto));
       await until(() => lines()[place]!.includes(becomes), `${was} becomes ${becomes}, where it stood`);
       assert.equal(wired().length, COUNT, "moved, not added");
       assert.ok(!text().includes(was));
       await undo(`moving ${was}`);
-      await drag(page, await end(id, which), empty);
+      await drag(page, await endOf(page, id, which), empty);
       await until(() => !text().includes(was), `${was}, its end let go over nothing`);
       assert.equal(wired().length, COUNT - 1);
       await undo(`removing ${was}`);
@@ -322,6 +330,145 @@ test("the wires branch, move and part as in Simplicial", { skip, timeout: 420_00
     await page.keyboard.press("?");
     for (const words of ["Branch a wire", "Remove a wire", "Drag its end off the port"])
       await page.getByText(words).first().waitFor({ timeout: 10_000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await close();
+  }
+});
+
+// one wire of two whole arrays, and ports one of its ends can go to: two more arrays and a plain input
+const VECTORS = `model Vectors
+${[
+  part("Blocks.Routing.Replicator r1(nout = 2)", -80, 50),
+  part("Blocks.Routing.Replicator r2(nout = 2)", -80, -50),
+  part("Blocks.Math.MultiSum s1(nu = 2)", 60, 50),
+  part("Blocks.Math.MultiSum s2(nu = 2)", 60, -50),
+  part("Blocks.Math.Gain g(k = 1)", 60, 0),
+].join("")}equation
+  connect(r1.y, s1.u);
+end Vectors;
+`;
+
+test("the end of a wire of whole arrays moves: what that wire holds is free for it", {
+  skip,
+  timeout: 420_000,
+}, async () => {
+  const tmp = tempDir("articula-wires-vectors-");
+  const file = path.join(tmp, "work", "Vectors.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, VECTORS);
+  const { page, close } = await startApp(file, tmp, { context: view });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await page.locator('.react-flow__node[data-id="g"]').waitFor({ timeout: 180_000 });
+    await edge(page, "r1.y|s1.u").waitFor({ state: "attached", timeout: 30_000 });
+    const { until, undo, wired } = inFile(page, file, VECTORS);
+    for (const [which, onto, becomes] of [
+      ["target", "s2.u", "connect(r1.y, s2.u)"],
+      ["source", "r2.y", "connect(r2.y, s1.u)"],
+    ] as const) {
+      await drag(page, await endOf(page, "r1.y|s1.u", which), await middle(page, onto));
+      await until(() => wired().some((l) => l.includes(becomes)), becomes);
+      assert.equal(wired().length, 1, "moved, not added");
+      await undo(becomes);
+    }
+    // a branch of it is of whole arrays too
+    await drag(page, await grab(page, "r1.y|s1.u"), await middle(page, "s2.u"), BRANCHING[0]);
+    await until(() => wired().some((l) => l.includes("connect(r1.y, s2.u)")), "a branch of whole arrays");
+    assert.equal(wired().length, 2);
+    await undo("a branch of whole arrays");
+    // onto a plain input: which element of the array, and the one the wire held is among them
+    await drag(page, await endOf(page, "r1.y|s1.u", "target"), await middle(page, "g.u"));
+    const card = page.getByRole("menu", { name: "Element of r1.y" });
+    for (const name of [/y\[1\]/, /y\[2\]/])
+      assert.equal(await card.getByRole("menuitem", { name }).getAttribute("aria-disabled"), null, `${name} is free`);
+    await card.getByRole("menuitem", { name: /y\[1\]/ }).click();
+    await until(() => wired().some((l) => l.includes("connect(r1.y[1], g.u)")), "one element of it");
+    assert.equal(wired().length, 1, "moved, not added");
+    await undo("an element of it");
+    assert.deepEqual(errors, []);
+  } finally {
+    await close();
+  }
+});
+
+// wires of one element of an array of parts and of an array port, and of one signal of a bus
+const NAMED = `model Named
+${[
+  part("Electrical.Analog.Basic.Resistor R[3]", -90, 70),
+  part("Electrical.Analog.Basic.Resistor L", 30, 70),
+  part("Electrical.Analog.Basic.Resistor Z", 30, 30),
+  part("Blocks.Routing.Replicator rep(nout = 2)", -90, -10),
+  part("Blocks.Math.Gain g1(k = 1)", 30, -10),
+  part("Blocks.Math.Gain g3(k = 1)", 30, -50),
+  part("Blocks.Sources.Constant k1(k = 1)", -90, -90),
+  part("Blocks.Examples.BusUsage_Utilities.Interfaces.ControlBus bus", -10, -90),
+  part("Blocks.Math.Gain g2(k = 1)", 90, -90),
+].join("")}equation
+  connect(R[1].n, L.p);
+  connect(rep.y[1], g1.u);
+  connect(k1.y, bus.speed);
+  connect(bus.speed, g2.u);
+end Named;
+`;
+
+test("a branch takes its wire's element or signal, and an end let go nowhere stays", {
+  skip,
+  timeout: 420_000,
+}, async () => {
+  const tmp = tempDir("articula-wires-named-");
+  const file = path.join(tmp, "work", "Named.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, NAMED);
+  const { page, close } = await startApp(file, tmp, { context: view });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await page.locator('.react-flow__node[data-id="g2"]').waitFor({ timeout: 180_000 });
+    await edge(page, "bus.speed|g2.u").waitFor({ state: "attached", timeout: 30_000 });
+    const { text, wired, save, until, undo } = inFile(page, file, NAMED);
+    for (const [id, at, onto, becomes] of [
+      ["R[1].n|L.p", 0.25, "Z.p", "connect(R[1].n, Z.p)"],
+      ["rep.y[1]|g1.u", 0.6, "g3.u", "connect(rep.y[1], g3.u)"],
+      ["bus.speed|g2.u", 0.6, "g3.u", "connect(bus.speed, g3.u)"],
+    ] as const) {
+      await drag(page, await grab(page, id, at), await middle(page, onto), BRANCHING[0]);
+      // no card asks for the element or the name: the branch has its wire's
+      await until(() => wired().some((l) => l.includes(becomes)), becomes);
+      assert.equal(wired().length, 5, `${becomes}: and nothing else`);
+      await undo(becomes);
+    }
+
+    // a moved end that is given up leaves the wire as it was
+    const kept = async (what: string) => {
+      await page.waitForTimeout(1000);
+      await save();
+      await page.waitForTimeout(500);
+      assert.equal(text(), NAMED, what);
+    };
+    const id = "rep.y[1]|g1.u";
+    const hold = async (to: Point) => {
+      await page.mouse.move(...((await endOf(page, id, "target")) as [number, number]));
+      await page.mouse.down();
+      await page.mouse.move(...(to as [number, number]), { steps: 12 });
+    };
+    await hold(await middle(page, "g3.u"));
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await kept("Escape");
+    await hold(await middle(page, "rep.y"));
+    await page.mouse.up();
+    await kept("its own other port");
+    await hold([-20, -20]);
+    await page.mouse.up();
+    await kept("off the window");
+    await hold(await middle(page, "L.p"));
+    await page.mouse.up();
+    await kept("a port that refuses it");
+    // and why it does is still there to read
+    assert.match(await page.getByRole("alert").innerText(), /\w/);
+    assert.equal(await page.locator(".react-flow__edge").count(), 4);
     assert.deepEqual(errors, []);
   } finally {
     await close();

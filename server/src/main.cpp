@@ -250,7 +250,7 @@ int cmd_export(const std::vector<std::string_view>& args) {
     const mo::AskedToRun asked;  // the command asks for it: an export runs the model's code
     mo::Omc omc(around(source));
     omc.call("loadModel(Modelica)");
-    mo::load_class_file(omc, source);
+    mo::load_class_file(omc, source);  // with the package it is in
     mo::load_named(omc);
     const auto r = mo::transfer_export(omc, in, fs::current_path(), false);
     if (r.contains("exists")) {

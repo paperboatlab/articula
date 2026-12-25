@@ -536,7 +536,8 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
     std::ofstream(dir / name, std::ios::binary) << bytes;
   }
   // the model: the class named <label> that its source defines (a model, or one inside the package the file is), loaded
-  // from omc's own folder (omc may run in a container that sees no other)
+  // from omc's own folder (omc may run in a container that sees no other), which it has once it runs
+  omc.call("loadModel(Modelica)");
   const fs::path source = fs::path(omc.workdir()) / "from-pst" / fs::path(sources[0]).filename();
   fs::create_directories(source.parent_path());
   std::ofstream(source, std::ios::binary) << files.at(sources[0]);
@@ -546,7 +547,6 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
     for (std::size_t i = 0; i < v.size(); ++i) out_names.insert(v[i].atom);
     return out_names;
   };
-  omc.call("loadModel(Modelica)");
   const std::set<std::string> before = names("getClassNames()");
   if (omc.call("loadFile(" + quote(omc.omc_path(source.string())) + ")") != "true")
     throw say("articula.msg.pst-source-unloaded",

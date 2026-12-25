@@ -19,7 +19,7 @@ Articula comes with finished models, from a single equation to a motor with its 
 > **Alt:** Search with a list of examples.
 > **Caption:** Type the name of an example, or a word of it.
 
-The mass starts 10 cm from its rest position and swings about it, a little less each time, until it stands still after some ten seconds.
+The mass starts 10 cm from its rest position and swings about it, a little less each time. After ten seconds it hardly moves any more.
 
 An example is read-only. You can look at everything, check it and run it, also with other parameter values.
 

@@ -24,7 +24,7 @@ Everything you write in Modelica is a class. A **model** or **block** holds equa
 ```
 
 - [[guides/write/make-a-class|Make a model or another class]]: start a new file, or add a class to a package
-- [[guides/write/edit-as-text|Write a model as text]]: type equations, with help for the names, and see a mistake at its line
+- [[guides/write/edit-as-text|Write a model as text]]: type equations and functions, and see a mistake at its line
 - [[guides/write/use-a-library-class|Start from a library class]]: read how a library part is made, then extend it or copy it
 
 ### Diagrams

@@ -55,7 +55,7 @@ Git, a script or another editor may change the file while it is open. If you hav
 
 ## Choose the keys and the look
 
-Under {menu}`Edit`, **Editor keys: Standard**, **Vim** and **Helix** choose the keys of the text editor. In the last two, `:w` saves. Font, size, tab width, line wrapping and completion are on the **Editor** page of Settings, which [all Paperboat apps share](pb:paperboat/reference/settings).
+Under {menu}`Edit`, **Editor keys: Standard**, **Vim** and **Helix** choose the keys of the text editor. In the last two, `:w` saves. Font, size, tab width and line wrapping are on the **Editor** page of Settings, which [all Paperboat apps share](pb:paperboat/reference/settings).
 
 ## Tips
 

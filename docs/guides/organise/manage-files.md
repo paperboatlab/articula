@@ -34,7 +34,7 @@ In a folder under Git, a letter at the end of a row marks a class that changed s
 > **Alt:** The trash with two models and keys to restore or delete them.
 > **Caption:** Deleted models stay in the trash for 30 days.
 
-**Delete forever** and **Empty trash** in the same dialog remove files for good; both ask first.
+**×** beside a file and **Empty trash…** in the same dialog remove files for good; both ask first.
 
 ## Troubleshooting
 

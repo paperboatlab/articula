@@ -43,7 +43,7 @@ A Paperboat package can bring a Modelica library along. It is then installed, up
 
 ## Your own packages
 
-A package in your folder works like a library for the other models in the folder. In the tutorial [[tutorials/two-tanks|Make two tanks and a pipe]], the model `TwoTanks` uses `Tanks.Tank` and `Tanks.Pipe`. When you want them in every folder, [[guides/organise/make-a-package|make a package]] and install it.
+A package in your folder works like a library too: its classes find each other by their names. In the tutorial [[tutorials/two-tanks|Make two tanks and a pipe]], the model `TwoTanks` uses `Tanks.Tank` and `Tanks.Pipe`. When you want them in every folder, [[guides/organise/make-a-package|make a package]] and install it.
 
 ## See also
 

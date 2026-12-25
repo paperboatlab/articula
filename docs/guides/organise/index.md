@@ -4,7 +4,7 @@ Keep your models in folders, and give them the libraries they need.
 
 Articula works in one folder at a time. Its models show in **Files**, and what you make from them (results, stations, exports) goes into the same folder. A hub is a folder that the other Paperboat apps can open too and that keeps a history; use one when a model belongs to a project with notes, scripts or flows. Inside a folder, a Modelica **package** groups classes that belong together.
 
-A **library** is a package that somebody else made, such as the Modelica Standard Library with its thousands of ready parts. Libraries are installed once and are there in every folder.
+A **library** is a package that somebody else made, such as the Modelica Standard Library with its two thousand ready parts. Libraries are installed once and are there in every folder.
 
 > [!note] Picture: articula-organise-files
 > **Shows:** Files with a package unfolded.

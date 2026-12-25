@@ -30,9 +30,9 @@ The models are the same files in both. You can open a hub's folder with any othe
 
 OpenModelica sees the open folder and your libraries, and nothing else on the computer. When you open a model from elsewhere, Articula changes to its folder.
 
-In the folder, OpenModelica reads a file when you open it, and a package always as a whole. So the classes of one package find each other. A model that uses a class from a separate file finds it only when you have opened that file before. For that reason, classes that need each other belong into [[guides/write/make-a-class#put-classes-into-a-package|one package]].
+In the folder, OpenModelica reads a file when you open it, and a package always as a whole. So the classes of one package find each other. A model that uses a class from a separate file finds it only when you have opened that file before. For that reason, classes that need each other belong in [[guides/write/make-a-class#put-classes-into-a-package|one package]].
 
-A class that you use in several projects belongs into a library: [[guides/organise/make-a-package|Make a package]].
+A class that you use in several projects belongs in a library: [[guides/organise/make-a-package|Make a package]].
 
 Without a folder, a new model goes into `paperboat/articula` in your documents folder. The environment variable `ARTICULA_WORKSPACE` names another place.
 

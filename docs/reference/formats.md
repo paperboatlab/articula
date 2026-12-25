@@ -44,7 +44,7 @@ R = 1.2
 J_load = 0.06
 ```
 
-Articula takes the names that the model or the part has. Other names are left out, and so are texts, lists and names inside of a `[table]`.
+Articula takes the names that the model or the part has. Other names are left out, and so are texts, lists and names inside a `[table]`.
 
 ### Data table: .csv
 

@@ -1,6 +1,6 @@
 # Start from a library class
 
-A library holds finished classes: the Modelica Standard Library has resistors, gears, tanks, controllers and some hundred more. You can open each one, read its equations, and make a class of your own from it. Extend it to add something, or copy it to change what is inside.
+A library holds finished classes: the Modelica Standard Library has resistors, gears, tanks, controllers and about two thousand more. You can open each one, read its equations, and make a class of your own from it. Extend it to add something, or copy it to change what is inside.
 
 > [!note] Picture: articula-use-a-library-class-card
 > **Shows:** a card of the Library with its menu open.

@@ -91,7 +91,7 @@ What you draw goes into the text as well. The place of a part stands behind it i
 
 So the `.mo` file is all there is. When you move a part, Articula rewrites its annotation and leaves the rest as you wrote it, with your comments and your line breaks. Other programs for Modelica, such as OMEdit, open the file, and a version control system shows line by line what changed.
 
-If a save would lose something, for example because the text can't be read as Modelica any more, Articula refuses it and says why.
+If a change on the diagram would lose something of your text, for example a comment, Articula doesn't save it and says why.
 
 ## Which one to use
 

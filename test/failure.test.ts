@@ -114,7 +114,7 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     await full.getByRole("button", { name: "Re-simulate" }).click();
     await ended(page, 3, 120_000);
     assert.equal((await cards(page))[0], "Run 3 · hmax = 2");
-    assert.equal(await card.count(), 0);
+    await card.waitFor({ state: "detached" }); // its figure takes the place of the stopped one's a moment later
     await page.mouse.move(2, 400);
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
       timeout: 60_000,

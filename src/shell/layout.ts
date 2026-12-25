@@ -17,7 +17,7 @@ const GUTTER = 14;
 const ROW_FIXED = 2 + 2 * GUTTER + GUTTER;
 /** The figure of the open run, beside the stage: the least it is dragged to. */
 export const FIGURE_MIN = 320;
-const SIMULATE_W = 380;
+export const SIMULATE_W = 380;
 const isNumber = (v: unknown): v is number => typeof v === "number";
 
 const isHidden = (v: unknown): v is Record<Side, boolean> =>

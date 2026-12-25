@@ -38,7 +38,7 @@ import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
 import type { Side, Stage, TextView } from "./commands.ts";
 import { HELP } from "./docs.ts";
 import { FilesRail } from "./FilesRail.tsx";
-import { FIGURE_MIN, STAGE_MIN } from "./layout.ts";
+import { FIGURE_MIN, SIMULATE_W, STAGE_MIN } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
 import type { Nested, RailTab } from "./Rail.tsx";
@@ -372,7 +372,7 @@ export function Workbench(o: WorkbenchProps) {
             <Gutter
               label="Simulate width"
               size={laid.r ? 38 : simWidth}
-              defaultSize={420}
+              defaultSize={SIMULATE_W}
               min={320}
               max={right.roomWidth}
               otherMin={STAGE_MIN + (figure ? (laid.f ? SLIM : figureW) + SHEET_GAP : 0)}

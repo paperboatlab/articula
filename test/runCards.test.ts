@@ -202,6 +202,39 @@ test("a run that is stopped stays as it is on its way until its results come, an
   }
 });
 
+test("a key on a run card or in the figure is the card's or the figure's, not the diagram's", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runkeys-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const card = page.locator(".run-list .pb-picture-card", { hasText: "Run 1" });
+    const canvas = () => page.evaluate(() => (window as unknown as { canvas: string[] }).canvas);
+    const press = async () => {
+      for (const key of ["r", "f", "Backspace", "Delete"]) await page.keyboard.press(key);
+    };
+    await card.locator(".pb-picture-card-face").click();
+    await page.getByRole("region", { name: "Run 1", exact: true }).waitFor();
+    await page.locator(".figure").getByRole("button", { name: "New plot" }).focus();
+    await press();
+    assert.deepEqual(await canvas(), [], "from the figure");
+    await card.locator(".pb-picture-card-face").focus();
+    await press();
+    assert.deepEqual(await canvas(), [], "from a card");
+    await card.waitFor({ state: "detached" }); // Delete is the card's
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await press();
+    assert.deepEqual(await canvas(), ["turn", "flip", "delete", "delete"], "from the diagram");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("runs are compared: each has its colour, the table says what differs, every variable has a plot", {
   skip: skipPage,
   timeout: 120_000,

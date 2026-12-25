@@ -95,7 +95,7 @@ export function RunCards({
     },
   );
   return (
-    <div className="run-list" role="group" aria-label="Runs">
+    <div className="run-list" role="group" aria-label="Runs" data-own-keys>
       {groups.map(({ model, name, runs, going, picks }) => {
         const unfolded = folds[model] ?? model === shown;
         const newest = [...runs].reverse();

@@ -7,6 +7,7 @@ import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
 import type { Message, Toast } from "@paperboatlab/ui";
+import { useCanvasHotkeys } from "@paperboatlab/ui/canvas";
 import { createRoot } from "react-dom/client";
 import type { StudioModel } from "../../src/model/types.ts";
 import type { KeptRun, KeptRuns, Of } from "../../src/omc/omc.ts";
@@ -25,8 +26,17 @@ const w = window as unknown as {
   come: () => void;
   asked: { over: Record<string, number>; results: string[]; pictures: string[] };
   toast: Omit<Toast, "id">;
+  /** What keys did to the diagram. */
+  canvas: string[];
 };
 w.asked = { over: {}, results: [], pictures: [] };
+w.canvas = [];
+/** The diagram behind the pane, with a part picked: the keys it listens for on the whole window (canvas/Canvas.tsx). */
+function Diagram() {
+  const does = (what: string) => () => void w.canvas.push(what);
+  useCanvasHotkeys({ hasSelection: true, onDelete: does("delete"), onRotateCW: does("turn"), onFlipH: does("flip") });
+  return null;
+}
 
 const row = (run: number, over = {}, more: Partial<KeptRun> = {}): KeptRun => ({
   run,
@@ -166,6 +176,7 @@ const model = {
 const look = location.search.includes("look");
 createRoot(document.getElementById("root")!).render(
   <GuestContext.Provider value={look ? { run: false } : undefined}>
+    <Diagram />
     <WithFigure
       actions={actions}
       model={model}

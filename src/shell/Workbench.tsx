@@ -484,7 +484,7 @@ export function Workbench(o: WorkbenchProps) {
                     libraries={libraries}
                   />
                 </div>
-                <div className="figure-slot" ref={setFigureSlot} />
+                <div className="figure-slot" ref={setFigureSlot} data-own-keys />
               </Gutter>
               <SimulatePanel
                 {...{

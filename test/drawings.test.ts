@@ -129,14 +129,14 @@ test(
       await page.evaluate(() => (window.slow = 600));
       await page.mouse.dblclick(...(await at(10, 35)));
       await field.fill("The pump");
-      await field.press("Control+s");
+      await field.press("ControlOrMeta+s");
       await field.waitFor({ state: "detached" });
       await page.waitForTimeout(200);
       assert.deepEqual(await saved(), ["The pump"]);
       await page.mouse.dblclick(...(await at(10, 35)));
       await field.fill("The tank");
       await field.press("Enter");
-      await page.keyboard.press("Control+s");
+      await page.keyboard.press("ControlOrMeta+s");
       await field.waitFor({ state: "detached" });
       await page.waitForTimeout(200);
       assert.deepEqual(await saved(), ["The pump", "The tank"]);

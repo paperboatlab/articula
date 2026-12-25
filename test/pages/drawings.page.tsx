@@ -4,6 +4,7 @@ import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "@xyflow/react/dist/style.css";
 import "../../src/styles.css";
+import { commandKey } from "@paperboatlab/ui";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -36,7 +37,7 @@ window.slow = 0;
 /** What was asked last: a save waits for it, as the store's does. */
 let asked: Promise<unknown> = Promise.resolve();
 window.addEventListener("keydown", (e) => {
-  if (!e.ctrlKey || e.key !== "s") return;
+  if (!commandKey(e) || e.key !== "s") return;
   e.preventDefault();
   void asked.then(() => window.setTimeout(() => window.saved.push(window.graphics().g[2]!.text!), 50));
 });

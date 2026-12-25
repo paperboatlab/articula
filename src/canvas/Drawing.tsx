@@ -2,6 +2,7 @@
 // moved as a part is, by what is drawn of it; the squares at its corners or its points give it another size or shape,
 // and a double-click on a text rewords it. One that can't be changed by itself is only drawn.
 
+import { commandKey } from "@paperboatlab/ui";
 import { EdgeLabelRenderer, useReactFlow, type Node, type NodeProps } from "@xyflow/react";
 import { createContext, useContext, useRef, useState, type CSSProperties } from "react";
 import { fontOf, GraphicArt, textSize } from "../icon/art.tsx";
@@ -96,7 +97,7 @@ function Reword({ g, at, onDone }: { g: ArtGraphic; at: Xy; onDone(words: string
       onBlur={(e) => end(e.currentTarget.value)}
       onKeyDown={(e) => {
         // Save goes on to the window, with what is typed; the other keys are the field's
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") return end(e.currentTarget.value);
+        if (commandKey(e) && e.key.toLowerCase() === "s") return end(e.currentTarget.value);
         e.stopPropagation();
         if (e.key === "Enter") end(e.currentTarget.value);
         if (e.key === "Escape") end(null);

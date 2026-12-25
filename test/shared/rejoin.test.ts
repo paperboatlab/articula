@@ -9,7 +9,7 @@ import type { Page } from "playwright-core";
 import { cards, ended } from "../run-cards.ts";
 import { needs } from "./needs.ts";
 import { threeInAHub } from "./room.ts";
-import { openText } from "./text.ts";
+import { openText, typeAfter, until } from "./text.ts";
 
 const skip = needs("share", "guestRules", "liveRoutes", "liveText");
 
@@ -92,6 +92,33 @@ test("a page that the hub lets in no more says so on the diagram, in place of a 
   // the text says the same, and takes no more
   await page.getByRole("radio", { name: "Text" }).click();
   await page.locator(".stage-text").getByText("Access ended.").waitFor({ timeout: 20_000 });
+  assert.deepEqual(errors, []);
+});
+
+test("signed out and in again in another tab: back in the page, the text goes on", {
+  skip,
+  timeout: 120_000,
+}, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }] = hub.people;
+  const file = path.join(hub.root, "Pendulum.mo");
+  await openText(page, "Pendulum.mo");
+  await page.evaluate(() => fetch("../auth/sign-out", { method: "POST" }));
+  const ended = page.locator(".stage-text [role=status]", { hasText: "Access ended." });
+  await ended.waitFor({ timeout: 20_000 });
+  const other = await page.context().newPage();
+  await other.goto(hub.front.url);
+  await other.locator("input[name=name]").fill("Ada");
+  await other.locator("input[name=code]").fill(hub.front.code);
+  await other.locator("input[name=code]").press("Enter");
+  await other.locator(".file-row").first().waitFor();
+  await other.close();
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // headless, a page always has it
+  await page.getByText("Access ended.").waitFor({ state: "detached" }); // in the text and over the page
+  await typeAfter(page, "// The rod", "// typed after signing in again");
+  assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("// typed after signing in again")));
   assert.deepEqual(errors, []);
 });
 

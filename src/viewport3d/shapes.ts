@@ -124,3 +124,16 @@ export function bounds(shapes: Shape[], at: (v: Value) => number): [Vec, Vec] {
         [0, 0, 0],
       ];
 }
+
+/** The box around the shapes over the whole run: the view is fitted to where they go, not only where they start. */
+export function runBounds(shapes: Shape[], t: number[], series: Record<string, (number | null)[]>): [Vec, Vec] {
+  const step = Math.max(1, Math.floor(t.length / 200)); // enough samples for a box, however long the run
+  const samples = t.map((_, i) => i).filter((i) => i % step === 0 || i === t.length - 1);
+  const boxes = (samples.length ? samples : [0]).map((i) =>
+    bounds(shapes, (v) => (typeof v === "number" ? v : (series[v]?.[i] ?? 0))),
+  );
+  return [
+    [0, 1, 2].map((k) => Math.min(...boxes.map(([lo]) => lo[k]))) as Vec,
+    [0, 1, 2].map((k) => Math.max(...boxes.map(([, hi]) => hi[k]))) as Vec,
+  ];
+}

@@ -8,6 +8,7 @@ import type { StudioModel } from "../model/types.ts";
 import { isHeld } from "../omc/omc.ts";
 import { useGuestWhy } from "../shell/guest.ts";
 import type { TextView } from "../shell/commands.ts";
+import { goneTitle } from "../store/gone.ts";
 import type { Actions } from "../store/index.tsx";
 import { CodeView } from "./CodeView.tsx";
 
@@ -56,9 +57,11 @@ export function useGenerated(o: {
   theme: "light" | "dark";
 }): Generated | null {
   const { model, actions, active, view, settings, theme } = o;
-  const flat = useLater<string>(model, actions.flatModel, active && view === "flat");
+  // with its file gone nothing is asked of omc: both keep what they last had
+  const away = actions.gone;
+  const flat = useLater<string>(model, actions.flatModel, active && view === "flat" && !away);
   const cppOff = useGuestWhy("cpp"); // generating it runs code
-  const cpp = useLater<Preview>(model, actions.preview, active && view === "cpp" && !cppOff);
+  const cpp = useLater<Preview>(model, actions.preview, active && view === "cpp" && !cppOff && !away);
   const [file, setFile] = useState("");
   if (view === "model") return null;
   if (view === "flat")
@@ -66,7 +69,9 @@ export function useGenerated(o: {
       copy: flat.value ?? undefined,
       body: (
         <CodeView
-          code={flat.value ?? (flat.held ? NOT_FLATTENED : flat.error || "flattening…")}
+          code={
+            flat.value ?? (away ? `// ${goneTitle(away)}` : flat.held ? NOT_FLATTENED : flat.error || "flattening…")
+          }
           lang="mo"
           ariaLabel="Flat Modelica"
           settings={settings}
@@ -91,6 +96,8 @@ export function useGenerated(o: {
               <>
                 <b>{cpp.value.path}</b> · {cpp.value.reason}
               </>
+            ) : away ? (
+              goneTitle(away)
             ) : (
               "checking…"
             ))}

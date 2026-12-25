@@ -79,7 +79,7 @@ createRoot(document.getElementById("root")!).render(
   <WithFigure
     actions={actions}
     model={{ name: "Motor", entries: [], params: [], components: [], connections: [] } as unknown as StudioModel}
-    models={["Motor"]}
+    models={[{ name: "Motor" }]}
     onWatch={(o) => void w.owners.push(o?.label ?? null)}
     onToast={(t) => (w.toasts.push(t.title), 1)}
   />,

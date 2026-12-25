@@ -5,6 +5,7 @@ import {
   fromAnnotations,
   loadSolver,
   overridesOf,
+  refusedFlag,
   saveSolver,
   setupAnnotations,
   summary,
@@ -148,4 +149,18 @@ test("a model's experiment sets what it names and no more, and a choice that is 
   const fine = { experiment: { intervals: 200_000 } };
   assert.equal(fromAnnotations(mine, fine)?.solver.intervals, 10_000);
   assert.equal(fromAnnotations(mine, { ...fine, flags: { s: "euler" } })?.solver.intervals, 200_000);
+});
+
+test("a flag that a run refuses is told, so that the model isn't given it: none of omc's, or one of the setup's own", () => {
+  const own = (flag: string) => `${flag} is the setup's own: set it there`;
+  assert.equal(refusedFlag({ method: "rungekutta", flags: "-noRestart -gbm=esdirk3" }), own("-gbm=esdirk3"));
+  assert.equal(refusedFlag({ method: "dassl", lv: ["LOG_STATS"], flags: "-lv=LOG_NLS" }), own("-lv=LOG_NLS"));
+  assert.equal(refusedFlag({ method: "dassl", flags: "-override=k=2" }), own("-override=k=2"));
+  assert.equal(refusedFlag({ method: "dassl", flags: "-noRestart -noRestart" }), own("-noRestart"));
+  assert.equal(refusedFlag({ method: "dassl", flags: "noRestart" }), "not a simulation flag: noRestart");
+  assert.equal(refusedFlag({ method: "dassl", flags: "-r=a;b" }), "not a simulation flag: -r=a;b");
+  // GBODE as somebody sets it up themselves, and what no switch of the setup sets now
+  assert.equal(refusedFlag({ method: "gbode", flags: "-gbm=esdirk3 -gbctrl=const" }), undefined);
+  assert.equal(refusedFlag({ method: "dassl", override: "k=1", flags: "-lv=LOG_NLS -maxStepSize=1e-3" }), undefined);
+  assert.equal(refusedFlag({ method: "heun" }), undefined);
 });

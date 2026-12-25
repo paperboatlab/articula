@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { NeedCheck } from "@paperboatlab/ui/packages";
-import { libRange, moNeeds, needRows, needsText, needsTitle } from "../src/library/needs.ts";
+import { fromIndex, libRange, moNeeds, needRows, needsText, needsTitle, versionFor } from "../src/library/needs.ts";
 import { refusedWork } from "@paperboatlab/ui/packages";
 
 const check = (more: Partial<NeedCheck>): NeedCheck => ({
@@ -108,4 +108,34 @@ test("the CLI's own refusal reads once: its reason, not its lead-in and nothing 
     refusedWork("ibpsa", why).text,
     "can't be installed · IBPSA 3.0.1 needs Modelica 4.1 · nothing was changed",
   );
+});
+
+test("what no Paperboat package brings is offered from the OpenModelica index: that version, else a later one of its major", () => {
+  const versions = ["3.0.0-dev", "2.0.1", "2.0.0", "1.2.5", "master"];
+  assert.equal(versionFor(versions, "2.0.0"), "2.0.0");
+  assert.equal(versionFor(versions, "1.2.0"), "1.2.5");
+  assert.equal(versionFor(versions, "2.1.0"), undefined);
+  assert.equal(versionFor(versions, ""), "2.0.1");
+  assert.equal(versionFor(["4.1.0+maint.om"], "4.1.0"), "4.1.0+maint.om");
+  // however the list is ordered: the CLI lists your installed ones in its own order
+  assert.equal(versionFor(["1.0.0", "1.2.0", "1.1.0"], ""), "1.2.0");
+  assert.equal(versionFor(["1.0.0", "1.1.0", "1.2.0"], "1.0.5"), "1.2.0");
+
+  const index = [
+    { name: "VehicleInterfaces", versions: ["2.0.1"] },
+    { name: "Modelica", versions: ["4.1.0", "3.2.3"] },
+  ];
+  const rows = needRows([
+    check({ name: "VehicleInterfaces", range: "2.0.1", state: "unknown" }),
+    check({ name: "Modelica", range: "3.2.3", state: "newer", have: "4.0.0" }),
+    check({ name: "Nowhere", range: "1.0.0", state: "unknown" }),
+  ]);
+  const [vehicle, msl, nowhere] = fromIndex(rows, index);
+  assert.deepEqual(vehicle.install, { package: "VehicleInterfaces", version: "2.0.1", update: false });
+  assert.deepEqual([vehicle.state, vehicle.detail], ["missing", "isn't installed: the OpenModelica index has 2.0.1"]);
+  // not what comes with omc: another version of it would change the library under every open model
+  assert.deepEqual([msl.omc, msl.install], [undefined, null]);
+  assert.deepEqual([nowhere.state, nowhere.install, nowhere.omc], ["unknown", null, undefined]);
+  // the version you want, where you have another
+  assert.equal(needsTitle("Car.mo", [msl]), "Car.mo uses Modelica 3.2.3, which you don't have.");
 });

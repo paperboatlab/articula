@@ -81,7 +81,7 @@ struct NoBackend {
               subscribed = c;
             }
             const std::string reply = json{{"id", m.value("id", 0)}, {"ok", false}, {"error", why}}.dump() + "\n";
-            if (::write(c, reply.data(), reply.size()) < 0) break;
+            if (::send(c, reply.data(), reply.size(), MSG_NOSIGNAL) < 0) break;  // the server may be gone by now
           }
           ::close(c);
         });
@@ -148,6 +148,16 @@ RawPage open_page(int port, int receive_buffer = 0) {
   return {-1, went.str()};
 }
 
+// The write as a text frame, masked as a client's must be (with a zero key: the payload as it is).
+std::string write_frame() {
+  std::string frame;
+  frame += static_cast<char>(0x81);
+  frame += static_cast<char>(0x80 | 126);
+  frame += static_cast<char>(kWrite.size() >> 8);
+  frame += static_cast<char>(kWrite.size() & 0xff);
+  return frame + std::string(4, '\0') + kWrite;
+}
+
 // The handshake and a write in one TCP send, from `origin` asking by `host`, as a page would pipeline them; then
 // whatever the server says until it closes.
 void pipelined(int port, const std::string& origin, const std::string& host) {
@@ -157,19 +167,31 @@ void pipelined(int port, const std::string& origin, const std::string& host) {
   addr.sin_port = htons(static_cast<uint16_t>(port));
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   REQUIRE(::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
-  std::string req = upgrade(origin, host);
-  // a text frame, masked as a client's must be (with a zero key: the payload as it is)
-  req += static_cast<char>(0x81);
-  req += static_cast<char>(0x80 | 126);
-  req += static_cast<char>(kWrite.size() >> 8);
-  req += static_cast<char>(kWrite.size() & 0xff);
-  req += std::string(4, '\0') + kWrite;
+  const std::string req = upgrade(origin, host) + write_frame();
   (void)::send(fd, req.data(), req.size(), 0);
   timeval two{2, 0};
   ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &two, sizeof two);
   char buf[512];
   while (::recv(fd, buf, sizeof buf, 0) > 0) {}
   ::close(fd);
+}
+
+// Runs a command as a second user of this computer; empty when neither sudo nor podman makes one here.
+std::string another_user() {
+  for (const std::string as : {"sudo -n -u nobody ", "podman unshare setpriv --reuid=33 --clear-groups "})
+    if (std::system((as + "true >/dev/null 2>&1").c_str()) == 0) return as;
+  return "";
+}
+
+// What the server answers `bytes` until it closes, sent by the user that `as` makes ("": this one).
+std::string answer_to(const std::string& as, int port, const std::string& bytes, const fs::path& tmp) {
+  std::ofstream(tmp / "bytes", std::ios::binary) << bytes;
+  const std::string talk = as + "bash -c 'exec 3<>/dev/tcp/127.0.0.1/" + std::to_string(port) +
+                           " && cat >&3 && cat <&3' < '" + (tmp / "bytes").string() + "' > '" +
+                           (tmp / "answer").string() + "'";
+  CHECK(std::system(talk.c_str()) == 0);
+  std::ifstream answer(tmp / "answer", std::ios::binary);
+  return {std::istreambuf_iterator<char>(answer), {}};
 }
 
 // A WebSocket to the server from `origin` ("": a program, IXWebSocket's own ws://127.0.0.1:<port>), asking by `host` ("": the url's), that sends a write:
@@ -349,6 +371,51 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   fs::remove_all(tmp);
 }
 
+TEST_CASE("the server answers the user it runs as, and a second user of the computer with one sentence", "[server]") {
+  const std::string as = another_user();
+  if (as.empty()) SKIP("neither sudo nor podman lets this be another user");
+  const Folder tmp("whose");
+  fs::create_directories(tmp.path / "dist");
+  fs::create_directories(tmp.path / "run");
+  std::ofstream(tmp.path / "dist" / "index.html") << "<!doctype html><title>Articula</title>";
+  const fs::path written = tmp.path / "settings-set", cli = tmp.path / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\n[ \"$1 $2\" = \"settings set\" ] && cat > '" << written.string()
+                     << "'\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const int port = 31000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOATD", "/bin/false", 1);
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp.path / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp.path / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp.path / "dist").c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const Killed server{pid};
+  const std::string here = "127.0.0.1:" + std::to_string(port),
+                    sentence = "This Articula belongs to another user of this computer.\n";
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  const std::string page = "GET / HTTP/1.1\r\nHost: " + here + "\r\nConnection: close\r\n\r\n";
+  CHECK(answer_to("", port, page, tmp.path).ends_with("<title>Articula</title>"));
+  const std::string refused = answer_to(as, port, page, tmp.path);
+  CHECK(refused.starts_with("HTTP/1.1 403"));
+  CHECK(refused.ends_with("\r\n\r\n" + sentence));
+
+  // its socket, with a write behind the handshake and then a close: the write runs for this user alone
+  const std::string socket = upgrade("http://" + here, here) + write_frame() + std::string("\x88\x80\0\0\0\0", 6);
+  CHECK(answer_to(as, port, socket, tmp.path).find(sentence) != std::string::npos);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  CHECK_FALSE(fs::exists(written));
+  CHECK(answer_to("", port, socket, tmp.path).find(R"("type":"server")") != std::string::npos);
+  CHECK(fs::exists(written));
+}
+
 TEST_CASE("Screenshot and annotate's Save writes into the open folder's screenshots/, and only there", "[server]") {
   ix::initNetSystem();
   const fs::path tmp = fs::temp_directory_path() / ("articula_shot_" + std::to_string(::getpid()));
@@ -407,10 +474,12 @@ TEST_CASE("Screenshot and annotate's Save writes into the open folder's screensh
   CHECK(save("a-dark.webp", webp) == "HTTP/1.1 200 OK");
   CHECK(save("a.scene.toml", "version = 1\n") == "HTTP/1.1 200 OK");
   CHECK(read(shots / "a-light.png") == png);
+  std::ofstream(shots / ".a-dark.webp.writing") << "123-4";  // somebody saves it now
   CHECK(listed() ==
         std::vector<std::string>{"screenshots/a-dark.webp", "screenshots/a-light.png", "screenshots/a.scene.toml"});
   CHECK(read(shots / "a-dark.webp") == webp);
   CHECK(read(shots / "a.scene.toml") == "version = 1\n");
+  fs::remove(shots / ".a-dark.webp.writing");
   CHECK(save("a.scene.toml", "version = 1\napp = \"articula\"\n") == "HTTP/1.1 200 OK");
   CHECK(read(shots / "a.scene.toml") == "version = 1\napp = \"articula\"\n");
 
@@ -656,6 +725,8 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
   fs::remove_all(tmp);
   fs::create_directories(tmp / "dist");
   fs::create_directories(tmp / "run");
+  // the temp folder is everybody's: what another user of the computer has there is not in the way
+  fs::create_directories(tmp / "temp" / "articula-machine.log");
   std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
   const fs::path cli = tmp / "paperboat", go = tmp / "go", fail = tmp / "fail", started = tmp / "started";
   std::ofstream(cli)
@@ -686,6 +757,7 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
     setenv("PAPERBOATD", "/bin/false", 1);
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("TMPDIR", (tmp / "temp").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
     std::freopen("/dev/null", "w", stdout);
     std::freopen("/dev/null", "w", stderr);
@@ -740,6 +812,13 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
   CHECK_FALSE(line("The machine is ready").is_null());
   const json made = reply_to(1);
   CHECK(made.value("ok", false));
+  const auto logs = [&] {
+    std::vector<fs::path> all;
+    for (const auto& e : fs::directory_iterator(tmp / "run"))
+      if (e.path().filename().string().starts_with("articula-machine-")) all.push_back(e.path());
+    return all;
+  };
+  CHECK(logs().empty());
 
   // not made: the CLI's words are the reply
   {
@@ -751,6 +830,11 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
   const json refused = reply_to(3);
   CHECK_FALSE(refused.value("ok", true));
   CHECK_THAT(refused.value("error", ""), Catch::Matchers::ContainsSubstring("no network"));
+  // and all it said is in the file that they name, the user's alone to read
+  CHECK(logs().size() == 1);
+  const fs::path log = logs().empty() ? fs::path() : logs().front();
+  CHECK_THAT(refused.value("error", ""), Catch::Matchers::ContainsSubstring("full log: " + log.string()));
+  CHECK((fs::status(log).permissions() & fs::perms::all) == (fs::perms::owner_read | fs::perms::owner_write));
 
   // the server ends while it is making it: the program is told to stop, nothing waits out the download
   fs::remove(go);

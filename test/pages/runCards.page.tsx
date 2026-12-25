@@ -3,7 +3,7 @@
 // that Ada ran; with window.slow, what a stopped run had calculated comes with window.come(); window.rename() gives a
 // part of Drive another name, for the runs from then on, and ?renamed has one that ran since; ?look is a guest who may
 // only look; ?example has no place for a pinned run; ?setup has a run that had J from the setup and d set by hand;
-// ?older one that ran the model while its J was 5; with window.building, a run asked for is still being built, and Stop
+// ?older one that ran the model while its J was 5; with ?units, Run 1 has load.w and J in other units than the rest; with window.building, a run asked for is still being built, and Stop
 // leaves nothing of it; Rig has one of another day.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
@@ -83,6 +83,7 @@ let version = "a";
 w.rename = () => (version = "b");
 const namesOf = (model: string, n: number) => VARIABLES[all[model].runs.find((r) => r.run === n)?.version ?? "a"];
 const UNITS = { "load.w": "rad/s", "rotor.w": "rad/s", "motor.i": "A" };
+const units = (n: number) => (location.search === "?units" && n === 1 ? { ...UNITS, "load.w": "rpm" } : UNITS);
 const curves = (model: string, n: number, names: string[]) => {
   const t = Array.from({ length: 101 }, (_, i) => i / 50);
   const of = (name: string) =>
@@ -92,7 +93,8 @@ const curves = (model: string, n: number, names: string[]) => {
 /** The parameters a run had: the model's, but for its own. */
 const having = (model: string, n: number) => {
   const { over } = all[model].runs.find((r) => r.run === n)!;
-  const own = { R: { value: 1, unit: "Ω" }, J: { value: 2, unit: "kg.m2" }, d: { value: 0.1, unit: "N.m.s/rad" } };
+  const J = location.search === "?units" && n === 1 ? "g.m2" : "kg.m2";
+  const own = { R: { value: 1, unit: "Ω" }, J: { value: 2, unit: J }, d: { value: 0.1, unit: "N.m.s/rad" } };
   return Object.fromEntries(
     Object.entries(own).map(([k, p]) => [k, { ...p, value: (over[k] as number | undefined) ?? p.value }]),
   );
@@ -100,7 +102,7 @@ const having = (model: string, n: number) => {
 const result = (model: string, n: number) => {
   const kept = all[model].runs.find((r) => r.run === n)!;
   const failure = kept.failure && { ...kept.failure, text: "the shaft turns too fast", log: "assert\nlog" };
-  const about = { names: namesOf(model, n), parameters: having(model, n), units: UNITS };
+  const about = { names: namesOf(model, n), parameters: having(model, n), units: units(n) };
   return { ...curves(model, n, about.names), ...about, kept, ...(failure ? { failure } : {}) };
 };
 
@@ -137,7 +139,7 @@ const actions = {
   runResult: async (model: string, n: number) => (w.asked.results.push(`${model} ${n}`), result(model, n)),
   runCurves: async (model: string, n: number, names: string[], about: boolean) => ({
     ...curves(model, n, names),
-    ...(about ? { names: namesOf(model, n), parameters: having(model, n), units: UNITS } : {}),
+    ...(about ? { names: namesOf(model, n), parameters: having(model, n), units: units(n) } : {}),
   }),
   runPicture: async (model: string, n: number, name: string) => (
     w.asked.pictures.push(`${model} ${n} ${name}`), curves(model, n, [name])

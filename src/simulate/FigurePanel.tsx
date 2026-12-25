@@ -14,7 +14,7 @@ import {
   type usePanelFit,
 } from "@paperboatlab/ui";
 import { Plot2D, type Plot2DLayer, type PlotAxes, type PlotSeries } from "@paperboatlab/ui/plot";
-import { type ReactNode, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import { HELP } from "../shell/docs.ts";
 import type { RunFailure } from "../store/index.tsx";
@@ -28,7 +28,9 @@ import {
   likely,
   missing,
   type Plot,
+  otherUnits,
   plotCsv,
+  unitOf,
   setAxis,
   setKind,
   timeOf,
@@ -79,9 +81,10 @@ function Differences({ runs, figure, onOut }: { runs: Kept[]; figure: InFigure; 
                 {name}
                 {unit && <small>{unit}</small>}
               </th>
-              {values.map(({ value, other }, i) => (
+              {values.map(({ value, other, unit }, i) => (
                 <td key={runs[i].id} className={other ? "other" : undefined}>
                   {value === undefined ? "–" : typeof value === "number" ? fmt(value) : String(value)}
+                  {unit && <small>{unit}</small>}
                 </td>
               ))}
             </tr>
@@ -134,6 +137,7 @@ function Compared({
 }: {
   plots: Drawn[];
   unit: (name: string) => string | undefined;
+  /** What is said of the runs that the plot of `name` is without. */
   gone: (name: string) => ReactNode;
 }) {
   const [time, setTime] = useState<[number, number] | null>(null);
@@ -241,11 +245,25 @@ export function FigurePanel({
     plot,
     runs.filter((r) => figure.picked.includes(r.id) && rows.some((x) => x.run === r.id && x.rows)),
   );
+  const units = otherUnits(plot, runs, figure);
   const gone = (name: string) => {
     const of = lost.find((m) => m.name === name);
     const lacks = of && runs.find((r) => r.id === of.runs.at(-1));
-    if (!lacks) return undefined;
-    return <Gone key={name} {...of} by={likely(name, lacks, runs)} onUse={onUse} onChoose={onChoose} />;
+    const apart = units.filter((u) => u.name === name);
+    if (!lacks && !apart.length) return null;
+    return (
+      <Fragment key={name}>
+        {lacks && <Gone {...of} by={likely(name, lacks, runs)} onUse={onUse} onChoose={onChoose} />}
+        {apart.map((u) => (
+          <p key={u.unit} className="fig-gone" role="status">
+            <Icon name="warning" />
+            <span>
+              <b>{name}</b> {u.unit ? `is in ${u.unit}` : "has no unit"} in {runsOf(u.runs)}
+            </span>
+          </p>
+        ))}
+      </Fragment>
+    );
   };
   const axes: PlotAxes = xy
     ? {
@@ -386,12 +404,12 @@ export function FigurePanel({
             <Compared
               key={key}
               plots={made}
-              unit={(name) => runs.map((r) => r.units?.[name]).find(Boolean)}
+              unit={(name) => unitOf(plot, runs, figure, name) || undefined}
               gone={gone}
             />
           ) : (
             <>
-              {lost.map((m) => gone(m.name))}
+              {[...new Set([...lost, ...units].map((m) => m.name))].map(gone)}
               <div className="sim-plot">
                 {empty ? (
                   none !== "" && <p className="vars-none">{none ?? <Spinner size={16} />}</p>

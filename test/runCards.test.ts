@@ -395,6 +395,33 @@ test("a run deleted and brought back has its curve again", { skip: skipPage, tim
   }
 });
 
+test("a run with a variable in another unit stays out of its plot, which says so", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-rununits-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(`${url}?units`);
+    const face = (name: string) =>
+      page.locator(".run-list .pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
+    await face("Run 1").click();
+    await page.getByRole("region", { name: "Run 1" }).waitFor();
+    await face("Run 3").click({ modifiers: ["ControlOrMeta"] });
+    const plot = page.locator(".fig-one", { hasText: "load.w" });
+    await plot.getByRole("status").getByText("load.w is in rpm in Run 1").waitFor();
+    assert.equal(await plot.locator(".fig-name small").innerText(), "rad/s");
+    const cells = page.getByRole("table", { name: "What differs" }).locator("tr", { hasText: "J" }).locator("td");
+    assert.deepEqual(await cells.allInnerTexts(), ["2g.m2", "0.3kg.m2"]);
+    await shot(page, "run-cards-units");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("runs are compared: each has its colour, the table says what differs, every variable has a plot", {
   skip: skipPage,
   timeout: 120_000,

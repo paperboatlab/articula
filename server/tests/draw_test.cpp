@@ -884,6 +884,25 @@ TEST_CASE("an icon's shape comes, goes and changes places in its text (#433)", "
   now["g"].push_back(now["g"][0]);
   CHECK(with(now).find("Rectangle", with(now).find("// decays")) != std::string::npos);
 
+  // one drawn at the end and deleted again leaves the text as it was, wherever the list's brace stands (#622)
+  const std::string axis = "Line(points = {{0, 0}, {50, 0}})";
+  const json was = {{{"t", "line"}, {"p", {{50, 50}, {75, 50}}}}}, both_were = {was[0], square};
+  json more = begun(was);
+  more["g"].push_back(square);
+  for (const std::string nl : {"\n", "\r\n"})
+    for (const std::string& lead : {nl + "    ", std::string()})
+      for (const std::string& rest : {std::string("}"), std::string(" }"), nl + "  }", " // its axis" + nl + "  }",
+                                      std::string(" /* its axis */}")}) {
+        const std::string text =
+            "model M" + nl + "  annotation(Icon(graphics = {" + lead + axis + rest + "));" + nl + "end M;" + nl;
+        INFO(text);
+        CHECK(with(begun(was), with(more, text, "M", was), "M", both_were) == text);
+      }
+  // a comment before it stays, and the brace stays out of it
+  const std::string noted =
+      "model M\n  annotation(Icon(graphics = {\n    " + axis + ", // its axis\n    " + squared + "}));\nend M;\n";
+  CHECK(with(begun(was), noted, "M", both_were) == but(noted, ", // its axis\n    " + squared, " // its axis\n    "));
+
   // all of them: what draws nothing stays, and `graphics` goes with the last
   now = {{"g", json::array()}};
   CHECK(with(now) == but(but(but(low_pass, rect, "// the frame"), line, "        // the axes\n"),

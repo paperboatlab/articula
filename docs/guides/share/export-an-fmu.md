@@ -57,7 +57,6 @@ The dialog starts with **Co-simulation**, which most programs take. Change it wh
 | Problem | Cause and fix |
 | --- | --- |
 | The other program says the FMU isn't made for its platform | Paperboat runs OpenModelica under Linux in a container, on every computer, so the FMU holds a program for Linux. It also holds the C source, from which some programs build their own. |
-| *buildModelFMU failed*, and the log speaks of a file `…_FMU.h` | The name of the file has a hyphen, a space or another special character. Take letters, digits and `_` only, as in `pump_2.fmu`. |
 | You want the model in Simplicial | [[guides/share/export-a-station\|Export a station]] instead. |
 
 ## See also

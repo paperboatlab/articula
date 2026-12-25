@@ -1207,13 +1207,14 @@ for (const [fx, most] of [
     calls = 0;
     const said: [number, number][] = [];
     const read = await readModel(omc, fx.model, file, new Map(), (done, of) => said.push([done, of]));
-    // the calls can't see a modifier's `each` (gap 05), nor count the parts that are inherited; the instance can
+    // the calls can't see a modifier's `each` (gap 05) or what a formula comes to, nor count the parts that are
+    // inherited; the instance can
     const { undrawn, components: parts, ...rest } = read;
     assert.deepEqual(
       {
         ...rest,
         ...(undrawn?.hidden ? { undrawn: { hidden: undrawn.hidden } } : {}),
-        components: parts.map(({ each: _, ...c }) => c),
+        components: parts.map(({ each: _, worth: __, ...c }) => c),
       },
       byCalls,
     );

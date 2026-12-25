@@ -74,9 +74,11 @@ test("the graphics of a diagram are changed on it, and the file keeps the rest a
     await page.mouse.dblclick(...(await at(1)));
     const field = page.getByRole("textbox", { name: "Text on the diagram" });
     await field.fill('The "small" tank');
-    await field.press("Enter");
+    // Ctrl S, once, while it is typed: the file has it
+    await field.press("ControlOrMeta+s");
     const says = moved.replace('"The plant"', '"The \\"small\\" tank"');
-    await saved(says);
+    for (const until = Date.now() + 30_000; fs.readFileSync(file, "utf8") !== says; await page.waitForTimeout(100))
+      assert.ok(Date.now() < until, `not saved:\n${fs.readFileSync(file, "utf8")}`);
     // … and the rectangle by its line, with the part in it, in one step
     await page.mouse.click(...(await at(0, 0.5, 1)));
     await node("k").click({ modifiers: ["ControlOrMeta"], position: { x: 5, y: 5 } });

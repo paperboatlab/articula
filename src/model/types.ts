@@ -49,6 +49,7 @@ export type ComponentInst = {
   condition?: { text: string; on: boolean }; // a conditional part: `if useGround`, and whether it holds now
   each?: string[]; // its modifiers written `each`: "R" for R[3](each R = 10), "r_0.fixed" for r_0(each fixed = true)
   params: Record<string, string>; // modifiers as Modelica text: { R: "10" }
+  worth?: Record<string, number>; // what the formulas among them come to, as OpenModelica says: { R: 141.421 }
   defaults?: Record<string, string>; // the class's numeric parameters when unset: { C: "1" }
   placement: Placement;
   icon?: IconDef; // from the server's icon importer

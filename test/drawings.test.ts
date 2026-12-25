@@ -124,6 +124,24 @@ test(
       assert.equal((await graphics(page)).g[2]!.text, "The tank");
       assert.deepEqual((await graphics(page)).opened, ["b"]);
 
+      // Ctrl S takes what is typed and saves it; so it does after Enter, before the model has the new words
+      const saved = () => page.evaluate(() => window.saved);
+      await page.evaluate(() => (window.slow = 600));
+      await page.mouse.dblclick(...(await at(10, 35)));
+      await field.fill("The pump");
+      await field.press("ControlOrMeta+s");
+      await field.waitFor({ state: "detached" });
+      await page.waitForTimeout(200);
+      assert.deepEqual(await saved(), ["The pump"]);
+      await page.mouse.dblclick(...(await at(10, 35)));
+      await field.fill("The tank");
+      await field.press("Enter");
+      await page.keyboard.press("ControlOrMeta+s");
+      await field.waitFor({ state: "detached" });
+      await page.waitForTimeout(200);
+      assert.deepEqual(await saved(), ["The pump", "The tank"]);
+      await page.evaluate(() => (window.slow = 0));
+
       // T, then a click on the plate: it goes there, and is the one selected
       await page.getByRole("button", { name: "Text on the diagram", exact: true }).click();
       await page.mouse.click(...(await at(150, 30)));

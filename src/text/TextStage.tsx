@@ -514,7 +514,7 @@ function FileStage({
         return Promise.resolve(kept());
       }
       const file = nowFile.current;
-      const written = async (joins = 0): Promise<Error | null> => {
+      const attempt = async (joins = 0): Promise<Error | null> => {
         const text = nowText.current;
         if (nowFile.current !== file) return kept(); // another file shows now: this text is not its
         if (text === null || (!as && lines(text) === lines(nowSaved.current))) return null;
@@ -532,7 +532,7 @@ function FileStage({
           // nothing was written
           if ((e as { id?: string }).id === "articula.msg.changed-on-disk") {
             const disk = await read.current().catch(() => null);
-            if (disk !== null && nowFile.current === file && joins < 5 && join(disk)) return await written(joins + 1);
+            if (disk !== null && nowFile.current === file && joins < 5 && join(disk)) return await attempt(joins + 1);
             if (disk !== null) setTheirs(disk);
             return new Error((e as Error).message);
           }
@@ -556,7 +556,7 @@ function FileStage({
           setBusy(false);
         }
       };
-      const turn = turns.current.then(() => written());
+      const turn = turns.current.then(() => attempt());
       turns.current = turn;
       return turn;
     },

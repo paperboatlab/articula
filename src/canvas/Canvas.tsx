@@ -7,12 +7,12 @@ import {
   BaseEdge,
   ConnectionMode,
   MarkerType,
-  Position,
   ReactFlow,
   applyNodeChanges,
   useReactFlow,
   useStore,
   useStoreApi,
+  type ConnectionLineComponentProps,
   type Edge,
   type EdgeProps,
   type Node,
@@ -24,7 +24,6 @@ import {
 import { Key } from "@paperboatlab/ui";
 import {
   flipPlacement,
-  netWireType,
   orthoPoints,
   rotatePlacement,
   roundedPolyline,
@@ -70,7 +69,8 @@ import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, portOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
 import { BusName } from "./BusName.tsx";
-import { centreFor, placedIcon, topLeft } from "./geometry.ts";
+import { PulledWire, wireLook } from "./PulledWire.tsx";
+import { centreFor, placedIcon, sideOf, topLeft } from "./geometry.ts";
 import { GESTURES } from "./gestures.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
 import { canvasBox, Changing, type DrawingNode, DrawingView, STEP } from "./Drawing.tsx";
@@ -157,9 +157,6 @@ const SetBends = createContext<(wire: Connection, bends: WirePoint[]) => Promise
 /** The nodes that wires go round: a frame round some parts is no obstacle. */
 const partsOf = <T extends { type?: string }>(all: Map<string, T>) =>
   new Map([...all].filter(([, n]) => n.type === "part"));
-
-const sideOf = (p: Position) =>
-  p === Position.Left ? "left" : p === Position.Top ? "top" : p === Position.Bottom ? "bottom" : "right";
 
 function WireView({
   id,
@@ -415,16 +412,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       const pa = split(a);
       const pb = split(b);
       if (pa.part === pb.part && c.a.includes("[")) continue; // R[1].n to R[2].p: inside the array's stack
-      const physical = [ea, eb].find((e) => e?.kind === "acausal");
-      const buses = ea?.kind === "expandable" && eb?.kind === "expandable";
-      const kind = physical
-        ? netWireType(model.connectors[physical.cls])
-        : buses
-          ? netWireType(plates[ea.cls])
-          : "signal";
-      const owner = (path: string) => model.components.find((p) => p.name === split(path).part)?.class ?? "";
       const off = (part: string) => model.components.find((p) => p.name === part)?.condition?.on === false;
-      const color = kind === "signal" ? domainColor("signal") : domainColor(domainOf(owner(a)) ?? domainOf(owner(b)));
+      const { kind, color } = wireLook(model, plates, a, b);
       out.push({
         id: `${c.a}|${c.b}`,
         type: "wire",
@@ -449,6 +438,11 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     }
     return out;
   }, [model, plates, wire]);
+  // the wire still being pulled: React Flow hands its connection line nothing of the model
+  const pulled = useCallback(
+    (line: ConnectionLineComponentProps) => <PulledWire {...line} model={model} plates={plates} />,
+    [model, plates],
+  );
 
   // every wire routed round the parts, again whenever a part or a port moves (dragged, turned, flipped)
   const store = useStoreApi<CanvasNode, WireEdge>();
@@ -608,6 +602,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                 edges={edges}
                 nodeTypes={nodeTypes}
                 edgeTypes={edgeTypes}
+                connectionLineComponent={pulled}
                 onNodesChange={onNodesChange}
                 connectionMode={ConnectionMode.Loose}
                 connectionRadius={SNAP.connect}

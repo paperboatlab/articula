@@ -75,7 +75,7 @@ export function useFiles(o: FilesOf) {
     if (!parent) return;
     setQuestion({
       help: HELP["new-package"],
-      title: "New Package",
+      title: "New package",
       label: "Package name",
       value: "NewPackage",
       ok: "Create",

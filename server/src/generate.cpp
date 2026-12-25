@@ -2658,7 +2658,7 @@ class SpecBuilder {
     if (s.hybrid())
       s.notices.push_back("events: " + std::to_string(s.relations.size()) + " relations held, " +
                           std::to_string(s.discrete_fields.size()) + " discrete variables, " +
-                          std::to_string(s.conditions.size()) + " when-branches (articula#183)");
+                          std::to_string(s.conditions.size()) + " when-branches");
     for (const auto& text : s.unheld)
       s.notices.push_back("events: " + text +
                           " is inside a nonlinear torn set, so the ODE station evaluates it as it is, with no event");
@@ -4468,8 +4468,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   if (!spec.calls.empty()) {
     std::string names;
     for (const auto& n : spec.calls) names += (names.empty() ? "" : ", ") + n;
-    r.notices.push_back("external functions " + names +
-                        ": their C, copied into domain/externals/, compiled as C (articula#184)");
+    r.notices.push_back("external functions " + names + ": their C, copied into domain/externals/, compiled as C");
   }
   const bool scene = !spec.shapes.empty();
   const nlohmann::json view = scene ? mb.view : nlohmann::json(nullptr);

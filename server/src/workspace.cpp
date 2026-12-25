@@ -456,10 +456,13 @@ json work_in(Omc& omc, const Place& given) {
   Place next = given;
   example_folders(true);  // the examples as they are now: one may have been fetched since
   if (!next.kind.empty()) next.example = example_at(next.root);
+  bool other = false;
   {
     std::lock_guard lock(server_state().workspace.mutex);
+    other = server_state().workspace.place.root != next.root;
     server_state().workspace.place = next;
   }
+  if (other) server_state().kept.clear();  // the runs are of the folder that was open
   omc.set_project(next.root, !next.example);
   // what the trash has kept longer than it keeps things leaves as the folder opens
   if (!next.kind.empty() && !next.example) {

@@ -20,7 +20,12 @@ const actions = {
           names: [],
           failure: { kind: "init", text: "Failed to solve the initialization problem.", log: "" },
         })
-      : { t: [0, 1], series: { "emf.w": [0, 1] }, names: ["time", "emf.w"] },
+      : {
+          t: [0, 1],
+          series: { "emf.w": [0, 1] },
+          names: ["time", "emf.w"],
+          kept: { run: 1, at: 0, ms: 12, start: 0, stop: 1, rows: 2, over: {} },
+        },
   cancelSimulate: async () => undefined,
 } as unknown as Actions;
 const w = window as unknown as {

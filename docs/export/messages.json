@@ -1789,8 +1789,19 @@
       "level": "error",
       "from": "server",
       "title": "that run's results are gone: simulate again",
-      "meaning": "A shared hub keeps the results of the last simulation only.",
+      "meaning": "Articula keeps the newest 20 runs of each model, fewer when they are very large, until the folder is closed.",
       "fix": "Simulate the model again."
+    },
+    {
+      "id": "articula.msg.run-not-kept",
+      "level": "error",
+      "from": "server",
+      "title": "the run's results can't be written to {folder}",
+      "params": {
+        "folder": "where Articula keeps the runs"
+      },
+      "meaning": "The run ended, but its results could not be kept: most often the disk is full.",
+      "fix": "Make room on the disk, then simulate again."
     },
     {
       "id": "articula.msg.use-draw",

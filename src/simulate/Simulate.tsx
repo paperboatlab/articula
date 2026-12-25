@@ -3,6 +3,8 @@
 // setup (Simulate or Stop, which open model, the stop time, the solver) sits in the run notch (articula#100): `slot`.
 // After a run the model's parameters head the list (articula#109): one changed there overrides the next run only, and
 // Re-simulate (in the notch) runs the built model again with it (-override), no rebuild; the run before stays, dashed.
+// The runs are the server's (server/src/kept.hpp), the same in every window and for everybody in a shared hub: this reads
+// the newest whole, and of the others the curves it plots.
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -38,7 +40,8 @@ import {
 import { Plot2D, type Plot2DLayer, type PlotAxes } from "@paperboatlab/ui/plot";
 import {
   isPlots,
-  KEEP,
+  lacking,
+  only,
   pick,
   setAxis,
   setKind,
@@ -46,6 +49,7 @@ import {
   plotSeries,
   runLabel,
   shownAfter,
+  type Curves,
   type Kept,
   type Plot,
 } from "./plots.ts";
@@ -66,7 +70,7 @@ import {
 import type { Param, StudioModel } from "../model/types.ts";
 import type { Actions, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../notch/notch.ts";
-import { runEnded, type SharedRun } from "../omc/omc.ts";
+import { type KeptRun, runEnded, type SharedRun } from "../omc/omc.ts";
 import { HELP, toast } from "../shell/docs.ts";
 
 const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: { show: true } };
@@ -557,8 +561,7 @@ function Variables({
 type Phase =
   | { state: "idle" }
   | { state: "running"; since: number; stage: string }
-  // no `ms`: a run that ended while this window was cut off, after who knows how long
-  | { state: "done"; ms?: number }
+  | { state: "done"; ms: number }
   | { state: "stopped"; failure: RunFailure }
   | { state: "failed" }
   | { state: "cancelled" };
@@ -571,6 +574,16 @@ export function withBuildSaid(last: Run | null | undefined, run: Run): Run {
 /** The overrides a run took: without those OpenModelica left out (articula#633), which it is never named after. */
 export const tookOf = (over: Overrides, unused: Run["unused"] = []): Overrides =>
   Object.fromEntries(Object.entries(over).filter(([k]) => !unused.some((u) => u.name === k)));
+/** The runs a plot can draw: those with a row, each with its curves read so far. */
+const plottable = ({ run, list, read }: Pick<Session, "run" | "list" | "read">): Kept[] =>
+  list
+    .filter((r) => r.rows > 0)
+    .map((r) => ({
+      id: r.run,
+      over: r.over,
+      ...(r.mine === false ? { by: r.who?.name } : {}),
+      ...(run?.kept?.run === r.run ? { t: run.t, series: run.series } : (read[r.run] ?? { t: [], series: {} })),
+    }));
 const unusedValues = (unused: NonNullable<Run["unused"]>) => unused.map((u) => `${u.name} = ${u.value}`).join(", ");
 /** What a run says in the Messages list: the values it went without, then what omc said as it built the model. */
 export const runSaid = (run: Run | null): Message[] => [
@@ -583,12 +596,12 @@ export const runSaid = (run: Run | null): Message[] => [
 type Session = {
   run: Run | null;
   over: Overrides;
-  /** The overrides the shown run took, and the setup it ran with; none for somebody else's. */
+  /** The overrides the shown run took; none for one this window didn't ask for. */
   ran: Overrides;
-  setup?: SolverChoice;
-  runs: Kept[];
+  /** Its runs, as the server keeps them, and what was read of the curves of those but `run`. */
+  list: KeptRun[];
+  read: Record<number, Curves>;
   shown: Set<number>;
-  runNo: number;
   built: string;
   phase: Phase;
   error: string;
@@ -597,9 +610,9 @@ const NO_SESSION: Session = {
   run: null,
   over: {},
   ran: {},
-  runs: [],
+  list: [],
+  read: {},
   shown: new Set(),
-  runNo: 0,
   built: "",
   phase: { state: "idle" },
   error: "",
@@ -721,7 +734,8 @@ export function Simulate({
       const s = all[m] ?? NO_SESSION;
       return { ...all, [m]: { ...s, ...(typeof p === "function" ? p(s) : p) } };
     });
-  const { run, over, ran, runs, shown, built: builtShape, phase, error } = sessions[target] ?? NO_SESSION;
+  const { run, over, ran, list, read, shown, built: builtShape, phase, error } = sessions[target] ?? NO_SESSION;
+  const runs = useMemo(() => plottable({ run, list, read }), [run, list, read]);
   const setOver = (f: (o: Overrides) => Overrides) => patch(target, (s) => ({ over: f(s.over) }));
   // omc runs one model at a time: Stop shows on every tab while one runs
   const ownRunning = Object.values(sessions).some((s) => s.phase.state === "running");
@@ -738,10 +752,9 @@ export function Simulate({
   };
   const running = ownRunning || !!watched;
   const now = useTicker(running);
-  // this window's runs on their way, who else stopped one, and the one a shared hub says goes
-  const asking = useRef(0);
+  // the models this window's runs on their way are of, and who else stopped one
+  const asking = useRef<string[]>([]);
   const stoppedBy = useRef("");
-  const mineGoing = useRef<SharedRun | null>(null);
   // the Messages list, the notch, the 3D view and Export have the shown model's run; one that ends under another tab keeps to its own
   const shownModel = useRef(target);
   shownModel.current = target;
@@ -798,13 +811,13 @@ export function Simulate({
   const toastId = useRef<number | undefined>(undefined);
   // the plots, kept per model (articula#119): a tab each; the first one's picks were the one plot's (articula.plot:)
   const key = `articula.plots:${target}`;
-  const loadPlots = (): Plot[] =>
-    readStored(key, isPlots) ?? [
-      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${target}`, isList) ?? [] },
+  const plotsOf = (m: string): Plot[] =>
+    readStored(`articula.plots:${m}`, isPlots) ?? [
+      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${m}`, isList) ?? [] },
     ];
-  const [plots, setPlotsState] = useState<Plot[]>(loadPlots);
+  const [plots, setPlotsState] = useState<Plot[]>(() => plotsOf(target));
   const [cur, setCur] = useState(0);
-  useEffect(() => (setPlotsState(loadPlots()), setCur(0)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => (setPlotsState(plotsOf(target)), setCur(0)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const setPlots = (p: Plot[]) => (setPlotsState(p), writeStored(key, p));
   const plot = plots[Math.min(cur, plots.length - 1)];
   const setPlot = (p: Plot) => setPlots(plots.map((x) => (x === plot ? p : x)));
@@ -819,40 +832,70 @@ export function Simulate({
     return () => onWatch?.(null);
   }, [watched?.n, onWatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** A run's results in its model's session: kept for the plots, the last run, how it ended. `using`: the overrides
-   *  of this window's own run; null for one it watched. `by`: who ran it, when not this person. Answers whether it is
-   *  a new run: a Re-simulate whose changes OpenModelica left out is the shown one over again (articula#633). */
-  const landed = (m: string, result: Run, using: Overrides | null, since?: number, by?: string): boolean => {
-    const last = sessions[m] ?? NO_SESSION;
-    const took = tookOf(using ?? {}, result.unused);
-    const again =
-      !!using &&
-      !!result.unused?.length &&
-      result.rebuilt === false &&
-      !changedOf(took, last.ran).length &&
-      JSON.stringify(solver) === JSON.stringify(last.setup);
-    const done = withBuildSaid(last.run, result);
+  // the last run of each model that this window has read or is reading, and the lists as the server last said them
+  const known = useRef<Record<string, number>>({});
+  const lists = useRef<Record<string, KeptRun[]>>({});
+  /** The runs of `m` as the server keeps them now. */
+  const listed = (m: string, now: KeptRun[]) => {
+    lists.current[m] = now;
+    patch(m, (s) => ({
+      list: now,
+      read: Object.fromEntries(Object.entries(s.read).filter(([n]) => now.some((r) => r.run === Number(n)))),
+    }));
+    newest(m);
+  };
+  const ask = (m: string) =>
+    void acts.current.keptRuns?.(m).then(
+      (now) => latest.current.listed(m, now),
+      () => undefined, // none to show; asked again as the connection is back
+    );
+  /** The newest run of the shown model, when another window's or another person's: read and shown. This window's own come
+   *  with their answer. */
+  const newest = (m: string) => {
+    const last = lists.current[m]?.at(-1);
+    if (!last || m !== shownModel.current || asking.current.includes(m) || last.run <= (known.current[m] ?? 0)) return;
+    const was = known.current[m];
+    known.current[m] = last.run;
+    void acts.current.runResult(m, last.run).then(
+      (result) => latest.current.landed(m, result, null),
+      (e: Error) => {
+        if (known.current[m] === last.run) known.current[m] = was; // asked for again as the connection is back
+        patch(m, {
+          phase: { state: "failed" },
+          error: (last.mine === false ? `${last.who?.name}'s run: ` : "") + e.message,
+        });
+      },
+    );
+  };
+
+  /** A run's results in its model's session: the last run, how it ended, and what the plots show. `using`: the overrides
+   *  of this window's own run; null for one it didn't ask for. Answers whether it is a new run: a Re-simulate whose
+   *  changes OpenModelica left out is the one before over again (articula#633). */
+  const landed = (m: string, result: Run, using: Overrides | null, since = Date.now()): boolean => {
+    const { kept } = result;
+    const isNew = !kept || kept.run !== known.current[m] || !using;
+    if (kept) known.current[m] = Math.max(kept.run, known.current[m] ?? 0);
+    const picked = plotsOf(m).flatMap((p) => p.picks);
     patch(m, (s) => {
-      // a run that stopped before its first row has nothing to plot
-      const adds = !again && result.names.length > 0;
-      const kept = adds
-        ? [
-            ...s.runs,
-            { id: s.runNo + 1, t: result.t, series: result.series, names: result.names, over: took, by },
-          ].slice(-KEEP)
-        : s.runs;
+      const done = withBuildSaid(s.run, result);
+      const list = kept && !s.list.some((r) => r.run === kept.run) ? [...s.list, kept] : s.list;
+      const before = s.run?.kept && s.run.kept.run !== kept?.run ? s.run : null;
       return {
-        ...(adds ? { runs: kept, shown: shownAfter(kept), runNo: s.runNo + 1 } : {}),
+        list,
+        // of the run before, whose curves were all here, those plotted stay
+        ...(before ? { read: { ...s.read, [before.kept!.run]: only(before, picked) } } : {}),
+        ...(isNew && kept?.rows ? { shown: shownAfter(plottable({ run: done, list, read: {} })) } : {}),
         ...(result.rebuilt !== false && using && own ? { built: shape } : {}),
-        ran: took,
-        setup: using ? solver : undefined,
+        ran: tookOf(using ?? {}, result.unused),
         run: done,
+        error: "",
         // it built but stopped: say when and why in one line; the card has the rest, the Messages list keeps it
         phase: result.failure
           ? { state: "stopped", failure: result.failure }
-          : { state: "done", ms: since === undefined ? undefined : Date.now() - since },
+          : { state: "done", ms: kept?.ms ?? Date.now() - since },
       };
     });
+    const done = withBuildSaid(sessions[m]?.run, result);
     setRunVersion((v) => v + 1);
     if (shownModel.current === m) {
       onRun?.(done);
@@ -861,8 +904,26 @@ export function Simulate({
     // a first run plots a few variables, so there is something to look at
     if (m === target && !picks.some((n) => result.names.includes(n)))
       setPlot({ ...plot, picks: plot.kind === "xy" ? defaultPicks(result.names, 2) : defaultPicks(result.names) });
-    return !again;
+    return isNew;
   };
+  useEffect(() => ask(target), [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the curves the shown plot needs of the runs before; each is asked for once
+  const askedFor = useRef(new Set<string>());
+  useEffect(() => {
+    for (const [n, names] of lacking(plot, runs, shown, run?.kept?.run)) {
+      const id = (name: string) => `${target} ${n} ${name}`;
+      const wanted = names.filter((name) => !askedFor.current.has(id(name)));
+      if (!wanted.length) continue;
+      for (const name of wanted) askedFor.current.add(id(name));
+      void acts.current.runCurves(target, n, wanted).then(
+        ({ t, series }) =>
+          patch(target, (s) => ({ read: { ...s.read, [n]: { t, series: { ...s.read[n]?.series, ...series } } } })),
+        () => {
+          for (const name of wanted) askedFor.current.delete(id(name)); // the connection was lost, or the run is gone
+        },
+      );
+    }
+  }, [plot, runs, shown, target]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
   const go = async (rerun = false) => {
@@ -872,7 +933,7 @@ export function Simulate({
     if (!(t > 0)) return patch(m, { error: "stop time must be above 0" });
     const mine = ++ticket.current;
     const since = Date.now();
-    asking.current++;
+    asking.current.push(m);
     stoppedBy.current = "";
     patch(m, { phase: { state: "running", since, stage: "starting" }, error: "" });
     onStop?.(null);
@@ -939,18 +1000,16 @@ export function Simulate({
         ...((e as { help?: string }).help ? { help: (e as { help?: string }).help } : {}),
       });
     } finally {
-      asking.current--;
-      mineGoing.current = null; // answered: a connection that drops takes it before this (line)
+      asking.current.splice(asking.current.indexOf(m), 1);
+      latest.current.newest(m); // one that somebody else's window ran meanwhile, or this one's own that was stopped too late
     }
   };
 
   /** A shared hub says how a run goes: everyone's, this window's own too. */
   const hear = (r: SharedRun) => {
-    if (cutOff.current?.n === r.n) cutOff.current = null; // the server still knows it: it is watched again
     // this window's own run is go()'s, but for who stopped it
-    if (r.mine && asking.current) {
+    if (r.mine && asking.current.length) {
       if (r.stoppedBy) stoppedBy.current = r.stoppedBy.name;
-      mineGoing.current = runEnded(r) ? null : r;
       return;
     }
     const first = last.current.n !== r.n;
@@ -973,34 +1032,16 @@ export function Simulate({
         onToast?.(toast("articula.msg.run-stopped-by", { who: r.stoppedBy.name, model: r.model }));
     } else if (r.stage === "failed")
       patch(r.model, { phase: { state: "failed" }, error: whose + explainOmcError(r.error ?? "") });
-    else
-      void acts.current.sharedResult(r.n).then(
-        (result) => latest.current.landed(r.model, result, null, since, r.mine ? undefined : r.who.name),
-        (e: Error) => patch(r.model, { phase: { state: "failed" }, error: whose + e.message }),
-      );
+    // done: it is in the model's list by now, and read from there
   };
   // somebody else's run: stopping it asks first. The question goes when the run does.
   const [question, setQuestion] = useState<{ n: number; ask: Ask } | null>(null);
-  // the connection was lost with a run watched, or this window's own: nobody here can say how it goes, so it stops
-  // turning. Back, and the server didn't say it goes still (hear), its result is asked for by its number; one the server
-  // let go says nothing
-  const cutOff = useRef<SharedRun | null>(null);
+  // the connection was lost with a run watched: nobody here can say how it goes, so it stops turning. Back, the server
+  // says it when it goes still (hear), and one that ended meanwhile is in the list, this window's own too
   const line = (up: boolean) => {
-    if (!up) {
-      cutOff.current = heard ?? mineGoing.current;
-      setHeard(null);
-      return setQuestion(null);
-    }
-    const was = cutOff.current;
-    cutOff.current = null;
-    if (!was || !isOpen(was.model)) return;
-    void acts.current.sharedResult(was.n).then(
-      (result) => {
-        patch(was.model, { error: "" }); // its own request's failure, when the run was this window's
-        latest.current.landed(was.model, result, null, undefined, was.mine ? undefined : was.who.name);
-      },
-      () => {},
-    );
+    if (up) return ask(target);
+    setHeard(null);
+    setQuestion(null);
   };
   /** Stop omc's compile or the model's executable; the run's reply is then dropped. */
   const cancel = () => {
@@ -1030,9 +1071,10 @@ export function Simulate({
     void actions.cancelSimulate();
   };
   // Run ▸ Simulate (Ctrl+Enter) and Run ▸ Cancel simulation reach here as events, like the solver's.
-  const latest = useRef({ go, cancel, hear, line, landed, running: false });
-  latest.current = { go, cancel, hear, line, landed, running };
+  const latest = useRef({ go, cancel, hear, line, landed, listed, newest, running: false });
+  latest.current = { go, cancel, hear, line, landed, listed, newest, running };
   useEffect(() => acts.current.onSharedRun?.((r) => latest.current.hear(r)), []);
+  useEffect(() => acts.current.onKeptRuns?.((m, now) => latest.current.listed(m, now)), []);
   useEffect(() => acts.current.onSharedLine?.((up) => latest.current.line(up)), []);
   useEffect(() => {
     const start = () => !latest.current.running && void latest.current.go();
@@ -1062,9 +1104,7 @@ export function Simulate({
     seen.state === "running"
       ? `${seen.stage}… ${((now - seen.since) / 1000).toFixed(1)} s`
       : seen.state === "done"
-        ? seen.ms === undefined
-          ? "completed"
-          : `completed in ${seen.ms} ms`
+        ? `completed in ${seen.ms} ms`
         : seen.state === "stopped"
           ? stopWords(seen.failure).key.toLowerCase()
           : seen.state === "failed"
@@ -1165,6 +1205,9 @@ export function Simulate({
       </NotchChip>
     </>
   );
+  // the newest run's chip is the last of up to 20
+  const chips = useRef<HTMLDivElement>(null);
+  useEffect(() => chips.current?.scrollTo(0, chips.current.scrollHeight), [runs.length]);
   const series = plotSeries(plot, runs, shown, seriesColor);
   // an x–y curve goes where its points lead (x falls as well as rises): a line layer, not a series on a shared x
   const layers: Plot2DLayer[] =
@@ -1379,7 +1422,7 @@ export function Simulate({
         )}
       </div>
       {runs.length > 1 && (
-        <div className="plot-runs" role="group" aria-label="Runs">
+        <div className="plot-runs" role="group" aria-label="Runs" ref={chips}>
           {runs.map((r, k) => (
             <button
               key={r.id}

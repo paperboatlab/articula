@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  lacking,
+  only,
   pick,
   setAxis,
   setKind,
@@ -18,7 +20,6 @@ const run = (id: number, over: Record<string, number> = {}, k = 1): Kept => ({
   id,
   over,
   t: [0, 1],
-  names: ["x", "v"],
   series: { x: [1, k], v: [0, -k] },
 });
 const color = (k: number) => `c${k}`;
@@ -63,6 +64,18 @@ test("what a plot draws: a colour per variable and the latest run solid in time;
     "an older run dashed, as its chip",
   );
   assert.deepEqual(plotSeries({ name: "P", kind: "xy", picks: ["x"] }, runs, new Set([3]), color), [], "x–y needs two");
+});
+
+test("the curves a plot needs of the runs it shows: what isn't read yet, and nothing of the run that is all here", () => {
+  const plot: Plot = { name: "P", kind: "time", picks: ["x", "w"] };
+  const runs = [run(1), { ...run(2), series: {} }, run(3)];
+  assert.deepEqual(lacking(plot, runs, new Set([1, 2, 3]), 3), [
+    [1, ["w"]],
+    [2, ["x", "w"]],
+  ]);
+  assert.deepEqual(lacking(plot, runs, new Set([3]), 3), [], "one that is hidden is not read");
+  assert.deepEqual(lacking({ ...plot, kind: "xy", picks: ["", "v"] }, runs, new Set([2])), [[2, ["v"]]]);
+  assert.deepEqual(only(run(1), ["v", "w"]), { t: [0, 1], series: { v: [0, -1] } });
 });
 
 test("a plot's CSV: per shown run its time and variables, side by side", () => {

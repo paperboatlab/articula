@@ -1,6 +1,6 @@
 // In a browser: a shared hub's run in the Simulate pane, everyone's who has the model open: whose it is, stopping
-// somebody else's asks first, their results are kept, and whoever's run is stopped by another is told by whom. Needs
-// a Chrome or Chromium (set CHROME); skipped without.
+// somebody else's asks first, the runs the server keeps are there for who comes later, read whole for the newest alone,
+// and whoever's run is stopped by another is told by whom. Needs a Chrome or Chromium (set CHROME); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -14,6 +14,9 @@ type Win = {
   fail: (why: string) => void;
   cancels: (number | null)[];
   results: number[];
+  curves: [number, string[]][];
+  keep: (n: number, who: string, over?: Record<string, number>) => void;
+  line: (up: boolean) => void;
   owners: (string | null)[];
   toasts: string[];
 };
@@ -47,6 +50,21 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     const status = page.locator(".sim-status");
     const question = page.getByRole("dialog", { name: "Ada is simulating Motor. Stop it?" });
     await simulate.waitFor();
+    const keep = (n: number, who: string, over = {}) =>
+      page.evaluate(([n, who, over]) => (window as unknown as Win).keep(n, who, over), [n, who, over] as const);
+    const chip = (name: string) => page.getByRole("group", { name: "Runs" }).getByRole("button", { name, exact: true });
+
+    // the runs that were there before this window: the newest is shown, and the one before it, which had other values;
+    // of that one only what is plotted is read
+    await chip("run 1 · Ada").waitFor();
+    assert.equal(await chip("run 2 · J=0.3").getAttribute("aria-pressed"), "true");
+    assert.equal(await status.innerText(), "completed in 42 ms");
+    await page.locator(".sim-plot").getByText("emf.w · the run before").waitFor();
+    assert.deepEqual(await heard("results"), [2]);
+    assert.deepEqual(
+      (await heard("curves")).map(([n, vars]) => [n, [...vars].sort()]),
+      [[1, ["emf.tau", "emf.w"]]],
+    );
 
     // a model that isn't open here: nothing of its run shows
     await hear(run(1, "compiling", { model: "Tank", seconds: 1 }));
@@ -81,17 +99,18 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     await hear(run(3, "simulating", { seconds: 1.0004321 }));
     await stop.click();
     await question.waitFor();
+    await keep(3, "Ada");
     await hear(run(3, "done"));
     await question.waitFor({ state: "detached" });
-    await status.getByText("completed in").waitFor();
-    assert.match(await status.innerText(), /^completed in \d+ ms$/, "whole milliseconds");
-    await page.getByLabel("Filter variables").waitFor();
+    await status.getByText("completed in 43 ms").waitFor();
 
-    // its results are kept beside the one before, each named by who ran it
-    await hear(run(4, "simulating", { seconds: 1 }));
-    await hear(run(4, "done"));
-    await page.getByRole("group", { name: "Runs" }).getByRole("button", { name: "run 2 · Ada" }).waitFor();
-    assert.deepEqual(await heard("results"), [3, 4]);
+    // its results are there beside the ones before, each named by who ran it, and read once
+    await chip("run 3 · Ada").waitFor();
+    assert.equal(await chip("run 1 · Ada").getAttribute("aria-pressed"), "false");
+    assert.deepEqual(await heard("results"), [2, 3]);
+    await chip("run 1 · Ada").click();
+    await page.locator(".sim-plot").getByText("emf.w · run 1").waitFor();
+    assert.equal((await heard("curves")).length, 1, "nothing that was read is asked for again");
 
     await hear(run(5, "simulating", { seconds: 1 }));
     await hear(run(5, "failed", { error: "Division by zero" }));
@@ -116,6 +135,17 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     assert.equal((await heard("toasts")).at(-1), "Bo stopped the simulation of Motor");
     assert.equal(await status.innerText(), "cancelled");
     assert.equal(await page.getByRole("alert").count(), 0);
+
+    // the connection goes with one's own run on its way: back, what ended meanwhile is there, and the failure isn't
+    await simulate.click();
+    await page.evaluate(() => (window as unknown as Win).line(false));
+    await page.evaluate(() => (window as unknown as Win).fail("Articula's server went away"));
+    await page.getByRole("alert").waitFor();
+    await keep(4, "You", { J: 0.4 });
+    await page.evaluate(() => (window as unknown as Win).line(true));
+    await status.getByText("completed in 44 ms").waitFor();
+    assert.equal(await page.getByRole("alert").count(), 0);
+    assert.deepEqual(await heard("results"), [2, 3, 4]);
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

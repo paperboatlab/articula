@@ -99,6 +99,9 @@ test("Plotting (#119): plot tabs, an x–y plot, the runs as chips, CSV", { skip
       2,
       "the plots are kept for the model",
     );
+    // and so are the runs, by the server
+    await plot.getByText("x · the run before").waitFor();
+    assert.deepEqual(await chips.allInnerTexts(), ["run 1", "run 2 · k=1"]);
   } finally {
     await close();
   }

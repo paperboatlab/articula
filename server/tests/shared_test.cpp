@@ -780,24 +780,20 @@ TEST_CASE("a shared hub simulates one model at a time, and each page hears whose
   CHECK_FALSE(runs.going());
   CHECK_FALSE(runs.stop(ada, n));
   runs.stage(n, "simulating");  // ended: nothing more of it
-  runs.end(n, "done", {{"t", {0}}});
+  runs.end(n, "done");
   CHECK(told == 3);
-  CHECK(refusal([&] { runs.result(n); }) == "run-gone");
 
-  // one's own run stops unnamed, and its results are there for whoever watched
+  // one's own run stops unnamed
   const int m = runs.begin(bo, "Furuta.Arm", 1);
   CHECK(m != n);
   CHECK(runs.stop(bo, std::nullopt));
-  runs.end(m, "done", {{"t", {0, 1}}});
+  runs.end(m, "done");
   CHECK((*runs.message(ada))["run"]["stage"] == "done");
   CHECK_FALSE((*runs.message(ada))["run"].contains("stoppedBy"));
-  CHECK(runs.result(m) == json{{"t", {0, 1}}});
-  CHECK(refusal([&] { runs.result(n); }) == "run-gone");
-  // a run that fails says why, and keeps the last results
+  // a run that fails says why
   const int k = runs.begin(ada, "Furuta.Rig", 1);
-  runs.end(k, "failed", nullptr, "omc said no");
+  runs.end(k, "failed", "omc said no");
   CHECK((*runs.message(bo))["run"]["error"] == "omc said no");
-  CHECK(runs.result(m) == json{{"t", {0, 1}}});
 }
 
 #if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
@@ -1068,7 +1064,9 @@ TEST_CASE("every page of a shared hub hears a run, as its own or another's", "[s
   CHECK(theirs["error"].get<std::string>().find(hub.root.string()) == std::string::npos);
   CHECK(ada.run("failed")["mine"] == true);
   CHECK(bo.run("starting")["n"] == theirs["n"]);
-  CHECK(bo.ask({{"op", "run_result"}, {"run", theirs["n"]}})["msg"] == "articula.msg.run-gone");
+  // none was kept of it, and a guest asks for the runs of this hub's models alone
+  CHECK(bo.ask({{"op", "runs"}, {"model", "Tank"}})["result"] == json{{"runs", json::array()}});
+  CHECK(bo.ask({{"op", "run_result"}, {"model", "Tank"}, {"run", 1}})["msg"] == "articula.msg.run-gone");
   CHECK(bo.ask({{"op", "cancel"}})["result"] == json{{"stopped", 0}});
   CHECK(server.ends_with_its_front());
 }

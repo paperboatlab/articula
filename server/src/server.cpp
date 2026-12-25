@@ -417,6 +417,10 @@ Op::Run route(json (*f)(const json&)) {
   return [f](Omc&, const json& in, const Session&) { return f(in); };
 }
 
+Op::Run route(json (*f)(const json&, const Session&)) {
+  return [f](Omc&, const json& in, const Session& session) { return f(in, session); };
+}
+
 Op::Run route(json (*f)()) {
   return [f](Omc&, const json&, const Session&) { return f(); };
 }
@@ -492,7 +496,8 @@ const std::map<std::string, Op>& ops() {
       {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
       {"inputs", {.run = route(op_inputs), .disk_only = false}},
       {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
-      {"run_result", {.run = route(op_run_result), .disk_only = true, .anywhere = true}},
+      {"runs", {.run = route(op_runs), .disk_only = true}},
+      {"run_result", {.run = route(op_run_result), .disk_only = true}},
   };
   return table;
 }
@@ -619,7 +624,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
             "move_class, read_file, save, catch_up, check_model, instantiate_model, get_messages, parse_text, icon, "
             "diagram, "
-            "put_back, add_graphic, set_icon, generate, export, simulate, run_result, cancel"}});
+            "put_back, add_graphic, set_icon, generate, export, simulate, runs, run_result, cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
@@ -837,6 +842,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       std::lock_guard lock(mutex);
       for (const auto& [_, page] : clients) say_run(page);
     };
+  // a run was kept, or made room for one: every page has the model's list as it is now
+  server_state().kept.changed = [&](const std::string& model) {
+    std::lock_guard lock(mutex);
+    for (const auto& [_, page] : clients)
+      page.out->say(
+          wire(json{{"op", "runs"}, {"model", model}, {"runs", server_state().kept.list(model, page.person)}}));
+  };
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open &&
@@ -981,7 +993,9 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   omc.shutdown();
   first.join();
   server.stop();
-  server_state().runs.changed = nullptr;  // what it tells is this scope's
+  server_state().runs.changed = nullptr;  // what they tell is this scope's
+  server_state().kept.changed = nullptr;
+  server_state().kept.clear();
   return 0;
 }
 

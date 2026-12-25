@@ -1,6 +1,6 @@
 // Simulate's plots (articula#119): tabs of plots, each a time plot of the variables checked or an x–y plot of two of them
-// (OMEdit's parametric plot), over the runs kept for the model, each run a chip that shows or hides it in every plot.
-// Pure: the series a plot draws and its CSV, for Simulate.tsx and the tests.
+// (OMEdit's parametric plot), over the runs that the server keeps of the model, each run a chip that shows or hides it in
+// every plot. Pure: the series a plot draws and its CSV, for Simulate.tsx and the tests.
 
 import type { PlotSeries } from "@paperboatlab/ui/plot";
 
@@ -13,19 +13,31 @@ export type Plot = {
   time?: string[];
 };
 
-/** A run kept for the plots: its number, its result, and the overrides it ran with. */
-export type Kept = {
+/** Curves of a run, over its time. */
+export type Curves = { t: number[]; series: Record<string, (number | null)[]> };
+
+/** A run in the plots: its number, the parameters it had otherwise than the model, and its curves, those read so far. */
+export type Kept = Curves & {
   id: number;
-  t: number[];
-  series: Record<string, (number | null)[]>;
-  names: string[];
-  over: Record<string, number>;
+  over: Record<string, number | boolean>;
   /** Who ran it, in a shared hub, when not this person. */
   by?: string;
 };
 
-/** How many runs a model keeps: the oldest goes. */
-export const KEEP = 6;
+/** What of the shown runs `plot` needs and hasn't yet: each run's number and the variables. `whole`: the run whose
+ *  curves are all here. */
+export function lacking(plot: Plot, runs: Kept[], shown: Set<number>, whole?: number): [number, string[]][] {
+  return runs
+    .filter((r) => shown.has(r.id) && r.id !== whole)
+    .map((r): [number, string[]] => [r.id, plot.picks.filter((n) => n && !r.series[n])])
+    .filter(([, names]) => names.length);
+}
+
+/** `curves` without those of no name in `names`. */
+export const only = ({ t, series }: Curves, names: string[]): Curves => ({
+  t,
+  series: Object.fromEntries(Object.entries(series).filter(([n]) => names.includes(n))),
+});
 
 export const isPlots = (v: unknown): v is Plot[] =>
   Array.isArray(v) &&

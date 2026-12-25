@@ -25,15 +25,13 @@ class Runs {
   int begin(const Person& who, const std::string& model, double stop);
   // What run `n` is at: "compiling", "simulating". Nothing once it ended.
   void stage(int n, const std::string& stage);
-  // How run `n` ended: "done" with what it answers, "failed" with why, or "cancelled".
-  void end(int n, const std::string& how, nlohmann::json result = nullptr, const std::string& error = {});
+  // How run `n` ended: "done" (kept.hpp has its results), "failed" with why, or "cancelled".
+  void end(int n, const std::string& how, const std::string& error = {});
   // Whether `who` stops the run that goes: their own, or the one they name, having been asked whether to stop it.
   bool stop(const Person& who, std::optional<int> named);
   // The run as the page of `person` hears it: the one that goes, or how the last one ended; none before the first.
   std::optional<nlohmann::json> message(const Person& person) const;
   bool going() const;
-  // What run `n` answered, for a page that watched it; only the last one's is kept.
-  nlohmann::json result(int n) const;
 
  private:
   struct Run {
@@ -50,8 +48,6 @@ class Runs {
 
   mutable std::mutex mutex_;
   Run run_;  // n 0: none yet
-  nlohmann::json result_;
-  int result_of_ = 0;
 };
 
 }  // namespace articula

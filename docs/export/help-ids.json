@@ -1019,6 +1019,11 @@
       "title": "that run's results are gone: simulate again"
     },
     {
+      "id": "articula.msg.run-not-kept",
+      "kind": "message",
+      "title": "the run's results can't be written to {folder}"
+    },
+    {
       "id": "articula.msg.use-draw",
       "kind": "message",
       "title": "a shared hub saves as you edit: a file isn't changed this way"

@@ -1,12 +1,13 @@
 // sharedRun.test.ts's page: the Simulate pane in a shared hub, with a fake server: window.hear(run) is a run message,
-// Motor's tab is the only one open. A run this window asks for waits for window.fail(why).
+// Motor's tab is the only one open. A run this window asks for waits for window.fail(why). window.keep(n, who, over) is a
+// run the server kept and tells every page of; window.curves has those asked for by their variables.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
 import "../../src/notch/notch.css";
 import { createRoot } from "react-dom/client";
 import type { StudioModel } from "../../src/model/types.ts";
-import type { SharedRun } from "../../src/omc/omc.ts";
+import type { KeptRun, SharedRun } from "../../src/omc/omc.ts";
 import { Simulate } from "../../src/simulate/Simulate.tsx";
 import type { Actions } from "../../src/store/index.tsx";
 
@@ -15,13 +16,32 @@ const w = window as unknown as {
   fail: (why: string) => void;
   cancels: (number | null)[];
   results: number[];
+  curves: [number, string[]][];
+  keep: (n: number, who: string, over?: Record<string, number>) => void;
+  line: (up: boolean) => void;
   owners: (string | null)[];
   toasts: string[];
 };
 w.cancels = [];
 w.results = []; // the runs whose results were asked for
+w.curves = [];
 w.owners = []; // what the notch was told: whose run this window watches
 w.toasts = [];
+
+// two before this window came
+const row = (run: number, who: string, over = {}): KeptRun => ({
+  run,
+  at: 0,
+  ms: 40 + run,
+  start: 0,
+  stop: 40,
+  rows: 2,
+  over,
+  who: { name: who, color: 2 },
+  mine: who === "You",
+});
+let list = [row(1, "Ada"), row(2, "You", { J: 0.3 })];
+const curves = (n: number) => ({ "emf.w": [0, n], "emf.tau": [n, 0] });
 
 const actions = {
   simulate: () => new Promise((_, no) => (w.fail = (why) => no(new Error(why)))),
@@ -30,9 +50,25 @@ const actions = {
     w.hear = fn;
     return () => undefined;
   },
-  sharedResult: async (n: number) => {
+  onSharedLine: (fn: (up: boolean) => void) => {
+    w.line = fn;
+    return () => undefined;
+  },
+  keptRuns: async () => list,
+  onKeptRuns: (fn: (model: string, runs: KeptRun[]) => void) => {
+    w.keep = (n, who, over) => {
+      list = [...list, row(n, who, over)];
+      fn("Motor", list);
+    };
+    return () => undefined;
+  },
+  runResult: async (_: string, n: number) => {
     w.results.push(n);
-    return { t: [0, 1], series: { "emf.w": [0, n] }, names: ["time", "emf.w"] };
+    return { t: [0, 1], series: curves(n), names: ["emf.w", "emf.tau"], kept: list.find((r) => r.run === n) };
+  },
+  runCurves: async (_: string, n: number, vars: string[]) => {
+    w.curves.push([n, vars]);
+    return { t: [0, 1], series: Object.fromEntries(Object.entries(curves(n)).filter(([v]) => vars.includes(v))) };
   },
 } as unknown as Actions;
 

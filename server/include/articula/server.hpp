@@ -74,7 +74,13 @@
 //                                                  method dassl, tolerance 1e-6, 500 intervals from 0 unless given; series for `vars` (all when omitted),
 //                                                  `names` every variable in the result; `shapes` (no
 //                                                  `vars`) the MultiBody shapes, see visual_shapes(); `unused`
-//                                                  [{name, value, why}] the `overrides` that omc didn't take
+//                                                  [{name, value, why}] the `overrides` that omc didn't take;
+//                                                  `parameters` {name: {value, unit?}} as it ran, `over` those of them
+//                                                  the model has otherwise, `kept` its row of `runs`
+//   runs      {model}                           → {runs: [{run, at, ms, start, stop, rows, over, failure?, who?, mine?}]}
+//                                                  the model's newest 20 (src/kept.hpp), until another folder is opened;
+//                                                  pushed to every page as {op: "runs", model, runs} when they change
+//   run_result {model, run, vars?}              → what simulate answered of one of them; {t, series} alone for `vars`
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 

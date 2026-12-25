@@ -19,7 +19,8 @@ import type {
   StudioApi,
   StudioModel,
 } from "../model/types.ts";
-import type { Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
+import type { KeptRun, Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
+import type { Curves } from "../simulate/plots.ts";
 import { parseValue } from "../omc/parse.ts";
 import {
   asWritten,
@@ -192,6 +193,10 @@ export type Actions = {
     messages?: Message[];
     /** The overrides that OpenModelica didn't take, and why (articula#633): the run has the model's own values there. */
     unused?: { name: string; value: number; why: string }[];
+    /** The parameters it had, those that can be set for a run. */
+    parameters?: Record<string, { value: number | boolean | string; unit?: string }>;
+    /** Its place among the model's runs; none when the folder was closed meanwhile. */
+    kept?: KeptRun;
   }>;
   /** Stop the running simulation; its simulate() rejects with "cancelled". In a shared hub: one's own, or the run
    *  `run`, somebody else's. */
@@ -200,8 +205,15 @@ export type Actions = {
   onSharedRun(fn: (run: SharedRun) => void): () => void;
   /** A shared hub's connection, lost and back (OmcClient.onLine); returns stop. */
   onSharedLine(fn: (up: boolean) => void): () => void;
-  /** What the shared run `run` answered, for a window that watched it. */
-  sharedResult(run: number): ReturnType<Actions["simulate"]>;
+  /** The runs of `model` that the server keeps, the oldest first: those of every window, and of everybody in a shared
+   *  hub. */
+  keptRuns(model: string): Promise<KeptRun[]>;
+  /** The same, each time they change; returns stop. */
+  onKeptRuns(fn: (model: string, runs: KeptRun[]) => void): () => void;
+  /** What `simulate` answered of one of them. */
+  runResult(model: string, run: number): ReturnType<Actions["simulate"]>;
+  /** The curves `vars` of one of them; a variable it lacks is left out. */
+  runCurves(model: string, run: number, vars: string[]): Promise<Curves>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(model: string): Promise<boolean>;
   /** What a run holds each input at while it has no stimulus: its start value, else 0 (1 for true), one for each element
@@ -1322,7 +1334,10 @@ export function useStudioStore(
       cancelSimulate: (run) => omc.cancel(run),
       onSharedRun: (fn) => omc.onRun(fn),
       onSharedLine: (fn) => omc.onLine(fn),
-      sharedResult: (run) => omc.op("run_result", { run }),
+      keptRuns: (model) => omc.read<{ runs: KeptRun[] }>("runs", { model }).then((r) => r.runs),
+      onKeptRuns: (fn) => omc.onKept(fn),
+      runResult: (model, run) => omc.read("run_result", { model, run }),
+      runCurves: (model, run, vars) => omc.read("run_result", { model, run, vars }),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
       async heldInputs(model) {
         const as = current.current;

@@ -1253,6 +1253,8 @@ body.dragging-card .library {
   gap: 4px 6px;
   padding: 4px 10px 6px;
   flex: none;
+  max-height: 80px; /* three rows of up to 20 */
+  overflow-y: auto;
 }
 .run-chip {
   all: unset;

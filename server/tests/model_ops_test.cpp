@@ -779,9 +779,8 @@ end Opposite;
   // what a guest's window reads of a run it watched
   mo::server_state().shared = mo::Shared{"token", true, "", fs::canonical(fs::temp_directory_path())};
   const json own = op(omc, {{"op", "simulate"}, {"model", "Opposite.Negated"}, {"stop", 1.0}, {"intervals", 10}});
-  const auto told = mo::server_state().runs.message({});
-  REQUIRE(told);
-  const json watched = op(omc, {{"op", "run_result"}, {"run", told->at("run").at("n")}});
+  const json watched =
+      op(omc, {{"op", "run_result"}, {"model", "Opposite.Negated"}, {"run", own["result"]["kept"]["run"]}});
   mo::server_state().shared.reset();
   CHECK(own["ok"] == true);
   CHECK(watched["result"] == own["result"]);
@@ -1041,7 +1040,7 @@ end Fall;
 model Driven
   input Real u;
   final parameter Real gain = 2;
-  parameter Real k = 1;
+  parameter Real k(unit = "N.m/A") = 1;
   Real y = gain * k * u;
 end Driven;
 )";
@@ -1083,7 +1082,18 @@ end Driven;
     CHECK(end(r, "x") == Catch::Approx(std::exp(-0.1 * 2)).epsilon(1e-4));
     CHECK(end(r, "y[2]") == Catch::Approx(std::exp(-0.1 * 2) * 4 * 5 * 3 * 5 * 2).epsilon(1e-4));
     CHECK_FALSE(r["series"].contains("y[3]"));
+    // the parameters it had, those that can be set, and which of them the model has otherwise
+    CHECK(r["over"] == json{{"arm.h", 5}, {"k", 2.0}, {"p[1]", 5}});
+    CHECK(r["parameters"] == json{{"arm.h", {{"value", 5}}},
+                                  {"k", {{"value", 2.0}}},
+                                  {"on", {{"value", true}}},
+                                  {"p[1]", {{"value", 5}}},
+                                  {"p[2]", {{"value", 2.0}}},
+                                  {"whole", {{"value", 2.0}}}});
+    CHECK(r["kept"]["over"] == r["over"]);
   }
+  // the model's own value set again is no difference; a value a variable starts at is one
+  CHECK(run("Fall", {{"k", 1.0}, {"x", 3}}, true)["over"] == json{{"x", 3}});
   CHECK(run("Fall", {{"mass", 0.4}}, true)["unused"] ==
         json::array({{{"name", "mass"}, {"value", 0.4}, {"why", is_final}}}));
   CHECK_FALSE(run("Fall", {{"k", 2.0}, {"x", 3}}, true).contains("unused"));
@@ -1106,6 +1116,8 @@ end Driven;
   for (const bool rerun : {false, true}) {
     const json r = run("Driven", {{"gain", 5}, {"k", 3}, {"nope", 1}}, rerun);
     CHECK(why(r) == json{{"gain", is_final}, {"nope", missing}});
+    CHECK(r["parameters"] == json{{"k", {{"value", 3}, {"unit", "N.m/A"}}}});
+    CHECK(r["over"] == json{{"k", 3}});
   }
 
   // an operating point: the linear model says it too

@@ -593,6 +593,36 @@ json untaken(Omc& omc, const std::string& model, const fs::path& init, const std
   return out;
 }
 
+namespace {
+
+// The parameters of a build that a run may set, {name: {value, unit?}}, by the build's list (<model>_init.xml).
+json parameters_of(const fs::path& init, const std::string& prefix) {
+  json out = json::object();
+  std::ifstream f(init, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(f)), {});
+  constexpr std::string_view close = "</ScalarVariable>";
+  for (std::size_t at = 0; (at = text.find("<ScalarVariable", at)) != std::string::npos;) {
+    const auto end = std::min(text.find(close, at), text.size());
+    const std::string_view entry = std::string_view(text).substr(at, end - at);
+    at = end;
+    if (attribute(entry, "variability") != "parameter" || attribute(entry, "isValueChangeable") != "true") continue;
+    std::string name = unescaped(attribute(entry, "name"));
+    if (!name.starts_with(prefix)) continue;
+    name.erase(0, prefix.size());
+    const std::string_view start = entry.substr(std::min(entry.find('<', 1), entry.size()));
+    const std::string written = unescaped(attribute(start, "start")), unit = unescaped(attribute(start, "unit"));
+    json one = json::object();
+    if (start.starts_with("<Boolean")) one["value"] = written == "true";
+    else if (const auto v = parse_num(written)) one["value"] = *v;
+    else one["value"] = written;
+    if (!unit.empty()) one["unit"] = unit;
+    out[name] = std::move(one);
+  }
+  return out;
+}
+
+}  // namespace
+
 json taken(json given, const json& left) {
   for (const auto& one : left) given.erase(one["name"].get<std::string>());
   return given;
@@ -749,7 +779,14 @@ json simulate_run(Omc& omc, const json& in);  // below
 
 }  // namespace
 
-json op_run_result(const json& in) { return server_state().runs.result(in.value("run", 0)); }
+json op_runs(const json& in, const Session& session) {
+  return json{{"runs", server_state().kept.list(in.value("model", ""), session.person)}};
+}
+
+json op_run_result(const json& in, const Session& session) {
+  return server_state().kept.result(in.value("model", ""), in.value("run", 0), session.person,
+                                    in.value("vars", json()));
+}
 
 json op_simulate(Omc& omc, const json& in, const Session& session) {
   auto& runs = server_state().runs;
@@ -760,6 +797,8 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     ++server_state().simulate.run;
     server_state().simulate.cancelled = false;
   }
+  auto& kept = server_state().kept;
+  const int folder = kept.folder();
   // While omc works, say whether it compiles or simulates (progress pushes for this request).
   std::jthread watch([&](std::stop_token stop) {
     if (!session.push) return;
@@ -783,18 +822,32 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
       omc.read_again();
       omc.allow_code();
     }
+    const auto began = std::chrono::steady_clock::now();
+    const auto at = std::chrono::system_clock::now();
     json result = simulate_run(omc, in);
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
     // "failed", and that is not a failure the user should read (#394)
     if (server_state().simulate.cancelled && result.contains("failure")) throw say("articula.msg.cancelled");
-    runs.end(shared, "done", result);
+    const auto ms = [](auto t) { return std::chrono::duration_cast<std::chrono::milliseconds>(t).count(); };
+    json setup = in;
+    for (const char* key : {"id", "op", "workspace", "overrides", "rerun"}) setup.erase(key);
+    const Kept::About about{.model = user_model(in),
+                            .who = session.person,
+                            .start = in.value("start", 0.0),
+                            .stop = in.value("stop", 1.0),
+                            .at = ms(at.time_since_epoch()),
+                            .ms = ms(std::chrono::steady_clock::now() - began),
+                            .setup = setup.dump(),
+                            .unchanged = !result.value("rebuilt", true) && result.contains("unused")};
+    if (json row = kept.add(folder, about, result); !row.is_null()) result["kept"] = std::move(row);
+    runs.end(shared, "done");
     return result;
   } catch (const std::exception& e) {
     if (server_state().simulate.cancelled) {
       runs.end(shared, "cancelled");
       throw say("articula.msg.cancelled");
     }
-    runs.end(shared, "failed", nullptr, e.what());
+    runs.end(shared, "failed", e.what());
     throw;
   }
 }
@@ -912,6 +965,7 @@ json simulate_run(Omc& omc, const json& in) {
     return fs::path(text_of(omc.call("cd()"))) / ((inputs.empty() ? model : harness) + end);
   };
   std::string mat, answer;
+  fs::path init;                // the build's list of variables
   std::string failed;           // the log of a run that built but stopped (articula#124): read what it wrote, say why
   json unused = json::array();  // the overrides the run went without, and why
   bool rebuilt = true;
@@ -928,7 +982,8 @@ json simulate_run(Omc& omc, const json& in) {
     // a model edited since its build (an equation, a class it uses) is built again: the old executable would run the old model
     if (!last.result.empty() && fs::exists(exe) && build_fingerprint(omc) == last.fingerprint) {
       // the built executable again, in its folder, with the run's own settings and the overrides
-      unused = untaken(omc, model, exe.string() + "_init.xml", last.prefix, overrides);
+      init = exe.string() + "_init.xml";
+      unused = untaken(omc, model, init, last.prefix, overrides);
       const std::string flags = override_flag(taken(overrides, unused), last.prefix);
       const std::string log = exe.string() + ".rerun.log";
       std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) +
@@ -969,6 +1024,7 @@ json simulate_run(Omc& omc, const json& in) {
     for (const auto& f : run_flags) flags += " " + f;
     expr += ", simflags=" + quote(flags);
     answer = omc.call(expr + ")", std::chrono::minutes(5));
+    init = built_as("_init.xml");
     const auto at = answer.find("resultFile = \"");
     if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
     // built, but the run stopped: omc names no result, yet the executable wrote one up to the stop
@@ -992,13 +1048,26 @@ json simulate_run(Omc& omc, const json& in) {
   std::ifstream csv(file);
   std::string header;
   // what omc said while it translated (articula#153): an initialization or a start value it assumed, for Messages; and
-  // the overrides the run went without
+  // the overrides the run went without; then the parameters as it ran, and which of them the model has otherwise
   const auto said = [&](json out) {
     if (rebuilt) {
       if (json m = messages_json(omc.messages()); !m.empty()) out["messages"] = std::move(m);
-      if (!overrides.empty()) unused = untaken(omc, model, built_as("_init.xml"), prefix, overrides);
+      if (!overrides.empty()) unused = untaken(omc, model, init, prefix, overrides);
     }
     if (!unused.empty()) out["unused"] = unused;
+    json parameters = parameters_of(init, prefix), over = json::object();
+    const json took = taken(overrides, unused);
+    for (const auto& [name, value] : took.items()) {
+      if (!parameters.contains(name)) {  // where a variable starts
+        over[name] = value;
+        continue;
+      }
+      json& own = parameters[name]["value"];
+      const json set = own.is_boolean() ? json(value != 0) : value;
+      if (own != set) over[name] = own = set;
+    }
+    out["parameters"] = std::move(parameters);
+    out["over"] = std::move(over);
     return out;
   };
   if (!failed.empty() &&

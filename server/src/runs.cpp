@@ -35,14 +35,13 @@ void Runs::stage(int n, const std::string& stage) {
   tell();
 }
 
-void Runs::end(int n, const std::string& how, json result, const std::string& error) {
+void Runs::end(int n, const std::string& how, const std::string& error) {
   {
     std::lock_guard lock(mutex_);
     if (run_.n != n || run_.ended) return;
     run_.ended = true;
     run_.stage = how;
     run_.error = error;
-    if (!result.is_null()) result_ = std::move(result), result_of_ = n;
   }
   tell();
 }
@@ -71,12 +70,6 @@ std::optional<json> Runs::message(const Person& person) const {
 bool Runs::going() const {
   std::lock_guard lock(mutex_);
   return run_.n && !run_.ended;
-}
-
-json Runs::result(int n) const {
-  std::lock_guard lock(mutex_);
-  if (!n || n != result_of_) throw say("articula.msg.run-gone");
-  return result_;
 }
 
 void Runs::tell() const {

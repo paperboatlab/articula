@@ -133,6 +133,7 @@ inline constexpr Message all[] = {
     {"articula.msg.needs-run", "running code isn't allowed in this shared hub"},
     {"articula.msg.run-busy", "{who} is simulating {model}"},
     {"articula.msg.run-gone", "that run's results are gone: simulate again"},
+    {"articula.msg.run-not-kept", "the run's results can't be written to {folder}"},
     {"articula.msg.use-draw", "a shared hub saves as you edit: a file isn't changed this way"},
     {"articula.msg.hold-failed", "the shared hub didn't pause its text: nothing was changed"},
     {"articula.msg.hub-packages", "{path}: only the host changes the hub's packages and the hubs inside it"},

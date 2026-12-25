@@ -1,0 +1,86 @@
+// The runs of the open folder's or hub's models, as they ended: the newest `kRuns` of each model, for every page, until
+// another folder is opened or the server ends. In memory is a run's row in the list alone. Its curves, its parameters and
+// what omc said are in a file of its own in Paperboat's cache, cache/articula/runs/<computer>-<pid>: never in the folder,
+// which a shared hub's guests read, nor in /tmp, which is often memory.
+
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "articula/server.hpp"
+
+namespace articula {
+
+class Kept {
+ public:
+  static constexpr std::size_t kRuns = 20;
+  static constexpr std::uintmax_t kBytes = std::uintmax_t{2} << 30;
+
+  // `most`: the bytes on disk of all the runs together. The oldest go for a new one, which stays whatever its size.
+  explicit Kept(std::uintmax_t most = kBytes) : most_(most) {}
+  ~Kept() { clear(); }
+  Kept(const Kept&) = delete;
+  Kept& operator=(const Kept&) = delete;
+
+  // Tells every page that the runs of a model changed. The server sets it before a page is there.
+  std::function<void(const std::string& model)> changed;
+
+  struct About {
+    std::string model;
+    Person who = {};  // in a shared hub
+    double start = 0, stop = 0;
+    std::int64_t at = 0, ms = 0;  // when it began, since 1970, and how long it took
+    std::string setup = {};       // all it was asked with but the parameters, only compared
+    bool unchanged = false;       // the built model again, with a value that omc didn't take (articula#633)
+  };
+
+  // Which folder is open, as a number: a run says it as it begins.
+  int folder() const;
+  // Keeps a run that began in `folder`, with what `simulate` answers of it, under the next number of its model. Its row
+  // of the list; null when another folder was opened meanwhile. One that is `unchanged` and like the last of its model
+  // is that one over again: its row, and none is added.
+  nlohmann::json add(int folder, const About& about, const nlohmann::json& result);
+  // The runs of `model`, the oldest first, as the page of `person` hears them:
+  // [{run, at, ms, start, stop, rows, over, failure?: {kind, time?}, who?, mine?}].
+  nlohmann::json list(const std::string& model, const Person& person) const;
+  // What `simulate` answered of a run, with its row as `kept`; only `t` and the `series` of `vars` when those are named.
+  // A name the run lacks is left out. Throws run-gone.
+  nlohmann::json result(const std::string& model, int run, const Person& person,
+                        const nlohmann::json& vars = nullptr) const;
+  // Another folder is opened, or the server ends: none is kept.
+  void clear();
+
+ private:
+  struct Run {
+    int n = 0;
+    About about = {};
+    std::size_t rows = 0;
+    nlohmann::json over = {};     // the parameters it had otherwise than the model
+    nlohmann::json failure = {};  // null: it ran to its end
+    std::filesystem::path file = {};
+    std::uintmax_t bytes = 0;
+    std::uint64_t order = 0;  // among all models' runs
+  };
+  static nlohmann::json row(const Run& run, const Person& person);
+  void drop(std::vector<Run>& runs, std::size_t at);
+  std::filesystem::path place();
+
+  const std::uintmax_t most_;
+  mutable std::mutex mutex_;
+  int folder_ = 1;
+  std::uint64_t made_ = 0;
+  std::map<std::string, std::vector<Run>> runs_;  // by model
+  std::map<std::string, int> last_;               // each model's last number: one is never given twice
+  std::uintmax_t bytes_ = 0;
+  std::filesystem::path place_;  // made with the first run
+};
+
+}  // namespace articula

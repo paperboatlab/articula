@@ -43,6 +43,7 @@ export type ComponentInst = {
   class: string; // "Modelica.Electrical.Analog.Basic.Resistor"
   comment?: string; // the declaration's own: "Pendulum pivot, along the arm"
   dims?: string[]; // an array of parts: R[3] is ["3"]
+  held?: Record<string, number>; // array ports' sizes that can't be given, as an imported table's `nout`: how many there are
   condition?: { text: string; on: boolean }; // a conditional part: `if useGround`, and whether it holds now
   each?: string[]; // its modifiers written `each`: "R" for R[3](each R = 10), "r_0.fixed" for r_0(each fixed = true)
   params: Record<string, string>; // modifiers as Modelica text: { R: "10" }

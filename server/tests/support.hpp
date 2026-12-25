@@ -234,7 +234,7 @@ struct Store {
            "[\"md\"], \"installed\": {}}]'\n"
         << "[ \"$*\" = \"session list --json\" ] && echo '[{\"id\": \"malachite-1\", \"app\": \"malachite\", \"url\": "
            "\"http://127.0.0.1:30474/\", \"project\": \"/w\"}]'\n"
-        << "[ \"$1 $2 $3 $5 $6\" = \"app open malachite --no-open --json\" ] && echo \"$4\" > "
+        << "[ \"$1 $2 $3 $5 $6\" = \"app open malachite --no-open --json\" ] && [ \"$4\" != --start ] && echo \"$4\" > "
         << (home.parent_path() / "app-open-root").string() << " && echo '{\"url\": \"http://127.0.0.1:30474\"}'\n"
         << "[ \"$*\" = \"app open malachite --start --no-open --json\" ] && echo '{\"url\": "
            "\"http://127.0.0.1:30475\"}'\n"

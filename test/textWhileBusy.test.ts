@@ -57,10 +57,12 @@ test("Text takes typing while OpenModelica works, and after an edit only with th
     });
     await page.goto(url);
     await page.getByRole("radio", { name: "Diagram" }).click({ timeout: 60_000 });
+    await page.locator('[data-menu="model"]').click();
+    await page.locator(".menu-item", { hasText: "Show the flat model" }).click(); // the Text view opens on it
     await asked;
 
-    const editor = page.locator(".stage-text .cm-content");
-    await page.getByRole("radio", { name: "Text" }).click();
+    const editor = page.locator(".stage-text .code-editor .cm-content");
+    await page.getByRole("radio", { name: "Model", exact: true }).click();
     await editor.click({ timeout: 5_000 }); // refused while the text takes no typing
     await page.keyboard.press(`${KEY}+End`);
     await page.keyboard.type("// typed");

@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { CTRL, skipServer, startApp, tempDir } from "./browser.ts";
+import { CTRL, omcFrom, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("textAfterSave.test.ts", { omc: true });
 const KEY = CTRL === "Ctrl" ? "Control" : "Meta";
@@ -42,7 +42,8 @@ async function keep(page: Page, name: string) {
   await page.emulateMedia({ colorScheme: "light" });
 }
 
-async function views(page: Page, file: string) {
+async function views(page: Page, port: number, file: string) {
+  const omc = omcFrom(page, port);
   const view = (name: "Diagram" | "Text") => page.getByRole("radio", { name }).click();
   const editor = page.locator(".stage-text .cm-content");
   const disk = () => fs.readFileSync(file, "utf8");
@@ -63,8 +64,9 @@ async function views(page: Page, file: string) {
     const k = page.getByRole("dialog", { name: "c parameters" }).getByLabel("c.k", { exact: true });
     await k.fill(value);
     await k.press("Enter");
-    // omc's flat model, beside the canvas, says when the edit is in
-    await page.locator(".simside").getByText(`= ${value}.0`).first().waitFor();
+    // in omc, and the page has it
+    await until("the edit is in", async () => (await omc("list(Tank)")).includes(`k = ${value}`));
+    await until("the page has the edit", marked);
     await page.keyboard.press("Escape");
   };
   const clean = () => until("saved", async () => !(await marked()));
@@ -80,10 +82,10 @@ test("a save in Text keeps what the other views and other programs wrote (#418)"
   fs.mkdirSync(work);
   const two = path.join(work, "Two.mo");
   fs.writeFileSync(two, TWO);
-  const { page, close } = await startApp(two, tmp);
+  const { page, port, close } = await startApp(two, tmp);
   try {
     await page.getByRole("radio", { name: "Diagram" }).click({ timeout: 120_000 });
-    const v = await views(page, two);
+    const v = await views(page, port, two);
     const asked = page.getByRole("dialog", { name: "Two.mo changed on disk" });
     const answer = (name: string) => asked.getByRole("button", { name }).click();
 
@@ -180,10 +182,10 @@ test("a save from the Diagram asks before writing over what another program wrot
   fs.mkdirSync(work);
   const two = path.join(work, "Two.mo");
   fs.writeFileSync(two, TWO);
-  const { page, close } = await startApp(two, tmp);
+  const { page, port, close } = await startApp(two, tmp);
   try {
     await page.getByRole("radio", { name: "Diagram" }).click({ timeout: 120_000 });
-    const v = await views(page, two);
+    const v = await views(page, port, two);
     const asked = page.getByRole("dialog", { name: "Two.mo changed on disk" });
     const answer = (name: string) => asked.getByRole("button", { name }).click();
     // another program changes the class that has unsaved changes here

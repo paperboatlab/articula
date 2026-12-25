@@ -41,7 +41,7 @@
     {
       "id": "articula.panel.simulate",
       "kind": "panel",
-      "title": "Source and Simulate"
+      "title": "Simulate"
     },
     {
       "id": "articula.panel.variables",

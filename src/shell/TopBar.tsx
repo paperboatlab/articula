@@ -2,9 +2,9 @@
 /** The cards the Panels key shows and hides, with their keys. */
 export const PANELS: { side: Side; name: string; keys: string }[] = [
   { side: "l", name: "Files and library", keys: "Ctrl B" },
-  { side: "r", name: "Source and Simulate", keys: "Ctrl Alt B" },
+  { side: "r", name: "Simulate", keys: "Ctrl Alt B" },
 ];
-/** The window as the Panels key sketches it: files, the model, source and simulate. */
+/** The window as the Panels key sketches it: files, the model, Simulate. */
 const LAYOUT: Record<string, PaneRect> = { l: [4, 4, 12, 36], m: [18, 4, 26, 36], r: [46, 4, 14, 36] };
 import {
   AppMark,

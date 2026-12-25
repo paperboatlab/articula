@@ -435,6 +435,32 @@ TEST_CASE("a model's name is one folder's name, on every disk", "[kept][pins]") 
   CHECK(mo::folder_of("rig ") == "rig-20");
 }
 
+TEST_CASE("a folder made a hub keeps its pinned runs: they move as the hub opens, over nothing", "[kept][pins]") {
+  Store store;
+  const Lab lab;
+  mo::Omc omc;
+  const fs::path old = store.hub / ".articula" / "runs", now = store.hub / ".paperboat" / "articula" / "runs";
+  const auto pinned = [&](const fs::path& dir, int run) {
+    mo::Pins(store.hub, dir)
+        .put({{"model", "Decay"}, {"run", run}, {"at", kNoon}, {"rows", 3}}, a_run(run), lab.at / "scratch.csv");
+  };
+  pinned(old, 1), pinned(old, 2);  // while it was a folder
+  pinned(now, 1);                  // and the hub has one of the first's name
+  std::ofstream(old / "Decay" / "notes.txt") << "mine\n";
+  const std::string one = "Decay/run-1-2026-12-25-130000", two = "Decay/run-2-2026-12-25-130000";
+  const std::string results = mo::read_whole(old / (one + ".pbr"));
+  {
+    const SetEnv known("PAPERBOAT_BIN", (store.base / "paperboat").string());
+    REQUIRE(json::parse(mo::handle(omc, json{{"op", "open_folder"}, {"path", store.hub.string()}}.dump()))["ok"] ==
+            true);
+  }
+  CHECK(lab.files(now) == std::set<std::string>{one + ".pbr", one + ".toml", one + "-2.pbr", one + "-2.toml",
+                                                two + ".pbr", two + ".toml"});
+  CHECK(mo::read_whole(now / (one + "-2.pbr")) == results);
+  CHECK(lab.files(old) == std::set<std::string>{"Decay/notes.txt"});  // what is no run stays
+  CHECK(mo::server_state().kept.list("Decay", {})["runs"].size() == 3);
+}
+
 TEST_CASE("run_pin writes into the open folder's own place, and an example keeps none", "[kept][pins]") {
   Store store;
   const Lab lab;

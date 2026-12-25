@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <fstream>
 #include <initializer_list>
+#include <iostream>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -395,6 +396,41 @@ fs::path Pins::give_back(const fs::path& file, const fs::path& from) const {
     throw;
   } catch (const std::exception& e) {
     throw say("articula.msg.cannot-write", {{"path", in_folder(file)}, {"why", why(e)}});
+  }
+}
+
+void Pins::take_in(const fs::path& old) const {
+  const auto stays = [](const std::string& what, const std::exception& e) {
+    std::cerr << "articula: a pinned run stays in " << what << ": " << e.what() << '\n';
+  };
+  try {
+    const files::Beneath from = at(old), to = at(dir_);
+    for (const auto& model : from.list()) {
+      if (model.what != What::folder) continue;
+      const files::Beneath had = from.in(model.name), has = to.in(model.name);
+      for (const auto& entry : had.list()) try {
+          if (entry.what != What::file || !entry.name.ends_with(".toml")) continue;
+          const std::string stem = entry.name.substr(0, entry.name.size() - 5);
+          const files::Beneath pbr = had.in(stem + ".pbr"), toml = had.in(entry.name);
+          if (pbr.what() != What::file) continue;
+          has.make_folder();
+          const std::string name = free_name(has, stem);
+          if (!pbr.rename_new(has.in(name + ".pbr"))) continue;
+          bool moved = false;
+          try {
+            moved = toml.rename_new(has.in(name + ".toml"));
+          } catch (const std::exception& e) {
+            stays(in_folder(had.at()), e);
+          }
+          if (!moved) has.in(name + ".pbr").rename_new(pbr);  // both, or neither
+        } catch (const std::exception& e) {
+          stays(in_folder(had.at()), e);
+        }
+      std::error_code ec;
+      if (had.list().empty()) fs::remove(had.at(), ec);  // while it is empty
+    }
+  } catch (const std::exception& e) {  // a link is on the way
+    stays(in_folder(old), e);
   }
 }
 

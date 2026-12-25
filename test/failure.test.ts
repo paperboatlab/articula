@@ -84,7 +84,6 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     // a lower rim (Re-simulate) stops sooner, and its line still opens: the rerun's log has the container's paths
     await page.getByRole("radio", { name: "Diagram" }).click();
     await card.getByRole("button", { name: /^Hide the log/ }).click();
-    await page.getByRole("radio", { name: "Plots" }).click(); // the source's room for the list
     await dismissToasts(page);
     await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "hmax" }).click();
     await page.getByRole("textbox", { name: "hmax", exact: true }).fill("0.3");

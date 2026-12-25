@@ -4,12 +4,14 @@
 // It is the kit's editor (@paperboatlab/ui/editor) with Modelica, editable but in an example. A
 // message selects its line. The App routes Save and document switches through the
 // registered handle. Its keys: Save (Mod-s, which Vim's and Helix's `:w` runs) and the App's, ahead of the mode.
+// Its head also picks what is made of the model, the flat model and the C++ (source/generated.tsx): the editor stays
+// mounted behind them, with what is typed.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { commandKey, DraftKeys, Key } from "@paperboatlab/ui";
+import { commandKey, DraftKeys, Key, Segmented } from "@paperboatlab/ui";
 import { Editor as CodeEditor, type DocStates, type EditorSettings, reloadText } from "@paperboatlab/ui/editor";
 import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
@@ -19,6 +21,8 @@ import type { StudioModel } from "../model/types.ts";
 import { type Actions, notWritten } from "../store/index.tsx";
 import type { LiveFile } from "../live/types.ts";
 import { ChangedOnDisk } from "../shell/ChangedOnDisk.tsx";
+import type { TextView } from "../shell/commands.ts";
+import { CopyKey, type Generated, useGenerated } from "../source/generated.tsx";
 
 /** `save` rejects when the text didn't reach the file (what leaves the page waits for it: a morph). `as`: Save as,
  *  the typed text goes into that file, which the window then shows. `text` is what stands typed now. */
@@ -101,6 +105,9 @@ type Props = {
   actions: Actions;
   /** Text is the view shown. It follows the file on disk (#418), and so do the other views through it (#615). */
   active: boolean;
+  /** The model's own text, or what is made of it. */
+  view: TextView;
+  onView: (v: TextView) => void;
   line?: number;
   /** The app's shown theme, for the editor's "ui" setting. */
   theme: "light" | "dark";
@@ -128,18 +135,54 @@ type Props = {
   states?: DocStates;
 };
 
+const TEXTS: { value: TextView; label: string; hint: string }[] = [
+  { value: "model", label: "Model", hint: "The model's own text" },
+  { value: "flat", label: "Flat model", hint: "Every equation, written out" },
+  { value: "cpp", label: "C++", hint: "The code of the model's station" },
+];
+
+/** The view's head: which text it is, how it stands, the choice of the three, and the keys of the one that shows. */
+function Head(o: {
+  model: StudioModel;
+  /** The flat model or the C++, when it shows. */
+  made: Generated | null;
+  view: TextView;
+  onView: (v: TextView) => void;
+  /** How the model's own text stands. */
+  status?: ReactNode;
+  /** Its keys. */
+  children?: ReactNode;
+}) {
+  const { model, made } = o;
+  const file = model.file ? model.file.split(/[\\/]/).pop() : `${model.name}.mo`;
+  return (
+    <header className="code-head">
+      <b>{made?.name ?? file}</b>
+      <span className="lbl">· {made ? "read-only" : model.name}</span>
+      <span className="spacer" />
+      {o.status}
+      <Segmented<TextView> label="Text of the model" size="sm" value={o.view} onChange={o.onView} options={TEXTS} />
+      {made ? <CopyKey text={made.copy} /> : o.children}
+    </header>
+  );
+}
+
+type Shown = Props & { made: Generated | null };
+
 /** A shared hub's text is the file's live one; the desktop's, and a file that has none, is read and saved. */
 export function TextStage(props: Props) {
   const { live } = props.actions;
-  if (!live) return <FileStage {...props} />;
-  if (live === "outside") return <FileStage {...props} readOnly="Only the host can change this file" />;
+  const shown: Shown = { ...props, made: useGenerated(props) };
+  if (!live) return <FileStage {...shown} />;
+  if (live === "outside") return <FileStage {...shown} readOnly="Only the host can change this file" />;
   if (live === "wait")
     return (
       <section className="stage-text" aria-label={`${props.model.name} text`}>
-        <p className="code-reading">reading…</p>
+        <Head {...shown} />
+        {shown.made?.body ?? <p className="code-reading">reading…</p>}
       </section>
     );
-  return <LiveStage key={live.path} {...props} live={live} />;
+  return <LiveStage key={live.path} {...shown} live={live} />;
 }
 
 /** Where the live text stands, in Julix's words. */
@@ -163,10 +206,13 @@ function LiveStage({
   keys,
   onMessages,
   checked,
-}: Props & { live: LiveFile }) {
+  made,
+  view: shown,
+  onView,
+}: Shown & { live: LiveFile }) {
   const [, turn] = useReducer((n: number) => n + 1, 0);
-  // the view made anew: it couldn't follow what came in
-  const [made, again] = useReducer((n: number) => n + 1, 0);
+  // the editor made anew: it couldn't follow what came in
+  const [nth, again] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     turn(); // what came between the render and here
     return live.subscribe(turn);
@@ -184,23 +230,28 @@ function LiveStage({
   const s = live.status();
   const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked();
   const said = s.joined || live.revoked() || s.off || s.away ? standing(live) : "";
-  const extra = useMemo(() => [FOCUSABLE, live.editing(again), lint], [live, made]); // eslint-disable-line react-hooks/exhaustive-deps
+  const extra = useMemo(() => [FOCUSABLE, live.editing(again), lint], [live, nth]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ctrl S and `:w` have nothing to save: they write what was just typed without waiting
   const editorKeys = useMemo<KeyBinding[]>(
     () => [{ key: "Mod-s", preventDefault: true, run: () => (void live.save(), true) }, ...(keys ?? [])],
     [live, keys],
   );
   useLineSelect(view, line);
-  const name = model.file?.split("/").pop();
   return (
     <section className="stage-text" aria-label={`${model.name} text`}>
-      <header className="code-head">
-        <b>{name}</b>
-        <span className="lbl">· {model.name}</span>
-        <span className="spacer" />
-        <span className={said.endsWith(".") ? "lbl sentence" : "lbl"} role="status">
-          {said}
-        </span>
+      <Head
+        model={model}
+        made={made}
+        view={shown}
+        onView={onView}
+        status={
+          !made && (
+            <span className={said.endsWith(".") ? "lbl sentence" : "lbl"} role="status">
+              {said}
+            </span>
+          )
+        }
+      >
         {s.joined && !s.off && s.head === "not saved" && (
           <Key size="sm" disabled={s.away} onClick={() => void live.save()}>
             Retry save
@@ -221,13 +272,14 @@ function LiveStage({
         <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(live.text())}>
           Copy
         </Key>
-      </header>
-      <div className="code-editor">
+      </Head>
+      {made?.body}
+      <div className="code-editor" hidden={!!made}>
         {!s.joined && !view ? (
           <p className="code-reading">reading…</p>
         ) : (
           <CodeEditor
-            key={made}
+            key={nth}
             value={live.state().doc.toString()}
             readOnly={fixed}
             keys={editorKeys}
@@ -262,7 +314,10 @@ function FileStage({
   checked,
   onSaved,
   states,
-}: Props) {
+  made,
+  view: shown,
+  onView,
+}: Shown) {
   const [text, setText] = useState<string | null>(null);
   // the file `text` was read from: the editor mounts only for it, so the next file's editor never starts with the
   // last file's text for a render (its kept states would take that text as the file's)
@@ -512,19 +567,22 @@ function FileStage({
 
   useLineSelect(view, line);
 
-  const name = model.file ? model.file.split(/[\\/]/).pop() : `${model.name}.mo`;
   return (
     <section className="stage-text" aria-label={`${model.name} text`}>
-      <header className="code-head">
-        <b>{name}</b>
-        <span className="lbl">· {model.name}</span>
-        <span className="spacer" />
-        {dirty && <span className="lbl">unsaved</span>}
-        {text !== null && (
-          <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(text)}>
-            Copy
-          </Key>
-        )}
+      <Head
+        model={model}
+        made={made}
+        view={shown}
+        onView={onView}
+        status={
+          dirty && (
+            <span className="lbl" title={made ? "Made of the text as it was saved" : undefined}>
+              unsaved
+            </span>
+          )
+        }
+      >
+        <CopyKey text={text ?? undefined} />
         {readOnly ? (
           <span className="lbl" title={readOnly}>
             read-only
@@ -534,8 +592,9 @@ function FileStage({
             {busy ? "Saving…" : "Save"}
           </Key>
         )}
-      </header>
-      <div className="code-editor" inert={behind}>
+      </Head>
+      {made?.body}
+      <div className="code-editor" inert={behind} hidden={!!made}>
         {text === null || textOf !== model.file ? (
           <p className="code-reading">{error || "reading…"}</p>
         ) : (
@@ -566,7 +625,7 @@ function FileStage({
         createPortal(
           // on the body: a Save from another view asks too, while this one is hidden
           <ChangedOnDisk
-            name={name ?? model.name}
+            name={model.file?.split(/[\\/]/).pop() ?? model.name}
             since="Text read it, and what you typed isn't saved"
             onLoad={() => {
               take(theirs);

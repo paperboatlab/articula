@@ -33,7 +33,7 @@ test("a call inside an array's modifier, R = {R0, max(2*R0, 3), 22}, opens: no b
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${port}/`);
     await page.locator('.react-flow__node[data-id="R"]').waitFor({ timeout: 180_000 });
-    await page.waitForTimeout(3000); // the views that read the model (the flat model, the source) have drawn
+    await page.waitForTimeout(3000); // the views that read the model have drawn
     assert.deepEqual(errors, []);
     assert.equal(await page.locator('.react-flow__node[data-id="R"]').count(), 1, "the diagram is there");
 

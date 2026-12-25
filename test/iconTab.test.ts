@@ -51,7 +51,6 @@ test("the Icon tab's tools are in the right panel, and Simulate comes back as it
     await view("Diagram").waitFor({ timeout: 120_000 });
     await page.keyboard.press(`${KEY}+r`);
     await completed.waitFor({ timeout: 180_000 });
-    await panel.getByRole("radio", { name: "Plots" }).click();
 
     await view("Icon").click();
     await layers.first().waitFor({ timeout: 60_000 });
@@ -60,7 +59,6 @@ test("the Icon tab's tools are in the right panel, and Simulate comes back as it
     assert.equal(await onCanvas.count(), 0, "with the panel open the canvas has no tool bar");
     await view("Diagram").click();
     await completed.waitFor();
-    assert.equal(await panel.getByRole("radio", { name: "Plots" }).getAttribute("aria-checked"), "true");
     await view("Icon").click();
 
     // several chosen: one change goes to all of them, and both views of the choice agree

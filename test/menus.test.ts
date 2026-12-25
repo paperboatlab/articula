@@ -118,7 +118,7 @@ test("menu: File menu is the first menu and provides core model lifecycle comman
     },
     { id: "undo", label: "Undo", menu: "edit", group: "history", shortcut: "Ctrl+Z", run: () => {} },
     { id: "redo", label: "Redo", menu: "edit", group: "history", shortcut: "Ctrl+Shift+Z", run: () => {} },
-    { id: "side", label: "Source and Simulate", menu: "view", group: "panes", run: () => {} },
+    { id: "side", label: "Simulate panel", menu: "view", group: "panes", run: () => {} },
   ];
 
   const menus = byMenu(commands, MENUS);

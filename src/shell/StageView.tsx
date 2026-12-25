@@ -15,7 +15,7 @@ import type { Actions } from "../store/index.tsx";
 import { type TextEditorHandle, TextStage } from "../text/TextStage.tsx";
 import type { MessageId, Values } from "../messages.ts";
 import { type ShapeRun, Viewport3D } from "../viewport3d/Viewport3D.tsx";
-import type { Stage } from "./commands.ts";
+import type { Stage, TextView } from "./commands.ts";
 import { HELP, toast } from "./docs.ts";
 import { classOf, isLib, libId, type LibTab } from "./strip.ts";
 import type { Doc, GitState } from "./workspace.ts";
@@ -52,6 +52,7 @@ export type StageViewProps = {
   setShownLib: Dispatch<SetStateAction<string | null>>;
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTextDirty: Dispatch<SetStateAction<boolean>>;
+  setTextView: Dispatch<SetStateAction<TextView>>;
   shapeRun: ShapeRun | null;
   show: ReturnType<typeof useToasts>["show"];
   shown: "light" | "dark";
@@ -62,6 +63,7 @@ export type StageViewProps = {
   strip: string[];
   textDirty: boolean;
   textKeys: KeyBinding[];
+  textView: TextView;
 };
 
 export function StageView(o: StageViewProps) {
@@ -97,6 +99,7 @@ export function StageView(o: StageViewProps) {
     setShownLib,
     setStageView,
     setTextDirty,
+    setTextView,
     shapeRun,
     show,
     shown,
@@ -107,6 +110,7 @@ export function StageView(o: StageViewProps) {
     strip,
     textDirty,
     textKeys,
+    textView,
   } = o;
   return (
     <main className="panel stage" aria-label={model.name} data-focus data-help={HELP.stage}>
@@ -190,6 +194,8 @@ export function StageView(o: StageViewProps) {
             onNotSaved={(e) => fail(e, "articula.msg.not-saved")}
             actions={actions}
             active={stageView === "text"}
+            view={textView}
+            onView={setTextView}
             line={sourceLine}
             theme={shown}
             settings={editor}

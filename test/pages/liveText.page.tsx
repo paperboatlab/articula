@@ -50,7 +50,15 @@ function Stage({ id, live }: { id: string; live: LiveFile }) {
   const actions = { live, parseText: async () => [] } as unknown as Actions;
   return (
     <div id={id} style={{ height: 320, display: "flex", flexDirection: "column" }}>
-      <TextStage model={model} actions={actions} active theme="light" settings={DEFAULT_EDITOR_SETTINGS} />
+      <TextStage
+        model={model}
+        actions={actions}
+        active
+        view="model"
+        onView={() => {}}
+        theme="light"
+        settings={DEFAULT_EDITOR_SETTINGS}
+      />
     </div>
   );
 }

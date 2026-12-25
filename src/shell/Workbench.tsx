@@ -27,7 +27,6 @@ import { RunNotch } from "../notch/index.tsx";
 import type { OmcClient } from "../omc/omc.ts";
 import { stopWords } from "../simulate/Simulate.tsx";
 import { SimulatePanel } from "../simulate/SimulatePanel.tsx";
-import type { View } from "../source/Split.tsx";
 import type { Dialog, DialogsView } from "../state/dialogs.ts";
 import type { LastCheck } from "../state/messages.ts";
 import type { MessageId, Values } from "../messages.ts";
@@ -36,7 +35,7 @@ import type { TextEditorHandle } from "../text/TextStage.tsx";
 import type { Run as TransferRun } from "../transfer/Transfer.tsx";
 import { InterfaceSheet, SHEET_GAP, SLIM } from "../variables/index.tsx";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
-import type { Focus, Side, Stage } from "./commands.ts";
+import type { Side, Stage, TextView } from "./commands.ts";
 import { HELP } from "./docs.ts";
 import { FilesRail } from "./FilesRail.tsx";
 import { STAGE_MIN } from "./layout.ts";
@@ -81,7 +80,6 @@ export type WorkbenchProps = {
   fit: ReturnType<typeof usePanelFit>;
   /** Files' width and the sheet's, dragged on their inner edge (shell/layout.ts). */
   filesW: number;
-  focus: Focus;
   git: GitState | null;
   keep: (id: string | null) => void;
   laid: Record<Side | "v", boolean>;
@@ -131,7 +129,6 @@ export type WorkbenchProps = {
   setChosenFiles: Dispatch<SetStateAction<string[]>>;
   setEditing: Dispatch<SetStateAction<string | null>>;
   setExtending: Dispatch<SetStateAction<{ cls: string; as: "copy" | "extend" } | null>>;
-  setFocus: Dispatch<SetStateAction<Focus>>;
   setLastRun: Dispatch<SetStateAction<TransferRun | null>>;
   setFilesW: (width: number) => void;
   setPopover: Dispatch<SetStateAction<string | null>>;
@@ -143,7 +140,7 @@ export type WorkbenchProps = {
   setSimWidth: Dispatch<SetStateAction<number>>;
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTextDirty: Dispatch<SetStateAction<boolean>>;
-  setView: Dispatch<SetStateAction<View>>;
+  setTextView: Dispatch<SetStateAction<TextView>>;
   shapeRun: ShapeRun | null;
   shared: SharedSettings;
   sheet: boolean;
@@ -166,7 +163,7 @@ export type WorkbenchProps = {
   textWaits: "The text doesn't parse: Simulate waits for it (see the mark in Text)" | undefined;
   toggle: (id: string, hide?: boolean) => void;
   trash: TrashList | null;
-  view: View;
+  textView: TextView;
   workspace: Workspace | null;
 };
 
@@ -204,7 +201,6 @@ export function Workbench(o: WorkbenchProps) {
     fileWords,
     filesW,
     fit,
-    focus,
     git,
     keep,
     laid,
@@ -252,7 +248,6 @@ export function Workbench(o: WorkbenchProps) {
     setChosenFiles,
     setEditing,
     setExtending,
-    setFocus,
     setFilesW,
     setLastRun,
     setPopover,
@@ -264,7 +259,7 @@ export function Workbench(o: WorkbenchProps) {
     setSimWidth,
     setStageView,
     setTextDirty,
-    setView,
+    setTextView,
     shapeRun,
     shared,
     sheet,
@@ -286,7 +281,7 @@ export function Workbench(o: WorkbenchProps) {
     textWaits,
     toggle,
     trash,
-    view,
+    textView,
     workspace,
   } = o;
   const iconShown = stageView === "icon" && !libClass;
@@ -411,6 +406,7 @@ export function Workbench(o: WorkbenchProps) {
                     setShownLib,
                     setStageView,
                     setTextDirty,
+                    setTextView,
                     shapeRun,
                     show,
                     shown,
@@ -421,6 +417,7 @@ export function Workbench(o: WorkbenchProps) {
                     strip,
                     textDirty,
                     textKeys,
+                    textView,
                   }}
                 />
                 <RunNotch
@@ -454,9 +451,7 @@ export function Workbench(o: WorkbenchProps) {
                 {...{
                   actions,
                   api,
-                  editor,
                   fit,
-                  focus,
                   icon: iconShown,
                   balanced,
                   lastCheck,
@@ -466,18 +461,14 @@ export function Workbench(o: WorkbenchProps) {
                   openStop,
                   readOnly,
                   setChanged,
-                  setFocus,
                   setLastRun,
                   setShapeRun,
-                  setView,
                   show,
-                  shown,
                   shownDocs,
                   simSlot,
                   simWidth,
                   textDirty,
                   textWaits,
-                  view,
                 }}
               />
             </Gutter>

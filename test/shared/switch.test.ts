@@ -88,8 +88,6 @@ test("a file opened while the last one is read back stays open", {
 
     await openText(page, "Pendulum.mo");
     await openText(ben.page, "Pendulum.mo");
-    // no source panel on her page: its flat model waits in the same line as the two, and would let the page render first
-    await page.getByRole("radio", { name: "Plots" }).click();
     await page.locator(".file-row", { hasText: "Control" }).click();
 
     // the open is asked for, then the read back: it waits its turn behind the open

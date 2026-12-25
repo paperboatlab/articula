@@ -43,7 +43,7 @@ import { socketOf } from "./omc/address.ts";
 import { OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
-import type { Focus, Stage } from "./shell/commands.ts";
+import type { Stage, TextView } from "./shell/commands.ts";
 import { docsAt, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
 import { useGit } from "./shell/git.ts";
@@ -67,7 +67,6 @@ import { WindowDialogs } from "./shell/WindowDialogs.tsx";
 import { Workbench } from "./shell/Workbench.tsx";
 import { type Doc, openDoc, type Workspace } from "./shell/workspace.ts";
 import { stopCard } from "./simulate/Simulate.tsx";
-import type { View } from "./source/Split.tsx";
 import type { ConsoleTab } from "./state/console.ts";
 import type { Dialog } from "./state/dialogs.ts";
 import { listed, parseWaits } from "./state/messages.ts";
@@ -124,6 +123,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const readOnly = example ? exampleWords(example.name) : undefined;
   // the stage's view of the model (#62): the diagram, the last MultiBody run in 3D, or the .mo
   const [stageView, setStageView] = useState<Stage>("diagram");
+  const [textView, setTextView] = useState<TextView>("model");
   // the window's kept editor states (paperboat-ui#205): each file's text keeps its undo, cursor and scroll while
   // another shows, and its diagram its undo; another folder or hub keeps none of this one's
   const [docStates] = useState(() => new DocStates());
@@ -135,6 +135,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // the model shows); one looked at is the strip's preview, kept they stand side by side; Extend…'s class
   const [libs, setLibs] = useState<LibTab[]>([]);
   const [shownLib, setShownLib] = useState<string | null>(null);
+  /** The model's text, or what is made of it, over whatever the stage shows. */
+  const showText = (text: TextView = "model") => (setShownLib(null), setTextView(text), setStageView("text"));
   const libClass = shownLib ? (libs.find((l) => l.cls === shownLib) ?? null) : null;
   const [extending, setExtending] = useState<{ cls: string; as: "copy" | "extend" } | null>(null);
   const {
@@ -158,8 +160,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // a shared hub's run that this window watches: somebody else's, or one's own from another window
   const [watched, setWatched] = useState<NotchOwner | null>(null);
   const simulating = running || !!watched;
-  const [view, setView] = useState<View>("flat");
-  const [focus, setFocus] = useState<Focus>("split");
   // the workspace and its open documents (#43): the rail lists the folder, the tabs switch files
   const [docs, setDocs] = useState<Doc[]>([]);
   const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
@@ -450,8 +450,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const showCode = ({ class: cls, path, line, inside }: HeldCode) => {
     // outside the folder: read-only, as a library's file, so the folder stays open
     if (!inside) return openLib({ cls, file: path, line });
-    setShownLib(null);
-    setStageView("text");
+    showText();
     if (path === model?.file) return setSourceLine(line);
     pendingLine.current = line;
     void openDocument(path, undefined, true, true);
@@ -614,7 +613,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     say,
     setChecking,
     setSourceLine,
-    setStageView,
+    showText,
     withinOf,
     workspace,
   });
@@ -633,7 +632,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     fail,
     fileSteps,
     fit,
-    focus,
     focusMode,
     guard,
     guest,
@@ -670,12 +668,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     saveAs,
     saveCurrent,
     setEditor,
-    setFocus,
     setSide,
     setStageView,
     setTheme,
-    setView,
     showFiles,
+    showText,
     side,
     stageOptions,
     stageView,
@@ -683,7 +680,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     theme,
     toggleConsole,
     undoWords,
-    view,
+    textView,
     workspace,
   });
   const live = running || status.state === "checking";
@@ -823,7 +820,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 fileSteps,
                 fileWords,
                 fit,
-                focus,
                 git,
                 keep,
                 laid,
@@ -872,7 +868,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 setEditing,
                 setExtending,
                 setFilesW,
-                setFocus,
                 setLastRun,
                 setPopover,
                 setRail,
@@ -883,7 +878,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 setSimWidth,
                 setStageView,
                 setTextDirty,
-                setView,
+                setTextView,
                 shapeRun,
                 shared,
                 sheet,
@@ -906,7 +901,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 textWaits,
                 toggle,
                 trash,
-                view,
+                textView,
                 workspace,
               }}
             />

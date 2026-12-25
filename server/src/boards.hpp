@@ -8,7 +8,8 @@
 //   removed, unless the page makes a new one there (`fresh`);
 // - a Board's file is held while it is written, renamed or removed (the hold of write.hpp, here paperboat::files'), so of
 //   two servers on one folder the later one finds what the first did;
-// - a text that can't be written (a read-only file, a full disk) is held here as the Board's, said, and tried again.
+// - a text that can't be written (a read-only file, a full disk) is held here as the Board's, said, and tried again, but
+//   only over the text it was made on: what was written meanwhile stands, and that is said.
 
 #pragma once
 
@@ -66,6 +67,7 @@ class Boards {
   using Stamp = std::pair<std::uintmax_t, std::filesystem::file_time_type>;
   struct Waiting {
     std::string text, why;
+    Text disk;  // what the file held when the text couldn't take its place
   };
 
   const Place& place() const;
@@ -74,7 +76,8 @@ class Boards {
   Beneath card_of(const std::string& board, const std::string& card) const;
   Text now(const std::string& board, const Text& on_disk) const;
   void write_waiting();
-  void written(const std::string& board, const std::string& text, const std::string& why);
+  void written(const std::string& board, const std::string& text, const std::string& why, const Text& disk = {});
+  bool moved_on(const std::string& board, const Text& disk);
   std::map<std::filesystem::path, Stamp> stamps() const;
   void saw(const Beneath& file);
 

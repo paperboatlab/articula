@@ -364,6 +364,38 @@ TEST_CASE("a Board that can't be written is said once, kept, and written once it
   CHECK(f.changes == 0);
 }
 
+TEST_CASE("a write that is tried again leaves what was written meanwhile, and says so", "[boards]") {
+  if (root_user()) SKIP("root writes anywhere");
+  const std::string before = "name = \"B\"\n", mine = "name = \"B\"\ncolumns = 2\n",
+                    theirs = "name = \"B\"\ncolumns = 9\n";
+  for (const bool removed : {false, true}) {
+    INFO((removed ? "removed meanwhile" : "arranged meanwhile"));
+    Folder f;
+    const std::string rev = f.make("b", before);
+    fs::permissions(f.dir, fs::perms::owner_read | fs::perms::owner_exec);  // nothing can be put in place
+    const std::string held = f.boards.put("b", mine, rev, false)["rev"];
+    if (!removed) std::ofstream(f.dir / "b.toml") << theirs;  // in place, by another program
+    fs::permissions(f.dir, fs::perms::owner_all);
+    if (removed) fs::remove(f.dir / "b.toml");
+    const Listed there = tree(f.dir);
+    f.said.clear();
+    f.boards.look();
+    f.boards.look();
+    CHECK(tree(f.dir) == there);
+    const std::string why = removed ? "it was removed" : "it changed on disk";
+    CHECK(f.said == std::vector<std::vector<std::string>>{{"b", "B", why}});
+    // what waits is still the Board here, and said unsaved
+    CHECK(f.listed() == Listed{{"b", mine}});
+    CHECK(f.boards.list()["failing"] == json::array({{{"file", "b"}, {"error", why}}}));
+    // the next change is answered with what is there, as one made on another text is, and made on that
+    const json said = f.boards.put("b", mine + "rows = 1\n", held, false);
+    CHECK(said["conflict"]["text"] == (removed ? json() : json(theirs)));
+    CHECK(tree(f.dir) == there);
+    CHECK(f.boards.list()["failing"].empty());
+    CHECK(f.listed() == (removed ? Listed{} : Listed{{"b", theirs}}));
+  }
+}
+
 TEST_CASE("a folder of Boards that can't be read is said, not shown empty", "[boards]") {
   if (root_user()) SKIP("root reads anywhere");
   Folder f;

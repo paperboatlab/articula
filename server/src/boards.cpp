@@ -156,25 +156,44 @@ void Boards::saw(const Beneath& file) {
   else seen_.erase(file.at());
 }
 
-// `text` is the Board's: on the disk (`why` is empty), or it waits.
-void Boards::written(const std::string& board, const std::string& text, const std::string& why) {
+// `text` is the Board's: on the disk (`why` is empty), or it waits, made on the file's text `disk`.
+void Boards::written(const std::string& board, const std::string& text, const std::string& why, const Text& disk) {
   const auto held = waiting_.find(board);
   const bool news = why != (held == waiting_.end() ? "" : held->second.why);
   if (why.empty()) waiting_.erase(board), saw(file_of(board));
-  else waiting_[board] = {text, why};
+  else waiting_[board] = {text, why, disk};
   if (news && wrote) wrote(board, name_in(text, board), why);
 }
 
+// A text that waits is written only over the file it was made on. When that one has changed, what was written meanwhile
+// stands, and it says so.
 void Boards::write_waiting() {
   for (const auto& [board, held] : std::map(waiting_)) {
     try {
-      if (write_file(file_of(board), held.text, {.hold = true})) written(board, held.text, "");
+      const Beneath file = file_of(board);
+      const auto as_it_was = [&] { return read(file) == held.disk; };
+      if (read(file) == held.text ||
+          (as_it_was() && write_file(file, held.text, {.only_new = !held.disk, .still = as_it_was, .hold = true}))) {
+        written(board, held.text, "");
+      } else {
+        written(board, held.text, read(file) ? "it changed on disk" : "it was removed", held.disk);
+      }
     } catch (const Unwritten& e) {
-      written(board, held.text, e.why);
+      written(board, held.text, e.why, held.disk);
     } catch (const std::exception&) {
       // the folder can't be reached: as it was
     }
   }
+}
+
+// Whether a text waits for a file that has changed since (`disk`: what is there now). It is given up then: the change at
+// hand is answered with what is there, as one made on another text.
+bool Boards::moved_on(const std::string& board, const Text& disk) {
+  const auto held = waiting_.find(board);
+  if (held == waiting_.end() || disk == held->second.disk || disk == held->second.text) return false;
+  waiting_.erase(held);
+  if (changed) changed();
+  return true;
 }
 
 void Boards::open(std::optional<Place> place) {
@@ -238,7 +257,9 @@ json Boards::put(const std::string& board, const std::string& text, const std::s
   const Beneath file = file_of(board);
   if (text.size() > kMostText) throw say("articula.msg.bad-request", {{"why", "a Board of at most 4 MB"}});
   return on(file, [&]() -> json {
-    const Text disk = read(file), was = now(board, disk);
+    const Text disk = read(file);
+    if (moved_on(board, disk)) return conflict(disk);
+    const Text was = now(board, disk);
     if (rev_of(was) != rev || (!was && !fresh && removed_.contains(board))) return conflict(was);
     try {
       // another server on this folder (the hub's own, beside a shared one) may write it meanwhile: the file is held from
@@ -248,7 +269,7 @@ json Boards::put(const std::string& board, const std::string& text, const std::s
         return conflict(read(file));
       written(board, text, "");
     } catch (const Unwritten& e) {
-      written(board, text, e.why);
+      written(board, text, e.why, disk);
     }
     removed_.erase(board);
     return {{"rev", rev_of(text)}};
@@ -261,10 +282,12 @@ json Boards::rename(const std::string& board, const std::string& to, const std::
   file_of(to);
   if (text.size() > kMostText) throw say("articula.msg.bad-request", {{"why", "a Board of at most 4 MB"}});
   return on(file, [&]() -> json {
-    const Text disk = read(file), was = now(board, disk);
+    const Text disk = read(file);
+    if (moved_on(board, disk)) return conflict(disk);
+    const Text was = now(board, disk);
     if (!was || rev_of(was) != rev) return conflict(was);
-    const files::Hold held(
-        file);  // until it has its new name, so that no other server writes it back under the old one
+    // held until it has its new name, so that no other server writes it back under the old one
+    const files::Hold held(file);
     // its text first, in the file it has: a read-only one is refused, and keeps its name
     if (!write_file(file, text, {.only_new = !disk, .still = [&] { return read(file) == disk; }, .hold = true}))
       return conflict(read(file));

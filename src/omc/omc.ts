@@ -391,13 +391,13 @@ export class OmcClient {
   }
 
   /**
-   * Has omc read the Modelica Standard Library, where it hasn't yet: a part's icon asks for it. Aside, as that takes
+   * Has omc read the Modelica Standard Library, where it hasn't yet, and the server list its parts. Aside, as that takes
    * seconds in which this window asks for other things. Nobody asked for it, so what omc says of it meanwhile (that it
    * finds no library) is told in the Console as information, not as an error.
    */
   async readLibrary(): Promise<void> {
     this.unasked++;
-    await this.aside({ op: "icon", class: "Modelica.Blocks.Math.Gain", workspace: this.on }, 180_000);
+    await this.aside({ op: "parts", package: "Modelica", load: true, workspace: this.on }, 180_000);
     setTimeout(() => this.unasked--, 500); // its last words come on this connection, maybe after the answer
   }
 

@@ -153,6 +153,10 @@ export const clearModifier = (model: string, path: string) =>
 export const setVariable = (model: string, name: string, isPrivate: boolean) =>
   `setComponentProperties(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", name)}, {false, false, false, ${isPrivate}, false}, {"parameter"}, {false, false}, {""})`;
 
+/** Makes a part `inner`: the one that others in the model look for by its name. */
+export const setInner = (model: string, name: string) =>
+  `setComponentProperties(${check(CLASS, "a model name", model)}, ${check(NAME, "a component name", name)}, {false, false, false, false, false}, {""}, {true, false}, {""})`;
+
 /** A new name for a parameter, wherever the class reads it. The server makes it in the class's text: omc's own call leaves
  *  the old name in modifiers. */
 export const rename = (model: string, from: string, to: string) =>

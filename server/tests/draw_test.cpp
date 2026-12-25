@@ -624,6 +624,29 @@ TEST_CASE("a variable is added and hidden as the Variables sheet asks", "[draw]"
             "// alone\nprotected\n  parameter Real J(min = 0) = 0.1;\n"));
 }
 
+TEST_CASE("a part that others look for by its name is added as `inner` (#643)", "[draw]") {
+  const std::string world =
+      "addComponent(world, Modelica.Mechanics.MultiBody.World, Rig, annotate=Placement(visible=true))";
+  const auto inner = [](const std::string& name) {
+    return "setComponentProperties(Rig, " + name +
+           ", {false, false, false, false, false}, {\"\"}, {true, false}, {\"\"})";
+  };
+  const std::string with = mo::drawn(rig, "Rig", {world, inner("world")});
+  CHECK(with == but(mo::drawn(rig, "Rig", {world}), "Modelica.Mechanics.MultiBody.World world",
+                    "inner Modelica.Mechanics.MultiBody.World world"));
+  CHECK(mo::drawn(with, "Rig", {inner("world")}) == with);  // said already, as omc's listing has it
+  // in a package file, beside other classes, with Windows line endings
+  const std::string lab =
+      "package Lab\r\n  model Drop\r\n    Real x;\r\n  end Drop;\r\n\r\n  model Rest end Rest;\r\nend Lab;\r\n";
+  const std::string add = "addComponent(world, M.World, Lab.Drop, annotate=Placement(visible=true))";
+  const std::string say =
+      "setComponentProperties(Lab.Drop, world, {false, false, false, false, false}, {\"\"}, {true, false}, {\"\"})";
+  CHECK(mo::drawn(lab, "Lab.Drop", {add, say}) ==
+        but(mo::drawn(lab, "Lab.Drop", {add}), "M.World world", "inner M.World world"));
+  CHECK(refusal(rig, "Rig", inner("J")) == "articula.msg.draw-refused");
+  CHECK(refusal(rig, "Rig", inner("nobody")) == "articula.msg.draw-gone");
+}
+
 TEST_CASE("a parameter made private keeps its prefixes, and leaves the others of its statement (#591)", "[draw]") {
   const std::string text = R"(model M "hidden ones"
   final parameter Real r = 2 "ratio"; // fixed

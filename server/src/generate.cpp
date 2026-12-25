@@ -4282,6 +4282,18 @@ bool overdetermined(Omc& omc, const std::string& model) {
   }
 }
 
+// Without the lines of omc's look for a newer package index, which it has as it loads a library.
+std::string without_index_lookups(const std::string& said) {
+  std::string out;
+  std::istringstream lines(said);
+  for (std::string line; std::getline(lines, line);) {
+    const std::vector<OmcMessage> one = parse_messages(line);
+    if (one.size() == 1 && index_lookup(one.front())) continue;
+    out += (out.empty() ? "" : "\n") + line;
+  }
+  return out;
+}
+
 }  // namespace
 
 CheckResult check(Omc& omc, const fs::path& source, const std::string& model) {
@@ -4303,6 +4315,8 @@ CheckResult check(Omc& omc, const fs::path& source, const std::string& model) {
   } catch (const std::exception& e) {
     r.message = e.what();
   }
+  // without a network that look fails, and changes nothing where the check passed
+  if (r.ok) r.message = without_index_lookups(r.message);
   return r;
 }
 

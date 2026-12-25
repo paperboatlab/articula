@@ -13,7 +13,6 @@ import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import { commandKey, DraftKeys, Key, Segmented } from "@paperboatlab/ui";
 import { merge3 } from "@paperboatlab/collab/merge";
-import { mergeView } from "@paperboatlab/collab/merge/view";
 import {
   Editor as CodeEditor,
   type DocStates,
@@ -23,6 +22,7 @@ import {
 } from "@paperboatlab/ui/editor";
 import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
+import { forgetAllSteps, takeIn } from "./steps.ts";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
@@ -430,16 +430,20 @@ function FileStage({
   // just shown, or another view's edit just saved: the text takes no typing until it has been read again
   const [behind, setBehind] = useState(false);
   /** The file's text becomes the editor's: only what differs is replaced, so the caret and scroll stay. */
-  const take = useCallback((disk: string) => {
+  const take = useCallback((disk: string, chosen?: boolean) => {
     nowText.current = disk;
     nowSaved.current = disk;
     declined.current = false;
     setTheirs(null);
     setText(disk);
     setSaved(disk);
-    // the lines that differ, then how the lines end: neither is a step of Ctrl Z, which takes back what was typed here
+    // the lines that differ, then how the lines end: neither is a step of Ctrl Z, which takes back what was typed here.
+    // A person who chose the file's text has nothing typed to take back
     const view = viewNow.current;
-    if (view) mergeView(view, disk, false), reloadText(view, disk);
+    if (!view) return;
+    if (chosen) forgetAllSteps(view);
+    takeIn(view, disk);
+    reloadText(view, disk);
   }, []);
   /** What the file says by now goes in with what is typed here: a guest of a shared hub, or another program, wrote it
    *  in other lines. Where both changed the same ones nothing is done (false), unless the person chose what is typed
@@ -449,7 +453,7 @@ function FileStage({
     const typed = view ? fileText(view.state) : (nowText.current ?? "");
     const { text, clashes } = merge3(nowSaved.current, typed, disk);
     if (!mine && (clashes || ending(disk) !== ending(nowSaved.current))) return false;
-    if (view) mergeView(view, text, false);
+    if (view) takeIn(view, text);
     nowText.current = view ? fileText(view.state) : text;
     nowSaved.current = disk;
     declined.current = false;
@@ -745,7 +749,7 @@ function FileStage({
             since="Text read it, and what you typed isn't saved"
             joins
             onLoad={() => {
-              take(theirs);
+              take(theirs, true);
               // the other views show the file too
               if (model.file) void actions.openFile(model.file).catch((e: Error) => setError(e.message));
             }}

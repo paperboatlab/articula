@@ -139,3 +139,108 @@ test("what somebody else wrote into the file is no step of Ctrl Z, with words of
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Ctrl Z never changes a line that somebody else has changed since: that step goes, and those before it", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tcut-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("textUndo", dir);
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.goto(url);
+    const code = page.locator(".cm-content");
+    const reads = async (has: string) => {
+      for (let i = 0; i < 100 && !(await code.innerText()).includes(has); i++) await page.waitForTimeout(50);
+      assert.ok((await code.innerText()).includes(has), `the text reads ${has}: ${await code.innerText()}`);
+    };
+    // words at the end of a line, as one step of their own
+    const type = async (line: number, words: string) => {
+      await code.click();
+      await page.keyboard.press("ControlOrMeta+Home");
+      for (let i = 1; i < line; i++) await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("End");
+      await page.waitForTimeout(600);
+      await page.keyboard.type(words);
+    };
+    const save = async (has: string) => {
+      await page.keyboard.press("ControlOrMeta+s");
+      await page.waitForFunction((has) => window.disk["/w/A.mo"].includes(has), has);
+    };
+    // somebody else writes the file, seen at the next look, which the window's return asks for
+    const theirs = async (from: string, to: string) => {
+      await page.evaluate(
+        ([from, to]) => {
+          window.disk["/w/A.mo"] = window.disk["/w/A.mo"].replace(from, to);
+          window.dispatchEvent(new Event("focus"));
+        },
+        [from, to],
+      );
+      await reads(to.trim());
+    };
+    const undo = async (times = 1) => {
+      await code.click();
+      for (let i = 0; i < times; i++) await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForTimeout(300);
+      return code.innerText();
+    };
+    const fresh = async () => {
+      await page.goto(url);
+      await reads("model A");
+    };
+
+    // the line that was typed in, rewritten
+    await fresh();
+    await type(1, " // gain is 10");
+    await save("gain is 10");
+    await theirs("gain is 10", "gain is 25");
+    assert.match(await undo(), /model A \/\/ gain is 25\n/);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await page.waitForTimeout(300);
+    assert.match(await code.innerText(), /model A \/\/ gain is 25\n/, "nor does Ctrl Shift Z");
+
+    // a newer step in another line stays, and the one before it on their line goes
+    await fresh();
+    await type(1, " // gain is 10");
+    await type(3, " // later");
+    await save("// later");
+    await theirs("gain is 10", "gain is 25");
+    const kept = await undo(3);
+    assert.match(kept, /model A \/\/ gain is 25\n/);
+    assert.doesNotMatch(kept, /later/, "the newer step is taken back");
+
+    // a step on their line takes the older one with it
+    await fresh();
+    await type(3, " // older");
+    await type(1, " // gain is 10");
+    await save("gain is 10");
+    await theirs("gain is 10", "gain is 25");
+    assert.match(await undo(3), /gain is 25[\s\S]*end A; \/\/ older/);
+
+    // their lines elsewhere: every step stays
+    await fresh();
+    await type(1, " // mine");
+    await save("// mine");
+    await theirs("end A;", "  // theirs\nend A;");
+    const after = await undo();
+    assert.doesNotMatch(after, /mine/);
+    assert.match(after, /theirs/);
+
+    // "Load from disk" drops one's own words, and the steps with them
+    await fresh();
+    await type(3, " // older");
+    await type(1, " // MYWORDS");
+    await page.evaluate(() => {
+      window.disk["/w/A.mo"] = "model A // THEIRS\n  Real x;\nend A;\n";
+      window.dispatchEvent(new Event("focus"));
+    });
+    await page.getByRole("button", { name: "Load from disk" }).click();
+    await reads("// THEIRS");
+    const loaded = await undo(3);
+    assert.equal(loaded.trim(), "model A // THEIRS\n  Real x;\nend A;");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

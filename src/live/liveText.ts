@@ -62,6 +62,7 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     for (const fn of heard) fn();
   };
   const joined = () => session.status().joined;
+  let late = false; // another's change came in while the last drawing was on its way
   /** A change that is no step of the text history: a drawing, taking one back, or another's. */
   const apply = (changes: ChangeSet) => {
     const spec = { changes, annotations: [Transaction.addToHistory.of(false), Transaction.remote.of(true)] };
@@ -87,6 +88,7 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     if (delta && delta.length === draws.doc.length && delta.apply(draws.doc).eq(editor.doc)) {
       if (!shown) apply(delta); // a view that shows gets it from followView
       draws.other(delta);
+      late ||= session.pending;
     } else {
       // read from the file again: nothing says how it got there, so neither history can be kept
       shown = null;
@@ -159,11 +161,13 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
       if (changes.empty) return;
       if (how === "typed") return typed({ changes, annotations: isolateHistory.of("full") });
       const breaks = keptEnds(changes, doc, session.state.endings);
+      late = false;
       apply(changes);
       draws.draw(changes);
       send(changes, breaks);
     },
     undoDraw: () => joined() && step(draws.undo()),
+    overtaken: () => late,
     redoDraw: () => joined() && step(draws.redo()),
     canUndoDraw: () => draws.has(undo),
     canRedoDraw: () => draws.has(redo),

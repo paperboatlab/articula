@@ -22,6 +22,7 @@ import { parse as parseToml } from "smol-toml";
 import type { OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
+import { csvField } from "../simulate/plots.ts";
 import { HELP } from "../shell/docs.ts";
 import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
 
@@ -197,13 +198,16 @@ export function defaultOut(kind: string, model: string, modelDir: string, lang: 
   }
 }
 
+/** The run's series but its time, which the file and the preview put first. */
+const besideTime = (run: Run) => Object.keys(run.series).filter((n) => n !== "time");
+
 /** The run as CSV: time, then each series. */
 export function runCsv(run: Run): string {
-  const names = Object.keys(run.series);
+  const names = besideTime(run);
   const cell = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? "" : String(v));
   return (
     [
-      ["time", ...names].join(","),
+      ["time", ...names].map(csvField).join(","),
       ...run.t.map((t, i) => [t, ...names.map((n) => cell(run.series[n][i]))].join(",")),
     ].join("\n") + "\n"
   );
@@ -227,6 +231,15 @@ const ROWS = 100_000,
 /** A number as a CSV cell may write it: 3, -0.5, .5, 1e-3, +2. */
 const csvNumber = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
+/** One line of a CSV as its cells: a quoted one may hold commas, and "" in it is a quote. */
+export const csvCells = (line: string): string[] =>
+  [...`,${line}`.matchAll(/,(\s*"(?:[^"]|"")*"\s*(?=,|$)|[^,]*)/g)].map(([, raw]) => {
+    const cell = raw.trim();
+    return cell.length > 1 && cell.startsWith('"') && cell.endsWith('"')
+      ? cell.slice(1, -1).replaceAll('""', '"')
+      : cell;
+  });
+
 /**
  * Import ▸ Data table's modifiers on a CombiTimeTable (articula#257): the CSV's rows under its header written into
  * the model (`table = [...]`, `tableOnFile = false`), so it exports on the ODE path, whose station has no file access.
@@ -239,11 +252,11 @@ export function tableMods(
   smooth: "hold" | "linear" | "smooth",
 ): Record<string, string> | { why: string } {
   const lines = text.split(/\r?\n/);
-  const width = lines[0].split(",").length;
+  const width = csvCells(lines[0]).length;
   const rows: string[][] = [];
   for (const [i, line] of lines.entries()) {
     if (i === 0 || line.trim() === "") continue;
-    const cells = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+    const cells = csvCells(line);
     const bad = cells.find((c) => !csvNumber.test(c));
     if (bad !== undefined) return { why: `line ${i + 1} has ${bad ? `"${bad}"` : "an empty cell"}, not a number` };
     if (cells.length !== width) return { why: `line ${i + 1} has ${cells.length} columns, not the header's ${width}` };
@@ -490,11 +503,7 @@ export function ArticulaTransfer({
       onDone(say("articula.msg.block-added", { name: n, class: b.cls.split(".").pop() ?? b.cls, file }), "import");
     }
   };
-  const header = ({ text = "" }: Data) =>
-    /^[^\r\n]*/
-      .exec(text)![0]
-      .split(",")
-      .map((c) => c.trim().replace(/^"|"$/g, ""));
+  const header = ({ text = "" }: Data) => csvCells(/^[^\r\n]*/.exec(text)![0]);
   const paramRows = ({ file, text = "" }: Data) => {
     let table: Record<string, TomlValue> = {};
     try {
@@ -856,7 +865,7 @@ export function ArticulaTransfer({
             <SettingsSection title="Results">
               <TransferPreview>
                 {run
-                  ? `time, ${Object.keys(run.series).join(", ")}\n${run.t.length} rows, ${run.t[0]} to ${run.t[run.t.length - 1]} s`
+                  ? `${["time", ...besideTime(run)].join(", ")}\n${run.t.length} rows, ${run.t[0]} to ${run.t[run.t.length - 1]} s`
                   : "Simulate first"}
               </TransferPreview>
             </SettingsSection>

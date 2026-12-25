@@ -39,6 +39,14 @@ test("a run as CSV: time, then each series; a missing value is empty", () => {
   );
 });
 
+test("a run as CSV has one time column, quotes a name with a comma, and reads back into a data table", () => {
+  const csv = runCsv({ t: [0, 1], series: { time: [0, 1], "x[1,2]": [3, 4], 'a"b': [5, 6] } });
+  assert.equal(csv, 'time,"x[1,2]","a""b"\n0,3,5\n1,4,6\n');
+  const mods = tableMods(csv, [2], "linear");
+  assert.ok(!("why" in mods), JSON.stringify(mods));
+  assert.equal(mods.table, "[0, 3, 5; 1, 4, 6]");
+});
+
 test("a linear import: K alone is u = −K x, A, B, C, D a StateSpace", () => {
   assert.equal(
     moMatrix([

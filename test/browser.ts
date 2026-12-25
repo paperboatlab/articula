@@ -52,20 +52,23 @@ export const skipPage = !chrome && "no Chrome (set CHROME)";
 export const skipBuilt = !fs.existsSync(path.join(dist, "index.html")) ? "no dist/ (npm run build)" : skipPage;
 
 /** Why a test on the built page and server can't run here (`omc`: and omc too), or false when it can. `omc` also
- *  refuses to run outside a sandbox: such a test leases omc from paperboatd, which must be the sandbox's own. */
+ *  refuses to run outside a sandbox: such a test leases omc from paperboatd, which must be the sandbox's own.
+ *  With ARTICULA_SERVER_STRICT (CI's job for these tests) what is missing fails the file, so none is left out unseen. */
 export function skipServer(file: string, { omc = false } = {}): string | false {
   if (omc) {
     // paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- npm test)
     if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
       throw new Error(`${file}: not in a sandbox: npm test runs in one`);
   }
-  return !fs.existsSync(path.join(dist, "main.js"))
+  const lacks = !fs.existsSync(path.join(dist, "main.js"))
     ? "no dist/ (npm run build)"
     : !fs.existsSync(serverBin)
       ? "no server (npm run build:server)"
       : omc && !hasOmc()
         ? "no omc (paperboat's omc runtime)"
         : !chrome && "no Chrome (set CHROME)";
+  if (lacks && process.env.ARTICULA_SERVER_STRICT) throw new Error(`${file}: ${lacks}`);
+  return lacks;
 }
 
 export const hasOmc = () => spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");

@@ -1245,6 +1245,101 @@ body.dragging-card .library {
   font: inherit;
   color: var(--text-muted);
 }
+/* several runs compared: what they differ in, each run's colour at its head, and a plot for each variable */
+.run-diff {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+  margin: 4px 12px 2px;
+}
+.run-diff table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--size-2xs) var(--font-mono);
+}
+.run-diff :is(th, td) {
+  padding: 3px 0 3px 12px;
+  text-align: right;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.run-diff thead {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+.run-diff thead button {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 500 var(--size-2xs) var(--font-sans);
+  cursor: pointer;
+}
+.run-diff thead button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.run-diff thead svg {
+  width: 14px;
+  height: 4px;
+}
+.run-diff thead .run-trace {
+  stroke-width: 2.5;
+}
+.run-diff tbody tr {
+  border-top: 1px solid var(--line);
+}
+.run-diff tbody th {
+  padding-left: 0;
+  text-align: left;
+}
+.run-diff tbody small {
+  margin-left: 6px;
+  font: inherit;
+  color: var(--text-muted);
+}
+.run-diff td {
+  color: var(--text-muted);
+}
+.run-diff td.other {
+  color: var(--text);
+}
+.fig-plots {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.fig-one {
+  flex: 1 0 auto;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+}
+.fig-one > .sim-plot {
+  min-height: 0;
+  padding-bottom: 4px;
+}
+/* the last one's tools stand under them all */
+.fig-one:not(:last-child) .pb-plot2d-tools {
+  display: none;
+}
+.fig-name {
+  margin: 2px 12px;
+  display: flex;
+  gap: 8px;
+  font: var(--size-2xs) var(--font-mono);
+}
+.fig-name b {
+  font-weight: 500;
+}
+.fig-name small {
+  font: inherit;
+  color: var(--text-muted);
+}
 /* the runs, a card each: never more than half of the panel, the variables under them */
 .run-list {
   flex: 0 1 auto;
@@ -1258,9 +1353,10 @@ body.dragging-card .library {
 }
 .run-trace {
   fill: none;
-  stroke: var(--text-muted);
+  stroke: var(--trace, var(--text-muted));
   stroke-width: 1.6;
   stroke-linejoin: round;
+  stroke-dasharray: var(--dash, none);
 }
 /* the plots (articula#119): their tabs, time or x–y */
 .plot-bar {

@@ -1,36 +1,135 @@
 // The figure of the open run, beside the diagram (articula#653): its plots, each a tab (plots.ts), over time or one
-// variable against another, and what stopped it when it didn't reach its end. It is there while a run is open.
+// variable against another, and what stopped it when it didn't reach its end. It is there while a run is open. Of several
+// runs: the table of what they differ in, which has their colours, and a plot for each variable.
 import { clockTime, download, Key, Panel, Segmented, Select, Spinner, Tabs, type usePanelFit } from "@paperboatlab/ui";
-import { Plot2D, type Plot2DLayer, type PlotAxes } from "@paperboatlab/ui/plot";
+import { Plot2D, type Plot2DLayer, type PlotAxes, type PlotSeries } from "@paperboatlab/ui/plot";
+import { useMemo, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import { HELP } from "../shell/docs.ts";
 import type { RunFailure } from "../store/index.tsx";
-import { type Kept, type Plot, plotCsv, plotSeries, setAxis, setKind } from "./plots.ts";
-import { fmt, runState, runWords } from "./runWords.ts";
+import {
+  COLOURS,
+  type Drawn,
+  differing,
+  drawn,
+  type InFigure,
+  type Kept,
+  type Plot,
+  plotCsv,
+  setAxis,
+  setKind,
+} from "./plots.ts";
+import { fmt, runColour, runState, runWords } from "./runWords.ts";
 import { StopCard } from "./StopCard.tsx";
 
-const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: { show: true } };
+const TIME = { text: "time (s)" };
+const PLOT_AXES: PlotAxes = { xlabel: TIME, grid: true, legend: { show: true } };
+/** Of one variable of several runs: the table over the plots is the legend, and the last plot says the time. */
+const ONE_AXES: PlotAxes = { grid: true, legend: { show: false } };
+const LAST_AXES: PlotAxes = { ...ONE_AXES, xlabel: TIME };
 
 /** A plot series' colour from the page's --series-N (the kit's palette), so a run and the one before match. */
 const seriesColor = (k: number) =>
   typeof document === "undefined"
     ? undefined
     : getComputedStyle(document.documentElement)
-        .getPropertyValue(`--series-${(k % 6) + 1}`)
+        .getPropertyValue(`--series-${(k % COLOURS) + 1}`)
         .trim() || undefined;
+
+/** What the runs have different values of, each run in its colour: the plots' legend too. */
+function Differences({ runs, figure, onOut }: { runs: Kept[]; figure: InFigure; onOut: (run: number) => void }) {
+  return (
+    <div className="run-diff">
+      <table aria-label="What differs">
+        <thead>
+          <tr>
+            <td />
+            {runs.map((r) => (
+              <th key={r.id} scope="col">
+                <button type="button" title={`Take Run ${r.id} out`} onClick={() => onOut(r.id)}>
+                  <svg viewBox="0 0 14 4" aria-hidden="true">
+                    <path d="M0 2h14" className="run-trace" style={runColour(figure.places[r.id])} />
+                  </svg>
+                  Run {r.id}
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {differing(runs).map(({ name, unit, values }) => (
+            <tr key={name}>
+              <th scope="row">
+                {name}
+                {unit && <small>{unit}</small>}
+              </th>
+              {values.map(({ value, other }, i) => (
+                <td key={runs[i].id} className={other ? "other" : undefined}>
+                  {value === undefined ? "–" : typeof value === "number" ? fmt(value) : String(value)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** A plot for each variable of several runs, one under the other; their time moves together. */
+function Compared({ plots, unit }: { plots: Drawn[]; unit: (name: string) => string | undefined }) {
+  const [time, setTime] = useState<[number, number] | null>(null);
+  const view = useMemo(() => ({ x: time }), [time]);
+  return (
+    <div className="fig-plots">
+      {plots.map(({ name = "", series }, i) => (
+        <section key={name} className="fig-one" aria-label={name}>
+          <p className="fig-name">
+            <b>{name}</b>
+            {unit(name) && <small>{unit(name)}</small>}
+          </p>
+          <div className="sim-plot">
+            {series.length ? (
+              <Plot2D
+                series={series}
+                axes={i === plots.length - 1 ? LAST_AXES : ONE_AXES}
+                viewLimits={view}
+                onViewChange={({ atHome, limits }) => setTime(atHome ? null : [limits[0], limits[1]])}
+              />
+            ) : (
+              <Spinner size={16} />
+            )}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+// an x–y curve goes where its points lead (x falls as well as rises): a line layer, not a series on a shared x
+const asLine = (s: PlotSeries): Plot2DLayer => ({
+  kind: "lines",
+  x: s.x ?? [],
+  y: s.y ?? [],
+  label: s.label,
+  color: s.color,
+  linewidth: s.lineWidth ?? 1.5,
+  linestyle: s.lineStyle === "dashed" ? "dashed" : "solid",
+});
 
 export function FigurePanel({
   away,
   model,
-  row,
+  rows,
   runs,
-  shown,
+  figure,
   names,
   failure,
   plots,
   cur,
   onPlots,
   onCur,
+  onPick,
   onOpenLine,
   onClose,
   ...panel
@@ -39,62 +138,55 @@ export function FigurePanel({
   /** No figure is open: the pane isn't there, and takes no room. */
   away: boolean;
   model: string;
-  row: KeptRun | undefined;
-  /** The model's runs with the curves read so far, and those plotted: the open one, and the one before it, dashed. */
+  /** The runs that are chosen, the oldest first. */
+  rows: KeptRun[];
+  /** The model's runs with what was read of them so far, and which of them are in the figure. */
   runs: Kept[];
-  shown: Set<number>;
-  /** The open run's variables; none while it is being read. */
+  figure: InFigure;
+  /** The open run's variables; none while it is being read. Of several runs it is the newest one that is open. */
   names: string[] | undefined;
   failure: RunFailure | undefined;
   plots: Plot[];
   cur: number;
   onPlots: (plots: Plot[]) => void;
   onCur: (k: number) => void;
+  onPick: (runs: number[]) => void;
   onOpenLine?: (failure: RunFailure) => void;
   onClose: () => void;
 }) {
   const plot = plots[Math.min(cur, plots.length - 1)];
   const setPlot = (p: Plot) => onPlots(plots.map((x) => (x === plot ? p : x)));
-  const series = row ? plotSeries(plot, runs, shown, row.run, seriesColor) : [];
-  // an x–y curve goes where its points lead (x falls as well as rises): a line layer, not a series on a shared x
-  const layers: Plot2DLayer[] =
-    plot.kind === "xy"
-      ? series.map((s) => ({
-          kind: "lines",
-          x: s.x ?? [],
-          y: s.y ?? [],
-          label: s.label,
-          color: s.color,
-          linewidth: s.lineWidth ?? 1.5,
-          linestyle: s.lineStyle === "dashed" ? "dashed" : "solid",
-        }))
-      : [];
-  const axes: PlotAxes =
-    plot.kind === "xy"
-      ? {
-          xlabel: { text: plot.picks[0] ?? "x" },
-          ylabel: { text: plot.picks[1] ?? "y" },
-          grid: true,
-          legend: { show: true },
-        }
-      : PLOT_AXES;
+  const row = rows.at(-1);
+  const several = rows.length > 1;
+  const made = drawn(plot, runs, figure, seriesColor);
+  const empty = made.every((d) => !d.series.length);
+  const xy = plot.kind === "xy";
+  const axes: PlotAxes = xy
+    ? {
+        xlabel: { text: plot.picks[0] ?? "x" },
+        ylabel: { text: plot.picks[1] ?? "y" },
+        grid: true,
+        legend: { show: !several },
+      }
+    : PLOT_AXES;
+  const key = `${model} ${figure.picked.join()} ${plots.indexOf(plot)} ${plot.kind}`;
   const exportCsv = () =>
     download(
-      `${model}-run${row?.run}-${plot.name.replace(/\s+/g, "").toLowerCase()}.csv`,
-      new Blob([plotCsv(plot, runs, shown)], { type: "text/csv" }),
+      `${model}-run${figure.picked.join("-")}-${plot.name.replace(/\s+/g, "").toLowerCase()}.csv`,
+      new Blob([plotCsv(plot, runs, figure)], { type: "text/csv" }),
     );
   const state = row && runState(row);
   const none = !names
     ? undefined
-    : !row?.rows
+    : !rows.some((r) => r.rows)
       ? "It stopped before its first row: there is nothing to plot."
-      : plot.kind === "xy"
+      : xy
         ? `Check two variables at the right: x, then y.${plot.picks[0] ? ` x is ${plot.picks[0]}.` : ""}`
         : "Check a variable at the right to plot it.";
   return (
     <Panel
       help={HELP.simulate}
-      name={row ? `Run ${row.run}` : "Run"}
+      name={several ? `${rows.length} runs` : row ? `Run ${row.run}` : "Run"}
       count={row ? model : undefined}
       side="right"
       icon="file-media"
@@ -108,23 +200,31 @@ export function FigurePanel({
           kind="quiet"
           icon="desktop-download"
           label="Save the plotted curves (CSV)"
-          disabled={!series.length}
+          disabled={empty}
           onClick={exportCsv}
         />
       }
     >
       {row && !away && (
         <>
-          <p className="run-says">
-            <span title={runWords(row)}>
-              {runWords(row)}
-              {state && <span className={state.is}> · {state.says}</span>}
-            </span>
-            <small title={`Simulated in ${row.ms} ms`}>
-              {clockTime(row.at)} · {fmt(row.stop)} s
-            </small>
-          </p>
-          {failure && failure.kind !== "stopped" && (
+          {several ? (
+            <Differences
+              runs={runs.filter((r) => figure.picked.includes(r.id))}
+              figure={figure}
+              onOut={(run) => onPick(figure.picked.filter((n) => n !== run))}
+            />
+          ) : (
+            <p className="run-says">
+              <span title={runWords(row)}>
+                {runWords(row)}
+                {state && <span className={state.is}> · {state.says}</span>}
+              </span>
+              <small title={`Simulated in ${row.ms} ms`}>
+                {clockTime(row.at)} · {fmt(row.stop)} s
+              </small>
+            </p>
+          )}
+          {!several && failure && failure.kind !== "stopped" && (
             <StopCard
               failure={failure}
               names={names ?? []}
@@ -175,7 +275,7 @@ export function FigurePanel({
               />
             )}
           </div>
-          {plot.kind === "xy" && names && (
+          {xy && names && (
             <div className="plot-axes" role="group" aria-label="x and y">
               {(["x", "y"] as const).map((axis, i) => (
                 <label key={axis}>
@@ -194,18 +294,22 @@ export function FigurePanel({
               ))}
             </div>
           )}
-          <div className="sim-plot">
-            {series.length ? (
-              <Plot2D
-                key={`${model} ${row.run} ${plots.indexOf(plot)} ${plot.kind}`}
-                series={plot.kind === "xy" ? [] : series}
-                layers={layers}
-                axes={axes}
-              />
-            ) : (
-              <p className="vars-none">{none ?? <Spinner size={16} />}</p>
-            )}
-          </div>
+          {several && !xy && plot.picks.length ? (
+            <Compared key={key} plots={made} unit={(name) => runs.map((r) => r.units?.[name]).find(Boolean)} />
+          ) : (
+            <div className="sim-plot">
+              {empty ? (
+                <p className="vars-none">{none ?? <Spinner size={16} />}</p>
+              ) : (
+                <Plot2D
+                  key={key}
+                  series={xy ? [] : made[0].series}
+                  layers={xy ? made[0].series.map(asLine) : []}
+                  axes={axes}
+                />
+              )}
+            </div>
+          )}
         </>
       )}
     </Panel>

@@ -166,6 +166,84 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
   }
 });
 
+test("runs are compared: each has its colour, the table says what differs, every variable has a plot", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runcompare-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    const wrong: string[] = [];
+    page.on("pageerror", (e) => wrong.push(String(e)));
+    await page.goto(url);
+    const card = (name: string) => page.locator(".run-list .pb-picture-card", { hasText: name });
+    const face = (name: string) => card(name).locator(".pb-picture-card-face");
+    const colour = (name: string) =>
+      card(name)
+        .locator("polyline")
+        .evaluate((e) => (e as SVGElement).style.getPropertyValue("--trace"));
+    const on = () => page.locator('.pb-picture-card-face[aria-pressed="true"] b').allInnerTexts();
+    const title = (name: string) => page.getByRole("region", { name, exact: true });
+    const table = page.getByRole("table", { name: "What differs" });
+    const said = () =>
+      table.locator("tr").evaluateAll((all) => all.map((r) => [...r.children].map((c) => c.textContent?.trim())));
+    const plots = page.locator(".fig-one");
+
+    await face("Run 1").click();
+    await title("Run 1").waitFor();
+    assert.equal(await table.count(), 0, "one run has nothing to differ from");
+    assert.equal(await colour("Run 1"), "", "its colours are the variables'");
+    // Ctrl and a click: one more; the parameters that differ, with what each had, and the first run keeps its colour
+    await face("Run 3").click({ modifiers: ["ControlOrMeta"] });
+    await title("2 runs").waitFor();
+    await table.getByText("0.3", { exact: true }).waitFor();
+    assert.deepEqual(await said(), [
+      ["", "Run 1", "Run 3"],
+      ["Jkg.m2", "2", "0.3"],
+      ["dN.m.s/rad", "0.1", "0.2"],
+    ]);
+    assert.deepEqual([await colour("Run 1"), await colour("Run 3")], ["var(--series-1)", "var(--series-2)"]);
+    // a plot for each variable, with its unit; the variables are the newest run's
+    assert.deepEqual(await plots.locator(".fig-name").allInnerTexts(), ["load.phi", "load.w\nrad/s", "motor.i\nA"]);
+    await plots.nth(2).locator("canvas").first().waitFor();
+    await page.getByRole("button", { name: /^load/ }).click();
+    await page.getByRole("checkbox", { name: "phi" }).uncheck();
+    assert.equal(await plots.count(), 2);
+
+    // Shift and a click: all of them between; a run the table's head takes out, the others keep their colours
+    await face("Run 1").click();
+    await face("Run 3").click({ modifiers: ["ControlOrMeta"] });
+    await face("Run 2").click({ modifiers: ["ControlOrMeta"] });
+    assert.deepEqual(await on(), ["Run 3", "Run 2", "Run 1"]);
+    assert.equal(await colour("Run 2"), "var(--series-3)");
+    await shot(page, "run-cards-compare");
+    await table.getByRole("button", { name: "Run 1" }).click();
+    await title("2 runs").waitFor();
+    assert.deepEqual([await colour("Run 2"), await colour("Run 3")], ["var(--series-3)", "var(--series-2)"]);
+    assert.deepEqual((await said())[1], ["dN.m.s/rad", "0.1", "0.2"], "J is the same in both");
+
+    // the tick does it too; the last two of three out again leave one, whose card closes the figure
+    await card("Run 4").hover();
+    await page.getByRole("checkbox", { name: "Compare Run 4" }).check();
+    await title("3 runs").waitFor();
+    assert.equal(await page.locator(".figure").getByRole("alert").count(), 0, "what stopped one is on its card");
+    await face("Run 2").click();
+    await face("Run 4").click({ modifiers: ["Shift"] });
+    assert.deepEqual(await on(), ["Run 4", "Run 3", "Run 2"]);
+    await face("Run 4").click();
+    await title("Run 4").waitFor();
+    await face("Run 4").click();
+    await page.locator(".figure").waitFor({ state: "hidden" });
+    assert.deepEqual(await on(), []);
+    assert.deepEqual(wrong, []);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a guest who may only look opens runs and deletes none", { skip: skipPage, timeout: 60_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runcards-look-"));
   const browser = await launch();

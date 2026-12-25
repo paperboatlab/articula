@@ -75,7 +75,8 @@
 //                                                  `names` every variable in the result; `shapes` (no
 //                                                  `vars`) the MultiBody shapes, see visual_shapes(); `unused`
 //                                                  [{name, value, why}] the `overrides` that omc didn't take;
-//                                                  `parameters` {name: {value, unit?}} as it ran, `over` those of them
+//                                                  `parameters` {name: {value, unit?}} as it ran, `units` {name: unit}
+//                                                  of its variables, `over` those of the parameters
 //                                                  the model has otherwise, `kept` its row of `runs`. Pushes
 //                                                  {op: "progress", id, stage, time?}, stage compiling|simulating, `time`
 //                                                  how far it is; one stopped by `cancel` answers what it had by then,
@@ -84,8 +85,9 @@
 //                                                  mine?}], next}}  each model's newest 20 (src/kept.hpp), until another
 //                                                  folder is opened, and the number its next run gets; pushed to every
 //                                                  page as {op: "runs", model, runs, next} when a model's change
-//   run_result {model, run, vars?, points?}     → what simulate answered of one of them; {t, series} alone for `vars`,
-//                                                  of their rows what a picture `points` across shows
+//   run_result {model, run, vars?, points?,     → what simulate answered of one of them; {t, series} alone for `vars`,
+//               about?}                            of their rows what a picture `points` across shows; with `about` the
+//                                                  run's {names, parameters, units} too
 //   runs_remove {model, runs, back?}            → {}  deletes those of these numbers, or brings them back while there is
 //                                                  room for them
 //

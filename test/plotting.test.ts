@@ -77,6 +77,18 @@ test("Plotting (#119): the runs as cards, the figure of the open one, plot tabs,
     await plot.getByText("run 2 · k=1").waitFor();
     assert.equal(await plot.getByText("run 1", { exact: true }).count(), 0);
 
+    // both compared: the one parameter that differs, and a colour for each run
+    await press(page, 1, true);
+    await page.getByRole("region", { name: "2 runs", exact: true }).waitFor();
+    const differs = page.getByRole("table", { name: "What differs" });
+    await differs.getByRole("row", { name: "k 2 1" }).waitFor();
+    await bar.getByRole("tab", { name: /Plot 1/ }).click();
+    await page.locator(".fig-one canvas").first().waitFor();
+    await shot(page, "plots-compared");
+    await bar.getByRole("tab", { name: /Plot 2/ }).click();
+    await differs.getByRole("button", { name: "Run 1" }).click();
+    await page.getByRole("region", { name: "Run 2", exact: true }).waitFor();
+
     // CSV: the open run's x and der(x)
     const [download] = await Promise.all([
       page.waitForEvent("download"),

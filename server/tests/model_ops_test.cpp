@@ -1132,10 +1132,10 @@ equation
   der(x) = -mass * k * (if on then 1 else 2) * x;
 end Fall;
 model Driven
-  input Real u;
+  input Real u(unit = "A");
   final parameter Real gain = 2;
   parameter Real k(unit = "N.m/A") = 1;
-  Real y = gain * k * u;
+  Real y(unit = "N.m") = gain * k * u;
 end Driven;
 )";
   mo::Omc omc(in_tmp());
@@ -1211,6 +1211,7 @@ end Driven;
     const json r = run("Driven", {{"gain", 5}, {"k", 3}, {"nope", 1}}, rerun);
     CHECK(why(r) == json{{"gain", is_final}, {"nope", missing}});
     CHECK(r["parameters"] == json{{"k", {{"value", 3}, {"unit", "N.m/A"}}}});
+    CHECK(r["units"] == json{{"u", "A"}, {"y", "N.m"}});
     CHECK(r["over"] == json{{"k", 3}});
   }
 

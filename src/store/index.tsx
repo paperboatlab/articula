@@ -20,7 +20,7 @@ import type {
   StudioModel,
 } from "../model/types.ts";
 import type { FilesNews, KeptRun, KeptRuns, Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
-import type { Curves } from "../simulate/plots.ts";
+import type { Curves, Read } from "../simulate/plots.ts";
 import { parseValue } from "../omc/parse.ts";
 import {
   asWritten,
@@ -196,6 +196,8 @@ export type Actions = {
     unused?: { name: string; value: number; why: string }[];
     /** The parameters it had, those that can be set for a run. */
     parameters?: Record<string, { value: number | boolean | string; unit?: string }>;
+    /** The units of its variables, of those that have one. */
+    units?: Record<string, string>;
     /** Its place among the model's runs; none when the folder was closed meanwhile. */
     kept?: KeptRun;
   }>;
@@ -215,7 +217,7 @@ export type Actions = {
   /** What `simulate` answered of one of them. */
   runResult(model: string, run: number): ReturnType<Actions["simulate"]>;
   /** The curves `vars` of one of them; a variable it lacks is left out. */
-  runCurves(model: string, run: number, vars: string[]): Promise<Curves>;
+  runCurves(model: string, run: number, vars: string[], about: boolean): Promise<Read>;
   /** One curve of one of them, no finer than a card's picture shows. */
   runPicture(model: string, run: number, name: string): Promise<Curves>;
   /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
@@ -1384,7 +1386,7 @@ export function useStudioStore(
       keptRuns: () => omc.read("runs"),
       onKeptRuns: (fn) => omc.onKept(fn),
       runResult: (model, run) => omc.read("run_result", { model, run }),
-      runCurves: (model, run, vars) => omc.read("run_result", { model, run, vars }),
+      runCurves: (model, run, vars, about) => omc.read("run_result", { model, run, vars, about }),
       runPicture: (model, run, name) => omc.read("run_result", { model, run, vars: [name], points: 54 }),
       removeRuns: async (model, runs, back) => void (await omc.read("runs_remove", { model, runs, back: !!back })),
       buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),

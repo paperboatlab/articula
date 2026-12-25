@@ -1,6 +1,8 @@
 // A run in a few words and as a small picture, for its card (RunCards.tsx) and the head of its figure (FigurePanel.tsx).
 import { formatNumber, minus, type PictureCardState } from "@paperboatlab/ui";
+import type { CSSProperties } from "react";
 import type { KeptRun } from "../omc/omc.ts";
+import { COLOURS } from "./plots.ts";
 
 /** A number as the panel shows it. */
 export const fmt = (v: number | null | undefined) =>
@@ -19,6 +21,15 @@ export const overWords = (over: KeptRun["over"]) =>
 /** What tells a run from the others: somebody else's name first, then its parameters. */
 export const runWords = (run: Pick<KeptRun, "over" | "who" | "mine">) =>
   [run.mine === false && run.who?.name, overWords(run.over) || "as the model"].filter(Boolean).join(" · ");
+
+/** The colour of a run among those compared, by its place (plots.ts), as a style; none for a run that isn't one of them. */
+export const runColour = (place: number | undefined) =>
+  place === undefined
+    ? undefined
+    : ({
+        "--trace": `var(--series-${(place % COLOURS) + 1})`,
+        ...(place < COLOURS ? {} : { "--dash": "4 3" }),
+      } as CSSProperties);
 
 /** How far a run is: "1.2 of 2 s". */
 export const howFar = (time: number, stop: number) => `${fmt(time)} of ${fmt(stop)} s`;

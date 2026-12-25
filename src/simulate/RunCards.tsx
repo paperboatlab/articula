@@ -1,11 +1,12 @@
 // The runs of the models (server/src/kept.hpp), a card each (articula#653): the newest first, those of the model shown
 // first, those of the others folded away. A card has a small picture of the first curve plotted, its number, what it had
 // otherwise than the model and when; a press shows its figure beside the diagram, a press on the open one closes it.
-import { clockTime, PictureCard, PictureCardGroup } from "@paperboatlab/ui";
+// Ctrl and a click, Shift and a click, or the tick on a card compare several of a model, each in its colour.
+import { clockTime, PictureCard, PictureCardGroup, useCardPicks } from "@paperboatlab/ui";
 import { useEffect, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
-import type { Curves } from "./plots.ts";
-import { runState, runWords, trace } from "./runWords.ts";
+import type { Curves, InFigure } from "./plots.ts";
+import { runColour, runState, runWords, trace } from "./runWords.ts";
 
 export type RunGroup = {
   model: string;
@@ -24,8 +25,9 @@ function RunPicture({
   model,
   run,
   picks,
+  place,
   read,
-}: Pick<RunGroup, "model" | "picks"> & { run: KeptRun; read: ReadPicture }) {
+}: Pick<RunGroup, "model" | "picks"> & { run: KeptRun; place?: number; read: ReadPicture }) {
   const [drawn, setDrawn] = useState({ name: "", points: "" });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a run doesn't change
   useEffect(() => {
@@ -43,38 +45,55 @@ function RunPicture({
   }, [picks.join("\n")]);
   return (
     <svg viewBox="0 0 54 38" aria-hidden="true">
-      <polyline points={drawn.points} className="run-trace" />
+      <polyline points={drawn.points} className="run-trace" style={runColour(place)} />
     </svg>
   );
 }
 
 const count = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
+const idOf = (model: string, run: number) => `${model} ${run}`;
 
 export function RunCards({
   groups,
   shown,
   open,
   read,
-  onOpen,
+  onPick,
   onRemove,
 }: {
   /** The shown model's first. */
   groups: RunGroup[];
   /** The model shown, whose cards aren't folded. */
   shown: string;
-  /** The run whose figure is open. */
-  open: { model: string; run: number } | null;
+  /** The figure that is open: the model, and its runs there. */
+  open: { model: string; figure: InFigure } | null;
   read: ReadPicture;
-  onOpen: (model: string, run: number) => void;
+  /** The runs that the figure is to show; none closes it. */
+  onPick: (model: string, runs: number[]) => void;
   /** None: who may only look deletes no run. */
   onRemove?: (model: string, runs: number[]) => void;
 }) {
   // what was folded or unfolded by hand
   const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const picked = open?.figure.picked ?? [];
+  const press = useCardPicks(
+    picked.map((run) => idOf(open?.model ?? "", run)),
+    (ids) => {
+      const of = groups.find((g) => g.runs.some((r) => ids.includes(idOf(g.model, r.run))));
+      onPick(
+        of?.model ?? "",
+        (of?.runs ?? []).map((r) => r.run).filter((run) => ids.includes(idOf(of?.model ?? "", run))),
+      );
+    },
+  );
   return (
     <div className="run-list" role="group" aria-label="Runs">
       {groups.map(({ model, runs, going, picks }) => {
         const unfolded = folds[model] ?? model === shown;
+        const cards = [...runs].reverse();
+        const ids = cards.map((r) => idOf(model, r.run));
+        const figure = open?.model === model ? open.figure : undefined;
+        const several = !!figure && figure.picked.length > 1;
         return (
           <PictureCardGroup
             key={model}
@@ -103,18 +122,29 @@ export function RunCards({
                 onOpen={() => undefined}
               />
             )}
-            {[...runs].reverse().map((r) => (
+            {cards.map((r) => (
               <PictureCard
                 key={r.run}
-                picture={<RunPicture model={model} run={r} picks={picks} read={read} />}
+                picture={
+                  <RunPicture
+                    model={model}
+                    run={r}
+                    picks={picks}
+                    place={several ? figure.places[r.run] : undefined}
+                    read={read}
+                  />
+                }
                 paper
                 name={`Run ${r.run}`}
                 sub={runWords(r)}
                 time={clockTime(r.at)}
                 state={runState(r)}
-                on={open?.model === model && open.run === r.run}
-                onOpen={() => onOpen(model, r.run)}
+                on={figure?.picked.includes(r.run)}
+                several={several}
+                onOpen={(how) => press(ids, idOf(model, r.run), how)}
+                onTick={() => press(ids, idOf(model, r.run), "toggle")}
                 onRemove={onRemove && (() => onRemove(model, [r.run]))}
+                labels={{ tick: `Compare Run ${r.run}` }}
                 title={runWords(r)}
               />
             ))}

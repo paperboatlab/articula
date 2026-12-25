@@ -148,8 +148,8 @@ void add_turns(std::set<std::size_t>& rows, const Column& v, std::size_t points)
   }
 }
 
-// `vars`: null for all of the run. `points`: 0 for every row.
-json read_run(std::ifstream& in, const json& vars, std::size_t points) {
+// `vars`: null for all of the run. `points`: 0 for every row. `about`: with `vars`, what the run is about too.
+json read_run(std::ifstream& in, const json& vars, std::size_t points, bool about) {
   std::string line;
   std::getline(in, line);
   json head = json::parse(line, nullptr, false);
@@ -192,9 +192,15 @@ json read_run(std::ifstream& in, const json& vars, std::size_t points) {
         at.is_array() ? json(std::vector<json>(some.empty() ? rows : some.size(), at[0]))
                       : column(at.get<std::size_t>());
   }
-  json out = wanted ? json::object() : std::move(head);
-  out.erase("at");
-  out.erase("rows");
+  json out = json::object();
+  if (!wanted) {
+    out = std::move(head);
+    out.erase("at");
+    out.erase("rows");
+  } else if (about) {
+    for (const char* key : {"names", "parameters", "units"})
+      if (head.contains(key)) out[key] = std::move(head[key]);
+  }
   out["t"] = column(0);
   out["series"] = std::move(series);
   return out;
@@ -329,7 +335,8 @@ void Kept::remove(const std::string& model, const std::vector<int>& runs, bool b
   if (any && changed) changed(model);
 }
 
-json Kept::result(const std::string& model, int n, const Person& person, const json& vars, int points) const {
+json Kept::result(const std::string& model, int n, const Person& person, const json& vars, int points,
+                  bool about) const {
   std::ifstream in;
   json kept;
   {
@@ -339,7 +346,7 @@ json Kept::result(const std::string& model, int n, const Person& person, const j
         in.open(run->file, std::ios::binary), kept = row(*run, person);
   }
   if (!in.is_open()) throw say("articula.msg.run-gone");
-  json out = read_run(in, vars, static_cast<std::size_t>(std::clamp(points, 0, 10000)));
+  json out = read_run(in, vars, static_cast<std::size_t>(std::clamp(points, 0, 10000)), about);
   if (!vars.is_array()) out["kept"] = std::move(kept);
   return out;
 }

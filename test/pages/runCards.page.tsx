@@ -49,16 +49,26 @@ const change = (model: string, runs: KeptRun[], next = all[model].next) => {
   tell(model, all[model]);
 };
 const NAMES = ["time", "load.w", "load.phi", "motor.i"];
+const UNITS = { "load.w": "rad/s", "motor.i": "A" };
 const curves = (n: number, names: string[]) => {
   const t = Array.from({ length: 101 }, (_, i) => i / 50);
   const of = (name: string) =>
     t.map((x) => (name === "motor.i" ? 18 * x * Math.exp(-3 * x) : n * (1 - Math.exp(-3 * x))));
   return { t, series: Object.fromEntries(names.filter((x) => NAMES.includes(x)).map((x) => [x, of(x)])) };
 };
+/** The parameters a run had: the model's, but for its own. */
+const having = (model: string, n: number) => {
+  const { over } = all[model].runs.find((r) => r.run === n)!;
+  const own = { R: { value: 1, unit: "Ω" }, J: { value: 2, unit: "kg.m2" }, d: { value: 0.1, unit: "N.m.s/rad" } };
+  return Object.fromEntries(
+    Object.entries(own).map(([k, p]) => [k, { ...p, value: (over[k] as number | undefined) ?? p.value }]),
+  );
+};
 const result = (model: string, n: number) => {
   const kept = all[model].runs.find((r) => r.run === n)!;
   const failure = kept.failure && { ...kept.failure, text: "the shaft turns too fast", log: "assert\nlog" };
-  return { ...curves(n, NAMES), names: NAMES, kept, ...(failure ? { failure } : {}) };
+  const about = { names: NAMES, parameters: having(model, n), units: UNITS };
+  return { ...curves(n, NAMES), ...about, kept, ...(failure ? { failure } : {}) };
 };
 
 const actions = {
@@ -85,7 +95,10 @@ const actions = {
   keptRuns: async () => all,
   onKeptRuns: (fn: typeof tell) => ((tell = fn), () => undefined),
   runResult: async (model: string, n: number) => (w.asked.results.push(`${model} ${n}`), result(model, n)),
-  runCurves: async (_: string, n: number, names: string[]) => curves(n, names),
+  runCurves: async (model: string, n: number, names: string[], about: boolean) => ({
+    ...curves(n, names),
+    ...(about ? { names: NAMES, parameters: having(model, n), units: UNITS } : {}),
+  }),
   runPicture: async (model: string, n: number, name: string) => (
     w.asked.pictures.push(`${model} ${n} ${name}`), curves(n, [name])
   ),

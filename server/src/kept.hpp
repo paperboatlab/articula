@@ -54,9 +54,10 @@ class Kept {
   // The same of every model that ran: {model: {runs, next}}.
   nlohmann::json lists(const Person& person) const;
   // What `simulate` answered of a run, with its row as `kept`; only `t` and the `series` of `vars` when those are named,
-  // and of their rows only what a small picture shows, `points` across. A name the run lacks is left out. Throws run-gone.
+  // and of their rows only what a small picture shows, `points` across. A name the run lacks is left out. `about`: all of
+  // its `names`, its `parameters` and the `units` with those. Throws run-gone.
   nlohmann::json result(const std::string& model, int run, const Person& person, const nlohmann::json& vars = nullptr,
-                        int points = 0) const;
+                        int points = 0, bool about = false) const;
   // Deletes some of a model's runs, or brings those back that were: a deleted one is the first to make room.
   void remove(const std::string& model, const std::vector<int>& runs, bool back = false);
   // Another folder is opened, or the server ends: none is kept.

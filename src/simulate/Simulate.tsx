@@ -34,7 +34,19 @@ import {
   type usePanelFit,
 } from "@paperboatlab/ui";
 import { FigurePanel } from "./FigurePanel.tsx";
-import { isPlots, lacking, only, pick, shownAfter, type Curves, type Kept, type Plot } from "./plots.ts";
+import {
+  beforeOf,
+  choose,
+  isPlots,
+  lacking,
+  NO_FIGURE,
+  only,
+  pick,
+  type InFigure,
+  type Kept,
+  type Plot,
+  type Read,
+} from "./plots.ts";
 import { RunCards, type RunGroup } from "./RunCards.tsx";
 import { fmt, howFar, overWords } from "./runWords.ts";
 import { SolverSettings } from "./SolverSettings.tsx";
@@ -393,11 +405,14 @@ function Parameters({
 function Variables({
   run,
   picks,
+  coloured,
   onPick,
   children,
 }: {
   run: Run | null;
   picks: string[];
+  /** Each has its colour in the plot: not while several runs have theirs. */
+  coloured: boolean;
   onPick: (name: string) => void;
   children?: ReactNode;
 }) {
@@ -419,7 +434,7 @@ function Variables({
         key={n}
         className={`var${nested ? " nested" : ""}`}
         title={n}
-        style={i >= 0 ? ({ "--trace": `var(--series-${(i % 6) + 1})` } as CSSProperties) : undefined}
+        style={coloured && i >= 0 ? ({ "--trace": `var(--series-${(i % 6) + 1})` } as CSSProperties) : undefined}
       >
         <input type="checkbox" checked={i >= 0} onChange={() => onPick(n)} />
         <span className="vn">{nested ? leafOf(n) : n}</span>
@@ -478,16 +493,14 @@ export function withBuildSaid(last: Run | null | undefined, run: Run): Run {
 /** The overrides a run took: without those OpenModelica left out (articula#633), which it is never named after. */
 export const tookOf = (over: Overrides, unused: Run["unused"] = []): Overrides =>
   Object.fromEntries(Object.entries(over).filter(([k]) => !unused.some((u) => u.name === k)));
-/** The runs a plot can draw: those with a row, each with its curves read so far. */
-const plottable = ({ run, list, read }: Pick<Session, "run" | "list" | "read">): Kept[] =>
-  list
-    .filter((r) => r.rows > 0)
-    .map((r) => ({
-      id: r.run,
-      over: r.over,
-      ...(r.mine === false ? { by: r.who?.name } : {}),
-      ...(run?.kept?.run === r.run ? { t: run.t, series: run.series } : (read[r.run] ?? { t: [], series: {} })),
-    }));
+/** The runs as a figure has them: each with what was read of it so far. */
+const forFigure = ({ run, list, read }: Pick<Session, "run" | "list" | "read">): Kept[] =>
+  list.map((r) => ({
+    id: r.run,
+    over: r.over,
+    ...(r.mine === false ? { by: r.who?.name } : {}),
+    ...((run?.kept?.run === r.run ? run : read[r.run]) ?? { t: [], series: {} }),
+  }));
 const unusedValues = (unused: NonNullable<Run["unused"]>) => unused.map((u) => `${u.name} = ${u.value}`).join(", ");
 /** What a run says in the Messages list: the values it went without, then what omc said as it built the model. */
 export const runSaid = (run: Run | null): Message[] => [
@@ -499,8 +512,8 @@ export const runSaid = (run: Run | null): Message[] => [
 ];
 /** One model's runs (articula#146), kept while another model's tab is up. */
 type Session = {
-  /** The run whose variables show and whose figure can be open: the one opened, or the newest; and its number, which it
-   *  has before it is read. */
+  /** The run whose variables show: the newest of those in the figure, or of all while there is none; and its number,
+   *  which it has before it is read. */
   run: Run | null;
   open: number;
   /** The overrides as set now, and those the shown run took; none for one that wasn't opened here. */
@@ -509,9 +522,9 @@ type Session = {
   /** Its runs, as the server keeps them, and what was read of the curves of those but `run`. */
   list: KeptRun[];
   next: number;
-  read: Record<number, Curves>;
-  /** The runs that are plotted: the open one, and the one before it while it is new. */
-  shown: Set<number>;
+  read: Record<number, Read>;
+  /** The runs that the figure shows, or did as it was closed. */
+  figure: InFigure;
   /** The model's shape when it was last built. */
   built: string;
   /** This window's run on its way: its number, how far it is, and the time it goes to. */
@@ -526,7 +539,7 @@ const NO_SESSION: Session = {
   list: [],
   next: 1,
   read: {},
-  shown: new Set(),
+  figure: NO_FIGURE,
   built: "",
   going: null,
   error: "",
@@ -539,7 +552,7 @@ const numbers = (over: KeptRun["over"]): Overrides =>
 /** The failure that a run is told by; none for one that a person stopped. */
 const failureOf = (run: Run | null) => (run?.failure && run.failure.kind !== "stopped" ? run.failure : undefined);
 
-/** `s` with another run in the place of the one shown, of which the plotted curves stay. */
+/** `s` with another run in the place of the open one, of which the plotted curves stay. */
 const inPlace = (s: Session, run: Run, picked: string[]): Partial<Session> => ({
   run,
   ...(s.run?.kept && s.run.kept.run !== run.kept?.run
@@ -681,10 +694,10 @@ export function Simulate({
   const [other, setOther] = useState<string | null>(null);
   const view = other ?? target;
   const seen = sessions[view] ?? NO_SESSION;
-  const runs = useMemo(() => plottable(seen), [seen.run, seen.list, seen.read]); // eslint-disable-line react-hooks/exhaustive-deps
+  const runs = useMemo(() => forFigure(seen), [seen.run, seen.list, seen.read]); // eslint-disable-line react-hooks/exhaustive-deps
   const [figureOpen, setFigureOpen] = useState(false);
-  const row = seen.list.find((r) => r.run === seen.open);
-  const figureShown = figureOpen && !icon && !!row;
+  const rows = seen.list.filter((r) => seen.figure.picked.includes(r.run));
+  const figureShown = figureOpen && !icon && rows.length > 0;
   const onFigure = figure?.onShown;
   useLayoutEffect(() => onFigure?.(figureShown), [figureShown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onFigure?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -794,16 +807,22 @@ export function Simulate({
   /** The runs of `m` as the server keeps them now. */
   const listed = (m: string, { runs: now, next }: KeptRuns) => {
     lists.current[m] = now;
-    const open = sessions[m]?.open;
-    const gone = !!open && !now.some((r) => r.run === open); // it was deleted, or made room for a new one
-    if (gone) known.current[m] = 0;
-    if (gone && m === view) setFigureOpen(false);
+    const has = (run: number | undefined) => now.some((r) => r.run === run);
+    const { open = 0, figure: was = NO_FIGURE } = sessions[m] ?? {};
+    const lost = !!open && !has(open); // it was deleted, or made room for a new one
+    const left = was.picked.filter(has);
+    if (lost) known.current[m] = 0;
     patch(m, (s) => ({
       list: now,
       next,
-      read: Object.fromEntries(Object.entries(s.read).filter(([n]) => now.some((r) => r.run === Number(n)))),
-      ...(gone ? { run: null, open: 0, shown: new Set() } : {}),
+      read: Object.fromEntries(Object.entries(s.read).filter(([n]) => has(Number(n)))),
+      figure: choose(s.figure, s.figure.picked.filter(has), has(s.figure.before) ? s.figure.before : undefined),
+      ...(lost ? { run: null, open: 0 } : {}),
     }));
+    if (lost && figureOpen && m === view) {
+      if (left.length) return pickRuns(m, left);
+      setFigureOpen(false);
+    }
     newest(m);
   };
   const ask = () =>
@@ -841,13 +860,18 @@ export function Simulate({
     const { kept } = result;
     const isNew = !kept || kept.run !== known.current[m] || !using;
     if (kept) known.current[m] = Math.max(kept.run, known.current[m] ?? 0);
+    if (kept && !lists.current[m]?.some((r) => r.run === kept.run))
+      lists.current[m] = [...(lists.current[m] ?? []), kept];
     patch(m, (s) => {
       const list = kept && !s.list.some((r) => r.run === kept.run) ? [...s.list, kept] : s.list;
+      const drawable = forFigure({ run: result, list: list.filter((r) => r.rows), read: {} });
       return {
         ...inPlace(s, withBuildSaid(s.run, result), picked(m)),
         list,
         open: kept?.run ?? 0,
-        ...(isNew && kept ? { shown: shownAfter(plottable({ run: result, list, read: {} }), kept.run) } : {}),
+        ...(kept && (isNew || !s.figure.picked.includes(kept.run))
+          ? { figure: choose(NO_FIGURE, [kept.run], beforeOf(drawable, kept.run)) }
+          : {}),
         ...(result.rebuilt !== false && using && own ? { built: shape } : {}),
         ran: tookOf(using ?? {}, result.unused),
         going: using ? null : s.going,
@@ -873,18 +897,28 @@ export function Simulate({
     writeStored(`articula.plots:${m}`, next);
     if (m === view) setPlotsState(next);
   };
-  /** A card was pressed: its figure opens beside the diagram, or closes when it is the open one. The parameters are the
-   *  run's from then on, but for what was changed since. */
-  const openRun = (m: string, n: number) => {
-    const s = sessions[m] ?? NO_SESSION;
-    const kept = s.list.find((r) => r.run === n);
-    if (!kept) return;
-    if (figureShown && view === m && s.open === n) return setFigureOpen(false);
+  /** The runs of `m` that the figure is to show, beside the diagram; none closes it. The variables and the parameters are
+   *  the newest one's from then on, but for the parameters changed since. */
+  const pickRuns = (m: string, runs: number[]) => {
+    const kept = (lists.current[m] ?? []).filter((r) => runs.includes(r.run));
+    const last = kept.at(-1);
+    if (!last) return setFigureOpen(false);
+    const n = last.run;
     setOther(m === target ? null : m);
     setFigureOpen(true);
-    const took = numbers(kept.over);
-    patch(m, (s) => ({ open: n, shown: new Set([n]), ran: took, over: movedTo(took, s.over, s.ran), error: "" }));
-    if (s.run?.kept?.run === n) return;
+    const took = numbers(last.over);
+    const same = sessions[m]?.run?.kept?.run === n;
+    patch(m, (s) => ({
+      figure: choose(
+        s.figure,
+        kept.map((r) => r.run),
+      ),
+      open: n,
+      ran: took,
+      over: movedTo(took, s.over, s.ran),
+      error: "",
+    }));
+    if (same) return;
     void acts.current.runResult(m, n).then(
       (result) => latest.current.arrived(m, n, result),
       (e: Error) => patch(m, { error: e.message }),
@@ -914,20 +948,24 @@ export function Simulate({
   const askedFor = useRef(new Set<string>());
   useEffect(() => {
     if (!figureShown) return;
-    for (const [n, names] of lacking(plot, runs, seen.shown, seen.open)) {
+    for (const { run: n, names, about } of lacking(plot, runs, seen.figure, seen.open)) {
       const id = (name: string) => `${view} ${n} ${name}`;
+      const first = about && !askedFor.current.has(id(""));
       const wanted = names.filter((name) => !askedFor.current.has(id(name)));
-      if (!wanted.length) continue;
-      for (const name of wanted) askedFor.current.add(id(name));
-      void acts.current.runCurves(view, n, wanted).then(
-        ({ t, series }) =>
-          patch(view, (s) => ({ read: { ...s.read, [n]: { t, series: { ...s.read[n]?.series, ...series } } } })),
+      if (!wanted.length && !first) continue;
+      const asked = [...wanted, ...(first ? [""] : [])].map(id);
+      for (const one of asked) askedFor.current.add(one);
+      void acts.current.runCurves(view, n, wanted, first).then(
+        (got) =>
+          patch(view, (s) => ({
+            read: { ...s.read, [n]: { ...s.read[n], ...got, series: { ...s.read[n]?.series, ...got.series } } },
+          })),
         () => {
-          for (const name of wanted) askedFor.current.delete(id(name)); // the connection was lost, or the run is gone
+          for (const one of asked) askedFor.current.delete(one); // the connection was lost, or the run is gone
         },
       );
     }
-  }, [plot, runs, seen.shown, view, figureShown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [plot, runs, seen.figure, view, figureShown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
   const go = async (rerun = false) => {
@@ -1294,15 +1332,16 @@ export function Simulate({
             width={figure.width}
             away={!figureShown}
             model={view}
-            row={row}
+            rows={rows}
             runs={runs}
-            shown={seen.shown}
+            figure={seen.figure}
             names={seen.run?.kept?.run === seen.open ? seen.run?.names : undefined}
             failure={seen.run?.kept?.run === seen.open ? failureOf(seen.run) : undefined}
             plots={plots}
             cur={cur}
             onPlots={setPlots}
             onCur={setCur}
+            onPick={(runs) => pickRuns(view, runs)}
             onOpenLine={onOpenLine}
             onClose={() => setFigureOpen(false)}
           />,
@@ -1323,18 +1362,20 @@ export function Simulate({
         <RunCards
           groups={groups}
           shown={target}
-          open={figureShown ? { model: view, run: seen.open } : null}
+          open={figureShown ? { model: view, figure: seen.figure } : null}
           read={(m, n, name) => acts.current.runPicture(m, n, name)}
-          onOpen={openRun}
+          onPick={pickRuns}
           onRemove={mayRun ? remove : undefined}
         />
       )}
       <Variables
         run={seen.run}
         picks={picks}
+        coloured={rows.length < 2}
         onPick={(n) => {
           setPlot(pick(plot, n));
-          if (!figureShown && row && !picks.includes(n)) openRun(view, row.run); // there is somewhere to see it
+          // there is somewhere to see it
+          if (!figureShown && !picks.includes(n)) pickRuns(view, rows.length ? seen.figure.picked : [seen.open]);
         }}
       >
         {run && own && !other && (

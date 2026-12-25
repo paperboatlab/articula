@@ -596,9 +596,18 @@ json untaken(Omc& omc, const std::string& model, const fs::path& init, const std
 
 namespace {
 
-// The parameters of a build that a run may set, {name: {value, unit?}}, by the build's list (<model>_init.xml).
-json parameters_of(const fs::path& init, const std::string& prefix) {
-  json out = json::object();
+// The harness has the model's x as m.x and its der(x) as der(m.x): the model's own name; `cell` as it is without `prefix`.
+std::string unprefixed(const std::string& cell, const std::string& prefix) {
+  for (const std::string& from : {prefix, "der(" + prefix})
+    if (!prefix.empty() && cell.starts_with(from))
+      return (from.size() > prefix.size() ? "der(" : "") + cell.substr(from.size());
+  return cell;
+}
+
+// What a build's list (<model>_init.xml) says: the parameters that a run may set, {name: {value, unit?}}, and the units
+// of the variables, {name: unit}.
+std::pair<json, json> listed_in(const fs::path& init, const std::string& prefix) {
+  json parameters = json::object(), units = json::object();
   std::ifstream f(init, std::ios::binary);
   const std::string text((std::istreambuf_iterator<char>(f)), {});
   constexpr std::string_view close = "</ScalarVariable>";
@@ -606,20 +615,24 @@ json parameters_of(const fs::path& init, const std::string& prefix) {
     const auto end = std::min(text.find(close, at), text.size());
     const std::string_view entry = std::string_view(text).substr(at, end - at);
     at = end;
-    if (attribute(entry, "variability") != "parameter" || attribute(entry, "isValueChangeable") != "true") continue;
-    std::string name = unescaped(attribute(entry, "name"));
-    if (!name.starts_with(prefix)) continue;
-    name.erase(0, prefix.size());
+    const bool parameter = attribute(entry, "variability") == "parameter";
+    if (parameter && attribute(entry, "isValueChangeable") != "true") continue;
+    const std::string written_name = unescaped(attribute(entry, "name")), name = unprefixed(written_name, prefix);
+    if (!prefix.empty() && name == written_name) continue;  // the harness's own
     const std::string_view start = entry.substr(std::min(entry.find('<', 1), entry.size()));
     const std::string written = unescaped(attribute(start, "start")), unit = unescaped(attribute(start, "unit"));
+    if (!parameter) {
+      if (!unit.empty()) units[name] = unit;
+      continue;
+    }
     json one = json::object();
     if (start.starts_with("<Boolean")) one["value"] = written == "true";
     else if (const auto v = parse_num(written)) one["value"] = *v;
     else one["value"] = written;
     if (!unit.empty()) one["unit"] = unit;
-    out[name] = std::move(one);
+    parameters[name] = std::move(one);
   }
-  return out;
+  return {std::move(parameters), std::move(units)};
 }
 
 }  // namespace
@@ -814,7 +827,7 @@ json op_runs(const json&, const Session& session) { return server_state().kept.l
 
 json op_run_result(const json& in, const Session& session) {
   return server_state().kept.result(in.value("model", ""), in.value("run", 0), session.person, in.value("vars", json()),
-                                    in.value("points", 0));
+                                    in.value("points", 0), in.value("about", false));
 }
 
 json op_runs_remove(const json& in) {
@@ -1105,7 +1118,8 @@ json simulate_run(Omc& omc, const json& in) {
       if (!overrides.empty()) unused = untaken(omc, model, init, prefix, overrides);
     }
     if (!unused.empty()) out["unused"] = unused;
-    json parameters = parameters_of(init, prefix), over = json::object();
+    auto [parameters, units] = listed_in(init, prefix);
+    json over = json::object();
     const json took = taken(overrides, unused);
     for (const auto& [name, value] : took.items()) {
       if (!parameters.contains(name)) {  // where a variable starts
@@ -1117,6 +1131,7 @@ json simulate_run(Omc& omc, const json& in) {
       if (own != set) over[name] = own = set;
     }
     out["parameters"] = std::move(parameters);
+    out["units"] = std::move(units);
     out["over"] = std::move(over);
     return out;
   };
@@ -1136,13 +1151,7 @@ json simulate_run(Omc& omc, const json& in) {
     const std::string cause = e == std::string::npos ? "" : errors.substr(e + 7, errors.find('\n', e) - e - 7);
     throw say("articula.msg.simulation-failed", {{"why", trim(!cause.empty() ? cause : why.empty() ? errors : why)}});
   }
-  // the harness's m.x is the model's x, der(m.x) its der(x)
-  const auto unprefix = [&](std::string cell) {
-    for (const std::string& from : {prefix, "der(" + prefix})
-      if (!prefix.empty() && cell.starts_with(from))
-        return (from.size() > prefix.size() ? "der(" : "") + cell.substr(from.size());
-    return cell;
-  };
+  const auto unprefix = [&](const std::string& cell) { return unprefixed(cell, prefix); };
   auto names = csv_cells(header);
   std::vector<std::vector<json>> columns(names.size());
   for (std::string line; std::getline(csv, line);) {

@@ -15,9 +15,9 @@ export const cards = (page: Page) =>
 export const ended = (page: Page, run: number, timeout = 300_000) =>
   page.locator(`${CARD}:not(:has([aria-busy])) b`, { hasText: new RegExp(`^Run ${run}$`) }).waitFor({ timeout });
 
-/** Presses a run's card: its figure opens, or closes. */
-export const press = (page: Page, run: number) =>
+/** Presses a run's card: its figure opens, or closes; `too`: with Ctrl, one run more in it. */
+export const press = (page: Page, run: number, too = false) =>
   page
     .locator(".run-list")
     .getByRole("button", { name: new RegExp(`^Run ${run}(?!\\d)`) })
-    .click();
+    .click(too ? { modifiers: ["ControlOrMeta"] } : {});

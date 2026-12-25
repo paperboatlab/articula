@@ -70,6 +70,7 @@ TEST_CASE("a run is read back as it ended, whole or some of its curves", "[kept]
                  {"names", {"w", "load.w", "J", "u", "none"}},
                  {"rebuilt", true},
                  {"parameters", {{"J", {{"value", 0.3}, {"unit", "kg.m2"}}}}},
+                 {"units", {{"load.w", "rad/s"}}},
                  {"over", {{"J", 0.3}}},
                  {"messages", {{{"level", "warning"}, {"text", "two\nlines"}}}},
                  {"failure", {{"kind", "assert"}, {"time", 1.5}, {"text", "too fast"}, {"log", "…"}}}};
@@ -97,7 +98,11 @@ TEST_CASE("a run is read back as it ended, whole or some of its curves", "[kept]
   CHECK(whole.dump() == run.dump());  // to the last digit and the sign of 0
   const json some = kept.result("Drive", 1, ada, {"load.w", "J", "gone"});
   CHECK(some == json{{"t", run["t"]}, {"series", {{"load.w", run["series"]["w"]}, {"J", run["series"]["J"]}}}});
-  CHECK(kept.result("Drive", 1, ada, json::array())["series"].empty());
+  CHECK(kept.result("Drive", 1, ada, json::array(), 0, true) == json{{"t", run["t"]},
+                                                                     {"series", json::object()},
+                                                                     {"names", run["names"]},
+                                                                     {"parameters", run["parameters"]},
+                                                                     {"units", run["units"]}});
   CHECK(refused([&] { kept.result("Drive", 2, ada); }) == "articula.msg.run-gone");
   CHECK(refused([&] { kept.result("Other", 1, ada); }) == "articula.msg.run-gone");
   // on the disk the time, w and u: 3 columns of 3 rows

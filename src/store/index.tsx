@@ -132,7 +132,8 @@ export type Actions = {
   /** The latest word, for the Console; a failure also stands on the canvas. */
   notice: Notice;
   say(words: string, failed?: boolean): void;
-  move(name: string, to: Placement): Promise<void>;
+  /** Parts to their new places: one edit, and one step for Undo. */
+  move(moves: [name: string, to: Placement][]): Promise<void>;
   /** The component dialog's OK: each changed modifier of `part` ("" back to the class's), one edit and one undo step;
    *  `each`: its arrays, whose `fixed` is `each fixed`; `items`: the Modifiers field's (gap 07). */
   modify(
@@ -1223,11 +1224,12 @@ export function useStudioStore(
     () => ({
       notice,
       say,
-      async move(partName, to) {
-        const m = current.current;
-        const part = m?.components.find((c) => c.name === partName);
-        if (!m || !part) return;
-        await edit([{ part: partName, class: part.class, to }]).catch(() => undefined);
+      async move(moves) {
+        const asked = moves.flatMap(([name, to]) => {
+          const part = current.current?.components.find((c) => c.name === name);
+          return part ? [{ part: name, class: part.class, to }] : [];
+        });
+        if (asked.length) await edit(asked).catch(() => undefined);
       },
       async modify(partName, edits, each, items) {
         const m = current.current;

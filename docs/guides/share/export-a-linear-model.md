@@ -23,12 +23,9 @@ The input is `tau`, the output `phi`. Without a controller, the arm falls at the
 
 ## Export the matrices
 
-> [!note] Picture: articula-export-a-linear-model-dialog
-> **Shows:** the export dialog on Linear model, with an operating point.
-> **State:** the model `Pendulum` of this page in a folder `pendulum`; {kbd}`Ctrl E`; **Linear model**, language **Python**, the operating point as it is.
-> **Crop:** the dialog.
-> **Alt:** The export dialog with a language, an operating point and a time.
-> **Caption:** Choose the language and the point around which the model is made linear.
+![The export dialog with a language, an operating point and a time.](../../shots/articula-export-a-linear-model-dialog-light.webp)
+
+*Choose the language and the point around which the model is made linear.*
 
 1. Press {kbd}`Ctrl E` and choose **Linear model**.
 2. Choose the language, here **Python**.

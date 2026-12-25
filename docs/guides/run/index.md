@@ -6,13 +6,9 @@ A simulation computes how the variables of a model change from a start time to a
 
 A model runs when it is **balanced**, which means that it has as many equations as unknowns. Check it first when you have changed its structure; the check is quick and names what is missing.
 
-> [!note] Picture: articula-run-result
-> **Shows:** a model and the curves of its last run.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open in the **Text** view; run once; `x` and `v` ticked; the panel on **Plots**.
-> **Crop:** 16:10, the model, the notch and the Simulate panel.
-> **Place:** Also in `tutorials/index.md`, table *Examples*, row 1, column 2.
-> **Alt:** The text of a model and a plot of a damped oscillation.
-> **Caption:** A mass on a spring, let go 10 cm from rest: the model, and what it does in ten seconds.
+![The text of a model and a plot of a damped oscillation.](../../shots/articula-run-result-light.webp)
+
+*A mass on a spring, let go 10 cm from rest: the model, and what it does in ten seconds.*
 
 ## Topics
 

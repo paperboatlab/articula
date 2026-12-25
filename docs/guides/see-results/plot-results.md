@@ -36,12 +36,9 @@ Some behaviour shows best without time. For the mass on a spring, *02 Mass-sprin
 1. Press **+** and choose **x–y**.
 2. Tick `x`, then `v`. The first goes across, the second up.
 
-> [!note] Picture: articula-plot-results-xy
-> **Shows:** the velocity over the position: a spiral.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once; **+ New plot**, **x–y**, `x` across and `v` up; the panel on **Plots**.
-> **Crop:** the Simulate panel.
-> **Alt:** A plot of velocity over position: a spiral that winds in towards the origin.
-> **Caption:** Velocity over position. The spiral winds in towards the point where the mass is at rest.
+![A plot of velocity over position: a spiral that winds in towards the origin.](../../shots/articula-plot-results-xy-light.webp)
+
+*Velocity over position. The spiral winds in towards the point where the mass is at rest.*
 
 Each turn of the spiral is one swing. Every turn is smaller than the one before, and in the middle the mass would be at rest. The pickers above the plot change what stands on each axis.
 

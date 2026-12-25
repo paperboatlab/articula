@@ -2,13 +2,9 @@
 
 A battery charges a capacitor through a resistor. You draw the circuit from parts of the library, without writing an equation, and plot how the voltage of the capacitor climbs to that of the battery.
 
-> [!note] Picture: articula-rc-circuit-diagram
-> **Shows:** the finished circuit.
-> **State:** the finished model `RC` of this page in the **Diagram** view, fitted; nothing selected.
-> **Crop:** 16:10, the diagram.
-> **Place:** Also in `tutorials/index.md`, table *Tutorials*, column 1, and in `index.md`, table *Featured examples*, column 1.
-> **Alt:** The diagram of a circuit: a source, a resistor, a capacitor and a ground in a loop.
-> **Caption:** The finished circuit. The notch says that it is balanced.
+![The diagram of a circuit: a source, a resistor, a capacitor and a ground in a loop.](../shots/articula-rc-circuit-diagram-light.webp)
+
+*The finished circuit. The notch says that it is balanced.*
 
 ## Before you start
 
@@ -72,12 +68,9 @@ The plot has three curves. Articula chose them itself: the voltage of the capaci
 
 3. In the list below the plot, open `C1` and `R1` and untick `i` in both.
 
-> [!note] Picture: articula-rc-circuit-plot
-> **Shows:** the voltage of the capacitor, and the list of variables.
-> **State:** `RC` with R 1k, C 1m and V 5, run to 5 s once; only `C1.v` ticked; the panel on **Plots**.
-> **Crop:** the Simulate panel.
-> **Alt:** A plot of a voltage that rises to 5 V, and the variables below it.
-> **Caption:** The capacitor charges to 5 V. After one second it has 63 % of it.
+![A plot of a voltage that rises to 5 V, and the variables below it.](../shots/articula-rc-circuit-plot-light.webp)
+
+*The capacitor charges to 5 V. After one second it has 63 % of it.*
 
 The voltage climbs fast at first and then more and more slowly. After one second it is 3.16 V, 63 % of the 5 V of the battery. That is the time constant of the circuit, R · C = 1000 Ω · 0.001 F = 1 s. At the end of the run, 4.97 V are reached.
 

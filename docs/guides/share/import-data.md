@@ -19,12 +19,9 @@ J_load = 0.06
 2. Choose the file. **Into** is the model itself.
 3. Compare the old values with the new ones, and press **Import parameters**.
 
-> [!note] Picture: articula-import-data-parameters
-> **Shows:** the import dialog with old and new values side by side.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; {menu}`Model > Import > Parameters…`; the file `measured.toml` of this page chosen.
-> **Crop:** the dialog.
-> **Alt:** The import dialog with a list of parameters, their old values and their new ones.
-> **Caption:** Old and new values side by side, before anything changes.
+![The import dialog with a list of parameters, their old values and their new ones.](../../shots/articula-import-data-parameters-light.webp)
+
+*Old and new values side by side, before anything changes.*
 
 Run the model again. The load now ends at 20.8 rad/s instead of 20, because the motor constant `k` is smaller.
 
@@ -61,12 +58,9 @@ A model of the tank is fed with it like this:
 
 The output `y` of the table has one element for each column that you chose, and `y[1]` is the first. In the text, the wire is `connect(inflow.y[1], tank.q_in);`.
 
-> [!note] Picture: articula-import-data-table
-> **Shows:** the import dialog with the columns of a data file.
-> **State:** the model `Filling` of this page with the part `tank`; {menu}`Model > Import > Data table…`; the file `inflow.csv` of this page chosen, **Hold**, name `inflow`.
-> **Crop:** the dialog.
-> **Alt:** The import dialog with the columns of a file and how to go between the rows.
-> **Caption:** Choose the columns, and how the signal goes from one row to the next.
+![The import dialog with the columns of a file and how to go between the rows.](../../shots/articula-import-data-table-light.webp)
+
+*Choose the columns, and how the signal goes from one row to the next.*
 
 Run it for 600 seconds and plot `h` under **tank**. The level rises to 0.87 m in the first three minutes, falls while the pump is slow, and has its peak of 1.05 m after eight minutes:
 

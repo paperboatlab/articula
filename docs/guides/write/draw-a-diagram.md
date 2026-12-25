@@ -2,14 +2,9 @@
 
 On a diagram you build a model from finished parts. You place the parts and join their connectors with wires; every part brings its own equations, and every wire adds the ones that join them. Articula writes all of it into the model's text.
 
-> [!note] Picture: articula-draw-a-diagram-canvas
-> **Shows:** a wire selected on a diagram, with its bends.
-> **State:** the finished model `RC` of the tutorial *Build an RC circuit from parts* (`V1.V` 5, `R1.R` 1k, `C1.C` 1m), open in the **Diagram** view, fitted; the wire from `C1.n` to `V1.n` selected.
-> **Labels:** 1 the views, 2 a part, 3 the selected wire, 4 text, rectangle and line, 5 the map of the diagram.
-> **Crop:** the diagram.
-> **Place:** Also in `reference/interface.md`, section *The model*, after its first paragraph.
-> **Alt:** A diagram with one wire selected and small squares on it.
-> **Caption:** Drag a square on the selected wire to move that stretch.
+![A diagram with one wire selected and small squares on it.](../../shots/articula-draw-a-diagram-canvas-light.webp)
+
+*Drag a square on the selected wire to move that stretch.*
 
 ## Place a part
 
@@ -39,12 +34,9 @@ Click a wire to select it (3). It gets a small square on each of its stretches: 
 
 ## Put a part into a wire
 
-> [!note] Picture: articula-draw-a-diagram-quick-add
-> **Shows:** the quick add box with a word typed.
-> **State:** the finished model `RC` of the tutorial *Build an RC circuit from parts* (`V1.V` 5, `R1.R` 1k, `C1.C` 1m), open in the **Diagram** view, fitted; the wire from `R1.n` to `C1.p` selected; {kbd}`/` pressed and `inductor` typed.
-> **Crop:** the box and the wire under it.
-> **Alt:** A search box over a diagram with a list of parts.
-> **Caption:** With a wire selected, the part goes into the wire.
+![A search box over a diagram with a list of parts.](../../shots/articula-draw-a-diagram-quick-add-light.webp)
+
+*With a wire selected, the part goes into the wire.*
 
 Select a wire, press {kbd}`/` and type the name of the part. The line under the list says what is going to happen, here *Insert L1: R1.n -> p, n -> C1.p*. {kbd}`Enter` cuts the wire, places the part and joins both ends to it. When a part doesn't fit into the wire, the line says why.
 

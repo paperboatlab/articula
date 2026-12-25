@@ -2,12 +2,9 @@
 
 A run can end before its stop time, or not start at all. A card above the plot then says when and why. If the run had begun, the curves show what happened until then. Most stopped runs have one of three causes: a limit that the model sets itself, a value that an equation can't take, or a start that doesn't fit. This page shows an example of each, and one of a run that never ends.
 
-> [!note] Picture: articula-fix-a-stopped-run-card
-> **Shows:** the card of a run that stopped early.
-> **State:** the model `Tank` of this page, run to 100 s; it stops when the tank overflows.
-> **Crop:** the Simulate panel.
-> **Alt:** A card that says that the simulation stopped, with the message of the model and three keys.
-> **Caption:** The card says when the run stopped and why. Its first key plots the variables of the condition.
+![A card that says that the simulation stopped, with the message of the model and three keys.](../../shots/articula-fix-a-stopped-run-card-light.webp)
+
+*The card says when the run stopped and why. Its first key plots the variables of the condition.*
 
 ## Read the card
 

@@ -34,12 +34,9 @@ An equation isn't an instruction. It says that both sides are equal, not that on
 
 Nobody writes every equation again for each model. Here is the same cup, put together from three parts of the Modelica Standard Library:
 
-> [!note] Picture: articula-models-and-text-parts
-> **Shows:** a cup of coffee built from three parts.
-> **State:** the model `CoffeeParts` of this page in the **Diagram** view, fitted; nothing selected.
-> **Crop:** the diagram.
-> **Alt:** A heat capacitor, a thermal conductor and a fixed temperature, wired in a row.
-> **Caption:** The coffee, its cup and the room: three parts, two wires.
+![A heat capacitor, a thermal conductor and a fixed temperature, wired in a row.](../shots/articula-models-and-text-parts-light.webp)
+
+*The coffee, its cup and the room: three parts, two wires.*
 
 ```modelica
 model CoffeeParts "The same cup, made of parts from the library"

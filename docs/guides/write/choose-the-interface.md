@@ -2,13 +2,9 @@
 
 Another program sees your model as a block: pins at its sides, a few properties, and nothing of what is inside. This page shows how you choose the pins and the properties. Do it before you [[guides/share/export-a-station|export a station]] or an [[guides/share/export-an-fmu|FMU]].
 
-> [!note] Picture: articula-choose-the-interface-sheet
-> **Shows:** the variables of a tank, with its input and output.
-> **State:** the model `Tank` of the tutorial *Control a model in Simplicial*; {kbd}`Alt V`; the tab **variables**.
-> **Crop:** the sheet.
-> **Place:** Also in `reference/interface.md`, section *Variables sheet*, after its first paragraph.
-> **Alt:** A list of the variables of a tank, with its entry points.
-> **Caption:** The Variables sheet lists what the model declares. Inputs and outputs are under **Entry points**.
+![A list of the variables of a tank, with its entry points.](../../shots/articula-choose-the-interface-sheet-light.webp)
+
+*The Variables sheet lists what the model declares. Inputs and outputs are under **Entry points**.*
 
 ## What becomes what
 
@@ -50,12 +46,9 @@ The names of parameters are what other people will see, so make them clear befor
 
 ## Choose the properties
 
-> [!note] Picture: articula-choose-the-interface-pins
-> **Shows:** the block that Paperboat shows for the tank, with its pins.
-> **State:** the same model; the tab **paperboat**; `A` passed through, `k` off.
-> **Crop:** the sheet.
-> **Alt:** The block of a tank with an input at the left and an output at the right, and a list of its parameters.
-> **Caption:** The block as Simplicial draws it. Each pin has a side and a position.
+![The block of a tank with an input at the left and an output at the right, and a list of its parameters.](../../shots/articula-choose-the-interface-pins-light.webp)
+
+*The block as Simplicial draws it. Each pin has a side and a position.*
 
 The tab **paperboat** of the sheet lists the parameters with a key at the right of each. **passthrough** makes the parameter a property: whoever uses the station can change `A` without Articula. **off** keeps the value inside the model; in the text, the parameter becomes `protected`. Public parameters that the model inherits become properties too, though this list leaves them out.
 

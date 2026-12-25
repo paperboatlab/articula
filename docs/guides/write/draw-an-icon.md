@@ -2,13 +2,9 @@
 
 The icon is the picture of a class when it is a part of something else: on a diagram, and as a station in Simplicial. You draw it from a few shapes in the **Icon** view, and place the connectors at its edges.
 
-> [!note] Picture: articula-draw-an-icon-view
-> **Shows:** the icon of a tank in the Icon view, with its panel.
-> **State:** `Tanks.Tank` of the tutorial *Make two tanks and a pipe* in the **Icon** view; the blue rectangle of the water selected.
-> **Labels:** 1 the tools, 2 grid and snap, 3 the shape's properties, 4 the layers, 5 the connectors, 6 the icon on a light and on a dark background.
-> **Crop:** the Icon view and the panel at its right.
-> **Alt:** The icon of a tank, and beside it a panel with drawing tools and the properties of a shape.
-> **Caption:** The icon of `Tank`. The selected shape is the water.
+![The icon of a tank, and beside it a panel with drawing tools and the properties of a shape.](../../shots/articula-draw-an-icon-view-light.webp)
+
+*The icon of `Tank`. The selected shape is the water.*
 
 ## Draw the shapes
 

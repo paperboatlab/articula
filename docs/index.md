@@ -25,8 +25,9 @@ Articula is an editor for Modelica, a language for models made of equations. You
 
 ## Featured examples
 
-| **[[tutorials/rc-circuit\|Build an RC circuit from parts]]** | **[[tutorials/pendulum\|Build a pendulum in 3D]]** | **[[tutorials/station-for-simplicial\|Control a model in Simplicial]]** |
+| ![The diagram of a circuit: a source, a resistor, a capacitor and a ground in a loop.](shots/articula-rc-circuit-diagram-light.webp) |  |  |
 | --- | --- | --- |
+| **[[tutorials/rc-circuit\|Build an RC circuit from parts]]** | **[[tutorials/pendulum\|Build a pendulum in 3D]]** | **[[tutorials/station-for-simplicial\|Control a model in Simplicial]]** |
 | Place four parts, wire them, and plot how the capacitor charges. | Put a bar on a joint, let it swing, and slow it down with friction. | Make a tank a block in a flow, and let a controller hold its level. |
 
 ## Related information

@@ -6,13 +6,9 @@ Articula works in one folder at a time. Its models show in **Files**, and what y
 
 A **library** is a package that somebody else made, such as the Modelica Standard Library with its two thousand ready parts. Libraries are installed once and are there in every folder.
 
-> [!note] Picture: articula-organise-files
-> **Shows:** Files with a package unfolded.
-> **State:** the example *03 Tank loop* copied to a folder `tank-loop`; the packages `Basics` and `Basics.Interfaces` unfolded; `Loop` open in the **Diagram** view.
-> **Crop:** Files and the diagram.
-> **Place:** Also in `reference/interface.md`, section *Files*, after its first paragraph.
-> **Alt:** A package with models, a record, a function and a connector in Files, and the diagram of its top model.
-> **Caption:** The package `Basics` in Files. The letter tells the kind of each class.
+![A package with models, a record, a function and a connector in Files, and the diagram of its top model.](../../shots/articula-organise-files-light.webp)
+
+*The package `Basics` in Files. The letter tells the kind of each class.*
 
 ## Topics
 

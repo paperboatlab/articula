@@ -30,13 +30,9 @@ In a folder under Git, a letter at the end of a row marks a class that changed s
 - Straight after, press **Undo** in the message, or {kbd}`Ctrl Z` while Files has the focus. The last 50 steps in Files (deletes, renames, moves and new files) can be undone one by one.
 - Later, open the **⋮** menu of Files and choose **Trash (n)…**, then **Restore**. If a newer class has the name by now, rename that one first. Otherwise the old class comes back beside it as `Tank (restored)`. Give it a name of its own with **Rename…**.
 
-> [!note] Picture: articula-manage-files-trash
-> **Shows:** the trash with two deleted models.
-> **State:** the example *03 Tank loop* copied to a folder `tank-loop`; `Control` and `Gain` moved to the trash; Files' **⋮** and **Trash (2)…**.
-> **Crop:** the dialog.
-> **Place:** Also in `reference/interface.md`, section *Trash*, after its first paragraph.
-> **Alt:** The trash with two models and keys to restore or delete them.
-> **Caption:** Deleted models stay in the trash of a folder for 30 days.
+![The trash with two models and keys to restore or delete them.](../../shots/articula-manage-files-trash-light.webp)
+
+*Deleted models stay in the trash of a folder for 30 days.*
 
 **×** beside a file and **Empty trash…** in the same dialog remove files for good; both ask first.
 

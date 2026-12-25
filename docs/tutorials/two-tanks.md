@@ -2,13 +2,9 @@
 
 Two tanks stand side by side, and a pipe joins them at the floor. You write the tank and the pipe yourself, give them icons, and wire them on a diagram like parts of a library. The water runs from the fuller tank to the other until both levels are the same.
 
-> [!note] Picture: articula-two-tanks-diagram
-> **Shows:** two tanks joined by a pipe, with icons drawn in the Icon view.
-> **State:** the finished model `Tanks.TwoTanks` of this page in the **Diagram** view, fitted; nothing selected.
-> **Crop:** 16:10, the diagram.
-> **Place:** Also in `tutorials/index.md`, table *Tutorials*, column 3.
-> **Alt:** The diagram of two tanks joined by a pipe.
-> **Caption:** The finished model: two tanks and a pipe, each written on this page.
+![The diagram of two tanks joined by a pipe.](../shots/articula-two-tanks-diagram-light.webp)
+
+*The finished model: two tanks and a pipe, each written on this page.*
 
 ## Make a package
 
@@ -111,12 +107,9 @@ The notch says **balanced**, with 10 equations for 10 unknowns.
 2. Press {kbd}`Ctrl R`.
 3. The plot has the two levels and a pressure, `P1.a.p`, which is thousands of times larger. In the list below, open `P1` and untick `a.p`.
 
-> [!note] Picture: articula-two-tanks-plot
-> **Shows:** the levels of the two tanks meeting.
-> **State:** `Tanks.TwoTanks` run once to 300 s; `T1.h` and `T2.h` ticked; the panel on **Plots**.
-> **Crop:** the Simulate panel.
-> **Alt:** A plot of two levels that meet.
-> **Caption:** The water runs from the fuller tank to the other until the levels are equal.
+![A plot of two levels that meet.](../shots/articula-two-tanks-plot-light.webp)
+
+*The water runs from the fuller tank to the other until the levels are equal.*
 
 At first 15 litres run through the pipe each second. After a minute the levels are at 1.41 m and 0.79 m, and as the difference shrinks, so does the flow. After five minutes both stand at one metre.
 

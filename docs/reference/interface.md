@@ -12,6 +12,10 @@ What all apps of Paperboat share, such as the menus, the search, the trash and t
 
 The model stands in the middle, and what you need for it around it.
 
+![The Articula window with the diagram of an electric circuit and a plot of a voltage.](../shots/articula-getting-started-window-light.webp)
+
+*An electric circuit after a run: its parts in the middle, the voltage of its capacitor at the right.*
+
 | Part | What it is for | Show and hide |
 | --- | --- | --- |
 | The bar | The menus (1), the folder or hub (2), and at its right end a few keys (8) | |
@@ -64,6 +68,10 @@ Task: [[guides/organise/open-and-save|Open and save models]].
 ## Files
 
 The classes of the folder or hub as a tree, packages with their classes inside, and the other files below them. A letter tells the kind of a class: **M** model, **B** block, **C** connector or class, **R** record, **F** function, **T** type. A package has a box. A model in a subfolder that is no package stands among the other files, as `Tank.mo`, with the same menu. What another program writes into the folder shows up by itself.
+
+![A package with models, a record, a function and a connector in Files, and the diagram of its top model.](../shots/articula-organise-files-light.webp)
+
+*The package `Basics` in Files. The letter tells the kind of each class.*
 
 | At the top of the panel | What it does |
 | --- | --- |
@@ -124,6 +132,10 @@ Task: [[guides/organise/manage-libraries|Install Modelica libraries]].
 
 The middle of the window. Every open model has a tab with the letter of its kind, as in Files, and the views (1) stand at the right of the tabs. A class offers those that fit its kind.
 
+![A diagram with one wire selected and small squares on it.](../shots/articula-draw-a-diagram-canvas-light.webp)
+
+*Drag a square on the selected wire to move that stretch.*
+
 | View | What it shows | For |
 | --- | --- | --- |
 | **Diagram** | The parts and the wires between them | models and blocks |
@@ -162,6 +174,10 @@ Tasks: [[guides/write/draw-a-diagram|Draw a diagram]], [[guides/write/edit-as-te
 
 The small panel at the foot of the model. It opens when you point at it or press {kbd}`Ctrl .`, and by itself when a run starts.
 
+![The open notch with Simulate, the stop time and the solver, beside a plot.](../shots/articula-simulate-done-light.webp)
+
+*The notch after a run, ready for the next one. The line above the plot says how long this run took.*
+
 | Control | What it does |
 | --- | --- |
 | **Simulate** (1), **Stop** | Starts a run, as {kbd}`Ctrl R` does, and ends it |
@@ -193,13 +209,9 @@ Tasks: [[guides/run/simulate|Simulate a model]], [[guides/run/check-a-model|Chec
 
 The panel at the right. It shows what OpenModelica makes of the model, and below it the plots and results of the runs. On the **Icon** view it holds the drawing tools.
 
-> [!note] Picture: articula-interface-simulate
-> **Shows:** Source and Simulate after two runs.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once, then re-simulated with `d` = 2; the panel on **Both**; two plots.
-> **Labels:** 1 source, both or plots, 2 the flat model or the C++, 3 the plots, 4 time or x–y, 5 **CSV**, 6 the runs, 7 the filter, 8 the parameters, 9 the variables.
-> **Crop:** the panel.
-> **Alt:** The flat model, a plot of two runs, and a list of variables and parameters.
-> **Caption:** Source and Simulate after two runs.
+![The flat model, a plot of two runs, and a list of variables and parameters.](../shots/articula-interface-simulate-light.webp)
+
+*Source and Simulate after two runs.*
 
 | Control | What it does |
 | --- | --- |
@@ -226,6 +238,10 @@ Tasks: [[guides/see-results/plot-results|Plot results]], [[guides/run/change-par
 ## Variables sheet
 
 The list of what the model declares and what it inherits, and its look as a Paperboat block. {kbd}`Alt V` opens it over the right panel.
+
+![A list of the variables of a tank, with its entry points.](../shots/articula-choose-the-interface-sheet-light.webp)
+
+*The Variables sheet lists what the model declares. Inputs and outputs are under **Entry points**.*
 
 | On **variables** | What it does |
 | --- | --- |
@@ -285,6 +301,10 @@ Task: [[guides/run/check-a-model|Check a model]].
 
 {menu}`Model > New class…` ({kbd}`Ctrl Shift N`) makes a model, a block, a connector, a record or a function.
 
+![The dialog New class with a name, five kinds, a package and a preview of the text.](../shots/articula-make-a-class-new-class-light.webp)
+
+*A model `Valve` in the package `Tanks`. The preview shows the text that Articula writes.*
+
 | Field | What it takes |
 | --- | --- |
 | **name** | A name of letters, digits and `_` that starts with a letter |
@@ -325,6 +345,10 @@ Task: [[guides/write/use-a-library-class|Start from a library class]].
 
 A double click on a part opens all its parameters, in the tabs and groups that the authors of its class chose.
 
+![The dialog of an inertia with its moment of inertia and the start values of its angle and speed.](../shots/articula-set-parameters-dialog-light.webp)
+
+*A double click opens every parameter of a part, with its start values.*
+
 | Control | What it does |
 | --- | --- |
 | A field | Takes a number or an expression, which may call a function such as `sqrt(2)`. While it is empty, it shows the value of the class in grey |
@@ -359,6 +383,10 @@ Task: [[guides/organise/manage-libraries|Install Modelica libraries]].
 
 {menu}`Model > Simulation setup…`, or the solver in the notch, says how a model is solved and what a run writes.
 
+![The Simulation setup dialog with the solver, the tolerance, the number of output intervals and the start time.](../shots/articula-set-up-a-simulation-dialog-light.webp)
+
+*The first tab holds what matters for most runs.*
+
 | Control | What it does |
 | --- | --- |
 | **General** | The solver, the tolerance, the output intervals and the start time |
@@ -389,6 +417,10 @@ Asks before an export writes over a file that is there. **Replace** writes it, *
 ## Trash
 
 The classes that you deleted in Files, the newest first. It opens from **⋮** in Files. A folder keeps them for 30 days, a hub for as long as **Keep in Trash** in its settings says.
+
+![The trash with two models and keys to restore or delete them.](../shots/articula-manage-files-trash-light.webp)
+
+*Deleted models stay in the trash of a folder for 30 days.*
 
 | Control | What it does |
 | --- | --- |

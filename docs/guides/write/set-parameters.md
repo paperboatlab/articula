@@ -4,12 +4,9 @@ A part from a library comes with default values, and most models need others. Yo
 
 ## Type a value
 
-> [!note] Picture: articula-set-parameters-popover
-> **Shows:** the popover of a selected resistor.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open in the **Diagram** view; `resistor` clicked once.
-> **Crop:** the part and its popover.
-> **Alt:** A resistor on a diagram with its values in a popover.
-> **Caption:** One click on a part shows its values. The resistance follows the model's parameter `R`.
+![A resistor on a diagram with its values in a popover.](../../shots/articula-set-parameters-popover-light.webp)
+
+*One click on a part shows its values. The resistance follows the model's parameter `R`.*
 
 1. Click the part.
 2. Type the value in its field. `1000` and `1k` mean the same: a field reads the prefixes p, n, u, m, k, M, G and T.
@@ -36,13 +33,9 @@ Choose **=** beside a field to join it to a parameter. The list shows the parame
 
 ## Set start values and everything else
 
-> [!note] Picture: articula-set-parameters-dialog
-> **Shows:** the dialog of a turning mass, with its start values.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; `load` double-clicked.
-> **Crop:** the dialog.
-> **Place:** Also in `reference/interface.md`, section *A part's parameters*, after its first paragraph.
-> **Alt:** The dialog of an inertia with its moment of inertia and the start values of its angle and speed.
-> **Caption:** A double click opens every parameter of a part, with its start values.
+![The dialog of an inertia with its moment of inertia and the start values of its angle and speed.](../../shots/articula-set-parameters-dialog-light.webp)
+
+*A double click opens every parameter of a part, with its start values.*
 
 Double-click the part to open all its parameters, in the tabs and groups that its authors chose, each with its unit and a few words of explanation. **×** beside a value goes back to that of the class.
 

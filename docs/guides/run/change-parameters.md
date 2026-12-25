@@ -2,13 +2,9 @@
 
 After a first run you can try other parameter values without building the model again. The second run starts at once, and the plot keeps the first beside it, so you see what the change did.
 
-> [!note] Picture: articula-change-parameters-runs
-> **Shows:** two runs with different damping, and the changed parameter.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; run once, then `d` set to 2 under **Parameters** and **Re-simulate** pressed; `x` ticked; the panel on **Plots**.
-> **Labels:** 1 the runs, 2 the changed parameter, 3 **Keep in model**.
-> **Crop:** the Simulate panel.
-> **Alt:** Two oscillations in one plot, the earlier one dashed, and the parameter d below.
-> **Caption:** With four times the damping the mass comes to rest sooner. The run before is dashed.
+![Two oscillations in one plot, the earlier one dashed, and the parameter d below.](../../shots/articula-change-parameters-runs-light.webp)
+
+*With four times the damping the mass comes to rest sooner. The run before is dashed.*
 
 ## Try a value
 

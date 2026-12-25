@@ -2,13 +2,9 @@
 
 Most models run well with the settings Articula starts with. Open **Simulation setup** when a curve looks coarse, a run is slow, or you want to know how far to trust the numbers.
 
-> [!note] Picture: articula-set-up-a-simulation-dialog
-> **Shows:** the Simulation setup dialog on its first tab.
-> **State:** the example *02 Mass-spring-damper* copied to a folder `spring`, `MassSpringDamper` open; {menu}`Model > Simulation setup…`; tab **General**, with DASSL, 1e-6 and 500 output intervals; **Keep in the model** on.
-> **Crop:** the dialog.
-> **Place:** Also in `reference/interface.md`, section *Simulation setup*, after its first paragraph.
-> **Alt:** The Simulation setup dialog with the solver, the tolerance, the number of output intervals and the start time.
-> **Caption:** The first tab holds what matters for most runs.
+![The Simulation setup dialog with the solver, the tolerance, the number of output intervals and the start time.](../../shots/articula-set-up-a-simulation-dialog-light.webp)
+
+*The first tab holds what matters for most runs.*
 
 {menu}`Model > Simulation setup…` opens the dialog, and so does the chip in the notch, which shows the solver and the tolerance, for example *DASSL · 1e-6*.
 

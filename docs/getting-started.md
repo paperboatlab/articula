@@ -4,14 +4,9 @@ Articula is the Paperboat app for physical modelling. You write the equations of
 
 On this page you write a model of a cup of coffee that cools down, run it, try a better cup and save the result. It takes about ten minutes, and the first start of OpenModelica takes a few more.
 
-> [!note] Picture: articula-getting-started-window
-> **Shows:** the whole window with an electric circuit: its diagram in the middle, the voltage of the capacitor at the right.
-> **State:** a folder `circuits` with the finished model `RC` of the tutorial *Build an RC circuit from parts* (`V1.V` 5, `R1.R` 1k, `C1.C` 1m), open in the **Diagram** view, fitted; run once to 5 s; `C1.v` ticked, nothing else; nothing selected; Source and Simulate on **Both** with **Flat model**.
-> **Labels:** 1 menu bar, 2 the folder, 3 Files and Library, 4 the views, 5 the model, 6 the notch, 7 Source and Simulate, 8 the keys at the right end of the bar (Check, Console, OpenModelica, messages, panels).
-> **Crop:** whole window.
-> **Place:** Also in `reference/interface.md`, section *The window*, after its first paragraph.
-> **Alt:** The Articula window with the diagram of an electric circuit and a plot of a voltage.
-> **Caption:** An electric circuit after a run: its parts in the middle, the voltage of its capacitor at the right.
+![The Articula window with the diagram of an electric circuit and a plot of a voltage.](shots/articula-getting-started-window-light.webp)
+
+*An electric circuit after a run: its parts in the middle, the voltage of its capacitor at the right.*
 
 ## The Articula window
 
@@ -76,13 +71,9 @@ A thermos cup loses its heat three times more slowly.
 
 The program is built already, so the second run takes a moment. The plot shows both cups: the new run solid, the one before dashed (1). In the thermos cup the coffee still has 70 °C after ten minutes.
 
-> [!note] Picture: articula-getting-started-result
-> **Shows:** two cooling curves in one plot, and the parameters under it.
-> **State:** the model `Coffee` of this page run to 3600 s, then `tau` set to 1800 under **Parameters** and **Re-simulate** pressed; `T` ticked; the panel on **Plots**.
-> **Labels:** 1 the two runs, 2 the parameter `tau`, 3 the **CSV** key.
-> **Crop:** the Simulate panel.
-> **Alt:** A plot with two falling curves, the earlier one dashed, and a list of parameters below it.
-> **Caption:** The solid curve is the thermos cup, the dashed one the run before.
+![A plot with two falling curves, the earlier one dashed, and a list of parameters below it.](shots/articula-getting-started-result-light.webp)
+
+*The solid curve is the thermos cup, the dashed one the run before.*
 
 To make the new value part of the model, click `tau` again and press **Keep in model**.
 

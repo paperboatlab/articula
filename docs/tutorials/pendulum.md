@@ -42,12 +42,9 @@ Choose **Diagram**. The three parts stand in a row. Draw two wires:
 1. From the right connector of `world` to the left one of `joint`.
 2. From the right connector of `joint` to the left one of `arm`.
 
-> [!note] Picture: articula-pendulum-diagram
-> **Shows:** the parts of the pendulum, wired.
-> **State:** `Pendulum` at the end of the first stage in the **Diagram** view, fitted; nothing selected.
-> **Crop:** the diagram.
-> **Alt:** The diagram of a pendulum: the world, a joint and a body.
-> **Caption:** The world, a joint and a body: three parts make a pendulum.
+![The diagram of a pendulum: the world, a joint and a body.](../shots/articula-pendulum-diagram-light.webp)
+
+*The world, a joint and a body: three parts make a pendulum.*
 
 A wire between such parts is a rigid joint. The left side of the joint can't move, because it sits on the world, and the arm moves with its right side.
 

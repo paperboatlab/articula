@@ -2,13 +2,9 @@
 
 Everything you write in Modelica is a class: a model, a block, a connector, a record, a function or a package. Make a plain model when you start something small. Use the dialog **New class** when you need another kind of class, or want the class in a package together with the parts it belongs to.
 
-> [!note] Picture: articula-make-a-class-new-class
-> **Shows:** the dialog **New class**, filled in.
-> **State:** the package `Tanks` of the tutorial *Make two tanks and a pipe* open; {kbd}`Ctrl Shift N`; name `Valve`, kind **model**, package `Tanks`.
-> **Crop:** the dialog.
-> **Place:** Also in `reference/interface.md`, section *New class*, after its first paragraph.
-> **Alt:** The dialog New class with a name, five kinds, a package and a preview of the text.
-> **Caption:** A model `Valve` in the package `Tanks`. The preview shows the text that Articula writes.
+![The dialog New class with a name, five kinds, a package and a preview of the text.](../../shots/articula-make-a-class-new-class-light.webp)
+
+*A model `Valve` in the package `Tanks`. The preview shows the text that Articula writes.*
 
 ## Make a model
 

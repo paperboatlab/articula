@@ -1087,9 +1087,12 @@ export function Simulate({
         ...inPlace(s, withBuildSaid(s.run, result), picksOf(m)),
         list,
         open: kept?.run ?? 0,
-        ...(kept && (isNew || !s.figure.picked.includes(kept.run))
-          ? { figure: choose(stay.length ? s.figure : NO_FIGURE, [...stay, kept.run]) }
-          : {}),
+        // somebody else's run opens no figure, and none comes up with it on another tab: the next tick takes it there
+        ...(!using && !(figureOpen && m === view && s.figure.picked.length)
+          ? { figure: NO_FIGURE }
+          : kept && (isNew || !s.figure.picked.includes(kept.run))
+            ? { figure: choose(stay.length ? s.figure : NO_FIGURE, [...stay, kept.run]) }
+            : {}),
         ...(result.rebuilt !== false && using && own ? { built: shape } : {}),
         ran: tookOf(using ?? {}, result.unused),
         error: "",

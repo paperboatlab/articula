@@ -139,6 +139,46 @@ test("two files' models of one name each have their own run, and a run lands in 
   }
 });
 
+test("somebody else's run opens no figure, also when one is open on another tab", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = tempDir("articula-their-run-");
+  const browser = await launch();
+  try {
+    const url = await buildPage("sameName", dir);
+    const page = await browser.newPage();
+    await page.goto(url);
+    const [one, two] = ["/lab/one/Tank.mo", "/lab/two/Tank.mo"];
+    type Win = { show: (file: string) => void; release: () => void; hear: (run: SharedRun) => void };
+    const show = (file: string) => page.evaluate((f) => (window as unknown as Win).show(f), file);
+    const figure = page.getByRole("region", { name: "Run 1", exact: true });
+    await press(page);
+    await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+    await page.evaluate(() => (window as unknown as Win).release());
+    await figure.waitFor(); // one's own run opens its figure
+    await show(two);
+    await figure.waitFor({ state: "hidden" });
+    await page.evaluate(
+      (file) =>
+        (window as unknown as Win).hear({
+          ...{ n: 1, model: "Tank", file, stop: 1, stage: "done" },
+          ...{ who: { name: "Ada", color: 2 }, mine: false },
+        }),
+      two,
+    );
+    await levelOf(page).getByText("0.7").waitFor(); // its variables are read
+    await page.waitForTimeout(500);
+    assert.equal(await figure.isVisible(), false, "Ada's run opened a figure");
+    // one's own figure is as it was
+    await show(one);
+    await figure.waitFor();
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a tab draws the curve of its own model, whatever the one before it was called", {
   skip: skipPage,
   timeout: 120_000,

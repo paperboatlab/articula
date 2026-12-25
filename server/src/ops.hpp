@@ -170,7 +170,7 @@ json op_diagram(Omc& omc, const json& in);
 json op_components(Omc& omc, const json& in);
 std::string page_call(Omc& omc, const std::string& expr);
 // The text of the file `source`, which has the class `model`, with the page's edits `calls` made in it: its calls to omc,
-// what put_back was given for an undo of a Delete, `{graphic}` as add_graphic has it and `{icon}` as set_icon. And
+// what put_back was given for an undo of a Delete, `{graphic}` as set_graphic has it and `{icon}` as set_icon. And
 // `{on, file, calls}`, an undo of what was saved: what the text `on` is with `calls`, for what `file` is; both are texts
 // a save gave the names of (kept_text). Nullopt: they can't be made there.
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls);
@@ -182,7 +182,7 @@ std::string kept_text(std::string text);
 // read that, and says a message's line as the file has it.
 bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::optional<std::string>& file);
 json op_put_back(Omc& omc, const json& in);
-json op_add_graphic(Omc& omc, const json& in);
+json op_set_graphic(Omc& omc, const json& in);
 json op_draw(const json& in);
 json op_set_icon(Omc& omc, const json& in);
 json op_generate(Omc& omc, const json& in, const Session& session);

@@ -391,9 +391,7 @@ export async function readByCalls(
     .op<OwnIcon & { connectors?: StudioModel["connectors"] }>("icon", { class: name })
     .catch((): OwnIcon => ({}));
   // its own Diagram(graphics), read without evaluating the class
-  const { art: diagram } = await omc
-    .op<{ art?: ArtLayer[] }>("diagram", { class: name })
-    .catch(() => ({ art: [] as ArtLayer[] }));
+  const diagram = await diagramOf(omc, name);
   return {
     name,
     ...(file ? { file } : {}),
@@ -403,7 +401,7 @@ export async function readByCalls(
     ...(vars.length ? { vars } : {}),
     entries,
     ...iconOf(own),
-    ...(diagram?.length ? { diagram } : {}),
+    ...diagram,
     connectors,
     ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
@@ -433,6 +431,14 @@ function iconExtentOf(own: OwnIcon, written?: number[][]): Pick<StudioModel, "ic
 
 /** The model's icon as the server's `icon` answered it, for either way of reading a model. `iconBases`: how the shapes of
  *  its base classes, the first ones in it, are written; without them set_icon takes those for the class's own. */
+/** The class's own Diagram(graphics), read without evaluating the class, and their words. */
+async function diagramOf(omc: OmcCalls, name: string): Promise<Pick<StudioModel, "diagram" | "drawn">> {
+  const { art = [], words } = await omc
+    .op<{ art?: ArtLayer[]; words?: string[] }>("diagram", { class: name })
+    .catch(() => ({ art: [], words: undefined }));
+  return art.length ? { diagram: art, ...(words ? { drawn: words } : {}) } : {};
+}
+
 function iconOf(own: OwnIcon, written?: number[][]): Pick<StudioModel, "icon" | "iconBases" | "iconExtent"> {
   return {
     ...(own.icon ? { icon: own.icon } : {}),
@@ -652,9 +658,7 @@ async function fromInstance(
   const stopTime = stopTimeOf(inst) ?? 1;
   const own = await omc.op<OwnIcon>("icon", { class: name }).catch((): OwnIcon => ({}));
   // its own Diagram(graphics), when it has any: the server's `diagram` reads them as it reads a class's Icon
-  const diagram = inst.annotation?.Diagram?.graphics?.length
-    ? (await omc.op<{ art: ArtLayer[] }>("diagram", { class: name }).catch(() => ({ art: [] }))).art
-    : [];
+  const diagram = inst.annotation?.Diagram?.graphics?.length ? await diagramOf(omc, name) : {};
   return {
     name,
     ...(file ? { file } : {}),
@@ -665,7 +669,7 @@ async function fromInstance(
     entries,
     ...iconOf(own, inst.annotation?.Icon?.coordinateSystem?.extent),
     connectors,
-    ...(diagram.length ? { diagram } : {}),
+    ...diagram,
     ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
   };

@@ -299,6 +299,47 @@ test("each edit of the diagram is in the file and on the other's diagram, and on
   }
 });
 
+test("a text that one puts on the diagram is reworded, moved and deleted by the other", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { ada, ben, close, errors, disk } = await twoOnRig();
+  const text = (p: Page) => p.locator(".react-flow__node-drawing");
+  const press = async (p: Page, how: "click" | "dblclick") => {
+    const box = (await text(p).boundingBox())!;
+    await p.mouse[how](box.x + box.width / 2, box.y + box.height / 2);
+  };
+  try {
+    const before = disk();
+    await graphic(ada, "Text on the diagram");
+    await text(ben).waitFor();
+    const at = disk().match(/Text\(extent = \{\{(-?\d+), /)![1]!;
+
+    await press(ben, "dblclick");
+    const field = ben.getByRole("textbox", { name: "Text on the diagram" });
+    await field.fill("The valve");
+    await field.press("Enter");
+    assert.ok(await until(() => /textString = "The valve"/.test(disk())), disk());
+    await ada.locator(".diagram-art text", { hasText: "The valve" }).waitFor();
+
+    const box = (await text(ben).boundingBox())!;
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await drag(ben, from, { x: from.x + 40, y: from.y });
+    assert.ok(await until(() => !disk().includes(`Text(extent = {{${at}, `)), disk());
+    assert.ok(await until(async () => (await seen(ada)).join() === (await seen(ben)).join()), "both have it there");
+
+    await ben.keyboard.press("Delete");
+    assert.ok(await until(() => disk() === before), disk());
+    assert.ok(await until(async () => (await text(ada).count()) === 0), "gone from Ada's diagram");
+    await ben.locator(".canvas").focus();
+    await ben.keyboard.press("ControlOrMeta+z");
+    assert.ok(await until(() => /textString = "The valve"/.test(disk())), disk());
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
 test("parts one adds right after another each have a name and a place of their own (#626)", {
   skip,
   timeout: 90_000,

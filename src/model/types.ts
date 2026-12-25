@@ -9,6 +9,7 @@ export type Rgb = [number, number, number] | null;
 export type Xy = [number, number];
 export type ArtGraphic = {
   t: "Line" | "Polygon" | "Rectangle" | "Ellipse" | "Text";
+  at?: number; // of a model's own Diagram: its place in the list there
   visible?: string;
   origin?: Xy;
   rotation?: number;
@@ -97,6 +98,8 @@ export type StudioModel = {
   iconBases?: object[];
   connectors: Connectors;
   diagram?: ArtLayer[]; // its own Diagram(graphics): a note, a frame, drawn under the parts
+  /** The Modelica words of each of them, by its place there; absent where they can't be changed one by one. */
+  drawn?: string[];
   undrawn?: Undrawn; // counted from what omc says; absent when everything is drawn as written
   stopTime?: number; // the model's experiment(StopTime) (omc's getSimulationOptions; 1 without one)
 };
@@ -122,7 +125,7 @@ export type ExportResult = {
 
 export interface StudioApi {
   model: StudioModel;
-  selection: string[]; // component names or "R1.n" port paths
+  selection: string[]; // component names, "R1.n" port paths, or drawingId's for the diagram's graphics
   status: OmcStatus;
   /** An example opened in place (paperboat#75): why nothing can be changed, else undefined. Views show
    *  their edits off; the store refuses them anyway. */

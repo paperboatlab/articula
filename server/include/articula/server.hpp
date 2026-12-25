@@ -111,7 +111,7 @@ struct Session {
 // One articula/0 message handled; returns the reply (empty for a message that wants none).
 std::string handle(Omc& omc, const std::string& message, const Session& session = {});
 
-// T, ▭, ╱ (add_graphic): a Text, Rectangle or Line at (x, y), in the diagram's units.
+// T, ▭, ╱ (set_graphic): a Text, Rectangle or Line at (x, y), in the diagram's units.
 std::string new_graphic(const std::string& tool, double x, double y);
 
 // The MSL icons the `icon` op imported, kept between launches (#97): reading a class's icon up its bases takes

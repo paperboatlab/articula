@@ -379,7 +379,7 @@ TEST_CASE("a page on another folder or hub than the open one reads and writes no
       {{"op", "save"}, {"model", "Tank"}},
       {{"op", "save"}, {"model", "Tank"}, {"file", tank}, {"content", "model Tank end Tank;\n"}},  // the Text view's
       {{"op", "set_icon"}, {"model", "Tank"}, {"icon", json::object()}},
-      {{"op", "add_graphic"}, {"model", "Tank"}, {"tool", "rect"}, {"x", 0}, {"y", 0}},
+      {{"op", "set_graphic"}, {"model", "Tank"}, {"graphic", {{"tool", "rect"}, {"x", 0}, {"y", 0}}}},
       {{"op", "omc"}, {"expr", "addComponent(probe, Real, Tank)"}},
       {{"op", "open"}, {"file", (a / "Tank.mo").string()}},  // it would switch back under the other window
       {{"op", "read_file"}, {"file", tank}},
@@ -433,7 +433,7 @@ TEST_CASE("an edit or a save names the file its class was read from", "[articula
   const json icon = op(omc, {{"op", "icon"}, {"class", "Tank"}})["result"]["icon"];
   const std::vector<json> asked = {
       {{"op", "omc"}, {"expr", "addComponent(probe, Real, Tank)"}},
-      {{"op", "add_graphic"}, {"tool", "rect"}, {"x", 0}, {"y", 0}},
+      {{"op", "set_graphic"}, {"graphic", {{"tool", "rect"}, {"x", 0}, {"y", 0}}}},
       {{"op", "set_icon"}, {"icon", {{"was", icon}, {"now", icon}}}},
       {{"op", "save"}},
   };

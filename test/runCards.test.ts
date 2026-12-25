@@ -664,6 +664,35 @@ test("Choose… lists what the run without the variable has, and its own name st
   }
 });
 
+test("what took a variable's place is remembered for the next run, also a model's only one", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runalso-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    // as another day left it: rotor.w in the place of load.w, which the model has no more
+    const plots = [{ name: "Plot 1", kind: "time", picks: ["load.w"], also: { "load.w": ["rotor.w"] } }];
+    await page.evaluate((p) => localStorage.setItem("articula.plots:Drive", JSON.stringify(p)), plots);
+    await page.goto(url);
+    await page.getByRole("group", { name: "Runs" }).getByRole("group", { name: "Drive" }).hover();
+    await page.getByRole("button", { name: "Delete the runs of Drive" }).click();
+    await page.getByText("to see the variables").waitFor();
+    await page.evaluate(() => (window as unknown as Win).rename());
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    await page.evaluate(() => (window as unknown as Win).end());
+    await page.getByRole("region", { name: "Run 5" }).waitFor();
+    await page.locator(".sim-plot").getByText("rotor.w", { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse((await page.evaluate(() => localStorage.getItem("articula.plots:Drive")))!), plots);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a pinned run stands on top, stays in the figure when the model runs again, and is not cleared", {
   skip: skipPage,
   timeout: 120_000,

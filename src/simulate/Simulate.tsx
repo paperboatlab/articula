@@ -1084,7 +1084,7 @@ export function Simulate({
     const now = m === view ? plots : plotsOf(m);
     const at = m === view ? now.indexOf(plot) : 0;
     const only = (lists.current[m]?.length ?? 0) < 2;
-    if (only ? now[at].picks.some((n) => names.includes(n)) : now[at].picks.length) return;
+    if (only ? allNames(now[at]).some((n) => names.includes(n)) : now[at].picks.length) return;
     const next = now.map((p, i) =>
       i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3), also: undefined } : p,
     );

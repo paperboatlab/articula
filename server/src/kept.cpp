@@ -516,32 +516,94 @@ json Kept::lists(const Person& person) const {
   return out;
 }
 
-void Kept::remove(const std::string& of, const std::vector<int>& runs, bool back) {
+fs::path Kept::taken(const Run& run) { return place() / ("del-" + std::to_string(run.order)); }
+
+// The pinned ones of `runs` leave the folder, each as the two files it is, which wait here: when one can't be copied,
+// none is deleted. `lost`: those whose results file is gone, which leave the list for good.
+void Kept::take_out(const std::string& of, const std::vector<int>& runs, std::vector<int>& lost) {
+  struct One {
+    int n;
+    fs::path pin, to;
+  };
+  std::vector<One> all;
+  std::optional<Pins> pins;
+  {
+    std::lock_guard lock(mutex_);
+    for (const int n : runs)
+      if (const Run* run = find(of, n); run && !run->gone && !run->pin.empty())
+        all.push_back({n, run->pin, taken(*run)});
+    pins = pins_;
+  }
+  if (all.empty()) return;
+  if (!pins) throw say("articula.msg.no-folder-open");
+  std::vector<One> there;
+  for (const One& one : all) {
+    if (pins->take(one.pin, one.to)) there.push_back(one);
+    else lost.push_back(one.n);
+  }
+  std::size_t out = 0;
+  try {
+    for (; out < there.size(); ++out) pins->remove(there[out].pin);
+    for (const One& one : all)
+      if (std::ranges::find(lost, one.n) != lost.end()) pins->remove(one.pin);  // its .toml is left
+  } catch (const std::exception&) {
+    while (out--) pins->give_back(there[out].pin, there[out].to);
+    throw;
+  }
+}
+
+// A deleted one is there again: pinned, when it was.
+void Kept::put_back(const std::string& of, int n) {
+  std::optional<Pins> pins;
+  fs::path pin, from;
+  std::string file, model;
+  {
+    std::lock_guard lock(mutex_);
+    Run* run = find(of, n);
+    if (!run || !run->gone) return;
+    if (run->pin.empty()) {
+      run->gone = false;
+      return;
+    }
+    pins = pins_, pin = run->pin, from = taken(*run);
+    file = in_folder(run->about.file), model = run->about.model;
+  }
+  if (!pins) throw say("articula.msg.no-folder-open");
+  const fs::path now = pins->give_back(pin, from);
+  if (!file.empty()) pins->follow(now, file, model);  // its file was renamed or moved meanwhile
+  std::lock_guard lock(mutex_);
+  if (Run* run = find(of, n)) run->pin = now, run->gone = false;
+}
+
+std::vector<int> Kept::remove(const std::string& of, const std::vector<int>& runs, bool back) {
   const std::lock_guard one(pinning_);
-  std::vector<int> pinned;  // to take out of the folder first, or to put into it again
-  bool any = false, missing = false;
-  const auto mark = [&](bool now) {
+  std::vector<int> lost;
+  bool missing = false;
+  if (back) {
+    for (const int n : runs) {
+      {
+        std::lock_guard lock(mutex_);
+        missing = missing || !find(of, n);
+      }
+      put_back(of, n);
+    }
+  } else {
+    take_out(of, runs, lost);
     std::lock_guard lock(mutex_);
     for (const int n : runs) {
       Run* run = find(of, n);
-      missing = missing || (back && !run);
-      if (!run || run->gone != back) continue;
-      if (!now && !run->pin.empty()) run->was_pinned = true, pinned.push_back(n);
-      if (now) run->gone = !back, run->deleted = std::chrono::steady_clock::now(), any = true;
-      if (now && back && std::exchange(run->was_pinned, false)) pinned.push_back(n);
+      if (!run || run->gone) continue;
+      if (std::ranges::find(lost, n) == lost.end()) {
+        run->gone = true, run->deleted = std::chrono::steady_clock::now();
+        continue;
+      }
+      run->pin.clear();
+      drop(runs_[of], static_cast<std::size_t>(run - runs_[of].data()));
     }
-  };
-  if (!back) {
-    mark(false);
-    for (const int n : pinned) set_pin(of, n, false, true);
   }
-  mark(true);
-  if (any && changed) changed(of);
-  if (back && !pinned.empty()) {
-    for (const int n : pinned) set_pin(of, n, true);
-    if (changed) changed(of);
-  }
+  if (changed) changed(of);
   if (missing) throw say("articula.msg.run-gone");
+  return lost;
 }
 
 void Kept::pin(const std::string& of, int n, bool on) {
@@ -557,7 +619,7 @@ void Kept::pin(const std::string& of, int n, bool on) {
 }
 
 // The slow part of it, with pinning_ held: the numbers go through a file of Paperboat's.
-void Kept::set_pin(const std::string& of, int n, bool on, bool deleting) {
+void Kept::set_pin(const std::string& of, int n, bool on) {
   std::optional<Pins> pins;
   fs::path scratch, from;
   json about;
@@ -576,16 +638,9 @@ void Kept::set_pin(const std::string& of, int n, bool on, bool deleting) {
   }
   fs::path pin;
   json more;
-  bool lost = false;
   std::exception_ptr wrong;
   try {
-    json whole;
-    try {
-      whole = result(of, n, {});  // one of another day is read before the folder has it no more
-    } catch (const std::exception&) {
-      if (!deleting) throw;
-      lost = true;  // it can't be read, and there is nothing to bring back
-    }
+    json whole = result(of, n, {});  // one of another day is read before the folder has it no more
     if (on) {
       for (const char* key : kBeside)
         if (whole.contains(key)) about[key] = std::move(whole[key]);
@@ -606,7 +661,6 @@ void Kept::set_pin(const std::string& of, int n, bool on, bool deleting) {
     Run* run = folder == folder_ ? find(of, n) : nullptr;
     if (run) run->busy = false;
     if (run && !wrong) run->pin = pin, run->more = std::move(more);
-    if (run && !wrong && lost) std::erase_if(runs_[of], [&](const Run& r) { return r.n == n; });
   }
   if (wrong) std::rethrow_exception(wrong);
 }

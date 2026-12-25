@@ -271,7 +271,7 @@ export type Actions = {
   /** A model's, each time they change; returns stop. */
   onKeptRuns(fn: (of: string, kept: KeptRuns) => void): () => void;
   /** Deletes some of a model's runs, by their numbers, or brings those back that were. */
-  removeRuns(of: string, runs: number[], back?: boolean): Promise<void>;
+  removeRuns(of: string, runs: number[], back?: boolean): Promise<number[] | void>;
   /** Writes a run into the folder, where it stays, or takes it out again. */
   pinRun(of: string, run: number, pinned: boolean): Promise<void>;
   /** What `simulate` answered of one of them. */
@@ -1787,7 +1787,8 @@ export function useStudioStore(
       runResult: (file, run) => omc.read("run_result", { file, run }),
       runCurves: (file, run, vars, about) => omc.read("run_result", { file, run, vars, about }),
       runPicture: (file, run, name) => omc.read("run_result", { file, run, vars: [name], points: 54 }),
-      removeRuns: async (file, runs, back) => void (await omc.once("runs_remove", { file, runs, back: !!back })),
+      removeRuns: async (file, runs, back) =>
+        (await omc.once<{ lost: number[] }>("runs_remove", { file, runs, back: !!back })).lost,
       pinRun: async (file, run, pinned) => void (await omc.once("run_pin", { file, run, pinned })),
       buildFresh: (of) => onFile(of, () => omc.op<{ fresh: boolean }>("build_fresh", of)).then((r) => r.fresh),
       async heldInputs(of) {

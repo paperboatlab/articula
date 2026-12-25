@@ -223,7 +223,7 @@ TEST_CASE("a deleted run can be brought back until it makes room for a new one",
   CHECK(numbers(kept, "Drive").size() == 21);
   told = 0;
   kept.remove("Tank", {1});
-  CHECK(told == 0);
+  CHECK(told == 1);  // nothing went, and the list is as it was
   // the same again is a run of its own when the one before was deleted
   kept.remove("Drive", {21});
   json again = a_run(21);

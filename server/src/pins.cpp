@@ -223,6 +223,15 @@ std::string why(const std::exception& e) {
   return system ? system->code().message() : e.what();
 }
 
+// `stem`, or with the first of -2, -3, … that neither of its two files has in `folder`.
+std::string free_name(const files::Beneath& folder, const std::string& stem) {
+  std::string name = stem;
+  for (int n = 2; folder.in(name + ".pbr").what() != What::nothing || folder.in(name + ".toml").what() != What::nothing;
+       ++n)
+    name = stem + "-" + std::to_string(n);
+  return name;
+}
+
 constexpr std::uintmax_t kMostAbout = std::uintmax_t{16} << 20;  // of a .toml that is read
 
 }  // namespace
@@ -304,11 +313,7 @@ Pins::Pin Pins::put(const json& about, const json& result, const fs::path& scrat
   std::optional<files::Beneath> there;
   try {
     const files::Beneath folder = at(dir_ / model);
-    std::string name = stem.str();
-    const auto taken = [&] {
-      return folder.in(name + ".pbr").what() != What::nothing || folder.in(name + ".toml").what() != What::nothing;
-    };
-    for (int n = 2; taken(); ++n) name = stem.str() + "-" + std::to_string(n);
+    const std::string name = free_name(folder, stem.str());
     write_csv(csv.file, result);
     // in the shell's quotes, with nothing in it that they don't hold
 #ifdef _WIN32
@@ -358,8 +363,39 @@ void Pins::follow(const fs::path& file, const std::string& in_folder, const std:
   const files::Beneath toml = at(file).beside(file.stem().string() + ".toml");
   if (toml.what() != What::file) return;
   json about = to_json(toml::parse(toml.whole()));
+  if (about.value("model", "") == model && about.value("file", "") == in_folder) return;  // it says so: as it is
   about["model"] = model, about["file"] = in_folder;
   toml.put(as_text(about));
+}
+
+bool Pins::take(const fs::path& file, const fs::path& to) const {
+  try {
+    const files::Beneath pbr = at(file);
+    if (pbr.what() == What::nothing) return false;
+    write_file(fs::path(to).replace_extension(".pbr"), pbr.whole());
+    write_file(fs::path(to).replace_extension(".toml"), pbr.beside(file.stem().string() + ".toml").whole());
+    return true;
+  } catch (const std::exception& e) {
+    throw say("articula.msg.cannot-write", {{"path", in_folder(file)}, {"why", why(e)}});
+  }
+}
+
+fs::path Pins::give_back(const fs::path& file, const fs::path& from) const {
+  try {
+    const files::Beneath folder = at(file.parent_path());
+    folder.make_folder();
+    const std::string name = free_name(folder, file.stem().string());
+    for (const char* ending : {".pbr", ".toml"}) {
+      const files::Beneath one = folder.in(name + ending);
+      if (!one.put(read_whole(fs::path(from).replace_extension(ending)), {.only_new = true}))
+        throw say("articula.msg.already-exists", {{"path", in_folder(one.at())}});
+    }
+    return folder.in(name + ".pbr").at();
+  } catch (const Said&) {
+    throw;
+  } catch (const std::exception& e) {
+    throw say("articula.msg.cannot-write", {{"path", in_folder(file)}, {"why", why(e)}});
+  }
 }
 
 void Pins::remove(const fs::path& file) const {

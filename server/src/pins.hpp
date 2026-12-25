@@ -31,6 +31,11 @@ class Pins {
   // The `result` of one as it was given.
   nlohmann::json read(const std::filesystem::path& file, const std::filesystem::path& scratch) const;
   void remove(const std::filesystem::path& file) const;
+  // The two files of one as they are, byte for byte, into `to`.pbr and `to`.toml, outside the folder. False: its .pbr
+  // is gone, and there is nothing to take.
+  bool take(const std::filesystem::path& file, const std::filesystem::path& to) const;
+  // Those two back where they were, or under the next name that is free: where the .pbr is now.
+  std::filesystem::path give_back(const std::filesystem::path& file, const std::filesystem::path& from) const;
   // One's model is `model` in `in_folder` from now on, a file of the folder: its .toml says so, where it is.
   void follow(const std::filesystem::path& file, const std::string& in_folder, const std::string& model) const;
 

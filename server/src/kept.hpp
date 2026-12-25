@@ -80,8 +80,9 @@ class Kept {
   nlohmann::json result(const std::string& of, int run, const Person& person, const nlohmann::json& vars = nullptr,
                         int points = 0, bool about = false);
   // Deletes some of a model's runs, or brings those back that were; a deleted one doesn't count among the newest
-  // `kRuns`. Brought back, one that made room meanwhile: run-gone.
-  void remove(const std::string& of, const std::vector<int>& runs, bool back = false);
+  // `kRuns`. A pinned one leaves the folder as the two files it is, and comes back as those. Returns the pinned ones
+  // whose results file was gone: there is nothing to bring back. Brought back, one that made room meanwhile: run-gone.
+  std::vector<int> remove(const std::string& of, const std::vector<int>& runs, bool back = false);
   // Pins a run, which writes it into the folder, or unpins it: it is one of the others again.
   void pin(const std::string& of, int run, bool on);
   // Another folder is opened: none of the last one's is kept, and those pinned in this one are there.
@@ -106,7 +107,6 @@ class Kept {
     std::chrono::steady_clock::time_point deleted = {};
     std::filesystem::path pin = {};  // where the folder has it, when pinned: `file` can then be empty until it is read
     nlohmann::json more = {};        // of a pinned one, what its file here has beside the curves
-    bool was_pinned = false;         // when it was deleted
     bool busy = false;               // being pinned or unpinned: it makes no room meanwhile
   };
   static nlohmann::json row(const Run& run, const Person& person);
@@ -118,12 +118,15 @@ class Kept {
   const Run* first_to_go(std::uint64_t order, bool copies = false) const;
   void let_go(const Run& run, std::set<std::string>& told);
   std::set<std::string> make_room(std::uint64_t order, bool copies = false);
+  void take_out(const std::string& of, const std::vector<int>& runs, std::vector<int>& lost);
+  void put_back(const std::string& of, int run);
   bool bring(const std::string& of, int run);
-  void set_pin(const std::string& of, int run, bool on, bool deleting = false);
+  void set_pin(const std::string& of, int run, bool on);
   void forget();
   std::string in_folder(const std::string& file) const;
   std::string file_there(const nlohmann::json& about) const;
   std::filesystem::path place();
+  std::filesystem::path taken(const Run& run);  // where a deleted pinned run's two files wait, but for their endings
 
   const std::uintmax_t most_;
   const std::chrono::milliseconds undo_;

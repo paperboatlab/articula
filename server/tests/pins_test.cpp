@@ -199,9 +199,36 @@ TEST_CASE("a pinned run that is deleted leaves the folder, and Undo brings it ba
   fs::remove(lab.dir / "Drive" / "run-1-2026-12-25-130000.pbr");
   CHECK(refused([&] { kept.result("Drive", 1, {}); }) == "articula.msg.pin-unread");
   CHECK(refused([&] { kept.pin("Drive", 1, false); }) == "articula.msg.pin-unread");
-  kept.remove("Drive", {1});
+  CHECK(kept.remove("Drive", {1}) == std::vector<int>{1});  // nothing to bring back
   CHECK(numbers(kept, "Drive").empty());
   CHECK(lab.files(lab.folder).empty());
+  CHECK(refused([&] { kept.remove("Drive", {1}, true); }) == "articula.msg.run-gone");
+}
+
+TEST_CASE("Delete takes a pinned run's two files as they are, and Undo puts the same bytes back", "[kept][pins]") {
+  const Lab lab;
+  mo::Kept kept;
+  kept.open(lab.pins(), lab.folder);
+  kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(1));
+  kept.pin("Drive", 1, true);
+  const fs::path pbr = lab.dir / "Drive" / "run-1-2026-12-25-130000.pbr",
+                 toml = fs::path(pbr).replace_extension(".toml");
+  std::ofstream(pbr, std::ios::binary | std::ios::app) << "# as another app left it\n";
+  const std::string results = mo::read_whole(pbr), about = mo::read_whole(toml);
+  lab.says("false", "false");  // Paperboat can't read it just now
+  kept.open(lab.pins(), lab.folder);
+  CHECK(kept.remove("Drive", {1}).empty());
+  CHECK(lab.files(lab.folder).empty());
+  kept.remove("Drive", {1}, true);
+  REQUIRE(lab.files(lab.dir).size() == 2);
+  CHECK(mo::read_whole(pbr) == results);
+  CHECK(mo::read_whole(toml) == about);
+  // what can't be copied isn't deleted
+  fs::permissions(pbr, fs::perms::none);
+  CHECK(refused([&] { kept.remove("Drive", {1}); }) == "articula.msg.cannot-write");
+  fs::permissions(pbr, fs::perms::owner_all);
+  CHECK(lab.files(lab.dir).size() == 2);
+  CHECK(numbers(kept, "Drive") == std::vector<int>{1});
 }
 
 TEST_CASE("looking at a pinned run costs no run that isn't pinned, and its copy makes room first", "[kept][pins]") {

@@ -901,8 +901,8 @@ json op_run_result(const json& in, const Session& session) {
 }
 
 json op_runs_remove(const json& in) {
-  server_state().kept.remove(in.value("file", ""), in.value("runs", std::vector<int>{}), in.value("back", false));
-  return json::object();
+  return {{"lost", server_state().kept.remove(in.value("file", ""), in.value("runs", std::vector<int>{}),
+                                              in.value("back", false))}};
 }
 
 json op_run_pin(const json& in) {

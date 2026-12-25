@@ -118,6 +118,7 @@ json op_close_workspace(Omc& omc);
 json op_about();
 json op_apps();
 json op_sessions();
+json op_list();
 
 // ── git.cpp: The folder's Git state, read without the folder's own settings.
 
@@ -233,7 +234,7 @@ json op_uses(Omc& omc, const json& in);
 json op_package_check(const json& in);
 json op_package_install(const json& in);
 json op_package_install_state(const json& in);
-json op_open_packages();
+json op_open_packages(const json& in);
 json op_package_make(const json& in);
 // What `uses(Buildings(version = "10.0.0"), Modelica)` names in a model file's text: each library, with its version, else ""
 std::vector<std::pair<std::string, std::string>> uses_in(const std::string& text);

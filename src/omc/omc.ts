@@ -617,8 +617,10 @@ export class OmcClient {
     if (msg.op === "runtime" && msg.id === undefined) {
       // the engine's news (paperboat#663), also each line of the machine being made
       const event = (msg as { event?: unknown }).event;
-      // not the lines: they go to the page that asked for the machine, which listens already
-      if ((event as { event?: unknown } | undefined)?.event !== "machine.progress")
+      // not the lines: they go to the page that asked for the machine, which listens already; nor that Paperboat's list
+      // changed: who comes after asks for it
+      const said = (event as { event?: unknown } | undefined)?.event;
+      if (said !== "machine.progress" && said !== "list.changed")
         this.runtimeHeard = [...this.runtimeHeard.slice(-19), event];
       for (const l of this.runtimeListeners) l(event);
       return;

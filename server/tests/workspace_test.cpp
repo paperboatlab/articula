@@ -283,9 +283,32 @@ TEST_CASE("the hub's other apps: the CLI's apps and sessions, another app's page
   CHECK(op(omc, {{"op", "app_open"}, {"app", "x; rm"}, {"root", root}, {"path", "notes/step 1.md"}})["ok"] == false);
   CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "../x.md"}})["ok"] == false);
   CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "gone.md"}})["ok"] == false);
+  // with no file, the app on the folder; with no folder either, its Start page
+  fs::remove(store.home.parent_path() / "app-open-root");
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}})["result"]["url"] ==
+        "http://127.0.0.1:30474");
+  std::getline(std::ifstream(store.home.parent_path() / "app-open-root"), asked);
+  CHECK(asked == root);
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}})["result"]["url"] == "http://127.0.0.1:30475");
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"path", "notes/step 1.md"}})["ok"] == false);
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
   CHECK(op(omc, {{"op", "apps"}})["result"] == json::array());
   CHECK(op(omc, {{"op", "sessions"}})["result"] == json::array());
+}
+
+TEST_CASE("list: Paperboat's list for Ctrl K, null from a Paperboat that has none", "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  CHECK(op(omc, {{"op", "list"}})["result"][0]["id"] == "app:malachite");
+  const fs::path older = store.home.parent_path() / "older-paperboat";
+  std::ofstream(older) << "#!/bin/sh\n"
+                       << "echo '{\"error\": \"no command '\\''list'\\'' \", \"msg\": \"paperboat.msg.no-command\"}'\n"
+                       << "exit 2\n";
+  fs::permissions(older, fs::perms::owner_all);
+  setenv("PAPERBOAT_BIN", older.c_str(), 1);
+  CHECK(op(omc, {{"op", "list"}})["result"].is_null());
+  setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
+  CHECK(op(omc, {{"op", "list"}})["result"].is_null());
 }
 
 TEST_CASE("results_app: the app that wrote a results file, as Paperboat reads it", "[articula]") {

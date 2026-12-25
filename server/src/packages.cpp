@@ -391,10 +391,14 @@ json op_package_install_state(const json& in) {
   return out;
 }
 
-// Find in Packages… (a need no index has): the Paperboat Launcher on its Packages page.
-json op_open_packages() {
+// Find in Packages… (a need no index has): the Paperboat Launcher on its Packages page; or on Apps, where Ctrl K's app
+// that isn't installed is.
+json op_open_packages(const json& in) {
+  const std::string page = in.value("page", "packages");
+  if (page != "packages" && page != "apps")
+    throw say("articula.msg.bad-request", {{"why", "open_packages: packages or apps"}});
   const fs::path log = private_file("launcher");
-  const int code = run_paperboat({"launcher", "--page", "packages"}, log, {}, std::chrono::seconds(20));
+  const int code = run_paperboat({"launcher", "--page", page}, log, {}, std::chrono::seconds(20));
   std::ifstream f(log);
   const std::string why((std::istreambuf_iterator<char>(f)), {});
   f.close();

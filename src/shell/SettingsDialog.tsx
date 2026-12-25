@@ -23,6 +23,12 @@ import { MENUS } from "./menus.ts";
 
 type General = ComponentProps<typeof GeneralSettings>;
 
+/** The pages with settings of their own, for Ctrl K (the kit's settingItems). */
+export const SETTING_PAGES = [
+  { id: "general", label: "General" },
+  { id: "editor", label: "Editor" },
+];
+
 export function SettingsDialog({
   settings,
   set,

@@ -471,6 +471,7 @@ const std::map<std::string, Op>& ops() {
       {"open_simplicial", {.run = route(op_open_simplicial), .disk_only = true, .anywhere = true}},
       {"apps", {.run = route(op_apps), .disk_only = false, .anywhere = true}},
       {"sessions", {.run = route(op_sessions), .disk_only = false, .anywhere = true}},
+      {"list", {.run = route(op_list), .disk_only = true, .anywhere = true}},
       {"app_open", {.run = route(op_app_open), .disk_only = false, .anywhere = true}},
       {"results_app", {.run = route(op_results_app), .disk_only = true}},
       {"uses", {.run = route(op_uses), .disk_only = false}},

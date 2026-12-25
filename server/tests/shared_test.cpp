@@ -136,6 +136,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "example_open",
       "hub_files",
       "hubs",
+      "list",
       "make_machine",
       "manage_runtimes",
       "open_folder",
@@ -753,6 +754,7 @@ TEST_CASE("a guest hears how the container engine does, not why it failed nor wh
         json{{"event", "runtime.pulling"}, {"runtime", "julia@1.11.9"}, {"backend", "podman"}});
   CHECK(told({{"event", "runtime.pulling"}, {"runtime", "fortran@1.0"}}).is_null());
   CHECK(told({{"event", "packages.native_only"}, {"runtime", "omc@1.27"}, {"project", secret}}).is_null());
+  CHECK(told({{"event", "list.changed"}}).is_null());
 }
 
 TEST_CASE("a guest's examples are Paperboat's and the hub's own, and Copy takes no other", "[shared]") {

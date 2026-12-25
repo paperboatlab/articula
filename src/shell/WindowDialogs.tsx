@@ -43,8 +43,9 @@ import { ConsoleDialog } from "./ConsoleDialog.tsx";
 import { LibraryModal } from "./Dialogs.tsx";
 import { failed, HELP, toast } from "./docs.ts";
 import { useIsGuest } from "./guest.ts";
-import { firstSteps } from "./menus.ts";
+import { startWith } from "./menus.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
+import type { usePaperboatRows } from "./paperboatRows.ts";
 import { SettingsDialog } from "./SettingsDialog.tsx";
 
 export type WindowDialogsProps = {
@@ -59,8 +60,9 @@ export type WindowDialogsProps = {
   dialogs: DialogsView;
   editor: EditorSettings;
   example: PlaceExample | null;
-  exampleFooter: (sel: SearchItem | undefined) => string | undefined;
+  exampleSays: (sel: SearchItem | undefined) => string | undefined;
   exportWhy: string;
+  fromPaperboat: ReturnType<typeof usePaperboatRows>;
   helpProvider: HelpProvider;
   hub: AppHub | undefined;
   offerAdapter: (o: Offer) => ExampleOfferAdapter;
@@ -106,8 +108,9 @@ export function WindowDialogs(o: WindowDialogsProps) {
     dialogs,
     editor,
     example,
-    exampleFooter,
+    exampleSays,
     exportWhy,
+    fromPaperboat,
     helpProvider,
     hub,
     offerAdapter,
@@ -247,11 +250,12 @@ export function WindowDialogs(o: WindowDialogsProps) {
               sel?.group === "Parts" && !sel.disabled && !sel.description ? (
                 <PartSays key={sel.id} omc={omc} cls={sel.id} />
               ) : (
-                exampleFooter(sel)
+                exampleSays(sel)
               )
             }
-            start={firstSteps(searchItems)}
+            start={startWith(searchItems)}
             extra={() => indexRow(classes)}
+            guide={(query) => dispatch({ type: "dialogs/help", query })}
             onClose={() => closeDialog("search")}
           />
         </HelpScope>
@@ -270,6 +274,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
           />
         </HelpScope>
       )}
+      {fromPaperboat.offer && <HelpScope id={HELP["example-offer"]}>{fromPaperboat.offer}</HelpScope>}
       {/* the first run's offer of the index's Modelica Standard Library (paperboat's QA of P8, B4), once omc is up */}
       <MslOffer omc={omc} ready={status.state === "ready"} show={show} />
     </>

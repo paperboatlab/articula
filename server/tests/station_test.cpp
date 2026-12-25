@@ -145,10 +145,21 @@ TEST_CASE("a model whose states change, or with a parameter an initial equation 
                     Catch::Matchers::ContainsSubstring("its states change while it runs") &&
                         Catch::Matchers::ContainsSubstring("a Spherical joint") &&
                         !Catch::Matchers::ContainsSubstring("STATESET"));
-  const std::string turned = put_in(init_flat("initial equation\n  r.R_inv = turned(r.R);\n"), "  Real w(",
-                                    "  protected parameter Real r.R_inv[1](unit = \"1\", fixed = false);\n  Real w(");
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", turned),
-                    Catch::Matchers::ContainsSubstring("an initial equation gives the parameter r.R_inv its value"));
+  const auto with_inverse = [](const std::string& initial) {
+    return put_in(init_flat("initial equation\n  " + initial + ";\n"), "  Real w(",
+                  "  protected parameter Real r.R_inv[1](unit = \"1\", fixed = false);\n  Real w(");
+  };
+  const std::string turned = with_inverse("r.R_inv = turned(r.R)");
+  // nothing reads it: neither it nor its equation is needed
+  CHECK(mo::ode_from_dae(xml, "Init", turned) == mo::ode_from_dae(xml, "Init", init_flat("")));
+  const std::string known = "</variablesList>\n</knownVariables>";
+  const std::string read =
+      put_in(put_in(xml, known, R"(<variable id="2" name="r.R_inv[1]" variability="parameter"></variable>)" + known),
+             "(-k) * x", "(-r.R_inv[1]) * x");
+  // given by its own equation, or by one for another variable
+  for (const auto& flat : {turned, with_inverse("w = 1.0")})
+    CHECK_THROWS_WITH(mo::ode_from_dae(read, "Init", flat),
+                      Catch::Matchers::ContainsSubstring("an initial equation gives the parameter r.R_inv its value"));
   // the free body's parameter z_0_fixed is none
   CHECK_NOTHROW(mo::ode_from_dae(
       xml, "Init", put_in(init_flat(""), "  Real w(", "  parameter Boolean b.z_0_fixed = false;\n  Real w(")));
@@ -165,6 +176,143 @@ TEST_CASE("a model whose station would be singular at its start is refused, one 
   CHECK_THROWS_WITH(mo::ode_from_dae(flat, "Init", init_flat("")),
                     Catch::Matchers::ContainsSubstring("its equations for o, w are solved together") &&
                         Catch::Matchers::ContainsSubstring("stop at its start"));
+}
+
+// MultiBody's own maximum with no event, which its springs and other line forces have for their length, and what omc
+// makes of its derivatives.
+TEST_CASE("the maximum without an event of MultiBody's line forces is a station's too", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");
+  const std::string max = "Modelica.Mechanics.MultiBody.Frames.Internal.maxWithoutEvent";
+  const auto with = [&](const std::string& call) {
+    return mo::ode_from_dae(put_in(xml, "(-k) * x", "(-k) * " + call), "Init", init_flat(""));
+  };
+  CHECK(with(max + "(x, 0.1)").find("std::fmax(x[1], 0.1)") != std::string::npos);
+  CHECK(with(max + "_d(x, 0.1, k, 0.0)").find("((x[1]) > (0.1) ? (p_.k) : (0.0))") != std::string::npos);
+  CHECK(with(max + "_dd(x, 0.1, 1.0, 2.0, k, 0.0)").find("((x[1]) > (0.1) ? (p_.k) : (0.0))") != std::string::npos);
+}
+
+// Two unknowns that only say where the parts are close a chain; with others the set is solved as ever.
+TEST_CASE("a torn set that only says where the parts are is a closed chain", "[articula]") {
+  std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init: o + w^3 = x
+  const std::string plain = mo::ode_from_dae(xml, "Init", init_flat(""));
+  CHECK(plain.find("solve_newton(torn_") != std::string::npos);
+  CHECK(plain.find("kChains") == std::string::npos);
+  for (const std::string start : {"1.0", "0.3"}) {
+    const std::string value = "<initialValue string=\"" + start + "\">\n";
+    xml = put_in(xml, value, "<unit string=\"&quot;rad&quot;\">\n</unit>\n" + value);
+  }
+  const std::string code = mo::ode_from_dae(xml, "Init", init_flat(""));
+  CHECK(code.find("if (!close_chain(0, torn_") != std::string::npos);
+  CHECK(code.find("constexpr const char* kChainNames[] = {\"the closed chain that ") != std::string::npos);
+  CHECK(code.find("discrete() = discrete_start(state(), p_, props);") != std::string::npos);
+}
+
+// A closed chain's equations have several solutions, and it is in the one that goes on from its last place (#799):
+// kept, whatever the step, and said when there is none. The solver compiled here as the station compiles it.
+TEST_CASE("a closed chain goes on from its last place, at every step, and says where it can't", "[articula]") {
+#ifdef _WIN32
+  SKIP("compiles with the host's c++");
+#endif
+  if (std::system("command -v c++ >/dev/null 2>&1") != 0) SKIP("no c++ on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "chain.cpp") << "#include <algorithm>\n#include <array>\n#include <cmath>\n#include <cstdio>\n"
+                                      "#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
+                                   << mo::torn_solver_cpp() << "constexpr std::size_t kChains = 1, kPlaces = 2;\n"
+                                   << mo::chain_solver_cpp() << R"(
+struct Linkage {
+  double a, b, c, g;  // the crank, the rod, the other arm (0: a slider), the ground between the two
+  std::array<double, kPlaces + 2 * kChains> place{};
+  double at = 0.0;  // the crank's angle there
+  int places = 0;
+  bool close(double phi, double* z, Fit& fit) const {
+    const auto residual = [&](const double* q, double* out) {
+      out[0] = a * std::cos(phi) + b * std::cos(q[0]) - (c > 0.0 ? c * std::cos(q[1]) + g : q[1]);
+      out[1] = a * std::sin(phi) + b * std::sin(q[0]) - (c > 0.0 ? c * std::sin(q[1]) : 0.0);
+    };
+    const auto jacobian = [&](const double* q, const double*, double* j) {
+      j[0] = -b * std::sin(q[0]), j[1] = c > 0.0 ? c * std::sin(q[1]) : -1.0;
+      j[2] = b * std::cos(q[0]), j[3] = c > 0.0 ? -c * std::cos(q[1]) : 0.0;
+    };
+    return close_chain(0, z, 2, residual, jacobian, 0.0, fit);
+  }
+  void keep(double phi, const Way& way) {
+    std::copy(way.z.begin(), way.z.end(), place.begin());
+    place[2] = way.fit.det[0], place[3] = std::fmax(place[3], std::fabs(place[2]));
+    at = phi, ++places;
+  }
+  Way go(double phi) const {
+    return follow([&](double part, double* z, Fit& fit) { return close(part == 1.0 ? phi : at + part * (phi - at), z, fit); },
+                  place.data());
+  }
+  // The crank from `from` to `to` in n steps, the first place near q0 and q1: the last place, or where it stopped.
+  void turn(const char* what, double from, double to, int n, double q0, double q1) {
+    Way way;
+    way.z = {q0, q1};
+    way.there = close(from, way.z.data(), way.fit);
+    keep(from, way);
+    double phi = from;
+    for (int i = 1; i <= n; ++i) {
+      const double next = i == n ? to : from + i * (to - from) / n;
+      way = go(next);
+      const double depth = std::fabs(way.fit.det[0]) / place[3];
+      if (!way.there || depth < kFlat) break;
+      phi = next;
+      if (way.steps > kSteps && depth >= kClear) keep(phi, way);
+    }
+    std::printf("%s %.12f %.12f %.12f %d\n", what, phi, way.z[0], way.z[1], places);
+  }
+};
+int main() {
+  const double turns = 1.2 - 6 * std::acos(-1.0);
+  // three turns, in fine steps and in steps of about a radian: a four-bar, one that all but lies flat, a slider-crank
+  for (const int n : {3000, 19}) {
+    Linkage{0.3, 0.6, 0.45, 0.5}.turn("four-bar", 1.2, turns, n, 0.1, 1.0);
+    Linkage{0.3, 0.6, 0.4, 0.5001}.turn("near", 1.2, turns, n, 0.1, 1.0);
+    Linkage{0.3, 0.6, 0.0, 0.0}.turn("slider", 1.2, turns, n, -0.5, 0.6);
+  }
+  // it folds flat at 0, where it could go on in two ways; and a dead point, where the rod and the arm are in line
+  Linkage{0.3, 0.6, 0.4, 0.5}.turn("fold", 1.2, -1.2, 2400, 0.1, 1.0);
+  Linkage{0.35, 0.6, 0.4, 0.5}.turn("dead", 1.2, -1.2, 24000, 0.1, 1.0);
+}
+)";
+  const std::string q = "'" + dir.string() + "'";
+  REQUIRE(std::system(("c++ -std=c++20 -O2 -Wall -Wextra -Wshadow -Werror -o " + q + "/chain " + q + "/chain.cpp > " +
+                       q + "/cc.log 2>&1")
+                          .c_str()) == 0);
+  REQUIRE(std::system((q + "/chain > " + q + "/out.txt").c_str()) == 0);
+  struct Line {
+    double phi = 0, rod = 0, arm = 0;
+    int places = 0;
+  };
+  std::map<std::string, std::vector<Line>> lines;
+  std::ifstream out(dir / "out.txt");
+  std::string what;
+  for (Line one; out >> what >> one.phi >> one.rod >> one.arm >> one.places;) lines[what].push_back(one);
+  const double three_turns = 1.2 - 6 * std::acos(-1.0);
+  for (const std::string name : {"four-bar", "near", "slider"}) {
+    INFO(name);
+    REQUIRE(lines[name].size() == 2);
+    const Line fine = lines[name][0], coarse = lines[name][1];
+    CHECK(fine.phi == Catch::Approx(three_turns).margin(1e-9));  // all three turns, in 3000 steps and in 19
+    CHECK(coarse.phi == Catch::Approx(three_turns).margin(1e-9));
+    CHECK(coarse.rod == Catch::Approx(fine.rod).margin(1e-9));
+    CHECK(coarse.arm == Catch::Approx(fine.arm).margin(1e-9));
+  }
+  // after whole turns each is where it began: the rod and the arm in the first solution there is above the ground
+  CHECK(lines["four-bar"][0].rod == Catch::Approx(0.211167153670).margin(1e-9));
+  CHECK(lines["four-bar"][0].arm == Catch::Approx(1.121672243845).margin(1e-9));
+  CHECK(lines["slider"][0].arm ==
+        Catch::Approx(0.3 * std::cos(1.2) + std::sqrt(0.36 - std::pow(0.3 * std::sin(1.2), 2))).margin(1e-9));
+  // flat at 0, where it could go on in two ways: it stops there
+  REQUIRE(lines["fold"].size() == 1);
+  CHECK(lines["fold"][0].phi > 0.0);
+  CHECK(lines["fold"][0].phi < 0.01);
+  // the rod and the arm in line: cos phi = (a^2 + g^2 - (b - c)^2) / (2 a g)
+  REQUIRE(lines["dead"].size() == 1);
+  CHECK(lines["dead"][0].phi == Catch::Approx(std::acos((0.35 * 0.35 + 0.25 - 0.04) / 0.35)).margin(2e-4));
+  fs::remove_all(dir);
 }
 
 TEST_CASE("a private parameter is no prop, one of a class the model extends neither", "[articula]") {
@@ -1482,6 +1630,207 @@ end Knot;
       worst = std::abs(v - it->second), at = t;
   INFO("the largest difference, " << worst << ", is at t = " << at << " s");
   CHECK(worst < 1e-9);
+  fs::remove_all(dir);
+}
+
+// Closed chains of bodies (#799): a slider-crank whose rod is bent (a FixedRotation) and whose slider hangs on a spring,
+// and a four-bar.
+static const char* kSliderCrank = R"(model SliderCrank
+  inner Modelica.Mechanics.MultiBody.World world;
+  Modelica.Mechanics.MultiBody.Joints.Revolute crank(stateSelect = StateSelect.always, phi(start = 1.2, fixed = true), w(start = 12, fixed = true));
+  Modelica.Mechanics.MultiBody.Joints.Revolute pin(phi(start = -1.7));
+  Modelica.Mechanics.MultiBody.Joints.Prismatic slide(s(start = 0.6));
+  Modelica.Mechanics.MultiBody.Joints.RevolutePlanarLoopConstraint wrist;
+  Modelica.Mechanics.MultiBody.Parts.BodyBox arm(r = {0.3, 0, 0}, width = 0.03);
+  Modelica.Mechanics.MultiBody.Parts.BodyBox rod(r = {0.3, 0, 0}, width = 0.03);
+  Modelica.Mechanics.MultiBody.Parts.FixedRotation bend(r = {0.3, 0, 0}, n = {0, 0, 1}, angle = 20);
+  Modelica.Mechanics.MultiBody.Parts.Body load(m = 1, r_CM = {0, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation post(r = {1.2, 0.2, 0});
+  Modelica.Mechanics.MultiBody.Forces.SpringDamperParallel spring(c = 200, d = 2, s_unstretched = 0.4);
+  Modelica.Blocks.Interfaces.RealOutput phi(unit = "rad") = crank.phi;
+  Modelica.Blocks.Interfaces.RealOutput s(unit = "m") = slide.s;
+equation
+  connect(world.frame_b, crank.frame_a);
+  connect(crank.frame_b, arm.frame_a);
+  connect(arm.frame_b, pin.frame_a);
+  connect(pin.frame_b, rod.frame_a);
+  connect(rod.frame_b, bend.frame_a);
+  connect(world.frame_b, slide.frame_a);
+  connect(slide.frame_b, wrist.frame_a);
+  connect(bend.frame_b, wrist.frame_b);
+  connect(load.frame_a, slide.frame_b);
+  connect(world.frame_b, post.frame_a);
+  connect(post.frame_b, spring.frame_a);
+  connect(spring.frame_b, slide.frame_b);
+end SliderCrank;
+)";
+static const char* kFourBar = R"(model FourBar
+  inner Modelica.Mechanics.MultiBody.World world;
+  Modelica.Mechanics.MultiBody.Joints.Revolute crank(stateSelect = StateSelect.always, phi(start = 1.2, fixed = true), w(start = 12, fixed = true));
+  Modelica.Mechanics.MultiBody.Joints.Revolute pin;
+  Modelica.Mechanics.MultiBody.Joints.Revolute elbow;
+  Modelica.Mechanics.MultiBody.Joints.RevolutePlanarLoopConstraint ground;
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation b1(r = {0.3, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation b2(r = {0.6, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation b3(r = {-0.45, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.Body m1(m = 1, r_CM = {0, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.Body m2(m = 1, r_CM = {0, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation base(r = {0.5, 0, 0});
+  Modelica.Blocks.Interfaces.RealOutput phi(unit = "rad") = crank.phi;
+  Modelica.Blocks.Interfaces.RealOutput q(unit = "rad") = elbow.phi;
+equation
+  connect(world.frame_b, crank.frame_a);
+  connect(crank.frame_b, b1.frame_a);
+  connect(b1.frame_b, m1.frame_a);
+  connect(b1.frame_b, pin.frame_a);
+  connect(pin.frame_b, b2.frame_a);
+  connect(b2.frame_b, m2.frame_a);
+  connect(b2.frame_b, elbow.frame_a);
+  connect(elbow.frame_b, b3.frame_a);
+  connect(world.frame_b, base.frame_a);
+  connect(base.frame_b, ground.frame_a);
+  connect(ground.frame_b, b3.frame_b);
+end FourBar;
+)";
+
+// omc's own run of `model` to 1.5 s, asked for `name` at t.
+static std::function<double(const std::string&, double)> omc_run(mo::Omc& omc, const std::string& model) {
+  const std::string ran =
+      omc.call("simulate(" + model + ", stopTime=1.5, numberOfIntervals=1500, tolerance=1e-10)", mo::Omc::kToItsEnd);
+  const auto at = ran.find("resultFile = \"");
+  REQUIRE(at != std::string::npos);
+  const std::string mat = ran.substr(at + 14, ran.find('"', at + 14) - at - 14);
+  REQUIRE(!mat.empty());
+  return [&omc, mat](const std::string& name, double t) {
+    const std::string value = omc.call("val(" + name + ", " + std::to_string(t) + ", \"" + mat + "\")");
+    INFO(name << " at " << t << " s: " << value);
+    REQUIRE(!value.empty());
+    return std::stod(value);
+  };
+}
+
+// The flow that runs a station of ours and draws one output, 1.5 s at 1 ms.
+static fs::path chain_flow(const fs::path& dir, const std::string& name, const std::string& output) {
+  const fs::path file = dir / (name + ".psf");
+  std::ofstream(file) << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": ")" << name << R"(-1", "type": ")"
+                      << name << R"(", "pos": [0, 0], "params": {}},
+    {"id": "graph", "type": "graph", "pos": [260, 0], "params": {}}],
+  "edges": [{"from": [")"
+                      << name << R"(-1", ")" << output << R"("], "to": ["graph", "in"]}]},
+  "run": {"duration": 1.5, "dt": 0.001, "solver": "rk4"}})";
+  return file;
+}
+
+// Runs the four-bar's own Model to 1.5 s: whole, from what it was at 0.7 s in a new one, and in the first one put back
+// there; then whether each came to the same numbers, to the last bit.
+static const char* kAgain = R"(#include "domain/four_bar.cpp"
+
+#include <cstdio>
+
+using four_bar::FourBar;
+using paperboat::solve::State;
+
+int moves = 0;  // how often the chain took a new last place
+
+void run(FourBar& m, State& x, int from, int to) {
+  const auto on = [](State a, const State& b, double h) {
+    for (std::size_t i = 0; i < a.size(); ++i) a[i] += h * b[i];
+    return a;
+  };
+  constexpr double h = 1e-3;
+  for (int step = from; step < to; ++step) {
+    const double t = step * h;
+    const State a = m.derivatives(t, x, {}), b = m.derivatives(t + h / 2, on(x, a, h / 2), {});
+    const State c = m.derivatives(t + h / 2, on(x, b, h / 2), {}), e = m.derivatives(t + h, on(x, c, h), {});
+    x = on(on(on(on(x, a, h / 6), b, h / 3), c, h / 3), e, h / 6);
+    m.set_x(x);
+    if (const State g = m.events(t + h, x, {}); g.back() < 0.0) m.on_event(g.size() - 1, t + h, x, {}), ++moves;
+  }
+}
+
+int main() {
+  const paperboat::Values props{{"crank_phi_start", 1.2}, {"crank_w_start", 12.0}};
+  FourBar first(props), next(props), again(props);
+  State x = first.x();
+  run(first, x, 0, 700);
+  const State saved = x, saved_d = first.d();
+  run(first, x, 700, 1500);
+  const State end = x, end_d = first.d();
+  std::printf("moves %d\n", moves > 5);
+  const auto same = [&](const char* what, FourBar& m, const State& at) {
+    std::printf("%s %d\n", what, at == end && m.d() == end_d);
+  };
+  next.set_x(saved), next.set_d(saved_d);
+  run(next, x = saved, 700, 1500);
+  same("restored", next, x);
+  first.set_x(saved), first.set_d(saved_d);
+  run(first, x = saved, 700, 1500);
+  same("back", first, x);
+  run(again, x = again.x(), 0, 1500);
+  same("whole", again, x);
+}
+)";
+
+TEST_CASE("a slider-crank and a four-bar turn as in OpenModelica, and one that can't go on says so (#799)",
+          "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-run-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const auto station = [&](const std::string& model, const std::string& name, const std::string& text) {
+    std::ofstream(dir / (model + ".mo")) << text;
+    REQUIRE(mo::generate(omc, {.source = dir / (model + ".mo"), .model = model, .out = dir / name}).path == "ode");
+  };
+  const auto turns_like = [&](const std::string& model, const std::string& name, const std::string& output) {
+    INFO(model);
+    const auto theirs = omc_run(omc, model);
+    CHECK(std::abs(theirs("phi", 1.5) - 1.2) > 2 * std::acos(-1.0));  // more than a whole turn
+    const auto ours = run_station(dir / name, name, chain_flow(dir, name, output), "graph");
+    REQUIRE(ours.size() > 1490);
+    double worst = 0, when = 0;
+    for (const auto& [t, v] : ours)
+      if (std::lround(t * 1000) % 50 == 0 && std::abs(v - theirs(output, t)) > worst)
+        worst = std::abs(v - theirs(output, t)), when = t;
+    INFO("the largest difference, " << worst << ", is at t = " << when << " s");
+    CHECK(worst < 1e-5);
+  };
+  station("SliderCrank", "slider-crank", kSliderCrank);
+  turns_like("SliderCrank", "slider-crank", "s");
+  station("FourBar", "four-bar", kFourBar);
+  std::ofstream(dir / "four-bar" / "again.cpp") << kAgain;
+  std::ofstream(dir / "four-bar" / "CMakeLists.txt", std::ios::app)
+      << "add_executable(again again.cpp)\ntarget_link_libraries(again PRIVATE paperboat::core)\n";
+  turns_like("FourBar", "four-bar", "q");
+  const std::string again =
+      "'" + (dir / "four-bar").string() + "/build/again' > '" + (dir / "again.txt").string() + "'";
+  REQUIRE(std::system(again.c_str()) == 0);
+  CHECK(read_text(dir / "again.txt") == "moves 1\nrestored 1\nback 1\nwhole 1\n");
+
+  // other lengths: one lies flat at 0, one comes to a dead point; each stops there and says which chain it is
+  const auto stops = [&](const std::string& model, const std::string& name, const std::string& crank) {
+    INFO(model);
+    std::string text = put_in(put_in(kFourBar, "b3(r = {-0.45,", "b3(r = {-0.4,"), "w(start = 12", "w(start = -3");
+    for (int i = 0; i < 2; ++i)
+      text = put_in(text, i ? "end FourBar" : "model FourBar", (i ? "end " : "model ") + model);
+    station(model, name, put_in(text, "b1(r = {0.3,", "b1(r = {" + crank + ","));
+    const std::string q = "'" + (dir / name).string() + "'";
+    REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q +
+                         "/cmake.log 2>&1 && cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1")
+                            .c_str()) == 0);
+    std::system((q + "/build/paperboat-" + name + " --run --psf '" + chain_flow(dir, name, "q").string() + "' 2>&1 | " +
+                 "grep '\"error\"' >" + q + "/run.txt")
+                    .c_str());
+    CHECK_THAT(read_text(dir / name / "run.txt"),
+               Catch::Matchers::ContainsSubstring("the closed chain with the joint pin can't go on: it lies flat or is "
+                                                  "at a dead point, or it is pulled apart (at "));
+  };
+  stops("Flat", "flat", "0.3");
+  stops("Dead", "dead", "0.35");
   fs::remove_all(dir);
 }
 

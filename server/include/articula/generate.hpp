@@ -96,6 +96,11 @@ std::string without_native(std::string station_toml);
 // forward differences in a fixed order. Needs <cmath>, <cstdio>, <stdexcept>, <string>, <utility> and <vector>.
 std::string torn_solver_cpp();
 
+// What a station with closed chains gets after it (articula#799), and after its own kChains and kPlaces: close_chain()
+// closes one from a guess, and follow(at, last) goes from the chains' last place (kPlaces unknowns, then each chain's
+// determinant) to where `at` closes them now, in steps that keep them on their side. Needs <algorithm> and <array> too.
+std::string chain_solver_cpp();
+
 // For tests: the ODE path's domain C++ for a back-end DAE as dumpXMLDAE writes it (no props from the class itself), with
 // the initial equations of `flat`, the model as instantiateModel prints it (none when empty).
 std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat = {});

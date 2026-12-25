@@ -1283,7 +1283,12 @@ TEST_CASE("a Stop after a run's end changes nothing: the run is kept and answere
   const mo::Session session{.push =
                                 [&](const std::string& told) {
                                   const std::lock_guard lock(said);
-                                  stages.push_back(json::parse(told).value("stage", ""));
+                                  const std::string stage = json::parse(told).value("stage", "");
+                                  // a last line of the program's, which the server hears only once the run is over
+                                  if (stage == "reading" && std::ranges::find(stages, stage) == stages.end())
+                                    std::ofstream(fs::path(omc.workdir()) / "Quick.log", std::ios::app)
+                                        << "LOG_STATS        | info    | one more\n";
+                                  stages.push_back(stage);
                                 },
                             .file = file};
   REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
@@ -1307,7 +1312,14 @@ TEST_CASE("a Stop after a run's end changes nothing: the run is kept and answere
   CHECK_FALSE(ended["result"].contains("failure"));
   CHECK(ended["result"]["kept"]["run"] == 1);
   CHECK(ended["result"]["version"].is_string());
-  CHECK(std::ranges::find(stages, "reading") != stages.end());  // the page is told that there is nothing to stop
+  // the page is told that there is nothing to stop, and stays told as it hears what the program wrote last
+  const json heard = ended["result"].value("said", json::array());
+  REQUIRE_FALSE(heard.empty());
+  CHECK(heard.back()["text"] == "one more");
+  const auto reading = std::ranges::find(stages, "reading");
+  REQUIRE(reading != stages.end());
+  CHECK(std::vector<std::string>(reading, stages.end()) ==
+        std::vector<std::string>(static_cast<std::size_t>(stages.end() - reading), "reading"));
   fs::remove_all(dir);
 }
 

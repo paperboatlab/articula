@@ -89,7 +89,7 @@ D = [[0]]
 | Folder | What is in it |
 | --- | --- |
 | `.articula/trash` in a folder | What you deleted in **Files**, for 30 days |
-| `.paperboat/trash` in a hub | The same, for as long as the hub keeps things. All apps share it |
+| `.paperboat/trash` in a hub | The same, for as long as **Keep in Trash** in the hub's settings says. All apps share it |
 | `Documents/paperboat/articula` | Models that you make while no folder is open, and the exports of examples |
 
 ## Files of other apps

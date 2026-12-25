@@ -23,7 +23,7 @@ In a folder under Git, a letter at the end of a row marks a class that changed s
 
 ## Delete, and bring back
 
-**Move to trash** in the menu, or {kbd}`Del`, takes a class out of the folder and keeps it in the trash for 30 days.
+**Move to trash** in the menu, or {kbd}`Del`, takes a class out of the folder and keeps it in the trash. In a folder it stays there for 30 days. In a hub it stays until you empty the trash, unless you chose a time under **Keep in Trash** in the hub's settings.
 
 - Straight after, press **Undo** in the message, or {kbd}`Ctrl Z` while Files has the focus. The last 50 steps in Files (deletes, renames, moves and new files) can be undone one by one.
 - Later, open the **⋮** menu of Files and choose **Trash (n)…**, then **Restore**. If the name was taken meanwhile, the class comes back beside the new one, as `Name (restored).mo`.
@@ -34,7 +34,7 @@ In a folder under Git, a letter at the end of a row marks a class that changed s
 > **Crop:** the dialog.
 > **Place:** Also in `reference/interface.md`, section *Trash*, after its first paragraph.
 > **Alt:** The trash with two models and keys to restore or delete them.
-> **Caption:** Deleted models stay in the trash for 30 days.
+> **Caption:** Deleted models stay in the trash of a folder for 30 days.
 
 **×** beside a file and **Empty trash…** in the same dialog remove files for good; both ask first.
 
@@ -44,7 +44,7 @@ In a folder under Git, a letter at the end of a row marks a class that changed s
 | --- | --- |
 | *… is already in …: open that one, or rename yours* | The folder has a class of that name. Give yours another one. |
 | A row has no **Rename…** or **Move to trash** | The folder is an example, which is read-only. [[guides/organise/open-examples\|Copy it]] to change it. |
-| A class isn't in the trash any more | It was there for more than 30 days, or somebody emptied the trash. |
+| A class isn't in the trash any more | It was there for longer than the 30 days of a folder, or the time that the hub's settings give. Or somebody emptied the trash. |
 
 ## See also
 

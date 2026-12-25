@@ -41,7 +41,7 @@ malachite hub site docs /tmp/articula-docs --check
 node scripts/docs-offline.ts /tmp/articula-docs
 ```
 
-The first line writes the guide as a website. It fails when a link or a picture leads nowhere, when a help id has no page, or when a picture has no dark version. The second line opens that website in Chrome without a network, because Articula brings its guide along for computers that aren't online. Set the variable `CHROME` to the program.
+The first line writes the guide as a website. It fails when a link or a picture leads nowhere, when a help id has no page, or when a picture has no dark version. The second line reads that website in Chrome and refuses every request to another computer. So it finds a page that would need something from elsewhere, such as a font or a script. Set the variable `CHROME` to the program.
 
 ### Repair the guide of a released version
 

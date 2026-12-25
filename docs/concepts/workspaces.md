@@ -19,7 +19,7 @@ Use a hub when a model is part of something larger: a controller is designed for
 | | Folder | Hub |
 | --- | --- | --- |
 | Earlier versions | Git, if you use it | Malachite keeps them while it has the hub open |
-| Deleted models | A trash in the folder, `.articula/trash` | One trash for all apps, `.paperboat/trash` |
+| Deleted models | Stay for 30 days in the trash of the folder, `.articula/trash` | Stay for as long as you like in one trash for all apps, `.paperboat/trash` |
 | Exports | Go anywhere on the computer | Stay inside the hub |
 | Other people | Send the files | [[guides/share/work-in-a-shared-hub\|Work in it together]], in a browser |
 | Packages | Installed for you, on this computer | The hub can bring its own |

@@ -384,7 +384,7 @@ Asks before an export writes over a file that is there. **Replace** writes it, *
 
 ## Trash
 
-The classes that you deleted in Files, the newest first. It opens from **⋮** in Files.
+The classes that you deleted in Files, the newest first. It opens from **⋮** in Files. A folder keeps them for 30 days, a hub for as long as **Keep in Trash** in its settings says.
 
 | Control | What it does |
 | --- | --- |

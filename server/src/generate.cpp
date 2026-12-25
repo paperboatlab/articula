@@ -1256,7 +1256,20 @@ Way follow(const At& at, const double* last) {
   std::copy(last, last + kPlaces, way.z.begin());
   std::copy(last + kPlaces, last + kPlaces + kChains, way.fit.det.begin());
   const double* largest = last + kPlaces + kChains;
-  if (kMoved && !at(0.0, way.z.data(), way.fit)) return way;
+  const auto same_side = [&](const Fit& fit) {  // no chain's side changes, but through a flat place
+    for (std::size_t c = 0; c < kChains; ++c)
+      if (std::signbit(fit.det[c]) != std::signbit(way.fit.det[c]) &&
+          std::fmax(std::fabs(fit.det[c]), std::fabs(way.fit.det[c])) > kFlat * largest[c])
+        return false;
+    return true;
+  };
+  if (kMoved) {  // a relation may have changed since the last place: the same place by the new one, on the same side
+    std::array<double, kPlaces> z = way.z;
+    Fit fit;
+    if (!at(0.0, z.data(), fit) || !same_side(fit)) return way.fit.chain = fit.chain, way;
+    way.z = z;
+    way.fit = fit;
+  }
   std::array<double, kPlaces> speed = way.z;
   if (Fit fit; !at(kPeek, speed.data(), fit)) return way.fit = fit, way;
   for (std::size_t i = 0; i < kPlaces; ++i) speed[i] = (speed[i] - way.z[i]) / kPeek;
@@ -1274,10 +1287,7 @@ Way follow(const At& at, const double* last) {
       went = std::fmax(went, std::fabs(next[i] - way.z[i]));
       off = std::fmax(off, std::fabs(next[i] - guess[i]));
     }
-    right = right && went <= kReach && off <= kDrift * std::fmax(went, before) + 1e-9;
-    for (std::size_t c = 0; right && c < kChains; ++c)
-      if (std::signbit(fit.det[c]) != std::signbit(way.fit.det[c]))  // through a flat place
-        right = std::fmax(std::fabs(fit.det[c]), std::fabs(way.fit.det[c])) <= kFlat * largest[c];
+    right = right && went <= kReach && off <= kDrift * std::fmax(went, before) + 1e-9 && same_side(fit);
     if (!right) {
       way.there = false;
       way.fit.chain = fit.chain;

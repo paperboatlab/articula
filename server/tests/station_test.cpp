@@ -218,11 +218,11 @@ TEST_CASE("a closed chain goes on from its last place, at every step, and says w
   const fs::path dir = fs::temp_directory_path() / "articula-chain-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
-  std::ofstream(dir / "chain.cpp")
-      << "#include <algorithm>\n#include <array>\n#include <cmath>\n#include <cstdio>\n"
-         "#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
-      << mo::torn_solver_cpp() << "constexpr std::size_t kChains = 1, kPlaces = 2;\nconstexpr bool kMoved = false;\n"
-      << mo::chain_solver_cpp() << R"(
+  std::ofstream(dir / "chain.cpp") << "#include <algorithm>\n#include <array>\n#include <cmath>\n#include <cstdio>\n"
+                                      "#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
+                                   << mo::torn_solver_cpp()
+                                   << "constexpr std::size_t kChains = 1, kPlaces = 2;\nbool kMoved = false;\n"
+                                   << mo::chain_solver_cpp() << R"(
 struct Linkage {
   double a, b, c, g;  // the crank, the rod, the other arm (0: a slider), the ground between the two
   std::array<double, kPlaces + 2 * kChains> place{};
@@ -265,6 +265,19 @@ struct Linkage {
     }
     std::printf("%s %.12f %.12f %.12f %d\n", what, phi, way.z[0], way.z[1], places);
   }
+  // The crank already at `to` all along the way, as when a relation has switched what drives it: whether it got there,
+  // and on the side it was on.
+  void jump(double from, double to, double q0, double q1) {
+    Way way;
+    way.z = {q0, q1};
+    way.there = close(from, way.z.data(), way.fit);
+    keep(from, way);
+    const bool side = std::signbit(way.fit.det[0]);
+    kMoved = true;
+    way = follow([&](double, double* z, Fit& fit) { return close(to, z, fit); }, place.data());
+    kMoved = false;
+    std::printf("jump %d %d 0 0\n", way.there ? 1 : 0, std::signbit(way.fit.det[0]) == side ? 1 : 0);
+  }
 };
 int main() {
   const double turns = 1.2 - 6 * std::acos(-1.0);
@@ -281,6 +294,8 @@ int main() {
   }
   // a dead point, where the rod and the arm are in line
   Linkage{0.35, 0.6, 0.4, 0.5}.turn("dead", 1.2, -1.2, 24000, 0.1, 1.0);
+  // a jump of the crank from which the nearest solution is the other way the links go together
+  Linkage{0.4, 0.6, 0.65, 0.5}.jump(0.2, -0.352, -0.9, -1.9);
 }
 )";
   const std::string q = "'" + dir.string() + "'";
@@ -314,6 +329,9 @@ int main() {
   // the rod stays parallel to the ground, and the arm to the crank
   CHECK(lines["parallelogram"][0].rod == Catch::Approx(0.0).margin(1e-9));
   CHECK(lines["parallelogram"][0].arm == Catch::Approx(three_turns).margin(1e-9));
+  // the jump stops, or keeps the side; it never changes it without a word
+  REQUIRE(lines["jump"].size() == 1);
+  CHECK((lines["jump"][0].phi == 0 || lines["jump"][0].rod == 1));
   // the rod and the arm in line: cos phi = (a^2 + g^2 - (b - c)^2) / (2 a g)
   REQUIRE(lines["dead"].size() == 1);
   CHECK(lines["dead"][0].phi == Catch::Approx(std::acos((0.35 * 0.35 + 0.25 - 0.04) / 0.35)).margin(2e-4));

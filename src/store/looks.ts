@@ -5,12 +5,11 @@ import type { ConnectorDef, Connectors, IconDef, IconPort } from "@paperboatlab/
 import type { OmcCalls } from "../omc/omc.ts";
 import type { ArtLayer } from "../model/types.ts";
 
-/** `art`: the class's own Icon graphics, drawn whole by IconArt (articula#18); `icon` is their token version. */
-export type ClassLook = { icon?: IconDef; art?: ArtLayer[]; connectors: Connectors; connector?: boolean };
-export type IconCache = Map<
-  string,
-  Promise<{ icon?: IconDef; art?: ArtLayer[]; connectors: Connectors; connector: boolean }>
->;
+/** `art`: the class's own Icon graphics, drawn whole by IconArt (articula#18); `icon` is their token version. `inner`: of
+ *  a class whose part others look for by a name (MultiBody's World), that name. */
+type Look = { icon?: IconDef; art?: ArtLayer[]; connectors: Connectors; inner?: string };
+export type ClassLook = Look & { connector?: boolean };
+export type IconCache = Map<string, Promise<Look & { connector: boolean }>>;
 
 const short = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
 
@@ -47,16 +46,15 @@ export async function classLook(
   let entry = cache.get(cls);
   if (!entry) {
     entry = (async () => {
-      const got = await omc
-        .op<{ icon?: IconDef; art?: ArtLayer[]; connectors?: Connectors }>("icon", { class: cls })
-        .catch(() => ({}) as { icon?: IconDef; art?: ArtLayer[]; connectors?: Connectors });
+      const got = await omc.op<Partial<Look>>("icon", { class: cls }).catch((): Partial<Look> => ({}));
       // `known`: the class's restriction when the caller has it already (getModelInstance says it)
       const restriction = known || (await omc.call(`getClassRestriction(${cls})`).catch(() => "")).replace(/"/g, "");
-      return { icon: got.icon, art: got.art, connectors: got.connectors ?? {}, connector: restriction === "connector" };
+      const { icon, art, connectors = {}, inner } = got;
+      return { icon, art, connectors, inner, connector: restriction === "connector" };
     })();
     cache.set(cls, entry);
   }
-  const { icon, art, connectors, connector } = await entry;
+  const { icon, art, connectors, inner, connector } = await entry;
   const merged: Connectors = { ...connectors };
   const name = short(cls);
   if (!merged[name] && BUILTIN[name]) merged[name] = BUILTIN[name];
@@ -68,7 +66,7 @@ export async function classLook(
   // A class without an Icon annotation is drawn as its name, so a part is never an empty plate.
   const drawn: IconDef | undefined =
     icon && icon.g.length === 0 ? { ...icon, g: [{ t: "text", x: 50, y: 50, s: name }] } : icon;
-  return { icon: drawn, art, connectors: merged };
+  return { icon: drawn, art, connectors: merged, inner };
 }
 
 export const connectorOf = (connectors: Connectors, cls: string): ConnectorDef | undefined => connectors[cls];

@@ -1,5 +1,6 @@
 // How the diagram and the icon follow a file that something else writes (#615): one reading at a time, never the whole
 // of omc's time, and nothing redrawn under a pointer that drags.
+import type { FilesNews } from "../omc/omc.ts";
 
 /** `job`, one at a time, each followed by a rest of three times what it says it took (ms): what is asked meanwhile is one
  *  job after the rest, whose answer all of it gets. A person's own edits wait in the same queue, and reading a large
@@ -17,6 +18,21 @@ export function paced<T>(
     return done.then(({ said }) => said);
   };
   return () => (next ??= rest.then(run));
+}
+
+/** Who took `file` from where it was, and where it is by now, as far as this window has heard (`news`, the last one
+ *  last); undefined: nothing of it. */
+export function goneWords(file: string, news: FilesNews[]): string | undefined {
+  const name = (path: string) => path.split("/").at(-1);
+  const folder = (path: string) => path.slice(0, path.lastIndexOf("/"));
+  for (const { by, gone } of [...news].reverse())
+    for (const { file: was, to } of gone) {
+      if (file !== was && !file.startsWith(`${was}/`)) continue;
+      const who = by || "Another window";
+      if (to === undefined) return `${who} moved ${name(was)} to the trash.`;
+      if (folder(to) === folder(was)) return `${who} renamed ${name(was)} to ${name(to)}.`;
+      return `${who} moved ${name(was)} to the folder ${name(folder(to))}.`;
+    }
 }
 
 /** `up` answers once no pointer is pressed. */

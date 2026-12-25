@@ -206,7 +206,7 @@ export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edi
     const was = here[name];
     const written = asWritten.get(p.placement);
     if (!was) {
-      out.push(x.addComponent(model, p.class, name, p.placement, written || undefined));
+      out.push(x.addComponent(model, p.class, name, p.placement, { written: written || undefined }));
       for (const [k, v] of Object.entries(p.params)) out.push(put(model, name, k, v, !!p.each?.includes(k), false));
       continue;
     }

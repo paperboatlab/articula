@@ -40,8 +40,8 @@ Some changes go deeper than a number, and the next run builds the program again.
 
 | Problem | Cause and fix |
 | --- | --- |
-| *Tanks ran without n = 4* | OpenModelica can't change this value in a program that is built, and the line below the message says why: it sets the size of an array, it is final, or it is worked out from other values. The run has the model's own value. Press **Keep in model**, then {kbd}`Ctrl R`: the model is built with the new one. |
-| *n takes a whole number, not 2.5* | The parameter is an Integer. Type a whole number. |
+| *Tanks ran without n = 4* | OpenModelica can't change this value in a program that is built, and the line below the message says why: it sets the size of an array, it is final, or it is worked out from other values. The curves are still those of the model's own value. Press **Keep in model**, then {kbd}`Ctrl R`: the model is built with the new one. |
+| *steps takes a whole number, not 2.5* | The parameter is an Integer. Type a whole number. |
 
 ## See also
 

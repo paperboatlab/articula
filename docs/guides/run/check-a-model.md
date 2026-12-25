@@ -31,7 +31,9 @@ The notch says **balanced**: three equations for the three unknowns `h`, `q_in` 
 
 Take the last equation away and save. Nothing is misspelt, but nothing says any longer how fast the water leaves. The notch says so: *under-determined by 1 · 2 / 3 (1 fewer equation than unknowns)*.
 
-To find what is missing, go through the unknowns and ask of each which equation gives it a value. When you simulate such a model all the same, OpenModelica names the one that is left over, here `q_out`. A model with more equations than unknowns is called **unbalanced**; there, two equations say something about the same unknown.
+To find what is missing, go through the unknowns and ask of each which equation gives it a value. OpenModelica helps when you simulate the model all the same. The **Log** in the Console ({kbd}`` Ctrl ` ``) then says *Variable h does not have any remaining equation to be solved in*: the first equation has to give `q_out`, and nothing is left for `h`. So the variable that it names is not always the one you forgot, but it is close to it.
+
+A model with more equations than unknowns is called **unbalanced**; there, two equations say something about the same unknown.
 
 ## A wrong name
 
@@ -47,17 +49,17 @@ Now write the last equation as `q_out = k * sqrt(H)`. Modelica tells capital let
 
 *Variable H not found in scope Tank.*
 
-The notch counts the errors, and the **Messages** tab of the Console ({kbd}`` Ctrl ` ``) shows each one with its file and line. Click a message to go to the line.
+The notch counts the errors, and the **Messages** tab of the Console shows each one with its place, here `Tank.mo:10:3` for line 10, character 3. Click the place to go to the line.
 
 ## A connector with nothing on it
 
-A pin or a shaft that is wired to nothing is allowed: no current flows through it, and no torque. Mostly it was forgotten. The notch names it, for example *C1.n unconnected*, and offers a part that closes it: **Fix: Ground** for an electrical pin, **Fix: Fixed** for a shaft.
+A pin or a shaft that is wired to nothing is allowed: no current flows through it, and no torque. Mostly it was forgotten. The notch counts such connectors. Click the number in the open notch, and it names each one, for example *C1.n unconnected*, and offers a part that closes it: **Fix: Ground** for an electrical pin, **Fix: Fixed** for a shaft.
 
-A part whose class has no default for a parameter is named too, as in *R1.R needs a value*. Click the part and [[guides/write/set-parameters|type the value]].
+A part whose class has no default for a parameter is named too, as in *R1.R needs a value*. Click the part and [[guides/write/set-parameters|type the value]]. Until then, OpenModelica takes the start value that the class suggests, here 1 Ω.
 
 ## Check a whole package
 
-In Files, right-click a package and choose **Check all**. Every model, block and class in it is checked, and its row gets a mark. The Console sums it up:
+In Files, right-click a package and choose **Check all**. Every model, block and class in it is checked. The Console sums it up and lists the result of each class:
 
 *Check all in Tanks: 3 of 3 pass · 2.1 s*
 

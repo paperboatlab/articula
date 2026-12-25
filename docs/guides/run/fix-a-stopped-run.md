@@ -43,7 +43,7 @@ Run it to 100 seconds. The card says *Simulation stopped at t = 30.2 s: The tank
   A * der(h) = q_in - k * sqrt(h);
 ```
 
-The level now rises to 1.56 m and stays there.
+The tank no longer overflows. With a stop time of 500 seconds you see the level settle at 1.56 m.
 
 Many library parts have asserts of their own. When **Open line** leads into a library, look at the values that your model gives to that part.
 
@@ -61,7 +61,7 @@ equation
 end Drain;
 ```
 
-The run stops at 50 seconds, when the last water leaves. The log has the reason: *Argument of sqrt(h) was -0.0059 should be >= 0*. The solver tried a step past the end, met a level a little below zero, and there is no square root of that. It tried shorter and shorter steps, and gave up.
+Run it to 100 seconds too. It stops at 50, when the last water leaves. The log has the reason: *Argument of sqrt(h) was -0.00592709 should be >= 0*. The solver tried a step past the end, met a level a little below zero, and there is no square root of that. It tried shorter and shorter steps, and gave up.
 
 The equation holds only while there is water. Say what happens without it:
 

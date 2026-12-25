@@ -183,8 +183,9 @@ class Omc {
   // Allows the code as it is: a person asked to run it.
   void allow_code();
   // The window writes what it holds of the file `of` (`write` does, there or elsewhere): none of it is unsaved after.
-  // `held`: omc's own text goes into `of`, so omc holds what it says if it did before.
-  void saves(const std::filesystem::path& of, bool held, const std::function<void()>& write);
+  // `held`: omc's own text goes into `of`, so omc holds what it says if it did before. False when `write` says that it
+  // wrote nothing: all is as it was.
+  bool saves(const std::filesystem::path& of, bool held, const std::function<bool()>& write);
   // The window made omc hold something else of `file` than it says, by a call that names no class: a text loaded.
   void holds_unsaved(const std::filesystem::path& file);
   // An edit a window made of the class `cls`, as the page asked for it: one of its calls, or what put_back was given.

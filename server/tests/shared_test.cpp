@@ -466,6 +466,7 @@ TEST_CASE("a guest names files of the hub only, none hidden and none through a l
                                   hub.at("parts/../Tank.mo"),
                                   hub.at(".paperboat/x.mo"),
                                   hub.at(".git/hooks/x.mo"),
+                                  hub.at(".Tank.mo.writing"),
                                   "~/x.mo",
                                   ""};
   if (!linked) bad.insert(bad.end(), {hub.at("Link.mo"), hub.at("away/Secret.mo"), hub.at("away/New.mo")});

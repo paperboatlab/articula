@@ -261,6 +261,16 @@ void write_order(const fs::path& order_file, const std::vector<std::string>& nam
   write_file(order_file, text);
 }
 
+// A file and the place it moves to, held for one step on both: in one order, so that no two steps wait for each other.
+class FileHolds {
+ public:
+  FileHolds(const fs::path& a, const fs::path& b) : first_(std::min(a, b)), second_(std::max(a, b)) {}
+  void check() const { first_.check(), second_.check(); }
+
+ private:
+  FileHold first_, second_;
+};
+
 // An op that writes more than once takes back what it did when a later step fails.
 class Undo {
  public:
@@ -301,6 +311,7 @@ json op_create_class(const json& in) {
   const bool bare = in.value("bare", false) && !base.empty();
   const fs::path file = refuse_outside_workspace(fs::absolute(target));
   refuse_in_example(file);
+  const FileHold held(file);
   if (fs::exists(file)) throw say("articula.msg.already-exists", {{"path", file.string()}});
   if (!fs::is_directory(file.parent_path()))
     throw say("articula.msg.no-folder", {{"path", file.parent_path().string()}});
@@ -365,6 +376,7 @@ namespace {
 // The name in a package's package.order, added or removed without touching the rest.
 void order_add(const fs::path& dir, const std::string& name) {
   const fs::path order_file = order_of(dir);
+  const FileHold held(order_file);
   std::vector<std::string> lines;
   if (fs::exists(order_file)) {
     std::ifstream in(order_file);
@@ -380,6 +392,7 @@ void order_add(const fs::path& dir, const std::string& name) {
 
 void order_remove(const fs::path& dir, const std::string& name) {
   const fs::path order_file = order_of(dir);
+  const FileHold held(order_file);
   if (!fs::exists(order_file)) return;
   std::ifstream in(order_file);
   std::vector<std::string> lines;
@@ -398,6 +411,7 @@ void order_remove(const fs::path& dir, const std::string& name) {
 // Put `to` where `from` stood in a package.order (append it when `from` is not listed).
 void order_rename(const fs::path& dir, const std::string& from, const std::string& to) {
   const fs::path order_file = order_of(dir);
+  const FileHold held(order_file);
   std::vector<std::string> lines;
   bool found = false;
   if (fs::exists(order_file)) {
@@ -451,6 +465,7 @@ json op_duplicate_class(const json& in) {
   if (!fs::is_regular_file(file)) throw say("articula.msg.no-file", {{"path", file.string()}});
   const fs::path target = refuse_outside_workspace(file.parent_path() / (new_name + ".mo"));
   refuse_in_example(target);
+  const FileHold held(target);
   if (fs::exists(target)) throw say("articula.msg.already-exists", {{"path", target.string()}});
   if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
   const std::regex word("\\b" + name + "\\b");
@@ -474,10 +489,11 @@ json op_rename_class(const json& in) {
   if (name == new_name) throw say("articula.msg.rename-same-name");
   if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "rename_class needs a file"}});
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
-  if (!fs::is_regular_file(file) || file.extension() != ".mo")
-    throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   refuse_in_example(file);
   const fs::path target = refuse_outside_workspace(file.parent_path() / (new_name + ".mo"));
+  const FileHolds held(file, target);
+  if (!fs::is_regular_file(file) || file.extension() != ".mo")
+    throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   if (fs::exists(target)) throw trash::Refused(target.filename().string() + " is there now", "taken");
   if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
   const std::string text = read_whole(file);
@@ -485,6 +501,7 @@ json op_rename_class(const json& in) {
   Undo undo;
   write_file(file, std::regex_replace(text, std::regex("\\b" + name + "\\b"), new_name));
   undo.add([file, text] { write_file(file, text); });
+  held.check();
   fs::rename(file, target);
   undo.add([file, target] { fs::rename(target, file); });
   if (fs::exists(file.parent_path() / "package.mo")) order_rename(file.parent_path(), name, new_name);
@@ -684,11 +701,12 @@ json op_move_class(const json& in) {
     throw say("articula.msg.bad-request", {{"why", "move_class needs a file and a target folder"}});
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   const fs::path target_dir = refuse_outside_workspace(fs::absolute(target_dir_name), true);
-  if (file.extension() != ".mo" || !fs::is_regular_file(file))
-    throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   if (!fs::is_directory(target_dir))
     throw trash::Refused(target_dir.filename().string() + " isn't there now", "missing");
   const fs::path target = refuse_outside_workspace(target_dir / file.filename());
+  const FileHolds held(file, target);
+  if (file.extension() != ".mo" || !fs::is_regular_file(file))
+    throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   refuse_in_example(file);
   refuse_in_example(target);
   if (target == file)
@@ -706,6 +724,7 @@ json op_move_class(const json& in) {
   Undo undo;
   write_file(file, text);
   undo.add([file, was] { write_file(file, was); });
+  held.check();
   fs::rename(file, target);
   undo.add([file, target] { fs::rename(target, file); });
   const std::string name = file.stem().string();
@@ -826,8 +845,7 @@ bool saved_into(Omc& omc, const fs::path& file) {
       if (!here || !there || (*there != text && replaced(mine, *here) != replaced(text, *there))) return false;
       mine = std::move(*here), text = std::move(*there);
     }
-    if (read_whole(file) != was) continue;  // written again meanwhile
-    omc.saves(file, true, [&] { write_file(file, text); });
+    if (!omc.saves(file, true, [&] { return write_over(file, was, text); })) continue;  // written again meanwhile
     omc.read_again();
     return true;
   }
@@ -901,9 +919,6 @@ json op_save(Omc& omc, const json& in) {
     throw say("articula.msg.changed-outside", {{"path", file}});
   std::error_code ec;
   const bool there = fs::exists(file, ec);
-  const auto says_other = [&] {
-    return there && !(based && as_utf8(read_whole(file)) == in["base"].get<std::string>());
-  };
   // somebody removed, renamed or moved it since: written again once the person was asked, who then names no text (#639)
   const bool again = in.contains("base") && in["base"].is_null();
   if (!there && !again && (in_place || (content && !save_as))) throw say("articula.msg.file-removed", {{"path", file}});
@@ -912,27 +927,41 @@ json op_save(Omc& omc, const json& in) {
   if (content) {
     // A file that says something else by now was written by another view or program, and writing over it would take
     // that back (#418).
-    if (based && says_other()) throw say("articula.msg.changed-on-disk", {{"path", file}});
+    std::optional<std::string> was;
+    if (based && there) was = read_whole(file);
+    if (was && as_utf8(*was) != in["base"].get<std::string>())
+      throw say("articula.msg.changed-on-disk", {{"path", file}});
     if (!there) fs::create_directories(fs::absolute(file).parent_path());
-    omc.saves(of, false, [&] { write_file(file, in["content"].get<std::string>()); });
+    const auto text = in["content"].get<std::string>();
+    if (!omc.saves(of, false, [&] { return based ? write_over(file, was, text) : (write_file(file, text), true); }))
+      throw say("articula.msg.changed-on-disk", {{"path", file}});
   } else if (!in_place) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one
     // (it may be outside the workspace omc sees: a hub's folder).
     const std::string listed = text_of(omc.call("list(" + model + ")"));
     if (listed.empty()) throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
     fs::create_directories(fs::absolute(file).parent_path());
-    omc.saves(of, false, [&] { write_file(file, listed + "\n"); });
+    omc.saves(of, false, [&] { return write_file(file, listed + "\n"), true; });
   } else {
-    std::string text = text_to_save(omc, model, source, in.value("calls", json()));
-    std::string was = there ? read_whole(file) : "";
-    const bool over = omc.changed_outside(of);
-    // never over a change from outside before the person is asked (#420)
-    if (over && says_other()) throw say("articula.msg.changed-on-disk", {{"path", file}});
     if (!there) fs::create_directories(fs::absolute(file).parent_path());
-    omc.saves(of, true, [&] { write_file(file, text); });
-    if (over) omc.read_again();  // what was written over the change is what omc has read from here on
-    out["was"] = kept_text(std::move(was));
-    out["now"] = kept_text(std::move(text));
+    for (int turn = 0;; ++turn) {
+      std::string text = text_to_save(omc, model, source, in.value("calls", json()));
+      std::optional<std::string> was;
+      if (there) was = read_whole(file);
+      const bool over = omc.changed_outside(of);
+      const bool asked = !was || (based && as_utf8(*was) == in["base"].get<std::string>());
+      // somebody else wrote it, maybe while omc laid out the text: it goes into what the file says by now, as above
+      if ((over && !asked) || !omc.saves(of, true, [&] { return write_over(file, was, text); })) {
+        if (!based && saved_into(omc, of)) return {{"file", file}, {"others", true}};
+        // never over a change from outside before the person is asked (#420)
+        if (over || turn == 5) throw say("articula.msg.changed-on-disk", {{"path", file}});
+        continue;
+      }
+      if (over) omc.read_again();  // what was written over the change is what omc has read from here on
+      out["was"] = kept_text(was.value_or(""));
+      out["now"] = kept_text(std::move(text));
+      break;
+    }
   }
   return out;
 }
@@ -1010,7 +1039,8 @@ json op_screenshots() {
   std::error_code ec;
   if (!p.kind.empty() && at_or_inside(real_path(dir), real_path(p.root)))
     for (const auto& entry : fs::directory_iterator(dir, ec))
-      if (!entry.is_directory(ec)) files.push_back("screenshots/" + entry.path().filename().string());
+      if (const std::string name = entry.path().filename().string(); !hidden_name(name) && !entry.is_directory(ec))
+        files.push_back("screenshots/" + name);
   return {{"files", files}};
 }
 

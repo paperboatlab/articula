@@ -57,6 +57,7 @@
 #include <ixwebsocket/IXHttpServer.h>
 #include <ixwebsocket/IXNetSystem.h>
 #include <nlohmann/json.hpp>
+#include <paperboat/local/local.hpp>
 
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
@@ -218,6 +219,12 @@ bool this_computer(const ix::WebSocketHttpHeaders& headers, int port) {
   for (const std::string_view scheme : {"http://", "ws://"})
     if (o.starts_with(scheme)) return local_name(o.substr(scheme.size()), port);
   return false;
+}
+
+// And of this computer's programs only those of the user the server runs as: what another's is answered, else empty.
+std::string not_ours(ix::ConnectionState& from, int port) {
+  return paperboat::local::refusal("Articula", from.getRemoteIp(), static_cast<std::uint16_t>(from.getRemotePort()),
+                                   "127.0.0.1", static_cast<std::uint16_t>(port));
 }
 
 // A query's value as it was before the page escaped it (encodeURIComponent): %XX back to its byte; a bad escape stays.
@@ -813,9 +820,10 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     push(wire(one));
   });
   server.setOnConnectionCallback(
-      [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
+      [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>& from) {
         if (!this_computer(request->headers, port) || !fronted(request->headers))
           return respond(403, "text/plain", "only for this computer's own page\n");
+        if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
         const auto asked = request->headers.find(kServerHeader);
         auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
                             ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
@@ -886,11 +894,12 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     };
   std::atomic<bool> started = false;  // the file the server was started on has been there
   server.setOnClientMessageCallback(
-      [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
+      [&](const std::shared_ptr<ix::ConnectionState>& from, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open &&
             (!this_computer(msg->openInfo.headers, port) || !fronted(msg->openInfo.headers))) {
           ws.close(4403, "only for this computer's own page");  // never a client: what it sends is never run
         } else if (msg->type == ix::WebSocketMessageType::Open) {
+          if (const std::string no = not_ours(*from, port); !no.empty()) return ws.close(4403, no);
           bool being_made = false;  // the machine, now: `making.mutex` is taken alone, before the others
           {
             std::lock_guard lock(making.mutex);

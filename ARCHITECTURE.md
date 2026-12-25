@@ -14,7 +14,8 @@ Articula is two parts:
 - **The page** (`src/`, React on [@paperboatlab/ui](https://github.com/paperboatlab/paperboat-ui), "the kit"),
   built into `dist/` and served by the server.
 
-The page talks only to the server, over `articula/0`: JSON messages on a WebSocket on 127.0.0.1. Each request has an
+The page talks only to the server, over `articula/0`: JSON messages on a WebSocket on 127.0.0.1. The server answers
+only the programs of the user it runs as (Paperboat's `paperboat::local`). Each request has an
 `id` that its reply carries back, and an `op` (`open`, `save`, `simulate`, `icon`, `transfer`, …), or `omc` with one
 omc expression. The server never starts omc itself: it leases an `omc` session from `paperboatd` (Paperboat's
 daemon) over `paperboat-control/0` and sends each expression over `paperboat-runtime/0`. Host paths are mapped to

@@ -61,6 +61,7 @@ What you can't do is grey and says why. Your settings, such as the theme and the
 | A file can't be changed | It belongs to a package of the hub, and only the host changes those. |
 | A library is missing | The host installs it, on their computer. |
 | *Nothing changed: the text has an error* | Somebody is in the middle of a line in the **Text** view. Draw again when the line is finished. |
+| *An element with name step1 is already declared in this scope.* | Two people added the same kind of part at the same moment. Give the second one another name in the **Text** view. On the diagram it then lies on the first, so drag it away. |
 
 ## See also
 

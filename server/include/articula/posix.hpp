@@ -66,9 +66,9 @@ inline void close_from(int first) {
   for (int fd = first, n = static_cast<int>(::sysconf(_SC_OPEN_MAX)); fd < n; ++fd) ::close(fd);
 }
 
-// Starts `exe args…` as a daemon of its own: a session of its own, nothing on its input, its output and errors appended
-// to `log`, none of this process's descriptors. A thread waits for it, so one that ends is reaped and never stays a
-// zombie for as long as this process runs (#87). Its pid, or -1 when the fork failed.
+// Starts `exe args…` as a daemon of its own: a session of its own, in the folder /, nothing on its input, its output and
+// errors appended to `log`, none of this process's descriptors. `exe` is a whole path. A thread waits for it, so one that
+// ends is reaped and never stays a zombie for as long as this process runs (#87). Its pid, or -1 when the fork failed.
 inline pid_t spawn_daemon(const std::string& exe, const std::vector<std::string>& args, const std::string& log) {
   std::vector<char*> argv{const_cast<char*>(exe.c_str())};
   for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
@@ -83,7 +83,8 @@ inline pid_t spawn_daemon(const std::string& exe, const std::vector<std::string>
     // nothing else of the server's: a daemon (and the conmon it starts) outlives the server and would hold its
     // listening port
     close_from(3);
-    ::execv(exe.c_str(), argv.data());
+    // the folder this was started in may go while the daemon runs, and podman starts nothing in one that is gone
+    if (::chdir("/") == 0) ::execv(exe.c_str(), argv.data());
     ::_exit(127);
   }
   if (pid > 0)

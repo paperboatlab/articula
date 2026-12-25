@@ -149,6 +149,19 @@ TEST_CASE("A library that can't be read for sure counts", "[articula][screen]") 
   CHECK(acting.contains("Plain"));
 }
 
+TEST_CASE("what a file declares at the top, and the names its classes use", "[articula][screen]") {
+  const auto two = screen::tops(
+      "model A \"uses B\" // and C\n  D d(e = 1);\n  .E.F f;\nequation\n  d.x = G.h(f.y);\nend A;\ntype T = U.V(unit = "
+      "\"W\");");
+  CHECK(two.declared == std::set<std::string>{"A", "T"});
+  CHECK(two.named == std::set<std::string>{"D", "E", "G", "U", "d", "f"});
+  const auto inside = screen::tops("within P;\nmodel A\n  extends B;\n  model C end C;\nend A;");
+  CHECK(inside.declared.empty());
+  CHECK(inside.named.contains("B"));
+  CHECK(screen::tops("within ;\nmodel A end A;").declared == std::set<std::string>{"A"});
+  CHECK(screen::tops("model A \"never ends").declared.empty());
+}
+
 TEST_CASE("Code acts when it has an external or names something that does", "[articula][screen]") {
   const std::set<std::string> acting{"Writes"};
   CHECK(screen::acts("model M external \"C\"; end M;", acting));
@@ -258,6 +271,13 @@ TEST_CASE("Only a call that evaluates nothing is one", "[articula][screen]") {
   CHECK_FALSE(articula::evaluates_nothing("instantiateModel(M)"));
   CHECK_FALSE(articula::evaluates_nothing("getClassNames"));
   CHECK_FALSE(articula::evaluates_nothing("somethingNew(M)"));
+  // several asked at once: each is one that evaluates nothing
+  CHECK(articula::evaluates_nothing("{isPackage(M), isPackage(M.'a, b')}"));
+  for (const char* expr : {"{isPackage(M), checkModel(M)}", "{isPackage(M), M.c}", "{isPackage(checkModel(M))}",
+                           "{isPackage(M)} + {M.c}", "{isPackage(M), isPackage(M)", "{}"}) {
+    INFO(expr);
+    CHECK_FALSE(articula::evaluates_nothing(expr));
+  }
   // a call among the arguments that evaluates
   for (const char* expr :
        {"uriToFilename(checkModel(M))", "uriToFilename(checkModel /* a note */ (M))",
@@ -277,6 +297,8 @@ TEST_CASE("Only a call that evaluates nothing is one", "[articula][screen]") {
   }
   CHECK_FALSE(articula::keeps_code("list(loadFile(\"a.mo\"))"));
   CHECK_FALSE(articula::keeps_code("uriToFilename(P . getClassNames())"));
+  CHECK(articula::keeps_code("{isPackage(M), isPackage(N)}"));
+  CHECK_FALSE(articula::keeps_code("{isPackage(M), loadFile(\"a.mo\")}"));
 }
 
 TEST_CASE("A called name is read whole", "[articula][screen]") {
@@ -335,6 +357,9 @@ const char* const a_folder = R"(package Guarded
   model Part
     parameter Real k = 1;
   end Part;
+  model Named
+    annotation(defaultComponentName=String(Guarded.Own()), defaultComponentPrefixes=String(Guarded.Own()));
+  end Named;
   model Parts
     Part a(k = 2);
     Real y[Own() + 1](each start = 0);
@@ -540,6 +565,14 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
         "updateConnection(" + m + ", \"a.k\", \"more.k\", annotate=Line(points={{" + own + ", 0}, {1, 1}}))",
         "addClassAnnotation(" + m + ", annotate=experiment(StopTime=" + own + "))",
         "getSimulationOptions(" + m + ")"}) {
+    INFO(expr);
+    CHECK(articula::evaluates_nothing(expr));
+    omc.call(expr);
+    CHECK_FALSE(marker.ran());
+  }
+  // several asked at once
+  for (const char* expr : {"{isPackage(Guarded), isPackage(Guarded.Parts), isPackage(Guarded.Named)}",
+                           "{getDefaultComponentName(Guarded.Named), getDefaultComponentPrefixes(Guarded.Named)}"}) {
     INFO(expr);
     CHECK(articula::evaluates_nothing(expr));
     omc.call(expr);

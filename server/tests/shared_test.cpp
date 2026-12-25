@@ -19,6 +19,7 @@
 #include "../src/runs.hpp"
 #include "../src/shared.hpp"
 #include "../src/state.hpp"
+#include "articula/posix.hpp"
 
 namespace {
 
@@ -397,6 +398,61 @@ TEST_CASE("while one person's run goes, another's run is refused at once, and wh
   INFO(reply.dump().substr(0, 400));
   CHECK(reply["ok"] == true);
   CHECK(fs::exists(marker));
+}
+
+// OpenModelica does one thing at a time, so one person's export or run waits for the other's (#651).
+TEST_CASE("each person stops their own export or run, never the one it waits for", "[shared][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Hub hub(true);
+  const fs::path slow = hub.root / "Slow.mo";
+  // simulated until a late time tick by tick: for far longer than a test waits
+  std::ofstream(slow)
+      << "model Slow\n  Real x(start = 1, fixed = true);\n  discrete Integer n(start = 0, fixed = true);\n"
+         "equation\n  der(x) = -x;\n  when sample(0, 0.01) then\n    n = pre(n) + 1;\n  end when;\nend "
+         "Slow;\n";
+  mo::Omc omc(mo::Omc::Options{.project = hub.root});
+  struct Served {
+    ~Served() { mo::server_state().shared.reset(); }
+  } served;
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open_folder"}, {"path", hub.root.string()}})["ok"] == true);
+  REQUIRE(omc.call("loadFile(" + mo::quote(slow.string()) + ")") == "true");
+  mo::server_state().shared = hub.shared;
+  const mo::Session ada{{}, {}, {"a1", "Ada", 2}}, bo{{}, {}, {"b1", "Bo", 3}};
+  const auto running = [&] {
+    return std::ranges::any_of(mo::posix::processes_in(omc.workdir()),
+                               [](const auto& p) { return p.exe.starts_with(p.cwd + "/"); });
+  };
+  auto theirs = std::async(std::launch::async, [&] {
+    return op(omc,
+              {{"id", 2},
+               {"op", "transfer"},
+               {"kind", "linear"},
+               {"model", "Slow"},
+               {"out", "slow.jl"},
+               {"at", 1e9},
+               {"job", "j"}},
+              ada);
+  });
+  for (int i = 0; i < 1200 && !running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(running());
+
+  // Bo's Stop, also with the name of Ada's export
+  CHECK(op(omc, {{"id", 3}, {"op", "cancel"}, {"job", "j"}}, bo)["result"]["stopped"] == 0);
+  // Bo's run waits for the export, and Bo's Stop ends that wait alone
+  auto run =
+      std::async(std::launch::async, [&] { return op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}}, bo); });
+  CHECK(run.wait_for(std::chrono::seconds(2)) == std::future_status::timeout);
+  CHECK(op(omc, {{"id", 5}, {"op", "cancel"}}, bo)["result"]["stopped"] == 0);
+  REQUIRE(run.wait_for(std::chrono::seconds(20)) == std::future_status::ready);
+  CHECK(run.get().value("msg", "") == "articula.msg.cancelled");
+  CHECK(running());
+  CHECK(theirs.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
+
+  CHECK(op(omc, {{"id", 6}, {"op", "cancel"}, {"job", "j"}}, ada)["result"]["stopped"].get<int>() > 0);
+  REQUIRE(theirs.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+  CHECK(theirs.get().value("msg", "") == "articula.msg.export-stopped");
+  CHECK_FALSE(fs::exists(hub.root / "slow.jl"));
+  CHECK(op(omc, {{"id", 7}, {"op", "simulate"}, {"model", "Slow"}}, bo)["ok"] == true);
 }
 
 TEST_CASE("a guest names files of the hub only, none hidden and none through a link", "[shared]") {

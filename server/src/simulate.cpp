@@ -352,19 +352,6 @@ bool is_final(const json& cls, std::string_view name, const std::vector<const js
   return false;
 }
 
-// Deletes a class made for one answer, when its scope ends.
-struct Drop {
-  Omc& omc;
-  std::string cls;
-  ~Drop() {
-    if (cls.empty()) return;
-    try {
-      omc.call("deleteClass(" + cls + ")");
-    } catch (const std::exception&) {  // omc went away, and the class with it
-    }
-  }
-};
-
 // The start values of `inputs` as numbers, true, false or an enumeration's value: omc works out what is calculated from
 // parameters, in a class that extends the model and has it evaluate them. Only right after a call that evaluated the
 // model, with omc kept since (Omc::alone).
@@ -382,7 +369,7 @@ std::vector<Declared> with_starts_evaluated(Omc& omc, const std::string& model, 
   // that nobody has allowed
   const AskedToRun judged;
   const std::string name = "ArticulaStartValues";
-  const Drop drop{omc, name};
+  const Omc::Undo drop(omc, "deleteClass(" + name + ")");
   if (omc.call("loadString(" + quote("model " + name + "\n  extends " + model + ";\n" + asked + "end " + name + ";\n") +
                ")") != "true")
     return inputs;
@@ -461,22 +448,25 @@ std::vector<RunProc> run_processes(const Omc& omc) {
 
 }  // namespace
 
-/** Cancel: stop whatever the run has going in omc's work folder, for a second (make starts the next step), or until the
-    next run starts, whose compiler is none of this Cancel's (articula#415): the next run waits while a stop is on its
-    way (paperboatd takes a while to answer). In a container that is paperboatd's job alone (runtime.cancel), and nothing
-    is signalled here; natively, and with a paperboatd that can't, the run's own processes are ended here. When none
-    shows (Windows, a podman machine whose paperboatd can't, or omc itself is busy), end omc's session instead. */
-json op_cancel(Omc& omc) {
-  server_state().simulate.cancelled = true;
-  const auto superseded = [run = server_state().simulate.run.load()] { return server_state().simulate.run != run; };
+/** Ends `work` (Stops), a simulation or an export: what it has going in omc's work folder is stopped until its call of
+    omc is through (make starts the next step), and its next call isn't made. No other call begins while a stop is on its
+    way (Omc::ending), so nothing of the next run is stopped (articula#415), nor what another person has omc do, for which
+    this work waits. With no work: whatever omc is at that no person can stop by itself, for a second.
+    In a container that is paperboatd's job alone (runtime.cancel), and nothing is signalled here; natively, and with a
+    paperboatd that can't, the run's own processes are ended here. When none shows (Windows, a podman machine whose
+    paperboatd can't, or omc itself is busy), end omc's session instead. */
+json op_cancel(Omc& omc, std::optional<std::stop_source> work) {
+  if (work) work->request_stop();
+  const std::stop_token token = work ? work->get_token() : std::stop_token();
   int stopped = 0;
   // paperboatd is asked until it can't (it lacks runtime.cancel, or didn't answer in time: up to 5 s), then no more
   bool ask = omc.mode() != "native";
+  bool stays = false;  // something of the work was stopped, and omc is still at it
 #ifndef _WIN32
-  for (int i = 0; i < 10; ++i) {
-    {
-      const std::lock_guard stopping(server_state().simulate.stopping);
-      if (superseded()) break;
+  // a second, and for a work something of which was stopped, five: what is still at it then ends with the session
+  bool going = true;
+  for (int i = 0; going && i < (work && stopped ? 50 : 10); ++i) {
+    going = omc.ending(token, [&] {
       const int n = ask ? omc.cancel_run() : -1;
       if (n >= 0) {
         stopped += n;
@@ -484,15 +474,14 @@ json op_cancel(Omc& omc) {
         ask = false;
         for (const auto& p : run_processes(omc)) stopped += ::kill(p.pid, SIGTERM) == 0;
       }
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    });
+    if (going) std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
+  stays = work && going;
+#else
+  if (ask) omc.ending(token, [&] { stopped += std::max(0, omc.cancel_run()); });
 #endif
-  const std::lock_guard stopping(server_state().simulate.stopping);
-#ifdef _WIN32
-  if (ask && !superseded()) stopped += std::max(0, omc.cancel_run());
-#endif
-  if (stopped == 0 && !superseded()) omc.cancel();
+  if (stopped == 0 || stays) omc.ending(token, [&] { omc.cancel(); });
   return json{{"stopped", stopped}};
 }
 
@@ -826,13 +815,9 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   auto& runs = server_state().runs;
   // a shared hub's: one at a time, and seen by everyone (runs.hpp); none, 0, on the desktop
   const int shared = server_state().shared ? runs.begin(session.person, user_model(in), in.value("stop", 1.0)) : 0;
-  {
-    const std::lock_guard stopping(server_state().simulate.stopping);
-    ++server_state().simulate.run;
-    server_state().simulate.cancelled = false;
-  }
   auto& kept = server_state().kept;
   const int folder = kept.folder();
+  const Stops::Going going(server_state().stops, session.person, std::nullopt);
   // While omc works, say whether it compiles or simulates, and up to which time (progress pushes for this request).
   std::jthread watch([&](std::stop_token stop) {
     if (!session.push) return;
@@ -857,6 +842,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   try {
     if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
       omc.read_again();
+      load_named(omc);
       omc.allow_code();
     }
     const auto began = std::chrono::steady_clock::now();
@@ -864,7 +850,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     json result = simulate_run(omc, in);
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
     // "failed", and that is not a failure the user should read (#394). What it had calculated is a run that was stopped.
-    const bool cancelled = server_state().simulate.cancelled && result.contains("failure");
+    const bool cancelled = going.stopped() && result.contains("failure");
     if (cancelled) {
       if (result["t"].empty()) throw say("articula.msg.cancelled");
       result["failure"] = {{"kind", "stopped"}, {"time", result["t"].back()}, {"text", "stopped"}};
@@ -884,7 +870,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     runs.end(shared, cancelled ? "cancelled" : "done");
     return result;
   } catch (const std::exception& e) {
-    if (server_state().simulate.cancelled) {
+    if (going.stopped()) {
       runs.end(shared, "cancelled");
       throw say("articula.msg.cancelled");
     }
@@ -972,7 +958,7 @@ json simulate_run(Omc& omc, const json& in) {
     if (omc.call("loadString(" + quote(text + "end " + harness + ";\n") + ")") != "true")
       throw say("articula.msg.harness-failed", {{"omc", omc.errors()}});
   }
-  const Drop drop{omc, inputs.empty() ? "" : harness};
+  const Omc::Undo drop(omc, inputs.empty() ? "" : "deleteClass(" + harness + ")");
 
   std::string filter;
   const json overrides = in.value("overrides", json::object());
@@ -1067,11 +1053,11 @@ json simulate_run(Omc& omc, const json& in) {
     expr += ", simflags=" + quote(flags);
     const bool csv = !filter.empty() || format == "csv";
     const fs::path partial = built_as(csv ? "_res.csv" : "_res.mat");
+    init = built_as("_init.xml");
     {
       const Writing writing(partial);
       answer = omc.call(expr + ")", Omc::kToItsEnd);
     }
-    init = built_as("_init.xml");
     const auto at = answer.find("resultFile = \"");
     if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
     // built, but the run stopped: omc names no result, yet the executable wrote one up to the stop
@@ -1081,6 +1067,7 @@ json simulate_run(Omc& omc, const json& in) {
       if (fs::exists(partial)) mat = partial.string();
     }
   }
+  const Omc::Rest rest;                              // of a run that was stopped
   if (!failed.empty() && !mat.empty()) finish(mat);  // one that was killed left it open
   // the scopes read CSV: the run's variables (parameters can't be CSV columns)
   const bool csv_out = mat.ends_with(".csv");

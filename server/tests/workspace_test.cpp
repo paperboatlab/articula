@@ -308,12 +308,20 @@ TEST_CASE("results_app: the app that wrote a results file, as Paperboat reads it
 TEST_CASE("manage_runtimes: the Launcher on Runtimes › omc, or why not", "[articula]") {
   const Store store;
   mo::Omc omc;
+  // the temp folder is everybody's: what another user of the computer has there is not in the way
+  const fs::path temp = store.base / "temp";
+  fs::create_directories(temp / "articula-launcher.log");
+  const SetEnv everybodys("TMPDIR", temp.string());
   REQUIRE(op(omc, {{"op", "manage_runtimes"}})["ok"] == true);
   std::string args;
   std::getline(std::ifstream(store.home.parent_path() / "launcher-args"), args);
   CHECK(args == "launcher --page runtimes --runtime omc");
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
-  CHECK(op(omc, {{"op", "manage_runtimes"}})["ok"] == false);
+  const json refused = op(omc, {{"op", "manage_runtimes"}});
+  CHECK(refused["ok"] == false);
+  CHECK_THAT(refused.value("error", ""), Catch::Matchers::ContainsSubstring("cannot run /nonexistent/paperboat"));
+  for (const auto& e : fs::directory_iterator(store.socket.parent_path()))  // what it said is read, and gone after
+    CHECK_FALSE(e.path().filename().string().starts_with("articula-"));
 }
 
 TEST_CASE("settings: the file as it is; a patch written by paperboat settings set, on its stdin", "[articula]") {

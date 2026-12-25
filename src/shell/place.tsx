@@ -126,6 +126,8 @@ export function usePlace(o: PlaceOf) {
   /** `base`: the file's text a person was asked about and chose to write over; null: the file is gone, and they chose to
    *  write it again. */
   const saveCurrent = async (asked?: boolean, base?: string | null): Promise<void> => {
+    // its file is gone: Save is Save as
+    if (actions.gone) return saveAs();
     const editor = editorHandle.current;
     if (editor?.dirty) return editor.save();
     const file = model?.file;
@@ -133,13 +135,15 @@ export function usePlace(o: PlaceOf) {
       await actions.save(undefined, asked, base);
     } catch (e) {
       const { id } = e as { id?: string };
-      const gone = id === "articula.msg.file-removed";
-      if ((id !== "articula.msg.changed-on-disk" && !gone) || !file) throw e;
+      // gone before the window had heard of it
+      if (id === "articula.msg.file-removed") {
+        actions.lose();
+        return saveAs();
+      }
+      if (id !== "articula.msg.changed-on-disk" || !file) throw e;
       // the file holds something else than the Diagram's changes were made from: which stays, as Text asks (#420)
-      const theirs = gone ? null : await actions.fileText();
-      const which = await new Promise<"load" | "keep" | null>((done) =>
-        setChanged({ name: baseName(file), gone, done }),
-      );
+      const theirs = await actions.fileText();
+      const which = await new Promise<"load" | "keep" | null>((done) => setChanged({ name: baseName(file), done }));
       setChanged(null);
       if (which === "load") return void (await actions.openFile(file));
       // changed again meanwhile, it asks again
@@ -184,7 +188,9 @@ export function usePlace(o: PlaceOf) {
   const coming = useRef<{ file: string; shows: Promise<boolean> } | null>(null);
   /** Switch documents: save the current one first (unless it is being let go), so a tab is never a stale
    *  buffer. A file from outside the workspace switches it: the server says where to. */
+  const asked = useRef(false); // a document was asked for: none is opened on the window's own after that
   const openDocument = async (file: string, content?: string, autosave = true, look = false) => {
+    asked.current = true;
     setShownLib(null); // a model picked comes in front of a lock tab (articula#154)
     const known = docs.some((d) => d.file === file);
     if (known) placeTab(file, look);
@@ -439,7 +445,11 @@ export function usePlace(o: PlaceOf) {
     const from = guest || old === path ? undefined : old;
     if (from) docStates.rename(from, path); // the new file takes its place, and its undo
     try {
-      if (guest) path = await saveCopy(path);
+      if (actions.gone) {
+        // there is no file to save from: the text is written into the new one, as a dropped file is (never over another)
+        await actions.openFile(path, kept());
+        actions.back();
+      } else if (guest) path = await saveCopy(path);
       else {
         // text typed in the Text view is saved by it, as Save does (#436); onto the model's own file it is Save
         if (editor?.dirty)
@@ -476,29 +486,37 @@ export function usePlace(o: PlaceOf) {
       fail(e as Error, "articula.msg.model-not-opened");
     }
   };
+  /** What is kept of a model whose file is gone: the text as typed, else as it was last read. */
+  const kept = () => (editorHandle.current?.dirty ? editorHandle.current.text() : actions.lastText());
+  const fileName = () => (model?.file ? baseName(model.file) : `${model?.name}.mo`);
+  const download = (text: string) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    a.download = fileName();
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const downloadCopy = () => download(kept());
   const saveAs = () => {
     if (!model) return;
-    const name = model.file ? baseName(model.file) : `${model.name}.mo`;
+    const name = fileName();
     if (place?.kind === "hub") return setAsk("pickSave");
     const sh = shell();
     if (sh)
       return void sh.pickSave(name, ["mo"], "Save the model as").then((p) => {
         if (p) void saveAsTo(p);
       });
+    if (actions.gone) return downloadCopy();
     const editor = editorHandle.current;
     void (editor?.dirty ? Promise.resolve(editor.text()) : actions.source().then((text) => `${text}\n`)).then(
-      (text) => {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-        a.download = name;
-        a.click();
-        URL.revokeObjectURL(a.href);
-      },
+      download,
       (e: Error) => fail(e, "articula.msg.not-saved"),
     );
   };
   return {
+    asked,
     banner,
+    downloadCopy,
     closeDocuments,
     closeOffer,
     closePlace,

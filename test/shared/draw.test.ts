@@ -730,6 +730,60 @@ test("one draws while the other types: both stay, and each Ctrl Z takes back one
   }
 });
 
+test("a move saved while the other types is not said to be unsaved; one the hub doesn't answer is", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { ada, ben, close, errors, disk } = await twoOnRig();
+  try {
+    const place = () => /(?<=Amp c annotation \()[^;]*/.exec(disk())![0];
+    const unsaved = ada.getByRole("alert").filter({ hasText: "Not in the file yet: the shared hub doesn't answer" });
+    // her window has his words: in its text, which stays behind the diagram
+    const has = (words: string) =>
+      ada.waitForFunction((w) => document.querySelector(".stage-text .cm-content")?.textContent?.includes(w), words);
+    await openText(ben, "Rig.mo");
+    await typeAfter(ben, "// by hand", "// Ben");
+    await has("// Ben");
+
+    /** Her next Save is held, on its way back or there, until he has typed `words`; then answered or lost. */
+    const moveWhileHeTypes = async (way: "answer" | "request", words: string) => {
+      let ask!: () => void, go!: () => void;
+      const asked = new Promise<void>((done) => (ask = done));
+      const typed = new Promise<void>((done) => (go = done));
+      await ada.route(
+        "**/live/save",
+        async (route) => {
+          const response = way === "answer" ? await route.fetch() : undefined;
+          ask();
+          await typed;
+          await (response ? route.fulfill({ response }) : route.abort());
+        },
+        { times: 1 },
+      );
+      await move(ada, "c", 60);
+      await asked;
+      await type(ben, words);
+      await has(words);
+      go();
+    };
+
+    const before = place();
+    await moveWhileHeTypes("answer", " types on");
+    // taken back after the move is done with: what it said has been said by then
+    await ada.locator(".canvas").focus();
+    await ada.keyboard.press("ControlOrMeta+z");
+    assert.ok(await until(() => place() === before), "Ctrl Z takes the move back");
+    assert.equal(await unsaved.count(), 0, "the hub has the move");
+    assert.ok(disk().includes("// Ben types on"));
+    assert.deepEqual(errors(), []);
+
+    await moveWhileHeTypes("request", " and on");
+    await unsaved.waitFor();
+  } finally {
+    await close();
+  }
+});
+
 test("each sees where the other is on the diagram, and what they picked", { skip, timeout: 90_000 }, async () => {
   const { ada, ben, close, errors } = await twoOnRig();
   try {

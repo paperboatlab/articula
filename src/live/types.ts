@@ -41,8 +41,8 @@ export interface LiveFile extends LiveText {
   /** For the one editor view that shows the text, made with `state().doc`: the view then holds the text and its history,
    *  and shows the others' carets, selections and pointers. `again` is called when the view has to be made anew. */
   editing(again: () => void): Extension;
-  /** Writes what was typed to the file now. */
-  save(): Promise<{ saved: boolean; why?: string }>;
+  /** Writes what was typed to the file now. `movedOn`: the hub has it, and the text has changed since (collab's). */
+  save(): Promise<{ saved: boolean; movedOn?: boolean; why?: string }>;
   /** Signed out, or the share was started again: nothing typed now would reach the file. */
   revoked(): boolean;
   /** Signed in again, as `actor`: the text is joined anew, with what was typed. */

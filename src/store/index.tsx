@@ -1006,9 +1006,10 @@ export function useStudioStore(
       if (live === "outside") throw new Error("Nothing changed: this file is not in the shared hub");
       if (!live || live === "wait") throw new Error("Nothing changed: the shared hub doesn't answer");
       await change(live);
-      const { saved, why } = await live.save();
+      const { saved, movedOn, why } = await live.save();
       await own(refresh);
-      if (!saved) throw new Error(`Not in the file yet: ${why ?? "the shared hub doesn't answer"}`);
+      // moved on: the hub has this change, and somebody's newer words are on their way to the file
+      if (!saved && !movedOn) throw new Error(`Not in the file yet: ${why ?? "the shared hub doesn't answer"}`);
     },
     [live, own, refresh],
   );

@@ -839,16 +839,31 @@ export function useStudioStore(
     },
     [enqueue, refresh],
   );
-  /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it. */
+  /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it.
+   *  `again`: given for a part added, asked once it is in: true when it was taken back and is to be added anew, from the
+   *  model as it is then. */
   const edit = useCallback(
-    (exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>)) => {
+    (exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>), again?: () => Promise<boolean>) => {
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
-      const inItsTurn = async () => {
+      const once = async () => {
         if (typeof exprs !== "function") return run(exprs, of);
         const asked = m ? await exprs(shows(of) ? current.current! : m) : [];
         return asked.length ? run(asked, of) : "";
+      };
+      const inItsTurn = async () => {
+        for (let turn = 0; ; turn++) {
+          const last = !again || turn === 2;
+          try {
+            const words = await once();
+            if (last || !(await again())) return words;
+          } catch (e) {
+            // somebody took the name while the server answered (#629): what is there is read, and the part named anew
+            if (last || !/ is taken$/.test((e as Error).message)) throw e;
+            await own(refresh);
+          }
+        }
       };
       return locked.current
         ? writable()
@@ -860,7 +875,7 @@ export function useStudioStore(
             },
           );
     },
-    [change, failed, run, say, shows, writable],
+    [change, failed, own, refresh, run, say, shows, writable],
   );
 
   /** The drawn icon `d` into the class, in omc or in the shared hub's live text: what was changed in it and nothing
@@ -1277,6 +1292,15 @@ export function useStudioStore(
       },
       async place(cls, from, dropped) {
         let name: string | null = null;
+        // two people who add at the same moment pick one name (#629): the one the shared hub took second takes theirs
+        // back, to add it anew
+        const second = async () => {
+          if (typeof live !== "object" || !live.overtaken()) return false;
+          if ((current.current?.components.filter((c) => c.name === name).length ?? 0) < 2) return false;
+          let back = false;
+          await inLive((text) => (back = text.undoDraw()));
+          return back;
+        };
         return edit(async (m) => {
           const { inner } = await classLook(omc, looks.current, cls, "");
           name = freshName(
@@ -1285,7 +1309,7 @@ export function useStudioStore(
             inner,
           );
           return [x.addComponent(m.name, cls, name, freeSpot(m, from, dropped))];
-        }).then(
+        }, second).then(
           () => name,
           () => null,
         );
@@ -1649,6 +1673,7 @@ export function useStudioStore(
       textOfModel,
       keepEdited,
       forgetOwn,
+      inLive,
     ],
   );
 

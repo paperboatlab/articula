@@ -815,6 +815,9 @@ TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre a
     f.replace(f.find(from), from.size(), to);
     return f;
   };
+  // a Boolean as a when's condition is compared with 0, as an if's is: Clang refuses a double in a list of bools
+  CHECK_THAT(mo::ode_from_dae(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen fell then")),
+             Catch::Matchers::ContainsSubstring("      (v.fell != 0.0),  // fell\n      initial_  // initial()\n"));
   CHECK(
       mo::ode_from_dae(xml, "Ball2", changed("    hit = time;\n", "    hit = floor(time);\n")).find("std::floor(t)") !=
       std::string::npos);

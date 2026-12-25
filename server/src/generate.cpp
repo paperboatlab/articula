@@ -632,7 +632,7 @@ class Translator {
     if (id == "initial" && t_hybrid && !t_hybrid->initial.empty()) {  // a when-condition: true at the start only
       p.want("(");
       p.want(")");
-      return t_hybrid->initial;
+      return boolean(t_hybrid->initial);
     }
     if (t_hybrid && quiet_ == 0)  // in the equations eval() runs (a parameter's binding is computed once)
       if (const auto why = refused_call(id, static_cast<bool>(t_hybrid->relation))) throw GenerateError(*why);
@@ -2483,7 +2483,7 @@ class SpecBuilder {
           rose += (rose.empty() ? "" : " || ") + ("rose(" + std::to_string(s.conditions.size()) + ")");
           {
             const Holding h(&in_condition);
-            s.conditions.push_back(to_cpp(part, spell));
+            s.conditions.push_back(Translator(part, spell).condition());
           }
           s.condition_texts.push_back(part);
           s.at_start.push_back(part.find("initial()") != std::string::npos);

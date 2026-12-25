@@ -193,11 +193,13 @@ json op_app_open(const json& in) {
   std::error_code ec;
   const fs::path base = fs::weakly_canonical(root, ec), file = fs::weakly_canonical(fs::path(root) / path, ec);
   const fs::path rel = file.lexically_relative(base);
-  if (root.empty() || path.empty() || rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(file, ec))
+  if (!path.empty() && (root.empty() || rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(file, ec)))
     throw say("articula.msg.bad-request", {{"why", "app_open: a file in the workspace"}});
-  const std::string url =
-      paperboat_json("app open " + app + " " + quoted_folder(root) + " --no-open", "app open").value("url", "");
+  // no file: the app on the folder; no folder either: its Start page
+  const std::string on = root.empty() ? "--start" : quoted_folder(root);
+  const std::string url = paperboat_json("app open " + app + " " + on + " --no-open", "app open").value("url", "");
   if (url.empty()) throw say("articula.msg.app-no-page", {{"app", app}});
+  if (path.empty()) return {{"url", url}};
   std::string open;  // the path, percent-encoded but for what a path keeps
   for (const unsigned char c : rel.generic_string()) {
     if (std::isalnum(c) || std::strchr("-._~/", c)) open += static_cast<char>(c);
@@ -592,6 +594,12 @@ json op_about() {
 json op_apps() { return cli_list("app list"); }
 
 json op_sessions() { return cli_list("session list"); }
+
+// `paperboat list`, for Ctrl K. Null: a Paperboat before 0.16.1 has none, and the page asks again later.
+json op_list() {
+  json rows = cli_list("list");
+  return rows.empty() ? json() : rows;
+}
 
 fs::path default_workspace() {
   if (const char* given = std::getenv("ARTICULA_WORKSPACE"); given && *given) return given;

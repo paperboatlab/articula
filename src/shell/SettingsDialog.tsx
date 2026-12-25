@@ -23,6 +23,12 @@ import { MENUS } from "./menus.ts";
 
 type General = ComponentProps<typeof GeneralSettings>;
 
+/** The pages with settings of their own, for Ctrl K (the kit's settingItems). */
+export const SETTING_PAGES = [
+  { id: "general", label: "General" },
+  { id: "editor", label: "Editor" },
+];
+
 export function SettingsDialog({
   settings,
   set,
@@ -78,8 +84,7 @@ export function SettingsDialog({
             id: "general",
             label: "General",
             icon: "a-settings",
-            // Articula shows another app's file in the kit's preview window first, as Settings › Other apps says
-            body: <GeneralSettings settings={settings} set={set} preview />,
+            body: <GeneralSettings settings={settings} set={set} />,
           },
           {
             id: "articula",

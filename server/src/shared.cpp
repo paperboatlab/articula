@@ -416,6 +416,7 @@ const std::map<std::string, Rule>& rules() {
                            "example_open",
                            "hub_files",
                            "hubs",
+                           "list",
                            "make_machine",
                            "manage_runtimes",
                            "open_folder",
@@ -713,7 +714,8 @@ std::optional<json> guest_news(const Shared& shared, json message, const std::se
   // runtime that isn't Paperboat's or the hub's. This server's own is omc.
   const json event = message.value("event", json::object());
   const std::string runtime = event.value("runtime", "");
-  if (event.value("event", "") == "packages.native_only") return std::nullopt;
+  if (const std::string name = event.value("event", ""); name == "packages.native_only" || name == "list.changed")
+    return std::nullopt;
   if (!runtime.empty() && runtime.substr(0, runtime.find('@')) != "omc" &&
       !GuestList::ask(shared.root).runtime(runtime))
     return std::nullopt;

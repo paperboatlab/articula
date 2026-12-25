@@ -195,7 +195,7 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
       << "  \"package install buildings@10.0.0\") echo 'installing buildings 10.0.0'; exit 0 ;;\n"
       << "  \"package install ibpsa@3.0.1\") echo 'resolving'; echo \"paperboat: ibpsa can't be installed: IBPSA 3.0.1 "
          "needs Modelica 4.1\" >&2; echo 'you have 4.0.0 (loose)' >&2; exit 1 ;;\n"
-      << "  \"launcher --page packages\") exit 0 ;;\n"
+      << "  \"launcher --page packages\"|\"launcher --page apps\") exit 0 ;;\n"
       << "  *) exit 1 ;;\nesac\n";
   fs::permissions(cli, fs::perms::owner_all);
   setenv("PAPERBOAT_BIN", cli.c_str(), 1);
@@ -230,12 +230,14 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
   CHECK(op(omc, {{"op", "package_install_state"}, {"job", 9999}})["ok"] == false);
 
   CHECK(op(omc, {{"op", "open_packages"}})["ok"] == true);
+  CHECK(op(omc, {{"op", "open_packages"}, {"page", "apps"}})["ok"] == true);
+  CHECK(op(omc, {{"op", "open_packages"}, {"page", "--project"}})["ok"] == false);
   std::ifstream in(said);
   std::vector<std::string> lines;
   for (std::string line; std::getline(in, line);) lines.push_back(line);
   CHECK(lines == std::vector<std::string>{"package check --needs " + needs.dump() + " --json",
                                           "package install buildings@10.0.0", "package install ibpsa@3.0.1",
-                                          "launcher --page packages"});
+                                          "launcher --page packages", "launcher --page apps"});
 
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
   CHECK(op(omc, {{"op", "package_check"}, {"needs", needs}})["ok"] == false);

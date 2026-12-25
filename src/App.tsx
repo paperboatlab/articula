@@ -15,6 +15,7 @@ import {
   Key,
   type NotchHandle,
   type NotchOwner,
+  settingItems,
   useBarFit,
   useTheme,
   writeStored,
@@ -44,7 +45,7 @@ import { OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Focus, Stage } from "./shell/commands.ts";
-import { docsAt, HELP } from "./shell/docs.ts";
+import { docsAt, GUIDE_ITEMS, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
 import { useGit } from "./shell/git.ts";
 import { GuestContext, guestRecent, useGuest } from "./shell/guest.ts";
@@ -56,7 +57,9 @@ import { OpenDialogs } from "./shell/OpenDialogs.tsx";
 import { Opening } from "./shell/Opening.tsx";
 import { opened, type PlaceExample, usePlace } from "./shell/place.tsx";
 import type { RailTab } from "./shell/Rail.tsx";
+import { usePaperboatRows } from "./shell/paperboatRows.ts";
 import { useServerEvents } from "./shell/serverEvents.ts";
+import { SETTING_PAGES } from "./shell/SettingsDialog.tsx";
 import { settingsIO, useStudioSettings } from "./shell/settings.ts";
 import { isLib, lastModel, type LibTab } from "./shell/strip.ts";
 import { useStudioCommands } from "./shell/studioCommands.ts";
@@ -686,6 +689,22 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     view,
     workspace,
   });
+  // what other apps offer and what isn't installed, from Paperboat's list
+  const fromPaperboat = usePaperboatRows({
+    omc,
+    guest: !!guest,
+    searching: dialogs.search,
+    root: place?.root,
+    labels: Object.fromEntries(apps.map((a) => [a.name, a.label])),
+    openExample,
+    offerExample,
+    fail,
+    shared,
+    settle,
+    show,
+    stay,
+    went,
+  });
   const live = running || status.state === "checking";
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
   const bar = useBarFit();
@@ -967,6 +986,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               exampleSays,
               exportReady,
               exportWhy,
+              fromPaperboat,
               helpProvider,
               hub,
               offerAdapter,
@@ -981,7 +1001,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               place,
               runCheck,
               say,
-              searchItems,
+              searchItems: [
+                ...searchItems,
+                ...fromPaperboat.items,
+                ...settingItems(SETTING_PAGES, openSettings),
+                ...GUIDE_ITEMS,
+              ],
               classes,
               selectedMessage,
               set,

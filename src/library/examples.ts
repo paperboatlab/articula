@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   installOffer,
   offeredAddons,
+  offeredVersion,
   type Example,
   type ExampleOfferAdapter,
   type OfferedAddon,
@@ -26,6 +27,20 @@ export type Offer = {
   index?: string;
   adds?: OfferedAddon[];
 };
+
+/** Installs a package as every install does, to its end; without a version, the one the dry run gives. */
+export async function installPackage(
+  omc: Pick<OmcClient, "op">,
+  pkg: string,
+  version: string | undefined,
+  line: (text: string) => void,
+) {
+  const { job } = await omc.op<{ job: number }>("package_install", {
+    package: pkg,
+    version: version || (offeredVersion(await omc.op("package_plan", { package: pkg })) ?? ""),
+  });
+  await waitJob(omc, job, line, pkg);
+}
 
 export function useExamples(
   omc: OmcClient,
@@ -81,13 +96,8 @@ export function useExamples(
           state: "working",
         });
         try {
-          const { job } = await omc.op<{ job: number }>("package_install", { package: o.pkg, version });
-          await waitJob(
-            omc,
-            job,
-            (line) =>
-              show({ id: t, ...toast("articula.msg.library-installing", { package: o.pkg, line }), state: "working" }),
-            o.pkg,
+          await installPackage(omc, o.pkg, version, (line) =>
+            show({ id: t, ...toast("articula.msg.library-installing", { package: o.pkg, line }), state: "working" }),
           );
           await readExamples();
           show({

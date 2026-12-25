@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { docsVersion } from "@paperboatlab/ui/export/files";
+import { guidePages } from "@paperboatlab/ui/guide-pages";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -56,7 +57,11 @@ const options: esbuild.BuildOptions = {
   loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
   assetNames: "fonts/[name]-[hash]",
   logLevel: "warning",
-  define: { __DOCS__: JSON.stringify(docs), __VERSION__: JSON.stringify(version) },
+  define: {
+    __DOCS__: JSON.stringify(docs),
+    __GUIDE__: JSON.stringify(guidePages(path.join(root, "docs"))), // src/shell/docs.ts
+    __VERSION__: JSON.stringify(version),
+  },
 };
 if (process.argv.includes("--watch")) {
   await (await esbuild.context(options)).watch();

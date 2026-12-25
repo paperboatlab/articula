@@ -235,8 +235,11 @@ struct Store {
         << "[ \"$*\" = \"session list --json\" ] && echo '[{\"id\": \"malachite-1\", \"app\": \"malachite\", \"url\": "
            "\"http://127.0.0.1:30474/\", \"project\": \"/w\"}]'\n"
         << "[ \"$1 $2 $3 $5 $6\" = \"app open malachite --no-open --json\" ] && echo \"$4\" > "
-        << (home.parent_path() / "app-open-root").string()
-        << " && echo '{\"url\": \"http://127.0.0.1:30474\"}'\n"
+        << (home.parent_path() / "app-open-root").string() << " && echo '{\"url\": \"http://127.0.0.1:30474\"}'\n"
+        << "[ \"$*\" = \"app open malachite --start --no-open --json\" ] && echo '{\"url\": "
+           "\"http://127.0.0.1:30475\"}'\n"
+        << "[ \"$*\" = \"list --json\" ] && echo '[{\"id\": \"app:malachite\", \"kind\": \"app\", \"label\": "
+           "\"Malachite\", \"installed\": true}]'\n"
         // a results file: who wrote it, or that it is none
         << "[ \"$1 $2 $4\" = \"pbr inspect --json\" ] && case \"$3\" in\n"
            "*/swing\\ 1.pbr) echo '{\"head\": {\"kind\": \"results\", \"origin\": {\"app\": \"simplicial\"}}}' ;;\n"

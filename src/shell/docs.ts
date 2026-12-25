@@ -3,11 +3,12 @@
 // diagram or the text, F1 stays the class's documentation), and a message's Learn more its entry in Messages, both at
 // the docs of the version running (`next` for a build that isn't a release: __DOCS__, scripts/build.ts).
 // `npm run docs:export` writes INTERFACE and the catalogue (src/messages.ts) to docs/export/help-ids.json.
-import { appDocs, describe } from "@paperboatlab/ui";
+import { appDocs, describe, type GuidePage, guideItems } from "@paperboatlab/ui";
 import type { HelpEntry } from "@paperboatlab/ui/export";
 import { MESSAGES } from "../messages.ts";
 
 declare const __DOCS__: string; // scripts/build.ts: a release's version, else "next"
+declare const __GUIDE__: GuidePage[]; // scripts/build.ts: the pages in docs/
 
 /** The app's name in the docs' URLs. */
 export const APP = "articula";
@@ -78,10 +79,14 @@ const SHOWN = MESSAGES.map((m: { title: string; detail?: string }) => ({
   ...(m.detail !== undefined ? { detail: keyWords(m.detail) } : {}),
 })) as unknown as typeof MESSAGES;
 
-export const { HELP, docsAt, docsUrl, toast, news, failed, f1Key } = appDocs({
+const docs = appDocs({
   app: APP,
   version: typeof __DOCS__ === "string" ? __DOCS__ : undefined,
   ids: INTERFACE,
   messages: SHOWN,
   keep: keepsF1,
 });
+export const { HELP, docsAt, docsUrl, toast, news, failed, f1Key } = docs;
+
+/** Ctrl K's rows for the guide's pages. */
+export const GUIDE_ITEMS = guideItems(typeof __GUIDE__ === "object" ? __GUIDE__ : [], docs.openPage);

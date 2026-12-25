@@ -749,7 +749,13 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   std::jthread watch([&](std::stop_token stop) {
     if (!session.push) return;
     std::string said;
-    while (!stop.stop_requested()) {
+    for (int turn = 1; !stop.stop_requested(); ++turn) {
+      // Its page was closed or loaded again: nobody can see this run any more, nor stop it, and a new page would wait
+      // for it (articula#415). It ends as with Stop. A shared hub's goes on, as the others watch it.
+      if (!shared && session.there && turn % 7 == 0 && !session.there()) {
+        op_cancel(omc, going.stop());
+        return;
+      }
       const auto procs = run_processes(omc);
       const std::string stage = std::any_of(procs.begin(), procs.end(), [](const RunProc& p) { return p.simulator; })
                                     ? "simulating"

@@ -452,7 +452,9 @@ TEST_CASE("each person stops their own export or run, never the one it waits for
   REQUIRE(theirs.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
   CHECK(theirs.get().value("msg", "") == "articula.msg.export-stopped");
   CHECK_FALSE(fs::exists(hub.root / "slow.jl"));
-  CHECK(op(omc, {{"id", 7}, {"op", "simulate"}, {"model", "Slow"}}, bo)["ok"] == true);
+  // the hub's run goes on when the page that asked for it is gone: the others watch it (#415)
+  const mo::Session went{.push = [](const std::string&) {}, .person = bo.person, .there = [] { return false; }};
+  CHECK(op(omc, {{"id", 7}, {"op", "simulate"}, {"model", "Slow"}}, went)["ok"] == true);
 }
 
 TEST_CASE("a guest names files of the hub only, none hidden and none through a link", "[shared]") {

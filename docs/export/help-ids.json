@@ -394,6 +394,11 @@
       "title": "Added {name}"
     },
     {
+      "id": "articula.msg.export-stopped",
+      "kind": "message",
+      "title": "Export stopped"
+    },
+    {
       "id": "articula.msg.export-failed",
       "kind": "message",
       "title": "Export failed"

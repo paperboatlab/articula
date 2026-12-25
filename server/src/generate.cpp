@@ -3454,10 +3454,13 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   Multibody m;
   if (parse_value(omc.call("list(" + model + ")")).atom.find("MultiBody") == std::string::npos) return m;
   const std::string prefix = label + "_visual";
-  omc.call("setCommandLineOptions(\"-d=visxml\")");
-  const std::string answer = omc.call(
-      "simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix + "\")", Omc::kToItsEnd);
-  omc.call("setCommandLineOptions(\"-d=-visxml\")");
+  const std::string answer = [&] {
+    const auto alone = omc.alone();  // the option is omc's, for every call
+    const Omc::Undo option(omc, "setCommandLineOptions(\"-d=-visxml\")");
+    omc.call("setCommandLineOptions(\"-d=visxml\")");
+    return omc.call("simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix + "\")",
+                    Omc::kToItsEnd);
+  }();
   const auto at = answer.find("resultFile = \"");
   const std::string mat = at == std::string::npos ? "" : answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
   const std::string xml = read_file(fs::path(omc.workdir()) / (prefix + "_visual.xml"));
@@ -3860,7 +3863,11 @@ std::string load(Omc& omc, const fs::path& source, const std::string& model) {
                                         : "pick one with --model:" + list);
     }
   }
-  if (!class_names(omc).contains("Modelica") && needs_msl(omc, source, found)) ok_call(omc, "loadModel(Modelica)");
+  const std::vector<fs::path> beside = load_named(omc);
+  const auto uses_msl = [](const fs::path& file) { return read_file(file).find("Modelica.") != std::string::npos; };
+  if (!class_names(omc).contains("Modelica") &&
+      (needs_msl(omc, source, found) || std::ranges::any_of(beside, uses_msl)))
+    ok_call(omc, "loadModel(Modelica)");
   return found;
 }
 
@@ -3900,12 +3907,10 @@ struct Unfolded {
   // throw there would end the server. An omc that can't answer has lost the copy with its session.
   ~Unfolded() {
     if (copy.empty()) return;
+    { const Omc::Undo made(omc, "deleteClass(" + copy + ")"); }
     try {
-      omc.call("deleteClass(" + copy + ")");
       omc.errors();
-    } catch (const std::exception& e) {
-      std::fprintf(stderr, "articula: generate: couldn't delete %s: %s\n", copy.c_str(), e.what());
-    }
+    } catch (const std::exception&) {}
   }
 };
 

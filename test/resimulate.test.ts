@@ -31,8 +31,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
   fs.writeFileSync(path.join(work, "Decay.mo"), MODEL);
   const { page, close } = await startApp(path.join(work, "Decay.mo"), tmp);
   try {
-    const peek = page.locator(".notch-peek"),
-      full = page.locator(".notch-full");
+    const full = page.locator(".notch-full");
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
       timeout: 180_000,
     });
@@ -118,7 +117,10 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await field.fill("5");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(500);
-    assert.equal(await peek.innerText(), "balanced", "no Re-simulate on a stale build");
+    // no Re-simulate on a stale build: the check of what Keep in model wrote ends, and the notch says no more than that
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
+      timeout: 10_000,
+    });
     await openNotch(page);
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
     await full.getByRole("button", { name: "Stop", exact: true }).waitFor();

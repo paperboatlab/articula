@@ -4,12 +4,9 @@ Several people can work on the same models at the same time. One of them, the ho
 
 The Paperboat guide shows how to [share a hub](pb:paperboat/guides/hubs/share) and how to sign in. This page is about what you do in Articula then.
 
-> [!note] Picture: articula-work-in-a-shared-hub-text
-> **Shows:** a model that two people edit, with both carets.
-> **State:** the hub `Furuta Lab` shared; two guests, Ada and Tomas, have the same model open in the **Text** view, each in a browser; seen by Tomas (the window of the host shows no carets).
-> **Crop:** the Text view.
-> **Alt:** The text of a model with the caret of another person and their name.
-> **Caption:** Tomas sees where Ada types.
+![The text of a model with the caret of another person and their name.](../../shots/articula-work-in-a-shared-hub-text-light.webp)
+
+*Tomas sees where Ada types.*
 
 ## Write and draw together
 

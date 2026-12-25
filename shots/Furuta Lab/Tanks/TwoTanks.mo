@@ -1,6 +1,6 @@
 within Tanks;
 
-model TwoTanks "A new model."
+model TwoTanks "Two tanks joined by a pipe"
   Tank T1(h0 = 2) annotation(
     Placement(visible = true, transformation(origin = {30, 10}, extent = {{-10, -10}, {10, 10}})));
   Tank T2(A = 2, h0 = 0.5) annotation(

@@ -26,6 +26,9 @@ test("the operating point: name = number, comma-separated; anything else is name
 
 test("exports land where they belong: stations/, the model's out/, runs/", () => {
   assert.equal(defaultOut("station", "Furuta.Rig", "model"), "stations/rig.pst");
+  // the generator's station_name (server/src/generate.cpp): DCMotor -> dc-motor
+  assert.equal(defaultOut("station", "DCMotor", ""), "stations/dc-motor.pst");
+  assert.equal(defaultOut("station", "Lib.Pkg.my_model2", ""), "stations/my-model2.pst");
   assert.equal(defaultOut("linear-station", "Furuta.Pendulum", "model"), "stations/pendulum-linear.pst");
   assert.equal(defaultOut("linear", "Furuta.Pendulum", "model", "python"), "model/out/Pendulum-lin.py");
   assert.equal(defaultOut("fmu", "Furuta.Rig", ""), "out/Furuta.Rig.fmu");
@@ -37,6 +40,14 @@ test("a run as CSV: time, then each series; a missing value is empty", () => {
     runCsv({ t: [0, 0.5], series: { theta: [0, 0.1], alpha: [3, null] } }),
     "time,theta,alpha\n0,0,3\n0.5,0.1,\n",
   );
+});
+
+test("a run as CSV has one time column, quotes a name with a comma, and reads back into a data table", () => {
+  const csv = runCsv({ t: [0, 1], series: { time: [0, 1], "x[1,2]": [3, 4], 'a"b': [5, 6] } });
+  assert.equal(csv, 'time,"x[1,2]","a""b"\n0,3,5\n1,4,6\n');
+  const mods = tableMods(csv, [2], "linear");
+  assert.ok(!("why" in mods), JSON.stringify(mods));
+  assert.equal(mods.table, "[0, 3, 5; 1, 4, 6]");
 });
 
 test("a linear import: K alone is u = −K x, A, B, C, D a StateSpace", () => {
@@ -75,7 +86,7 @@ test("a kind that can't be chosen says why", () => {
   assert.equal(kinds.find((k) => k.id === "station")?.why, "add an input first");
   assert.equal(kinds.find((k) => k.id === "results")?.why, "simulate first");
   assert.equal(kinds.find((k) => k.id === "fmu")?.why, undefined);
-  assert.match(importKinds(model).find((k) => k.id === "fmu")?.why ?? "", /importFMU/);
+  assert.match(importKinds(model).find((k) => k.id === "fmu")?.why ?? "", /can't import/);
 });
 
 test("a path from a folder: up to the common part, then down", () => {

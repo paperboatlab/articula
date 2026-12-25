@@ -162,6 +162,7 @@ void walk(const fs::path& dir, bool every, std::map<fs::path, std::string>& out)
           it.disable_recursion_pending();  // walked already, behind a link
         }
       } else if (it->is_regular_file()) {
+        if (is_hold(path)) continue;  // beside a file that somebody writes now
         const fs::path within = path.lexically_relative(dir);
         if (every || !left_out(name) || std::ranges::find(within, fs::path("Resources")) != within.end())
           out[path] = "";

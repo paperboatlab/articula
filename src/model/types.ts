@@ -73,6 +73,8 @@ export type ModelVar = {
   /** input | output | "" */
   causality: string;
   visibility: "public" | "protected";
+  /** The class it extends that declares it; the model's own has none. */
+  inherited?: string;
   value?: string;
   comment?: string;
 };

@@ -11,6 +11,7 @@ import { serveLive } from "@paperboatlab/collab/serve";
 import type { LiveRoute } from "@paperboatlab/collab/session";
 import { readWithin, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { WebSocketServer } from "ws";
+import { type Hold, held } from "./held.ts";
 
 export type Person = { session: string; actor: string; name: string; color: number };
 
@@ -91,6 +92,8 @@ export function liveModels(
       }
     },
     open(file, allowed, emit) {
+      const abs = model(root, file);
+      let hold: Hold | undefined; // while a request is served
       const document = liveFile({
         workspace: root,
         path: file,
@@ -98,10 +101,12 @@ export function liveModels(
         write(text, unchanged) {
           const at = present(root, file);
           const check = () => {
+            hold?.keep();
             unchanged();
             // before the file changes, so that whoever reads it after has been told
             const name = path.relative(fs.realpathSync(root), at).split(path.sep).join("/");
             wrote?.({ file: name, from: digestOf(bytesOf(root, file)), to: digestOf(text) });
+            if (!hold?.stands()) throw new Error(`Not held: ${file}`);
           };
           writeWhole(at, text, { within: root, check });
         },
@@ -127,7 +132,11 @@ export function liveModels(
         handle: (scope, route, body) =>
           holds && !(route === "leave" && !body.flush)
             ? { status: 409, body: { busy: true } }
-            : document.handle(scope, route, body),
+            : // the host's own window writes the file too: neither takes back what the other wrote
+              held(abs, (now) => {
+                hold = now;
+                return document.handle(scope, route, body);
+              }),
         refresh: () => {
           if (!holds) document.refresh();
         },

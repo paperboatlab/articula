@@ -226,7 +226,8 @@ void give_shape_files(Omc& omc, json& shapes) {
     const std::string address = shape.value("type", "");
     const ShapeIn in = shape_in(address);
     if (in == ShapeIn::other_file) shape["box"] = kOtherFile;
-    if (in != ShapeIn::mesh) continue;
+    // a kept run's has its name or its reason already; a pinned one's comes without
+    if (in != ShapeIn::mesh || shape.contains("file") || shape.contains("why")) continue;
     try {
       const fs::path at = shape_file(omc, address);
       std::lock_guard lock(kept.shape_mutex);

@@ -895,9 +895,11 @@ struct Writing {
 
 json op_runs(const json&, const Session& session) { return server_state().kept.lists(session.person); }
 
-json op_run_result(const json& in, const Session& session) {
-  return server_state().kept.result(in.value("file", ""), in.value("run", 0), session.person, in.value("vars", json()),
-                                    in.value("points", 0), in.value("about", false));
+json op_run_result(Omc& omc, const json& in, const Session& session) {
+  json out = server_state().kept.result(in.value("file", ""), in.value("run", 0), session.person,
+                                        in.value("vars", json()), in.value("points", 0), in.value("about", false));
+  if (out.contains("shapes")) give_shape_files(omc, out["shapes"]);
+  return out;
 }
 
 json op_runs_remove(const json& in) {

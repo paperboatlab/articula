@@ -645,6 +645,10 @@ void Kept::set_pin(const std::string& of, int n, bool on) {
       for (const char* key : kBeside)
         if (whole.contains(key)) about[key] = std::move(whole[key]);
       keep_last(about);
+      // the names that a mesh's bytes go by are this server's: whoever reads the run is given its own
+      if (about.contains("shapes"))
+        for (json& shape : about["shapes"])
+          for (const char* key : {"file", "why"}) shape.erase(key);
       json names = json::array();
       for (const json& name : whole["names"])
         if (name != "time") names.push_back(name);

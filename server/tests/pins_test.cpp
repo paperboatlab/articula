@@ -2,6 +2,7 @@
 // folder opens another day, never written over, and never through a link.
 #include "support.hpp"
 
+#include "../src/shape_files.hpp"
 #include "../src/state.hpp"
 #include "articula/write.hpp"
 
@@ -459,6 +460,29 @@ TEST_CASE("a folder made a hub keeps its pinned runs: they move as the hub opens
   CHECK(mo::read_whole(now / (one + "-2.pbr")) == results);
   CHECK(lab.files(old) == std::set<std::string>{"Decay/notes.txt"});  // what is no run stays
   CHECK(mo::server_state().kept.list("Decay", {})["runs"].size() == 3);
+}
+
+TEST_CASE("a pinned run's meshes are named anew by the server that reads it", "[kept][pins]") {
+  const Lab lab;
+  mo::Omc omc;
+  std::ofstream(lab.at / "arm.stl") << "solid arm\nendsolid arm\n";
+  std::ofstream(lab.at / "base.stl") << "solid base\nendsolid base\n";
+  auto& named = mo::server_state().simulate.shape_files;  // the meshes that this server has given names to
+  auto& kept = mo::server_state().kept;
+  kept.open(lab.pins(), lab.folder);
+  json run = a_run(1);
+  run["shapes"] = {
+      {{"ident", "arm"}, {"type", "file://" + (lab.at / "arm.stl").generic_string()}, {"file", "0/arm.stl"}}};
+  kept.add(kept.began(), {.model = "Drive", .at = kNoon}, run);
+  kept.pin("Drive", 1, true);
+  // another day, when the server has named another mesh first
+  kept.open(lab.pins(), lab.folder);
+  named = {lab.at / "base.stl"};
+  const json read = json::parse(mo::handle(omc, json{{"op", "run_result"}, {"file", "Drive"}, {"run", 1}}.dump()));
+  REQUIRE(read["ok"] == true);
+  CHECK(mo::shape_bytes(read["result"]["shapes"][0]["file"]) == "solid arm\nendsolid arm\n");
+  named.clear();
+  kept.clear();
 }
 
 TEST_CASE("run_pin writes into the open folder's own place, and an example keeps none", "[kept][pins]") {

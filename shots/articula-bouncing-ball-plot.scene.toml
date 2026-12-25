@@ -18,7 +18,19 @@ wait = { css = ".notch-peek" }
 sleep = 8
 
 [[step]]
-press = "Control+r"
+hover = { css = ".notch-peek" }
+
+[[step]]
+click = { css = "input[aria-label=\"Stop time\"]" }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "3"
+
+[[step]]
+press = "Enter"
 
 [[step]]
 eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"

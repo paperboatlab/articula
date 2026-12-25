@@ -62,5 +62,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = { css = "section.panel.simside" }
-pad = -1
+on = [{ css = ".panel-head", in = { css = "section.panel.simside" } }, { css = ".vgh", nth = 3 }]
+pad = 6

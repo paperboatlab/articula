@@ -1,0 +1,43 @@
+# corners 14
+version = 1
+app = "articula"
+name = "articula-check-a-model-messages"
+
+[open]
+launch = "articula"
+folder = "check-messages/tank"
+wait = { label = "Folder: tank \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Tank", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+click = { text = "Text", in = { css = "[aria-label=\"View\"].seg" } }
+
+[[step]]
+sleep = 6
+
+[[step]]
+press = "Control+Shift+c"
+
+[[step]]
+sleep = 20
+
+[[step]]
+wait = { css = "[data-help=\"articula.dialog.console\"]" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { text = "Variable H not found in scope Tank.", in = { css = "[data-help=\"articula.dialog.console\"]" } }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".console-head" }, { css = ".msg.error", pad = [0, 12] }]
+pad = 0

@@ -47,5 +47,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = { css = "section.panel.simside" }
-pad = -1
+on = [{ css = ".sim-status", pad = [6, -5] }, { css = ".pb-plot2d-foot" }, { css = ".vars-find" }]
+pad = 6

@@ -209,7 +209,7 @@ Tasks: [[guides/run/simulate|Simulate a model]], [[guides/run/check-a-model|Chec
 
 The panel at the right. It shows what OpenModelica makes of the model, and below it the plots and results of the runs. On the **Icon** view it holds the drawing tools.
 
-![The flat model, a plot of two runs, and a list of variables and parameters.](../shots/articula-interface-simulate-light.webp)
+![The C++ code of a model, a plot of two runs, and a list of variables and parameters.](../shots/articula-interface-simulate-light.webp)
 
 *Source and Simulate after two runs.*
 
@@ -283,6 +283,10 @@ All settings: [[reference/settings|Settings]].
 ## Console
 
 A window with what OpenModelica said. {kbd}`` Ctrl ` `` opens and closes it.
+
+![An error card in the Console with the name that was not found and a link to its line.](../shots/articula-check-a-model-messages-light.webp)
+
+*A message says what is wrong and where. Its link opens the line.*
 
 | Control | What it does |
 | --- | --- |

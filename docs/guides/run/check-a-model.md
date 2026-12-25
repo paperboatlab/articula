@@ -37,13 +37,9 @@ With one equation too many, the notch says *unbalanced · 4 / 3 (1 more equation
 
 ## A wrong name
 
-> [!note] Picture: articula-check-a-model-messages
-> **Shows:** an error in the Console, with its file and line.
-> **State:** the model `Tank` of this page with the misspelt name, checked; the Console on **Messages**; the error selected.
-> **Crop:** the Console.
-> **Place:** Also in `reference/interface.md`, section *Console*, after its first paragraph.
-> **Alt:** An error card in the Console with the name that was not found and a link to its line.
-> **Caption:** A message says what is wrong and where. Its link opens the line.
+![An error card in the Console with the name that was not found and a link to its line.](../../shots/articula-check-a-model-messages-light.webp)
+
+*A message says what is wrong and where. Its link opens the line.*
 
 Now write the last equation as `q_out = k * sqrt(H)`. Modelica tells capital letters from small ones, and the model has no `H`:
 

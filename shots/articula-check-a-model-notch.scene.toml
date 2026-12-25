@@ -1,0 +1,43 @@
+version = 1
+app = "articula"
+name = "articula-check-a-model-notch"
+size = [1280, 480]
+
+[open]
+launch = "articula"
+folder = "check/tank"
+wait = { label = "Folder: tank \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Tank", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+click = { text = "Text", in = { css = "[aria-label=\"View\"].seg" } }
+
+[[step]]
+sleep = 6
+
+[[step]]
+press = "Control+Shift+c"
+
+[[step]]
+sleep = 20
+
+[[step]]
+press = "Escape"
+
+[[step]]
+sleep = 1
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".cm-content", nth = 1 }, { css = ".notch-full" }]
+pad = 8

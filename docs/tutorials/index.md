@@ -25,22 +25,6 @@ Each tutorial builds one model step by step and shows what you see on the way. S
 
 These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves; copy it to change it. [[guides/organise/open-examples|Open an example]] shows how.
 
-> [!note] Picture: articula-tutorials-dc-drive-station
-> **Shows:** the diagram of a DC drive with an input and two outputs.
-> **State:** a copy of Articula's own examples, as the text under the table says; `dc-drive-cpp/modelica/DCDrive.mo` in the **Diagram** view, fitted.
-> **Crop:** 16:10, for the gallery.
-> **Place:** table *Examples*, row 3, column 1.
-> **Alt:** The diagram of a DC drive with an input and two outputs.
-> **Caption:** none, the table has the text.
-
-> [!note] Picture: articula-tutorials-messages
-> **Shows:** the Console with an error and the note that belongs to it.
-> **State:** the same copy; `messages/MessagesDemo.mo` checked with {kbd}`Ctrl Shift C`; the Console on **Messages**.
-> **Crop:** 16:10, for the gallery.
-> **Place:** table *Examples*, row 3, column 2.
-> **Alt:** An error and a note in the Console, each with the line of the file.
-> **Caption:** none, the table has the text.
-
 | ![A plot of an exponential decay.](../shots/articula-tutorials-decay-light.webp) | ![The text of a model and a plot of a damped oscillation.](../shots/articula-run-result-light.webp) | ![A plot of a level that rises and settles.](../shots/articula-tutorials-tank-loop-light.webp) |
 | --- | --- | --- |
 | **01 First-order decay** | **02 Mass-spring-damper** | **03 Tank loop** |
@@ -48,6 +32,7 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 | ![A plot of two speeds that rise and settle.](../shots/articula-tutorials-dc-motor-light.webp) |  |  |
 | **04 DC motor** | **05 Double pendulum** | **06 Speed control** |
 | A step of the voltage starts a rotor and its load: electrical and mechanical parts in one model. | Two bodies on two joints, in 3D. | A controller with a limited torque holds a speed. |
+| ![The diagram of a DC drive with an input and two outputs.](../shots/articula-tutorials-dc-drive-station-light.webp) | ![An error and a note in the Console, each with the line of the file.](../shots/articula-tutorials-messages-light.webp) | |
 | **DC drive as a station** | **Messages** | |
 | A motor with its load, and the finished C++ station that Articula made of it for Simplicial. | A model with a mistake in it, to see how an error looks and how a click leads to its line. | |
 

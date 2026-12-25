@@ -7,5 +7,4 @@ model Tank "A tank with a hole in its floor"
 equation
   A * der(h) = q_in - q_out;
   q_in = 0.05;
-  q_out = k * sqrt(h);
 end Tank;

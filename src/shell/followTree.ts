@@ -5,8 +5,10 @@ import { type Dispatch, type SetStateAction, useEffect } from "react";
 import type { OmcClient } from "../omc/omc.ts";
 import type { Workspace } from "./workspace.ts";
 
-/** Milliseconds till the next look: longer the longer the last one took, as a folder of thousands of files does. */
-export const treeAfter = (took: number) => Math.min(Math.max(3000, 50 * took), 30_000);
+/** Milliseconds till the next look: longer the longer the last two took, as a folder of thousands of files does. One slow
+ *  look says nothing: its answer comes after what the server did before it, as opening the first model. */
+export const treeAfter = (took: number, before: number) =>
+  Math.min(Math.max(3000, 50 * Math.min(took, before)), 30_000);
 
 export function useFollowTree(
   omc: OmcClient,
@@ -17,17 +19,17 @@ export function useFollowTree(
     if (!root) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
-    let took = 0;
+    let [took, before] = [0, 0];
     const look = async () => {
       if (document.visibilityState !== "visible") return;
       const began = performance.now();
       const next = await omc.op<Workspace>("tree").catch(() => null); // unread: the rail keeps what it shows
-      took = performance.now() - began;
+      [took, before] = [performance.now() - began, took];
       // the same folder again leaves the rail alone
       if (live && next) setWorkspace((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     };
     const later = () => {
-      timer = setTimeout(() => void look().then(() => live && later()), treeAfter(took));
+      timer = setTimeout(() => void look().then(() => live && later()), treeAfter(took, before));
     };
     const back = () => void look();
     later();

@@ -986,6 +986,8 @@ export function Simulate({
       read: Object.fromEntries(Object.entries(s.read).filter(([n]) => has(Number(n)))),
       figure: choose(s.figure, s.figure.picked.filter(has)),
       ...(lost ? { run: null, open: 0 } : {}),
+      // with no run left, none shows what was changed: it goes with them, and a card brought back has its own
+      ...(now.length || s.going ? {} : { over: {}, ran: {} }),
     }));
     if (lost && figureOpen && m === view) {
       if (left.length) return pickRuns(m, left);

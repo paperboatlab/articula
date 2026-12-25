@@ -294,6 +294,43 @@ test("an older run is told by what was kept with it, and its card by what the mo
   }
 });
 
+test("with no run left the values changed by hand go too, and Undo brings a card back with its own", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runnone-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const card = (name: string) => page.locator(".run-list .pb-picture-card", { hasText: name });
+    const open = (name: string) => card(name).locator(".pb-picture-card-face").click();
+    const simulate = async () => {
+      await page.getByRole("button", { name: "Simulate", exact: true }).click();
+      const over = await page.evaluate(() => (window as unknown as { asked: { over: object } }).asked.over);
+      await page.evaluate(() => (window as unknown as Win).end());
+      return over;
+    };
+    await open("Run 3");
+    await page.getByRole("region", { name: "Run 3" }).waitFor();
+    await page.getByRole("group", { name: "Runs" }).getByRole("group", { name: "Drive" }).hover();
+    await page.getByRole("button", { name: "Delete the runs of Drive" }).click();
+    await card("Run 3").waitFor({ state: "detached" });
+    // the toast of the delete, which the next run's takes the place of
+    const undo = await page.evaluateHandle(() => (window as unknown as Win).toast.actions[0]);
+    assert.deepEqual(await simulate(), {});
+    // the run above is number 5; Undo puts the four back under it
+    await undo.evaluate((a) => a.run());
+    await open("Run 3");
+    await page.getByRole("region", { name: "Run 3" }).waitFor();
+    assert.deepEqual(await simulate(), { J: 0.3, d: 0.2 });
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("runs are compared: each has its colour, the table says what differs, every variable has a plot", {
   skip: skipPage,
   timeout: 120_000,

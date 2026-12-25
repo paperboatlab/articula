@@ -3,13 +3,13 @@ import { test } from "node:test";
 import {
   checkModelBalance,
   checkedBalance,
-  defaultExportFolder,
   findDanglingFlowPorts,
   fixDanglingPort,
   balanceOf,
   overdetermined,
   openAfterSave,
   requiredParams,
+  countedWords,
   notchErrors,
   parseBalance,
   peekOf,
@@ -47,16 +47,13 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
   assert.equal(over.diff, 2);
   assert.match(over.words, /16 \/ 14.*more/);
 
-  // A fixed state adds an initial equation the counts leave out: checkModel is the judge.
-  const initialised = parseBalance(
-    "Check of Basics.Loop completed successfully.\nClass Basics.Loop has 10 equation(s) and 9 variable(s).\n7 of these are trivial equation(s).",
+  // omc 1.27 says "completed successfully" of a tank with an equation too many, and its simulation then fails; and of an
+  // under-determined class (#144): the counts decide
+  const tank = parseBalance(
+    "Check of Tank completed successfully.\nClass Tank has 4 equation(s) and 3 variable(s).\n1 of these are trivial equation(s).",
   );
-  assert.equal(initialised.kind, "balanced");
-  assert.equal(initialised.equations, 10);
-  assert.equal(initialised.unknowns, 9);
-  assert.match(initialised.words, /10 \/ 9.*checkModel passed/);
-
-  // omc 1.27 says "completed successfully" for an under-determined class too: the counts decide (#144)
+  assert.equal(tank.kind, "over");
+  assert.match(tank.words, /4 \/ 3 \(1 more equation than unknowns\)/);
   const short = parseBalance(
     "Check of Lib.C completed successfully.\nClass Lib.C has 1 equation(s) and 2 variable(s).",
   );
@@ -184,6 +181,22 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
     assert.equal(b.kind, "under", cls);
     assert.match(b.words, /under-determined by 1/, cls);
   }
+  // a composite step of StateGraph counts equations of the graph around it: a part too, while a tank isn't
+  const inner = { $kind: "component", name: "root", type: "Root", prefixes: { inner: true, outer: true } };
+  const step = { name: "Step", elements: [{ $kind: "extends", baseClass: { name: "Composite", elements: [inner] } }] };
+  const many = "Check of Step completed successfully.\nClass Step has 143 equation(s) and 138 variable(s).";
+  const says = (instance: object, kind = "model") => ({
+    call: async (e: string) =>
+      e.startsWith("getClassRestriction") ? `"${kind}"` : JSON.stringify(JSON.stringify(instance)),
+  });
+  assert.equal((await balanceOf(many, says(step), "Step")).kind, "balanced");
+  assert.equal((await balanceOf(many, says({ name: "Tank", elements: [] }), "Tank")).kind, "over");
+  // a connector and a record are no model: nothing in them balances, and nothing is wrong
+  const pinCounts = "Check of Pin completed successfully.\nClass Pin has 1 equation(s) and 2 variable(s).";
+  for (const kind of ["connector", "expandable connector", "record"]) {
+    const b = await balanceOf(pinCounts, says({}, kind), "Pin");
+    assert.deepEqual([b.kind, b.words, b.kind === "error" && b.held], ["error", "not checked", true], kind);
+  }
   // a balanced model asks nothing more of omc than its check
   asked.length = 0;
   await checkModelBalance(
@@ -219,6 +232,12 @@ test("dock: undrawn declarations are worded; arrays and conditionals are drawn a
   const hidden = undrawnNote({ ...declared, undrawn: { hidden: 2 } });
   assert.equal(hidden?.label, "2 not drawn as declared");
   assert.match(hidden?.title ?? "", /^2 protected parts are hidden\..* · R\[3\] an array of 3 · ground if useGround$/);
+
+  assert.deepEqual(undrawnNote({ components: [], undrawn: { hidden: 0, inherited: 1 } }), {
+    label: "1 not drawn as declared",
+    title: "1 inherited part is not drawn: open the class this one extends.",
+  });
+  assert.equal(undrawnNote({ components: [], undrawn: { hidden: 1, inherited: 2 } })?.label, "3 not drawn as declared");
 });
 
 test("dock: dangling flow connector detection and fix choice per domain", async () => {
@@ -241,6 +260,13 @@ test("dock: dangling flow connector detection and fix choice per domain", async 
     [["addComponent", "Modelica.Electrical.Analog.Basic.Ground", "G1", [["L1.n", "G1.p"]]]],
   );
   assert.equal(findDanglingFlowPorts(api.model).length, 0, "no dangling ports after Fix: Ground");
+  // it stands clear of every part, with room for its wire
+  const ground = api.model.components.find((c) => c.name === "G1")!.placement;
+  for (const c of api.model.components.filter((c) => c.name !== "G1"))
+    assert.ok(
+      Math.abs(c.placement.x - ground.x) >= 100 || Math.abs(c.placement.y - ground.y) >= 80,
+      `G1 lies on ${c.name}`,
+    );
 
   // an array part wired element by element (R[1].p … L1[3].n) is connected: no false "unconnected" (gap 05)
   const arrays = createDefaultModel();
@@ -371,8 +397,6 @@ test("dock: a free MultiBody frame is a hint, not an error, and Fixed would clam
 
 test("dock: exportStation streams progress sequence and formats result or error", async () => {
   const api = createFakeStudio();
-  assert.equal(defaultExportFolder(api.model.name), "rl-circuit-cpp");
-
   const seen: ExportProgress[] = [];
   api.setExportScript(
     [
@@ -412,12 +436,6 @@ test("dock: exportStation streams progress sequence and formats result or error"
   const exited = await runStationExport(api, "status", () => {}, 4100);
   assert.equal(exited.ok, false);
   assert.match(exited.line, /exited:\ncmake build failed/);
-});
-
-test("export folder follows the generator's station_name", () => {
-  assert.equal(defaultExportFolder("DCMotor"), "dc-motor-cpp");
-  assert.equal(defaultExportFolder("Lib.Pkg.CartPole"), "cart-pole-cpp");
-  assert.equal(defaultExportFolder("my_model2"), "my-model2-cpp");
 });
 
 test("omc's type-incompatible connect is explained in plain words", async () => {
@@ -528,7 +546,7 @@ test("dock (#145): a Check's error turns the balance red, and an edited text say
   assert.equal(peekOf({ errors: 1, unchecked: true }).tone, "danger");
 });
 
-// articula#253: checkModel balances a model whose parameter has no value (omc assumes 0), so the notch also says
+// articula#253: checkModel balances a model whose parameter has no value (omc takes its start), so the notch also says
 // which parameters need one: the dialog's "required", no binding in the class and none set on the part.
 test("requiredParams: a part's parameter with no binding and no value set is named; set, bound or off is not", async () => {
   const elem = (name: string, binding?: string, extra: Record<string, unknown> = {}) => ({
@@ -540,7 +558,11 @@ test("requiredParams: a part's parameter with no binding and no value set is nam
     ...extra,
   });
   const classes: Record<string, unknown[]> = {
-    "Lib.Resistor": [elem("R"), elem("T_ref", "300.15"), elem("useHeat", "false")],
+    "Lib.Resistor": [
+      elem("R", undefined, { modifiers: { start: "1" } }),
+      elem("T_ref", "300.15"),
+      elem("useHeat", "false"),
+    ],
     "Lib.Capacitor": [elem("C"), elem("v0")],
     "Lib.Heated": [
       elem("useHeat", "false"),
@@ -559,12 +581,16 @@ test("requiredParams: a part's parameter with no binding and no value set is nam
     class: cls,
     params,
   });
-  assert.deepEqual(await requiredParams(omc, [part("R1", "Lib.Resistor")]), ["R1.R"], "R has no value");
-  assert.deepEqual(await requiredParams(omc, [part("R1", "Lib.Resistor", { R: "10" })]), [], "set on the part");
-  assert.deepEqual(
-    await requiredParams(omc, [part("C1", "Lib.Capacitor", { C: "1e-6" }), part("R2", "Lib.Resistor")]),
-    ["C1.v0", "R2.R"],
-    "each part, in order",
+  const needs = async (...parts: ReturnType<typeof part>[]) => (await requiredParams(omc, parts)).map((n) => n.name);
+  assert.deepEqual(await needs(part("R1", "Lib.Resistor")), ["R1.R"], "R has no value");
+  assert.deepEqual(await needs(part("R1", "Lib.Resistor", { R: "10" })), [], "set on the part");
+  const both = [part("C1", "Lib.Capacitor", { C: "1e-6" }), part("R2", "Lib.Resistor")];
+  assert.deepEqual(await needs(...both), ["C1.v0", "R2.R"], "each part, in order");
+  // what counts meanwhile is the start: the class's, else 0; one set on the part before both
+  assert.equal(countedWords(await requiredParams(omc, both)), "No value set: C1.v0 counts as 0, R2.R as 1");
+  assert.equal(
+    countedWords(await requiredParams(omc, [part("R1", "Lib.Resistor", { "R.start": "47" })])),
+    "No value set: R1.R counts as 47",
   );
   assert.deepEqual(await requiredParams(omc, [part("H1", "Lib.Heated")]), [], "Q is off while useHeat is false");
   assert.deepEqual(
@@ -579,4 +605,36 @@ test("requiredParams: a part's parameter with no binding and no value set is nam
   );
   assert.equal(peekOf({ errors: 0, needs: ["a.x", "b.y"] }).text, "2 parameters need a value");
   assert.equal(peekOf({ errors: 0, needs: [] }).text, "balanced");
+});
+
+test("a model that omc has no more, its file moved to the trash, is not counted as an error", async () => {
+  // checkModel says nothing and no error, and the class has no restriction: it isn't there
+  const gone = await checkModelBalance({
+    omc: { call: async (expr: string) => (expr.startsWith("getClassRestriction(") ? '""' : "") },
+    model: { name: "Tank" },
+  });
+  assert.equal(gone.kind, "error");
+  assert.equal(gone.kind === "error" && gone.held, true);
+  assert.doesNotMatch(gone.words, /equation count/);
+});
+
+test("omc's failed look for its package index, without a network, is no reason: its own error is, or the class is gone", async () => {
+  const index =
+    "Error: Curl error for URL https://libraries.openmodelica.org/index/v1/index.json: Couldn't resolve host name\nError: Failed to download package index https://libraries.openmodelica.org/index/v1/index.json to file /w/index.json.\n";
+  const said = (errors: string, restriction: string) => {
+    let asked = 0;
+    const call = async (expr: string) =>
+      expr.startsWith("getErrorString(")
+        ? `"${asked++ ? errors : ""}"`
+        : expr.startsWith("getClassRestriction(")
+          ? `"${restriction}"`
+          : '""';
+    return checkModelBalance({ omc: { call }, model: { name: "Tank" } });
+  };
+  const gone = await said(index, "");
+  assert.equal(gone.words, "not checked");
+  assert.equal(gone.kind === "error" && gone.held, true);
+  assert.equal((await said(`${index}Error: Variable q not found.\n`, "model")).words, "Variable q not found.");
+  const other = "Curl error for URL https://example.org/data.csv: Couldn't resolve host name";
+  assert.equal((await said(`Error: ${other}\n`, "model")).words, other);
 });

@@ -425,6 +425,10 @@ button.var-group .lbl {
   border-color: var(--line-ink);
   color: var(--text);
 }
+.var-pass:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .var-pass-na {
   flex: none;
   width: 60px;

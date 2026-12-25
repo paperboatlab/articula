@@ -54,7 +54,7 @@ for (const execute of [false, true])
       for (const [menu, item] of [
         ["model", "Simulate"],
         ["model", "Export…"],
-        ["view", "Causal ODE (C++)"],
+        ["view", "C++"],
       ])
         assert.equal(await off(page, menu, item), execute ? "" : RUN, item);
 

@@ -4,7 +4,8 @@
 // (a component with its modifiers), so it undoes like any other edit.
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
-  Dialog,
+  type Ask,
+  AskDialog,
   HelpScope,
   Key,
   Segmented,
@@ -19,9 +20,12 @@ import {
   type TransferMode,
 } from "@paperboatlab/ui";
 import { parse as parseToml } from "smol-toml";
-import type { OmcClient } from "../omc/omc.ts";
+import type { Of, OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
+import { csvField } from "../simulate/plots.ts";
+import type { Actions } from "../store/index.tsx";
+import { freeSpot } from "../store/plans.ts";
 import { HELP } from "../shell/docs.ts";
 import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
 
@@ -42,9 +46,16 @@ const stemOf = (model: string) => model.split(".").pop() ?? model;
 const LANG_EXT = { julia: "jl", python: "py", matlab: "m", modelica: "mo" } as const;
 type Lang = keyof typeof LANG_EXT;
 
-/** What Articula writes out; `why` says when one can't be chosen. */
-export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: Run | null }): TransferKind[] {
-  const none = o.model ? undefined : "open a model first";
+/** What Articula writes out; `why` says when one can't be chosen. A connector, a record or a function (`canExport`
+    false) has no equations to solve of its own: only its flat text is written. */
+export function exportKinds(o: {
+  model?: StudioModel;
+  canExport?: boolean;
+  stationWhy?: string;
+  run: Run | null;
+}): TransferKind[] {
+  const none = o.model ? undefined : "open a model first",
+    solved = none ?? (o.canExport === false ? "only a model or a block can be exported this way" : undefined);
   return [
     {
       id: "station",
@@ -60,7 +71,7 @@ export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: 
       name: "Linear station",
       types: ["pst"],
       line: "ẋ = Ax + Bu about an operating point; no FMU, no omc to run it",
-      why: none,
+      why: solved,
     },
     {
       id: "linear",
@@ -68,7 +79,7 @@ export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: 
       name: "Linear model",
       types: ["jl", "py", "m", "mo"],
       line: "A, B, C, D as code: Julix designs the controller from them",
-      why: none,
+      why: solved,
     },
     {
       id: "fmu",
@@ -76,7 +87,7 @@ export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: 
       name: "FMU",
       types: ["fmu"],
       line: "For any FMI tool, or Julia's FMI.jl: not a station",
-      why: none,
+      why: solved,
     },
     {
       id: "flat",
@@ -92,7 +103,7 @@ export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: 
       name: "Equations",
       types: ["xml"],
       line: "The equation system omc solves, for other tools",
-      why: none,
+      why: solved,
     },
     {
       id: "results",
@@ -139,14 +150,13 @@ export function importKinds(model?: StudioModel): TransferKind[] {
       name: "FMU",
       types: ["fmu"],
       line: "A block that runs it",
-      why: none ?? "not yet: omc's importFMU (articula#40)",
+      why: none ?? "not yet: Articula can't import one",
     },
   ];
 }
 
 type Opts = {
   out: Record<string, string>;
-  path: "auto" | "ode";
   solver: "cvode" | "euler";
   set: string;
   at: string;
@@ -197,13 +207,16 @@ export function defaultOut(kind: string, model: string, modelDir: string, lang: 
   }
 }
 
+/** The run's series but its time, which the file and the preview put first. */
+const besideTime = (run: Run) => Object.keys(run.series).filter((n) => n !== "time");
+
 /** The run as CSV: time, then each series. */
 export function runCsv(run: Run): string {
-  const names = Object.keys(run.series);
+  const names = besideTime(run);
   const cell = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? "" : String(v));
   return (
     [
-      ["time", ...names].join(","),
+      ["time", ...names].map(csvField).join(","),
       ...run.t.map((t, i) => [t, ...names.map((n) => cell(run.series[n][i]))].join(",")),
     ].join("\n") + "\n"
   );
@@ -227,6 +240,15 @@ const ROWS = 100_000,
 /** A number as a CSV cell may write it: 3, -0.5, .5, 1e-3, +2. */
 const csvNumber = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
+/** One line of a CSV as its cells: a quoted one may hold commas, and "" in it is a quote. */
+export const csvCells = (line: string): string[] =>
+  [...`,${line}`.matchAll(/,(\s*"(?:[^"]|"")*"\s*(?=,|$)|[^,]*)/g)].map(([, raw]) => {
+    const cell = raw.trim();
+    return cell.length > 1 && cell.startsWith('"') && cell.endsWith('"')
+      ? cell.slice(1, -1).replaceAll('""', '"')
+      : cell;
+  });
+
 /**
  * Import ▸ Data table's modifiers on a CombiTimeTable (articula#257): the CSV's rows under its header written into
  * the model (`table = [...]`, `tableOnFile = false`), so it exports on the ODE path, whose station has no file access.
@@ -239,11 +261,11 @@ export function tableMods(
   smooth: "hold" | "linear" | "smooth",
 ): Record<string, string> | { why: string } {
   const lines = text.split(/\r?\n/);
-  const width = lines[0].split(",").length;
+  const width = csvCells(lines[0]).length;
   const rows: string[][] = [];
   for (const [i, line] of lines.entries()) {
     if (i === 0 || line.trim() === "") continue;
-    const cells = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+    const cells = csvCells(line);
     const bad = cells.find((c) => !csvNumber.test(c));
     if (bad !== undefined) return { why: `line ${i + 1} has ${bad ? `"${bad}"` : "an empty cell"}, not a number` };
     if (cells.length !== width) return { why: `line ${i + 1} has ${cells.length} columns, not the header's ${width}` };
@@ -295,11 +317,13 @@ export function ArticulaTransfer({
   omc,
   api,
   model,
+  centre,
   root,
   hub,
   exportsTo,
   pickOut,
   run,
+  canExport,
   stationWhy,
   exporting,
   setExporting,
@@ -313,6 +337,8 @@ export function ArticulaTransfer({
   omc: OmcClient;
   api: StudioApi | null;
   model?: StudioModel;
+  /** The middle of the diagram's view: what an import adds goes there. */
+  centre: Actions["centre"];
   /** The workspace's root: exports go in it (outside a hub, anywhere), imports read from it. */
   root: string;
   /** In a hub: its exports stay in it. */
@@ -323,6 +349,8 @@ export function ArticulaTransfer({
   /** Change…: the hub's picker or the system's save dialog; a path relative to the root, or absolute. */
   pickOut?: (name: string, types: string[]) => Promise<string | null>;
   run: Run | null;
+  /** The open class is a model or a block. */
+  canExport: boolean;
   stationWhy?: string;
   /** The export that goes, kept outside: the dialog may close and open again meanwhile. */
   exporting: Exporting | null;
@@ -340,7 +368,6 @@ export function ArticulaTransfer({
   const modelDir = model?.file ? rel(model.file).split("/").slice(0, -1).join("/") : "";
   const [o, setO] = useState<Opts>({
     out: {},
-    path: "auto",
     solver: "cvode",
     set: "",
     at: "0",
@@ -356,7 +383,7 @@ export function ArticulaTransfer({
   const up = (p: Partial<Opts>) => setO((x) => ({ ...x, ...p }));
   const [importing, setImporting] = useState(false);
   // a file there already: ask first (Replace or Cancel), unless a picker just asked about that path
-  const [taken, setTaken] = useState<{ kind: string; path: string } | null>(null);
+  const [replacing, setReplacing] = useState<Ask | null>(null); // kept as made: AskDialog starts over on a new one
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<string[]>([]);
   const [data, setData] = useState<Data>({ file: "" });
@@ -390,7 +417,7 @@ export function ArticulaTransfer({
   // the kind shown now: the dialog keeps it, and says so through onKind
   const [cur, setCur] = useState<{ mode: TransferMode; kind?: string }>(() => ({
     mode,
-    kind: pickKind(mode === "export" ? exportKinds({ model, stationWhy, run }) : imports, kind)?.id,
+    kind: pickKind(mode === "export" ? exportKinds({ model, canExport, stationWhy, run }) : imports, kind)?.id,
   }));
   const want =
     cur.mode === "import" && cur.kind
@@ -411,7 +438,6 @@ export function ArticulaTransfer({
   const { set, bad } = parseSet(o.set);
   const args = (k: string): Record<string, unknown> => {
     const base = { kind: k, model: name, source: model?.file, out: out(k) };
-    if (k === "station") return { ...base, path: o.path };
     if (k === "linear" || k === "linear-station") return { ...base, set, at: Number(o.at) || 0, lang: o.lang };
     if (k === "fmu") return { ...base, fmuType: o.fmuType, fmu_solver: o.solver };
     if (k === "equations") return { ...base, stage: o.stage };
@@ -421,7 +447,6 @@ export function ArticulaTransfer({
   const command = (m: TransferMode, k: string) => {
     if (m !== "export" || k === "results" || !model?.file) return undefined;
     const a = ["articula", "export", rel(model.file), "--model", name, "--as", k];
-    if (k === "station" && o.path !== "auto") a.push("--path", o.path);
     if ((k === "linear" || k === "linear-station") && Object.keys(set).length)
       a.push(
         "--set",
@@ -439,15 +464,27 @@ export function ArticulaTransfer({
   /** false: a file is there and the user is asked first; the dialog stays. */
   const exportRun = async (k: string, job: string, replace = picked[k] === out(k)) => {
     if (bad) throw new Error(`the operating point takes name = number: ${bad}`);
-    const r = await omc.op<{ path: string; notes: string[]; exists?: string }>(
-      "transfer",
-      { mode: "export", ...args(k), replace, job },
-      (stage) =>
-        setExporting((e) =>
-          e?.job === job && !e.stopping ? { job, said: `${stage[0].toUpperCase()}${stage.slice(1)}…` } : e,
-        ),
-    );
-    if (r.exists) return (setTaken({ kind: k, path: r.exists }), false);
+    const ask = (of?: Of) =>
+      omc.op<{ path: string; notes: string[]; exists?: string }>(
+        "transfer",
+        { mode: "export", ...args(k), ...(of?.from ? { from: of.from } : {}), replace, job },
+        (stage) =>
+          setExporting((e) =>
+            e?.job === job && !e.stopping ? { job, said: `${stage[0].toUpperCase()}${stage.slice(1)}…` } : e,
+          ),
+      );
+    const r = await (api ? api.onFile(ask) : ask());
+    if (r.exists) {
+      setReplacing({
+        help: HELP["replace-file"],
+        title: `Replace ${r.exists.split("/").pop()}?`,
+        note: `${r.exists} is there already. Replacing it writes over it${hub ? "; its earlier version stays in the hub's history" : ""}.`,
+        ok: "Replace",
+        danger: true,
+        run: () => go("export", k, true),
+      });
+      return false;
+    }
     onDone(
       say("articula.msg.exported", {
         path: r.path,
@@ -458,7 +495,9 @@ export function ArticulaTransfer({
   };
   const importRun = async (k: string) => {
     if (!api || !model) throw new Error("open a model first");
-    const at = { x: -160, y: -160, rotation: 0 as const };
+    // in the middle of the view, on free room, as a part from the Library is: an import after an import would lie on the
+    // first
+    const at = freeSpot(model, centre.current?.());
     const file = pick(k, importKinds(model).find((x) => x.id === k)!.types as string[]);
     const got = await reading.current; // a long file may still be on its way
     if (!got?.text || got.file !== file) throw new Error(got?.error ?? `couldn't read ${file || "the file"}`);
@@ -490,11 +529,7 @@ export function ArticulaTransfer({
       onDone(say("articula.msg.block-added", { name: n, class: b.cls.split(".").pop() ?? b.cls, file }), "import");
     }
   };
-  const header = ({ text = "" }: Data) =>
-    /^[^\r\n]*/
-      .exec(text)![0]
-      .split(",")
-      .map((c) => c.trim().replace(/^"|"$/g, ""));
+  const header = ({ text = "" }: Data) => csvCells(/^[^\r\n]*/.exec(text)![0]);
   const paramRows = ({ file, text = "" }: Data) => {
     let table: Record<string, TomlValue> = {};
     try {
@@ -558,7 +593,9 @@ export function ArticulaTransfer({
       <SettingRow
         label="Parameters"
         hint={
-          bad ? `name = number: ${bad}` : "Changed for the linearisation only (alpha0 = 0: upright); the inputs at 0"
+          bad
+            ? `name = number: ${bad}`
+            : "Changed for the linearisation only (alpha0 = 0: upright); an input keeps its start value"
         }
       >
         <input
@@ -707,7 +744,7 @@ export function ArticulaTransfer({
           </SettingsSection>
         );
       }
-      return <p className="settings-note">Importing an FMU comes with omc's importFMU (articula#40).</p>;
+      return <p className="settings-note">Articula can't import an FMU yet.</p>;
     }
     const section = (title: string, ...rows: React.ReactNode[]) => (
       <SettingsSection title={title}>
@@ -721,24 +758,7 @@ export function ArticulaTransfer({
       case "station":
         return (
           <>
-            {section(
-              "Station",
-              <SettingRow
-                key="p"
-                label="Path"
-                hint="Auto: the equations path, events too. A station runs as WebAssembly, so there is no FMU path (articula#186)"
-              >
-                <Segmented
-                  label="Path"
-                  options={[
-                    { value: "auto", label: "Auto" },
-                    { value: "ode", label: "Equations" },
-                  ]}
-                  value={o.path}
-                  onChange={(v) => up({ path: v })}
-                />
-              </SettingRow>,
-            )}
+            {section("Station")}
             {where(k)}
           </>
         );
@@ -833,7 +853,7 @@ export function ArticulaTransfer({
               <SettingRow
                 key="s"
                 label="Stage"
-                hint="Back end: after index reduction and tearing, with how each equation is solved"
+                hint="Flat: the model's equations. Optimised: after index reduction, the same file when it needs none. Back end: as they're solved"
               >
                 <Segmented
                   label="Stage"
@@ -856,7 +876,7 @@ export function ArticulaTransfer({
             <SettingsSection title="Results">
               <TransferPreview>
                 {run
-                  ? `time, ${Object.keys(run.series).join(", ")}\n${run.t.length} rows, ${run.t[0]} to ${run.t[run.t.length - 1]} s`
+                  ? `${["time", ...besideTime(run)].join(", ")}\n${run.t.length} rows, ${run.t[0]} to ${run.t[run.t.length - 1]} s`
                   : "Simulate first"}
               </TransferPreview>
             </SettingsSection>
@@ -895,7 +915,7 @@ export function ArticulaTransfer({
     <>
       <HelpScope id={HELP.transfer}>
         <TransferDialog
-          kinds={{ export: exportKinds({ model, stationWhy, run }), import: imports }}
+          kinds={{ export: exportKinds({ model, canExport, stationWhy, run }), import: imports }}
           mode={mode}
           kind={kind}
           subject={model?.file ? `${name} · ${rel(model.file)}` : name}
@@ -918,35 +938,7 @@ export function ArticulaTransfer({
           onClose={onClose}
         />
       </HelpScope>
-      {taken && (
-        <Dialog
-          help={HELP["replace-file"]}
-          title={`Replace ${taken.path.split("/").pop()}?`}
-          onClose={() => setTaken(null)}
-          actions={
-            <>
-              <Key
-                kind="danger"
-                onClick={() => {
-                  const t = taken;
-                  setTaken(null);
-                  go("export", t.kind, true);
-                }}
-              >
-                Replace
-              </Key>
-              <Key shortcut="Esc" onClick={() => setTaken(null)}>
-                Cancel
-              </Key>
-            </>
-          }
-        >
-          <p>
-            {taken.path} is there already. Replacing it writes over it
-            {hub ? "; its earlier version stays in the hub's history" : ""}.
-          </p>
-        </Dialog>
-      )}
+      {replacing && <AskDialog ask={replacing} onClose={() => setReplacing(null)} />}
     </>
   );
 }

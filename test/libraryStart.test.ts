@@ -1,5 +1,5 @@
-// End to end in a browser: a window that starts on a folder, with no model open, finds the parts of the Modelica Standard
-// Library in the Library, in Ctrl K and in quick add, with no reload. Until omc has read it the three say so; it is read on a
+// End to end in a browser: a window that starts on a folder finds the parts of the Modelica Standard Library in the
+// Library, in Ctrl K and in quick add, with no reload. Until omc has read it the three say so; it is read on a
 // connection of its own, so what else the window asks is answered meanwhile. Needs the built page (npm run build), the
 // built server (npm run build:server), omc (paperboat's omc runtime) with the library, and a Chrome or Chromium; skipped
 // without.
@@ -12,7 +12,7 @@ import { skipServer, startApp, tempDir } from "./browser.ts";
 const skip = skipServer("libraryStart.test.ts", { omc: true });
 const PARTS = ["Revolute", "World", "SpeedSensor"]; // World has a class inside of it (#640)
 
-test("a fresh start on a folder finds every part of the library, with no model opened and no reload", {
+test("a fresh start on a folder finds every part of the library, with no reload", {
   skip,
   timeout: 180_000,
 }, async () => {

@@ -144,7 +144,7 @@ TEST_CASE("tree lists the workspace's classes and packages", "[articula]") {
   std::ofstream(dir / "Pkg" / "Port.mo") << "within Pkg;\nconnector Port\n  Real p;\nend Port;\n";
   std::ofstream(dir / "Pkg" / "F.mo")
       << "within Pkg;\nfunction F\n  input Real u;\n  output Real y;\nalgorithm\n  y := u;\nend F;\n";
-  std::ofstream(dir / "Quick.mo") << "model Quick\nend Quick;\n";
+  std::ofstream(dir / "Quick.mo") << "type Quick = enumeration(off, on);\n";
   std::ofstream(dir / "notes.txt") << "not Modelica\n";
 
   mo::Omc omc;  // never started: the tree reads the disk
@@ -167,6 +167,7 @@ TEST_CASE("tree lists the workspace's classes and packages", "[articula]") {
     if (entry["name"] == "A") CHECK(entry["classKind"] == "model");
     if (entry["name"] == "Port") CHECK(entry["classKind"] == "connector");
     if (entry["name"] == "F") CHECK(entry["classKind"] == "function");
+    if (entry["name"] == "Quick") CHECK(entry["classKind"] == "type");
   }
 
   fs::remove_all(dir);

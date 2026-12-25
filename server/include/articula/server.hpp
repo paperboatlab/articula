@@ -58,7 +58,7 @@
 //   set_icon  {model, icon: {was, now, bases?, extent?, old?}, calls?}
 //                                              → {gone}             the icon as drawn, into the class's own text: IconEdit;
 //                                                  `gone` the words of the shapes it changed; `calls` as put_back's
-//   generate  {source, model, out, dry?, path?}
+//   generate  {source, model, out, dry?}
 //                                              → {model, path, reason, out, notices, files?}
 //                                                  pushes {op: "progress", id, stage, fraction} first, stage
 //                                                  check|flatten|generate|build; `files` (relative path →
@@ -77,13 +77,15 @@
 //                                                  [{name, value, why}] the `overrides` that omc didn't take;
 //                                                  `parameters` {name: {value, unit?}} as it ran, `over` those of them
 //                                                  the model has otherwise, `kept` its row of `runs`. Pushes
-//                                                  {op: "progress", id, stage, time?}, stage compiling|simulating, `time`
-//                                                  how far it is; one stopped by `cancel` answers what it had by then,
-//                                                  with `failure` {kind: "stopped", time}
-//   runs      {model}                           → {runs: [{run, at, ms, start, stop, rows, over, failure?, who?, mine?}]}
+//                                                  {op: "progress", id, stage, time?, said?}, stage compiling|simulating,
+//                                                  `time` how far it is, `said` [{level, text}] what the run's program
+//                                                  says since the last one, in the result all of it; one stopped by
+//                                                  `cancel` answers what it had by then, with `failure` {kind:
+//                                                  "stopped", time}
+//   runs      {file}                            → {runs: [{run, at, ms, start, stop, rows, over, failure?, who?, mine?}]}
 //                                                  the model's newest 20 (src/kept.hpp), until another folder is opened;
-//                                                  pushed to every page as {op: "runs", model, runs} when they change
-//   run_result {model, run, vars?}              → what simulate answered of one of them; {t, series} alone for `vars`
+//                                                  pushed to every page as {op: "runs", file, runs} when they change
+//   run_result {file, run, vars?}               → what simulate answered of one of them; {t, series} alone for `vars`
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 
@@ -121,7 +123,7 @@ struct Session {
 // One articula/0 message handled; returns the reply (empty for a message that wants none).
 std::string handle(Omc& omc, const std::string& message, const Session& session = {});
 
-// T, ▭, ╱ (add_graphic): a Text, Rectangle or Line at (x, y), in the diagram's units.
+// T, ▭, ╱ (set_graphic): a Text, Rectangle or Line at (x, y), in the diagram's units.
 std::string new_graphic(const std::string& tool, double x, double y);
 
 // The MSL icons the `icon` op imported, kept between launches (#97): reading a class's icon up its bases takes

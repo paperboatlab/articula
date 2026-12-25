@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-keys/1",
   "app": "articula",
-  "version": "0.11.0",
+  "version": "0.11.2",
   "keys": [
     {
       "keys": "Ctrl N",
@@ -126,7 +126,7 @@
       "keys": "Ctrl Alt B",
       "mac": "⌘ Option B",
       "command": "side",
-      "label": "Source and Simulate",
+      "label": "Simulate panel",
       "menu": "View",
       "where": "window"
     },

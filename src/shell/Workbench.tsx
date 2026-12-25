@@ -27,7 +27,6 @@ import { RunNotch } from "../notch/index.tsx";
 import type { OmcClient } from "../omc/omc.ts";
 import { stopWords } from "../simulate/Simulate.tsx";
 import { SimulatePanel } from "../simulate/SimulatePanel.tsx";
-import type { View } from "../source/Split.tsx";
 import type { Dialog, DialogsView } from "../state/dialogs.ts";
 import type { LastCheck } from "../state/messages.ts";
 import type { MessageId, Values } from "../messages.ts";
@@ -36,14 +35,14 @@ import type { TextEditorHandle } from "../text/TextStage.tsx";
 import type { Run as TransferRun } from "../transfer/Transfer.tsx";
 import { InterfaceSheet, SHEET_GAP, SLIM } from "../variables/index.tsx";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
-import type { Focus, Side, Stage } from "./commands.ts";
+import type { Side, Stage, TextView } from "./commands.ts";
 import { HELP } from "./docs.ts";
 import { type AddedPart, FilesRail } from "./FilesRail.tsx";
 import { STAGE_MIN } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
 import type { Nested, RailTab } from "./Rail.tsx";
-import { StageView } from "./StageView.tsx";
+import { StageView, type StageViewProps } from "./StageView.tsx";
 import type { LibTab } from "./strip.ts";
 import type { TrashList } from "./trash.ts";
 import type { Doc, GitState, Workspace, WorkspaceEntry } from "./workspace.ts";
@@ -72,7 +71,6 @@ export type WorkbenchProps = {
   editing: string | null;
   editor: EditorSettings;
   editorHandle: RefObject<TextEditorHandle | null>;
-  exportReady: boolean;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   extending: { cls: string; as: "copy" | "extend" } | null;
@@ -81,7 +79,6 @@ export type WorkbenchProps = {
   fit: ReturnType<typeof usePanelFit>;
   /** Files' width and the sheet's, dragged on their inner edge (shell/layout.ts). */
   filesW: number;
-  focus: Focus;
   /** The open folder's or hub's path, while it is this window's; none while another window has another one open. */
   folder: string;
   git: GitState | null;
@@ -89,6 +86,7 @@ export type WorkbenchProps = {
   laid: Record<Side | "v", boolean>;
   lastCheck: LastCheck | null;
   libClass: LibTab | null;
+  markOf: StageViewProps["markOf"];
   libraries: number;
   model: StudioModel | undefined;
   moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
@@ -127,13 +125,13 @@ export type WorkbenchProps = {
   /** A shared hub's run this window watches (Simulate's), and what hears of it. */
   watched: NotchOwner | null;
   setWatched: (owner: NotchOwner | null) => void;
+  saveAs: () => void;
   saveCurrent: (asked?: boolean) => Promise<void>;
   say: (text: string, level?: Log["level"]) => void;
   setChanged: Dispatch<SetStateAction<number>>;
   setChosenFiles: Dispatch<SetStateAction<string[]>>;
   setEditing: Dispatch<SetStateAction<string | null>>;
   setExtending: Dispatch<SetStateAction<{ cls: string; as: "copy" | "extend" } | null>>;
-  setFocus: Dispatch<SetStateAction<Focus>>;
   setLastRun: Dispatch<SetStateAction<TransferRun | null>>;
   setFilesW: (width: number) => void;
   setPopover: Dispatch<SetStateAction<string | null>>;
@@ -145,7 +143,7 @@ export type WorkbenchProps = {
   setSimWidth: Dispatch<SetStateAction<number>>;
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTextDirty: Dispatch<SetStateAction<boolean>>;
-  setView: Dispatch<SetStateAction<View>>;
+  setTextView: Dispatch<SetStateAction<TextView>>;
   shapeRun: ShapeRun | null;
   shared: SharedSettings;
   sheet: boolean;
@@ -168,12 +166,12 @@ export type WorkbenchProps = {
   textWaits: "The text doesn't parse: Simulate waits for it (see the mark in Text)" | undefined;
   toggle: (id: string, hide?: boolean) => void;
   trash: TrashList | null;
-  view: View;
+  textView: TextView;
   workspace: Workspace | null;
 };
 
 export function Workbench(o: WorkbenchProps) {
-  const [balanced, setBalanced] = useState(false); // the notch's badge, for Simulate's warnings (#275)
+  const [unbalanced, setUnbalanced] = useState(false); // the notch's badge, for Simulate's warnings (#275)
   const {
     actions,
     added,
@@ -198,7 +196,6 @@ export function Workbench(o: WorkbenchProps) {
     editing,
     editor,
     editorHandle,
-    exportReady,
     exportWhy,
     fail,
     extending,
@@ -206,13 +203,13 @@ export function Workbench(o: WorkbenchProps) {
     fileWords,
     filesW,
     fit,
-    focus,
     folder,
     git,
     keep,
     laid,
     lastCheck,
     libClass,
+    markOf,
     libraries,
     model,
     moveEntry,
@@ -249,13 +246,13 @@ export function Workbench(o: WorkbenchProps) {
     running,
     watched,
     setWatched,
+    saveAs,
     saveCurrent,
     say,
     setChanged,
     setChosenFiles,
     setEditing,
     setExtending,
-    setFocus,
     setFilesW,
     setLastRun,
     setPopover,
@@ -267,7 +264,7 @@ export function Workbench(o: WorkbenchProps) {
     setSimWidth,
     setStageView,
     setTextDirty,
-    setView,
+    setTextView,
     shapeRun,
     shared,
     sheet,
@@ -289,7 +286,7 @@ export function Workbench(o: WorkbenchProps) {
     textWaits,
     toggle,
     trash,
-    view,
+    textView,
     workspace,
   } = o;
   const iconShown = stageView === "icon" && !libClass;
@@ -400,6 +397,7 @@ export function Workbench(o: WorkbenchProps) {
                     keep,
                     lastCheck,
                     libClass,
+                    markOf,
                     model,
                     omc,
                     openDocument,
@@ -408,12 +406,14 @@ export function Workbench(o: WorkbenchProps) {
                     preview,
                     readOnly,
                     runCheck,
+                    saveAs,
                     setEditing,
                     setExtending,
                     setPopover,
                     setShownLib,
                     setStageView,
                     setTextDirty,
+                    setTextView,
                     shapeRun,
                     show,
                     shown,
@@ -424,11 +424,12 @@ export function Workbench(o: WorkbenchProps) {
                     strip,
                     textDirty,
                     textKeys,
+                    textView,
                   }}
                 />
                 <RunNotch
                   openMode={shared.open}
-                  canExport={exportReady}
+                  canExport={canExport}
                   why={exportWhy}
                   beforeExport={() =>
                     // the station is built from the file: one that can't be saved stops here, and says so
@@ -450,38 +451,32 @@ export function Workbench(o: WorkbenchProps) {
                   waits={textWaits}
                   checked={lastCheck}
                   unchecked={textDirty}
-                  onBalanced={setBalanced}
+                  onUnbalanced={setUnbalanced}
+                  libraries={libraries}
                 />
               </div>
               <SimulatePanel
                 {...{
                   actions,
                   api,
-                  editor,
                   fit,
-                  focus,
                   folder,
                   icon: iconShown,
-                  balanced,
-                  lastCheck,
                   model,
                   onRunning,
                   onWatch: setWatched,
                   openStop,
+                  place,
                   readOnly,
                   setChanged,
-                  setFocus,
                   setLastRun,
                   setShapeRun,
-                  setView,
                   show,
-                  shown,
                   shownDocs,
                   simSlot,
                   simWidth,
-                  textDirty,
                   textWaits,
-                  view,
+                  unbalanced,
                 }}
               />
             </Gutter>

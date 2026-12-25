@@ -20,7 +20,6 @@ function tokenize<S>(code: string, parser: StreamParser<S>): { type: string; tex
   }
   return out;
 }
-import { defaultExportFolder } from "../src/notch/notch.ts";
 
 test("split: the generated C++ view highlights C++", () => {
   const cppCode = `
@@ -118,7 +117,7 @@ test("menu: File menu is the first menu and provides core model lifecycle comman
     },
     { id: "undo", label: "Undo", menu: "edit", group: "history", shortcut: "Ctrl+Z", run: () => {} },
     { id: "redo", label: "Redo", menu: "edit", group: "history", shortcut: "Ctrl+Shift+Z", run: () => {} },
-    { id: "side", label: "Source and Simulate", menu: "view", group: "panes", run: () => {} },
+    { id: "side", label: "Simulate panel", menu: "view", group: "panes", run: () => {} },
   ];
 
   const menus = byMenu(commands, MENUS);
@@ -139,12 +138,6 @@ test("menu: File menu is the first menu and provides core model lifecycle comman
   assert.equal(openCmd.shortcut, "Ctrl+O");
   const exportCmd = menus[0].items.find((i) => i.id === "file.export")!;
   assert.equal(exportCmd.shortcut, "Ctrl+E");
-});
-
-test("export: defaultExportFolder formats model name correctly", () => {
-  assert.equal(defaultExportFolder("DCMotor"), "dc-motor-cpp");
-  assert.equal(defaultExportFolder("Modelica.Electrical.Analog.Basic.Resistor"), "resistor-cpp");
-  assert.equal(defaultExportFolder("CartPole"), "cart-pole-cpp");
 });
 
 test("the opening splash says each step the first open waits on (#3)", async () => {

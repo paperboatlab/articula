@@ -57,6 +57,7 @@
 #include <ixwebsocket/IXHttpServer.h>
 #include <ixwebsocket/IXNetSystem.h>
 #include <nlohmann/json.hpp>
+#include <paperboat/local/local.hpp>
 
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
@@ -218,6 +219,12 @@ bool this_computer(const ix::WebSocketHttpHeaders& headers, int port) {
   for (const std::string_view scheme : {"http://", "ws://"})
     if (o.starts_with(scheme)) return local_name(o.substr(scheme.size()), port);
   return false;
+}
+
+// And of this computer's programs only those of the user the server runs as: what another's is answered, else empty.
+std::string not_ours(ix::ConnectionState& from, int port) {
+  return paperboat::local::refusal("Articula", from.getRemoteIp(), static_cast<std::uint16_t>(from.getRemotePort()),
+                                   "127.0.0.1", static_cast<std::uint16_t>(port));
 }
 
 // A query's value as it was before the page escaped it (encodeURIComponent): %XX back to its byte; a bad escape stays.
@@ -487,7 +494,7 @@ const std::map<std::string, Op>& ops() {
       {"diagram", {.run = route(op_diagram), .disk_only = false}},
       {"components", {.run = route(op_components), .disk_only = false}},
       {"put_back", {.run = route(op_put_back), .disk_only = false}},
-      {"add_graphic", {.run = route(op_add_graphic), .disk_only = false}},
+      {"set_graphic", {.run = route(op_set_graphic), .disk_only = false}},
       {"draw", {.run = route(op_draw), .disk_only = true}},
       {"set_icon", {.run = route(op_set_icon), .disk_only = false}},
       {"generate", {.run = route(op_generate), .disk_only = false, .writes = true}},
@@ -586,18 +593,36 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
     // it is its turn (op_simulate): one that is refused waits for nothing.
     if (shared && !errors_read && !(entry && (entry->disk_only || entry->runs))) omc.read_again();
-    // an edit or a save of a class names the file the page read it from
-    // (catch_up looks for that file itself, first)
-    if (in.contains("from") && in["from"].is_string() && op != "catch_up") refuse_other_file(omc, in);
+    // an edit, a save or a check of a class names the file the page read it from
+    // (catch_up looks for that file itself, first; a run once it is its turn)
+    std::unique_lock<std::recursive_timed_mutex> its_turn;
+    if (in.contains("from") && in["from"].is_string() && !(entry && entry->runs)) {
+      // nothing of a shared hub is in a window alone: omc reads the file again where it has another one's class, and
+      // keeps it until this is answered. So two people at two files with a class of one name don't take it from each other.
+      if (shared) its_turn = omc.alone(), load_own_file(omc, in);
+      if (op != "catch_up") refuse_other_file(omc, in);
+      if (its_turn && entry && entry->asked) its_turn.unlock();  // an export takes long: the others go on
+    }
     if (errors_read) {
       out["result"] = omc.take_errors();
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
       const std::string expr = in["expr"];
-      if (!allowed(expr)) {
-        out["ok"] = false;
-        out["error"] = words("articula.msg.not-allowed", {{"call", expr.substr(0, expr.find('('))}});
-        out["msg"] = "articula.msg.not-allowed";
-        return wire(out);
+      const std::string cls = edited_class(expr);
+      const auto function = [&](const std::string& name) {
+        const auto may = may_call(omc, cls, name);
+        if (may || cls.empty()) return may;
+        // it may be in a file of the folder that nothing names yet
+        const std::size_t at = name.starts_with('.') ? 1 : 0;
+        const std::string first = name.substr(at, name.find('.', at) - at);
+        return load_named(omc, text_of(omc.call("getSourceFile(" + cls + ")")), first).empty()
+                   ? may
+                   : may_call(omc, cls, name);
+      };
+      if (const auto call = refused_call(expr, function)) {
+        const std::string named = call->empty() ? trim(expr.substr(0, expr.find('('))) : *call;
+        if (cls.empty()) throw say("articula.msg.not-allowed", {{"call", named}});
+        if (call->empty()) throw say("articula.msg.value-not-read");
+        throw say("articula.msg.value-call", {{"call", named}});
       }
       // an example's models take no edits (paperboat#75): omc would only change them in memory, but the page
       // offers Copy instead, and a save would be refused anyway
@@ -610,7 +635,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
       if (expr.starts_with("checkModel(") || expr.starts_with("instantiateModel(")) load_named(omc);
-      const std::string answer = page_call(omc, expr), cls = edited_class(expr);
+      const std::string answer = page_call(omc, expr);
       if (!cls.empty() && answer.starts_with("Error occurred building AST")) throw say("articula.msg.value-not-read");
       if (!cls.empty() && answer != "false" && !answer.empty())
         omc.made(text_of(omc.call("getSourceFile(" + cls + ")")), {cls, expr});
@@ -650,11 +675,13 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
             "move_class, read_file, save, catch_up, check_model, instantiate_model, get_messages, parse_text, icon, "
             "diagram, "
-            "put_back, add_graphic, set_icon, generate, export, simulate, runs, run_result, cancel"}});
+            "put_back, set_graphic, set_icon, generate, export, simulate, runs, run_result, cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
     out["ok"] = true;
+    if (op == "rename_class" || op == "move_class")
+      server_state().kept.moved(in.value("file", ""), out["result"].value("file", ""));
     if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]), omc.last_classes());
     if (held && (op == "rename_class" || op == "move_class"))
       held->moved(in.value("file", ""), out["result"].value("file", ""));
@@ -800,9 +827,10 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     push(wire(one));
   });
   server.setOnConnectionCallback(
-      [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
+      [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>& from) {
         if (!this_computer(request->headers, port) || !fronted(request->headers))
           return respond(403, "text/plain", "only for this computer's own page\n");
+        if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
         const auto asked = request->headers.find(kServerHeader);
         auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
                             ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
@@ -872,19 +900,19 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       for (const auto& [_, page] : clients) say_run(page);
     };
   // a run was kept, or made room for one: every page has the model's list as it is now
-  server_state().kept.changed = [&](const std::string& model) {
+  server_state().kept.changed = [&](const std::string& of) {
     std::lock_guard lock(mutex);
     for (const auto& [_, page] : clients)
-      page.out->say(
-          wire(json{{"op", "runs"}, {"model", model}, {"runs", server_state().kept.list(model, page.person)}}));
+      page.out->say(wire(json{{"op", "runs"}, {"file", of}, {"runs", server_state().kept.list(of, page.person)}}));
   };
   std::atomic<bool> started = false;  // the file the server was started on has been there
   server.setOnClientMessageCallback(
-      [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
+      [&](const std::shared_ptr<ix::ConnectionState>& from, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open &&
             (!this_computer(msg->openInfo.headers, port) || !fronted(msg->openInfo.headers))) {
           ws.close(4403, "only for this computer's own page");  // never a client: what it sends is never run
         } else if (msg->type == ix::WebSocketMessageType::Open) {
+          if (const std::string no = not_ours(*from, port); !no.empty()) return ws.close(4403, no);
           bool being_made = false;  // the machine, now: `making.mutex` is taken alone, before the others
           {
             std::lock_guard lock(making.mutex);
@@ -1029,12 +1057,15 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     making.thread.request_stop();
   }
   making.thread = {};
+  // omc goes once its call is through, which a run's or an export's may never be: those are stopped first (#672)
+  for (const std::stop_source& work : server_state().stops.end()) op_cancel(omc, work);
   omc.shutdown();
   first.join();
   server.stop();
   server_state().runs.changed = nullptr;  // what they tell is this scope's
   server_state().kept.changed = nullptr;
   server_state().kept.clear();
+  leave_stations();
   return 0;
 }
 

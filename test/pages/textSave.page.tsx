@@ -17,6 +17,8 @@ const state = {
   disk: "model A\n  Real x;\nend A;\n".replaceAll("\n", location.hash === "#windows" ? "\r\n" : "\n"),
   writes: [] as string[],
   waiting: [] as (() => void)[],
+  /** Set it, and a text is written and then can't be read, as one with a parse error. */
+  unread: false,
 };
 declare global {
   interface Window {
@@ -38,8 +40,10 @@ const actions = {
     state.writes.push(text);
     await new Promise<void>((done) => state.waiting.push(done));
     state.disk = text;
+    if (state.unread) throw Object.assign(new Error("no end of A"), { written: true });
   },
   parseText: async () => [],
+  follow: async () => null,
 } as unknown as Actions;
 
 const root = createRoot(document.getElementById("root")!);
@@ -50,6 +54,8 @@ const show = (checked: Message[]) =>
         model={model}
         actions={actions}
         active
+        view="model"
+        onView={() => {}}
         theme="light"
         settings={DEFAULT_EDITOR_SETTINGS}
         states={states}

@@ -41,9 +41,10 @@ import { StudioContext, type StudioModel } from "./model/types.ts";
 import { inSharedHub } from "./live/hub.ts";
 import { socketOf } from "./omc/address.ts";
 import { type FilesNews, OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
+import { useFollowTree } from "./shell/followTree.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
-import type { Focus, Stage } from "./shell/commands.ts";
+import type { Stage, TextView } from "./shell/commands.ts";
 import { docsAt, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
 import type { AddedPart } from "./shell/FilesRail.tsx";
@@ -68,11 +69,11 @@ import { WindowDialogs } from "./shell/WindowDialogs.tsx";
 import { Workbench } from "./shell/Workbench.tsx";
 import { type Doc, openDoc, type Workspace } from "./shell/workspace.ts";
 import { stopCard } from "./simulate/Simulate.tsx";
-import type { View } from "./source/Split.tsx";
 import type { ConsoleTab } from "./state/console.ts";
 import type { Dialog } from "./state/dialogs.ts";
 import { listed, parseWaits } from "./state/messages.ts";
 import { PageProvider, usePage, useWorkflow } from "./state/page.tsx";
+import { goneTitle } from "./store/gone.ts";
 import { exampleWords, useStudioStore } from "./store/index.tsx";
 import type { TextEditorHandle } from "./text/TextStage.tsx";
 import { useTransfer } from "./transfer/useTransfer.ts";
@@ -125,6 +126,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const readOnly = example ? exampleWords(example.name) : undefined;
   // the stage's view of the model (#62): the diagram, the last MultiBody run in 3D, or the .mo
   const [stageView, setStageView] = useState<Stage>("diagram");
+  const [textView, setTextView] = useState<TextView>("model");
   // the window's kept editor states (paperboat-ui#205): each file's text keeps its undo, cursor and scroll while
   // another shows, and its diagram its undo; another folder or hub keeps none of this one's
   const [docStates] = useState(() => new DocStates());
@@ -136,6 +138,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // the model shows); one looked at is the strip's preview, kept they stand side by side; Extend…'s class
   const [libs, setLibs] = useState<LibTab[]>([]);
   const [shownLib, setShownLib] = useState<string | null>(null);
+  /** The model's text, or what is made of it, over whatever the stage shows. */
+  const showText = (text: TextView = "model") => (setShownLib(null), setTextView(text), setStageView("text"));
   const libClass = shownLib ? (libs.find((l) => l.cls === shownLib) ?? null) : null;
   const [extending, setExtending] = useState<{ cls: string; as: "copy" | "extend" } | null>(null);
   const {
@@ -159,8 +163,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // a shared hub's run that this window watches: somebody else's, or one's own from another window
   const [watched, setWatched] = useState<NotchOwner | null>(null);
   const simulating = running || !!watched;
-  const [view, setView] = useState<View>("flat");
-  const [focus, setFocus] = useState<Focus>("split");
   // the workspace and its open documents (#43): the rail lists the folder, the tabs switch files
   const [docs, setDocs] = useState<Doc[]>([]);
   const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
@@ -195,16 +197,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // parameters changed since the last run (articula#109): the notch's key says Re-simulate
   const [changed, setChanged] = useState(0);
   // a run started from the notch shows its plots: the Simulate panel comes out
-  const onRunning = useCallback(
-    (r: boolean) => {
-      setRunning(r);
-      if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
-      // a run started on the Icon tab is watched on the diagram, beside the plots; the drawing is kept
-      if (r) setStageView((s) => (s === "icon" ? "diagram" : s));
-      if (r) dispatch({ type: "messages/ran", messages: [] }); // a run that throws leaves no last run's warnings behind
-    },
-    [dispatch],
-  );
+  const onRunning = useCallback((r: boolean) => {
+    setRunning(r);
+    if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
+    // a run started on the Icon tab is watched on the diagram, beside the plots; the drawing is kept
+    if (r) setStageView((s) => (s === "icon" ? "diagram" : s));
+  }, []);
   // the model's messages (state/messages.ts): Check's, the text's, the last run's and a stopped run's card
   const { checked, parsed, ranSaid, lastCheck, stopped, selected: selectedMessage } = state.messages;
   const messages = useMemo(
@@ -238,7 +236,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // What the model shown needs (paperboat#259, articula#204): its uses() checked with `paperboat package check` as its
   // file opens, what isn't met in the kit's NeedsNotice at the top of the bay; an install loads the library at once
   const needsIO = useMemo(
-    () => omcNeeds(omc, (lib) => loadLibrary.current(lib).then(() => setLibraries((n) => n + 1))),
+    () => omcNeeds(omc, (lib, version) => loadLibrary.current(lib, version).then(() => setLibraries((n) => n + 1))),
     [omc],
   );
   const needs = useModelNeeds(
@@ -305,7 +303,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     [omc],
   );
   const hub = place?.kind === "hub" ? hubs?.find((h) => h.id === place.hub) : undefined;
-  const { canExport, exportReady, exportWhy, stageOptions } = useClassViews({
+  const { canExport, exportWhy, markOf, stageOptions } = useClassViews({
     model,
     omc,
     setStageView,
@@ -333,16 +331,23 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const pendingLine = useRef(0);
   useEffect(() => {
     dispatch({ type: "messages/clear" });
-    setSourceLine(pendingLine.current);
+    // one that omc can't read shows its own text, at the mistake
+    if (model?.unread) {
+      setTextView("model");
+      setStageView("text");
+    }
+    setSourceLine(pendingLine.current || (model?.unread?.line ?? 0));
     pendingLine.current = 0;
-  }, [model?.name]);
+  }, [model?.name, model?.file]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every open model joins the tab strip; the model the server opened first is the first tab.
   useEffect(() => {
     const file = model?.file;
     if (!file) return;
     setDocs((list) => openDoc(list, { file, name: model.name }));
-    modelCache.current.set(file, model);
+    // one that omc can't read is asked for again: another file may have been its fault
+    if (model.unread) modelCache.current.delete(file);
+    else modelCache.current.set(file, model);
   }, [model, model?.file, model?.name]);
 
   // The workspace's tree, for the Files rail. A read is never fatal: the rail is empty when the server
@@ -362,6 +367,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       live = false;
     };
   }, [omc, place?.root, workspaceTick]);
+  useFollowTree(omc, place?.root, setWorkspace);
 
   // Git, for the Text view's gutter and the rail's M/U (inside a hub no app shows Git)
   const git = useGit(
@@ -390,6 +396,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   }, [workingFile, fileDirty]);
   const {
     banner,
+    downloadCopy,
     closeDocuments,
     closeOffer,
     closePlace,
@@ -400,6 +407,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     leave,
     offerAdapter,
     offer,
+    asked,
     offerExample,
     openDocument,
     openExample,
@@ -456,8 +464,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const showCode = ({ class: cls, path, line, inside }: HeldCode) => {
     // outside the folder: read-only, as a library's file, so the folder stays open
     if (!inside) return openLib({ cls, file: path, line });
-    setShownLib(null);
-    setStageView("text");
+    showText();
     if (path === model?.file) return setSourceLine(line);
     pendingLine.current = line;
     void openDocument(path, undefined, true, true);
@@ -474,11 +481,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     showFiles,
     switchFile,
   } = useSwitcher({
+    asked,
     fail,
+    listing,
     malachite,
     omc,
     openDocument,
     place,
+    ready: actions.ready,
+    shown: !!model,
     recent: guestRecent(recent, guest),
     setRail,
     setRecent,
@@ -604,6 +615,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     model,
     modelCache,
     openDocument,
+    place,
     readOnly,
     refreshWorkspace,
     say,
@@ -627,7 +639,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     say,
     setChecking,
     setSourceLine,
-    setStageView,
+    showText,
     withinOf,
     workspace,
   });
@@ -642,11 +654,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     current,
     editor,
     examples,
+    canExport,
     exportWhy,
     fail,
     fileSteps,
     fit,
-    focus,
     focusMode,
     guard,
     guest,
@@ -683,12 +695,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     saveAs,
     saveCurrent,
     setEditor,
-    setFocus,
     setSide,
     setStageView,
     setTheme,
-    setView,
     showFiles,
+    showText,
     side,
     stageOptions,
     stageView,
@@ -696,7 +707,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     theme,
     toggleConsole,
     undoWords,
-    view,
+    textView,
     workspace,
   });
   const live = running || status.state === "checking";
@@ -792,6 +803,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     onConnect={hubsWindow()}
                     onRecent={openRecent}
                     onDrop={onDrop}
+                    drops="a .mo file"
                   />
                 </div>
               </div>
@@ -802,13 +814,35 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 actions,
                 added,
                 api,
-                banner: held ? (
+                banner: (
                   <>
+                    {actions.gone && (
+                      <Banner
+                        keys={
+                          <>
+                            {actions.gone.entry && (
+                              <Key
+                                size="sm"
+                                onClick={() => void actions.bringBack().then(refreshWorkspace, (e: Error) => fail(e))}
+                              >
+                                Restore
+                              </Key>
+                            )}
+                            <Key size="sm" onClick={saveAs}>
+                              Save as…
+                            </Key>
+                            <Key size="sm" onClick={downloadCopy}>
+                              Download copy
+                            </Key>
+                          </>
+                        }
+                      >
+                        {goneTitle(actions.gone)}
+                      </Banner>
+                    )}
                     {banner}
                     {held}
                   </>
-                ) : (
-                  banner
                 ),
                 canExport,
                 changed,
@@ -829,20 +863,19 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 editing,
                 editor,
                 editorHandle,
-                exportReady,
                 exportWhy,
                 fail,
                 extending,
                 fileSteps,
                 fileWords,
                 fit,
-                focus,
                 folder: elsewhere ? "" : place.root,
                 git,
                 keep,
                 laid,
                 lastCheck,
                 libClass,
+                markOf,
                 libraries,
                 model,
                 moveEntry,
@@ -879,6 +912,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 running: simulating,
                 watched,
                 setWatched,
+                saveAs,
                 saveCurrent,
                 say,
                 setChanged,
@@ -886,7 +920,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 setEditing,
                 setExtending,
                 setFilesW,
-                setFocus,
                 setLastRun,
                 setPopover,
                 setRail,
@@ -897,7 +930,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 setSimWidth,
                 setStageView,
                 setTextDirty,
-                setView,
+                setTextView,
                 shapeRun,
                 shared,
                 sheet,
@@ -920,7 +953,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 textWaits,
                 toggle,
                 trash,
-                view,
+                textView,
                 workspace,
               }}
             />
@@ -934,6 +967,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               describeFile,
               dialogs,
               example,
+              canExport,
               exportWhy,
               fail,
               home,
@@ -979,7 +1013,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               editor,
               example,
               exampleFooter,
-              exportReady,
               exportWhy,
               helpProvider,
               hub,

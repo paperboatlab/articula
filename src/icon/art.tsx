@@ -4,12 +4,14 @@
 //  - fills: white is paper tinted with the block's own hue, a solid colour gets light from above,
 //    cylinders and spheres a smooth metal ramp, hatches go thin and soft;
 //  - lines: one weight scale (1.5 / 2 / 2.75 px) that doesn't scale with the icon, sharp joins;
-//  - text: the UI sans; `%name` is left to the plate's caption.
+//  - text: the UI sans, or its mono for a Courier; `%name` is left to the plate's caption.
 // The plate (kit CompactBlock) still sizes the block and draws its connector ports.
 
-import { useId, useSyncExternalStore, type ReactNode } from "react";
-import { plateSize, type IconDef } from "@paperboatlab/ui/canvas";
-import type { ArtGraphic, ArtLayer, Placement, Rgb, Xy } from "../model/types.ts";
+import { createElement, useId, useSyncExternalStore, type ReactNode } from "react";
+import { FONT, iconNodes, plateSize, type IconDef, type Prim } from "@paperboatlab/ui/canvas";
+import type { ArtGraphic, ArtLayer, Placement, Rgb, StudioModel, Xy } from "../model/types.ts";
+import { plateExtent } from "../store/read.ts";
+import { type Area, areaOn, plateSizeKey, unitOn } from "./look.ts";
 
 // ---------------------------------------------------------------- colour (OKLCH)
 
@@ -65,7 +67,7 @@ function fillBase(rgb: [number, number, number], dark: boolean): [number, number
 }
 
 /** The icon's own hue: its most used chromatic line colour, which white fills lean to. */
-function mainHue(layers: ArtLayer[]): number | null {
+export function mainHue(layers: ArtLayer[]): number | null {
   const seen = new Map<number, number>();
   for (const { g } of layers)
     for (const p of g) {
@@ -245,6 +247,18 @@ function arrowHead(from: Xy, to: Xy, kind: string, size: number, color: string, 
   );
 }
 
+/** How high a text of `fontSize` is drawn, in the units of its icon's coordinate system. */
+export const textHeight = (fontSize: number) => fontSize * 1.4;
+
+/** The typeface of a Text: the UI sans, or its mono for a Courier. */
+export const fontOf = (g: ArtGraphic) => FONT[g.font ?? "sans"];
+
+/** How high the words `s` of the Text `g` are drawn, in its units: as it says, or as they fit into its box. */
+export function textSize({ fontSize, extent = [0, 0, 0, 0] }: ArtGraphic, s: string): number {
+  const [w, h] = [Math.abs(extent[2] - extent[0]), Math.abs(extent[3] - extent[1])];
+  return fontSize ? textHeight(fontSize) : Math.min(h * 0.78, w / Math.max(1, s.length * 0.58));
+}
+
 /** How a part is placed: its turn (degrees anticlockwise) and its mirror, which its text undoes to stay readable. */
 type Turn = { rotation: number; mirror: boolean };
 const UPRIGHT: Turn = { rotation: 0, mirror: false };
@@ -283,8 +297,7 @@ function graphic(
     const s = fillText(g.text, params).trim();
     if (!s) return null;
     const [x1, y1, x2, y2] = g.extent;
-    const [w, h] = [Math.abs(x2 - x1), Math.abs(y2 - y1)];
-    const size = g.fontSize ? g.fontSize * 1.4 : Math.min(h * 0.78, w / Math.max(1, s.length * 0.58));
+    const size = textSize(g, s);
     const [, C] = oklch(g.textColor ?? g.lineColor ?? [0, 0, 0]);
     const fill =
       C < 0.03
@@ -310,7 +323,7 @@ function graphic(
         fill={fill}
         textAnchor={anchor}
         dominantBaseline="central"
-        style={{ fontFamily: "var(--font-sans)" }}
+        style={{ fontFamily: fontOf(g) }}
         transform={upright}
       >
         {s}
@@ -362,7 +375,66 @@ function graphic(
   );
 }
 
-const PAD = 8; // the kit's plate inset for icon art (icon.ts)
+/** The SVG attributes that place the shape `p`, whose grid of 0 to 100 lies on `area`. */
+export function placed(p: Prim, [left, top, w, h]: Area): Record<string, string | number> {
+  const r = (n: number) => +n.toFixed(2);
+  const [X, Y] = [(x: number) => r(left + (x * w) / 100), (y: number) => r(top + (y * h) / 100)];
+  const [W, H] = [(n: number) => r((n * w) / 100), (n: number) => r((n * h) / 100)];
+  switch (p.t) {
+    case "line":
+    case "poly":
+      return { points: p.p.map(([x, y]) => `${X(x)},${Y(y)}`).join(" ") };
+    case "rect":
+      return { x: X(p.x), y: Y(p.y), width: W(p.w), height: H(p.h) };
+    case "ellipse":
+      return { cx: X(p.x + p.w / 2), cy: Y(p.y + p.h / 2), rx: W(p.w / 2), ry: H(p.h / 2) };
+    case "arc": {
+      const at = (a: number) => {
+        const [c, s] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
+        return `${X(p.x + (p.w / 2) * (1 + c))},${Y(p.y + (p.h / 2) * (1 - s))}`;
+      };
+      const large = (((p.a1 - p.a0) % 360) + 360) % 360 > 180 ? 1 : 0;
+      return { d: `M${at(p.a0)}A${W(p.w / 2)},${H(p.h / 2)} 0 ${large} 0 ${at(p.a1)}` };
+    }
+    case "text":
+      return { x: X(p.x), y: Y(p.y) };
+  }
+}
+
+/** The coordinate system that `drawn`, the model's icon as it is by now, is saved in. */
+export const extentOf = ({ icon, iconExtent }: Pick<StudioModel, "icon" | "iconExtent">, drawn: IconDef) =>
+  (plateSizeKey(icon) === plateSizeKey(drawn) && iconExtent) || plateExtent(drawn);
+
+/** `icon` as it is drawn in the Icon view, before a save: the kit's drawing of it, its shapes where IconArt will have
+ *  them in the coordinate system `extent`, and its texts as high, with the values `params`. */
+export function DrawnIcon({
+  icon,
+  extent,
+  params,
+}: {
+  icon: IconDef;
+  extent: ArtLayer["extent"];
+  params: Record<string, unknown>;
+}) {
+  const { w, h } = plateSize(icon);
+  const [unit, area] = [unitOn(extent, w, h), areaOn(extent, w, h)];
+  const camel = (key: string) => key.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+  return (
+    <svg className="icon-art" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      {iconNodes(icon)?.map(({ tag, attrs }, i) => {
+        const p = icon.g[i]!;
+        const text = p.t === "text" && {
+          size: +(textHeight(p.size ?? 12) * unit).toFixed(2),
+          words: fillText(p.s.replaceAll("%", "%%").replace(/\{(\w+)\}/g, "%$1"), params),
+        };
+        const props = Object.fromEntries(
+          Object.entries({ ...attrs, ...placed(p, area) }).map(([k, v]) => [camel(k), v]),
+        );
+        return createElement(tag, { ...props, key: i, ...(text && { fontSize: text.size }) }, text ? text.words : null);
+      })}
+    </svg>
+  );
+}
 
 /**
  * The class's graphics as an SVG the size of `icon`'s plate (turned and mirrored as `place` says),
@@ -386,13 +458,10 @@ export function IconArt({
   const rot = place?.rotation ?? 0;
   const mirror = Boolean(place?.mirror);
   const swap = rot === 90 || rot === 270;
-  // the drawing area before the turn, inside the plate's inset, one scale for both axes
-  const [aw, ah] = swap ? [h - 2 * PAD, w - 2 * PAD] : [w - 2 * PAD, h - 2 * PAD];
   const pen = new Pen(id, dark, mainHue(art));
   const layers = art.map((layer, i) => {
     const [x1, y1, x2, y2] = layer.extent;
-    const [ew, eh] = [Math.abs(x2 - x1) || 200, Math.abs(y2 - y1) || 200];
-    const k = Math.min(aw / ew, ah / eh);
+    const k = swap ? unitOn(layer.extent, h, w) : unitOn(layer.extent, w, h); // on the plate before the turn
     const [cx, cy] = [(x1 + x2) / 2, -(y1 + y2) / 2];
     return (
       <g key={i} transform={`scale(${k}) translate(${-cx},${-cy})`}>
@@ -418,18 +487,16 @@ export function IconArt({
   );
 }
 
-/** A model's own Diagram(graphics), restyled by the same rules, in the canvas's flow coordinates: `k` px a unit, the
- *  diagram's origin at the flow's (as parts are placed). Under the parts, and never in the way of a press. */
-export function DiagramArt({ art, k }: { art: ArtLayer[] | undefined; k: number }) {
+/** One graphic of a model's own Diagram, restyled by the same rules, in the diagram's units; `hue`: that of all of them
+ *  (mainHue). */
+export function GraphicArt({ g, hue }: { g: ArtGraphic; hue: number | null }) {
   const dark = useDark();
-  const id = "dia" + useId().replace(/[^\w-]/g, "");
-  if (!art?.length) return null;
-  const pen = new Pen(id, dark, mainHue(art));
-  const drawn = art.flatMap((layer, i) => layer.g.map((g, j) => graphic(pen, g, undefined, UPRIGHT, `${i}.${j}`)));
+  const pen = new Pen("dia" + useId().replace(/[^\w-]/g, ""), dark, hue);
+  const drawn = graphic(pen, g, undefined, UPRIGHT, "g");
   return (
-    <svg className="diagram-art" width="1" height="1" aria-hidden="true">
+    <>
       <defs>{pen.defs}</defs>
-      <g transform={`scale(${k})`}>{drawn}</g>
-    </svg>
+      {drawn}
+    </>
   );
 }

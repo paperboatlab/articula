@@ -99,8 +99,9 @@ export function parseBalance(reply: string | Error, component = false): BalanceR
 }
 
 /** What the canvas can't show as written, in the dock's words; null when nothing is missing. */
-/** What the diagram draws as declared, for the notch's ⋯: a protected part is hidden (Text shows it); an array is
- *  drawn as a stack and a conditional with its condition, so they are named, not counted as missing. */
+/** What the diagram draws as declared, for the notch's ⋯: a protected part is hidden (Text shows it), and so is a part
+ *  of a class this one extends; an array is drawn as a stack and a conditional with its condition, so they are named,
+ *  not counted as missing. */
 export function undrawnNote(
   model: Pick<StudioModel, "undrawn" | "components">,
 ): { label: string; title: string } | null {
@@ -109,11 +110,14 @@ export function undrawnNote(
     ...(c.condition ? [`${c.name} if ${c.condition.text}`] : []),
   ]);
   const hidden = model.undrawn?.hidden ?? 0;
-  if (hidden) {
+  const inherited = model.undrawn?.inherited ?? 0;
+  const parts = (n: number, kind: string) => `${n} ${kind} part${n === 1 ? " is" : "s are"}`;
+  if (hidden || inherited) {
     return {
-      label: `${hidden} not drawn as declared`,
+      label: `${hidden + inherited} not drawn as declared`,
       title: [
-        `${hidden} protected part${hidden === 1 ? " is" : "s are"} hidden. Edit the .mo in Text to see the declaration.`,
+        ...(hidden ? [`${parts(hidden, "protected")} hidden. Edit the .mo in Text to see the declaration.`] : []),
+        ...(inherited ? [`${parts(inherited, "inherited")} not drawn: open the class this one extends.`] : []),
         ...declared,
       ].join(" · "),
     };

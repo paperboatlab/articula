@@ -69,6 +69,7 @@ import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
+import { GESTURES } from "./gestures.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
 import { DiagramArt, IconArt } from "../icon/art.tsx";
 
@@ -210,6 +211,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [wire, setWire] = useState<Connection | null>(null);
   const [quick, setQuick] = useState(false);
+  const [gestures, setGestures] = useState(false); // the list behind the "?"
   const [anchor, setAnchor] = useState<string | null>(null);
 
   // --- what the model draws ---
@@ -412,6 +414,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     onFlipV: () => void flipSelected("y"),
     onDuplicate: () => void duplicateSelected(),
     onDelete: deleteSelected,
+    onHelp: () => setGestures((open) => !open),
     onEscape: () => {
       setWire(null);
       api.select([]);
@@ -529,7 +532,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   maskStrokeColor="var(--line-ink)"
                   maskStrokeWidth={1}
                 />
-                <CanvasTools />
+                <CanvasTools gestures={GESTURES} open={gestures} onOpen={setGestures} />
                 <ViewportPortal>
                   <DiagramArt art={model.diagram} k={PX_PER_UNIT} />
                 </ViewportPortal>

@@ -225,6 +225,26 @@ TEST_CASE("looking at a pinned run costs no run that isn't pinned, and its copy 
   CHECK(numbers(now, "Rig") == std::vector<int>{1, 2, 3});
 }
 
+TEST_CASE("a pinned run keeps what was said and what the 3D view draws", "[kept][pins]") {
+  const Lab lab;
+  mo::Kept kept;
+  kept.open(lab.pins(), lab.folder);
+  json run = a_run(1);
+  run["said"] = {{{"level", "info"}, {"text", "the arm is up"}}};
+  run["shapes"] = {{{"ident", "arm"},
+                    {"type", "box"},
+                    {"r", {"w", 0.0, 1.5}},
+                    {"color", {255.0, 0.0, 0.0}},
+                    {"length", "w"},
+                    {"extra", 0.0}}};
+  kept.add(kept.began(), {.model = "Drive", .at = kNoon}, run);
+  kept.pin("Drive", 1, true);
+  kept.open(lab.pins(), lab.folder);
+  const json one = kept.result("Drive", 1, {});
+  CHECK(one["said"] == run["said"]);
+  CHECK(one["shapes"].dump() == run["shapes"].dump());
+}
+
 TEST_CASE("a failed run with a long log is pinned with the log's end", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;

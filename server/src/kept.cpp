@@ -162,11 +162,14 @@ json values_of(const json& parameters, const std::vector<std::string>& hand) {
   return out;
 }
 
-// What the file of a pinned run has beside the curves, out of what the folder says of it.
+// What a pinned run's .toml holds of the run's result, and what its file here has of that beside the curves.
+constexpr const char* kBeside[] = {"over", "parameters", "failure", "messages", "said", "shapes"};
+
 json more_of(json& about) {
   json more = json::object();
-  for (const char* key : {"over", "parameters", "failure", "messages", "version"})
+  for (const char* key : kBeside)
     if (about.contains(key)) more[key] = std::move(about[key]);
+  if (about.contains("version")) more["version"] = std::move(about["version"]);
   return more;
 }
 
@@ -181,11 +184,11 @@ void keep_end(json& text, std::size_t most) {
   text = all.substr(from);
 }
 
-// A .toml is read up to 16 MiB: of a failed run's log, and of its messages, the last megabyte.
+// A .toml is read up to 16 MiB: of a failed run's log, and of what was said, the last megabyte.
 void keep_last(json& about) {
   if (const auto failure = about.find("failure"); failure != about.end() && failure->contains("log"))
     keep_end((*failure)["log"], kMostSaid);
-  for (const char* key : {"messages"}) {
+  for (const char* key : {"messages", "said"}) {
     const auto it = about.find(key);
     if (it == about.end() || !it->is_array()) continue;
     std::size_t left = kMostSaid, from = it->size();
@@ -567,7 +570,7 @@ void Kept::set_pin(const std::string& of, int n, bool on, bool deleting) {
       lost = true;  // it can't be read, and there is nothing to bring back
     }
     if (on) {
-      for (const char* key : {"over", "parameters", "failure", "messages"})
+      for (const char* key : kBeside)
         if (whole.contains(key)) about[key] = std::move(whole[key]);
       keep_last(about);
       pin = pins->put(about, whole, scratch).file, more = more_of(about);

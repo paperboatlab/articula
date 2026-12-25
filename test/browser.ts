@@ -9,6 +9,7 @@ import fs from "node:fs";
 import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { afterEach } from "node:test";
 import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContextOptions, LaunchOptions, Page } from "playwright-core";
 import { freePort } from "./port.ts";
@@ -150,6 +151,21 @@ export interface App extends Server {
   close(): Promise<void>;
 }
 
+// With PB_FAILED=<dir> (CI's job for the tests on the server) the windows of a test that fails are kept there, as they were
+// when it closed them: <test>-<n>.png.
+const keepFailed = process.env.PB_FAILED;
+let lastSeen: Buffer[] = [];
+if (keepFailed)
+  afterEach((t) => {
+    const { name, passed } = t as { name: string; passed?: boolean };
+    const seen = lastSeen;
+    lastSeen = [];
+    if (passed) return;
+    fs.mkdirSync(keepFailed, { recursive: true });
+    const file = name.replace(/[^\w]+/g, "-").slice(0, 80);
+    for (const [i, picture] of seen.entries()) fs.writeFileSync(path.join(keepFailed, `${file}-${i + 1}.png`), picture);
+  });
+
 /** The server on `target` in the folder `tmp` (serverEnv plus `env`) and a browser open on it. Close it in a
  *  `finally`: it also deletes `tmp` when the start fails. */
 export async function startApp(
@@ -163,6 +179,12 @@ export async function startApp(
 ): Promise<App> {
   let server: Server | undefined, browser: Browser | undefined;
   const close = async () => {
+    if (keepFailed)
+      for (const page of browser?.contexts().flatMap((c) => c.pages()) ?? [])
+        await page.screenshot({ timeout: 5000 }).then(
+          (picture) => lastSeen.push(picture),
+          () => undefined, // a window that is gone
+        );
     await browser?.close();
     if (server) await stop(server.process);
     fs.rmSync(tmp, { recursive: true, force: true });

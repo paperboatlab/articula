@@ -219,6 +219,12 @@ test("dock: undrawn declarations are worded; arrays and conditionals are drawn a
   const hidden = undrawnNote({ ...declared, undrawn: { hidden: 2 } });
   assert.equal(hidden?.label, "2 not drawn as declared");
   assert.match(hidden?.title ?? "", /^2 protected parts are hidden\..* · R\[3\] an array of 3 · ground if useGround$/);
+
+  assert.deepEqual(undrawnNote({ components: [], undrawn: { hidden: 0, inherited: 1 } }), {
+    label: "1 not drawn as declared",
+    title: "1 inherited part is not drawn: open the class this one extends.",
+  });
+  assert.equal(undrawnNote({ components: [], undrawn: { hidden: 1, inherited: 2 } })?.label, "3 not drawn as declared");
 });
 
 test("dock: dangling flow connector detection and fix choice per domain", async () => {

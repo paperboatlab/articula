@@ -183,8 +183,9 @@ class Omc {
   // Allows the code as it is: a person asked to run it.
   void allow_code();
   // The window writes what it holds of the file `of` (`write` does, there or elsewhere): none of it is unsaved after.
-  // `held`: omc's own text goes into `of`, so omc holds what it says if it did before.
-  void saves(const std::filesystem::path& of, bool held, const std::function<void()>& write);
+  // `held`: omc's own text goes into `of`, so omc holds what it says if it did before. False when `write` says that it
+  // wrote nothing: all is as it was.
+  bool saves(const std::filesystem::path& of, bool held, const std::function<bool()>& write);
   // The window made omc hold something else of `file` than it says, by a call that names no class: a text loaded.
   void holds_unsaved(const std::filesystem::path& file);
   // An edit a window made of the class `cls`, as the page asked for it: one of its calls, or what put_back was given.
@@ -265,6 +266,10 @@ class Omc {
   std::string omc_path(const std::string& host) const;
   /** omc's paths in text it wrote itself (a run's log file), as the host's: what its answers get. */
   std::string host_path(const std::string& omc) const;
+  // Whether `cls` is a class of an installed library that runs or writes something when it is called; for a guest who may
+  // not run code, one that reads this computer's files too.
+  bool library_acts(const std::string& cls);
+
   // Where omc runs: the lease's backend, "podman", "docker" or "native".
   std::string mode() const;
 
@@ -277,10 +282,15 @@ class Omc {
   std::unique_ptr<Impl> impl_;
 };
 
-// Whether `expr` may come from a Studio client over articula/0: one call to a function on the
+// What of `expr` may not come from a Studio client over articula/0: nothing when it is one call to a function on the
 // allow-list, whose nested calls are allow-listed too or are annotation
 // records (capitalised: Placement(…), Line(…)) or their `transformation`s. No `:=`, and a `;` only between the rows
-// of a matrix, [0, 1; -2, -3].
+// of a matrix, [0, 1; -2, -3]. Else the name of the call that is kept out, "" when it isn't one call that can be read.
+// In a value of the model, `$Code(…)`, no command of omc's: a call there is of a function of Modelica's own, or of one
+// that `function` answers true to (none: it knows no function of that name). A capitalised name it doesn't know may be a
+// record's, or a component's with its own values.
+using IsFunction = std::function<std::optional<bool>(const std::string& name)>;
+std::optional<std::string> refused_call(std::string_view expr, const IsFunction& function = {});
 bool allowed(std::string_view expr);
 const std::vector<std::string>& allowed_calls();
 
@@ -311,7 +321,9 @@ void load_class_file(Omc& omc, const std::filesystem::path& file);
 // declares it, and those that these name in turn. Of two files that declare one, the one beside the file that names it is
 // meant, or neither. No other file is loaded, one that omc can't read is left out, and nothing outside the folder is
 // looked at, a link's target neither. The files it loaded.
-std::vector<std::filesystem::path> load_named(Omc& omc);
+// `also`: a name about to be written in the file `in`, which counts as one there.
+std::vector<std::filesystem::path> load_named(Omc& omc, const std::filesystem::path& in = {},
+                                              const std::string& also = {});
 // The class `file` defines among the loaded user classes (`Pkg.Sub.B` too), or "" when none does.
 std::string class_in_file(Omc& omc, const std::filesystem::path& file);
 

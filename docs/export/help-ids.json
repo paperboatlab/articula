@@ -731,7 +731,12 @@
     {
       "id": "articula.msg.not-allowed",
       "kind": "message",
-      "title": "not allowed: {call} (Studio may call only the articula/0 allow-list)"
+      "title": "not allowed: {call}"
+    },
+    {
+      "id": "articula.msg.value-call",
+      "kind": "message",
+      "title": "Nothing changed: a value can't call {call}"
     },
     {
       "id": "articula.msg.value-not-read",

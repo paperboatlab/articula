@@ -207,7 +207,10 @@ export async function checkModelBalance(api: {
     if (res.kind !== "error") return res;
     // an empty reply means omc refused the model: its first error says why
     const why = /Error: ([^\n"]*)/.exec(await api.omc.call("getErrorString()").catch(() => ""))?.[1];
-    return why ? { ...res, words: explainOmcError(why) } : res;
+    if (why) return { ...res, words: explainOmcError(why) };
+    // or that it has the class no more, its file moved or deleted: then there is nothing to count
+    const kind = await api.omc.call(`getClassRestriction(${api.model.name})`).catch(() => undefined);
+    return kind?.replace(/"/g, "").trim() === "" ? { ...res, words: "not checked", held: true } : res;
   } catch (err) {
     return parseBalance(err instanceof Error ? err : new Error(String(err)));
   }
@@ -413,16 +416,6 @@ export async function fixDanglingPort(api: StudioApi, item: DanglingPort): Promi
   } catch (e) {
     return (e as Error).message;
   }
-}
-
-export function defaultExportFolder(modelName: string): string {
-  // the generator's station_name (server/src/generate.cpp): DCMotor -> dc-motor
-  const short = (modelName.split(".").pop() ?? modelName)
-    .replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, (_, a, b, c, d) => (a ? `${a}-${b}` : `${c}-${d}`))
-    .replace(/[^A-Za-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .toLowerCase();
-  return `${short || "model"}-cpp`;
 }
 
 export type ExportOutcome =

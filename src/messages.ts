@@ -1022,10 +1022,20 @@ export const MESSAGES = msg([
     id: "articula.msg.not-allowed",
     level: "error",
     from: "server",
-    title: "not allowed: {call} (Studio may call only the articula/0 allow-list)",
+    title: "not allowed: {call}",
     params: { call: "the omc function" },
     meaning: "The page may call only the omc functions Articula lists; this one isn't among them.",
     fix: "Nothing to do in the page; a script can use omc itself.",
+  },
+  {
+    id: "articula.msg.value-call",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: a value can't call {call}",
+    params: { call: "the function, as the value names it" },
+    meaning:
+      "A value may call Modelica's own functions, such as sqrt, and the functions of the libraries and models that are loaded. This is none of them, or it runs a program.",
+    fix: "Check how the function's name is written, with its package: Modelica.Math.atan3.",
   },
   {
     id: "articula.msg.value-not-read",

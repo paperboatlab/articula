@@ -1128,11 +1128,11 @@ void Omc::carry(const Before& before, const fs::path& only) {
   }
 }
 
-void Omc::saves(const fs::path& of, bool held, const std::function<void()>& write) {
+bool Omc::saves(const fs::path& of, bool held, const std::function<bool()>& write) {
   const std::lock_guard lock(impl_->mutex);
   const Impl::Read* before = impl_->record(of);
   const bool was_current = before && Impl::current(of, *before);
-  write();
+  if (!write()) return false;
   if (Impl::Read* read = impl_->record(of)) {
     read->unsaved = false;
     read->edits = {};
@@ -1141,6 +1141,7 @@ void Omc::saves(const fs::path& of, bool held, const std::function<void()>& writ
       impl_->keep_text(of, *read);
     }
   }
+  return true;
 }
 
 void Omc::holds_unsaved(const fs::path& file) {
@@ -1241,6 +1242,14 @@ std::string Omc::call(std::string_view expr, std::chrono::milliseconds timeout) 
       if (!evaluates_nothing(expr)) judge();
     };
   return impl_->call(expr, timeout, check);
+}
+
+bool Omc::library_acts(const std::string& cls) {
+  const auto lock = impl_->turn();
+  const std::string file = parse_value(call("getSourceFile(" + cls + ")")).atom;
+  const std::vector<fs::path> libraries = installed_libraries(*this, impl_->options.project, impl_->library_places());
+  return std::ranges::any_of(libraries, [&](const fs::path& dir) { return file.starts_with(dir.string()); }) &&
+         impl_->acting(libraries).contains(cls.substr(cls.rfind('.') + 1));
 }
 
 std::unique_lock<std::recursive_timed_mutex> Omc::alone() { return impl_->turn(); }
@@ -1467,9 +1476,10 @@ const std::vector<std::string>& allowed_calls() {
 
 // `expr` in the pieces omc reads it in: a string, a 'quoted name' and a comment are one piece each, so no quote, bracket
 // or `;` in them counts here. Each bracket is closed by its own kind, and nothing follows the one that closes the call.
-bool allowed(std::string_view expr) {
+std::optional<std::string> refused_call(std::string_view expr, const IsFunction& function) {
   const auto& calls = allowed_calls();
   const auto listed = [&](std::string_view n) { return std::ranges::find(calls, n) != calls.end(); };
+  const std::string unread;  // what is no call, or not one alone
   // the expression is one listed call, unqualified
   constexpr std::string_view space = " \t\r\n";
   const std::size_t start = std::min(expr.find_first_not_of(space), expr.size());
@@ -1477,21 +1487,32 @@ bool allowed(std::string_view expr) {
   while (i < expr.size() && word_byte(expr[i])) ++i;
   const std::string_view call = expr.substr(start, i - start);
   i = expr.find_first_not_of(space, i);
-  if (!listed(call) || i == std::string_view::npos || expr[i] != '(') return false;
+  if (i == std::string_view::npos || expr[i] != '(') return unread;
+  if (!listed(call)) return std::string(call);
 
   const bool annotation = call == "addClassAnnotation";  // only a model's setup inside, never its icon (set_icon's)
-  std::string open = "(";                                // the brackets that are open, the innermost last
-  std::string name;       // what stands just before, its parts joined: `a . /* */ b` is a.b, as omc reads it
-  std::string_view last;  // the last of its parts
+  const bool sets = call == "setComponentModifierValue" || call == "setElementModifierValue" || call == "addComponent";
+  std::string open = "(";  // the brackets that are open, the innermost last
+  std::size_t value = 0;   // how many are open in a value of the model, `$Code(…)`; 0 outside one
+  std::string name;        // what stands just before, its parts joined: `a . /* */ b` is a.b, as omc reads it
+  std::string_view last;   // the last of its parts
+  bool indexed = false;    // or a `]`: `f[1](…)` calls f too
   // whether `name(…)` may stand inside the call
   const auto fits = [&] {
+    // a table's file as a modifier: loadResource only resolves a modelica:// URI
+    const bool resource = name == "Modelica.Utilities.Files.loadResource";
+    const std::string_view bare = last.starts_with('\'') || last.starts_with('$') ? last.substr(1) : last;
+    const bool record = !bare.empty() && std::isupper(static_cast<unsigned char>(bare[0]));
+    if (value) {
+      const bool own = name == last && (keyword(last) || screen::builtin(last));  // `if (…)`, `sqrt(…)`
+      if (own || resource || name == "Connections.isRoot" || name == "Connections.rooted") return true;
+      if (name.starts_with("OpenModelica.") || name.starts_with(".OpenModelica.")) return false;
+      return (function ? function(name) : std::nullopt).value_or(record);
+    }
     // the annotations a model's setup writes: experiment(…) and __OpenModelica_simulationFlags(…) (articula#111)
     const bool setup = name == "experiment" || name == "__OpenModelica_simulationFlags";
     if (annotation || setup) return annotation && setup;  // in addClassAnnotation, and only there
-    // a table's file as a modifier: loadResource only resolves a modelica:// URI
-    if (name == "Modelica.Utilities.Files.loadResource") return true;
-    const std::string_view bare = last.starts_with('\'') ? last.substr(1) : last;
-    if (!bare.empty() && std::isupper(static_cast<unsigned char>(bare[0]))) return true;  // a record
+    if (resource || record) return true;
     // unqualified: no OpenModelica.Scripting.x(…)
     return name == last && (listed(last) || last == "transformation" || last == "iconTransformation");
   };
@@ -1504,43 +1525,51 @@ bool allowed(std::string_view expr) {
       i = std::min(expr.find_first_of("\r\n", i), expr.size());
     } else if (two == "/*") {
       i = expr.find("*/", i + 2);
-      if (i == std::string_view::npos) return false;
+      if (i == std::string_view::npos) return unread;
       i += 2;
     } else if (open.empty()) {
-      return false;
-    } else if (c == '"' || c == '\'' || (word_byte(c) && !std::isdigit(static_cast<unsigned char>(c)))) {
+      return unread;
+    } else if (c == '"' || c == '\'' || c == '$' || (word_byte(c) && !std::isdigit(static_cast<unsigned char>(c)))) {
       const std::size_t from = i++;
-      if (word_byte(c)) {
+      if (c == '$' || word_byte(c)) {
         while (i < expr.size() && word_byte(expr[i])) ++i;
       } else {  // to its other quote, past what is escaped
         for (; i < expr.size() && expr[i] != c; ++i)
           if (expr[i] == '\\') ++i;
-        if (i++ >= expr.size()) return false;
+        if (i++ >= expr.size()) return unread;
       }
+      indexed = false;
       last = expr.substr(from, i - from);
       if (!name.ends_with('.')) name.clear();
       name += last;
     } else if (c == '.') {
+      if (name == last && keyword(last)) name.clear();  // `then .f`: from the top
       name += c;
       last = {};
       ++i;
     } else {
-      if (c == '(' && !name.empty() && !fits()) return false;
+      if (c == '(' && indexed && value) return unread;
+      if (c == '(' && sets && !value && name == "$Code") value = open.size() + 1;
+      else if (c == '(' && !name.empty() && !fits()) return name;
+      indexed = c == ']';
       name.clear();
       last = {};
       if (c == '(' || c == '[' || c == '{') {
         open += c;
       } else if (c == ')' || c == ']' || c == '}') {
-        if (open.back() != (c == ')' ? '(' : c == ']' ? '[' : '{')) return false;
+        if (open.back() != (c == ')' ? '(' : c == ']' ? '[' : '{')) return unread;
         open.pop_back();
+        if (open.size() < value) value = 0;
       } else if (two == ":=" || (c == ';' && open.back() != '[')) {  // a `;` only between a matrix's rows
-        return false;
+        return unread;
       }
       ++i;
     }
   }
-  return open.empty();
+  return open.empty() ? std::nullopt : std::optional(unread);
 }
+
+bool allowed(std::string_view expr) { return !refused_call(expr); }
 
 // --- values ---
 

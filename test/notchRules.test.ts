@@ -3,7 +3,6 @@ import { test } from "node:test";
 import {
   checkModelBalance,
   checkedBalance,
-  defaultExportFolder,
   findDanglingFlowPorts,
   fixDanglingPort,
   balanceOf,
@@ -377,8 +376,6 @@ test("dock: a free MultiBody frame is a hint, not an error, and Fixed would clam
 
 test("dock: exportStation streams progress sequence and formats result or error", async () => {
   const api = createFakeStudio();
-  assert.equal(defaultExportFolder(api.model.name), "rl-circuit-cpp");
-
   const seen: ExportProgress[] = [];
   api.setExportScript(
     [
@@ -418,12 +415,6 @@ test("dock: exportStation streams progress sequence and formats result or error"
   const exited = await runStationExport(api, "status", () => {}, 4100);
   assert.equal(exited.ok, false);
   assert.match(exited.line, /exited:\ncmake build failed/);
-});
-
-test("export folder follows the generator's station_name", () => {
-  assert.equal(defaultExportFolder("DCMotor"), "dc-motor-cpp");
-  assert.equal(defaultExportFolder("Lib.Pkg.CartPole"), "cart-pole-cpp");
-  assert.equal(defaultExportFolder("my_model2"), "my-model2-cpp");
 });
 
 test("omc's type-incompatible connect is explained in plain words", async () => {
@@ -585,4 +576,15 @@ test("requiredParams: a part's parameter with no binding and no value set is nam
   );
   assert.equal(peekOf({ errors: 0, needs: ["a.x", "b.y"] }).text, "2 parameters need a value");
   assert.equal(peekOf({ errors: 0, needs: [] }).text, "balanced");
+});
+
+test("a model that omc has no more, its file moved to the trash, is not counted as an error", async () => {
+  // checkModel says nothing and no error, and the class has no restriction: it isn't there
+  const gone = await checkModelBalance({
+    omc: { call: async (expr: string) => (expr.startsWith("getClassRestriction(") ? '""' : "") },
+    model: { name: "Tank" },
+  });
+  assert.equal(gone.kind, "error");
+  assert.equal(gone.kind === "error" && gone.held, true);
+  assert.doesNotMatch(gone.words, /equation count/);
 });

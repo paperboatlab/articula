@@ -1268,6 +1268,40 @@ constexpr const char* kNeverThere =
     "model Slow\n  Real x(start = 1, fixed = true);\n  discrete Integer n(start = 0, fixed = true);\n"
     "equation\n  der(x) = -x;\n  when sample(0, 0.01) then\n    n = pre(n) + 1;\n  end when;\nend Slow;\n";
 
+TEST_CASE("a Stop after a run's end changes nothing: the run is kept and answered as it ran", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-stop-after-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Quick.mo";
+  std::ofstream(file) << "model Quick\n  Real x(start = 1, fixed = true);\n  Real y(start = 0, fixed = true);\n"
+                         "equation\n  der(x) = y;\n  der(y) = -x;\nend Quick;\n";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{{}, file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  // many rows: they are read, and the model flattened, for a good while after its program ended
+  auto run = std::async(std::launch::async, [&] {
+    return op(omc,
+              {{"id", 2}, {"op", "simulate"}, {"model", "Quick"}, {"stop", 1.0}, {"intervals", 200000}, {"job", "one"}},
+              session);
+  });
+  // its result as the page reads it is written once the program has ended: what comes after is reading it
+  const fs::path read = fs::path(omc.workdir()) / "Quick_res.csv";
+  for (int i = 0;
+       i < 60000 && !fs::exists(read) && run.wait_for(std::chrono::milliseconds(2)) != std::future_status::ready; ++i) {
+  }
+  REQUIRE(fs::exists(read));
+  REQUIRE(run.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);  // not answered yet
+  CHECK(op(omc, {{"id", 3}, {"op", "cancel"}, {"job", "one"}})["ok"] == true);
+  const json ended = run.get();
+  INFO(ended.value("msg", ""));
+  REQUIRE(ended["ok"] == true);
+  CHECK_FALSE(ended["result"].contains("failure"));
+  CHECK(ended["result"]["kept"]["run"] == 1);
+  CHECK(ended["result"]["version"].is_string());
+  fs::remove_all(dir);
+}
+
 TEST_CASE("an export is stopped by its name, and leaves nothing behind (#651)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / ("articula-stopped-export-" + std::to_string(getpid()));

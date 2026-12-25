@@ -159,10 +159,11 @@ class Omc {
     std::string expr_;
   };
   // Where a Stop has ended this thread's call (a run), what that wrote can still be read: while this lives, its calls
-  // are made all the same, and no Stop ends them. Not in a new session, as above.
+  // are made all the same, and no Stop ends them. Not in a new session, as above. `always`: also where no Stop has come
+  // yet, and one that comes while this lives does nothing to them: a run that is over is read whole.
   class Rest {
    public:
-    Rest();
+    explicit Rest(bool always = false);
     ~Rest();
     Rest(const Rest&) = delete;
     Rest& operator=(const Rest&) = delete;

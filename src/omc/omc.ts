@@ -19,6 +19,9 @@ export type OmcLog = {
   column?: number;
 };
 
+/** An installed Modelica library, with the versions there are of it. */
+export type InstalledLibrary = { name: string; versions: string[] };
+
 /** The server's `packages` push: the Modelica libraries a package change added or removed, the package, and where it
  *  started (paperboat's `from`: launcher, terminal, an app). */
 export type LibraryChange = {
@@ -454,6 +457,16 @@ export class OmcClient {
         : { op: "omc", expr: `loadModel(${library}${version ? `, {"${version}"}` : ""})` };
     await this.aside({ ...read, workspace: this.on }, 180_000);
     setTimeout(() => this.unasked--, 500); // its last words come on this connection, maybe after the answer
+  }
+
+  /**
+   * The Modelica libraries you have installed, each with its versions. Aside: Paperboat starts a container to list them,
+   * which takes seconds, and more on a busy computer, in which this window asks for other things (Simulate).
+   */
+  async installed(): Promise<InstalledLibrary[]> {
+    const reply = await this.aside({ op: "packages", action: "status", workspace: this.on }, 180_000);
+    if (!reply?.ok) throw new Error(reply?.error ?? GONE);
+    return (reply.result as { libraries: InstalledLibrary[] }).libraries;
   }
 
   /** `message` on a connection of its own, since the server answers one message at a time per connection: its reply,
